@@ -1,12 +1,14 @@
 import React from 'react';
 import { StyleSheet, View } from 'react-native';
 
+import useAppTheme from '../../hooks/useAppTheme';
 import { getPasswordStrength } from '../passwordPolicy';
 
 export default function PasswordStrengthBar({ password, isDark }) {
+  const { colors } = useAppTheme();
   if (!password) return null;
 
-  const strength = getPasswordStrength(password);
+  const strength = getPasswordStrength(password, colors.dangerColor);
 
   return (
     <View

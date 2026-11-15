@@ -1,0 +1,343 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const Module = require('node:module');
+const path = require('node:path');
+const test = require('node:test');
+const babel = require('@babel/core');
+const React = require('react');
+const { act, create } = require('react-test-renderer');
+
+global.IS_REACT_ACT_ENVIRONMENT = true;
+const root = path.resolve(__dirname, '..');
+const editorDir = path.join(root, 'src/pages/Schedule/components/LessonEditor');
+const compiled = new Map();
+const themes = require('../src/config/themes.js').default;
+const { CONTROL_HEIGHT, RADIUS } = require('../src/config/uiTokens.js');
+const i18n = require('../src/utils/i18n.js');
+
+const colors = themes.getColors('light', 'blue');
+const tr = (key, params) => i18n.t(key, 'uk', params);
+
+function load(relative, mocks = {}) {
+  const filename = path.resolve(root, relative);
+  const mod = new Module(filename, module);
+  mod.filename = filename;
+  mod.paths = Module._nodeModulePaths(path.dirname(filename));
+  const original = mod.require.bind(mod);
+  mod.require = name => {
+    if (name in mocks) return mocks[name];
+    if (name.endsWith('/ui/AppTextInput')) return 'Input';
+    if (name.endsWith('/ui/AppDateTimePicker')) return 'TimePicker';
+    if (!name.startsWith('.')) return original(name);
+    const target = path.resolve(path.dirname(filename), name);
+    const resolved = [target, target + '.js', target + '.jsx'].find(file => fs.existsSync(file) && fs.statSync(file).isFile());
+    return load(path.relative(root, resolved), mocks);
+  };
+  if (!compiled.has(filename)) compiled.set(filename, babel.transformFileSync(filename).code);
+  mod._compile(compiled.get(filename), filename);
+  return mod.exports;
+}
+
+function createMocks(haptics = []) {
+  const triggerHaptic = name => haptics.push(name);
+  return {
+    'react-native': {
+      Modal: 'Modal', View: 'View', Text: 'Text', TextInput: 'Input', Pressable: 'Button', TouchableOpacity: 'Button',
+      KeyboardAvoidingView: 'Keyboard', Platform: { OS: 'ios' }, PanResponder: { create: () => ({ panHandlers: {} }) },
+      StyleSheet: { create: styles => styles, hairlineWidth: 1 },
+    },
+    'phosphor-react-native': new Proxy({}, { get: (_, key) => key }),
+    'react-native-svg': { __esModule: true, default: 'Svg', Circle: 'Circle', Defs: 'Defs', LinearGradient: 'LinearGradient', Path: 'Path', Stop: 'Stop' },
+    'react-native-safe-area-context': { useSafeAreaInsets: () => ({ bottom: 24 }) },
+    '../../../../../context/ScheduleProvider': { useScheduleData: () => ({ lang: 'uk', global: {} }) },
+    '../../../../../context/AppDialogContext': { useAppDialog: () => ({ alert: async () => {} }) },
+    '../../../../../utils/haptics': { triggerHaptic },
+    '../../utils/haptics': { triggerHaptic },
+    '../../../utils/haptics': { triggerHaptic },
+    './MorphingLoader': 'Loader',
+    '../../../../../components/ui/BottomSheet': {
+      SheetScrollView: 'Scroll',
+      SheetFlatList: props => React.createElement('List', {}, props.ListHeaderComponent, props.data.length ? props.data.map((item, index) => React.createElement(React.Fragment, { key: item.key ?? item.id }, props.renderItem({ item, index }))) : props.ListEmptyComponent, props.ListFooterComponent),
+    },
+    '../../../../../components/ui/AppIconPickerGrid': 'IconGrid',
+    '../../../../../components/ui/TabSwitcher': 'Tabs',
+    '../../../../../components/ui/ColorSpectrumPicker': 'Spectrum',
+    '../../../../../components/ui/GradientBackground': 'Gradient',
+    '../../../../../components/ui/SettingsKit/SettingsGroup': props => React.createElement('Group', {}, props.headerRight, props.children),
+    '../../../../../components/attachments/AttachmentManager': 'Attachments',
+    '../../../../../config/subjectIcons': { getIconComponent: () => 'SubjectIcon' },
+    '../../../../../services/notificationService': { NOTIFICATION_TYPES: {}, ensureNotificationPushPermissionsForType: async () => true },
+  };
+}
+
+async function render(t, file, props, haptics) {
+  const Component = load(`src/pages/Schedule/components/LessonEditor/${file}`, createMocks(haptics)).default;
+  let tree;
+  await act(async () => { tree = create(React.createElement(Component, { themeColors: colors, ...props })); });
+  t.after(async () => act(async () => tree.unmount()));
+  return tree.root;
+}
+
+const press = node => act(async () => node.props.onPress());
+const flat = style => Object.assign({}, ...[].concat(typeof style === 'function' ? style({}) : style).flat(Infinity).filter(Boolean));
+const buttons = rootNode => rootNode.findAllByType('Button');
+const byLabel = (rootNode, label) => buttons(rootNode).find(node => node.props.accessibilityLabel === label);
+const labelColor = node => flat(node.findByType('Text').props.style).color;
+const iconColor = (node, icon) => node.findAll(child => child.type === icon)[0]?.props.color;
+
+function assertButton(node, { variant, size = 'md', fullWidth = true, tint = colors.accentColor }) {
+  assert.ok(node, 'the button exists');
+  const style = flat(node.props.style);
+  const expected = {
+    primary: [colors.accentColor, colors.textOnAccent],
+    secondary: [colors.backgroundColor3, colors.textColor],
+    ghost: ['transparent', colors.accentTextColor],
+    dangerSoft: [colors.dangerSoft, colors.dangerColor],
+    tinted: [require('tinycolor2')(tint).setAlpha(0.12).toRgbString(), colors.textColor],
+  }[variant];
+  assert.equal(style.backgroundColor, expected[0], `${variant}: background`);
+  assert.equal(labelColor(node), expected[1], `${variant}: label`);
+  assert.equal(style.minHeight, size === 'lg' ? CONTROL_HEIGHT.lg : CONTROL_HEIGHT.md);
+  assert.equal(style.borderRadius, RADIUS.button);
+  if (fullWidth) assert.equal(style.alignSelf, 'stretch');
+}
+
+function assertIconButton(node, { background = 'transparent', icon }) {
+  assert.ok(node, 'the icon button exists');
+  const style = flat(node.props.style);
+  assert.deepEqual([style.width, style.height, style.borderRadius, style.backgroundColor], [CONTROL_HEIGHT.md, CONTROL_HEIGHT.md, RADIUS.control, background]);
+  if (icon) assert.ok(node.findAll(child => child.type === icon).length > 0, `the ${icon} icon is shown`);
+}
+
+test('editor form footer uses a primary large save and a secondary cancel, and dims while disabled', async t => {
+  const calls = [];
+  const root = await render(t, 'ui/EditorFormActions.jsx', { onSave: () => calls.push('save'), onCancel: () => calls.push('cancel') });
+  const save = byLabel(root, tr('common.save'));
+  const cancel = byLabel(root, tr('common.cancel'));
+  assertButton(save, { variant: 'primary', size: 'lg', fullWidth: false });
+  assertButton(cancel, { variant: 'secondary', size: 'lg', fullWidth: false });
+  assert.equal(flat(save.props.style).flex, 1);
+  await press(save); await press(cancel);
+  assert.deepEqual(calls, ['save', 'cancel']);
+
+  const custom = await render(t, 'ui/EditorFormActions.jsx', { onSave() {}, saveLabel: 'Готово', disabled: true });
+  assert.equal(buttons(custom).length, 1);
+  assert.equal(byLabel(custom, 'Готово').props.disabled, true);
+});
+
+test('group header buttons are shared icon buttons; scope stays a disclosure with the shared control size', async t => {
+  const calls = [];
+  const added = await render(t, 'ui/Group.jsx', { title: 'Викладачі', onAdd: () => calls.push('add'), onReset: () => calls.push('reset') });
+  const add = byLabel(added, `${tr('common.add')}: Викладачі`);
+  assertIconButton(add, { background: colors.accentSoft, icon: 'Plus' });
+  assert.equal(iconColor(add, 'Plus'), colors.accentTextColor);
+  assert.equal(byLabel(added, `${tr('common.reset')}: Викладачі`), undefined, 'add wins over reset');
+  await press(add);
+
+  const reset = await render(t, 'ui/Group.jsx', { title: 'Час', onReset: () => calls.push('reset') });
+  const restore = byLabel(reset, `${tr('common.reset')}: Час`);
+  assertIconButton(restore, { icon: 'ArrowsCounterClockwise' });
+  assert.equal(iconColor(restore, 'ArrowsCounterClockwise'), colors.textColor2);
+  await press(restore);
+  assert.deepEqual(calls, ['add', 'reset']);
+
+  const scoped = await render(t, 'ui/Group.jsx', { title: 'Місце', showScopeToggle: true, scope: 'global', onScopeChange() {} });
+  const scope = buttons(scoped)[0];
+  assert.deepEqual(scope.props.accessibilityState, { expanded: false });
+  assert.deepEqual([flat(scope.props.style).minHeight, flat(scope.props.style).borderRadius], [CONTROL_HEIGHT.md, RADIUS.control]);
+});
+
+test('picker actions are ghost buttons; clear and edit are icon buttons that keep their handlers', async t => {
+  const events = [];
+  const root = await render(t, 'screens/PickerScreen.jsx', {
+    options: [{ key: 'a', label: 'Алгебра' }, { key: 'none', label: 'None' }],
+    onAdd: () => events.push('add'), onReset: () => events.push('reset'), onEdit: key => events.push(`edit:${key}`), onSave: key => events.push(`save:${key}`),
+  });
+  const add = byLabel(root, tr('schedule.picker_screen.add_new'));
+  const restore = byLabel(root, tr('schedule.lesson_editor.restore_subject'));
+  const remove = byLabel(root, tr('schedule.lesson_editor.delete_slot'));
+  for (const node of [add, restore, remove]) assertButton(node, { variant: 'ghost' });
+  const edit = byLabel(root, `${tr('common.edit')}: Алгебра`);
+  assertIconButton(edit, { icon: 'PencilSimple' });
+  assert.equal(iconColor(edit, 'PencilSimple'), colors.accentTextColor);
+  await act(async () => root.findByType('Input').props.onChangeText('ал'));
+  const clear = byLabel(root, tr('common.clear'));
+  assertIconButton(clear, { icon: 'X' });
+  for (const node of [add, restore, remove, edit, clear]) await press(node);
+  assert.deepEqual(events, ['add', 'reset', 'save:none', 'edit:a']);
+  assert.equal(root.findByType('Input').props.value, '');
+});
+
+test('input screen: delete is a soft danger button, restore a ghost button, clear an icon button', async t => {
+  const events = [];
+  const root = await render(t, 'screens/InputScreen.jsx', {
+    title: 'Аудиторія', initialValue: '201', onSave() {}, onDelete: () => events.push('delete'), onReset: () => events.push('reset'),
+  });
+  const remove = byLabel(root, tr('schedule.lesson_editor.delete_entity'));
+  const restore = byLabel(root, tr('schedule.lesson_editor.restore_subject'));
+  const clear = byLabel(root, tr('common.clear'));
+  assertButton(remove, { variant: 'dangerSoft' });
+  assert.equal(iconColor(remove, 'Trash'), colors.dangerColor);
+  assertButton(restore, { variant: 'ghost' });
+  assertIconButton(clear, { icon: 'XCircle' });
+  await press(remove); await press(restore); await press(clear);
+  assert.deepEqual(events, ['delete', 'reset']);
+  assert.equal(root.findByType('Input').props.value, '');
+});
+
+test('link form: shared delete button, danger colors for validation, token-sized type chips', async t => {
+  const events = [];
+  const root = await render(t, 'forms/LinkForm.jsx', {
+    linkId: 'link-1', localLinkData: { name: 'Course', url: 'https://example.com', type: 'website', icon: 'globe', color: '#123456' },
+    onSaveLocal: () => events.push('save'), onDelete: () => events.push('delete'), onBack() {},
+  });
+  const remove = byLabel(root, tr('schedule.lesson_editor.delete_entity'));
+  assertButton(remove, { variant: 'dangerSoft' });
+  assert.equal(iconColor(remove, 'Trash'), colors.dangerColor);
+  await press(remove);
+  assert.deepEqual(events, ['delete']);
+
+  const chips = root.findAllByProps({ accessibilityRole: 'radio' });
+  assert.ok(chips.length > 1);
+  for (const chip of chips) assert.deepEqual([flat(chip.props.style).minHeight, flat(chip.props.style).borderRadius], [CONTROL_HEIGHT.md, RADIUS.control]);
+
+  const input = root.findAllByType('Input').find(node => node.props.accessibilityLabel === tr('schedule.lesson_editor.link_value_label'));
+  await act(async () => input.props.onChangeText('javascript:alert(1)'));
+  await press(byLabel(root, tr('common.save')));
+  assert.deepEqual(events, ['delete'], 'an unsafe link is still rejected');
+  const error = root.findAllByProps({ accessibilityRole: 'alert' })[0];
+  assert.equal(flat(error.props.style).color, colors.dangerColor);
+  const field = root.findAll(node => node.type === 'View' && flat(node.props.style).borderColor === colors.dangerColor);
+  assert.ok(field.length > 0, 'the field border turns to the danger color');
+});
+
+test('teacher form: add is a tinted button, remove and delete are soft danger, errors use the danger color', async t => {
+  const saved = [], events = [];
+  const root = await render(t, 'forms/TeacherForm.jsx', {
+    teacherId: 'teacher-1', initialContactId: 'email-1', onSaveLocal: x => saved.push(x), onDelete: () => events.push('delete'),
+    localTeacherData: { name: 'Name', icon: 'user', color: '#123456', contacts: [{ id: 'email-1', type: 'email', value: 'teacher@example.com', label: 'Work', icon: 'email', color: '#654321' }] },
+  });
+  const add = byLabel(root, tr('schedule.lesson_editor.teacher_contact_add'));
+  const remove = byLabel(root, tr('schedule.lesson_editor.teacher_contact_remove'));
+  const del = byLabel(root, tr('schedule.lesson_editor.delete_entity'));
+  assertButton(add, { variant: 'tinted' });
+  assertButton(remove, { variant: 'dangerSoft' });
+  assertButton(del, { variant: 'dangerSoft' });
+  for (const chip of root.findAllByProps({ accessibilityRole: 'radio' })) {
+    assert.deepEqual([flat(chip.props.style).minHeight, flat(chip.props.style).borderRadius], [CONTROL_HEIGHT.md, RADIUS.control]);
+  }
+
+  await press(del);
+  assert.deepEqual(events, ['delete']);
+
+  const value = root.findAllByType('Input').find(node => node.props.value === 'teacher@example.com');
+  await act(async () => value.props.onChangeText('not an email'));
+  await press(byLabel(root, tr('common.save')));
+  assert.equal(saved.length, 0, 'an invalid contact is still rejected');
+  assert.equal(flat(root.findAllByProps({ accessibilityRole: 'alert' })[0].props.style).color, colors.dangerColor);
+
+  await press(byLabel(root, tr('schedule.lesson_editor.teacher_contact_remove')));
+  await press(byLabel(root, tr('common.save')));
+  assert.deepEqual([saved[0].contacts, saved[0].email], [[], '']);
+
+  await press(byLabel(root, tr('schedule.lesson_editor.teacher_contact_add')));
+  assert.ok(byLabel(root, tr('schedule.lesson_editor.teacher_contact_remove')), 'a new contact opens expanded');
+});
+
+test('gradient editor: soft danger delete and a primary large save that still saves the gradient', async t => {
+  const saved = [], events = [];
+  const root = await render(t, 'screens/GradientScreen.jsx', {
+    gradientToEdit: { id: 7, angle: 90, colors: [{ color: '#4facfe', position: 0 }, { color: '#00f2fe', position: 1 }] },
+    onSave: gradient => saved.push(gradient), onDelete: () => events.push('delete'),
+  });
+  const remove = byLabel(root, tr('schedule.lesson_editor.delete_entity'));
+  const save = byLabel(root, tr('schedule.lesson_editor.save_gradient'));
+  assertButton(remove, { variant: 'dangerSoft' });
+  assertButton(save, { variant: 'primary', size: 'lg' });
+  assert.ok(save.findAll(child => child.type === 'Check').length > 0);
+  await press(remove); await press(save);
+  assert.deepEqual(events, ['delete']);
+  assert.deepEqual([saved[0].id, saved[0].angle, saved[0].colors.map(stop => stop.color)], [7, 90, ['#4facfe', '#00f2fe']]);
+});
+
+test('gradient grid and settings rows use shared buttons for add and edit', async t => {
+  const events = [];
+  const grid = await render(t, 'ui/GradientGrid.jsx', {
+    gradients: [{ id: 1, name: 'Sea', colors: ['#4facfe', '#00f2fe'] }], onEdit: item => events.push(`edit:${item.id}`), onAddGradient: () => events.push('add'), onSelect() {},
+  });
+  const add = byLabel(grid, tr('schedule.lesson_editor.add_gradient'));
+  assertButton(add, { variant: 'secondary' });
+  const edit = byLabel(grid, `${tr('common.edit')}: Sea`);
+  assertIconButton(edit, { icon: 'PencilSimple' });
+  await press(add); await press(edit);
+  assert.deepEqual(events, ['add', 'edit:1']);
+
+  const row = await render(t, 'ui/SettingRow.jsx', { label: 'Викладач', value: 'Іваненко', onEdit: () => events.push('row'), themeColors: colors });
+  const pencil = byLabel(row, `${tr('common.edit')}: Іваненко`);
+  assertIconButton(pencil, { icon: 'PencilSimple' });
+  await press(pencil);
+  assert.equal(events.at(-1), 'row');
+});
+
+test('contact appearance picker: custom color is a tinted button in the contact color; option buttons follow the control tokens', async t => {
+  const events = [];
+  const root = await render(t, 'forms/ContactAppearancePicker.jsx', {
+    iconId: 'user', color: '#123456', lang: 'uk', onIconChange() {}, onColorChange() {}, onCustomColorPress: () => events.push('custom'),
+  });
+  await press(byLabel(root, tr('schedule.lesson_editor.color_tab')));
+  const custom = byLabel(root, tr('schedule.lesson_editor.contact_custom_color'));
+  assertButton(custom, { variant: 'tinted', fullWidth: false, tint: '#123456' });
+  await press(custom);
+  assert.deepEqual(events, ['custom']);
+  await press(byLabel(root, tr('schedule.lesson_editor.contact_icon_label')));
+  const options = root.findAllByProps({ accessibilityRole: 'radio' });
+  assert.ok(options.length > 1);
+  for (const option of options) assert.deepEqual([flat(option.props.style).height, flat(option.props.style).borderRadius], [CONTROL_HEIGHT.md, RADIUS.control]);
+});
+
+const mainProps = (overrides = {}) => ({
+  selectedSubjectId: 'math', currentSubject: { id: 'math', name: 'Math' }, gradients: [], scopes: { type: 'global', location: 'global', people: 'local', materials: 'global', attachments: 'local' },
+  instanceData: { timeMode: 'slot', slotNumber: 1 }, defaultTime: { start: '09:00', end: '10:00' }, recurrenceSelection: { mode: 'all', weeks: [1] }, scheduleRepeat: 1, currentWeekNumber: 1,
+  getValueLabel: () => 'Value', getLabel: (_, id) => id, getArrayData: () => ({ array: [] }), setActivePicker() {}, onDirectEdit() {}, attachments: [], ...overrides,
+});
+
+test('empty people and materials groups offer ghost add buttons with the open haptic; slot pencil is an icon button', async t => {
+  const haptics = [], opened = [];
+  const root = await render(t, 'screens/MainScreen.jsx', mainProps({
+    setActivePicker: (...args) => opened.push(args), timeSlots: [{ number: 1, start: '09:00', end: '10:20' }],
+    onSlotChange() {}, onEditSlot() {},
+  }), haptics);
+  const addTeacher = byLabel(root, tr('schedule.lesson_editor.add_teacher'));
+  const addLink = byLabel(root, tr('schedule.lesson_editor.add_link'));
+  assertButton(addTeacher, { variant: 'ghost' });
+  assertButton(addLink, { variant: 'ghost' });
+  await press(addTeacher); await press(addLink);
+  assert.deepEqual(opened, [['teacher', 0], ['link', 0]]);
+  assert.deepEqual(haptics, ['open', 'open']);
+  assertIconButton(byLabel(root, tr('schedule.lesson_editor.slot_edit', { number: 1 })), { icon: 'PencilSimple' });
+});
+
+test('choice chips in the main screen use the control tokens and the on-accent text color', async t => {
+  const root = await render(t, 'screens/MainScreen.jsx', mainProps({
+    scheduleRepeat: 2, recurrenceSelection: { mode: 'all', weeks: [1, 2] }, timeSlots: [], nextSlot: null,
+    getArrayData: () => ({ array: ['x'] }),
+  }));
+  await press(buttons(root).find(node => node.props.accessibilityLabel?.startsWith(tr('schedule.lesson_editor.repeat_label'))));
+  const chips = root.findAllByProps({ accessibilityRole: 'radio' });
+  assert.ok(chips.length >= 2);
+  for (const chip of chips) assert.deepEqual([flat(chip.props.style).minHeight, flat(chip.props.style).borderRadius], [CONTROL_HEIGHT.md, RADIUS.control]);
+  const selected = chips.find(chip => chip.props.accessibilityState.selected);
+  assert.equal(flat(selected.findByType('Text').props.style).color, colors.textOnAccent);
+});
+
+test('the editor folder has no hard-coded danger reds and no leftover hand-made action button styles', () => {
+  const files = fs.readdirSync(editorDir, { recursive: true }).filter(file => /\.jsx$/.test(file));
+  assert.ok(files.length >= 13);
+  const red = /#(?:FF3B30|DC2626|EF4444|FF4444|FF453A|E5484D|FF6B6B|B91C1C)(?:[0-9a-f]{2})?\b/i;
+  const handMade = /\b(?:deleteBtn|deleteEntityButton|removeButton|addContactButton|slotAction|clearButton)\s*:\s*\{[^}]*(?:minHeight|width)/;
+  for (const file of files) {
+    const source = fs.readFileSync(path.join(editorDir, file), 'utf8');
+    assert.doesNotMatch(source, red, `${file}: use themeColors.dangerColor / dangerSoft`);
+    assert.doesNotMatch(source, handMade, `${file}: use AppButton or IconButton`);
+  }
+});

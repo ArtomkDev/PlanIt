@@ -25,6 +25,7 @@ export default {
             Theme: 'theme',
             Navigation: 'navigation',
             Language: 'language',
+            General: 'general',
             ResetDB: 'reset',
             AboutApp: 'about',
             LegalDocument: 'legal/:documentType',

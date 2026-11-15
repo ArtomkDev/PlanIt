@@ -19,10 +19,12 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import themes from "../../../config/themes";
+import { SPACE, TYPE } from "../../../config/uiTokens";
 import { useNotificationDrawer } from "../../../context/NotificationDrawerContext";
 import { useScheduleData } from "../../../context/ScheduleProvider";
 import useNotifications from "../../../hooks/useNotifications";
 import useReducedMotionPreference from "../../../hooks/useReducedMotionPreference";
+import IconButton from "../../../components/ui/IconButton";
 import MorphingLoader from "../../../components/ui/MorphingLoader";
 import { t, getLocale, formatText as interpolate } from "../../../utils/i18n";
 import { triggerHaptic } from "../../../utils/haptics";
@@ -66,7 +68,7 @@ const configureCardLayoutAnimation = () => {
   }
 };
 
-export default function NotificationInboxPanel({ backgroundColor }) {
+export default function NotificationInboxPanel({ backgroundColor, compact = false }) {
   const { user, global, lang } = useScheduleData();
   const { drawerContentInset } = useNotificationDrawer();
   const insets = useSafeAreaInsets();
@@ -82,6 +84,9 @@ export default function NotificationInboxPanel({ backgroundColor }) {
   const [mode, accent] = global?.theme || ["light", "blue"];
   const themeColors = themes.getColors(mode, accent);
   const resolvedBackgroundColor = backgroundColor || themeColors.backgroundColor;
+  const topPadding = compact ? SPACE.md : Math.max(insets.top, 8) + 8;
+  const sidePadding = compact ? SPACE.lg : 24;
+  const leadingPadding = compact ? sidePadding : drawerContentInset + 24;
 
   const formatDate = useCallback((value) => {
     const ms = timestampToMs(value);
@@ -270,13 +275,14 @@ export default function NotificationInboxPanel({ backgroundColor }) {
         style={[
           styles.topBar,
           {
-            paddingTop: Math.max(insets.top, 8) + 8,
-            paddingLeft: drawerContentInset + 28,
+            paddingTop: topPadding,
+            paddingLeft: compact ? sidePadding : leadingPadding + 4,
+            paddingRight: compact ? sidePadding : 20,
           },
         ]}
       >
         <View style={styles.titleGroup}>
-          <Text style={[styles.title, { color: themeColors.textColor }]} numberOfLines={1}>
+          <Text style={[styles.title, compact && styles.titleCompact, { color: themeColors.textColor }]} numberOfLines={1}>
             {t("settings.menu.notifications.title", lang)}
           </Text>
           {unreadCount > 0 && (
@@ -289,19 +295,16 @@ export default function NotificationInboxPanel({ backgroundColor }) {
         </View>
 
         {unreadCount > 0 ? (
-          <TouchableOpacity
-            accessibilityRole="button"
+          <IconButton
+            icon={CheckCircle}
+            iconSize={21}
+            iconWeight="bold"
+            variant="tinted"
+            themeColors={themeColors}
             accessibilityLabel={t("settings.notifications.mark_all_read", lang)}
-            activeOpacity={0.72}
+            loading={markingAll}
             onPress={handleMarkAllAsRead}
-            style={[styles.headerAction, { backgroundColor: themeColors.accentColor + "15" }]}
-          >
-            <CheckCircle
-              size={21}
-              color={markingAll ? themeColors.textColor3 : themeColors.accentTextColor}
-              weight="bold"
-            />
-          </TouchableOpacity>
+          />
         ) : (
           <View style={styles.headerActionPlaceholder} />
         )}
@@ -311,8 +314,8 @@ export default function NotificationInboxPanel({ backgroundColor }) {
         contentContainerStyle={[
           styles.content,
           {
-            paddingLeft: drawerContentInset + 24,
-            paddingRight: 24,
+            paddingLeft: leadingPadding,
+            paddingRight: sidePadding,
           },
         ]}
         keyboardShouldPersistTaps="handled"
@@ -349,13 +352,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-between",
   },
-  headerAction: {
-    width: 44,
-    height: 44,
-    borderRadius: 19,
-    alignItems: "center",
-    justifyContent: "center",
-  },
   headerActionPlaceholder: {
     width: 44,
     height: 44,
@@ -374,6 +370,8 @@ const styles = StyleSheet.create({
     fontWeight: "800",
     letterSpacing: 0,
   },
+  // The popover is a compact surface, so its title takes the shared title role.
+  titleCompact: { ...TYPE.title },
   unreadCountBadge: {
     minWidth: 22,
     height: 22,
@@ -383,7 +381,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 7,
   },
   unreadCountText: {
-    color: "#fff",
     fontSize: 12,
     fontWeight: "800",
   },

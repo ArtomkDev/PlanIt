@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Platform } from 'react-native';
+import { View, Text, StyleSheet, Platform } from 'react-native';
 import { EnvelopeSimple, LockKey, Trash, User } from 'phosphor-react-native';
 import { useNavigation, useIsFocused } from '@react-navigation/native';
 import { GoogleAuthProvider, OAuthProvider, linkWithPopup } from 'firebase/auth';
@@ -10,9 +10,11 @@ import { useScheduleData } from '../../../../context/ScheduleProvider';
 import { useAppDialog } from '../../../../context/AppDialogContext';
 import themes from '../../../../config/themes';
 import { t } from '../../../../utils/i18n';
+import AppButton from '../../../../components/ui/AppButton';
 import MorphingLoader from '../../../../components/ui/MorphingLoader';
 import { AppleIcon, GoogleIcon } from '../../../../components/ui/BrandIcons';
 import SettingsScreenLayout from '../../../../layouts/SettingsScreenLayout';
+import { useSettingsPresentation } from '../../../../layouts/SettingsPresentationContext';
 import { getLinkedProviders, unlinkProvider, linkGoogleAccount, linkAppleAccount } from '../../../../auth/authServices';
 
 import SettingsGroup from '../../../../components/ui/SettingsKit/SettingsGroup';
@@ -34,6 +36,7 @@ export default function AccountSettings() {
   const dialog = useAppDialog();
   const navigation = useNavigation();
   const isFocused = useIsFocused();
+  const { embedded } = useSettingsPresentation();
 
   const [mode, accent] = global?.theme || ['light', 'blue'];
   const themeColors = themes.getColors(mode, accent);
@@ -148,27 +151,21 @@ export default function AccountSettings() {
 
   const renderProviderStatus = (isLinked, providerId, onLink) => {
     if (isProcessing === providerId) {
-      return <MorphingLoader size={24} />;
+      return <View style={styles.providerAction}><MorphingLoader size={24} /></View>;
     }
 
+    const providerName = providerId === 'apple.com' ? 'Apple' : 'Google';
     if (isLinked) {
       return (
-        <TouchableOpacity accessibilityRole="button" accessibilityLabel={`${t('settings.account_settings.unlink_btn', lang)} ${providerId === 'apple.com' ? 'Apple' : 'Google'}`} onPress={() => handleUnlink(providerId)} style={styles.unlinkButton}>
-          <Text style={styles.unlinkButtonText}>{t('settings.account_settings.unlink_btn', lang)}</Text>
-        </TouchableOpacity>
+        <AppButton variant="dangerSoft" themeColors={themeColors} style={styles.providerAction} label={t('settings.account_settings.unlink_btn', lang)}
+          accessibilityLabel={`${t('settings.account_settings.unlink_btn', lang)} ${providerName}`} onPress={() => handleUnlink(providerId)} />
       );
     }
 
     return (
-      <TouchableOpacity
-        onPress={onLink}
-        accessibilityRole="button"
-        accessibilityLabel={`${t('settings.account_settings.link_btn', lang)} ${providerId === 'apple.com' ? 'Apple' : 'Google'}`}
-        style={[styles.linkButton, isNativeDisabled && { opacity: 0.5 }]}
-        activeOpacity={isNativeDisabled ? 1 : 0.7}
-      >
-        <Text style={styles.linkButtonText}>{t('settings.account_settings.link_btn', lang)}</Text>
-      </TouchableOpacity>
+      <AppButton themeColors={themeColors} label={t('settings.account_settings.link_btn', lang)}
+        accessibilityLabel={`${t('settings.account_settings.link_btn', lang)} ${providerName}`}
+        style={[styles.providerAction, isNativeDisabled && styles.unavailable]} onPress={onLink} />
     );
   };
 
@@ -184,7 +181,7 @@ export default function AccountSettings() {
 
   return (
     <SettingsScreenLayout contentContainerStyle={styles.contentContainer}>
-      <View style={styles.header}>
+      <View style={[styles.header, embedded && styles.profileCard]}>
         <View style={styles.avatar}>
           <Text style={styles.avatarText}>{initial}</Text>
         </View>
@@ -227,6 +224,7 @@ export default function AccountSettings() {
       >
         <SettingsRow
           icon={GoogleIcon}
+          iconBgColor="transparent"
           label="Google"
           showCaret={false}
           themeColors={themeColors}
@@ -236,6 +234,7 @@ export default function AccountSettings() {
           <SettingsRow
             icon={AppleIcon}
             iconColor={themeColors.textColor}
+            iconBgColor="transparent"
             label="Apple"
             showCaret={false}
             themeColors={themeColors}
@@ -286,6 +285,14 @@ const getStyles = (themeColors) => StyleSheet.create({
     marginBottom: 32,
     paddingHorizontal: 20
   },
+  profileCard: {
+    borderRadius: 18,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: themeColors.borderColor,
+    backgroundColor: themeColors.backgroundColor2,
+    paddingVertical: 24,
+    marginBottom: 20,
+  },
   avatar: {
     width: 80,
     height: 80,
@@ -319,28 +326,9 @@ const getStyles = (themeColors) => StyleSheet.create({
     textAlign: 'center',
     width: '100%'
   },
-  linkButton: {
-    backgroundColor: themeColors.accentColor,
-    paddingVertical: 6,
-    paddingHorizontal: 12,
-    borderRadius: 16
-  },
-  linkButtonText: {
-    fontSize: 12,
-    color: '#FFFFFF',
-    fontWeight: '600'
-  },
-  unlinkButton: {
-    backgroundColor: 'transparent',
-    paddingVertical: 6,
-    paddingHorizontal: 12,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: '#FF3B30'
-  },
-  unlinkButtonText: {
-    fontSize: 12,
-    color: '#FF3B30',
-    fontWeight: '600'
+  // Both actions share one width, so the buttons of the rows line up.
+  providerAction: { width: 120, alignItems: 'center', justifyContent: 'center' },
+  unavailable: {
+    opacity: 0.5
   },
 });

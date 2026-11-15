@@ -1,10 +1,19 @@
 import React, { useEffect, useRef } from "react";
-import { Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Animated, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { DURATION, EXIT_DURATION } from "../../config/motion";
+import { SURFACE } from "../../config/uiTokens";
+import usePresence from "../../hooks/usePresence";
+import DialogCard, { DialogScrim, getDialogMotionStyle } from "./DialogCard";
 
 const DANGER_COLOR = "#FF3B30";
 
 export default function AppDialog({ dialog, visible, themeColors, reduceMotion, onAction, onDismiss }) {
   const initialFocusRef = useRef(null);
+  const { mounted, progress } = usePresence(visible, {
+    enterDuration: DURATION.slow,
+    exitDuration: EXIT_DURATION.slow,
+    reduceMotion,
+  });
   const actions = dialog?.actions || [];
   const stacked = actions.length > 2;
   const orderedActions = stacked
@@ -16,6 +25,18 @@ export default function AppDialog({ dialog, visible, themeColors, reduceMotion, 
     const frame = requestAnimationFrame(() => initialFocusRef.current?.focus?.());
     return () => cancelAnimationFrame(frame);
   }, [dialog, visible]);
+
+  // Capturing Escape first keeps a sheet under the dialog from closing with the same key press.
+  useEffect(() => {
+    if (Platform.OS !== "web" || !visible || typeof document === "undefined") return undefined;
+    const onKeyDown = (event) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      onDismiss();
+    };
+    document.addEventListener("keydown", onKeyDown, true);
+    return () => document.removeEventListener("keydown", onKeyDown, true);
+  }, [onDismiss, visible]);
 
   if (!dialog) return null;
 
@@ -31,27 +52,27 @@ export default function AppDialog({ dialog, visible, themeColors, reduceMotion, 
   return (
     <Modal
       transparent
-      visible={visible}
-      animationType={reduceMotion ? "none" : "fade"}
-      onRequestClose={onDismiss}
+      visible={mounted}
+      animationType="none"
+      onRequestClose={Platform.OS === "web" ? undefined : onDismiss}
       statusBarTranslucent
       navigationBarTranslucent
     >
       <View style={styles.root}>
-        <Pressable
-          style={[StyleSheet.absoluteFill, styles.backdrop]}
-          onPress={onDismiss}
-          accessible={false}
-          focusable={false}
-          importantForAccessibility="no"
-          testID="app-dialog-backdrop"
-        />
-        <View
+        <DialogScrim progress={progress} color={themeColors.scrimColor} onPress={onDismiss} testID="app-dialog-backdrop" />
+        <DialogCard
+          as={Animated.View}
+          surface
+          wide={false}
           accessibilityViewIsModal
           role="alertdialog"
           aria-modal
           aria-label={dialog.title || dialog.message}
-          style={[styles.card, { backgroundColor: themeColors.backgroundColor2, borderColor: themeColors.borderColor }]}
+          style={[
+            styles.card,
+            { backgroundColor: themeColors.backgroundColor2, borderColor: themeColors.borderColor },
+            getDialogMotionStyle(progress, reduceMotion),
+          ]}
           testID="app-dialog"
         >
           {!!dialog.title && (
@@ -87,7 +108,7 @@ export default function AppDialog({ dialog, visible, themeColors, reduceMotion, 
               );
             })}
           </View>
-        </View>
+        </DialogCard>
       </View>
     </Modal>
   );
@@ -100,15 +121,10 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     padding: 24,
   },
-  backdrop: {
-    backgroundColor: "rgba(0,0,0,0.5)",
-  },
   card: {
     width: "100%",
-    maxWidth: 400,
+    maxWidth: SURFACE.dialogWidth.sm,
     maxHeight: "86%",
-    borderRadius: 24,
-    borderWidth: StyleSheet.hairlineWidth,
     paddingHorizontal: 22,
     paddingTop: 22,
     paddingBottom: 18,

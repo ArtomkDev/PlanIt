@@ -5,8 +5,8 @@ import { triggerHaptic } from "../../../utils/haptics";
 const isAndroid = Platform.OS === "android";
 
 export default function SettingsActionRow({ icon: Icon, label, onPress, danger = false, themeColors }) {
-  const color = danger ? '#FF3B30' : themeColors.accentTextColor;
-  const bg = danger ? '#FF3B3015' : (isAndroid ? themeColors.accentColor + '08' : 'transparent');
+  const color = danger ? themeColors.dangerColor : themeColors.accentTextColor;
+  const bg = danger ? themeColors.dangerSoft : (isAndroid ? themeColors.accentColor + '08' : 'transparent');
   const borderStyle = isAndroid ? 'solid' : (danger ? 'solid' : 'dashed');
 
   const handlePress = () => {
@@ -31,7 +31,7 @@ export default function SettingsActionRow({ icon: Icon, label, onPress, danger =
     >
       <View style={styles.content}>
         {Icon && (
-          <View style={[styles.iconContainer, { backgroundColor: danger ? '#FF3B3015' : themeColors.accentColor + '15' }]}>
+          <View style={[styles.iconContainer, { backgroundColor: danger ? themeColors.dangerSoft : themeColors.accentColor + '15' }]}>
             <Icon size={20} color={danger ? color : themeColors.accentColor} weight={isAndroid ? "regular" : "bold"} />
           </View>
         )}

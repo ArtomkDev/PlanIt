@@ -6,6 +6,7 @@ import useAppTheme from '../../hooks/useAppTheme';
 import { useAppDialog } from '../../context/AppDialogContext';
 import { useScheduleData } from '../../context/ScheduleProvider';
 import MorphingLoader from '../../components/ui/MorphingLoader';
+import { CONTROL_HEIGHT, RADIUS } from '../../config/uiTokens';
 import { t } from '../../utils/i18n';
 import { setManualLogin } from '../../utils/authFlags';
 import { triggerHaptic } from '../../utils/haptics';
@@ -238,7 +239,7 @@ const SocialAuthButtons = ({ onAuthSuccess, onAuthError, onBeforeAuth, disabled 
                     ? AppleAuthentication.AppleAuthenticationButtonStyle.WHITE
                     : AppleAuthentication.AppleAuthenticationButtonStyle.BLACK
                 }
-                cornerRadius={12}
+                cornerRadius={RADIUS.button}
                 style={styles.nativeAppleButton}
                 onPress={handleAppleAuth}
               />
@@ -282,9 +283,9 @@ const styles = StyleSheet.create({
   divider: { flex: 1, height: 1 },
   dividerText: { marginHorizontal: 15, fontSize: 14, fontWeight: '500' },
   buttonsRow: { flexDirection: 'row', gap: 12 },
-  socialButton: { 
-    flex: 1, height: 50, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', 
-    borderRadius: 12, borderWidth: 1, gap: 10,
+  socialButton: {
+    flex: 1, height: CONTROL_HEIGHT.lg, flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
+    borderRadius: RADIUS.button, borderWidth: 1, gap: 10,
     ...Platform.select({
       web: { cursor: 'pointer', transition: 'opacity 160ms ease, transform 160ms ease' },
     })
@@ -292,20 +293,20 @@ const styles = StyleSheet.create({
   socialButtonText: { fontSize: 16, fontWeight: '600' },
   nativeAppleButtonWrapper: {
     flex: 1,
-    height: 50,
-    borderRadius: 12,
+    height: CONTROL_HEIGHT.lg,
+    borderRadius: RADIUS.button,
     overflow: 'hidden',
   },
   nativeAppleButton: {
     width: '100%',
-    height: 50,
+    height: CONTROL_HEIGHT.lg,
   },
   nativeAppleLoading: {
     width: '100%',
-    height: 50,
+    height: CONTROL_HEIGHT.lg,
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: 12,
+    borderRadius: RADIUS.button,
   },
 });
 

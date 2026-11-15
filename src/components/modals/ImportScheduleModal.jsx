@@ -1,30 +1,47 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   View, Text, TouchableOpacity, StyleSheet,
-  Keyboard
+  Keyboard, Platform
 } from "react-native";
 import { BottomSheetTextInput } from "@gorhom/bottom-sheet";
-import { DownloadSimple, X } from "phosphor-react-native";
+import { DownloadSimple, FileArrowUp } from "phosphor-react-native";
 import { useScheduleActions, useScheduleData } from "../../context/ScheduleProvider";
 import { fetchSharedSchedule, getSharedScheduleErrorKey } from "../../services/shareService";
 import { sanitizeImportedSchedule } from "../../utils/scheduleValidation";
 import themes from "../../config/themes";
 import { t } from "../../utils/i18n";
 import BottomSheet, { SheetScrollView } from "../ui/BottomSheet";
-import MorphingLoader from "../ui/MorphingLoader";
+import AppButton from "../ui/AppButton";
+import CloseButton from "../ui/CloseButton";
+import AppTextInput from "../ui/AppTextInput";
+import { useBottomSheetPresentation } from "../../context/BottomSheetPresentationContext";
 import { triggerHaptic } from "../../utils/haptics";
 import SharedSchedulePreview from "../schedule/SharedSchedulePreview";
+import ScheduleCodeReveal from "../schedule/ScheduleCodeReveal";
+
+const MAX_IMPORT_FILE_BYTES = 8 * 1024 * 1024;
+// Shared schedules get codes of at least eight characters.
+const MIN_CODE_LENGTH = 8;
+// A dialog holds the code form at its own height and grows only for the preview; the web adds the file row.
+const FORM_DIALOG_HEIGHT = Platform.OS === "web" ? 470 : 390;
 
 export default function ImportScheduleModal({ visible, onClose, initialCode = "" }) {
   const { global, lang } = useScheduleData();
   const { addSchedule, setGlobalDraft } = useScheduleActions();
+  const { usesDialogs } = useBottomSheetPresentation();
+  // Dialogs render outside the bottom-sheet context, which BottomSheetTextInput requires.
+  const CodeInput = usesDialogs ? AppTextInput : BottomSheetTextInput;
   const [mode, accent] = global?.theme || ["light", "blue"];
   const themeColors = themes.getColors(mode, accent);
 
   const [code, setCode] = useState(initialCode);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
+  const [fileError, setFileError] = useState(null);
   const [previewData, setPreviewData] = useState(null);
+  const [fileOver, setFileOver] = useState(false);
+  const fileInput = useRef(null);
+  const codeInput = useRef(null);
   const lastAutoFetchedCodeRef = useRef("");
   const requestIdRef = useRef(0);
   const importedRef = useRef(false);
@@ -36,15 +53,14 @@ export default function ImportScheduleModal({ visible, onClose, initialCode = ""
       setLoading(false);
       setCode('');
       setError(null);
+      setFileError(null);
       setPreviewData(null);
+      setFileOver(false);
     }
     return () => { requestIdRef.current += 1; };
   }, [visible]);
 
   const fetchSchedulePreview = useCallback(async (rawCode, options = {}) => {
-    if (options.dismissKeyboard !== false) {
-      Keyboard.dismiss();
-    }
     const nextCode = String(rawCode || "").trim();
     if (!nextCode) {
       triggerHaptic("warning");
@@ -56,6 +72,8 @@ export default function ImportScheduleModal({ visible, onClose, initialCode = ""
     try {
       const data = await fetchSharedSchedule(nextCode);
       if (requestId !== requestIdRef.current) return;
+      // The keyboard goes only once there is a preview; after a failed search the code stays ready to fix.
+      if (options.dismissKeyboard !== false) Keyboard.dismiss();
       setPreviewData(data);
       triggerHaptic("success");
     } catch (err) {
@@ -81,17 +99,49 @@ export default function ImportScheduleModal({ visible, onClose, initialCode = ""
     }
   }, [visible, initialCode, fetchSchedulePreview]);
 
+  // A failed search hands the field back, so the code can be corrected right away.
+  useEffect(() => {
+    if (visible && error && !previewData) codeInput.current?.focus();
+  }, [visible, error, previewData]);
+
   const handleFetch = () => {
-    if (!loading && code.trim().length >= 5) fetchSchedulePreview(code);
+    if (loading) return;
+    if (code.trim().length < MIN_CODE_LENGTH) {
+      triggerHaptic("warning");
+      setError(t("share.code_too_short", lang, { count: MIN_CODE_LENGTH }));
+      return;
+    }
+    fetchSchedulePreview(code);
+  };
+
+  const readFile = async (file) => {
+    if (!file) return;
+    const requestId = ++requestIdRef.current;
+    setLoading(true);
+    setError(null);
+    setFileError(null);
+    try {
+      if (file.size > MAX_IMPORT_FILE_BYTES) throw new Error("file_size");
+      const scheduleData = sanitizeImportedSchedule(JSON.parse(await file.text()));
+      if (requestId !== requestIdRef.current) return;
+      setPreviewData({ scheduleName: scheduleData.name, scheduleData, fromFile: true });
+      triggerHaptic("success");
+    } catch (err) {
+      if (requestId !== requestIdRef.current) return;
+      triggerHaptic("error");
+      setFileError(t(err.message === "file_size" ? "share.import_file_size" : "share.import_file_invalid", lang));
+    } finally {
+      if (requestId === requestIdRef.current) setLoading(false);
+    }
   };
 
   const handleImport = () => {
     if (!previewData || importedRef.current) return;
     try {
-      const newSchedule = sanitizeImportedSchedule(previewData.scheduleData);
-      importedRef.current = true;
+      const newSchedule = previewData.fromFile ? previewData.scheduleData : sanitizeImportedSchedule(previewData.scheduleData);
       addSchedule(newSchedule);
       setGlobalDraft(prev => ({ ...prev, currentScheduleId: newSchedule.id }));
+      importedRef.current = true;
       triggerHaptic("success");
       resetAndClose(false);
     } catch (err) {
@@ -111,31 +161,37 @@ export default function ImportScheduleModal({ visible, onClose, initialCode = ""
     if (withHaptic) triggerHaptic("sheetClose");
     setCode("");
     setError(null);
+    setFileError(null);
     setPreviewData(null);
     onClose();
   };
+
+  const errorText = (message) => message && (
+    <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={[styles.errorText, { color: themeColors.dangerColor }]}>{message}</Text>
+  );
+  const compactDialog = usesDialogs && !previewData;
 
   return (
     <BottomSheet
       visible={visible}
       onClose={resetAndClose}
-      snapPoints={["72%", "94%"]}
-      initialSnapIndex={1}
-      maxWidth={620}
+      snapPoints={compactDialog ? [FORM_DIALOG_HEIGHT] : ["72%", "94%"]}
+      initialSnapIndex={compactDialog ? 0 : 1}
+      maxWidth={600}
       keyboardBehavior="extend"
       backgroundColor={themeColors.backgroundColor}
       handleColor={themeColors.textColor3}
       accessibilityLabel={initialCode ? t("share.open_title", lang) : t("share.import_title", lang)}
       closeAccessibilityLabel={t("common.close", lang)}
       testID="import-schedule-sheet"
+      // A dialog opens ready for typing; a phone sheet waits for a tap before raising the keyboard.
+      initialFocusRef={initialCode ? undefined : codeInput}
     >
             <View style={[styles.header, { borderBottomColor: themeColors.borderColor }]}>
               <Text style={[styles.title, { color: themeColors.textColor }]}>
                 {initialCode ? t("share.open_title", lang) : t("share.import_title", lang)}
               </Text>
-              <TouchableOpacity onPress={resetAndClose} style={styles.closeButton} accessibilityRole="button" accessibilityLabel={t('common.close', lang)}>
-                <X size={24} color={themeColors.textColor} weight="bold" />
-              </TouchableOpacity>
+              <CloseButton onPress={resetAndClose} themeColors={themeColors} accessibilityLabel={t('common.close', lang)} />
             </View>
 
             <SheetScrollView
@@ -151,35 +207,73 @@ export default function ImportScheduleModal({ visible, onClose, initialCode = ""
                   </Text>
                   
                   <View style={styles.inputWrapper}>
-                    <BottomSheetTextInput
+                    <CodeInput
+                      ref={codeInput}
                       accessibilityLabel={t('share.enter_code', lang)}
-                      placeholder="ABCDE"
-                      placeholderTextColor={themeColors.textColor2}
                       editable={!loading}
-                      style={[styles.input, { backgroundColor: themeColors.backgroundColor2, color: themeColors.textColor, borderColor: error ? "#FF3B30" : themeColors.borderColor }]}
+                      style={[styles.input, { backgroundColor: themeColors.backgroundColor2, color: themeColors.textColor, borderColor: error ? themeColors.dangerColor : themeColors.borderColor }]}
                       value={code}
-                      onChangeText={(text) => { setCode(text); setError(null); }}
+                      onChangeText={(text) => { setCode(text.toUpperCase()); setError(null); }}
                       autoCapitalize="characters"
                       maxLength={256}
                       autoCorrect={false}
                       returnKeyType="search"
+                      submitBehavior="submit"
+                      blurOnSubmit={false}
                       onSubmitEditing={handleFetch}
                     />
+                    {!code && (
+                      <View style={styles.codeExample}>
+                        <ScheduleCodeReveal decorative color={themeColors.textColor2} fontSize={22} letterSpacing={3} />
+                      </View>
+                    )}
                   </View>
-                  
-                  {error && <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.errorText}>{error}</Text>}
+                  {errorText(error)}
 
-                  <TouchableOpacity
-                    accessibilityRole="button"
+                  <AppButton
+                    variant="primary" size="lg" fullWidth themeColors={themeColors}
+                    label={t("share.find_btn", lang)}
                     accessibilityLabel={t('share.find_btn', lang)}
-                    accessibilityState={{ disabled: loading || code.trim().length < 5, busy: loading }}
-                    style={[styles.primaryBtn, { backgroundColor: themeColors.accentColor, opacity: loading || code.trim().length < 5 ? 0.5 : 1 }]}
+                    loading={loading}
+                    disabled={loading}
                     onPress={handleFetch}
-                    disabled={loading || code.trim().length < 5}
-                  >
-                    {loading && <MorphingLoader size={24} />}
-                    <Text style={[styles.primaryBtnText, { color: themeColors.textOnAccent }]}>{t("share.find_btn", lang)}</Text>
-                  </TouchableOpacity>
+                    style={styles.buttonSpacing}
+                  />
+                  {Platform.OS === "web" && !initialCode && React.createElement("div", {
+                    onDragOver: event => {
+                      if (!Array.from(event.dataTransfer.types).includes("Files")) return;
+                      event.preventDefault();
+                      event.dataTransfer.dropEffect = "copy";
+                      setFileOver(true);
+                    },
+                    onDragLeave: event => {
+                      if (!event.currentTarget.contains(event.relatedTarget)) setFileOver(false);
+                    },
+                    onDrop: event => {
+                      event.preventDefault();
+                      setFileOver(false);
+                      readFile(event.dataTransfer.files[0]);
+                    },
+                    style: {
+                      marginTop: 20, borderRadius: 16,
+                      border: `1px dashed ${fileOver ? themeColors.accentColor : themeColors.borderColor}`,
+                      backgroundColor: fileOver ? themeColors.accentColorLight : themeColors.backgroundColor2,
+                    },
+                  },
+                  React.createElement("input", {
+                    ref: fileInput, type: "file", accept: ".json,application/json", hidden: true,
+                    onChange: event => {
+                      readFile(event.currentTarget.files[0]);
+                      event.currentTarget.value = "";
+                    },
+                  }),
+                  <TouchableOpacity accessibilityRole="button" onPress={() => fileInput.current?.click()} style={styles.fileButton}>
+                    <View style={[styles.fileIcon, { backgroundColor: themeColors.accentSoft }]}>
+                      <FileArrowUp size={20} color={themeColors.accentTextColor} weight="bold" />
+                    </View>
+                    <Text style={[styles.fileText, { color: themeColors.textColor }]}>{t("share.import_file", lang)}</Text>
+                  </TouchableOpacity>)}
+                  {errorText(fileError)}
                 </>
               ) : (
                 <View style={styles.previewContainer}>
@@ -187,23 +281,25 @@ export default function ImportScheduleModal({ visible, onClose, initialCode = ""
                     <Text style={[styles.previewLabel, { color: themeColors.textColor2 }]}>{t("common.schedule_name", lang)}</Text>
                     <Text style={[styles.previewValue, { color: themeColors.textColor }]}>{previewData.scheduleName}</Text>
                     
-                    <Text style={[styles.previewLabel, { color: themeColors.textColor2, marginTop: 16 }]}>{t("share.author", lang)}</Text>
-                    <Text style={[styles.previewValue, { color: themeColors.textColor }]}>{previewData.ownerName}</Text>
+                    {previewData.ownerName && <>
+                      <Text style={[styles.previewLabel, { color: themeColors.textColor2, marginTop: 16 }]}>{t("share.author", lang)}</Text>
+                      <Text style={[styles.previewValue, { color: themeColors.textColor }]}>{previewData.ownerName}</Text>
+                    </>}
                   </View>
 
                   <Text style={[styles.previewHint, { color: themeColors.textColor2 }]}>{t("share.preview_hint", lang)}</Text>
                   <SharedSchedulePreview key={previewData.id || code} schedule={previewData.scheduleData} lang={lang} themeColors={themeColors} />
-                  <TouchableOpacity
-                    accessibilityRole="button"
+                  <AppButton
+                    variant="primary" size="lg" fullWidth themeColors={themeColors}
+                    icon={DownloadSimple}
+                    label={t("share.add_to_account_btn", lang)}
                     accessibilityLabel={t('share.add_to_account_btn', lang)}
-                    style={[styles.primaryBtn, { backgroundColor: themeColors.accentColor, flexDirection: "row", gap: 10 }]}
                     onPress={handleImport}
-                  >
-                    <DownloadSimple size={22} color={themeColors.textOnAccent} weight="bold" />
-                    <Text style={[styles.primaryBtnText, { color: themeColors.textOnAccent }]}>{t("share.add_to_account_btn", lang)}</Text>
-                  </TouchableOpacity>
+                    style={styles.buttonSpacing}
+                  />
                 </View>
               )}
+              {!!previewData && errorText(error)}
             </SheetScrollView>
     </BottomSheet>
   );
@@ -213,14 +309,16 @@ const styles = StyleSheet.create({
   scrollView: { flex: 1 },
   header: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingHorizontal: 20, paddingBottom: 16, borderBottomWidth: StyleSheet.hairlineWidth },
   title: { flex: 1, fontSize: 20, fontWeight: "700" },
-  closeButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   content: { padding: 20, paddingBottom: 40 },
   label: { fontSize: 14, fontWeight: "600", marginBottom: 12, textTransform: "uppercase", letterSpacing: 0.5 },
   inputWrapper: { position: "relative", justifyContent: "center", marginBottom: 8 },
+  codeExample: { ...StyleSheet.absoluteFillObject, alignItems: "center", justifyContent: "center", pointerEvents: "none" },
   input: { height: 64, borderRadius: 16, borderWidth: 1, paddingHorizontal: 20, fontSize: 22, fontWeight: "800", letterSpacing: 3, textAlign: "center" },
-  errorText: { color: "#FF3B30", fontSize: 14, textAlign: "center", marginTop: 4, fontWeight: "600" },
-  primaryBtn: { width: "100%", paddingVertical: 16, borderRadius: 16, alignItems: "center", justifyContent: "center", marginTop: 24 },
-  primaryBtnText: { color: "#fff", fontSize: 16, fontWeight: "700" },
+  fileButton: { minHeight: 64, padding: 12, gap: 12, flexDirection: "row", alignItems: "center" },
+  fileIcon: { width: 40, height: 40, borderRadius: 10, alignItems: "center", justifyContent: "center" },
+  fileText: { flex: 1, fontSize: 14, fontWeight: "600" },
+  errorText: { fontSize: 14, textAlign: "center", marginTop: 8, fontWeight: "600" },
+  buttonSpacing: { marginTop: 24 },
   previewContainer: { alignItems: "center" },
   previewHint: { fontSize: 14, lineHeight: 21, marginVertical: 12 },
   previewCard: { width: "100%", padding: 24, borderRadius: 16, borderWidth: 1, marginBottom: 10 },

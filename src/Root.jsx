@@ -34,6 +34,7 @@ import { getLocalSchedule } from './utils/storage';
 import { releaseAttachmentObjectUrls } from './services/attachmentService';
 import { WEBSITE_URL, WEB_APP_URL } from './config/website.cjs';
 import mainLayoutLinking from './navigation/mainLayoutLinking';
+import { getSettingsRouteTitleKey } from './layouts/SettingsPresentationContext';
 import { clearWidgetScheduleData, syncWidgetPushSubscription } from './widgets/widgetService';
 import { readSharedScheduleImport, clearSharedScheduleImport, resolveSharedScheduleImportUrl } from './services/shareService';
 import { claimEntryLegalAcceptance, hasLegalAcceptance } from './services/legalAcceptanceService';
@@ -68,7 +69,22 @@ const linking = {
   },
 };
 
-const documentTitle = { formatter: () => 'PlanIt' };
+const APP_TITLE = 'PlanIt';
+const SECTION_TITLE_KEYS = {
+  ScheduleTab: 'common.schedule',
+  TasksTab: 'common.tasks',
+  SettingsOverview: 'common.settings',
+  ScheduleEditorScreen: 'settings.layer.current_schedule',
+  AboutApp: 'settings.sections.about',
+  LegalDocument: 'settings.layer.legal',
+  Auth: 'settings.layer.sign_in',
+};
+
+// Browser tabs name the open section, e.g. "Розклад · PlanIt" or "Теми · PlanIt".
+const getDocumentTitle = (routeName, lang) => {
+  const key = SECTION_TITLE_KEYS[routeName] || getSettingsRouteTitleKey(routeName, true);
+  return key ? `${t(key, lang)} · ${APP_TITLE}` : APP_TITLE;
+};
 
 function StartupScreen({ colors, lang, style }) {
   return (
@@ -129,9 +145,14 @@ const ThemedNavigationContainer = React.forwardRef(function ThemedNavigationCont
 export default function RootApp() {
   const [user, setUser] = useState(null);
   const [guest, setGuest] = useState(false);
+  // A guest who opened sign-in from the app can go back to the same guest session until an account signs in.
+  const [guestExited, setGuestExited] = useState(false);
   const [authResolved, setAuthResolved] = useState(false);
   const [hasInitialLayout, setHasInitialLayout] = useState(false);
   const { lang, isLangLoading } = useAppLanguage();
+  const documentTitle = useMemo(() => ({
+    formatter: (_options, route) => getDocumentTitle(route?.name, lang),
+  }), [lang]);
   const { colors: systemColors } = useSystemThemeColors();
 
   const wasLoggedIn = useRef(false);
@@ -203,6 +224,7 @@ export default function RootApp() {
           const shouldCreateLoginNotification = consumeManualLogin();
           setUser(firebaseUser);
           setGuest(false);
+          setGuestExited(false);
           setAuthResolved(true); 
           setCrashlyticsUser(firebaseUser.uid);
           syncRestoreCredential(firebaseUser).catch(console.error);
@@ -283,6 +305,12 @@ export default function RootApp() {
 
   const handleExitGuest = () => {
     setGuest(false);
+    setGuestExited(true);
+  };
+
+  const returnToGuest = () => {
+    setGuestExited(false);
+    setGuest(true);
   };
 
   return (
@@ -348,7 +376,8 @@ export default function RootApp() {
                     <Stack.Screen name="Auth">
                       {(props) => {
                         const AuthScreen = require('./auth/AuthScreen').default;
-                        return <AuthScreen {...props} onGuestLogin={() => setGuest(true)} />;
+                        return <AuthScreen {...props} onGuestLogin={() => setGuest(true)}
+                          onReturnToGuest={guestExited ? returnToGuest : undefined} />;
                       }}
                     </Stack.Screen>
                   )}

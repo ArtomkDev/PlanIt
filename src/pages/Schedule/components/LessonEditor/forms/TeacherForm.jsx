@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   KeyboardAvoidingView,
   Platform,
@@ -22,8 +22,11 @@ import {
   normalizeTeacherContacts,
 } from "../../../../../utils/contactData";
 import { useScheduleData } from "../../../../../context/ScheduleProvider";
+import { hasScheduleDataChanged } from "../../../../../utils/scheduleDataFingerprint";
 import { t } from "../../../../../utils/i18n";
+import AppButton from "../../../../../components/ui/AppButton";
 import { SheetScrollView } from "../../../../../components/ui/BottomSheet";
+import { CONTROL_HEIGHT, RADIUS, SPACE } from "../../../../../config/uiTokens";
 import EditorFormActions from "../ui/EditorFormActions";
 import ContactAppearancePicker from "./ContactAppearancePicker";
 
@@ -49,6 +52,7 @@ export default function TeacherEditor({
   initialContactId,
   initialContact,
   onSaveLocal,
+  onDirtyChange,
   onDelete,
   onBack,
   saveLabel,
@@ -62,11 +66,13 @@ export default function TeacherEditor({
   const [contacts, setContacts] = useState([]);
   const [expandedContactId, setExpandedContactId] = useState(null);
   const [errors, setErrors] = useState({});
+  const initialForm = useRef(null);
 
   useEffect(() => {
     if (!localTeacherData) return;
     const normalizedContacts = normalizeTeacherContacts(localTeacherData, createLocalContactId);
     const appearance = getTeacherAppearance(localTeacherData);
+    initialForm.current = [localTeacherData.name || "", appearance.icon, appearance.color, normalizedContacts];
     setName(localTeacherData.name || "");
     setIcon(appearance.icon);
     setColor(appearance.color);
@@ -82,6 +88,10 @@ export default function TeacherEditor({
     setExpandedContactId(requestedContact?.id || null);
     setErrors({});
   }, [initialContact, initialContactId, localTeacherData]);
+
+  useEffect(() => {
+    onDirtyChange?.(initialForm.current !== null && hasScheduleDataChanged(initialForm.current, [name, icon, color, contacts]));
+  }, [color, contacts, icon, name, onDirtyChange]);
 
   const addContact = () => {
     const meta = getTeacherContactTypeMeta("phone");
@@ -214,7 +224,7 @@ export default function TeacherEditor({
           styles.contactCard,
           {
             backgroundColor: themeColors.backgroundColor2,
-            borderColor: errorKey ? "#DC2626" : expanded ? contactColor + "88" : themeColors.borderColor,
+            borderColor: errorKey ? themeColors.dangerColor : expanded ? contactColor + "88" : themeColors.borderColor,
           },
         ]}
       >
@@ -235,7 +245,7 @@ export default function TeacherEditor({
               <Text style={[styles.contactTitle, { color: themeColors.textColor }]} numberOfLines={1}>
                 {summary}
               </Text>
-              <Text style={[styles.contactSubtitle, { color: errorKey ? "#DC2626" : themeColors.textColor2 }]} numberOfLines={1}>
+              <Text style={[styles.contactSubtitle, { color: errorKey ? themeColors.dangerColor : themeColors.textColor2 }]} numberOfLines={1}>
                 {errorKey ? t(errorKey, lang) : t(meta.labelKey, lang)}
               </Text>
             </View>
@@ -261,7 +271,7 @@ export default function TeacherEditor({
               style={[
                 styles.inputContainer,
                 styles.compactInput,
-                { backgroundColor: themeColors.backgroundColor, borderColor: errorKey ? "#DC2626" : "transparent" },
+                { backgroundColor: themeColors.backgroundColor, borderColor: errorKey ? themeColors.dangerColor : "transparent" },
                 errorKey ? styles.inputErrorBorder : null,
               ]}
             >
@@ -282,7 +292,7 @@ export default function TeacherEditor({
               />
             </View>
             {errorKey ? (
-              <Text style={styles.errorText} accessibilityRole="alert" accessibilityLiveRegion="polite">
+              <Text style={[styles.errorText, { color: themeColors.dangerColor }]} accessibilityRole="alert" accessibilityLiveRegion="polite">
                 {t(errorKey, lang)}
               </Text>
             ) : null}
@@ -314,15 +324,15 @@ export default function TeacherEditor({
               lang={lang}
             />
 
-            <TouchableOpacity
-              style={styles.removeButton}
+            <AppButton
+              variant="dangerSoft"
+              icon={Trash}
+              label={t("schedule.lesson_editor.teacher_contact_remove", lang)}
               onPress={() => removeContact(contact.id)}
-              accessibilityRole="button"
-              accessibilityLabel={t("schedule.lesson_editor.teacher_contact_remove", lang)}
-            >
-              <Trash size={18} color="#DC2626" weight="bold" />
-              <Text style={styles.removeButtonText}>{t("schedule.lesson_editor.teacher_contact_remove", lang)}</Text>
-            </TouchableOpacity>
+              themeColors={themeColors}
+              fullWidth
+              style={styles.removeButton}
+            />
           </View>
         ) : null}
       </View>
@@ -370,18 +380,14 @@ export default function TeacherEditor({
             {t("schedule.lesson_editor.teacher_contacts_privacy_hint", lang)}
           </Text>
           {contacts.map(renderContact)}
-          <TouchableOpacity
-            style={[styles.addContactButton, { borderColor: themeColors.accentColor, backgroundColor: themeColors.accentColor + "10" }]}
+          <AppButton
+            variant="tinted"
+            icon={Plus}
+            label={t("schedule.lesson_editor.teacher_contact_add", lang)}
             onPress={addContact}
-            accessibilityRole="button"
-            accessibilityLabel={t("schedule.lesson_editor.teacher_contact_add", lang)}
-            activeOpacity={0.75}
-          >
-            <Plus size={20} color={themeColors.accentTextColor} weight="bold" />
-            <Text style={[styles.addContactText, { color: themeColors.accentTextColor }]}>
-              {t("schedule.lesson_editor.teacher_contact_add", lang)}
-            </Text>
-          </TouchableOpacity>
+            themeColors={themeColors}
+            fullWidth
+          />
         </View>
 
         <View style={styles.formGroup}>
@@ -400,15 +406,14 @@ export default function TeacherEditor({
         </View>
 
         {onDelete && (
-          <TouchableOpacity
-            style={styles.deleteEntityButton}
+          <AppButton
+            variant="dangerSoft"
+            icon={Trash}
+            label={t("schedule.lesson_editor.delete_entity", lang)}
             onPress={onDelete}
-            accessibilityRole="button"
-            accessibilityLabel={t("schedule.lesson_editor.delete_entity", lang)}
-          >
-            <Trash size={19} color="#DC2626" weight="bold" />
-            <Text style={styles.deleteEntityText}>{t("schedule.lesson_editor.delete_entity", lang)}</Text>
-          </TouchableOpacity>
+            themeColors={themeColors}
+            fullWidth
+          />
         )}
       </SheetScrollView>
       <EditorFormActions themeColors={themeColors} onSave={handleSave} onCancel={onBack} saveLabel={saveLabel} />
@@ -428,7 +433,7 @@ const styles = StyleSheet.create({
   inputIcon: { marginRight: 10 },
   input: { flex: 1, fontSize: 16, paddingVertical: 14, minWidth: 0 },
   compactInput: { minHeight: 52 },
-  errorText: { color: "#DC2626", fontSize: 13, fontWeight: "600", marginTop: 7 },
+  errorText: { fontSize: 13, fontWeight: "600", marginTop: 7 },
   contactCard: { borderWidth: 1, borderRadius: 14, marginBottom: 8, overflow: "hidden" },
   contactHeader: { minHeight: 58 },
   contactSummary: { minHeight: 58, paddingHorizontal: 14, paddingVertical: 10, flexDirection: "row", alignItems: "center", gap: 9 },
@@ -438,14 +443,8 @@ const styles = StyleSheet.create({
   contactSubtitle: { fontSize: 12, fontWeight: "500", marginTop: 2 },
   contactDetails: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: "rgba(128,128,128,0.24)", padding: 12, paddingTop: 10 },
   caretOpen: { transform: [{ rotate: "180deg" }] },
-  removeButton: { minHeight: 44, marginTop: 12, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7 },
-  removeButtonText: { color: "#DC2626", fontSize: 13, fontWeight: "700" },
+  removeButton: { marginTop: SPACE.md },
   typeRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  typeButton: { minHeight: 44, borderRadius: 11, borderWidth: 1, paddingHorizontal: 10, flexDirection: "row", alignItems: "center", gap: 6 },
+  typeButton: { minHeight: CONTROL_HEIGHT.md, borderRadius: RADIUS.control, borderWidth: 1, paddingHorizontal: 10, flexDirection: "row", alignItems: "center", gap: 6 },
   typeButtonText: { fontSize: 13, fontWeight: "700" },
-  addContactButton: { minHeight: 48, borderRadius: 12, borderWidth: 1.5, borderStyle: "solid", flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
-  addContactText: { fontSize: 14, fontWeight: "700" },
-  deleteEntityButton: { minHeight: 48, borderRadius: 14, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
-  deleteEntityText: { color: "#DC2626", fontSize: 15, fontWeight: "700" },
-
 });

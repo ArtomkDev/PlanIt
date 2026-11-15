@@ -3,7 +3,6 @@ import {
   Platform,
   StyleSheet,
   Text,
-  TouchableOpacity,
   View,
 } from 'react-native';
 import TextInput from '../../../../../components/ui/AppTextInput';
@@ -25,8 +24,10 @@ import { setIgnoreDeviceRemoval } from '../../../../../utils/deviceService';
 import { logCrashlyticsError } from '../../../../../utils/analytics/crashlytics';
 import { useScheduleData } from '../../../../../context/ScheduleProvider';
 import { useAppDialog } from '../../../../../context/AppDialogContext';
+import AppButton from '../../../../../components/ui/AppButton';
 import MorphingLoader from '../../../../../components/ui/MorphingLoader';
 import themes from '../../../../../config/themes';
+import { CONTROL_HEIGHT, TYPE } from '../../../../../config/uiTokens';
 import { t } from '../../../../../utils/i18n';
 import SettingsScreenLayout from '../../../../../layouts/SettingsScreenLayout';
 
@@ -259,38 +260,17 @@ export default function DeleteAccountScreen() {
     }
 
     return (
-      <TouchableOpacity
+      <AppButton
         key={providerId}
-        style={[
-          styles.providerButton,
-          (busy || isAppleUnavailable) && styles.disabled,
-        ]}
-        onPress={() => handleVerify(providerId)}
+        variant="secondary"
+        size="lg"
+        fullWidth
+        themeColors={themeColors}
+        label={`${t('settings.account_settings.delete_screen.verify_with', lang)} ${label}`}
+        loading={loading}
         disabled={busy || isAppleUnavailable}
-        accessibilityRole="button"
-        accessibilityLabel={`${t(
-          'settings.account_settings.delete_screen.verify_with',
-          lang,
-        )} ${label}`}
-        accessibilityState={{ disabled: busy || isAppleUnavailable, busy: loading }}
-      >
-        {loading ? (
-          <View style={styles.loadingButtonContent}>
-            <MorphingLoader size={22} />
-            <Text style={styles.providerButtonText}>
-              {t('settings.account_settings.delete_screen.verify_with', lang)} {label}
-            </Text>
-          </View>
-        ) : (
-          <Text style={styles.providerButtonText}>
-            {t(
-              'settings.account_settings.delete_screen.verify_with',
-              lang,
-            )}{' '}
-            {label}
-          </Text>
-        )}
-      </TouchableOpacity>
+        onPress={() => handleVerify(providerId)}
+      />
     );
   };
 
@@ -386,28 +366,17 @@ export default function DeleteAccountScreen() {
 
       {errorMsg ? <Text accessibilityRole="alert" style={styles.errorText}>{errorMsg}</Text> : null}
 
-      <TouchableOpacity
-        style={[
-          styles.deleteButton,
-          (!verification || busy) && styles.deleteButtonDisabled,
-        ]}
-        onPress={handleDelete}
+      <AppButton
+        variant="danger"
+        size="lg"
+        fullWidth
+        themeColors={themeColors}
+        label={t('settings.account_settings.delete_account', lang)}
+        loading={deleting}
         disabled={!verification || busy}
-        accessibilityRole="button"
-        accessibilityLabel={t('settings.account_settings.delete_account', lang)}
-        accessibilityState={{ disabled: !verification || busy, busy: deleting }}
-      >
-        {deleting ? (
-          <View style={styles.loadingButtonContent}>
-            <MorphingLoader size={22} />
-            <Text style={styles.deleteButtonText}>{t('settings.account_settings.delete_account', lang)}</Text>
-          </View>
-        ) : (
-          <Text style={styles.deleteButtonText}>
-            {t('settings.account_settings.delete_account', lang)}
-          </Text>
-        )}
-      </TouchableOpacity>
+        onPress={handleDelete}
+        style={styles.deleteButton}
+      />
     </SettingsScreenLayout>
   );
 }
@@ -419,17 +388,16 @@ const getStyles = (themeColors) => StyleSheet.create({
     paddingBottom: 32,
   },
   warningBox: {
-    backgroundColor: 'rgba(255, 59, 48, 0.1)',
+    backgroundColor: themeColors.dangerSoft,
     padding: 16,
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: 'rgba(255, 59, 48, 0.3)',
+    borderColor: themeColors.dangerColor + '4D',
     marginBottom: 24,
   },
   warningTitle: {
-    fontSize: 18,
-    fontWeight: 'bold',
-    color: '#FF3B30',
+    ...TYPE.title,
+    color: themeColors.dangerColor,
     marginBottom: 8,
   },
   warningText: {
@@ -444,8 +412,7 @@ const getStyles = (themeColors) => StyleSheet.create({
     marginTop: 10,
   },
   sectionTitle: {
-    fontSize: 17,
-    fontWeight: '700',
+    ...TYPE.subtitle,
     color: themeColors.textColor,
     marginBottom: 6,
   },
@@ -476,33 +443,17 @@ const getStyles = (themeColors) => StyleSheet.create({
   providerList: {
     gap: 10,
   },
-  providerButton: {
-    minHeight: 50,
-    backgroundColor: themeColors.backgroundColor2,
-    borderWidth: 1,
-    borderColor: themeColors.borderColor,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 16,
-  },
-  loadingButtonContent: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10 },
-  providerButtonText: {
-    color: themeColors.textColor,
-    fontSize: 15,
-    fontWeight: '700',
-  },
   appleButtonWrapper: {
-    height: 50,
+    height: CONTROL_HEIGHT.lg,
     borderRadius: 12,
     overflow: 'hidden',
   },
   nativeAppleButton: {
     width: '100%',
-    height: 50,
+    height: CONTROL_HEIGHT.lg,
   },
   appleLoadingOverlay: {
-    height: 50,
+    height: CONTROL_HEIGHT.lg,
     backgroundColor: themeColors.backgroundColor2,
     borderWidth: 1,
     borderColor: themeColors.borderColor,
@@ -524,30 +475,16 @@ const getStyles = (themeColors) => StyleSheet.create({
     fontWeight: '700',
   },
   errorText: {
-    color: '#FF3B30',
+    color: themeColors.dangerColor,
     fontSize: 14,
     marginTop: 14,
     marginHorizontal: 4,
     lineHeight: 20,
   },
   deleteButton: {
-    backgroundColor: '#FF3B30',
-    borderRadius: 12,
-    minHeight: 52,
-    paddingVertical: 16,
-    alignItems: 'center',
-    justifyContent: 'center',
     marginTop: 20,
-  },
-  deleteButtonDisabled: {
-    opacity: 0.45,
   },
   disabled: {
     opacity: 0.5,
-  },
-  deleteButtonText: {
-    color: '#FFFFFF',
-    fontSize: 16,
-    fontWeight: 'bold',
   },
 });

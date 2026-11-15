@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   KeyboardAvoidingView,
   Platform,
@@ -19,8 +19,11 @@ import {
   normalizeContactIcon,
 } from "../../../../../utils/contactData";
 import { useScheduleData } from "../../../../../context/ScheduleProvider";
+import { hasScheduleDataChanged } from "../../../../../utils/scheduleDataFingerprint";
 import { t } from "../../../../../utils/i18n";
+import AppButton from "../../../../../components/ui/AppButton";
 import { SheetScrollView } from "../../../../../components/ui/BottomSheet";
+import { CONTROL_HEIGHT, RADIUS, SPACE } from "../../../../../config/uiTokens";
 import EditorFormActions from "../ui/EditorFormActions";
 import ContactAppearancePicker from "./ContactAppearancePicker";
 
@@ -28,6 +31,7 @@ export default function LinkEditor({
   linkId,
   localLinkData,
   onSaveLocal,
+  onDirtyChange,
   onDelete,
   onBack,
   saveLabel,
@@ -42,6 +46,7 @@ export default function LinkEditor({
   const [color, setColor] = useState(getContactTypeColor("website"));
   const [appearanceEdited, setAppearanceEdited] = useState(false);
   const [errorKey, setErrorKey] = useState("");
+  const initialForm = useRef(null);
 
   useEffect(() => {
     if (!localLinkData) return;
@@ -50,14 +55,20 @@ export default function LinkEditor({
       localLinkData.icon || inferLinkIconId(localLinkData.url, initialType),
       initialType,
     );
+    const initialColor = /^#[0-9a-f]{6}$/i.test(localLinkData.color || "") ? localLinkData.color : getContactTypeColor(initialType);
+    initialForm.current = [localLinkData.name || "", localLinkData.url || "", initialType, initialIcon, initialColor];
     setName(localLinkData.name || "");
     setUrl(localLinkData.url || "");
     setType(initialType);
     setIcon(initialIcon);
-    setColor(/^#[0-9a-f]{6}$/i.test(localLinkData.color || "") ? localLinkData.color : getContactTypeColor(initialType));
+    setColor(initialColor);
     setAppearanceEdited(Boolean(localLinkData.icon || localLinkData.color));
     setErrorKey("");
   }, [localLinkData]);
+
+  useEffect(() => {
+    onDirtyChange?.(initialForm.current !== null && hasScheduleDataChanged(initialForm.current, [name, url, type, icon, color]));
+  }, [color, icon, name, onDirtyChange, type, url]);
 
   const selectedType = getLinkTypeMeta(type, url);
 
@@ -169,11 +180,11 @@ export default function LinkEditor({
           <View
             style={[
               styles.inputContainer,
-              { backgroundColor: themeColors.backgroundColor2, borderColor: errorKey ? "#DC2626" : "transparent" },
+              { backgroundColor: themeColors.backgroundColor2, borderColor: errorKey ? themeColors.dangerColor : "transparent" },
               errorKey ? styles.inputErrorBorder : null,
             ]}
           >
-            <LinkIcon size={20} color={errorKey ? "#DC2626" : themeColors.textColor2} weight="bold" style={styles.inputIcon} />
+            <LinkIcon size={20} color={errorKey ? themeColors.dangerColor : themeColors.textColor2} weight="bold" style={styles.inputIcon} />
             <TextInput
               style={[styles.input, { color: themeColors.textColor }]}
               accessibilityLabel={t("schedule.lesson_editor.link_value_label", lang)}
@@ -191,7 +202,7 @@ export default function LinkEditor({
             />
           </View>
           {errorKey ? (
-            <Text style={styles.errorText} accessibilityRole="alert" accessibilityLiveRegion="polite">
+            <Text style={[styles.errorText, { color: themeColors.dangerColor }]} accessibilityRole="alert" accessibilityLiveRegion="polite">
               {t(errorKey, lang)}
             </Text>
           ) : null}
@@ -226,15 +237,15 @@ export default function LinkEditor({
         </Text>
 
         {onDelete && (
-          <TouchableOpacity
-            style={styles.deleteEntityButton}
+          <AppButton
+            variant="dangerSoft"
+            icon={Trash}
+            label={t("schedule.lesson_editor.delete_entity", lang)}
             onPress={onDelete}
-            accessibilityRole="button"
-            accessibilityLabel={t("schedule.lesson_editor.delete_entity", lang)}
-          >
-            <Trash size={19} color="#DC2626" weight="bold" />
-            <Text style={styles.deleteEntityText}>{t("schedule.lesson_editor.delete_entity", lang)}</Text>
-          </TouchableOpacity>
+            themeColors={themeColors}
+            fullWidth
+            style={styles.deleteButton}
+          />
         )}
       </SheetScrollView>
       <EditorFormActions themeColors={themeColors} onSave={handleSave} onCancel={onBack} saveLabel={saveLabel} />
@@ -250,12 +261,10 @@ const styles = StyleSheet.create({
   inputErrorBorder: { borderWidth: 1 },
   inputIcon: { marginRight: 10 },
   input: { flex: 1, fontSize: 16, paddingVertical: 14 },
-  errorText: { color: "#DC2626", fontSize: 13, fontWeight: "600", marginTop: 7, marginHorizontal: 4 },
+  errorText: { fontSize: 13, fontWeight: "600", marginTop: 7, marginHorizontal: 4 },
   typeRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  typeButton: { minHeight: 44, borderRadius: 11, borderWidth: 1, paddingHorizontal: 11, flexDirection: "row", alignItems: "center", gap: 6 },
+  typeButton: { minHeight: CONTROL_HEIGHT.md, borderRadius: RADIUS.control, borderWidth: 1, paddingHorizontal: 11, flexDirection: "row", alignItems: "center", gap: 6 },
   typeButtonText: { fontSize: 13, fontWeight: "700" },
   legalHint: { fontSize: 13, lineHeight: 19, marginHorizontal: 4 },
-  deleteEntityButton: { minHeight: 48, borderRadius: 14, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
-  deleteEntityText: { color: "#DC2626", fontSize: 15, fontWeight: "700" },
-
+  deleteButton: { marginTop: SPACE.lg },
 });

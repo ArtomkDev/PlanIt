@@ -15,6 +15,7 @@ import {
 } from "../../../services/notificationService";
 import { refreshCurrentDevicePushRegistration } from "../../../utils/deviceService";
 import themes from "../../../config/themes";
+import { TYPE } from "../../../config/uiTokens";
 import { t } from "../../../utils/i18n";
 import { triggerHaptic } from "../../../utils/haptics";
 
@@ -193,10 +194,8 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   typeTitle: {
+    ...TYPE.subtitle,
     flexShrink: 1,
-    fontSize: 16,
-    fontWeight: "700",
-    letterSpacing: 0,
   },
   typeDesc: {
     fontSize: 13,
@@ -209,8 +208,6 @@ const styles = StyleSheet.create({
     gap: 5,
   },
   pushLabel: {
-    fontSize: 11,
-    fontWeight: "800",
-    textTransform: "uppercase",
+    ...TYPE.section,
   },
 });

@@ -1,7 +1,8 @@
 import React, { useLayoutEffect, useRef, useState } from "react";
-import { View, Text, TouchableOpacity, StyleSheet, Animated, Easing } from "react-native";
+import { View, Text, TouchableOpacity, StyleSheet, Animated, Easing, Platform } from "react-native";
 import { triggerHaptic } from "../../utils/haptics";
 import useReducedMotionPreference from "../../hooks/useReducedMotionPreference";
+import { CONTROL_HEIGHT, RADIUS } from "../../config/uiTokens";
 
 export default function TabSwitcher({
   tabs,
@@ -11,12 +12,15 @@ export default function TabSwitcher({
   containerBackgroundColor,
   containerBorderColor,
   activeTabBackgroundColor,
-  activeTextColor, 
+  activeTextColor,
   withShadow = false,
+  size = "default",
+  style,
 }) {
   const tabsKey = JSON.stringify(tabs.map(tab => tab.id));
   const [measurements, setMeasurements] = useState({ key: tabsKey, layouts: {} });
   const containerPadding = 4;
+  const toolbar = size === "toolbar";
   const reduceMotion = useReducedMotionPreference();
   const indicatorPosition = useRef(new Animated.Value(0)).current;
   const previousLayout = useRef(null);
@@ -50,7 +54,7 @@ export default function TabSwitcher({
       toValue: activeLayout.x,
       duration: 180,
       easing: Easing.out(Easing.cubic),
-      useNativeDriver: true,
+      useNativeDriver: Platform.OS !== "web",
     });
     animation.start();
     return () => animation.stop();
@@ -74,8 +78,10 @@ export default function TabSwitcher({
         backgroundColor: bgColorContainer, 
         padding: containerPadding,
         borderWidth: containerBorderColor ? StyleSheet.hairlineWidth : 0,
-        borderColor: containerBorderColor 
-      }
+        borderColor: containerBorderColor
+      },
+      toolbar && styles.toolbarContainer,
+      style,
     ]}>
       {activeLayout && (
         <Animated.View
@@ -89,7 +95,7 @@ export default function TabSwitcher({
               backgroundColor: bgColorActive,
               transform: [{ translateX: indicatorPosition }],
               width: activeLayout.width,
-              borderRadius: 8,
+              borderRadius: toolbar ? RADIUS.control : 8,
             },
             withShadow && styles.shadow,
           ]}
@@ -103,9 +109,11 @@ export default function TabSwitcher({
             accessibilityRole="tab"
             accessibilityLabel={tab.label}
             accessibilityState={{ selected: isActive }}
+            aria-selected={isActive}
+            {...(Platform.OS === "web" && !isActive ? { dataSet: { planitHover: "row" } } : {})}
             key={`${tabsKey}:${tab.id}`}
             onLayout={(event) => handleTabLayout(tab.id, event)}
-            style={[styles.tab, isActive && !activeLayout && { backgroundColor: bgColorActive }]}
+            style={[styles.tab, toolbar && styles.toolbarTab, isActive && !activeLayout && { backgroundColor: bgColorActive }]}
             onPress={() => handlePress(tab.id)}
             activeOpacity={0.9}
           >
@@ -136,6 +144,11 @@ const styles = StyleSheet.create({
     marginBottom: 16,
     position: 'relative',
   },
+  toolbarContainer: {
+    height: CONTROL_HEIGHT.md,
+    borderRadius: RADIUS.card,
+    marginBottom: 0,
+  },
   activeIndicator: {
     position: 'absolute',
     left: 0,
@@ -153,18 +166,26 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     zIndex: 1,
   },
+  toolbarTab: {
+    minHeight: CONTROL_HEIGHT.compact,
+    paddingVertical: 8,
+    borderRadius: RADIUS.control,
+  },
   tabContent: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
   },
-  shadow: {
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.15,
-    shadowRadius: 2,
-    elevation: 2,
-  },
+  shadow: Platform.select({
+    web: { boxShadow: "0px 1px 2px rgba(0,0,0,0.15)" },
+    default: {
+      shadowColor: "#000",
+      shadowOffset: { width: 0, height: 1 },
+      shadowOpacity: 0.15,
+      shadowRadius: 2,
+      elevation: 2,
+    },
+  }),
   colorDot: {
     flexShrink: 0,
     width: 14,

@@ -7,6 +7,7 @@ const babel = require('@babel/core');
 const React = require('react');
 const { act, create } = require('react-test-renderer');
 const tinycolor = require('tinycolor2');
+const layoutMetrics = require('../src/config/layoutMetrics.js');
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
 function load(relative, mocks) {
@@ -151,7 +152,7 @@ async function mountDay(t, options = {}) {
     '../../../hooks/useNowTick': { useNowTick: () => now },
     '../../../hooks/useReducedMotionPreference': { __esModule: true, default: () => reduceMotion },
     '../../../utils/devicePerformance': { isLowEndDevice: false },
-    '../../../config/layoutMetrics': { APP_HEADER_CONTENT_GAP: 8, getScheduleHeaderHeight: () => 100 },
+    '../../../config/layoutMetrics': { ...layoutMetrics, APP_HEADER_CONTENT_GAP: 8, getScheduleHeaderHeight: () => 100 },
     '../../../utils/haptics': { triggerHaptic() {} },
     './LessonCard': 'LessonCard',
     './BreakCard': 'BreakCard',

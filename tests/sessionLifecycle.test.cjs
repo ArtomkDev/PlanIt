@@ -123,6 +123,7 @@ test('main layout renders a loaded schedule and retains the manual onboarding im
   let state = { user: { uid: 'owner' }, schedule: item, schedules: [item], isLoading: false, lang: 'uk' };
   class Value { stopAnimation() {} }
   const Layout = load('src/layouts/MainLayout.jsx', {
+    '../components/ui/AppButton': 'Button',
     'expo-status-bar': { StatusBar: 'StatusBar' },
     expo: { requireOptionalNativeModule: () => null },
     'expo-system-ui': {},

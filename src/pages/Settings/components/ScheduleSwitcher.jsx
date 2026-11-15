@@ -26,9 +26,13 @@ import useReducedMotionPreference from "../../../hooks/useReducedMotionPreferenc
 import { useScheduleActions, useScheduleData } from "../../../context/ScheduleProvider";
 import { useAppDialog } from "../../../context/AppDialogContext";
 import SettingsScreenLayout from "../../../layouts/SettingsScreenLayout";
+import { useSettingsPresentation } from "../../../layouts/SettingsPresentationContext";
+import AppButton from "../../../components/ui/AppButton";
+import IconButton from "../../../components/ui/IconButton";
 import MorphingLoader from "../../../components/ui/MorphingLoader";
 import ScheduleIcon from "../../../components/ScheduleIcon";
 import themes from "../../../config/themes";
+import { TYPE } from "../../../config/uiTokens";
 import { t } from "../../../utils/i18n";
 import { generateId } from "../../../utils/idGenerator";
 import { createScheduleCopy } from "../../../utils/scheduleCopy";
@@ -52,9 +56,14 @@ import SettingsRow from "../../../components/ui/SettingsKit/SettingsRow";
 import ShareScheduleModal from "../../../components/modals/ShareScheduleModal";
 import ImportScheduleModal from "../../../components/modals/ImportScheduleModal";
 
+const PAGE_PADDING = 16;
+const GRID_GAP = 12;
+const MIN_CARD_WIDTH = 320;
+
 let storageOperationQueue = Promise.resolve();
 
 const ScheduleSwitcher = () => {
+  const { embedded } = useSettingsPresentation();
   const {
     user,
     guest,
@@ -80,6 +89,7 @@ const ScheduleSwitcher = () => {
   const [localLoading, setLocalLoading] = useState(!guest);
   const [localError, setLocalError] = useState(false);
   const [operationError, setOperationError] = useState(false);
+  const [pageWidth, setPageWidth] = useState(0);
   const processingRef = useRef(new Set());
   const reduceMotion = useReducedMotionPreference();
   const listOpacity = useRef(new Animated.Value(1)).current;
@@ -341,6 +351,11 @@ const ScheduleSwitcher = () => {
     .filter(schedule => !schedule.isDeleted);
   const isAccountTab = guest || activeTab === 'account';
   const busy = processingIds.size > 0;
+  const gridWidth = pageWidth - 2 * PAGE_PADDING;
+  const columns = Math.max(1, Math.floor((gridWidth + GRID_GAP) / (MIN_CARD_WIDTH + GRID_GAP)));
+  const gridCardStyle = embedded && [styles.gridCard, {
+    width: gridWidth > 0 ? Math.floor((gridWidth - GRID_GAP * (columns - 1)) / columns) : '100%',
+  }];
   const label = (key, params) => t(`settings.schedule_switcher.${key}`, lang, params);
   const tabs = [
     { id: 'account', label: label('tab_account') },
@@ -358,45 +373,57 @@ const ScheduleSwitcher = () => {
     action();
   };
 
+  const createButton = (
+    <AppButton size="lg" icon={Plus} label={label('create_schedule')} themeColors={themeColors} style={embedded ? undefined : styles.createButton}
+      onPress={() => { changeTab('account'); handleAddNew(); }} />
+  );
+  const importButton = (
+    <AppButton size="lg" variant="secondary" icon={DownloadSimple} label={label('import_schedule')} themeColors={themeColors}
+      style={embedded ? undefined : styles.importButton} onPress={() => { changeTab('account'); setImportModalVisible(true); }} />
+  );
+  const tabSwitcher = (
+    <TabSwitcher
+      tabs={tabs}
+      activeTab={activeTab}
+      onTabPress={changeTab}
+      themeColors={themeColors}
+      activeTabBackgroundColor={themeColors.backgroundColor}
+      activeTextColor={themeColors.textColor}
+      containerBorderColor={themeColors.borderColor}
+    />
+  );
+  const devButtons = __DEV__ && (
+    <View style={embedded && styles.devGrid}>
+      {React.createElement(require('../../../components/development/CreateTestScheduleButton').default, {
+        themeColors,
+        onCreated: () => changeTab('account'),
+        cardStyle: gridCardStyle,
+      })}
+    </View>
+  );
+
   return (
     <>
-      <SettingsScreenLayout>
-        <View style={styles.container}>
+      <SettingsScreenLayout wideContent>
+        <View style={styles.container} onLayout={embedded ? event => setPageWidth(event.nativeEvent.layout.width) : undefined}>
           <Text style={[styles.intro, { color: themeColors.textColor2 }]}>{label('selection_hint')}</Text>
-          <View style={styles.toolbar}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={label('create_schedule')}
-                onPress={() => { changeTab('account'); handleAddNew(); }}
-                style={({ pressed }) => [styles.createButton, { backgroundColor: themeColors.accentColor, opacity: pressed ? 0.8 : 1 }]}
-              >
-                <Plus size={20} color={themeColors.textOnAccent} weight="bold" />
-                <Text style={[styles.createLabel, { color: themeColors.textOnAccent }]}>{label('create_schedule')}</Text>
-              </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={label('import_schedule')}
-                onPress={() => { changeTab('account'); setImportModalVisible(true); }}
-                style={({ pressed }) => [styles.importButton, { backgroundColor: pressed ? themeColors.borderColor : themeColors.backgroundColor2 }]}
-              >
-                <DownloadSimple size={20} color={themeColors.textColor} />
-                <Text style={[styles.buttonLabel, { color: themeColors.textColor }]}>{label('import_schedule')}</Text>
-              </Pressable>
-          </View>
-          {__DEV__ && React.createElement(require('../../../components/development/CreateTestScheduleButton').default, {
-            themeColors,
-            onCreated: () => changeTab('account'),
-          })}
-          {!guest && (
-            <TabSwitcher
-              tabs={tabs}
-              activeTab={activeTab}
-              onTabPress={changeTab}
-              themeColors={themeColors}
-              activeTabBackgroundColor={themeColors.backgroundColor}
-              activeTextColor={themeColors.textColor}
-              containerBorderColor={themeColors.borderColor}
-            />
+          {embedded ? (
+            <View style={styles.wideBar}>
+              {!guest && <View style={styles.wideTabs}>{tabSwitcher}</View>}
+              <View style={styles.wideActions}>
+                {importButton}
+                {createButton}
+              </View>
+            </View>
+          ) : (
+            <>
+              <View style={styles.toolbar}>
+                {createButton}
+                {importButton}
+              </View>
+              {devButtons}
+              {!guest && tabSwitcher}
+            </>
           )}
           <View style={styles.listHeader}>
             <Text accessibilityRole="header" style={[styles.sectionTitle, { color: themeColors.textColor }]}>
@@ -408,15 +435,14 @@ const ScheduleSwitcher = () => {
             {guest ? label('description_guest') : isAccountTab ? label('description_account') : label('local_hint')}
           </Text>
           {operationError && <Text accessibilityRole="alert" style={[styles.description, { color: themeColors.textColor }]}>{label('operation_error')}</Text>}
-          <Animated.View style={{ opacity: listOpacity }}>
+          <Animated.View style={[{ opacity: listOpacity }, embedded && displaySchedules.length > 0 && styles.cardGrid]}>
             {!isAccountTab && localLoading ? (
               <View style={styles.emptyState}><MorphingLoader size={36} /></View>
             ) : !isAccountTab && localError ? (
               <View style={styles.emptyState}>
                 <Text accessibilityRole="alert" style={[styles.emptyDescription, { color: themeColors.textColor }]}>{label('load_error')}</Text>
-                <Pressable accessibilityRole="button" accessibilityLabel={t('common.retry', lang)} onPress={loadGuestSchedules} style={styles.retryButton}>
-                  <Text style={{ color: themeColors.accentTextColor }}>{label('retry')}</Text>
-                </Pressable>
+                <AppButton variant="ghost" label={label('retry')} accessibilityLabel={t('common.retry', lang)} themeColors={themeColors}
+                  style={styles.retryButton} onPress={loadGuestSchedules} />
               </View>
             ) : displaySchedules.length === 0 && (
               <View style={[styles.emptyState, { backgroundColor: themeColors.backgroundColor2 }]}>
@@ -434,7 +460,8 @@ const ScheduleSwitcher = () => {
               const subjectCount = (schedule.subjects || []).filter(subject => !subject.isDeleted).length;
               const Selection = isAccountTab ? Pressable : View;
               return (
-                <View key={schedule.id} style={[styles.card, {
+                <View key={schedule.id} dataSet={embedded ? { planitScheduleCard: 'true' } : undefined}
+                  style={[styles.card, gridCardStyle, {
                   backgroundColor: themeColors.backgroundColor2,
                   borderColor: selected ? color : themeColors.borderColor,
                 }]}>
@@ -456,7 +483,7 @@ const ScheduleSwitcher = () => {
                     >
                       <ScheduleIcon icon={schedule.icon} name={name} size={46} color={color} backgroundColor={scheduleColorWithAlpha(color, 0.13)} />
                       <View style={styles.scheduleText}>
-                        <Text style={[styles.scheduleName, { color: themeColors.textColor }]}>{name}</Text>
+                        <Text numberOfLines={2} style={[styles.scheduleName, { color: themeColors.textColor }]}>{name}</Text>
                         <Text style={[styles.metadata, { color: themeColors.textColor2 }]}>{label('subject_count', { count: subjectCount })}</Text>
                         <View style={styles.currentLabel}>
                           {selected && <Check size={14} color={themeColors.accentColor} weight="bold" />}
@@ -464,19 +491,25 @@ const ScheduleSwitcher = () => {
                         </View>
                       </View>
                     </Selection>
-                    <Pressable
-                      accessibilityRole="button"
+                    {embedded && isAccountTab && <IconButton icon={PencilSimple} iconSize={20} iconColor={themeColors.textColor2} themeColors={themeColors}
+                      accessibilityLabel={t('common.edit', lang) + ': ' + name} disabled={busy} onPress={() => runAction(() => handleEdit(schedule.id))} />}
+                    {embedded && <IconButton icon={ShareNetwork} iconSize={20} iconColor={themeColors.textColor2} themeColors={themeColors}
+                      accessibilityLabel={t('common.share', lang) + ': ' + name} disabled={busy} onPress={() => runAction(() => handleShare(schedule))} />}
+                    <IconButton
+                      dataSet={embedded ? { planitScheduleActions: expanded ? 'open' : 'closed' } : undefined}
+                      icon={DotsThree}
+                      iconSize={26}
+                      iconWeight="bold"
+                      iconColor={themeColors.textColor2}
+                      themeColors={themeColors}
                       accessibilityLabel={label('manage_schedule', { name })}
-                      accessibilityState={{ expanded, disabled: busy, busy: processing }}
+                      accessibilityState={{ expanded }}
                       disabled={busy}
-                      onPress={() => {
-                        triggerHaptic('selection');
-                        setExpandedId(expanded ? null : schedule.id);
-                      }}
-                      style={({ pressed }) => [styles.menuButton, { backgroundColor: expanded || pressed ? themeColors.borderColor : 'transparent' }]}
-                    >
-                      {processing ? <MorphingLoader size={22} /> : <DotsThree size={26} color={themeColors.textColor2} weight="bold" />}
-                    </Pressable>
+                      loading={processing}
+                      haptic="selection"
+                      onPress={() => setExpandedId(expanded ? null : schedule.id)}
+                      style={expanded && { backgroundColor: themeColors.pressedColor }}
+                    />
                   </View>
                   {expanded && (
                     <View style={[styles.actionPanel, { borderTopColor: themeColors.borderColor }]}>
@@ -488,8 +521,8 @@ const ScheduleSwitcher = () => {
                         showCaret={false}
                         disabled={busy}
                       />
-                      {isAccountTab && <SettingsRow icon={PencilSimple} label={t('common.edit', lang)} onPress={() => runAction(() => handleEdit(schedule.id, false))} themeColors={themeColors} showCaret={false} disabled={busy} />}
-                      <SettingsRow icon={ShareNetwork} label={t('common.share', lang)} onPress={() => runAction(() => handleShare(schedule))} themeColors={themeColors} showCaret={false} disabled={busy} />
+                      {!embedded && isAccountTab && <SettingsRow icon={PencilSimple} label={t('common.edit', lang)} onPress={() => runAction(() => handleEdit(schedule.id, false))} themeColors={themeColors} showCaret={false} disabled={busy} />}
+                      {!embedded && <SettingsRow icon={ShareNetwork} label={t('common.share', lang)} onPress={() => runAction(() => handleShare(schedule))} themeColors={themeColors} showCaret={false} disabled={busy} />}
                       {!guest && <SettingsRow
                         icon={isAccountTab ? CloudArrowDown : CloudArrowUp}
                         label={isAccountTab ? label('move_to_device') : label('move_to_account')}
@@ -503,6 +536,7 @@ const ScheduleSwitcher = () => {
               );
             })}
           </Animated.View>
+          {embedded && devButtons}
         </View>
       </SettingsScreenLayout>
       <ShareScheduleModal visible={shareModalVisible} onClose={() => setShareModalVisible(false)} scheduleToShare={scheduleToShare} />
@@ -512,28 +546,32 @@ const ScheduleSwitcher = () => {
 };
 
 const styles = StyleSheet.create({
-  container: { width: '100%', maxWidth: 720, alignSelf: 'center', paddingHorizontal: 16 },
+  // Every card on the page, including the development ones, takes one equal column of the measured page width.
+  cardGrid: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'stretch', gap: GRID_GAP },
+  devGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: GRID_GAP, marginTop: 28 },
+  gridCard: { marginBottom: 0 },
+  container: { width: '100%', paddingHorizontal: PAGE_PADDING },
   intro: { fontSize: 15, lineHeight: 22, marginBottom: 20 },
+  wideBar: { flexDirection: 'row', alignItems: 'stretch', flexWrap: 'wrap', gap: 12, marginBottom: 20 },
+  wideTabs: { width: 320, maxWidth: '100%' },
+  wideActions: { flexDirection: 'row', alignItems: 'stretch', gap: 10, marginLeft: 'auto' },
   toolbar: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginBottom: 24 },
-  createButton: { flexGrow: 1, flexBasis: 170, minHeight: 50, borderRadius: 14, paddingHorizontal: 16, paddingVertical: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
-  importButton: { flexGrow: 1, flexBasis: 110, minHeight: 50, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
-  createLabel: { color: '#fff', fontSize: 15, lineHeight: 21, fontWeight: '600', flexShrink: 1 },
-  buttonLabel: { fontSize: 15, lineHeight: 21, fontWeight: '600', flexShrink: 1 },
-  listHeader: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 8, marginBottom: 8 },
-  sectionTitle: { fontSize: 19, fontWeight: '700', flexShrink: 1 },
+  createButton: { flexGrow: 1, flexBasis: 170 },
+  importButton: { flexGrow: 1, flexBasis: 110 },
+  listHeader: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 8 },
+  sectionTitle: { ...TYPE.subtitle, flexShrink: 1 },
   count: { fontSize: 13, fontWeight: '600', paddingHorizontal: 9, paddingVertical: 3, borderRadius: 8, overflow: 'hidden' },
   description: { fontSize: 13, lineHeight: 20, marginBottom: 18 },
   card: { borderWidth: 1.5, borderRadius: 18, marginBottom: 12, overflow: 'hidden' },
-  cardTop: { flexDirection: 'row', alignItems: 'center', paddingRight: 8 },
+  cardTop: { flexDirection: 'row', alignItems: 'center', paddingRight: 8, gap: 2 },
   selection: { flex: 1, minWidth: 0, minHeight: 100, flexDirection: 'row', alignItems: 'center', padding: 16, gap: 14 },
   scheduleText: { flex: 1, minWidth: 0, gap: 4 },
   scheduleName: { fontSize: 17, lineHeight: 23, fontWeight: '600' },
   metadata: { fontSize: 13, lineHeight: 19 },
   currentLabel: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 2 },
   currentText: { fontSize: 12, lineHeight: 18, fontWeight: '600', flexShrink: 1 },
-  menuButton: { width: 44, height: 44, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   actionPanel: { borderTopWidth: StyleSheet.hairlineWidth, padding: 6 },
-  retryButton: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 16 },
+  retryButton: { alignSelf: 'center' },
   emptyState: { borderRadius: 18, paddingHorizontal: 24, paddingVertical: 32, alignItems: 'center', gap: 12 },
   emptyTitle: { fontSize: 17, lineHeight: 24, fontWeight: '600', textAlign: 'center' },
   emptyDescription: { fontSize: 14, lineHeight: 21, textAlign: 'center' },

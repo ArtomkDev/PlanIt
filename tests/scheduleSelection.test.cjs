@@ -32,7 +32,7 @@ function nativeMock() {
   class Value { constructor(value) { this.value = value; } setValue(v) { this.value = v; } stopAnimation() {} }
   return { calls, native: {
     View: 'View', Text: 'Text', TouchableOpacity: 'Button', Pressable: 'Button',
-    StyleSheet: { create: s => s, hairlineWidth: 1 }, Platform: { OS: 'ios' },
+    StyleSheet: { create: s => s, hairlineWidth: 1 }, Platform: { OS: 'ios', select: options => options.ios ?? options.default },
     Easing: { out: x => x, cubic: 1, quad: 2 },
     Animated: { View: 'AnimatedView', Value, timing: (_, config) => {
       calls.animations.push(config);
@@ -152,6 +152,7 @@ async function renderScreen(t, options = {}) {
     }) },
     '../../../context/AppDialogContext': { useAppDialog: () => ({ alert: async (options) => calls.alerts.push(options), confirm: async () => true }) },
     '../../../layouts/SettingsScreenLayout': 'Layout', '../../../components/ui/MorphingLoader': 'Loader',
+    '../../../components/ui/AppButton': 'Button', '../../../components/ui/IconButton': 'Button',
     '../../../components/ScheduleIcon': 'ScheduleIcon', '../../../config/themes': { getColors: () => colors, accentColors: {} },
     '../../../utils/i18n': i18n, '../../../utils/idGenerator': ids, '../../../utils/scheduleCopy': copyUtils,
     '../../../utils/storage': { getLocalSchedule: async () => structuredClone(local), saveLocalSchedule: async data => calls.saved.push(data) },

@@ -11,7 +11,7 @@ import useReducedMotionPreference from "../../../hooks/useReducedMotionPreferenc
 import { isLowEndDevice } from "../../../utils/devicePerformance";
 import themes from "../../../config/themes";
 import { t } from "../../../utils/i18n";
-import { APP_HEADER_CONTENT_GAP, getScheduleHeaderHeight } from "../../../config/layoutMetrics";
+import { APP_HEADER_CONTENT_GAP, getDayColumnMaxWidth, getScheduleHeaderHeight, getTabBarHeight } from "../../../config/layoutMetrics";
 import { triggerHaptic } from "../../../utils/haptics";
 
 const timelineTransition = LinearTransition.duration(220).easing(Easing.out(Easing.cubic));
@@ -34,12 +34,12 @@ export default function DaySchedule({
   const { schedule, global, lang } = useScheduleData();
   const { tabBarHeight } = useScheduleLayout();
   const insets = useSafeAreaInsets();
-  const { height: screenHeight } = useWindowDimensions();
+  const { width: windowWidth, height: screenHeight } = useWindowDimensions();
   
   const [mode, accent] = global?.theme || ["light", "blue"];
   const themeColors = themes.getColors(mode, accent);
 
-  const safeTabBarHeight = tabBarHeight || (110 + insets.bottom);
+  const safeTabBarHeight = getTabBarHeight(tabBarHeight, insets.bottom);
   const BOTTOM_SPACER_HEIGHT = safeTabBarHeight + 65; 
   const resolvedHeaderHeight = headerHeight ?? getScheduleHeaderHeight(insets.top);
 
@@ -87,7 +87,9 @@ export default function DaySchedule({
 
   return (
     <ScrollView
-      contentContainerStyle={[styles.scrollContent, { paddingTop: resolvedHeaderHeight + APP_HEADER_CONTENT_GAP }]}
+      contentContainerStyle={[styles.scrollContent, {
+        maxWidth: getDayColumnMaxWidth(windowWidth), paddingTop: resolvedHeaderHeight + APP_HEADER_CONTENT_GAP,
+      }]}
       showsVerticalScrollIndicator={false}
       overScrollMode="always"
     >
@@ -138,7 +140,9 @@ export default function DaySchedule({
 }
 
 const styles = StyleSheet.create({
-  scrollContent: { 
+  scrollContent: {
+    width: '100%',
+    alignSelf: 'center',
     padding: 16,
   },
   emptyContainer: {

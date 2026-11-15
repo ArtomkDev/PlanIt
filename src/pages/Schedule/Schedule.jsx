@@ -1,12 +1,17 @@
 import React, { useState, useRef, useCallback, useMemo, memo, useEffect } from "react";
 import {
   StyleSheet,
+  Animated,
   AppState,
+  Easing,
+  Platform,
+  ScrollView,
+  Text,
   TouchableOpacity,
   View,
 } from "react-native";
 import Reanimated, { interpolateColor, useAnimatedStyle, useSharedValue } from "react-native-reanimated";
-import { Plus } from "phosphor-react-native"; 
+import { ArrowsOutCardinal, CheckSquare, Info, PencilSimple, Plus, Trash } from "phosphor-react-native";
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useIsFocused } from '@react-navigation/native';
 import * as Linking from 'expo-linking';
@@ -16,30 +21,75 @@ import WeekStrip from "./components/WeekStrip";
 import DayPager from "./components/DayPager";
 import DaySchedule from "./components/DaySchedule";
 import LessonViewer from "./components/LessonViewer";
+import WeekGrid, { getWeekGridDayWidth } from "./components/WeekGrid";
+import DaySummaryPanel from "./components/DaySummaryPanel";
+import useScheduleShortcuts from "./useScheduleShortcuts";
+import useTaskActions from "../../hooks/useTaskActions";
 import CalendarSheet from "../../components/CalendarSheet/CalendarSheet";
 import AppBlur from "../../components/ui/AppBlur";
+import ContextMenu from "../../components/ui/ContextMenu";
+import TabSwitcher from "../../components/ui/TabSwitcher";
 
+import { useAppDialog } from "../../context/AppDialogContext";
+import { useBottomSheetPresentation } from "../../context/BottomSheetPresentationContext";
+import { useScheduleDate } from "../../context/ScheduleDateContext";
 import { DayScheduleProvider } from "../../context/DayScheduleProvider";
 import { useNotificationDrawer } from "../../context/NotificationDrawerContext";
 import { useScheduleActions, useScheduleData, useScheduleLayout } from "../../context/ScheduleProvider";
 import { NowTickProvider } from "../../hooks/useNowTick";
+import useLessonDeletion from "../../hooks/useLessonDeletion";
+import usePresence from "../../hooks/usePresence";
+import useReducedMotionPreference from "../../hooks/useReducedMotionPreference";
+import { CURVES, DURATION, EXIT_DURATION } from "../../config/motion";
+import { SPACE } from "../../config/uiTokens";
 import themes from "../../config/themes";
 import {
   buildLessonTimes,
+  calculateScheduleWeek,
+  getLastMondayDate,
+  getScheduleDayIndex,
   getScheduleDayLessons,
+  getScheduleWeekNumbers,
   getInitialScheduleDate,
+  normalizeScheduleRepeat,
   prepareScheduleDays,
 } from "../../utils/scheduleTime";
+import { buildWeekGrid, getCycleWeekStart, getWeekGridDayIndexes } from "../../utils/scheduleWeekGrid";
+import { createLessonMoveCheck, createLessonSwapCheck, moveScheduleLesson, swapScheduleLessons } from "../../utils/scheduleLessonMove";
+import { generateId } from "../../utils/idGenerator";
 import {
-  createTaskDraftFromLesson,
+  createLessonRefForDate,
   createTaskDraftFromLessonContext,
   normalizeLessonRef,
   resolveOccurrenceFromLessonRef,
 } from "../../utils/taskLessonLinking";
-import { getScheduleHeaderHeight } from "../../config/layoutMetrics";
+import {
+  getDayColumnMaxWidth,
+  getScheduleHeaderHeight,
+  getTabBarHeight,
+  INSPECTOR_WIDTH,
+  isWindowAtLeast,
+  MIN_WEEK_DAY_COLUMN,
+  RAIL_WIDTH,
+  SIDEBAR_WIDTH,
+} from "../../config/layoutMetrics";
+import useNavigationPlacement from "../../hooks/useNavigationPlacement";
+import useWindowClass from "../../hooks/useWindowClass";
 import { triggerHaptic } from "../../utils/haptics";
 import { t } from "../../utils/i18n";
 import { getCalendarDayKey, getCalendarDayNumber, normalizeCalendarDate } from "./dayNavigation";
+
+const CYCLE_WEEK_MIN_WIDTH = 560;
+const CYCLE_GAP = 12;
+
+const formatWeekRange = (start, end, locale) => {
+  const options = { day: "numeric", month: "long", year: "numeric" };
+  try {
+    return new Intl.DateTimeFormat(locale, options).formatRange(start, end);
+  } catch {
+    return `${start.toLocaleDateString(locale, options)} – ${end.toLocaleDateString(locale, options)}`;
+  }
+};
 
 const getLocalISODate = (date = new Date()) => {
   const offset = date.getTimezoneOffset() * 60000;
@@ -64,7 +114,7 @@ const DayPage = memo(({
                   dayData={dayData}
                   decorationsReady={decorationsReady}
                   moving={moving}
-                  onLessonPress={openViewer}
+                  onLessonPress={(lesson) => openViewer(lesson, date)}
                   onLessonLongPress={openEditor}
                   onEmptyPress={handleAddLesson}
                   headerHeight={headerHeight}
@@ -88,6 +138,27 @@ function ScheduleClock({ date, children }) {
   return <NowTickProvider activeDate={date} enabled={isFocused}>{children}</NowTickProvider>;
 }
 
+// A view the user switches to fades in under the toolbar, which stays where it is.
+function ViewFade({ animate, children }) {
+  const reduceMotion = useReducedMotionPreference();
+  const [opacity] = useState(() => new Animated.Value(animate && !reduceMotion ? 0 : 1));
+  useEffect(() => {
+    if (!animate || reduceMotion) {
+      opacity.setValue(1);
+      return undefined;
+    }
+    const animation = Animated.timing(opacity, {
+      toValue: 1,
+      duration: DURATION.base,
+      easing: Easing.bezier(...CURVES.enter),
+      useNativeDriver: Platform.OS !== "web",
+    });
+    animation.start();
+    return () => animation.stop();
+  }, [animate, opacity, reduceMotion]);
+  return <Animated.View style={[styles.viewFrame, { opacity }]}>{children}</Animated.View>;
+}
+
 export default function Schedule({ route, navigation }) {
   const { schedule, isLoading, isDevicePrefsReady } = useScheduleData();
   if (isLoading || !isDevicePrefsReady || !schedule) return <View style={styles.dayPage} />;
@@ -97,11 +168,40 @@ export default function Schedule({ route, navigation }) {
 function LoadedSchedule({ route, navigation }) {
   const { global: globalSettings, schedule, schedules, lang } = useScheduleData();
   const { drawerProgress } = useNotificationDrawer();
-  const { setGlobalDraft } = useScheduleActions();
-  const { tabBarHeight } = useScheduleLayout();
+  const { setGlobalDraft, setScheduleDraft } = useScheduleActions();
+  const { saveTask } = useTaskActions();
+  const {
+    tabBarHeight, preferredScheduleView = 'week', setPreferredScheduleView,
+  } = useScheduleLayout();
   const insets = useSafeAreaInsets();
-  
-  const safeTabBarHeight = tabBarHeight || (110 + insets.bottom);
+  const navigationPlacement = useNavigationPlacement();
+  const sideNavigation = navigationPlacement !== 'bottom';
+  // The expanded sidebar shows a month calendar, so the toolbar needs neither a calendar button nor a week strip.
+  const sidebarCalendar = navigationPlacement === 'sidebar';
+  const { width, height, windowClass, isShort } = useWindowClass();
+  // The week needs room for its columns and rows; narrower or low windows keep the day pager.
+  // Medium windows (a tablet in portrait) get the week too when this schedule's days still fit beside the rail.
+  const weekFitsBesideRail = getWeekGridDayWidth(width - RAIL_WIDTH, getWeekGridDayIndexes(schedule).length) >= MIN_WEEK_DAY_COLUMN;
+  const weekViewAvailable = sideNavigation && !isShort && (windowClass !== 'medium' || weekFitsBesideRail);
+  const cycleAvailable = weekViewAvailable && windowClass === 'xlarge' && normalizeScheduleRepeat(schedule?.repeat) > 1;
+  const cycleView = cycleAvailable && preferredScheduleView === 'cycle';
+  const weekView = weekViewAvailable && preferredScheduleView !== 'day';
+  // Only a switch the user asks for fades the view in; a resize that changes the view does not.
+  const [fadeView, setFadeView] = useState(null);
+  const switchView = useCallback((view) => {
+    setFadeView(view);
+    setPreferredScheduleView(view);
+  }, [setPreferredScheduleView]);
+  const reduceMotion = useReducedMotionPreference();
+  const [movingLesson, setMovingLesson] = useState(null);
+  const moveBar = usePresence(!!movingLesson, {
+    enterDuration: DURATION.base, exitDuration: EXIT_DURATION.base, reduceMotion,
+  });
+  useEffect(() => {
+    setMovingLesson(null);
+  }, [weekView, schedule?.id]);
+
+  const safeTabBarHeight = getTabBarHeight(tabBarHeight, insets.bottom);
   const dynamicBottomOffset = safeTabBarHeight + 16;
   
   const [currentDate, setCurrentDate] = useState(() => (
@@ -127,10 +227,20 @@ function LoadedSchedule({ route, navigation }) {
   const [editorVisible, setEditorVisible] = useState(false);
   const [viewerVisible, setViewerVisible] = useState(false);
   const [calendarVisible, setCalendarVisible] = useState(false);
-  const headerHeight = getScheduleHeaderHeight(insets.top);
+  const headerHeight = getScheduleHeaderHeight(insets.top, !sidebarCalendar);
+  // The phone header floats over the day's classes; the wide toolbar sits above them.
+  const dayContentTop = sideNavigation ? 0 : headerHeight;
   const [editingLesson, setEditingLesson] = useState(null);
   const [editorInitialTarget, setEditorInitialTarget] = useState(null);
-  const [viewingLesson, setViewingLesson] = useState(null);
+  const [viewerSelection, setViewerSelection] = useState(null);
+  const viewingLesson = viewerSelection?.lesson;
+  const [lessonMenu, setLessonMenu] = useState(null);
+  const [lessonTaskDraft, setLessonTaskDraft] = useState(null);
+  const screenRef = useRef(null);
+  const calendarAnchorRef = useRef(null);
+  const { hasPresentedSheets } = useBottomSheetPresentation();
+  const dialog = useAppDialog();
+  const deleteLesson = useLessonDeletion();
 
   const [mode, accent] = globalSettings?.theme || ["light", "blue"];
   const themeColors = useMemo(() => themes.getColors(mode, accent), [mode, accent]);
@@ -169,6 +279,20 @@ function LoadedSchedule({ route, navigation }) {
     goToDate(new Date(), true);
   }, [goToDate]);
 
+  // The sidebar calendar mirrors the shown day and can ask for another one.
+  const scheduleDate = useScheduleDate();
+  const setVisibleScheduleDate = scheduleDate?.setVisibleDate;
+  useEffect(() => {
+    setVisibleScheduleDate?.(currentDate);
+  }, [currentDate, setVisibleScheduleDate]);
+  const dateRequest = scheduleDate?.request;
+  const handledDateRequestRef = useRef(dateRequest?.id);
+  useEffect(() => {
+    if (!dateRequest || handledDateRequestRef.current === dateRequest.id) return;
+    handledDateRequestRef.current = dateRequest.id;
+    goToDate(dateRequest.date, true);
+  }, [dateRequest, goToDate]);
+
   useEffect(() => {
     let previousState = AppState.currentState;
     const subscription = AppState.addEventListener('change', (state) => {
@@ -180,7 +304,11 @@ function LoadedSchedule({ route, navigation }) {
     return () => subscription.remove();
   }, [schedule, globalSettings?.autoSelectLessonDay, goToDate]);
 
-  const openViewer = useCallback((lesson) => { setViewingLesson(lesson); setViewerVisible(true); }, []);
+  const openViewer = useCallback((lesson, date) => {
+    setViewerSelection({ lesson, dateKey: date && getCalendarDayKey(date), scheduleId: schedule?.id });
+    setViewerVisible(true);
+  }, [schedule?.id]);
+  const closeViewer = useCallback(() => setViewerVisible(false), []);
   const openEditor = useCallback((lesson, initialTarget = null) => {
     setViewerVisible(false);
     setTimeout(() => {
@@ -196,24 +324,80 @@ function LoadedSchedule({ route, navigation }) {
     setEditorVisible(true);
   }, []);
 
-  const buildSelectedLessonTaskContext = useCallback((lesson) => {
+  const openWeekLesson = useCallback((date, lesson) => {
+    handleDateChange(date);
+    openViewer(lesson, date);
+  }, [handleDateChange, openViewer]);
+
+  const editWeekLesson = useCallback((date, lesson) => {
+    handleDateChange(date);
+    openEditor(lesson);
+  }, [handleDateChange, openEditor]);
+
+  // A cell asks for its slot, or for its row's own time ({ start, end }) when the row is not a slot.
+  const addWeekLesson = useCallback((date, slotNumber, customTime) => {
+    handleDateChange(date);
+    setEditingLesson({ index: null, subjectId: null, slotNumber, customTime });
+    setEditorInitialTarget({ type: "subject" });
+    setEditorVisible(true);
+  }, [handleDateChange]);
+
+  const openWeekDay = useCallback((date) => {
+    handleDateChange(date);
+    closeViewer();
+    switchView('day');
+  }, [closeViewer, handleDateChange, switchView]);
+
+  const moveWeek = useCallback((direction) => {
+    const target = new Date(currentDate);
+    target.setDate(target.getDate() + direction * 7);
+    goToDate(target, false);
+  }, [currentDate, goToDate]);
+
+  const deleteWeekLesson = useCallback(async (date, lesson) => {
+    if (await deleteLesson(lesson, getScheduleDayIndex(date), calculateScheduleWeek(schedule, date))) {
+      setViewerVisible(false);
+    }
+  }, [deleteLesson, schedule]);
+
+  const selectLessonToMove = (date, lesson) => {
+    setMovingLesson({ date, lesson });
+    closeViewer();
+  };
+
+  const getLessonMoveCheck = useCallback((source) => createLessonMoveCheck(schedule, source), [schedule]);
+  const getLessonSwapCheck = useCallback((source) => createLessonSwapCheck(schedule, source), [schedule]);
+  const applyLessonChange = (change) => {
+    let moved = false;
+    setScheduleDraft(previous => {
+      if (previous.id !== schedule.id) return previous;
+      const next = change(previous);
+      moved = next !== previous;
+      return next;
+    });
+    setMovingLesson(null);
+    if (moved) {
+      closeViewer();
+      triggerHaptic("success");
+    } else {
+      dialog.alert({ title: t("common.error", lang), message: t("schedule.week_grid.move_failed", lang) });
+    }
+  };
+  // `target` is a slot ({ slotNumber }) or an own time ({ startTime, endTime }); a class keeps its time unless asked.
+  const moveLesson = (source, date, target) => {
+    const id = generateId();
+    applyLessonChange((previous) => moveScheduleLesson(previous, source, date, target, id));
+  };
+  const swapLessons = (first, second) => {
+    const firstId = generateId();
+    const secondId = generateId();
+    applyLessonChange((previous) => swapScheduleLessons(previous, first, second, firstId, secondId));
+  };
+
+  const buildLessonTaskContext = useCallback((lesson, date = currentDate) => {
     if (!schedule?.id || !lesson) return null;
 
-    const draft = createTaskDraftFromLesson(schedule, lesson, currentDate);
-    if (!draft?.lessonRef) return null;
-
-    return {
-      scheduleId: schedule.id,
-      subjectId: draft.subjectId,
-      lessonRef: draft.lessonRef,
-      linkIds: draft.linkIds,
-    };
-  }, [currentDate, schedule]);
-
-  const buildLessonTaskContext = useCallback((lesson) => {
-    if (!schedule?.id || !lesson) return null;
-
-    const draft = createTaskDraftFromLessonContext(schedule, lesson, currentDate);
+    const draft = createTaskDraftFromLessonContext(schedule, lesson, date);
     if (!draft) return null;
 
     return {
@@ -224,9 +408,17 @@ function LoadedSchedule({ route, navigation }) {
     };
   }, [currentDate, schedule]);
 
-  const handleAddTaskFromLesson = useCallback((lesson) => {
-    const context = buildLessonTaskContext(lesson);
+  const handleAddTaskFromLesson = useCallback((lesson, date) => {
+    const context = buildLessonTaskContext(lesson, date);
     if (!context) return;
+
+    if (sideNavigation && !isShort) {
+      setLessonTaskDraft({
+        scheduleId: context.scheduleId,
+        task: { subjectId: context.subjectId, lessonRef: context.lessonRef, links: context.linkIds },
+      });
+      return;
+    }
 
     setViewerVisible(false);
     navigation?.navigate("TasksTab", {
@@ -238,7 +430,7 @@ function LoadedSchedule({ route, navigation }) {
         linkIds: context.linkIds,
       },
     });
-  }, [buildLessonTaskContext, navigation]);
+  }, [buildLessonTaskContext, isShort, navigation, sideNavigation]);
 
   const openLessonViewerFromRef = useCallback((lessonRefInput) => {
     const lessonRef = normalizeLessonRef(lessonRefInput, schedule?.id);
@@ -254,12 +446,16 @@ function LoadedSchedule({ route, navigation }) {
     setEditorVisible(false);
     handleDateChange(targetDate);
     goToDate(targetDate, false);
-    setViewingLesson({
-      subjectId: occurrence.subjectId,
-      index: occurrence.lessonIndex,
-      timeInfo: occurrence.timeInfo,
-      data: occurrence.lessonData,
-      lesson: occurrence.lesson,
+    setViewerSelection({
+      scheduleId: schedule.id,
+      dateKey: getCalendarDayKey(targetDate),
+      lesson: {
+        subjectId: occurrence.subjectId,
+        index: occurrence.lessonIndex,
+        timeInfo: occurrence.timeInfo,
+        data: occurrence.lessonData,
+        lesson: occurrence.lesson,
+      },
     });
     // Let the selected page commit before presenting the sheet's native portal.
     if (lessonOpenFrameRef.current !== null) cancelAnimationFrame(lessonOpenFrameRef.current);
@@ -284,7 +480,7 @@ function LoadedSchedule({ route, navigation }) {
   useEffect(() => {
     const requestId = pendingLessonViewIntent?.requestId;
     if (!requestId || handledLessonViewIntentRef.current === requestId) return;
-    if (!schedule?.id) return;
+    if (!schedule?.id || editorVisible) return;
 
     const targetScheduleId = pendingLessonViewIntent.scheduleId || pendingLessonViewIntent.lessonRef?.scheduleId;
     if (targetScheduleId && targetScheduleId !== schedule.id) {
@@ -314,10 +510,13 @@ function LoadedSchedule({ route, navigation }) {
     requestedLessonScheduleSwitchRef.current = null;
     setPendingLessonViewIntent(null);
     openLessonViewerFromRef(pendingLessonViewIntent.lessonRef);
-  }, [openLessonViewerFromRef, pendingLessonViewIntent, schedule?.id, schedules, setGlobalDraft]);
+  }, [editorVisible, openLessonViewerFromRef, pendingLessonViewIntent, schedule?.id, schedules, setGlobalDraft]);
 
+  const viewerDateKey = viewerSelection?.dateKey;
   const liveViewingLesson = useMemo(() => {
     if (!viewingLesson || !schedule) return viewingLesson;
+    // Once another day is shown the details close; until they are gone they keep the class that was chosen.
+    if (viewerDateKey && viewerDateKey !== getCalendarDayKey(currentDate)) return viewingLesson;
 
     const lessonIndex = Number(viewingLesson.index);
     if (!Number.isInteger(lessonIndex)) return viewingLesson;
@@ -345,25 +544,26 @@ function LoadedSchedule({ route, navigation }) {
       data: lessonData,
       lesson: lessonItem,
     };
-  }, [currentDate, schedule, viewingLesson]);
+  }, [currentDate, schedule, viewerDateKey, viewingLesson]);
 
-  const relatedTasks = useMemo(() => {
-    const context = buildSelectedLessonTaskContext(liveViewingLesson);
-    const lessonRef = context?.lessonRef;
-    if (!lessonRef || !Array.isArray(schedule?.tasks)) return [];
-    if (lessonRef.lessonIndex === undefined || lessonRef.lessonIndex === null) return [];
+  const getRelatedTasks = useCallback((lesson, date) => {
+    if (!Array.isArray(schedule?.tasks) || !schedule.tasks.length) return [];
+    const lessonRef = createLessonRefForDate(schedule, lesson, date);
+    if (lessonRef?.lessonIndex == null) return [];
 
-    return schedule.tasks
-      .filter((task) => {
-        const taskRef = task?.lessonRef;
-        if (!taskRef || typeof taskRef !== "object") return false;
-        if (taskRef.scheduleId && taskRef.scheduleId !== lessonRef.scheduleId) return false;
-        if (taskRef.date && taskRef.date !== lessonRef.date) return false;
-        if (taskRef.weekKey && taskRef.weekKey !== lessonRef.weekKey) return false;
-        return Number(taskRef.lessonIndex) === Number(lessonRef.lessonIndex);
-      })
-      .slice(0, 3);
-  }, [buildSelectedLessonTaskContext, liveViewingLesson, schedule?.tasks]);
+    return schedule.tasks.filter((task) => {
+      const taskRef = task?.lessonRef;
+      if (taskRef?.lessonIndex == null || Number(taskRef.lessonIndex) !== lessonRef.lessonIndex) return false;
+      if (taskRef.scheduleId && taskRef.scheduleId !== lessonRef.scheduleId) return false;
+      if (taskRef.date && taskRef.date !== lessonRef.date) return false;
+      if (taskRef.dayIndex != null && Number(taskRef.dayIndex) !== lessonRef.dayIndex) return false;
+      return !taskRef.weekKey || taskRef.weekKey === lessonRef.weekKey;
+    });
+  }, [schedule]);
+  const relatedTasks = useMemo(() => (
+    viewerVisible ? getRelatedTasks(liveViewingLesson, currentDate).slice(0, 3) : []
+  ), [currentDate, getRelatedTasks, liveViewingLesson, viewerVisible]);
+  const getLessonTaskCount = useCallback((lesson, date) => getRelatedTasks(lesson, date).length, [getRelatedTasks]);
 
   const findLessonById = useCallback((id) => {
     if (!schedule || !schedule.schedule) return null;
@@ -413,18 +613,282 @@ function LoadedSchedule({ route, navigation }) {
          dayData={getPreparedDay(date)}
          decorationsReady={decorationsReady}
          moving={moving}
-         headerHeight={headerHeight}
+         headerHeight={dayContentTop}
          openViewer={openViewer} openEditor={openEditor}
          handleAddLesson={openNewLessonEditor}
       />
-  ), [getPreparedDay, headerHeight, openViewer, openEditor, openNewLessonEditor]);
+  ), [dayContentTop, getPreparedDay, openViewer, openEditor, openNewLessonEditor]);
+
+  const weekStartTime = getLastMondayDate(currentDate).getTime();
+  const weekGrid = useMemo(() => (
+    weekView ? buildWeekGrid(schedule, new Date(weekStartTime), getPreparedDay) : null
+  ), [weekView, schedule, weekStartTime, getPreparedDay]);
+  const cycleGrids = useMemo(() => cycleView ? getScheduleWeekNumbers(schedule.repeat).map(week => ({
+    week, grid: buildWeekGrid(schedule, getCycleWeekStart(schedule, week, new Date(weekStartTime)), getPreparedDay),
+  })) : [], [cycleView, getPreparedDay, schedule, weekStartTime]);
+  const cycleLength = normalizeScheduleRepeat(schedule?.repeat);
+  const weekTitle = cycleView && cycleGrids.length ? [
+    formatWeekRange(cycleGrids[0].grid.days[0].date, cycleGrids.at(-1).grid.days.at(-1).date, t("locale", lang)),
+    t("schedule.header.view_cycle", lang),
+  ].join(" · ") : weekGrid ? [
+    formatWeekRange(weekGrid.days[0].date, weekGrid.days[weekGrid.days.length - 1].date, t("locale", lang)),
+    cycleLength > 1
+      ? t("common.week", lang, { week: calculateScheduleWeek(schedule, weekGrid.weekStart) })
+      : null,
+  ].filter(Boolean).join(" · ") : undefined;
+  const todayWeekStart = getLastMondayDate(new Date()).getTime();
+  const showsToday = cycleView
+    ? cycleGrids.some(({ grid }) => grid.weekStart.getTime() === todayWeekStart)
+    : weekView ? weekStartTime === todayWeekStart : getCalendarDayKey(currentDate) === getCalendarDayKey(new Date());
+  const dayTitle = sideNavigation ? (() => {
+    const sameYear = currentDate.getFullYear() === new Date().getFullYear();
+    const value = currentDate.toLocaleDateString(t("locale", lang), {
+      weekday: "long", day: "numeric", month: "long", ...(sameYear ? {} : { year: "numeric" }),
+    });
+    return value.charAt(0).toUpperCase() + value.slice(1);
+  })() : undefined;
+  const moveDay = (step) => {
+    const target = new Date(currentDate);
+    target.setDate(target.getDate() + step);
+    goToDate(target, true);
+  };
+  const stepView = (direction) => {
+    if (weekView) moveWeek(direction * (cycleView ? cycleLength : 1));
+    else moveDay(direction);
+  };
+  const openCalendar = sidebarCalendar ? undefined : () => setCalendarVisible(true);
+  const activeView = cycleView ? "cycle" : weekView ? "week" : "day";
+  // Every view shares one toolbar, so New class keeps its label from the large class on, whatever the view.
+  const addLessonLabel = isWindowAtLeast(windowClass, 'large');
+  const viewSwitch = weekViewAvailable ? (
+    <TabSwitcher
+      tabs={[
+        { id: "day", label: t("schedule.header.view_day", lang) },
+        { id: "week", label: t("schedule.header.view_week", lang) },
+        ...(cycleAvailable ? [{ id: "cycle", label: t("schedule.header.view_cycle", lang) }] : []),
+      ]}
+      activeTab={activeView}
+      onTabPress={switchView}
+      themeColors={themeColors}
+      size="toolbar"
+      style={[styles.viewSwitch, cycleAvailable && styles.cycleSwitch]}
+    />
+  ) : null;
+
+  if (viewerVisible && viewerSelection && (viewerSelection.scheduleId !== schedule?.id
+    || (viewerSelection.dateKey && viewerSelection.dateKey !== getCalendarDayKey(currentDate)))) {
+    setViewerVisible(false);
+  }
+  useEffect(() => {
+    setLessonMenu(null);
+  }, [weekView, weekStartTime, schedule?.id]);
+
+  const inspectorLesson = weekView && viewerVisible ? liveViewingLesson : null;
+  // The closing panel keeps showing the last class and its tasks while it slides away, then leaves the tree.
+  const [inspectorContent, setInspectorContent] = useState(null);
+  const clearInspectorContent = useCallback(() => setInspectorContent(null), []);
+  if (inspectorLesson && (inspectorContent?.lesson !== inspectorLesson || inspectorContent?.tasks !== relatedTasks)) {
+    setInspectorContent({ lesson: inspectorLesson, tasks: relatedTasks });
+  } else if (!weekView && inspectorContent) {
+    setInspectorContent(null);
+  }
+  // The day keeps its reading column; the summary takes the room a wide window has left beside it.
+  const dayPanelVisible = sideNavigation && !weekView && !isShort && (windowClass === 'large' || windowClass === 'xlarge');
+  // A tablet in portrait has the width of one column and half a screen left under the day's classes.
+  const dayPanelBelow = sideNavigation && !weekView && windowClass === 'medium' && height >= 900;
+  const inspectorWidth = windowClass === 'xlarge' ? INSPECTOR_WIDTH.xlarge : INSPECTOR_WIDTH.large;
+  const contentWidth = width - (insets.left || 0) * 2 - (insets.right || 0);
+  const sidebarWidth = navigationPlacement === 'sidebar' ? SIDEBAR_WIDTH : RAIL_WIDTH;
+  // The cycle's weeks share the width while each keeps a readable size; narrower windows scroll them sideways.
+  const cycleFits = cycleGrids.length * (CYCLE_WEEK_MIN_WIDTH + CYCLE_GAP) + CYCLE_GAP <= contentWidth - sidebarWidth;
+  const CycleContainer = cycleFits ? View : ScrollView;
+  // The sidebar keeps the width the user chose; a panel that would squeeze the days floats over them instead.
+  const inspectorDocked = (windowClass === 'large' || windowClass === 'xlarge')
+    && getWeekGridDayWidth(contentWidth - sidebarWidth - inspectorWidth, weekGrid?.days.length) >= MIN_WEEK_DAY_COLUMN;
+
+  const lessonMenuItems = lessonMenu ? [
+    { key: "open", label: t("common.open", lang), icon: Info, onPress: () => openWeekLesson(lessonMenu.date, lessonMenu.lesson) },
+    { key: "edit", label: t("common.edit", lang), icon: PencilSimple, onPress: () => editWeekLesson(lessonMenu.date, lessonMenu.lesson) },
+    { key: "move", label: t("schedule.week_grid.move", lang), icon: ArrowsOutCardinal, onPress: () => selectLessonToMove(lessonMenu.date, lessonMenu.lesson) },
+    { key: "task", label: t("tasks.add_task", lang), icon: CheckSquare, onPress: () => handleAddTaskFromLesson(lessonMenu.lesson, lessonMenu.date) },
+    { key: "delete", label: t("common.delete", lang), icon: Trash, destructive: true, onPress: () => deleteWeekLesson(lessonMenu.date, lessonMenu.lesson) },
+  ] : [];
+
+  const handleShortcut = (shortcut) => {
+    switch (shortcut) {
+      case "help":
+        dialog.alert({
+          title: t("schedule.header.shortcuts_title", lang),
+          message: t("schedule.header.shortcuts_help", lang),
+        });
+        return true;
+      case "close":
+        if (movingLesson) {
+          setMovingLesson(null);
+          return true;
+        }
+        if (!inspectorLesson) return false;
+        closeViewer();
+        return true;
+      case "today":
+        goToToday();
+        return true;
+      case "day":
+      case "week":
+        if (!weekViewAvailable) return false;
+        switchView(shortcut);
+        return true;
+      case "previous":
+      case "next":
+        stepView(shortcut === "next" ? 1 : -1);
+        return true;
+      case "new":
+        openNewLessonEditor();
+        return true;
+      case "edit":
+        if (!inspectorLesson) return false;
+        openEditor(inspectorLesson);
+        return true;
+      default:
+        return false;
+    }
+  };
+  useScheduleShortcuts({ containerRef: screenRef, navigation, enabled: !hasPresentedSheets, onShortcut: handleShortcut });
+  const TaskEditor = lessonTaskDraft ? require('../Tasks/components/TaskEditor').default : null;
+  const taskSourceSchedule = lessonTaskDraft && (schedules?.find(item => item.id === lessonTaskDraft.scheduleId)
+    || (schedule?.id === lessonTaskDraft.scheduleId ? schedule : null));
 
   const LessonEditor = editorVisible ? require('./components/LessonEditor').default : null;
+  const weekGridProps = {
+    themeColors, lang, getLessonTaskCount,
+    selectedLesson: inspectorLesson ? { date: currentDate, index: inspectorLesson.index } : null,
+    onLessonPress: openWeekLesson, onLessonEdit: editWeekLesson, onLessonDelete: deleteWeekLesson,
+    onLessonMenu: (date, lesson, anchor) => setLessonMenu({ date, lesson, anchor }),
+    onAddLesson: addWeekLesson, onDayPress: openWeekDay,
+    movingLesson, onLessonDrop: moveLesson, onLessonSwap: swapLessons, getLessonMoveCheck, getLessonSwapCheck,
+  };
+
+  const weekStrip = !sidebarCalendar && (
+    <WeekStrip
+      currentDate={currentDate}
+      dayProgress={dayProgress}
+      weekTransition={schedule ? weekTransition : undefined}
+      weekProgress={schedule ? weekProgress : undefined}
+      onSelectDate={goToDate}
+    />
+  );
+  const dayPager = schedule && (
+    <DayPager
+      ref={dayPagerRef}
+      weekTransition={weekTransition}
+      weekProgress={weekProgress}
+      dayProgress={dayProgress}
+      date={currentDate}
+      onDateChange={handleDateChange}
+      renderDay={renderDay}
+    />
+  );
 
   return (
-    <ScheduleClock date={currentDate}>
+    // The week shows today's column live whichever day is selected.
+    <ScheduleClock date={weekView ? new Date() : currentDate}>
     <Reanimated.View style={[styles.container, screenColorStyle, { paddingLeft: insets.left, paddingRight: insets.right }]}>
-      <View style={{ flex: 1 }}>
+      <View ref={screenRef} style={{ flex: 1 }}>
+      {sideNavigation ? (
+        <>
+        {/* One toolbar for the day, the week and the cycle: only its title and the step of its arrows change. */}
+        <Header
+          currentDate={currentDate}
+          onTodayPress={goToToday}
+          onTitlePress={openCalendar}
+          sideNavigation
+          onAddLesson={openNewLessonEditor}
+          addLessonLabel={addLessonLabel}
+          title={weekView ? weekTitle : dayTitle}
+          showsToday={showsToday}
+          calendarAnchorRef={calendarAnchorRef}
+          stepUnit={activeView}
+          onPrevious={() => stepView(-1)}
+          onNext={() => stepView(1)}
+          viewSwitch={viewSwitch}
+        />
+        <ViewFade key={activeView} animate={fadeView === activeView}>
+      {weekView ? (
+        <>
+          {moveBar.mounted && (
+            <Animated.View style={[styles.moveBar, {
+              backgroundColor: themeColors.backgroundColor2,
+              opacity: moveBar.progress,
+              transform: [{ translateY: moveBar.progress.interpolate({ inputRange: [0, 1], outputRange: [-SPACE.sm, 0] }) }],
+            }]}>
+              <Text accessibilityLiveRegion="polite" style={{ flex: 1, color: themeColors.textColor }}>{t("schedule.week_grid.choose_slot", lang)}</Text>
+              <TouchableOpacity accessibilityRole="button" onPress={() => setMovingLesson(null)} style={styles.moveButton}>
+                <Text style={{ color: themeColors.accentTextColor }}>{t("common.cancel", lang)}</Text>
+              </TouchableOpacity>
+            </Animated.View>
+          )}
+          <View style={styles.weekBody}>
+            {cycleView ? (
+              <CycleContainer {...(cycleFits
+                ? { style: styles.cycleRow }
+                : { horizontal: true, style: styles.cycleScroll, contentContainerStyle: styles.cycleContent })}>
+                {cycleGrids.map(({ week, grid }) => (
+                  <View key={week} style={[styles.cycleWeek, cycleFits ? styles.cycleWeekShared : styles.cycleWeekFixed,
+                    { borderColor: themeColors.borderColor }]}>
+                    <Text accessibilityRole="header" style={[styles.cycleTitle, { color: themeColors.textColor }]}>
+                      {t("common.week", lang, { week })}
+                    </Text>
+                    <WeekGrid grid={grid} {...weekGridProps} />
+                  </View>
+                ))}
+              </CycleContainer>
+            ) : <WeekGrid grid={weekGrid} {...weekGridProps} />}
+            {!!inspectorContent && (
+              <DayScheduleProvider date={currentDate}>
+                <LessonViewer
+                  presentation="panel"
+                  visible={!!inspectorLesson}
+                  panelMode={inspectorDocked ? "docked" : "floating"}
+                  windowClass={windowClass}
+                  panelCanFocus={!hasPresentedSheets}
+                  onPanelExited={clearInspectorContent}
+                  lesson={inspectorContent.lesson}
+                  relatedTasks={inspectorContent.tasks}
+                  onClose={closeViewer}
+                  onEdit={openEditor}
+                  onMove={() => selectLessonToMove(currentDate, inspectorContent.lesson)}
+                  onAddTask={handleAddTaskFromLesson}
+                />
+              </DayScheduleProvider>
+            )}
+          </View>
+        </>
+      ) : (
+        <View style={[styles.dayRow, dayPanelBelow && styles.dayColumn]}>
+          <View style={styles.dayArea}>
+            {!!weekStrip && <View style={[styles.dayStrip, { maxWidth: getDayColumnMaxWidth(width) }]}>{weekStrip}</View>}
+            {dayPager}
+          </View>
+          {(dayPanelVisible || dayPanelBelow) && (
+            <DaySummaryPanel
+              placement={dayPanelBelow ? "below" : "side"}
+              windowClass={windowClass}
+              contentMaxWidth={getDayColumnMaxWidth(width)}
+              date={currentDate}
+              dayData={getPreparedDay(currentDate)}
+              schedule={schedule}
+              themeColors={themeColors}
+              lang={lang}
+              getRelatedTasks={getRelatedTasks}
+              onLessonPress={(lesson) => openViewer(lesson, currentDate)}
+            />
+          )}
+        </View>
+      )}
+        </ViewFade>
+        </>
+      ) : (
+      <View style={styles.dayArea}>
       <View style={[styles.headerContainer, { height: headerHeight }]}>
         <View style={StyleSheet.absoluteFill}>
           <AppBlur
@@ -437,35 +901,24 @@ function LoadedSchedule({ route, navigation }) {
             colorProgress={drawerProgress}
           />
         </View>
-        <Header 
-            currentDate={currentDate} 
+        <View style={[styles.headerContent, { maxWidth: getDayColumnMaxWidth(width) }]}>
+          <Header
+            currentDate={currentDate}
             onTodayPress={goToToday}
             onTitlePress={() => setCalendarVisible(true)}
-        />
-        <WeekStrip
-          currentDate={currentDate}
-          dayProgress={dayProgress}
-          weekTransition={schedule ? weekTransition : undefined}
-          weekProgress={schedule ? weekProgress : undefined}
-          onSelectDate={goToDate}
-        />
+            showsToday={showsToday}
+            stepUnit="day"
+            calendarAnchorRef={calendarAnchorRef}
+          />
+          {weekStrip}
+        </View>
         <View style={{ height: 1, backgroundColor: themeColors.borderColor, width: '100%' }} />
       </View>
 
-      {schedule && (
-        <DayPager
-          ref={dayPagerRef}
-          weekTransition={weekTransition}
-          weekProgress={weekProgress}
-          dayProgress={dayProgress}
-          date={currentDate}
-          onDateChange={handleDateChange}
-          renderDay={renderDay}
-        />
-      )}
+      {dayPager}
 
       {schedule && (
-        <TouchableOpacity 
+        <TouchableOpacity
           style={[styles.fab, { backgroundColor: themeColors.accentColor, bottom: dynamicBottomOffset }]}
           accessibilityRole="button"
           accessibilityLabel={t('schedule.lesson_editor.new_lesson', lang)}
@@ -478,7 +931,9 @@ function LoadedSchedule({ route, navigation }) {
           <Plus size={32} color={themeColors.textOnAccent} weight="bold" />
         </TouchableOpacity>
       )}
-      
+      </View>
+      )}
+
       {editorVisible && schedule && (
         <View 
           style={[StyleSheet.absoluteFill, { bottom: safeTabBarHeight }]}
@@ -488,6 +943,12 @@ function LoadedSchedule({ route, navigation }) {
             <LessonEditor
               lesson={editingLesson}
               initialEditTarget={editorInitialTarget}
+              onDelete={async () => {
+                if (await deleteLesson(editingLesson, getScheduleDayIndex(currentDate), calculateScheduleWeek(schedule, currentDate))) {
+                  setEditorVisible(false);
+                  setEditorInitialTarget(null);
+                }
+              }}
               onClose={() => {
                 setEditorVisible(false);
                 setEditorInitialTarget(null);
@@ -499,16 +960,34 @@ function LoadedSchedule({ route, navigation }) {
       
       <DayScheduleProvider date={currentDate}>
         <LessonViewer
-          visible={viewerVisible}
+          visible={viewerVisible && !weekView}
           lesson={liveViewingLesson}
           relatedTasks={relatedTasks}
-          onClose={() => setViewerVisible(false)}
+          onClose={closeViewer}
           onEdit={openEditor}
           onAddTask={handleAddTaskFromLesson}
         />
       </DayScheduleProvider>
-      
-      <CalendarSheet visible={calendarVisible} currentDate={currentDate} onClose={() => setCalendarVisible(false)} onDateSelect={date => goToDate(date, true)} />
+
+      <CalendarSheet visible={calendarVisible} currentDate={currentDate} anchorRef={calendarAnchorRef}
+        onClose={() => setCalendarVisible(false)} onDateSelect={date => goToDate(date, true)} />
+
+      {TaskEditor && taskSourceSchedule && (
+        <TaskEditor task={lessonTaskDraft.task} sourceSchedule={taskSourceSchedule}
+          selectedScheduleIds={[lessonTaskDraft.scheduleId]} allowMinimize={false}
+          onSave={saveTask} onClose={() => setLessonTaskDraft(null)} />
+      )}
+
+      {weekView && (
+        <ContextMenu
+          visible={!!lessonMenu}
+          anchor={lessonMenu?.anchor}
+          items={lessonMenuItems}
+          onClose={() => setLessonMenu(null)}
+          themeColors={themeColors}
+          accessibilityLabel={lessonMenu?.lesson?.subject?.name}
+        />
+      )}
 
       </View>
     </Reanimated.View>
@@ -521,5 +1000,23 @@ const styles = StyleSheet.create({
   dayPage: { flex: 1 },
   loading: { flex: 1, justifyContent: 'center', alignItems: 'center' },
   headerContainer: { position: 'absolute', top: 0, left: 0, right: 0, zIndex: 10 },
+  headerContent: { width: '100%', alignSelf: 'center' },
+  viewFrame: { flex: 1 },
+  weekBody: { flex: 1, flexDirection: 'row' },
+  dayStrip: { width: '100%', alignSelf: 'center' },
+  dayRow: { flex: 1, flexDirection: 'row' },
+  dayColumn: { flexDirection: 'column' },
+  dayArea: { flex: 1, minWidth: 0 },
+  cycleScroll: { flex: 1 },
+  cycleContent: { paddingHorizontal: CYCLE_GAP, paddingTop: 8, gap: CYCLE_GAP },
+  cycleRow: { flex: 1, flexDirection: 'row', paddingHorizontal: CYCLE_GAP, paddingTop: 8, gap: CYCLE_GAP },
+  cycleWeek: { borderRightWidth: StyleSheet.hairlineWidth },
+  cycleWeekShared: { flex: 1, minWidth: 0 },
+  cycleWeekFixed: { width: 640 },
+  cycleTitle: { paddingHorizontal: 12, paddingVertical: 8, fontSize: 16, fontWeight: '700' },
+  moveBar: { flexDirection: 'row', alignItems: 'center', paddingLeft: 16 },
+  moveButton: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 16 },
+  viewSwitch: { width: 216 },
+  cycleSwitch: { width: 288 },
   fab: { position: 'absolute', right: 17, width: 60, height: 60, borderRadius: 30, justifyContent: 'center', alignItems: 'center', elevation: 8, zIndex: 50 }
 });

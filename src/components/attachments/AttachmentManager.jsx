@@ -25,6 +25,7 @@ import {
 
 import {
   captureAttachmentPhoto,
+  buildAttachmentPickResultFromWebFiles,
   deleteStoredAttachments,
   formatAttachmentError,
   formatFileSize,
@@ -70,6 +71,7 @@ export default function AttachmentManager({
   uploadState,
   themeColors,
   lang,
+  enableFileDrop = false,
 }) {
   const [localError, setLocalError] = useState("");
   const [internalUploadState, setInternalUploadState] = useState({ uploading: false });
@@ -78,6 +80,7 @@ export default function AttachmentManager({
   const [renameValue, setRenameValue] = useState("");
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [storageMode, setStorageMode] = useState("cloud");
+  const [dropActive, setDropActive] = useState(false);
   const pickerBusyRef = useRef(false);
   const { openImagePreview } = useAttachmentImagePreview();
   const activeUploadState = uploadState || internalUploadState;
@@ -558,7 +561,7 @@ export default function AttachmentManager({
                 accessibilityLabel={t("attachments.delete", lang)}
                 accessibilityState={{ disabled: isUploading || disabled }}
               >
-                <Trash size={18} color="#FF3B30" weight="bold" />
+                <Trash size={18} color={themeColors.dangerColor} weight="bold" />
               </TouchableOpacity>
             </>
           )}
@@ -579,9 +582,11 @@ export default function AttachmentManager({
           themeColors={themeColors}
         />
       )}
-      <Text style={[styles.hintText, { color: themeColors.textColor2 }]}>
-        {t(!userId || storageMode === "local" ? "attachments.local_hint" : "attachments.cloud_hint", lang)}
-      </Text>
+      {!!userId && storageMode === "cloud" && (
+        <Text style={[styles.hintText, { color: themeColors.textColor2 }]}>
+          {t("attachments.cloud_hint", lang)}
+        </Text>
+      )}
       <View style={styles.actionRow}>
         {renderActionButton({
           label: t("attachments.file", lang),
@@ -593,7 +598,7 @@ export default function AttachmentManager({
           icon: ImageIcon,
           onPress: () => runPicker(pickAttachmentPhotos),
         })}
-        {renderActionButton({
+        {Platform.OS !== "web" && renderActionButton({
           label: t("attachments.take_photo", lang),
           icon: Camera,
           onPress: () => runPicker(captureAttachmentPhoto),
@@ -604,11 +609,32 @@ export default function AttachmentManager({
           onPress: () => setLibraryOpen((value) => !value),
         })}
       </View>
+      {Platform.OS === "web" && enableFileDrop && React.createElement("div", {
+        onDragOver: event => {
+          event.preventDefault();
+          event.dataTransfer.dropEffect = disabled || activeUploadState.uploading ? "none" : "copy";
+          setDropActive(!disabled && !activeUploadState.uploading);
+        },
+        onDragLeave: event => {
+          if (!event.currentTarget.contains(event.relatedTarget)) setDropActive(false);
+        },
+        onDrop: event => {
+          event.preventDefault();
+          setDropActive(false);
+          const files = Array.from(event.dataTransfer.files);
+          if (files.length) runPicker(({ currentCount }) => buildAttachmentPickResultFromWebFiles(files, currentCount));
+        },
+        style: {
+          padding: 14, textAlign: "center", borderRadius: 10,
+          border: `1px dashed ${dropActive ? themeColors.accentColor : themeColors.borderColor}`,
+          backgroundColor: dropActive ? themeColors.accentColor + "18" : themeColors.backgroundColor2,
+        },
+      }, <Text style={[styles.hintText, { color: themeColors.textColor2 }]}>{t("settings.files.web_drop_title", lang)}</Text>)}
 
       {!!displayError && (
-        <View accessibilityRole="alert" style={[styles.errorBox, { backgroundColor: "#FF3B3012", borderColor: "#FF3B3030" }]}>
-          <WarningCircle size={17} color="#FF3B30" weight="bold" />
-          <Text style={styles.errorText}>{displayError}</Text>
+        <View accessibilityRole="alert" style={[styles.errorBox, { backgroundColor: themeColors.dangerSoft, borderColor: themeColors.dangerColor + "30" }]}>
+          <WarningCircle size={17} color={themeColors.dangerColor} weight="bold" />
+          <Text style={[styles.errorText, { color: themeColors.dangerColor }]}>{displayError}</Text>
         </View>
       )}
 
@@ -825,7 +851,6 @@ const styles = StyleSheet.create({
   errorText: {
     flex: 1,
     minWidth: 0,
-    color: "#FF3B30",
     fontSize: 12,
     lineHeight: 16,
     fontWeight: "700",

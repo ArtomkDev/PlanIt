@@ -1,7 +1,9 @@
 import React, { useState, useEffect, useRef } from "react";
-import { View, Text, TouchableOpacity, StyleSheet, KeyboardAvoidingView, Platform } from "react-native";
+import { View, Text, StyleSheet, KeyboardAvoidingView, Platform } from "react-native";
 import TextInput from '../../../../../components/ui/AppTextInput';
 import { Trash, XCircle, ArrowsCounterClockwise } from "phosphor-react-native";
+import AppButton from "../../../../../components/ui/AppButton";
+import IconButton from "../../../../../components/ui/IconButton";
 import { useScheduleData } from "../../../../../context/ScheduleProvider";
 import { t } from "../../../../../utils/i18n";
 import { triggerHaptic } from "../../../../../utils/haptics";
@@ -14,6 +16,7 @@ export default function LessonEditorInputScreen({
   initialValue,
   placeholder,
   onSave,
+  onDirtyChange,
   onDelete,
   onReset,
   themeColors,
@@ -28,6 +31,10 @@ export default function LessonEditorInputScreen({
   useEffect(() => {
     setValue(initialValue || "");
   }, [initialValue]);
+
+  useEffect(() => {
+    onDirtyChange?.(value !== (initialValue || ""));
+  }, [initialValue, onDirtyChange, value]);
 
   useEffect(() => {
     if (!autoFocusDelayMs) return undefined;
@@ -68,31 +75,40 @@ export default function LessonEditorInputScreen({
           accessibilityLabel={title}
         />
         {value.length > 0 && (
-          <TouchableOpacity onPress={handleClear} style={styles.clearButton} hitSlop={15} accessibilityRole="button" accessibilityLabel={t('common.clear', lang)}>
-            <XCircle size={22} color={themeColors.textColor2} weight="fill" />
-          </TouchableOpacity>
+          <IconButton
+            icon={XCircle}
+            iconSize={22}
+            iconWeight="fill"
+            iconColor={themeColors.textColor2}
+            themeColors={themeColors}
+            onPress={handleClear}
+            hitSlop={15}
+            accessibilityLabel={t('common.clear', lang)}
+          />
         )}
       </View>
 
       <View style={styles.footerContainer}>
         {onDelete && (
-          <TouchableOpacity
-            style={styles.deleteBtn}
+          <AppButton
+            variant="dangerSoft"
+            icon={Trash}
+            label={t('schedule.lesson_editor.delete_entity', lang)}
             onPress={onDelete}
-            activeOpacity={0.8}
-            accessibilityRole="button"
-            accessibilityLabel={t('schedule.lesson_editor.delete_entity', lang)}
-          >
-            <Trash size={19} color="#DC2626" weight="bold" />
-            <Text style={styles.deleteBtnText}>
-              {t('schedule.lesson_editor.delete_entity', lang)}
-            </Text>
-          </TouchableOpacity>
+            themeColors={themeColors}
+            fullWidth
+          />
         )}
-        {onReset && <TouchableOpacity style={styles.deleteBtn} onPress={onReset} accessibilityRole="button" accessibilityLabel={t('schedule.lesson_editor.restore_subject', lang)}>
-          <ArrowsCounterClockwise size={19} color={themeColors.accentTextColor} />
-          <Text style={{ color: themeColors.accentTextColor }}>{t('schedule.lesson_editor.restore_subject', lang)}</Text>
-        </TouchableOpacity>}
+        {onReset && (
+          <AppButton
+            variant="ghost"
+            icon={ArrowsCounterClockwise}
+            label={t('schedule.lesson_editor.restore_subject', lang)}
+            onPress={onReset}
+            themeColors={themeColors}
+            fullWidth
+          />
+        )}
       </View>
       </SheetScrollView>
       {onSave && <EditorFormActions themeColors={themeColors} onSave={handleSave} saveLabel={saveLabel} />}
@@ -127,16 +143,7 @@ const styles = StyleSheet.create({
     fontSize: 17,
     fontWeight: '500'
   },
-  clearButton: {
-    width: 44,
-    height: 44,
-    alignItems: "center",
-    justifyContent: "center",
-  },
   footerContainer: {
     gap: 12
   },
-  deleteBtn: { minHeight: 48, borderRadius: 14, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 8 },
-  deleteBtnText: { color: '#DC2626', fontWeight: '700', fontSize: 15 },
-
 });

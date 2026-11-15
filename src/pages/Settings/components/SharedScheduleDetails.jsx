@@ -7,9 +7,12 @@ import useSharedScheduleActions from '../../../hooks/useSharedScheduleActions';
 import useSharedScheduleClock from '../../../hooks/useSharedScheduleClock';
 import { createSharedScheduleLink, createSharedSchedulePath, getOwnedSharedSchedule, getSharedScheduleErrorKey, getSharedScheduleStatus, getSharedScheduleTimestamp } from '../../../services/shareService';
 import SettingsScreenLayout from '../../../layouts/SettingsScreenLayout';
+import { useSettingsPresentation } from '../../../layouts/SettingsPresentationContext';
+import SharedSchedulesManager from './SharedSchedulesManager';
 import SettingsGroup from '../../../components/ui/SettingsKit/SettingsGroup';
 import SettingsRow from '../../../components/ui/SettingsKit/SettingsRow';
 import SharedSchedulePreview from '../../../components/schedule/SharedSchedulePreview';
+import AppButton from '../../../components/ui/AppButton';
 import MorphingLoader from '../../../components/ui/MorphingLoader';
 import themes from '../../../config/themes';
 import { getLocale, t } from '../../../utils/i18n';
@@ -18,24 +21,28 @@ export default function SharedScheduleDetails({ navigation, route }) {
   const { user, global, lang } = useScheduleData();
   const userId = user?.uid;
   const code = route.params?.code;
+  const { split } = useSettingsPresentation();
   const [mode, accent] = global?.theme || ['light', 'blue'];
   const colors = themes.getColors(mode, accent);
   const [result, setResult] = useState(null);
   const [attempt, setAttempt] = useState(0);
   const current = result?.userId === userId && result?.code === code;
-  const item = current ? result.item : null;
+  // Switching to another share keeps the previous one on screen until the new one arrives, so the panel does not collapse and lose its scroll.
+  const shown = result?.userId === userId ? result : null;
+  const item = shown?.item || null;
+  const switching = !!item && !current;
   const shares = useMemo(() => item ? [item] : [], [item]);
   const now = useSharedScheduleClock(shares);
   const status = getSharedScheduleStatus(item, now);
   const active = !!item && status === 'active';
   const actions = useSharedScheduleActions({ userId, shareCode: code, lang, onDeleted: () => {
-    if (navigation.canGoBack()) navigation.goBack();
+    if (split) navigation.popTo('SharedSchedulesManager');
+    else if (navigation.canGoBack()) navigation.goBack();
     else navigation.replace('SharedSchedulesManager');
   } });
 
   useFocusEffect(useCallback(() => {
     let mounted = true;
-    setResult(null);
     if (userId) getOwnedSharedSchedule(userId, code).then(data => {
       if (mounted) setResult({ userId, code, item: data });
     }).catch(error => {
@@ -54,14 +61,12 @@ export default function SharedScheduleDetails({ navigation, route }) {
   const CopyIcon = copiedLink ? Check : Copy;
   const url = item ? createSharedScheduleLink(item.id) : '';
 
-  return <SettingsScreenLayout title={t('share.manager_details_title', lang)}>
-    <View style={styles.content}>
+  const content = (
+    <View style={[styles.content, switching && styles.switching]}>
       {!userId ? <Text style={[styles.message, { color: colors.textColor2 }]}>{t('share.manager_account_required', lang)}</Text>
         : current && result.error ? <View style={styles.state}>
           <Text accessibilityRole="alert" style={[styles.message, { color: colors.textColor }]}>{t(result.error, lang)}</Text>
-          <TouchableOpacity accessibilityRole="button" onPress={() => setAttempt(value => value + 1)} style={styles.button}>
-            <Text style={{ color: colors.accentTextColor }}>{t('common.retry', lang)}</Text>
-          </TouchableOpacity>
+          <AppButton variant="ghost" themeColors={colors} label={t('common.retry', lang)} onPress={() => setAttempt(value => value + 1)} />
         </View> : !item ? <View accessibilityRole="progressbar" accessibilityLabel={t('schedule.loading', lang)} style={styles.state}><MorphingLoader size={58} /></View> : <>
           <View style={styles.heading}>
             <Text accessibilityRole="header" style={[styles.name, { color: colors.textColor }]}>{item.scheduleName || t('share.open_title', lang)}</Text>
@@ -74,18 +79,11 @@ export default function SharedScheduleDetails({ navigation, route }) {
             <Text style={[styles.label, { color: colors.textColor2 }]}>{t('share.manager_link', lang)}</Text>
             <Text selectable style={[styles.link, { color: colors.accentTextColor }]}>{url}</Text>
             <View style={styles.actions}>
-              <TouchableOpacity accessibilityRole="button" accessibilityLabel={t('share.copy_link', lang)} disabled={!active || !!actions.pending}
-                accessibilityState={{ disabled: !active || !!actions.pending, busy: actions.pending?.action === 'link' }}
-                onPress={() => actions.copyLink(item)} style={[styles.button, { backgroundColor: colors.accentColor, opacity: !active || actions.pending ? 0.45 : 1 }]}>
-                <CopyIcon size={20} color={colors.textOnAccent} accessible={false} />
-                <Text accessibilityLiveRegion="polite" style={[styles.buttonText, { color: colors.textOnAccent }]}>{t(copiedLink ? 'common.copied' : 'share.copy_link', lang)}</Text>
-              </TouchableOpacity>
-              {actions.canShare && <TouchableOpacity accessibilityRole="button" disabled={!active || !!actions.pending}
-                accessibilityState={{ disabled: !active || !!actions.pending }} onPress={() => actions.shareLink(item)}
-                style={[styles.button, { backgroundColor: colors.backgroundColor3, opacity: !active || actions.pending ? 0.45 : 1 }]}>
-                <ShareNetwork size={20} color={colors.textColor} accessible={false} />
-                <Text style={[styles.buttonText, { color: colors.textColor }]}>{t('share.manager_share', lang)}</Text>
-              </TouchableOpacity>}
+              <AppButton size="lg" icon={CopyIcon} themeColors={colors} label={t(copiedLink ? 'common.copied' : 'share.copy_link', lang)}
+                accessibilityLabel={t('share.copy_link', lang)} accessibilityLiveRegion="polite" disabled={!active || !!actions.pending}
+                loading={actions.pending?.action === 'link'} style={styles.button} onPress={() => actions.copyLink(item)} />
+              {actions.canShare && <AppButton size="lg" variant="secondary" icon={ShareNetwork} themeColors={colors} label={t('share.manager_share', lang)}
+                disabled={!active || !!actions.pending} style={styles.button} onPress={() => actions.shareLink(item)} />}
             </View>
             {active && <TouchableOpacity accessibilityRole="link" accessibilityLabel={t('share.manager_open_public', lang)} disabled={!!actions.pending}
               {...(Platform.OS === 'web' ? { href: createSharedSchedulePath(item.id), hrefAttrs: { target: '_blank', rel: 'noopener noreferrer' } }
@@ -116,11 +114,15 @@ export default function SharedScheduleDetails({ navigation, route }) {
           </SettingsGroup>
         </>}
     </View>
-  </SettingsScreenLayout>;
+  );
+  return split
+    ? <SharedSchedulesManager navigation={navigation} selectedCode={code} detailContent={content} />
+    : <SettingsScreenLayout title={t('share.manager_details_title', lang)} wideContent>{content}</SettingsScreenLayout>;
 }
 
 const styles = StyleSheet.create({
-  content: { width: '100%', maxWidth: 1280, alignSelf: 'center', padding: 20, gap: 20 },
+  content: { width: '100%', padding: 16, gap: 20 },
+  switching: { opacity: 0.5 },
   state: { alignItems: 'center', paddingVertical: 48, gap: 16 },
   heading: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' },
   name: { flex: 1, minWidth: 160, fontSize: 28, fontWeight: '700', lineHeight: 36 },
@@ -130,8 +132,7 @@ const styles = StyleSheet.create({
   label: { fontSize: 12, fontWeight: '600', textTransform: 'uppercase', letterSpacing: 0.5 },
   link: { fontSize: 14, lineHeight: 23 },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-  button: { minWidth: 140, minHeight: 50, paddingVertical: 12, paddingHorizontal: 18, borderRadius: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10 },
-  buttonText: { flexShrink: 1, fontSize: 15, fontWeight: '600' },
+  button: { minWidth: 140 },
   publicLink: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
   previewHeading: { gap: 8 },
   previewTitle: { fontSize: 20, fontWeight: '700' },

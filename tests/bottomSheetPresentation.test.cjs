@@ -26,11 +26,34 @@ function load(relative, mocks) {
   return loaded.exports;
 }
 
-function runtime({ reduceMotion = false, platform = 'web', width = 390 } = {}) {
+const THEME = { borderColor: '#2D2D33', scrimColor: 'rgba(0,0,0,0.5)' };
+
+function runtime({
+  reduceMotion = false, platform = 'web', isPad = false, width = 390, height = 844, screen, manualAnimations = false,
+} = {}) {
   const modals = new Map();
   const nodes = new Map();
   const backHandlers = new Set();
   const keys = new Set();
+  // Dialog animations finish as soon as they start unless the test finishes them by hand.
+  const animations = [];
+  class AnimatedValue {
+    constructor(value) { this.value = value; }
+    setValue(value) { this.value = value; }
+    interpolate(config) { return { from: this, ...config }; }
+  }
+  const Animated = {
+    View: 'AnimatedView',
+    Value: AnimatedValue,
+    timing: (value, config) => ({
+      start(callback) {
+        const animation = { config, finish: () => { value.setValue(config.toValue); callback?.({ finished: true }); } };
+        if (manualAnimations) animations.push(animation);
+        else animation.finish();
+      },
+      stop() {},
+    }),
+  };
   const originalDocument = global.document;
   global.document = {
     addEventListener: (_, fn) => keys.add(fn),
@@ -43,11 +66,22 @@ function runtime({ reduceMotion = false, platform = 'web', width = 390 } = {}) {
     useSharedValue: (initial) => React.useRef({ value: initial }).current,
     useAnimatedStyle: (read) => ({ read }),
   };
+  // Like react-native-web, the dialog modal reports onDismiss once it hides after being shown.
+  function DialogModal(props) {
+    const wasVisible = React.useRef(props.visible);
+    React.useEffect(() => {
+      if (wasVisible.current && !props.visible) props.onDismiss?.();
+      wasVisible.current = props.visible;
+    }, [props.visible]);
+    return React.createElement('DialogModal', props, props.visible ? props.children : null);
+  }
   const native = {
-    View: 'View', ScrollView: 'ScrollView', FlatList: 'FlatList',
-    StyleSheet: { create: (styles) => styles },
-    Platform: { OS: platform, select: (values) => values[platform] || values.default },
-    useWindowDimensions: () => ({ width, height: 844 }),
+    View: 'View', ScrollView: 'ScrollView', FlatList: 'FlatList', Pressable: 'Pressable', Modal: DialogModal,
+    Animated, Easing: { bezier: (...points) => points },
+    StyleSheet: { create: (styles) => styles, absoluteFill: { position: 'absolute' }, hairlineWidth: 1 },
+    Platform: { OS: platform, isPad, select: (values) => values[platform] || values.default },
+    useWindowDimensions: () => ({ width, height }),
+    Dimensions: { get: () => screen || { width, height } },
     Keyboard: { dismiss: () => {} },
     BackHandler: {
       addEventListener: (_, fn) => {
@@ -79,15 +113,25 @@ function runtime({ reduceMotion = false, platform = 'web', width = 390 } = {}) {
   const mocks = { 'react-native': native, 'react-native-reanimated': reanimated, '@gorhom/bottom-sheet': gorhom };
   const provider = load('src/context/BottomSheetPresentationContext.jsx', {
     ...mocks, '../hooks/useReducedMotionPreference': () => reduceMotion,
+    '../hooks/useWindowClass': load('src/hooks/useWindowClass.js', { 'react-native': native }),
   });
+  const presence = load('src/hooks/usePresence.js', { 'react-native': native });
   const Sheet = load('src/components/ui/BottomSheet.jsx', {
     ...mocks,
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 24, bottom: 16 }) },
     '../../context/BottomSheetPresentationContext': provider,
+    '../../hooks/useAppTheme': () => ({ colors: THEME }),
+    '../../hooks/usePresence': presence,
     '../../hooks/useReducedMotionPreference': () => reduceMotion,
+    './DialogCard': load('src/components/ui/DialogCard.jsx', { 'react-native': native }),
+    './Popover': load('src/components/ui/Popover.jsx', {
+      react: React, 'react-native': native, '../../hooks/usePresence': presence,
+      '../../hooks/useReducedMotionPreference': () => reduceMotion,
+    }),
   }).default;
   let renderer;
   let presentation;
+  let renderedSheets = [];
   function Observer() {
     presentation = provider.useBottomSheetPresentation();
     return null;
@@ -95,7 +139,15 @@ function runtime({ reduceMotion = false, platform = 'web', width = 390 } = {}) {
   return {
     modals,
     nodes,
+    animations,
+    dialogs: () => renderer.root.findAllByType('DialogModal'),
+    async resize(next) {
+      width = next.width ?? width;
+      height = next.height ?? height;
+      await this.render(renderedSheets);
+    },
     async render(sheets) {
+      renderedSheets = sheets;
       const tree = React.createElement(provider.BottomSheetPresentationProvider, null,
         React.createElement(Observer),
         sheets.map((props) => React.createElement(Sheet, { key: props.testID, ...props })));
@@ -120,8 +172,9 @@ function runtime({ reduceMotion = false, platform = 'web', width = 390 } = {}) {
       await act(async () => modal.props.onDismiss());
     },
     async escape() {
+      const event = { key: 'Escape', defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } };
       await act(async () => {
-        for (const fn of [...keys]) fn({ key: 'Escape', preventDefault() {} });
+        for (const fn of [...keys]) fn(event);
       });
     },
     async back() {
@@ -223,6 +276,37 @@ test('Escape closes only the top sheet even when lower listeners were registered
   assert.equal(app.modals.get('editor').dismisses, 1);
 });
 
+test('a guarded dialog routes Escape and backdrop presses to the editor', async (t) => {
+  const app = runtime({ width: 1280 });
+  t.after(() => app.cleanup());
+  const ref = React.createRef();
+  let requests = 0;
+  let closed = 0;
+  await app.render([{ testID: 'editor', ref, onRequestClose: () => requests++, onClose: () => closed++ }]);
+  await app.escape();
+  const backdrop = app.dialogs()[0].findByProps({ testID: 'editor-backdrop' });
+  await act(async () => backdrop.props.onPress());
+  assert.equal(requests, 2);
+  assert.equal(closed, 0);
+  await act(async () => ref.current.close());
+  assert.equal(closed, 1);
+});
+
+test('a guarded Android sheet blocks swipe dismissal and routes back and backdrop presses to the editor', async (t) => {
+  const app = runtime({ platform: 'android' });
+  t.after(() => app.cleanup());
+  let requests = 0;
+  await app.render([{ testID: 'editor', onRequestClose: () => requests++ }]);
+  const modal = app.modals.get('editor');
+  assert.equal(modal.props.enablePanDownToClose, false);
+  const backdrop = modal.props.backdropComponent({});
+  assert.equal(backdrop.props.pressBehavior, 'none');
+  await act(async () => backdrop.props.children.props.onPress());
+  await app.back();
+  assert.equal(requests, 2);
+  assert.equal(modal.dismisses, 0);
+});
+
 test('Android back minimizes the top editor and imperative close preserves its close callback', async (t) => {
   const app = runtime({ platform: 'android' });
   t.after(() => app.cleanup());
@@ -255,17 +339,266 @@ test('reduced motion disables spatial effects while keeping modal interaction is
   assert.equal(app.scene().pointerEvents, 'none');
 });
 
-test('desktop uses a gentler depth and header belongs to the drag handle', async (t) => {
-  const app = runtime({ width: 1200 });
+test('the header belongs to the drag handle on phones', async (t) => {
+  const app = runtime();
   t.after(() => app.cleanup());
   const header = React.createElement('EditorHeader');
   await app.render([{ testID: 'editor', header }]);
   const modal = app.modals.get('editor');
-  modal.props.animatedIndex.value = 0;
-  assert.equal(app.style().transform[1].scale, 0.97);
-  assert.equal(modal.props.detached, true);
   assert.ok(modal.props.handleComponent({}).props.children.includes(header));
   assert.equal(modal.props.enablePanDownToClose, true);
+  assert.equal(app.dialogs().length, 0);
+});
+
+test('wide web windows show sheets as centered dialogs over a still page', async (t) => {
+  const app = runtime({ width: 1440, height: 900 });
+  t.after(() => app.cleanup());
+  const flatten = style => Object.assign({}, ...[style].flat(Infinity).filter(Boolean));
+  const header = React.createElement('EditorHeader');
+  let minimized = 0;
+  await app.render([{
+    testID: 'editor', header, accessibilityLabel: 'Нове заняття', snapPoints: ['62%', '92%'], initialSnapIndex: 1, maxWidth: 800,
+    onMinimize: () => minimized++,
+  }]);
+  assert.equal(app.modals.get('editor').presents, 0, 'the bottom sheet stays unpresented');
+  const [dialog] = app.dialogs();
+  assert.equal(dialog.props.visible, true);
+  assert.equal(dialog.props['aria-label'], 'Нове заняття', 'the modal itself is the labelled dialog');
+  assert.equal(dialog.findAll(node => node.props.role === 'dialog').length, 0, 'no unlabelled dialog nested inside');
+  const card = dialog.findByProps({ testID: 'editor-dialog' });
+  assert.deepEqual([flatten(card.props.style).width, flatten(card.props.style).height], [800, 900 * 0.92 - 44 + 16]);
+  const surface = flatten(card.findByType('AnimatedView').props.style);
+  assert.deepEqual(
+    [surface.borderRadius, surface.borderWidth, surface.borderColor, surface.boxShadow, surface.maxHeight],
+    [18, 1, THEME.borderColor, '0 24px 64px rgba(0,0,0,.36)', 920],
+  );
+  const scrim = dialog.findByProps({ testID: 'editor-backdrop' }).findByType('AnimatedView');
+  assert.equal(flatten(scrim.props.style).backgroundColor, THEME.scrimColor, 'dialogs use the shared scrim, not the sheet backdrop');
+  assert.ok(card.findByType('EditorHeader'));
+  assert.equal(card.findByProps({ testID: 'editor' }).type, 'View');
+  assert.equal(app.style().transform[1].scale, 1, 'the page behind keeps its size');
+  assert.equal(app.scene().inert, true);
+
+  await act(async () => dialog.findByProps({ testID: 'editor-backdrop' }).props.onPress());
+  assert.equal(app.dialogs().length, 0);
+  assert.equal(minimized, 1, 'the backdrop minimizes an editor like the sheet backdrop does');
+  assert.equal(app.presentation().hasPresentedSheets, false);
+  assert.equal(app.scene().inert, false);
+});
+
+test('a sheet opened from a control becomes a popover at that control on wide screens', async (t) => {
+  const app = runtime({ width: 1440, height: 900 });
+  t.after(() => app.cleanup());
+  const flatten = style => Object.assign({}, ...[style].flat(Infinity).filter(Boolean));
+  const pending = [];
+  const anchorRef = { current: { measureInWindow: callback => pending.push(callback) } };
+  await app.render([{ testID: 'calendar', snapPoints: [640], initialSnapIndex: 0, maxWidth: 680, anchorRef, popoverWidth: 420 }]);
+  const [dialog] = app.dialogs();
+  assert.equal(dialog.findAllByProps({ testID: 'calendar-dialog' }).length, 0, 'the card waits for the anchor position');
+
+  await act(async () => pending.shift()(360, 20, 250, 40));
+  const card = dialog.findByProps({ testID: 'calendar-dialog' });
+  const style = flatten(card.props.style);
+  assert.deepEqual([style.position, style.left, style.top, style.width, style.maxHeight], ['absolute', 360, 68, 420, 640 - 44 + 16]);
+  assert.deepEqual([style.borderRadius, style.borderColor, style.boxShadow], [18, THEME.borderColor, '0 12px 32px rgba(0,0,0,.24)']);
+  assert.equal(style.transformOrigin, 'left top', 'it grows from the anchor below-left of it');
+  const backdrop = dialog.findByProps({ testID: 'calendar-backdrop' });
+  assert.equal(flatten(backdrop.findByType('AnimatedView').props.style).backgroundColor, 'transparent');
+
+  await act(async () => dialog.findByProps({ testID: 'calendar-backdrop' }).props.onPress());
+  assert.equal(app.dialogs().length, 0, 'a click outside closes the popover');
+});
+
+test('a wide editor dialog fills the available width up to the shared card limit', async (t) => {
+  const app = runtime({ width: 1024, height: 900 });
+  t.after(() => app.cleanup());
+  await app.render([{ testID: 'editor', maxWidth: 600, wideDialog: true }]);
+  const width = () => {
+    const [dialog] = app.dialogs();
+    const root = dialog.findAllByType('View')[0];
+    const card = dialog.findByProps({ testID: 'editor-dialog' }).findByType('AnimatedView');
+    const style = Object.assign({}, ...card.props.style.flat(Infinity).filter(Boolean));
+    return [root.props.style.padding, style.width, style.maxWidth];
+  };
+  assert.deepEqual(width(), [24, '100%', 1240]);
+
+  await app.resize({ width: 2765 });
+  assert.deepEqual(width(), [24, '100%', 1240]);
+});
+
+test('a closing dialog leaves the stack before its fade so focus can return to the opener', async (t) => {
+  const app = runtime({ width: 1440, height: 900 });
+  t.after(() => app.cleanup());
+  await app.render([{ testID: 'picker' }]);
+  await app.render([{ testID: 'picker', visible: false }]);
+  assert.equal(app.presentation().hasPresentedSheets, false);
+  assert.equal(app.scene().inert, false);
+});
+
+test('a dialog animates its card and scrim and stays up until the card has left', async (t) => {
+  const app = runtime({ width: 1440, height: 900, manualAnimations: true });
+  t.after(() => app.cleanup());
+  const flatten = style => Object.assign({}, ...[style].flat(Infinity).filter(Boolean));
+  const ref = React.createRef();
+  let closed = 0;
+  await app.render([{ testID: 'editor', ref, onClose: () => closed++ }]);
+  const [enter] = app.animations.splice(0);
+  assert.deepEqual([enter.config.toValue, enter.config.duration, enter.config.easing], [1, 240, [0, 0, 0, 1]]);
+  const card = () => flatten(app.dialogs()[0].findByProps({ testID: 'editor-dialog' }).props.style);
+  const [shift, scale] = card().transform;
+  assert.deepEqual([shift.translateY.outputRange, scale.scale.outputRange], [[8, 0], [0.97, 1]]);
+  await act(async () => enter.finish());
+
+  await act(async () => ref.current.close());
+  assert.deepEqual(app.dialogs().map(dialog => dialog.props.visible), [true], 'the modal stays up while the card leaves');
+  assert.equal(app.presentation().hasPresentedSheets, false, 'the page is interactive again');
+  assert.equal(app.nodes.get('editor').inert, true, 'the closing content cannot take focus');
+  assert.equal(closed, 0);
+  const [exit] = app.animations.splice(0);
+  assert.deepEqual([exit.config.toValue, exit.config.duration, exit.config.easing], [0, 160, [0.3, 0, 1, 1]]);
+  await act(async () => exit.finish());
+  assert.equal(app.dialogs().length, 0);
+  assert.equal(closed, 1);
+});
+
+test('a popover sheet enters from its anchor and leaves with a fade only', async (t) => {
+  const app = runtime({ width: 1440, height: 900, manualAnimations: true });
+  t.after(() => app.cleanup());
+  const flatten = style => Object.assign({}, ...[style].flat(Infinity).filter(Boolean));
+  const anchorRef = { current: { measureInWindow: callback => callback(12, 700, 232, 44) } };
+  await app.render([{ testID: 'switcher', snapPoints: [480], initialSnapIndex: 0, anchorRef, popoverWidth: 360, popoverPlacement: 'beside' }]);
+  const card = () => flatten(app.dialogs()[0].findByProps({ testID: 'switcher-dialog' }).props.style);
+  assert.deepEqual([card().transformOrigin, card().bottom], ['left bottom', 900 - 744], 'it opens upward, level with the item');
+  assert.equal(card().width, 360, 'the layout width is the requested one; only the entrance scale makes it measure 346 mid-flight');
+  assert.deepEqual(card().transform.map(step => Object.values(step)[0].outputRange), [[-4, 0], [0, 0], [0.96, 1]]);
+  const [enter] = app.animations.splice(0);
+  assert.deepEqual([enter.config.duration, enter.config.easing], [180, [0, 0, 0, 1]]);
+  await act(async () => enter.finish());
+
+  await app.render([{ testID: 'switcher', visible: false, snapPoints: [480], initialSnapIndex: 0, anchorRef, popoverWidth: 360 }]);
+  assert.equal(card().transform, undefined, 'it leaves without moving');
+  assert.equal(card().opacity.value, 1);
+  const [exit] = app.animations.splice(0);
+  assert.deepEqual([exit.config.duration, exit.config.easing], [120, [0.3, 0, 1, 1]]);
+  await act(async () => exit.finish());
+  assert.equal(app.dialogs().length, 0);
+});
+
+for (const platform of ['web', 'android']) {
+test(platform + ' dialogs finish closing even before their anchor was measured', async (t) => {
+  const app = runtime({ platform, width: 1280, height: 800 });
+  t.after(() => app.cleanup());
+  const anchorRef = { current: { measureInWindow() {} } };
+  let closes = 0;
+  await app.render([{ testID: 'calendar', anchorRef, onClose: () => closes++ }]);
+  assert.equal(app.dialogs().length, 1);
+  await app.render([{ testID: 'calendar', anchorRef, onClose: () => closes++, visible: false }]);
+  assert.equal(app.dialogs().length, 0);
+  assert.equal(app.presentation().hasPresentedSheets, false);
+  assert.equal(closes, 0, 'a controlled close does not report back to its owner');
+});
+}
+
+test('Android tablet dialogs close without a native dismissal event', async (t) => {
+  const app = runtime({ platform: 'android', width: 1280, height: 800 });
+  t.after(() => app.cleanup());
+  const ref = React.createRef();
+  let closed = 0;
+  await app.render([{ testID: 'editor', ref, onClose: () => closed++ }]);
+  assert.equal(app.dialogs()[0].props.onDismiss, undefined);
+  await act(async () => ref.current.close());
+  assert.equal(app.dialogs().length, 0);
+  assert.equal(closed, 1);
+  await app.render([{ testID: 'editor', ref, onClose: () => closed++, visible: false }]);
+  await app.render([{ testID: 'editor', ref, onClose: () => closed++ }]);
+  assert.deepEqual(app.dialogs().map(dialog => dialog.props.visible), [true], 'it can open again');
+});
+
+test('a dialog takes focus when it opens and gives it back to its opener when it closes', async (t) => {
+  const app = runtime({ width: 1440, height: 900 });
+  t.after(() => app.cleanup());
+  const focusCalls = [];
+  const opener = { isConnected: true, focus: options => focusCalls.push(['opener', options]) };
+  app.nodes.set('picker-dialog', { focus: options => focusCalls.push(['dialog', options]), contains: () => false });
+  global.document.activeElement = opener;
+  await app.render([{ testID: 'picker' }]);
+  assert.deepEqual(focusCalls, [['dialog', { preventScroll: true }]]);
+  global.document.activeElement = null;
+  await app.render([{ testID: 'picker', visible: false }]);
+  assert.deepEqual(focusCalls, [['dialog', { preventScroll: true }], ['opener', { preventScroll: true }]]);
+});
+
+test('a dialog with a field to start in focuses that field instead of itself', async (t) => {
+  const app = runtime({ width: 1440, height: 900 });
+  t.after(() => app.cleanup());
+  const focusCalls = [];
+  app.nodes.set('import-dialog', { focus: options => focusCalls.push(['dialog', options]), contains: () => false });
+  const initialFocusRef = { current: { focus: options => focusCalls.push(['field', options]) } };
+  global.document.activeElement = null;
+  await app.render([{ testID: 'import', initialFocusRef }]);
+  assert.deepEqual(focusCalls, [['field', { preventScroll: true }]]);
+});
+
+test('Escape closes only the top dialog of a stack', async (t) => {
+  const app = runtime({ width: 1440, height: 900 });
+  t.after(() => app.cleanup());
+  let editorMinimized = 0;
+  let calendarClosed = 0;
+  const sheets = [
+    { testID: 'editor', onMinimize: () => editorMinimized++ },
+    { testID: 'calendar', onClose: () => calendarClosed++ },
+  ];
+  await app.render(sheets);
+  await app.render(sheets);
+  await app.escape();
+  assert.equal(calendarClosed, 1);
+  assert.equal(editorMinimized, 0);
+  assert.deepEqual(app.dialogs().map(dialog => dialog.props.visible), [true]);
+  await app.escape();
+  assert.equal(editorMinimized, 1);
+});
+
+test('web, iPad and Android tablets use dialogs when there is room; compact windows and phones use sheets', async (t) => {
+  const cases = [
+    [{ width: 599 }, false],
+    [{ width: 600 }, true],
+    [{ width: 1440, height: 519 }, false],
+    [{ width: 1440, height: 520 }, true],
+    [{ width: 1024, platform: 'ios' }, false],
+    [{ width: 1024, platform: 'ios', isPad: true }, true],
+    [{ width: 390, platform: 'ios', isPad: true }, false],
+    [{ width: 1280, height: 800, platform: 'android' }, true],
+    [{ width: 900, height: 600, platform: 'android', screen: { width: 900, height: 412 } }, false],
+    [{ width: 500, height: 800, platform: 'android', screen: { width: 1280, height: 800 } }, false],
+  ];
+  for (const [options, dialog] of cases) {
+    const app = runtime(options);
+    await app.render([{ testID: 'sheet' }]);
+    assert.equal(app.presentation().usesDialogs, dialog, JSON.stringify(options));
+    assert.equal(app.dialogs().length, dialog ? 1 : 0, JSON.stringify(options));
+    assert.equal(app.modals.get('sheet').presents, dialog ? 0 : 1, JSON.stringify(options));
+    await app.cleanup();
+  }
+});
+
+test('an open sheet reopens as a dialog when the window grows, and back when it shrinks', async (t) => {
+  const app = runtime({ width: 390 });
+  t.after(() => app.cleanup());
+  let closes = 0;
+  await app.render([{ testID: 'calendar', onClose: () => closes++ }]);
+  const modal = app.modals.get('calendar');
+  assert.equal(modal.presents, 1);
+
+  await app.resize({ width: 1200 });
+  assert.equal(modal.dismisses, 1);
+  await app.dismiss('calendar');
+  assert.deepEqual(app.dialogs().map(dialog => dialog.props.visible), [true]);
+  assert.equal(app.presentation().hasPresentedSheets, true);
+
+  await app.resize({ width: 390 });
+  assert.equal(app.dialogs().length, 0);
+  assert.equal(modal.presents, 2);
+  assert.equal(closes, 0, 'switching presentation never closes the sheet for its owner');
 });
 
 

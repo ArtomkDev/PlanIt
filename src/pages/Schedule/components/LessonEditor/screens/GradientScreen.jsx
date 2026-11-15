@@ -1,11 +1,12 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
-import { View, Text, TouchableOpacity, StyleSheet, PanResponder } from "react-native";
+import { View, Text, StyleSheet, PanResponder } from "react-native";
 import { Check, Trash } from "phosphor-react-native";
-import tinycolor from "tinycolor2";
+import AppButton from "../../../../../components/ui/AppButton";
 import { SheetScrollView } from "../../../../../components/ui/BottomSheet";
 import ColorSpectrumPicker from "../../../../../components/ui/ColorSpectrumPicker";
 import GradientBackground from "../../../../../components/ui/GradientBackground";
 import TabSwitcher from "../../../../../components/ui/TabSwitcher";
+import { SPACE } from "../../../../../config/uiTokens";
 import { useScheduleData } from "../../../../../context/ScheduleProvider";
 import { t } from "../../../../../utils/i18n";
 import { triggerHaptic } from "../../../../../utils/haptics";
@@ -175,7 +176,7 @@ const AngleSlider = ({ value, onChange, themeColors, accessibilityLabel }) => {
   );
 };
 
-export default function LessonEditorGradientEditScreen({ themeColors, gradientToEdit, onSave, onDelete }) {
+export default function LessonEditorGradientEditScreen({ themeColors, gradientToEdit, onSave, onDelete, onDirtyChange }) {
   const { lang } = useScheduleData();
 
   const getInitialColor = (index, fallback) => {
@@ -186,20 +187,23 @@ export default function LessonEditorGradientEditScreen({ themeColors, gradientTo
     return fallback;
   };
 
-  const [color1, setColor1] = useState(() => getInitialColor(0, "#4facfe"));
-  const [color2, setColor2] = useState(() => getInitialColor(1, "#00f2fe"));
-  const [angle, setAngle] = useState(() => clampGradientSliderAngle(gradientToEdit?.angle ?? 90));
+  const initialColor1 = getInitialColor(0, "#4facfe");
+  const initialColor2 = getInitialColor(1, "#00f2fe");
+  const initialAngle = clampGradientSliderAngle(gradientToEdit?.angle ?? 90);
+  const [color1, setColor1] = useState(initialColor1);
+  const [color2, setColor2] = useState(initialColor2);
+  const [angle, setAngle] = useState(initialAngle);
   const [activeTab, setActiveTab] = useState(0); 
 
   useEffect(() => {
-    if (gradientToEdit && gradientToEdit.colors) {
-      const c1 = typeof gradientToEdit.colors[0] === 'string' ? gradientToEdit.colors[0] : gradientToEdit.colors[0]?.color;
-      const c2 = typeof gradientToEdit.colors[1] === 'string' ? gradientToEdit.colors[1] : gradientToEdit.colors[1]?.color;
-      setColor1(c1 || "#4facfe");
-      setColor2(c2 || "#00f2fe");
-      setAngle(clampGradientSliderAngle(gradientToEdit.angle ?? 90));
-    }
-  }, [gradientToEdit]);
+    setColor1(initialColor1);
+    setColor2(initialColor2);
+    setAngle(initialAngle);
+  }, [initialAngle, initialColor1, initialColor2]);
+
+  useEffect(() => {
+    onDirtyChange?.(color1 !== initialColor1 || color2 !== initialColor2 || angle !== initialAngle);
+  }, [angle, color1, color2, initialAngle, initialColor1, initialColor2, onDirtyChange]);
 
   const handleSave = () => {
     const newGradient = {
@@ -216,9 +220,6 @@ export default function LessonEditorGradientEditScreen({ themeColors, gradientTo
     { id: 0, label: `${t('schedule.lesson_editor.color_tab', lang)} 1`, colorDot: color1 },
     { id: 1, label: `${t('schedule.lesson_editor.color_tab', lang)} 2`, colorDot: color2 },
   ];
-  const saveContentColor = tinycolor(themeColors.accentColor).isLight()
-    ? "#111827"
-    : "#FFFFFF";
 
   return (
     <SheetScrollView
@@ -279,29 +280,25 @@ export default function LessonEditorGradientEditScreen({ themeColors, gradientTo
         spectrumStyle={styles.flexibleSpectrum}
       />
       {onDelete && (
-        <TouchableOpacity
-          style={styles.deleteBtn}
+        <AppButton
+          variant="dangerSoft"
+          icon={Trash}
+          label={t('schedule.lesson_editor.delete_entity', lang)}
           onPress={onDelete}
-          activeOpacity={0.78}
-          accessibilityRole="button"
-          accessibilityLabel={t('schedule.lesson_editor.delete_entity', lang)}
-        >
-          <Trash size={19} color="#DC2626" weight="bold" />
-          <Text style={styles.deleteText}>{t('schedule.lesson_editor.delete_entity', lang)}</Text>
-        </TouchableOpacity>
+          themeColors={themeColors}
+          fullWidth
+          style={styles.deleteBtn}
+        />
       )}
-      <TouchableOpacity
-        style={[styles.saveBtn, { backgroundColor: themeColors.accentColor }]}
+      <AppButton
+        size="lg"
+        icon={Check}
+        label={t('schedule.lesson_editor.save_gradient', lang)}
         onPress={handleSave}
-        activeOpacity={0.78}
-        accessibilityRole="button"
-        accessibilityLabel={t('schedule.lesson_editor.save_gradient', lang)}
-      >
-        <Check size={20} color={saveContentColor} weight="bold" />
-        <Text style={[styles.saveText, { color: saveContentColor }]}>
-          {t('schedule.lesson_editor.save_gradient', lang)}
-        </Text>
-      </TouchableOpacity>
+        themeColors={themeColors}
+        fullWidth
+        style={styles.saveBtn}
+      />
     </SheetScrollView>
   );
 }
@@ -386,17 +383,6 @@ const styles = StyleSheet.create({
     flex: 1,
     minHeight: 150,
   },
-  deleteBtn: { minHeight: 48, borderRadius: 14, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
-  deleteText: { color: "#DC2626", fontSize: 15, fontWeight: "700" },
-  saveBtn: {
-    minHeight: 52,
-    paddingHorizontal: 18,
-    borderRadius: 16,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-    marginBottom: 24,
-  },
-  saveText: { fontSize: 16, fontWeight: "800" },
+  deleteBtn: { marginBottom: SPACE.md },
+  saveBtn: { marginBottom: SPACE.xl },
 });

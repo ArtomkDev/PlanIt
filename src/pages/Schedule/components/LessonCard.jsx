@@ -25,7 +25,19 @@ import {
 const ICON_SIZE = 18;
 const PATTERN_ICON_OPACITY = 0.2;
 const CARD_BORDER_RADIUS = 18;
+const COMPACT_BORDER_RADIUS = 14;
 const CARD_PRESS_SLOP = 12;
+const COMPACT_TITLE_LINE_HEIGHT = 18;
+const COMPACT_PADDING = 7;
+const COMPACT_GAP = 4;
+const COMPACT_FOOTER_HEIGHT = 16;
+const CHIP_HEIGHT = 20;
+// A week card larger than this base grows its text and chips in proportion, up to the cap.
+const SCALE_BASE_WIDTH = 230;
+const SCALE_BASE_HEIGHT = 90;
+const MAX_CONTENT_SCALE = 1.5;
+// Two pattern columns: a week card's pattern only grows in these steps, so a column narrowing beside a panel keeps it.
+const PATTERN_WIDTH_STEP = 92;
 const PATTERN_REVEAL_DURATION = 1000;
 const PATTERN_CARD_STAGGER = 180;
 const PATTERN_WAVE_SOFTNESS = 0.8;
@@ -128,7 +140,7 @@ function useLessonData(lesson, schedule, isDark) {
   }, [lesson, schedule, isDark]);
 }
 
-const ActiveHighlight = React.memo(({ opacity, isDark }) => (
+const ActiveHighlight = React.memo(({ opacity, isDark, radius }) => (
   <Animated.View
     pointerEvents="none"
     accessible={false}
@@ -137,17 +149,19 @@ const ActiveHighlight = React.memo(({ opacity, isDark }) => (
     testID="lesson-active-outline"
     style={[styles.activeOutline, {
       borderColor: isDark ? 'rgba(255,255,255,0.95)' : 'rgba(0,0,0,0.6)',
+      borderRadius: radius - 1,
       opacity,
     }]}
   />
 ));
 
-const BackgroundPattern = React.memo(({ MainIcon, color, width, height, order, moving }) => {
+// frameStyle lets a week card fill itself with a pattern wider than it; the frame centres and clips it.
+const BackgroundPattern = React.memo(({ MainIcon, color, width, height, order, moving, reveal = true, frameStyle }) => {
   const id = useId();
   const patternId = `lesson-pattern-${id.replace(/[^a-zA-Z0-9_-]/g, '')}`;
   const positions = useMemo(() => getPatternPositions(width, height), [width, height]);
   const reduceMotion = useReducedMotionPreference();
-  const skipReveal = reduceMotion || Platform.OS === 'android';
+  const skipReveal = !reveal || reduceMotion || Platform.OS === 'android';
   const progress = useSharedValue(skipReveal ? 1 : 0);
   const [revealed, setRevealed] = useState(skipReveal);
   const finishReveal = useCallback(() => setRevealed(true), []);
@@ -189,7 +203,7 @@ const BackgroundPattern = React.memo(({ MainIcon, color, width, height, order, m
 
   return (
     <View
-      style={[styles.patternLayer, { width, height }]}
+      style={[styles.patternLayer, frameStyle || { width, height }]}
       pointerEvents="none"
       accessible={false}
       accessibilityElementsHidden
@@ -237,15 +251,21 @@ const LessonCountdown = React.memo(({ timeInfo, targetDate, enabled, lang, color
   );
 });
 
-const LessonCardPure = React.memo(({ lesson, schedule, lang, targetDate, isDark, onPress, onLongPress, decorationsReady = true, moving, firstOfDay = false }) => {
-  const { 
+// compact fills a week grid cell: the row already shows the slot number and time.
+export const LessonCardPure = React.memo(({
+  lesson, schedule, lang, targetDate, isDark, onPress, onLongPress, decorationsReady = true, moving,
+  firstOfDay = false, compact = false, taskCount = 0,
+}) => {
+  const {
     subject, teacher, displayType, displayRoom, displayBuilding, MainIcon, activeGrad,
     subjectColor, contentColor, activePillText,
   } = useLessonData(lesson, schedule, isDark);
   const teacherName = teacher?.name?.trim();
+  const footerItems = (teacherName ? 1 : 0) + (displayRoom || displayBuilding ? 1 : 0);
 
-  const timerNow = useNowTick(targetDate, !!lesson?.timeInfo?.start && !!lesson?.timeInfo?.end, 60000);
+  const timerNow = useNowTick(targetDate, !!targetDate && !!lesson?.timeInfo?.start && !!lesson?.timeInfo?.end, 60000);
   const [cardSize, setCardSize] = useState({ width: 0, height: 0 });
+  const [contentScale, setContentScale] = useState(1);
   const pressOrigin = useRef(null);
   const { isActive: isActiveNow } = useMemo(
     () => getTimerState(lesson?.timeInfo?.start, lesson?.timeInfo?.end, targetDate, timerNow),
@@ -259,6 +279,32 @@ const LessonCardPure = React.memo(({ lesson, schedule, lang, targetDate, isDark,
   // Only the current lesson needs its countdown pill; it stays mounted afterwards so it can fade out.
   const [countdownMounted, setCountdownMounted] = useState(isActive);
   if (isActive && !countdownMounted) setCountdownMounted(true);
+  const hasHeader = !!displayType || taskCount > 0 || countdownMounted;
+  // A week card spends its height on the title first. The teacher and the place sit at the bottom: each on its own
+  // line once the title has two, side by side under a single line, and not at all in a row too low for that.
+  const scale = compact ? contentScale : 1;
+  const titleLineHeight = Math.round(COMPACT_TITLE_LINE_HEIGHT * scale);
+  const compactGap = Math.round(COMPACT_GAP * scale);
+  const compactPadding = Math.round(COMPACT_PADDING * scale);
+  const footerHeight = Math.round(COMPACT_FOOTER_HEIGHT * scale);
+  const compactBody = cardSize.height - 2 * compactPadding - (hasHeader ? Math.round(CHIP_HEIGHT * scale) + compactGap : 0);
+  const footerSpace = (lines) => lines * (footerHeight + compactGap);
+  const compactFooterLines = !compact || !footerItems ? 0
+    : cardSize.height === 0 ? 1
+      : compactBody >= 2 * titleLineHeight + footerSpace(footerItems) ? footerItems
+        : compactBody >= titleLineHeight + footerSpace(1) ? 1 : 0;
+  const titleLines = compact
+    ? Math.max(1, Math.floor((compactBody - footerSpace(compactFooterLines)) / titleLineHeight))
+    : 1;
+  // Week-card text and chips grow with a roomy card, so a big card on a wide screen is not a small label on a poster.
+  const scaled = compact && scale > 1;
+  const compactContentStyle = scaled && { paddingVertical: compactPadding, paddingHorizontal: Math.round(10 * scale), gap: compactGap };
+  const compactTitleStyle = compact && { fontSize: Math.round(14 * scale), lineHeight: titleLineHeight };
+  const chipMinHeight = scaled && { minHeight: Math.round(CHIP_HEIGHT * scale) };
+  const chipTextStyle = scaled && { fontSize: Math.round(11 * scale), lineHeight: Math.round(14 * scale) };
+  const typeTextStyle = scaled && { fontSize: Math.round(9 * scale), lineHeight: Math.round(14 * scale) };
+  const footerTextStyle = compact && { fontSize: Math.round(10 * scale), lineHeight: footerHeight - 2 };
+  const iconSize = Math.round(11 * scale);
 
   const handlePressIn = (event) => {
     const { pageX, pageY, identifier } = event.nativeEvent;
@@ -274,7 +320,7 @@ const LessonCardPure = React.memo(({ lesson, schedule, lang, targetDate, isDark,
       && (Math.abs(point.pageX - origin.pageX) > CARD_PRESS_SLOP
         || Math.abs(point.pageY - origin.pageY) > CARD_PRESS_SLOP)) return;
     triggerHaptic("open");
-    onPress?.({ ...lesson, subject, teacher, displayType, displayRoom, displayBuilding });
+    onPress?.({ ...lesson, subject, teacher, displayType, displayRoom, displayBuilding }, event);
   };
 
   const handleLongPress = () => {
@@ -282,19 +328,25 @@ const LessonCardPure = React.memo(({ lesson, schedule, lang, targetDate, isDark,
     onLongPress?.({ ...lesson, subject, teacher });
   };
 
+  // A week card's pattern is centred in its frame and only grows, so a column narrowing beside a panel renders no card
+  // again; its lines and footer follow its height. A day card's pattern is laid out for its exact width.
   const handleCardLayout = useCallback((event) => {
-    const nextWidth = Math.round(event.nativeEvent.layout.width);
-    const nextHeight = Math.round(event.nativeEvent.layout.height);
+    const { width, height } = event.nativeEvent.layout;
+    if (width <= 0 || height <= 0) return;
 
-    if (nextWidth <= 0 || nextHeight <= 0) return;
+    if (compact) {
+      const next = Math.min(MAX_CONTENT_SCALE, Math.max(1, Math.min(width / SCALE_BASE_WIDTH, height / SCALE_BASE_HEIGHT)));
+      setContentScale(Math.round(next * 10) / 10);
+    }
+    setCardSize((previous) => {
+      const next = compact
+        ? { width: Math.max(previous.width, Math.ceil(width / PATTERN_WIDTH_STEP) * PATTERN_WIDTH_STEP), height: Math.floor(height) }
+        : { width: Math.round(width), height: Math.round(height) };
+      return previous.width === next.width && previous.height === next.height ? previous : next;
+    });
+  }, [compact]);
 
-    setCardSize((previous) => (
-      previous.width === nextWidth && previous.height === nextHeight
-        ? previous
-        : { width: nextWidth, height: nextHeight }
-    ));
-  }, []);
-
+  // Week cards are day cards made smaller: the same gradient, pattern, chips and readable text.
   const activePillBg = '#ffffff';
   const usesLightContent = isLightForeground(contentColor);
   const mutedContentColor = colorWithAlpha(contentColor, 0.86, contentColor);
@@ -303,27 +355,31 @@ const LessonCardPure = React.memo(({ lesson, schedule, lang, targetDate, isDark,
   const titleShadowStyle = usesLightContent
     ? null
     : Platform.select({ web: { textShadow: 'none' }, default: { textShadowColor: 'transparent' } });
+  const androidPattern = decorationsReady && Platform.OS === 'android' && <SubjectPattern
+    icon={subject.icon}
+    color={contentColor}
+    opacity={PATTERN_ICON_OPACITY}
+    width={cardSize.width}
+    height={cardSize.height}
+  />;
 
   return (
     <GradientBackground
-      component={TouchableOpacity}
+      component={onPress ? TouchableOpacity : View}
+      accessibilityRole={onPress ? "button" : undefined}
       gradient={activeGrad}
       fallbackColor={subjectColor}
-      style={styles.cardContainer}
+      style={[styles.cardContainer, compact && styles.compactCard]}
       activeOpacity={0.85}
-      onPress={handlePress}
-      onPressIn={handlePressIn}
-      onLongPress={handleLongPress}
+      onPress={onPress ? handlePress : undefined}
+      onPressIn={onPress ? handlePressIn : undefined}
+      onLongPress={onLongPress ? handleLongPress : undefined}
       onLayout={handleCardLayout}
       delayLongPress={300}
     >
-      {decorationsReady && Platform.OS === 'android' && <SubjectPattern
-        icon={subject.icon}
-        color={contentColor}
-        opacity={PATTERN_ICON_OPACITY}
-        width={cardSize.width}
-        height={cardSize.height}
-      />}
+      {compact && androidPattern
+        ? <View pointerEvents="none" style={[styles.patternLayer, styles.compactPatternFrame]}>{androidPattern}</View>
+        : androidPattern}
       {decorationsReady && Platform.OS !== 'android' && MainIcon && cardSize.width > 0 && cardSize.height > 0 && <BackgroundPattern
         MainIcon={MainIcon}
         color={contentColor}
@@ -331,68 +387,83 @@ const LessonCardPure = React.memo(({ lesson, schedule, lang, targetDate, isDark,
         height={cardSize.height}
         order={lesson?.index ?? 0}
         moving={moving}
+        reveal={!compact}
+        frameStyle={compact ? styles.compactPatternFrame : undefined}
       />}
 
-      <ActiveHighlight opacity={activeOpacity} isDark={isDark} />
+      <ActiveHighlight opacity={activeOpacity} isDark={isDark} radius={compact ? COMPACT_BORDER_RADIUS : CARD_BORDER_RADIUS} />
 
-      <View style={styles.cardContent}>
-        <View style={styles.headerRow}>
-          {lesson?.slotNumber != null && lesson?.data?.timeMode !== 'custom' && <View testID="lesson-slot-number" style={[styles.timeContainer, styles.numberBadge, { backgroundColor: chipBackground }]}>
+      <View style={[styles.cardContent, compact && styles.compactContent, compactContentStyle]}>
+        {(!compact || hasHeader) && <View style={[styles.headerRow, compact && styles.compactRow]}>
+          {!compact && lesson?.slotNumber != null && lesson?.data?.timeMode !== 'custom' && <View testID="lesson-slot-number" style={[styles.timeContainer, styles.numberBadge, { backgroundColor: chipBackground }]}>
             <Text accessibilityLabel={t('schedule.lesson_editor.slot_number', lang, { number: lesson.slotNumber })} style={[styles.timeText, { color: contentColor }]}>
               {lesson.slotNumber}
             </Text>
           </View>}
 
           {!!displayType && (
-            <View testID="lesson-type" style={[styles.timeContainer, styles.typeBadge, { backgroundColor: chipBackground }]}>
-              <Text style={[styles.typeText, { color: contentColor }]} numberOfLines={1}>{displayType}</Text>
+            <View testID="lesson-type" style={[styles.timeContainer, styles.typeBadge, chipMinHeight, { backgroundColor: chipBackground }]}>
+              <Text style={[styles.typeText, typeTextStyle, { color: contentColor }]} numberOfLines={1}>{displayType}</Text>
+            </View>
+          )}
+          {taskCount > 0 && (
+            <View style={[styles.timeContainer, chipMinHeight, { backgroundColor: chipBackground }]}>
+              <Text
+                accessibilityLabel={t('tasks.count', lang, { count: taskCount })}
+                style={[styles.timeText, chipTextStyle, { color: contentColor }]}
+              >
+                {taskCount}
+              </Text>
             </View>
           )}
 
-          <View style={[styles.timeContainer, styles.timePill, { backgroundColor: chipBackground }]}>
+          {(!compact || countdownMounted) && <View style={[styles.timeContainer, styles.timePill, chipMinHeight, { backgroundColor: chipBackground }]}>
             <Animated.View style={[styles.timeRow, { opacity: inactiveOpacity }]}
               accessibilityElementsHidden={isActive} importantForAccessibility={isActive ? 'no-hide-descendants' : 'auto'}>
-              <CardIcon name="clock" size={11} color={contentColor} />
-              <Text style={[styles.timeText, { color: contentColor }]}>
+              <CardIcon name="clock" size={iconSize} color={contentColor} />
+              <Text style={[styles.timeText, chipTextStyle, { color: contentColor }]}>
                 {lesson?.timeInfo?.start || "—"} – {lesson?.timeInfo?.end || "—"}
               </Text>
             </Animated.View>
             {countdownMounted && <Animated.View pointerEvents="none"
               accessibilityElementsHidden={!isActive} importantForAccessibility={isActive ? 'auto' : 'no-hide-descendants'}
               style={[styles.activeTimePill, styles.timeRow, { opacity: activeOpacity, backgroundColor: activePillBg }]}>
-              <CardIcon name="hourglass" size={11} color={activePillText} />
+              <CardIcon name="hourglass" size={iconSize} color={activePillText} />
               <LessonCountdown timeInfo={lesson?.timeInfo} targetDate={targetDate} enabled={isActive} lang={lang} color={activePillText} fixedTimeLeft={fixedTimeLeft} />
             </Animated.View>}
-          </View>
-        </View>
+          </View>}
+        </View>}
 
-        <View style={styles.mainInfo}>
-          <Text style={[styles.subjectTitle, { color: contentColor }, titleShadowStyle]} numberOfLines={1}>
+        <View style={!compact && styles.mainInfo}>
+          <Text
+            style={[styles.subjectTitle, compact && styles.compactTitle, compactTitleStyle, { color: contentColor }, titleShadowStyle]}
+            numberOfLines={titleLines}
+          >
             {subject?.name || t('schedule.lesson_editor.subject_not_selected', lang)}
           </Text>
         </View>
 
-        <View style={styles.footerRow}>
+        {(!compact || compactFooterLines > 0) && <View style={[styles.footerRow, compact && styles.compactFooter, compactFooterLines > 1 && styles.compactFooterStack]}>
           {!!teacherName && (
-            <View style={[styles.footerItem, { backgroundColor: subtleChipBackground }]}>
+            <View style={[styles.footerItem, compact && styles.compactFooterItem, { backgroundColor: subtleChipBackground }]}>
               <View style={styles.iconFixedContainer}>
-                  <CardIcon name="user" size={11} color={mutedContentColor} />
+                  <CardIcon name="user" size={iconSize} color={mutedContentColor} />
               </View>
-              <Text style={[styles.footerText, { color: mutedContentColor }]} numberOfLines={1}>{teacherName}</Text>
+              <Text style={[styles.footerText, compact && styles.compactFooterText, footerTextStyle, { color: mutedContentColor }]} numberOfLines={1}>{teacherName}</Text>
             </View>
           )}
 
           {!!(displayRoom || displayBuilding) && (
-            <View style={[styles.footerItem, { backgroundColor: subtleChipBackground }]}>
+            <View style={[styles.footerItem, compact && styles.compactFooterItem, { backgroundColor: subtleChipBackground }]}>
               <View style={styles.iconFixedContainer}>
-                  <CardIcon name="map-pin" size={11} color={mutedContentColor} />
+                  <CardIcon name="map-pin" size={iconSize} color={mutedContentColor} />
               </View>
-              <Text style={[styles.footerText, { color: mutedContentColor }]} numberOfLines={1}>
+              <Text style={[styles.footerText, compact && styles.compactFooterText, footerTextStyle, { color: mutedContentColor }]} numberOfLines={1}>
                   {displayBuilding ? `${displayBuilding} ` : ''}{displayRoom}
               </Text>
             </View>
           )}
-        </View>
+        </View>}
       </View>
     </GradientBackground>
   );
@@ -400,14 +471,14 @@ const LessonCardPure = React.memo(({ lesson, schedule, lang, targetDate, isDark,
 
 export default function LessonCard(props) {
   const { schedule, lang } = useScheduleData();
-  const { currentDate } = useDaySchedule(); 
+  const { currentDate } = useDaySchedule();
   const { isDark } = useSystemThemeColors();
 
   return <LessonCardPure {...props} schedule={schedule} lang={lang} targetDate={currentDate} isDark={isDark} />;
 }
 
 const styles = StyleSheet.create({
-  activeOutline: { position: 'absolute', top: 1, right: 1, bottom: 1, left: 1, borderRadius: CARD_BORDER_RADIUS - 1, borderWidth: 2, zIndex: 10 },
+  activeOutline: { position: 'absolute', top: 1, right: 1, bottom: 1, left: 1, borderWidth: 2, zIndex: 10 },
   timePill: { marginLeft: 'auto', flexShrink: 0, justifyContent: 'center', overflow: 'hidden' },
   timeRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 3 },
   activeTimePill: { ...StyleSheet.absoluteFill, borderRadius: 6, paddingHorizontal: 6 },
@@ -422,6 +493,43 @@ const styles = StyleSheet.create({
       default: { shadowColor: "#000", shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.1, shadowRadius: 4, elevation: 3 } 
     }) 
   },
+  compactCard: {
+    flex: 1,
+    marginBottom: 0,
+    minHeight: 0,
+    borderRadius: COMPACT_BORDER_RADIUS,
+  },
+  compactContent: {
+    paddingVertical: COMPACT_PADDING,
+    paddingHorizontal: 10,
+    justifyContent: 'flex-start',
+    gap: COMPACT_GAP,
+    overflow: 'hidden',
+  },
+  compactRow: { marginTop: 0, marginBottom: 0 },
+  compactTitle: {
+    fontSize: 14,
+    lineHeight: COMPACT_TITLE_LINE_HEIGHT,
+    // A long word in a narrow column breaks with a hyphen, in the page language, instead of anywhere.
+    ...Platform.select({ web: { hyphens: 'auto' }, default: {} }),
+  },
+  compactFooter: { marginTop: 'auto' },
+  compactFooterStack: { flexDirection: 'column', alignItems: 'flex-start', gap: COMPACT_GAP },
+  // Fills the card and centres a pattern laid out wider than it.
+  compactPatternFrame: {
+    right: 0,
+    bottom: 0,
+    borderRadius: COMPACT_BORDER_RADIUS,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  compactFooterItem: {
+    marginRight: 3,
+    maxWidth: '100%',
+    flexShrink: 1,
+    paddingVertical: 1,
+  },
+  compactFooterText: { flexShrink: 1, lineHeight: COMPACT_FOOTER_HEIGHT - 2 },
   patternLayer: {
     position: 'absolute',
     top: 0,
@@ -447,7 +555,7 @@ const styles = StyleSheet.create({
   timeContainer: { 
     flexDirection: 'row', 
     alignItems: 'center', 
-    minHeight: 20,
+    minHeight: CHIP_HEIGHT,
     backgroundColor: 'rgba(0,0,0,0.35)', 
     paddingVertical: 2, 
     paddingHorizontal: 6, 

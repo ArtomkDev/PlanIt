@@ -197,16 +197,18 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
   const systemColorScheme = useColorScheme();
 
   const [devicePrefs, setDevicePrefs] = useState({});
+  const [accentPreview, setAccentPreview] = useState(null);
   const [isDevicePrefsReady, setIsDevicePrefsReady] = useState(false);
   const devicePrefsRef = useRef(devicePrefs);
 
-  const [tabBarHeight, setTabBarHeightState] = useState(0);
+  // null until the tab bar reports its height.
+  const [tabBarHeight, setTabBarHeightState] = useState(null);
   const setTabBarHeight = useCallback((nextValue) => {
     setTabBarHeightState((previousHeight) => {
       const resolvedValue = typeof nextValue === "function" ? nextValue(previousHeight) : nextValue;
       const nextHeight = Math.max(0, Math.round(Number(resolvedValue) || 0));
 
-      if (Math.abs(previousHeight - nextHeight) <= 1) return previousHeight;
+      if (previousHeight !== null && Math.abs(previousHeight - nextHeight) <= 1) return previousHeight;
       return nextHeight;
     });
   }, []);
@@ -217,6 +219,13 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
     setDevicePrefs(newPrefs);
     saveDevicePrefs(newPrefs);
   }, []);
+
+  const setPreferredScheduleView = useCallback((view) => {
+    syncDevicePrefsUpdate({ ...devicePrefsRef.current, scheduleView: view });
+  }, [syncDevicePrefsUpdate]);
+  const setSidebarPreference = useCallback((sidebarPreference) => {
+    syncDevicePrefsUpdate({ ...devicePrefsRef.current, sidebarPreference });
+  }, [syncDevicePrefsUpdate]);
 
   useEffect(() => { devicePrefsRef.current = devicePrefs; }, [devicePrefs]);
 
@@ -305,6 +314,7 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
     let cancelled = false;
     const scopeUserId = guest ? null : user?.uid || null;
     const loadLocal = async () => {
+      setAccentPreview(null);
       setLoadedScopeKey(null);
       setIsLoading(true);
       dataRef.current = null;
@@ -1514,7 +1524,9 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
         navigationLabels: devicePrefsRef.current.navigationLabels,
         navigationAnimations: devicePrefsRef.current.navigationAnimations,
         hapticsEnabled: devicePrefsRef.current.hapticsEnabled,
-        autoSelectLessonDay: devicePrefsRef.current.autoSelectLessonDay
+        autoSelectLessonDay: devicePrefsRef.current.autoSelectLessonDay,
+        scheduleView: devicePrefsRef.current.scheduleView,
+        sidebarPreference: devicePrefsRef.current.sidebarPreference,
       };
       syncDevicePrefsUpdate(retainedPrefs);
 
@@ -1642,7 +1654,13 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
     user,
     guest,
     schedule,
-    global: mergedGlobal,
+    // Preview colors reach renderers without entering the data or device preferences used for writes.
+    global: accentPreview === null ? mergedGlobal : {
+      ...mergedGlobal,
+      theme: [mergedGlobal.theme[0], accentPreview],
+    },
+    savedAccent: mergedGlobal.theme[1] || 'blue',
+    accentPreview,
     schedules: activeSchedules,
     widgetScheduleId,
     isLoading,
@@ -1650,13 +1668,14 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
     error,
     lang,
     isLangLoading,
-  }), [user, guest, schedule, mergedGlobal, activeSchedules, widgetScheduleId, isLoading, isDevicePrefsReady, error, lang, isLangLoading]);
+  }), [user, guest, schedule, mergedGlobal, accentPreview, activeSchedules, widgetScheduleId, isLoading, isDevicePrefsReady, error, lang, isLangLoading]);
 
   const actionsValue = useMemo(() => ({
     selectWidgetSchedule,
     setData: setDataDraft,
     setScheduleDraft,
     setGlobalDraft,
+    setAccentPreview,
     setSignedOutPreferences,
     addSchedule,
     removeSchedule,
@@ -1695,7 +1714,12 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
   const layoutValue = useMemo(() => ({
     tabBarHeight,
     setTabBarHeight,
-  }), [tabBarHeight, setTabBarHeight]);
+    preferredScheduleView: ['day', 'cycle'].includes(devicePrefs.scheduleView) ? devicePrefs.scheduleView : 'week',
+    setPreferredScheduleView,
+    sidebarPreference: devicePrefs.sidebarPreference || 'auto',
+    setSidebarPreference,
+  }), [tabBarHeight, setTabBarHeight, devicePrefs.scheduleView, setPreferredScheduleView,
+    devicePrefs.sidebarPreference, setSidebarPreference]);
 
   const value = useMemo(() => ({
     ...dataValue,

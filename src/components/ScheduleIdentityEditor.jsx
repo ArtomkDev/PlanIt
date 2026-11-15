@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import TextInput from './ui/AppTextInput';
 import { Palette, Shapes } from 'phosphor-react-native';
@@ -13,6 +13,8 @@ import { DEFAULT_SCHEDULE_NAME_KEY } from '../utils/scheduleDisplay';
 
 export default function ScheduleIdentityEditor({ value, onChange, themeColors, lang, active = true }) {
   const [picker, setPicker] = useState(null);
+  const colorRowRef = useRef(null);
+  const iconRowRef = useRef(null);
   useEffect(() => { if (!active) setPicker(null); }, [active]);
   const previewName = value.name?.trim() || t(DEFAULT_SCHEDULE_NAME_KEY, lang);
   return (
@@ -26,19 +28,20 @@ export default function ScheduleIdentityEditor({ value, onChange, themeColors, l
             placeholderTextColor={themeColors.textColor2}
             style={[styles.input, { color: themeColors.textColor, backgroundColor: themeColors.backgroundColor, borderColor: themeColors.borderColor }]} />
         </View>
-        <SettingsRow label={t('settings.schedule_editor.color', lang)} desc={t('settings.schedule_editor.color_hint', lang)}
+        <SettingsRow ref={colorRowRef} label={t('settings.schedule_editor.color', lang)}
           icon={Palette} themeColors={themeColors} onPress={() => setPicker('color')}
           rightContent={<View style={[styles.swatch, { backgroundColor: value.color, borderColor: themeColors.borderColor }]} />} />
-        <SettingsRow label={t('settings.schedule_editor.icon', lang)} desc={t('settings.schedule_editor.icon_hint', lang)}
+        <SettingsRow ref={iconRowRef} label={t('settings.schedule_editor.icon', lang)} desc={t('settings.schedule_editor.icon_hint', lang)}
           icon={Shapes} themeColors={themeColors} onPress={() => setPicker('icon')}
           rightContent={<ScheduleIcon icon={value.icon} name={previewName}
             size={36} iconSize={20} backgroundColor={scheduleColorWithAlpha(value.color, 0.16)} color={value.color} />} />
       </SettingsGroup>
       <AdvancedColorPicker visible={active && picker === 'color'} initialColor={value.color} onClose={() => setPicker(null)}
+        anchorRef={colorRowRef} onChange={color => onChange({ ...value, color })}
         onSave={color => { onChange({ ...value, color }); setPicker(null); }} />
       <ScheduleIconPickerSheet visible={active && picker === 'icon'} onClose={() => setPicker(null)}
         onSelect={icon => { onChange({ ...value, icon }); setPicker(null); }} selectedIcon={value.icon}
-        scheduleName={previewName} scheduleColor={value.color} themeColors={themeColors} lang={lang} />
+        scheduleName={previewName} scheduleColor={value.color} themeColors={themeColors} lang={lang} anchorRef={iconRowRef} />
     </>
   );
 }

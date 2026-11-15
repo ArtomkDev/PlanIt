@@ -2,8 +2,10 @@ import React, { useState, useEffect } from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import TextInput from '../../../../../components/ui/AppTextInput';
 import { Plus, PencilSimple, Check, MagnifyingGlass, X, MinusCircle, ArrowsCounterClockwise } from 'phosphor-react-native';
+import AppButton from '../../../../../components/ui/AppButton';
 import { SheetFlatList, SheetScrollView } from '../../../../../components/ui/BottomSheet';
 import AppIconPickerGrid from '../../../../../components/ui/AppIconPickerGrid';
+import IconButton from '../../../../../components/ui/IconButton';
 import { useScheduleData } from '../../../../../context/ScheduleProvider';
 import { t } from '../../../../../utils/i18n';
 import { triggerHaptic } from '../../../../../utils/haptics';
@@ -25,18 +27,14 @@ export default function LessonEditorPickerScreen({ options, selectedValues = EMP
   };
   const search = query.trim().toLocaleLowerCase();
   const filtered = options.filter(item => item.key !== 'none' && `${item.label} ${item.hint || ''}`.toLocaleLowerCase().includes(search));
-  const renderAction = (label, Icon, onPress) => <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress}
-    style={({ pressed }) => [styles.secondary, { backgroundColor: pressed ? themeColors.backgroundColor2 : 'transparent' }]}>
-    <Icon size={20} color={themeColors.accentTextColor} />
-    <Text style={[styles.actionText, { color: themeColors.accentTextColor }]}>{label}</Text>
-  </Pressable>;
+  const renderAction = (label, icon, onPress) => <AppButton variant="ghost" icon={icon} label={label} onPress={onPress} themeColors={themeColors} fullWidth />;
   return <View style={styles.container}>
     {!isGrid && <View style={styles.toolbar}>
       <View style={[styles.search, { backgroundColor: themeColors.backgroundColor2 }]}>
         <MagnifyingGlass size={20} color={themeColors.textColor2} />
         <TextInput style={[styles.searchInput, { color: themeColors.textColor }]} value={query} onChangeText={setQuery}
           accessibilityLabel={t('schedule.lesson_editor.search', lang)} placeholder={t('schedule.lesson_editor.search', lang)} placeholderTextColor={themeColors.textColor2} autoCorrect={false} />
-        {!!query && <Pressable style={styles.iconButton} onPress={() => setQuery('')} accessibilityRole="button" accessibilityLabel={t('common.clear', lang)}><X size={18} color={themeColors.textColor2} /></Pressable>}
+        {!!query && <IconButton icon={X} iconSize={18} iconColor={themeColors.textColor2} themeColors={themeColors} onPress={() => setQuery('')} accessibilityLabel={t('common.clear', lang)} />}
       </View>
       {onAdd && renderAction(t('schedule.picker_screen.add_new', lang), Plus, onAdd)}
     </View>}
@@ -65,9 +63,7 @@ export default function LessonEditorPickerScreen({ options, selectedValues = EMP
               {checked && <Check size={14} color={themeColors.textOnAccent} weight="bold" />}
             </View>
           </Pressable>
-          {onEdit && <Pressable style={styles.iconButton} onPress={() => onEdit(item.key)} accessibilityRole="button" accessibilityLabel={`${t('common.edit', lang)}: ${item.label}`}>
-            <PencilSimple size={20} color={themeColors.accentTextColor} />
-          </Pressable>}
+          {onEdit && <IconButton icon={PencilSimple} iconColor={themeColors.accentTextColor} themeColors={themeColors} onPress={() => onEdit(item.key)} accessibilityLabel={`${t('common.edit', lang)}: ${item.label}`} />}
         </View>;
       }}
       ListEmptyComponent={<Text style={[styles.empty, { color: themeColors.textColor2 }]}>{t(search ? 'schedule.lesson_editor.no_matches' : 'schedule.lesson_editor.empty_options', lang)}</Text>}
@@ -83,13 +79,10 @@ const styles = StyleSheet.create({
   container: { flex: 1 }, toolbar: { padding: 16, paddingBottom: 4, gap: 8 },
   search: { minHeight: 48, borderRadius: 14, paddingLeft: 14, flexDirection: 'row', alignItems: 'center', gap: 10 },
   searchInput: { flex: 1, minWidth: 0, fontSize: 16, paddingVertical: 12 },
-  secondary: { minHeight: 48, flexDirection: 'row', alignItems: 'center', padding: 12, gap: 10, borderRadius: 12 },
-  actionText: { flex: 1, fontSize: 15, lineHeight: 21, fontWeight: '500' },
   grid: { padding: 16, paddingBottom: 32 }, list: { padding: 16, paddingBottom: 32 },
   option: { flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderRadius: 16, marginBottom: 10, paddingRight: 8 },
   optionMain: { flex: 1, minWidth: 0, minHeight: 68, padding: 14, flexDirection: 'row', alignItems: 'center', gap: 12 },
   optionText: { flex: 1, minWidth: 0, gap: 4 }, name: { fontSize: 16, lineHeight: 22, fontWeight: '500' },
   hint: { fontSize: 13, lineHeight: 19 }, selection: { width: 22, height: 22, borderWidth: 1.5, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
-  iconButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   empty: { textAlign: 'center', padding: 24, fontSize: 15, lineHeight: 22 }, listFooter: { marginTop: 8 },
 });

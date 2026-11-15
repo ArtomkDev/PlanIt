@@ -1,8 +1,10 @@
 import React from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { Check, PencilSimple, Plus } from 'phosphor-react-native';
+import AppButton from '../../../../../components/ui/AppButton';
 import { SheetFlatList } from '../../../../../components/ui/BottomSheet';
 import GradientBackground from '../../../../../components/ui/GradientBackground';
+import IconButton from '../../../../../components/ui/IconButton';
 import { useScheduleData } from '../../../../../context/ScheduleProvider';
 import { t } from '../../../../../utils/i18n';
 import { triggerHaptic } from '../../../../../utils/haptics';
@@ -10,9 +12,7 @@ import { triggerHaptic } from '../../../../../utils/haptics';
 export default function GradientGrid({ gradients, selected, onSelect, onEdit, onAddGradient, themeColors }) {
   const { lang } = useScheduleData();
   return <SheetFlatList data={gradients || []} keyExtractor={item => String(item.id)} numColumns={2} contentContainerStyle={styles.list}
-    ListHeaderComponent={onAddGradient && <Pressable style={[styles.add, { backgroundColor: themeColors.backgroundColor2 }]} onPress={onAddGradient} accessibilityRole="button" accessibilityLabel={t('schedule.lesson_editor.add_gradient', lang)}>
-      <Plus size={20} color={themeColors.accentTextColor} /><Text style={{ color: themeColors.accentTextColor, fontWeight: '600' }}>{t('schedule.lesson_editor.add_gradient', lang)}</Text>
-    </Pressable>}
+    ListHeaderComponent={onAddGradient && <AppButton variant="secondary" icon={Plus} label={t('schedule.lesson_editor.add_gradient', lang)} onPress={onAddGradient} themeColors={themeColors} fullWidth style={styles.add} />}
     ListEmptyComponent={<Text style={[styles.empty, { color: themeColors.textColor2 }]}>{t('schedule.lesson_editor.empty_gradients', lang)}</Text>}
     renderItem={({ item, index }) => {
       const name = item.name || t('schedule.lesson_editor.gradient_number', lang, { number: index + 1 });
@@ -26,18 +26,16 @@ export default function GradientGrid({ gradients, selected, onSelect, onEdit, on
           </Pressable>
           <View style={styles.caption}>
             <Text style={[styles.name, { color: themeColors.textColor }]}>{name}</Text>
-            {onEdit && <Pressable style={styles.edit} onPress={() => onEdit(item)} accessibilityRole="button" accessibilityLabel={`${t('common.edit', lang)}: ${name}`}>
-              <PencilSimple size={19} color={themeColors.accentTextColor} />
-            </Pressable>}
+            {onEdit && <IconButton icon={PencilSimple} iconColor={themeColors.accentTextColor} themeColors={themeColors} onPress={() => onEdit(item)} accessibilityLabel={`${t('common.edit', lang)}: ${name}`} />}
           </View>
         </View>
       </View>;
     }} />;
 }
 const styles = StyleSheet.create({
-  list: { paddingBottom: 32 }, add: { minHeight: 50, padding: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, borderRadius: 14, marginBottom: 16 },
+  list: { paddingBottom: 32 }, add: { marginBottom: 16 },
   cell: { width: '50%', padding: 4 }, card: { borderWidth: 1.5, borderRadius: 18, overflow: 'hidden' },
   preview: { height: 108, padding: 12, alignItems: 'flex-end' }, check: { width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: '#fff' },
   caption: { flexDirection: 'row', alignItems: 'center', paddingLeft: 12, paddingRight: 4 }, name: { flex: 1, fontSize: 13, lineHeight: 19, paddingVertical: 12 },
-  edit: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }, empty: { fontSize: 15, lineHeight: 22, textAlign: 'center', padding: 24 },
+  empty: { fontSize: 15, lineHeight: 22, textAlign: 'center', padding: 24 },
 });

@@ -1,0 +1,68 @@
+import React from 'react';
+import { Pressable, StyleSheet, View } from 'react-native';
+import MorphingLoader from './MorphingLoader';
+import { getInteractionStyle, TINT_BORDER_ALPHA, TINT_FILL_ALPHA, WEB_TRANSITION } from './AppButton';
+import { CONTROL_HEIGHT, RADIUS } from '../../config/uiTokens';
+import { colorWithAlpha } from '../../utils/gradientColors';
+import { triggerHaptic } from '../../utils/haptics';
+
+const LOADER_SIZE = 22;
+const ON_COLOR = Object.freeze({ background: 'rgba(255,255,255,0.2)', hover: 'rgba(255,255,255,0.14)', icon: '#FFFFFF' });
+
+// `color` is for a button that belongs to something with a color of its own: `tinted` washes with it and `plain` draws its icon in it.
+export const getIconButtonColors = (variant, colors, color) => {
+  if (variant === 'tinted' && color) {
+    return {
+      background: colorWithAlpha(color, TINT_FILL_ALPHA, colors.backgroundColor2),
+      border: colorWithAlpha(color, TINT_BORDER_ALPHA, colors.borderColor),
+      icon: color,
+      hover: colors.hoverColor,
+    };
+  }
+  if (variant === 'tinted') return { background: colors.accentSoft, icon: colors.accentTextColor, hover: colors.hoverColor };
+  if (variant === 'onColor') return { background: ON_COLOR.background, icon: ON_COLOR.icon, hover: ON_COLOR.hover };
+  return { background: 'transparent', icon: color || colors.textColor, hover: colors.hoverColor };
+};
+
+// Extra props such as `aria-*` or `dataSet` go to the pressable; `children` render under the icon.
+const IconButton = React.forwardRef(function IconButton({
+  icon: Icon, onPress, accessibilityLabel, themeColors, variant = 'plain', color, size = CONTROL_HEIGHT.md, iconSize = 20,
+  iconWeight = 'regular', iconColor, disabled = false, loading = false, accessibilityState, haptic, style, children, ...rest
+}, ref) {
+  const colors = getIconButtonColors(variant, themeColors, color);
+  const press = () => {
+    if (haptic) triggerHaptic(haptic);
+    onPress?.();
+  };
+
+  return (
+    <Pressable
+      {...rest}
+      ref={ref}
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
+      accessibilityState={{ ...accessibilityState, disabled: disabled || loading, busy: loading }}
+      disabled={disabled || loading}
+      onPress={press}
+      style={({ hovered, pressed }) => [
+        styles.button,
+        { width: size, height: size, backgroundColor: colors.background },
+        colors.border && { borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
+        WEB_TRANSITION,
+        !loading && getInteractionStyle({ hovered, pressed, disabled, hoverColor: colors.hover }),
+        style,
+      ]}
+    >
+      {loading
+        ? <View pointerEvents="none"><MorphingLoader size={LOADER_SIZE} /></View>
+        : <Icon size={iconSize} color={iconColor || colors.icon} weight={iconWeight} />}
+      {!loading && children}
+    </Pressable>
+  );
+});
+
+export default IconButton;
+
+const styles = StyleSheet.create({
+  button: { borderRadius: RADIUS.control, alignItems: 'center', justifyContent: 'center' },
+});

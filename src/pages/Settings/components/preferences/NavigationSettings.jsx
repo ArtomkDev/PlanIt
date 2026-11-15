@@ -3,7 +3,11 @@ import { Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native
 import { CalendarDots, Check, CheckSquare, GearSix } from 'phosphor-react-native';
 import SettingsScreenLayout from '../../../../layouts/SettingsScreenLayout';
 import AppSwitch from '../../../../components/ui/AppSwitch';
-import { useScheduleActions, useScheduleData } from '../../../../context/ScheduleProvider';
+import SectionLabel from '../../../../components/ui/SectionLabel';
+import { useScheduleActions, useScheduleData, useScheduleLayout } from '../../../../context/ScheduleProvider';
+import { useSettingsPresentation } from '../../../../layouts/SettingsPresentationContext';
+import SettingsGroup from '../../../../components/ui/SettingsKit/SettingsGroup';
+import SettingsRow from '../../../../components/ui/SettingsKit/SettingsRow';
 import themes from '../../../../config/themes';
 import { t } from '../../../../utils/i18n';
 import {
@@ -196,6 +200,35 @@ function NavigationPreview({ variant, selected, showLabels, themeColors, lang })
 }
 
 export default function NavigationSettings() {
+  const { embedded } = useSettingsPresentation();
+  return embedded ? <SidebarPreferences /> : <BottomBarPreferences />;
+}
+
+function SidebarPreferences() {
+  return (
+    <SettingsScreenLayout>
+      <SidebarOptions />
+    </SettingsScreenLayout>
+  );
+}
+
+export function SidebarOptions() {
+  const { global, lang } = useScheduleData();
+  const { sidebarPreference, setSidebarPreference } = useScheduleLayout();
+  const themeColors = themes.getColors(...(global?.theme || ['light', 'blue']));
+  return (
+    <SettingsGroup title={t('settings.layer.sidebar', lang)} themeColors={themeColors}>
+      {['auto', 'expanded', 'collapsed'].map(value => (
+        <SettingsRow key={value} label={t(`settings.layer.sidebar_${value}`, lang)} themeColors={themeColors}
+          accessibilityRole="radio" accessibilityState={{ checked: sidebarPreference === value }}
+          showCaret={false} onPress={() => setSidebarPreference(value)}
+          rightContent={sidebarPreference === value ? <Check size={20} color={themeColors.accentTextColor} weight="bold" /> : null} />
+      ))}
+    </SettingsGroup>
+  );
+}
+
+function BottomBarPreferences() {
   const { global, lang } = useScheduleData();
   const { setGlobalDraft } = useScheduleActions();
   const [mode, accent] = global?.theme || ['light', 'blue'];
@@ -222,9 +255,9 @@ export default function NavigationSettings() {
           </Text>
         </View>
 
-        <Text style={[styles.sectionTitle, { color: themeColors.textColor2 }]}>
-          {t('settings.navigation_screen.style_title', lang).toUpperCase()}
-        </Text>
+        <SectionLabel themeColors={themeColors} style={styles.sectionTitle}>
+          {t('settings.navigation_screen.style_title', lang)}
+        </SectionLabel>
 
         <View style={styles.cards}>
           {availableNavigationStyles.map((variant) => {
@@ -267,9 +300,9 @@ export default function NavigationSettings() {
           })}
         </View>
 
-        <Text style={[styles.sectionTitle, styles.behaviorTitle, { color: themeColors.textColor2 }]}>
-          {t('settings.navigation_screen.behavior_title', lang).toUpperCase()}
-        </Text>
+        <SectionLabel themeColors={themeColors} style={[styles.sectionTitle, styles.behaviorTitle]}>
+          {t('settings.navigation_screen.behavior_title', lang)}
+        </SectionLabel>
 
         <View style={[styles.options, { backgroundColor: themeColors.backgroundColor2 }]}>
           <View style={styles.optionRow}>
@@ -339,9 +372,6 @@ const styles = StyleSheet.create({
     lineHeight: 20,
   },
   sectionTitle: {
-    fontSize: 12,
-    fontWeight: '700',
-    letterSpacing: 0.7,
     marginBottom: 8,
     marginLeft: 4,
   },

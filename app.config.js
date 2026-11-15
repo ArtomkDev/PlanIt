@@ -127,8 +127,9 @@ export default {
     },
     version: pkg.version,
     scheme: "planit",
-    // Keep the existing iOS behavior. The Android compliance plugin removes
-    // this generated restriction only from MainActivity for Android 16.
+    // iPhone stays in portrait; iPad allows every orientation through its device-specific Info.plist key.
+    // The Android compliance plugin removes this restriction from MainActivity, so Android tablets rotate
+    // and get the wide layout (see isLargeScreenDevice).
     orientation: "portrait",
     icon: "./assets/icon.png",
     userInterfaceStyle: "automatic",
@@ -144,7 +145,14 @@ export default {
         `applinks:${shareLinkHost}`,
       ],
       infoPlist: {
-        CFBundleAllowMixedLocalizations: true
+        CFBundleAllowMixedLocalizations: true,
+        'UISupportedInterfaceOrientations~ipad': [
+          'UIInterfaceOrientationPortrait',
+          'UIInterfaceOrientationPortraitUpsideDown',
+          'UIInterfaceOrientationLandscapeLeft',
+          'UIInterfaceOrientationLandscapeRight',
+        ],
+        UIRequiresFullScreen: false,
       }
     },
     android: {

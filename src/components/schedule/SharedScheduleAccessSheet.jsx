@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { StyleSheet, Text, TouchableOpacity } from 'react-native';
+import { StyleSheet, Text } from 'react-native';
+import AppButton from '../ui/AppButton';
 import BottomSheet, { SheetScrollView } from '../ui/BottomSheet';
 import TermsCheckbox from '../privacy/TermsCheckbox';
 import { t } from '../../utils/i18n';
@@ -20,15 +21,10 @@ export default function SharedScheduleAccessSheet({ visible, onClose, onContinue
       {needsAcceptance && <TermsCheckbox disabled={busy} acceptedTerms={accepted} onToggle={() => { if (!busy) setAccepted(value => !value); }}
         colors={colors} lang={lang} onOpenDocument={onOpenDocument} />}
       {!!errorText && <Text accessibilityRole="alert" style={[styles.description, { color: colors.textColor }]}>{errorText}</Text>}
-      {choices.map(([mode, label], index) => <TouchableOpacity key={mode} accessibilityRole="button"
-        disabled={disabled} accessibilityState={{ disabled, busy }} onPress={() => onContinue(mode, accepted)}
-        style={[styles.button, { borderColor: colors.borderColor, opacity: disabled ? 0.45 : 1,
-          backgroundColor: index === 0 ? colors.accentColor : colors.backgroundColor2 }]}>
-        <Text style={[styles.buttonText, { color: index === 0 ? colors.textOnAccent : colors.textColor }]}>{t(busy ? 'share.preparing' : label, lang)}</Text>
-      </TouchableOpacity>)}
-      <TouchableOpacity accessibilityRole="button" onPress={onClose} disabled={busy} style={styles.button}>
-        <Text style={{ color: colors.textColor2 }}>{t('share.back_to_preview', lang)}</Text>
-      </TouchableOpacity>
+      {choices.map(([mode, label], index) => <AppButton key={mode} variant={index === 0 ? 'primary' : 'secondary'} size="lg" fullWidth
+        themeColors={colors} disabled={disabled} onPress={() => onContinue(mode, accepted)} label={t(busy ? 'share.preparing' : label, lang)} />)}
+      <AppButton variant="ghost" size="lg" fullWidth themeColors={colors} disabled={busy} onPress={onClose}
+        label={t('share.back_to_preview', lang)} />
     </SheetScrollView>
   </BottomSheet>;
 }
@@ -37,6 +33,4 @@ const styles = StyleSheet.create({
   content: { padding: 24, gap: 16 },
   title: { fontSize: 24, fontWeight: '700' },
   description: { fontSize: 15, lineHeight: 23 },
-  button: { minHeight: 50, borderRadius: 14, borderWidth: 1, padding: 14, alignItems: 'center', justifyContent: 'center' },
-  buttonText: { fontSize: 15, fontWeight: '600' },
 });

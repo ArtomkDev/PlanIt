@@ -181,11 +181,22 @@ test('auto selection respects calendar dates across daylight saving and year bou
 
 async function mountPreview(t, schedule) {
   const appListeners = new Set();
+  class AnimatedValue {
+    constructor(value) { this.value = value; }
+    setValue(value) { this.value = value; }
+  }
   const Component = load('src/components/schedule/SharedSchedulePreview.jsx', {
     'react-native': { View: 'View', Text: 'Text', ScrollView: 'Scroll', TouchableOpacity: 'Button', Pressable: 'WeekButton', Platform: { OS: 'web' },
       StyleSheet: { create: value => value, hairlineWidth: 1 }, Linking: {},
+      // The week grid slides between weeks; the preview opens on one week, so nothing animates here.
+      Animated: { View: 'StepView', Value: AnimatedValue, timing: () => ({ start() {}, stop() {} }), parallel: () => ({ start() {}, stop() {} }) },
+      Easing: { bezier: () => value => value },
       AppState: { addEventListener: (_type, listener) => { appListeners.add(listener); return { remove: () => appListeners.delete(listener) }; } } },
     'phosphor-react-native': new Proxy({}, { get: (_target, name) => name }),
+    '../ui/AppButton': 'AppButton',
+    '../../../hooks/useReducedMotionPreference': { __esModule: true, default: () => false },
+    './LessonCard': 'LessonCard',
+    '../../../context/DayScheduleProvider': { DayScheduleProvider: ({ children }) => children },
   }).default;
   let tree;
   await act(async () => { tree = create(React.createElement(Component, { schedule, lang: 'en', themeColors: {} })); });

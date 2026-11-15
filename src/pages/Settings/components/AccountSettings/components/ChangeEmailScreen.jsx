@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import { View, Text, StyleSheet } from 'react-native';
 import TextInput from '../../../../../components/ui/AppTextInput';
 import { useNavigation } from '@react-navigation/native';
 import { reauthenticateWithCredential, EmailAuthProvider } from 'firebase/auth';
@@ -8,7 +8,7 @@ import { doc, setDoc } from 'firebase/firestore';
 import { db, auth } from '../../../../../config/firebase';
 import { useScheduleData } from '../../../../../context/ScheduleProvider';
 import { useAppDialog } from '../../../../../context/AppDialogContext';
-import MorphingLoader from '../../../../../components/ui/MorphingLoader';
+import AppButton from '../../../../../components/ui/AppButton';
 import themes from '../../../../../config/themes';
 import SettingsScreenLayout from '../../../../../layouts/SettingsScreenLayout';
 import { t } from '../../../../../utils/i18n';
@@ -145,23 +145,8 @@ export default function ChangeEmailScreen() {
 
           {errorMsg ? <Text accessibilityRole="alert" style={styles.errorText}>{errorMsg}</Text> : null}
 
-          <TouchableOpacity 
-            style={[styles.actionButton, { backgroundColor: themeColors.accentColor }, loading && styles.actionButtonDisabled]}
-            onPress={handleChangeEmail}
-            disabled={loading}
-            accessibilityRole="button"
-            accessibilityLabel={t('settings.account_settings.change_email_screen.send_btn', lang)}
-            accessibilityState={{ disabled: loading, busy: loading }}
-          >
-            {loading ? (
-              <View style={styles.loadingButtonContent}>
-                <MorphingLoader size={22} />
-                <Text style={styles.actionButtonText}>{t('settings.account_settings.change_email_screen.send_btn', lang)}</Text>
-              </View>
-            ) : (
-              <Text style={styles.actionButtonText}>{t('settings.account_settings.change_email_screen.send_btn', lang)}</Text>
-            )}
-          </TouchableOpacity>
+          <AppButton size="lg" fullWidth label={t('settings.account_settings.change_email_screen.send_btn', lang)}
+            themeColors={themeColors} loading={loading} onPress={handleChangeEmail} style={styles.actionButton} />
         </>
       )}
     </SettingsScreenLayout>
@@ -175,9 +160,6 @@ const getStyles = (themeColors) => StyleSheet.create({
   infoText: { fontSize: 14, color: themeColors.textColor2, lineHeight: 20 },
   inputLabel: { fontSize: 14, fontWeight: '600', color: themeColors.textColor2, marginBottom: 8, marginLeft: 4 },
   input: { backgroundColor: themeColors.backgroundColor2, borderWidth: 1, borderColor: themeColors.borderColor, borderRadius: 12, paddingHorizontal: 16, paddingVertical: 14, fontSize: 16, color: themeColors.textColor, marginBottom: 16 },
-  errorText: { color: '#FF3B30', fontSize: 14, marginBottom: 16, marginLeft: 4 },
-  actionButton: { borderRadius: 12, paddingVertical: 16, alignItems: 'center', justifyContent: 'center', marginTop: 8 },
-  actionButtonDisabled: { opacity: 0.6 },
-  loadingButtonContent: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10 },
-  actionButtonText: { color: themeColors.textOnAccent, fontSize: 16, fontWeight: 'bold' },
+  errorText: { color: themeColors.dangerColor, fontSize: 14, marginBottom: 16, marginLeft: 4 },
+  actionButton: { marginTop: 8 },
 });

@@ -123,6 +123,7 @@ async function mountScreen(t, options = {}) {
   let tree;
   const state = { lang: 'en', user: null, guest: false, isLoading: false, ...options.state };
   const screen = load('src/pages/Schedule/SharedScheduleScreen.jsx', {
+    '../../components/ui/AppButton': 'Button',
     'react-native': { ...native, Platform: { OS: options.platform || 'web' }, AppState: { addEventListener: (_type, listener) => { appListeners.push(listener); return { remove() {} }; } } },
     '@react-navigation/native': { useFocusEffect: callback => React.useEffect(callback, [callback]) },
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) },
@@ -312,6 +313,8 @@ test('saving is explicit and duplicate presses and persistence retries keep one 
 test('the actual preview renders times, notes, weeks and safe browser links', async t => {
   const Component = load('src/components/schedule/SharedSchedulePreview.jsx', {
     'react-native': native,
+    '../../pages/Schedule/components/WeekGrid': 'WeekGrid',
+    '../ui/AppButton': props => React.createElement('Button', props, React.createElement('Text', null, props.label)),
     'phosphor-react-native': { ArrowClockwise: 'Icon', ArrowRight: 'Icon', CalendarBlank: 'Icon', CalendarCheck: 'Icon', CaretDown: 'Icon', CaretUp: 'Icon', Clock: 'Icon' },
   }).default;
   let tree;
@@ -463,6 +466,7 @@ test('legal acceptance records versions per scope and expires unclaimed entry re
 test('all session choices stay disabled until the legal checkbox is explicitly selected', async t => {
   const calls = [], documents = [];
   const Component = load('src/components/schedule/SharedScheduleAccessSheet.jsx', {
+    '../ui/AppButton': 'Button',
     'react-native': native,
     '../ui/BottomSheet': { __esModule: true, default: 'Sheet', SheetScrollView: 'Scroll' },
     'phosphor-react-native': { CheckSquare: 'Check', Square: 'Square' },
@@ -474,8 +478,10 @@ test('all session choices stay disabled until the legal checkbox is explicitly s
     needsAcceptance: true, busy: false, colors: {}, lang: 'en', onOpenDocument: type => documents.push(type),
   })); });
   t.after(async () => act(async () => tree.unmount()));
-  const choices = () => tree.root.findAllByType('Button').filter(node => node.props.accessibilityRole === 'button' && node.props.accessibilityState);
-  assert.equal(choices().length, 3);
+  const { t: translate } = load('src/utils/i18n.js');
+  const choices = () => tree.root.findAllByType('Button').filter(node => node.props.variant === 'primary' || node.props.variant === 'secondary');
+  assert.deepEqual(choices().map(node => node.props.variant), ['primary', 'secondary', 'secondary']);
+  assert.deepEqual(choices().map(node => node.props.label), ['auth.welcome.guest_btn', 'auth.signin.submit', 'auth.signup.title'].map(key => translate(key, 'en')));
   assert.ok(choices().every(node => node.props.disabled));
   const checkbox = tree.root.findAllByType('Button').find(node => node.props.accessibilityRole === 'checkbox');
   assert.equal(checkbox.props.accessibilityState.checked, false);
@@ -488,6 +494,8 @@ test('all session choices stay disabled until the legal checkbox is explicitly s
 test('a twelve-week cycle keeps empty weeks dimmed but selectable and names them on hover', async t => {
   const Component = load('src/components/schedule/SharedSchedulePreview.jsx', {
     'react-native': native,
+    '../../pages/Schedule/components/WeekGrid': 'WeekGrid',
+    '../ui/AppButton': props => React.createElement('Button', props, React.createElement('Text', null, props.label)),
     'phosphor-react-native': { ArrowClockwise: 'Icon', ArrowRight: 'Icon', CalendarBlank: 'Icon', CalendarCheck: 'Icon', CaretDown: 'Icon', CaretUp: 'Icon', Clock: 'Icon' },
   }).default;
   let tree;

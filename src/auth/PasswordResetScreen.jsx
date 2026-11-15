@@ -2,13 +2,12 @@ import React, { useEffect, useState } from 'react';
 import {
   StyleSheet,
   Text,
-  TouchableOpacity,
   View,
 } from 'react-native';
 import TextInput from '../components/ui/AppTextInput';
 import { useNavigation, useRoute } from '@react-navigation/native';
 
-import MorphingLoader from '../components/ui/MorphingLoader';
+import AppButton from '../components/ui/AppButton';
 import themes from '../config/themes';
 import { useScheduleData } from '../context/ScheduleProvider';
 import SettingsScreenLayout from '../layouts/SettingsScreenLayout';
@@ -201,40 +200,26 @@ export default function PasswordResetScreen({ fallbackRoute = 'Auth' }) {
       ) : null}
 
       {status === 'ready' || status === 'saving' || status === 'verifying' ? (
-        <TouchableOpacity
-          style={[
-            styles.actionButton,
-            { backgroundColor: themeColors.accentColor },
-            isBusy && styles.actionButtonDisabled,
-          ]}
-          onPress={handleSavePassword}
-          disabled={isBusy}
-          accessibilityRole="button"
+        <AppButton
+          label={t(actionTranslationKey('save_btn'), lang)}
           accessibilityLabel={t(actionTranslationKey('save_btn'), lang)}
-          accessibilityState={{ disabled: isBusy, busy: isBusy }}
-        >
-          {isBusy ? <MorphingLoader size={22} /> : null}
-          <Text style={styles.actionButtonText}>
-            {t(actionTranslationKey('save_btn'), lang)}
-          </Text>
-        </TouchableOpacity>
+          themeColors={themeColors}
+          size="lg"
+          fullWidth
+          loading={isBusy}
+          style={styles.actionButton}
+          onPress={handleSavePassword}
+        />
       ) : (
-        <TouchableOpacity
-          style={[styles.actionButton, { backgroundColor: themeColors.accentColor }]}
+        <AppButton
+          label={status === 'complete' ? t('common.done', lang) : t('auth.password_reset.back_btn', lang)}
+          accessibilityLabel={status === 'complete' ? t('common.done', lang) : t('auth.password_reset.back_btn', lang)}
+          themeColors={themeColors}
+          size="lg"
+          fullWidth
+          style={styles.actionButton}
           onPress={closeResetFlow}
-          accessibilityRole="button"
-          accessibilityLabel={
-            status === 'complete'
-              ? t('common.done', lang)
-              : t('auth.password_reset.back_btn', lang)
-          }
-        >
-          <Text style={styles.actionButtonText}>
-            {status === 'complete'
-              ? t('common.done', lang)
-              : t('auth.password_reset.back_btn', lang)}
-          </Text>
-        </TouchableOpacity>
+        />
       )}
     </SettingsScreenLayout>
   );
@@ -282,20 +267,10 @@ const getStyles = (themeColors) => StyleSheet.create({
   passwordFieldGroup: { marginBottom: 16 },
   passwordInput: { marginBottom: 0 },
   errorText: {
-    color: '#FF3B30',
+    color: themeColors.dangerColor,
     fontSize: 14,
     marginBottom: 16,
     marginLeft: 4,
   },
-  actionButton: {
-    borderRadius: 12,
-    paddingVertical: 16,
-    flexDirection: 'row',
-    gap: 8,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 8,
-  },
-  actionButtonDisabled: { opacity: 0.6 },
-  actionButtonText: { color: themeColors.textOnAccent, fontSize: 16, fontWeight: 'bold' },
+  actionButton: { marginTop: 8 },
 });

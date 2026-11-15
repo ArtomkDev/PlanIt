@@ -1,15 +1,19 @@
 import React, { useEffect, useRef, useState } from "react";
-import { View, Text, StyleSheet, Pressable, ActivityIndicator } from "react-native";
+import { View, Text, StyleSheet } from "react-native";
 import { Monitor, DeviceMobile, SignOut, X } from "phosphor-react-native";
 import { collection, onSnapshot } from "firebase/firestore";
 import { removeDevice, removeAllOtherDevices, getDeviceId } from "../../../../utils/deviceService";
 import { useScheduleData } from "../../../../context/ScheduleProvider";
 import { useAppDialog } from "../../../../context/AppDialogContext";
 import SettingsScreenLayout from "../../../../layouts/SettingsScreenLayout";
+import { useSettingsPresentation } from "../../../../layouts/SettingsPresentationContext";
 import { db } from "../../../../config/firebase";
 import themes from "../../../../config/themes";
 import { t } from "../../../../utils/i18n";
+import AppButton from "../../../../components/ui/AppButton";
+import IconButton from "../../../../components/ui/IconButton";
 import MorphingLoader from "../../../../components/ui/MorphingLoader";
+import SectionLabel from "../../../../components/ui/SectionLabel";
 import { formatDeviceActivity, getDeviceActivity, getDevicePresentation } from "./devicePresentation";
 
 export default function DeviceManager() {
@@ -94,6 +98,7 @@ export default function DeviceManager() {
   }
 
   const current = devices.find((device) => device.id === currentDeviceId);
+  const { split } = useSettingsPresentation();
   const others = devices.filter((device) => device.id !== currentDeviceId)
     .sort((a, b) => getDeviceActivity(b) - getDeviceActivity(a));
 
@@ -102,6 +107,36 @@ export default function DeviceManager() {
     const Icon = mobile ? DeviceMobile : Monitor;
     const isCurrent = device.id === currentDeviceId;
     const ip = device.lastIpAddress;
+    const removeButton = !isCurrent && (
+      <IconButton
+        icon={X}
+        iconSize={22}
+        iconColor={colors.textColor2}
+        themeColors={colors}
+        accessibilityLabel={label("logout_device", { device: title })}
+        disabled={!!pending}
+        loading={pending === device.id}
+        onPress={() => confirmSignOut(device)}
+      />
+    );
+    const activity = isCurrent ? label("this_device") : label("last_active", { time: formatDeviceActivity(device, lang, now) });
+    if (split) {
+      const [platform, client] = title.split(" · ");
+      return (
+        <View key={device.id} accessibilityRole="row" style={[styles.tableRow, { borderTopColor: colors.borderColor }]}>
+          <View accessibilityRole="cell" style={styles.deviceCell}>
+            <Icon size={22} color={colors.textColor2} />
+            <View style={styles.details}>
+              <Text style={[styles.deviceTitle, { color: colors.textColor }]}>{client}</Text>
+              {!!ip && ip !== "Unknown IP" && <Text selectable style={[styles.metadata, { color: colors.textColor2 }]}>{`IP: ${ip}`}</Text>}
+            </View>
+          </View>
+          <Text accessibilityRole="cell" style={[styles.tableCell, { color: colors.textColor2 }]}>{platform}</Text>
+          <Text accessibilityRole="cell" style={[styles.tableCell, { color: isCurrent ? colors.accentTextColor : colors.textColor2 }]}>{activity}</Text>
+          <View accessibilityRole="cell" style={styles.actionCell}>{removeButton}</View>
+        </View>
+      );
+    }
     return (
       <View key={device.id}>
         {index > 0 && <View style={[styles.separator, { backgroundColor: colors.borderColor }]} />}
@@ -115,21 +150,10 @@ export default function DeviceManager() {
               {ip && ip !== "Unknown IP" ? `IP: ${ip}` : label("location_unavailable")}
             </Text>
             <Text style={[styles.activity, { color: isCurrent ? colors.accentColor : colors.textColor2 }]}>
-              {isCurrent ? label("this_device") : label("last_active", { time: formatDeviceActivity(device, lang, now) })}
+              {activity}
             </Text>
           </View>
-          {!isCurrent && (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={label("logout_device", { device: title })}
-              accessibilityState={{ disabled: !!pending, busy: pending === device.id }}
-              disabled={!!pending}
-              onPress={() => confirmSignOut(device)}
-              style={({ pressed }) => [styles.removeButton, { backgroundColor: pressed ? colors.borderColor : "transparent", opacity: pending ? 0.5 : 1 }]}
-            >
-              {pending === device.id ? <ActivityIndicator size="small" color={colors.textColor2} /> : <X size={22} color={colors.textColor2} />}
-            </Pressable>
-          )}
+          {removeButton}
         </View>
       </View>
     );
@@ -138,8 +162,20 @@ export default function DeviceManager() {
   function renderSection(title, items) {
     return (
       <View style={styles.section}>
-        <Text accessibilityRole="header" style={[styles.sectionTitle, { color: colors.textColor2 }]}>{title}</Text>
-        <View style={[styles.card, { backgroundColor: colors.backgroundColor2 }]}>{items.map(renderDevice)}</View>
+        <SectionLabel themeColors={colors} style={styles.sectionTitle}>{title}</SectionLabel>
+        <View accessibilityRole={split ? "table" : undefined} style={[styles.card, { backgroundColor: colors.backgroundColor2 }]}>
+          {split && (
+            <View accessibilityRole="row" style={styles.tableRow}>
+              {["device", "platform", "activity", "action"].map((key, index) => (
+                <Text key={key} accessibilityRole="columnheader" style={[
+                  index === 0 ? styles.deviceCell : index === 3 ? styles.actionCell : styles.tableCell,
+                  { color: colors.textColor2, fontWeight: "700" },
+                ]}>{t(`settings.layer.${key}`, lang)}</Text>
+              ))}
+            </View>
+          )}
+          {items.map(renderDevice)}
+        </View>
       </View>
     );
   }
@@ -158,26 +194,26 @@ export default function DeviceManager() {
             {error && (
               <View style={styles.section}>
                 <Text accessibilityRole="alert" style={[styles.metadata, { color: colors.textColor }]}>{label(error)}</Text>
-                {error === "load_error" && <Pressable accessibilityRole="button" accessibilityLabel={label('retry')} onPress={() => setRetry((value) => value + 1)} style={styles.retryButton}>
-                  <Text style={{ color: colors.accentColor }}>{label("retry")}</Text>
-                </Pressable>}
+                {error === "load_error" && <AppButton variant="ghost" themeColors={colors} label={label("retry")} accessibilityLabel={label('retry')}
+                  onPress={() => setRetry((value) => value + 1)} />}
               </View>
             )}
             {current && renderSection(label("current_device"), [current])}
             {others.length > 0 && renderSection(label("other_devices"), others)}
             {!devices.length && !error && <Text style={[styles.metadata, { color: colors.textColor2 }]}>{label("empty")}</Text>}
             {others.length > 0 && (
-              <Pressable
-                accessibilityRole="button"
+              <AppButton
+                variant="dangerSoft"
+                size="lg"
+                fullWidth
+                icon={SignOut}
+                themeColors={colors}
+                label={label("logout_all_others")}
                 accessibilityLabel={label('logout_all_others')}
-                accessibilityState={{ disabled: !!pending, busy: pending === "all" }}
                 disabled={!!pending}
+                loading={pending === "all"}
                 onPress={() => confirmSignOut(null)}
-                style={({ pressed }) => [styles.logoutButton, { borderColor: colors.borderColor, backgroundColor: pressed ? colors.backgroundColor2 : "transparent", opacity: pending ? 0.5 : 1 }]}
-              >
-                {pending === "all" ? <ActivityIndicator size="small" color={themes.accentColors.red} /> : <SignOut size={22} color={themes.accentColors.red} />}
-                <Text style={[styles.logoutLabel, { color: themes.accentColors.red }]}>{label("logout_all_others")}</Text>
-              </Pressable>
+              />
             )}
             {devices.length > 0 && <Text style={[styles.securityNote, { color: colors.textColor2 }]}>{label("security_note")}</Text>}
           </>
@@ -188,10 +224,14 @@ export default function DeviceManager() {
 }
 
 const styles = StyleSheet.create({
-  container: { paddingHorizontal: 16, width: "100%", maxWidth: 720, alignSelf: "center" },
+  tableRow: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 12, minHeight: 50, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: "transparent" },
+  deviceCell: { flex: 1.6, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 10 },
+  tableCell: { flex: 1, minWidth: 0 },
+  actionCell: { width: 44, alignItems: "center" },
+  container: { paddingHorizontal: 16, width: "100%" },
   intro: { fontSize: 15, lineHeight: 23, marginBottom: 28 },
   section: { marginBottom: 24 },
-  sectionTitle: { fontSize: 15, fontWeight: "600", marginBottom: 10, paddingHorizontal: 4 },
+  sectionTitle: { marginBottom: 10, paddingHorizontal: 4 },
   card: { borderRadius: 18, overflow: "hidden" },
   deviceRow: { flexDirection: "row", alignItems: "center", paddingVertical: 18, paddingLeft: 16, paddingRight: 8, gap: 12 },
   deviceIcon: { width: 32, alignItems: "center", justifyContent: "center" },
@@ -200,10 +240,6 @@ const styles = StyleSheet.create({
   metadata: { fontSize: 14, lineHeight: 20 },
   activity: { fontSize: 13, lineHeight: 19 },
   separator: { height: StyleSheet.hairlineWidth, marginLeft: 60 },
-  removeButton: { width: 44, height: 44, borderRadius: 12, alignItems: "center", justifyContent: "center" },
-  logoutButton: { minHeight: 52, borderWidth: 1, borderRadius: 14, padding: 14, flexDirection: "row", alignItems: "center", gap: 12 },
-  logoutLabel: { flex: 1, fontSize: 15, lineHeight: 21, fontWeight: "600" },
   securityNote: { fontSize: 13, lineHeight: 20, marginTop: 16, paddingHorizontal: 4 },
   loadingContainer: { padding: 32, alignItems: "center", gap: 16 },
-  retryButton: { minHeight: 44, justifyContent: "center", alignSelf: "flex-start", paddingHorizontal: 12 },
 });

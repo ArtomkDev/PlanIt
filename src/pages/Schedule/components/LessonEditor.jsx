@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useMemo } from "react";
+import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import {
   View,
   Text,
@@ -9,11 +9,15 @@ import {
   Platform,
   Animated,
 } from "react-native";
-import { CaretLeft, X, PencilSimple, CheckCircle, XCircle } from "phosphor-react-native";
+import { usePreventRemove } from "@react-navigation/native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { CaretLeft, PencilSimple, XCircle } from "phosphor-react-native";
 import { useScheduleActions, useScheduleData } from "../../../context/ScheduleProvider";
 import { useDaySchedule } from "../../../context/DayScheduleProvider";
 import { useAppDialog } from "../../../context/AppDialogContext";
 import themes from "../../../config/themes";
+import { BAR_HEIGHT } from "../../../config/layoutMetrics";
+import { SPACE, SURFACE, TYPE } from "../../../config/uiTokens";
 import { SUBJECT_ICONS } from "../../../config/subjectIcons";
 import {
   getContactIconComponent,
@@ -23,7 +27,10 @@ import {
 } from "../../../config/contactTypes";
 import { getTeacherAppearance, normalizeTeacherContacts } from "../../../utils/contactData";
 
+import AppButton from "../../../components/ui/AppButton";
 import BottomSheet, { SheetScrollView } from "../../../components/ui/BottomSheet";
+import CloseButton from "../../../components/ui/CloseButton";
+import IconButton from "../../../components/ui/IconButton";
 import ScheduleTimeEditor from "../../../components/ScheduleTimeEditor";
 import AppBlur from "../../../components/ui/AppBlur";
 
@@ -36,10 +43,12 @@ import LessonEditorInputScreen from "./LessonEditor/screens/InputScreen";
 import TeacherEditor from "./LessonEditor/forms/TeacherForm";
 import LinkEditor from "./LessonEditor/forms/LinkForm";
 import AdvancedColorPicker from "../../../components/ui/AdvancedColorPicker";
+import UnsavedChangesBar from "../../Settings/components/UnsavedChangesBar";
 
 import { t } from "../../../utils/i18n";
 import { triggerHaptic } from "../../../utils/haptics";
 import useReducedMotionPreference from "../../../hooks/useReducedMotionPreference";
+import useWindowClass from "../../../hooks/useWindowClass";
 import {
   deleteLocalAttachmentCaches,
   MAX_ACCOUNT_ATTACHMENT_STORAGE_BYTES,
@@ -61,6 +70,7 @@ import {
   parseTimeToMinutes,
 } from "../../../utils/scheduleTime";
 import { removeScheduleEntity } from "../../../utils/scheduleDeletion";
+import { hasScheduleDataChanged } from "../../../utils/scheduleDataFingerprint";
 import {
   applyLessonRecurrence,
   getLessonRecurrenceSelection,
@@ -106,15 +116,21 @@ const getInitialEditorRoute = (initialEditTarget, dataSource, subjectId) => {
   };
 };
 
-export default function LessonEditor({ lesson, initialEditTarget = null, onClose }) {
+export default function LessonEditor({ lesson, initialEditTarget = null, onClose, onDelete }) {
   const { global, schedule, lang, user } = useScheduleData();
   const { setGlobalDraft, setScheduleDraft } = useScheduleActions();
   const { getDayIndex, calculateCurrentWeek, currentDate } = useDaySchedule();
   const dialog = useAppDialog();
+  const insets = useSafeAreaInsets();
 
   const [mode, accent] = global?.theme || ["light", "blue"];
   const themeColors = themes.getColors(mode, accent);
   const reduceMotion = useReducedMotionPreference();
+  const { windowClass, isShort, supportsWideLayout } = useWindowClass();
+  const dialogLayout = supportsWideLayout && !isShort && windowClass !== 'compact';
+  const splitEditor = dialogLayout && windowClass !== 'medium';
+  const isEditing = Number.isInteger(lesson?.index);
+  const editorTitle = t(isEditing ? 'schedule.lesson_editor.edit' : 'schedule.lesson_editor.new_lesson', lang);
 
   const dataSource = schedule;
   const [timingDraft, setTimingDraft] = useState(null);
@@ -140,7 +156,12 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
     if (Number.isInteger(lesson?.index) && resolved[lesson.index]) return getCleanInstanceData(resolved[lesson.index]);
     const slots = buildScheduleSlots(dataSource?.start_time || "08:30", Number(dataSource?.duration) || 45, dataSource?.breaks || [], dataSource?.slotDurations);
     const times = buildLessonTimes(dataSource?.start_time || "08:30", Number(dataSource?.duration) || 45, dataSource?.breaks || [], day, dataSource?.slotDurations);
-    const available = slots.find((slot) => !times.some((time, index) => day[index] && time.start < slot.end && slot.start < time.end));
+    const isFree = (slot) => !times.some((time, index) => day[index] && time.start < slot.end && slot.start < time.end);
+    // A new class added from a week grid cell asks for that cell's slot or its row's own time.
+    const customTime = lesson?.customTime;
+    if (customTime && isFree(customTime)) return { timeMode: "custom", startTime: customTime.start, endTime: customTime.end };
+    const requested = slots.find((slot) => slot.number === lesson?.slotNumber);
+    const available = requested && isFree(requested) ? requested : slots.find(isFree);
     return available ? { timeMode: "slot", slotNumber: available.number } : { timeMode: "slot" };
   };
   const [instanceData, setInstanceData] = useState(initialTimingData);
@@ -277,47 +298,78 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
   const minimizeAnim = useRef(new Animated.Value(0)).current;
 
   const sheetRef = useRef(null);
+  const initialDraft = useRef(null);
+  const [formDirty, setFormDirty] = useState(false);
+  const [changesAlerts, setChangesAlerts] = useState(0);
+  const hasDraftChanges = useMemo(() => [
+    selectedSubjectId, instanceData, scopes, recurrenceSelection, localData, timingDraft,
+  ].some((value, index) => initialDraft.current && hasScheduleDataChanged(initialDraft.current[index], value)),
+  [selectedSubjectId, instanceData, scopes, recurrenceSelection, localData, timingDraft]);
+  const hasUnsavedChanges = hasDraftChanges || formDirty || attachmentUploadState.uploading;
+  const warnUnsavedChanges = useCallback(() => setChangesAlerts(count => count + 1), []);
+  usePreventRemove(hasUnsavedChanges, warnUnsavedChanges);
 
   useEffect(() => {
-    mainScrollOffset.current = 0;
-    setTimingDraft(null);
-    setSelectedSubjectId(lesson?.subjectId || null);
+    if (Platform.OS !== 'web' || !hasUnsavedChanges || typeof window === 'undefined') return undefined;
+    const warnBeforeUnload = (event) => {
+      event.preventDefault();
+      event.returnValue = true;
+    };
+    window.addEventListener('beforeunload', warnBeforeUnload);
+    return () => window.removeEventListener('beforeunload', warnBeforeUnload);
+  }, [hasUnsavedChanges]);
 
+  const restoreDraft = ([subjectId, data, scope, recurrence, entities, timing], route) => {
+    mainScrollOffset.current = 0;
+    setTimingDraft(timing);
+    setSelectedSubjectId(subjectId);
+    setInstanceData(data);
+    setRecurrenceSelection(recurrence);
+    setScopes(scope);
+    setLocalData(entities);
+    setSlotConflict(null);
+    setConflictResolution(null);
+    setRemovedStoredAttachments([]);
+    setAttachmentUploadState({ uploading: false });
+    setFormDirty(false);
+    setEditingGradient(null);
+    setAdvancedPickerTarget(null);
+    setShowAdvancedPicker(false);
+    setCurrentScreen(route.currentScreen);
+    setEditingItemData(route.editingItemData);
+    setPickerType(route.pickerType);
+    setInputType(route.inputType);
+    setEditingSlotIndex(null);
+    setAttachAfterEdit(false);
+    setRelatedEditReturnScreen("main");
+  };
+
+  useEffect(() => {
     const initialInstanceData = initialTimingData();
-    setInstanceData(initialInstanceData);
     const nextRecurrence = resolveInitialRecurrence();
-    setRecurrenceSelection(nextRecurrence);
     setInitialRecurrenceSelection(nextRecurrence);
 
-    setScopes({
+    const nextScopes = {
       people: initialInstanceData.teachers !== undefined ? 'local' : 'global',
       type: initialInstanceData.type !== undefined ? 'local' : 'global',
       location: (initialInstanceData.building !== undefined || initialInstanceData.room !== undefined) ? 'local' : 'global',
       materials: initialInstanceData.links !== undefined ? 'local' : 'global',
       attachments: initialInstanceData.attachments !== undefined ? 'local' : 'global'
-    });
+    };
 
-    setLocalData({
+    const nextLocalData = {
         subjects: deepClone(dataSource?.subjects),
         teachers: deepClone(dataSource?.teachers),
         links: deepClone(dataSource?.links),
         gradients: deepClone(dataSource?.gradients),
-    });
-    setRemovedStoredAttachments([]);
-    setAttachmentUploadState({ uploading: false });
+    };
+    initialDraft.current = [lesson?.subjectId || null, initialInstanceData, nextScopes, nextRecurrence, nextLocalData, null];
 
     const nextRoute = didSyncInitialRouteRef.current
       ? getInitialEditorRoute(initialEditTarget, dataSource, lesson?.subjectId)
       : initialEditorRouteRef.current;
     didSyncInitialRouteRef.current = true;
-
-    setCurrentScreen(nextRoute.currentScreen);
-    setEditingItemData(nextRoute.editingItemData);
-    setPickerType(nextRoute.pickerType);
-    setInputType(nextRoute.inputType);
-    setEditingSlotIndex(null);
-    setAttachAfterEdit(false);
-    setRelatedEditReturnScreen("main");
+    restoreDraft(initialDraft.current, nextRoute);
 
     if (isMinimized) {
       handleExpand(false);
@@ -363,6 +415,18 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
     onClose?.();
   };
 
+  const requestClose = () => {
+    if (hasUnsavedChanges) return warnUnsavedChanges();
+    sheetRef.current?.close();
+  };
+
+  const resetDraft = () => {
+    if (attachmentUploadState.uploading) return warnUnsavedChanges();
+    Keyboard.dismiss();
+    const [subjectId, , , , entities] = initialDraft.current;
+    restoreDraft(initialDraft.current, getInitialEditorRoute(null, entities, subjectId));
+  };
+
   const handleCloseMinimized = () => {
     triggerHaptic("sheetClose");
     if (reduceMotion) {
@@ -394,6 +458,7 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
 
   const goToScreen = (screenName, data = null) => {
     Keyboard.dismiss();
+    setFormDirty(false);
     if (screenName === "main" && !selectedSubjectId) {
       setPickerType("subject");
       setInputType(null);
@@ -435,7 +500,7 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
       return;
     }
     if (!selectedSubjectId && (currentScreen === "picker" || (currentScreen === "input" && localData.subjects.length === 0))) {
-      sheetRef.current?.close();
+      requestClose();
       return;
     }
     if (currentScreen === "gradientEdit") return goToScreen("subjectColor");
@@ -793,6 +858,7 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
 
       const isNew = !localData.subjects.some((s) => s.id === editingItemData);
       if (isNew) {
+          setFormDirty(false);
           setSelectedSubjectId(editingItemData);
           setCurrentScreen("main");
       } else {
@@ -1158,30 +1224,43 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
   };
 
   const canSave = (selectedSubjectId !== null || Number.isInteger(lesson?.index)) && !attachmentUploadState.uploading;
+  const choosingSubject = currentScreen === 'picker' && !selectedSubjectId;
+  const saveDraft = () => {
+    if (attachmentUploadState.uploading) return warnUnsavedChanges();
+    if (canSave && !formDirty && !choosingSubject) return handleSave();
+    dialog.alert({
+      title: editorTitle,
+      message: t(choosingSubject
+        ? 'schedule.lesson_editor.start_with_subject_hint' : 'schedule.lesson_editor.finish_field_before_saving', lang),
+    });
+  };
+  const deleteClass = isEditing && onDelete ? () => {
+    if (hasUnsavedChanges) return warnUnsavedChanges();
+    onDelete();
+  } : undefined;
+  const changes = hasUnsavedChanges ? { save: saveDraft, reset: resetDraft } : null;
+  const overlayChanges = dialogLayout && currentScreen === 'main';
 
-  const renderHeader = () => (
-    <View style={[styles.header, { borderBottomColor: themeColors.borderColor }]}>
-      <TouchableOpacity
-        style={styles.headerIcon}
-        onPress={currentScreen === 'main' ? () => sheetRef.current?.close() : handleBack}
-        accessibilityRole="button"
-        accessibilityLabel={t(currentScreen === 'main' ? 'common.cancel' : 'common.back', lang)}
-      >
-        {currentScreen === 'main' ? <X size={22} color={themeColors.textColor2} /> : <CaretLeft size={24} color={themeColors.textColor} />}
-      </TouchableOpacity>
-      <Text accessibilityRole="header" style={[styles.headerTitle, { color: themeColors.textColor }]}>{getHeaderTitle()}</Text>
-      {currentScreen === 'main' && <TouchableOpacity
-        accessibilityLabel={t('common.save', lang)}
-        onPress={handleSave}
-        disabled={!canSave}
-        style={[styles.headerSave, { backgroundColor: themeColors.backgroundColor2, opacity: canSave ? 1 : 0.5 }]}
-        accessibilityRole="button"
-        accessibilityState={{ disabled: !canSave, busy: attachmentUploadState.uploading }}
-      >
-        <Text style={[styles.headerSaveText, { color: themeColors.accentTextColor }]}>{t(attachmentUploadState.uploading ? 'attachments.uploading' : 'common.save', lang)}</Text>
-      </TouchableOpacity>}
-    </View>
-  );
+  const renderHeader = () => {
+    const closesEditor = splitEditor || currentScreen === 'main';
+    const headerAction = closesEditor
+      ? <CloseButton themeColors={themeColors} onPress={requestClose} showEscHint={dialogLayout} />
+      : <IconButton icon={CaretLeft} iconSize={22} themeColors={themeColors} onPress={handleBack} accessibilityLabel={t('common.back', lang)} />;
+    return (
+      <View style={[styles.header, dialogLayout ? styles.dialogHeader : styles.sheetHeader, { borderBottomColor: themeColors.borderColor }]}>
+        {!closesEditor && headerAction}
+        <View style={styles.headerText}>
+          <Text accessibilityRole="header" style={[styles.headerTitle, { color: themeColors.textColor }]}>
+            {splitEditor ? editorTitle : getHeaderTitle()}
+          </Text>
+          {closesEditor && !!currentSubject.name && (
+            <Text numberOfLines={1} style={[styles.headerSubtitle, { color: themeColors.textColor2 }]}>{currentSubject.name}</Text>
+          )}
+        </View>
+        {closesEditor && headerAction}
+      </View>
+    );
+  };
 
   return (
     <>
@@ -1235,12 +1314,7 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
             </TouchableOpacity>
 
             <View style={styles.minimizedActions}>
-              {canSave && (
-                <TouchableOpacity onPress={handleSave} style={styles.minimizedActionBtn} accessibilityRole="button" accessibilityLabel={t('common.save', lang)}>
-                  <CheckCircle size={30} color={themeColors.accentTextColor} weight="fill" />
-                </TouchableOpacity>
-              )}
-              <TouchableOpacity onPress={handleCloseMinimized} style={[styles.minimizedActionBtn, { marginLeft: 2 }]} accessibilityRole="button" accessibilityLabel={t('common.close', lang)}>
+              <TouchableOpacity onPress={handleCloseMinimized} style={styles.minimizedActionBtn} accessibilityRole="button" accessibilityLabel={t('common.close', lang)}>
                 <XCircle size={30} color={themeColors.accentTextColor} weight="fill" />
               </TouchableOpacity>
             </View>
@@ -1252,25 +1326,38 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
         ref={sheetRef}
         visible={!isMinimized}
         onClose={closeEditor}
-        onMinimize={() => {
+        onRequestClose={dialogLayout || hasUnsavedChanges ? requestClose : undefined}
+        onMinimize={dialogLayout || hasUnsavedChanges ? undefined : () => {
           triggerHaptic("minimize");
           setIsMinimized(true);
         }}
-        snapPoints={["62%", "92%"]}
+        snapPoints={dialogLayout ? ['86%'] : ['62%', '92%']}
         initialSnapIndex={1}
-        maxWidth={800}
+        maxWidth={SURFACE.dialogWidth.md}
+        wideDialog={splitEditor}
+        onKeyDown={(event) => {
+          if (event.defaultPrevented || event.key !== 'Enter' || !event.ctrlKey
+            || event.altKey || event.metaKey || event.shiftKey || event.nativeEvent.isComposing
+            || !hasDraftChanges || !canSave || formDirty || choosingSubject) return;
+          event.preventDefault();
+          if (!event.repeat) handleSave();
+        }}
         backgroundColor={themeColors.backgroundColor}
         handleColor={themeColors.borderColor || "#ccc"}
         header={renderHeader()}
         enableContentPanningGesture={false}
-        accessibilityLabel={getHeaderTitle()}
+        accessibilityLabel={splitEditor ? editorTitle : getHeaderTitle()}
         closeAccessibilityLabel={t('common.close', lang)}
         testID="lesson-editor-sheet"
       >
-          <Animated.View style={{ flex: 1, opacity: screenOpacity }}>
-            {currentScreen === "main" && (
+          <View style={styles.editorBody}>
+          {(splitEditor || currentScreen === "main") && (
+            <View style={styles.editorPane}>
               <LessonEditorMainScreen
                 scrollOffsetRef={mainScrollOffset}
+                split={splitEditor && currentScreen === 'main'}
+                onDelete={deleteClass}
+                changesOverlay={overlayChanges && hasUnsavedChanges}
                 themeColors={themeColors}
                 selectedSubjectId={selectedSubjectId}
                 currentSubject={currentSubject}
@@ -1312,19 +1399,27 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
                 getItemVisual={getItemVisual}
                 onFileLibraryChange={handleFileLibraryChange}
                 attachmentStorageLimitBytes={MAX_ACCOUNT_ATTACHMENT_STORAGE_BYTES}
+                enableFileDrop={splitEditor}
               />
+            </View>
             )}
 
+          {currentScreen !== "main" && (
+          <Animated.View
+            style={[styles.editorPane, { opacity: screenOpacity }, splitEditor && { borderLeftWidth: StyleSheet.hairlineWidth, borderColor: themeColors.borderColor }]}
+          >
+            {splitEditor && (
+              <View style={[styles.header, styles.dialogHeader, { borderBottomColor: themeColors.borderColor }]}>
+                <IconButton icon={CaretLeft} iconSize={22} themeColors={themeColors} onPress={handleBack} accessibilityLabel={t('common.back', lang)} />
+                <Text accessibilityRole="header" style={[styles.headerText, styles.headerTitle, { color: themeColors.textColor }]}>{getHeaderTitle()}</Text>
+              </View>
+            )}
             {currentScreen === "slotTime" && (
               <SheetScrollView contentContainerStyle={{ padding: 16, paddingBottom: 100, gap: 12 }}>
                 <Text style={{ color: themeColors.textColor2, fontSize: 14, lineHeight: 20 }}>{t('schedule.lesson_editor.slot_edit_scope', lang)}</Text>
                 <ScheduleTimeEditor value={timingDraft || createScheduleTimingDraft(schedule)} onChange={handleTimingChange}
                   slotNumber={editingItemData} themeColors={themeColors} lang={lang} mode={mode} />
-                <TouchableOpacity accessibilityRole="button" accessibilityLabel={t('common.done', lang)}
-                  onPress={handleBack}
-                  style={{ minHeight: 48, padding: 12, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: themeColors.accentColor }}>
-                  <Text style={{ color: themeColors.textOnAccent, fontWeight: '600', fontSize: 16 }}>{t('common.done', lang)}</Text>
-                </TouchableOpacity>
+                <AppButton size="lg" label={t('common.done', lang)} onPress={handleBack} themeColors={themeColors} fullWidth />
               </SheetScrollView>
             )}
 
@@ -1335,7 +1430,7 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
                   gradients={localData.gradients}
                   onSelect={(updates) => {
                       handleUpdateSubject(updates);
-                      goToScreen("main");
+                      if (!splitEditor) goToScreen("main");
                   }}
                   onEditGradient={(grad) => {
                       setEditingGradient(grad);
@@ -1355,6 +1450,7 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
                 themeColors={themeColors}
                 gradientToEdit={editingGradient}
                 onSave={handleSaveGradient}
+                onDirtyChange={setFormDirty}
                 onDelete={() => handleDeleteEntity("gradients", editingGradient.id, editingGradient.name || t('schedule.lesson_editor.gradient_settings', lang))}
               />
             )}
@@ -1377,10 +1473,12 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
 
             {currentScreen === "input" && (
               <LessonEditorInputScreen
+                  key={`${inputType}:${editingItemData}`}
                   title={getHeaderTitle()}
                   initialValue={inputData.val}
                   placeholder={inputData.ph}
                   onSave={inputData.onSave}
+                  onDirtyChange={setFormDirty}
                   onReset={inputData.onReset}
                   onDelete={inputData.onDelete}
                   themeColors={themeColors}
@@ -1392,6 +1490,7 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
             {currentScreen === "teacherEditor" && (
                 <TeacherEditor
                   teacherId={editingItemData}
+                  onDirtyChange={setFormDirty}
                   localTeacherData={localData.teachers.find(t => t.id === editingItemData) || EMPTY_ENTITY}
                   initialContactId={
                     initialEditTarget?.type === "teacher" && initialEditTarget.teacherId === editingItemData
@@ -1438,6 +1537,7 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
             {currentScreen === "linkEditor" && (
                 <LinkEditor
                   linkId={editingItemData}
+                  onDirtyChange={setFormDirty}
                   localLinkData={localData.links.find(l => l.id === editingItemData) || EMPTY_ENTITY}
                   onSaveLocal={(updated) => {
                       triggerHaptic("success");
@@ -1471,6 +1571,10 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
                 />
             )}
           </Animated.View>
+          )}
+          </View>
+          <UnsavedChangesBar changes={changes} alertCount={changesAlerts} themeColors={themeColors}
+            reduceMotion={reduceMotion} inline={!overlayChanges} bottomOffset={dialogLayout ? 0 : insets.bottom} />
       </BottomSheet>
 
       {advancedPickerTarget && (
@@ -1491,11 +1595,15 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
 }
 
 const styles = StyleSheet.create({
-  header: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, paddingBottom: 12, borderBottomWidth: StyleSheet.hairlineWidth },
-  headerIcon: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  headerTitle: { flex: 1, minWidth: 0, fontSize: 18, lineHeight: 24, fontWeight: '600' },
-  headerSave: { minHeight: 44, maxWidth: '40%', paddingHorizontal: 12, paddingVertical: 10, borderRadius: 12, justifyContent: 'center' },
-  headerSaveText: { fontSize: 15, lineHeight: 21, fontWeight: '600', textAlign: 'center' },
+  editorBody: { flex: 1, flexDirection: 'row' },
+  editorPane: { flex: 1, minWidth: 0, minHeight: 0 },
+  header: { flexDirection: 'row', alignItems: 'center', gap: SPACE.sm, borderBottomWidth: StyleSheet.hairlineWidth },
+  // A sheet's header sits below the drag handle; a dialog's is a bar of its own.
+  sheetHeader: { paddingLeft: SPACE.lg, paddingRight: SPACE.md, paddingBottom: SPACE.sm },
+  dialogHeader: { minHeight: BAR_HEIGHT, paddingVertical: SPACE.sm, paddingHorizontal: SPACE.lg },
+  headerText: { flex: 1, minWidth: 0 },
+  headerTitle: TYPE.title,
+  headerSubtitle: { fontSize: 13, lineHeight: 18 },
   minimizedOverlay: {
     position: 'absolute',
     bottom: 16,

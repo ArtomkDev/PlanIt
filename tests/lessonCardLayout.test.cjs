@@ -1,0 +1,147 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const Module = require('node:module');
+const path = require('node:path');
+const test = require('node:test');
+const babel = require('@babel/core');
+const React = require('react');
+const { act, create } = require('react-test-renderer');
+
+global.IS_REACT_ACT_ENVIRONMENT = true;
+global.__DEV__ = false;
+const root = path.resolve(__dirname, '..');
+
+// The card's background counts the card's renders: LessonCardPure renders it exactly once each time.
+let renders = 0;
+function loadLessonCard() {
+  const filename = path.join(root, 'src/pages/Schedule/components/LessonCard.jsx');
+  const code = babel.transformSync(fs.readFileSync(filename, 'utf8'), { filename, presets: ['babel-preset-expo'] }).code;
+  const mocks = {
+    './useActivityTransition': { __esModule: true, default: () => ({ activeOpacity: 0, inactiveOpacity: 1 }) },
+    './CardIcon': { __esModule: true, default: 'CardIcon' },
+    'react-native-reanimated': {
+      createAnimatedComponent: component => component,
+      Easing: { linear: value => value },
+      useAnimatedProps: read => ({ read }),
+      useAnimatedReaction() {},
+      useSharedValue: initial => React.useRef({ value: initial }).current,
+      runOnJS: callback => callback,
+      withTiming: target => target,
+      withDelay: (_delay, animation) => animation,
+      cancelAnimation() {},
+    },
+    'react-native': {
+      StyleSheet: { create: x => x, absoluteFill: {} },
+      Text: 'Text', View: 'View', TouchableOpacity: 'TouchableOpacity',
+      Animated: { View: 'AnimatedView', Value: class { constructor(value) { this.value = value; } } },
+      Platform: { OS: 'web', select: options => options.web ?? options.default },
+    },
+    'react-native-svg': { __esModule: true, default: 'Svg', Defs: 'Defs', G: 'G', Use: 'Use', LinearGradient: 'LinearGradient', Mask: 'Mask', Rect: 'Rect', Stop: 'Stop' },
+    '../../../components/SubjectPattern': { __esModule: true, default: 'SubjectPattern' },
+    '../../../components/ui/GradientBackground': {
+      __esModule: true,
+      default: props => { renders += 1; return React.createElement('GradientBackground', props, props.children); },
+    },
+    '../../../context/ScheduleProvider': { useScheduleData: () => ({}) },
+    '../../../context/DayScheduleProvider': { useDaySchedule: () => ({}) },
+    '../../../hooks/useNowTick': { useNowTick: () => null },
+    '../../../hooks/useSystemThemeColors': { __esModule: true, default: () => ({ isDark: false }) },
+    '../../../hooks/useReducedMotionPreference': { __esModule: true, default: () => false },
+    '../../../config/themes': { __esModule: true, default: { accentColors: {} } },
+    '../../../config/subjectIcons': { getIconComponent: () => 'PatternIcon' },
+    '../../../utils/haptics': { triggerHaptic() {} },
+    '../../../utils/i18n': { t: key => key },
+    '../../../utils/scheduleColors': { getLessonColors: () => ({ subjectColor: '#999', activeGrad: null }) },
+    '../../../utils/gradientColors': {
+      colorWithAlpha: color => color, getGradientColor: (_, color) => color, getGradientColors: () => [],
+      getReadableForeground: () => '#111', isLightForeground: () => false,
+      resolveValidColor: (color, fallback) => color ?? fallback,
+    },
+  };
+  const loaded = new Module(filename, module);
+  loaded.filename = filename;
+  loaded.paths = Module._nodeModulePaths(path.dirname(filename));
+  const original = loaded.require.bind(loaded);
+  loaded.require = name => (name in mocks ? mocks[name] : original(name));
+  loaded._compile(code, filename);
+  return loaded.exports.LessonCardPure;
+}
+
+const LessonCardPure = loadLessonCard();
+const schedule = { subjects: [{ id: 'math', name: 'Mathematics', room: '204' }], teachers: [], gradients: [] };
+const lesson = { subjectId: 'math', timeInfo: { start: '08:30', end: '09:50' } };
+
+async function mountCard(t, props) {
+  let tree;
+  await act(async () => { tree = create(React.createElement(LessonCardPure, { lesson, schedule, lang: 'en', ...props })); });
+  t.after(async () => act(async () => tree.unmount()));
+  const background = () => tree.root.findByType('GradientBackground');
+  return {
+    tree,
+    layout: (width, height) => act(async () => background().props.onLayout({ nativeEvent: { layout: { width, height } } })),
+  };
+}
+
+test('a week card follows its height only, so a grid narrowing beside a panel does not render it', async t => {
+  const card = await mountCard(t, { compact: true });
+  await card.layout(180, 120);
+  const settled = renders;
+  for (const width of [170, 150, 132, 120]) await card.layout(width, 120);
+  assert.equal(renders, settled, 'no render while its column narrows');
+  await card.layout(120, 80);
+  assert.equal(renders, settled + 1, 'a lower row lays its title and footer out again');
+});
+
+const flatten = style => (Array.isArray(style) ? Object.assign({}, ...style.flat(Infinity).filter(Boolean)) : style || {});
+const withTeacher = {
+  subjects: [{ id: 'math', name: 'Mathematics', room: '204', teacher: 'ada' }],
+  teachers: [{ id: 'ada', name: 'Ada Lovelace' }],
+  gradients: [],
+};
+
+test('a week card gives the title the room first, then stacks the teacher and the room at the bottom', async t => {
+  const card = await mountCard(t, { compact: true, schedule: withTeacher });
+  const title = () => card.tree.root.find(node => node.type === 'Text' && node.props.children === 'Mathematics');
+  const footer = () => {
+    const teacher = card.tree.root.findAll(node => node.type === 'Text' && node.props.children === 'Ada Lovelace');
+    return teacher.length ? flatten(teacher[0].parent.parent.props.style) : null;
+  };
+
+  await card.layout(180, 168);
+  assert.equal(footer().flexDirection, 'column', 'a tall card puts the teacher and the room on lines of their own');
+  assert.equal(footer().marginTop, 'auto', 'they sit at the bottom of the card');
+  assert.equal(title().props.numberOfLines, 6, 'the title may take every line left above them');
+
+  await card.layout(180, 80);
+  assert.equal(footer().flexDirection, 'row', 'a lower card keeps them side by side');
+  assert.equal(title().props.numberOfLines, 2);
+
+  await card.layout(180, 50);
+  assert.equal(footer(), null, 'a row too low for them shows the title alone');
+  assert.equal(title().props.numberOfLines, 2);
+});
+
+test('a week card has the day card colours: the full subject gradient and its readable text', async t => {
+  const card = await mountCard(t, { compact: true });
+  const background = card.tree.root.findByType('GradientBackground');
+  assert.equal(background.props.gradientOpacity, undefined);
+  assert.equal(background.props.fallbackColor, '#999');
+  assert.equal(flatten(background.props.style).borderWidth, undefined, 'no frame around the colour');
+  const title = card.tree.root.find(node => node.type === 'Text' && node.props.children === 'Mathematics');
+  assert.equal(flatten(title.props.style).color, '#111');
+});
+
+test('a tall day card keeps the teacher and the room side by side', async t => {
+  const card = await mountCard(t, { compact: false, decorationsReady: false, schedule: withTeacher });
+  await card.layout(360, 200);
+  const teacher = card.tree.root.find(node => node.type === 'Text' && node.props.children === 'Ada Lovelace');
+  assert.equal(flatten(teacher.parent.parent.props.style).flexDirection, 'row');
+});
+
+test('a day card still follows its width, which its background pattern fills', async t => {
+  const card = await mountCard(t, { compact: false, decorationsReady: false });
+  await card.layout(360, 120);
+  const settled = renders;
+  await card.layout(320, 120);
+  assert.equal(renders, settled + 1);
+});

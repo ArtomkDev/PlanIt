@@ -19,7 +19,7 @@ import { copyScheduleAttachments, upsertAttachmentLibraryFiles } from '../../ser
 import themes from '../../config/themes';
 import { t } from '../../utils/i18n';
 import { getScheduleDisplayName } from '../../utils/scheduleDisplay';
-import MorphingLoader from '../ui/MorphingLoader';
+import AppButton from '../ui/AppButton';
 import BottomSheet, { SheetFlatList } from '../ui/BottomSheet';
 import { triggerHaptic } from '../../utils/haptics';
 
@@ -244,35 +244,21 @@ export default function MigrationModal({ userId, onComplete = () => {} }) {
           </View>
 
           <View style={styles.buttonRow}>
-            <TouchableOpacity 
-              style={[styles.button, { backgroundColor: themeColors.backgroundColor2 }]} 
-              accessibilityRole="button"
+            <AppButton
+              variant="secondary" size="lg" themeColors={themeColors} style={{ flex: 1 }}
+              label={t('common.skip', lang)}
               accessibilityLabel={t('common.skip', lang)}
-              accessibilityState={{ disabled: isMigrating }}
-              onPress={handleSkip}
               disabled={isMigrating}
-            >
-              <Text style={[styles.skipButtonText, { color: themeColors.textColor }]}>
-                {t('common.skip', lang)}
-              </Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity 
-              style={[styles.button, { backgroundColor: themeColors.accentColor }]} 
-              accessibilityRole="button"
+              onPress={handleSkip}
+            />
+            <AppButton
+              variant="primary" size="lg" themeColors={themeColors} style={{ flex: 1 }}
+              label={t('migration_modal.migrate', lang)}
               accessibilityLabel={t('migration_modal.migrate', lang)}
-              accessibilityState={{ disabled: isMigrating || selectedIds.size === 0, busy: isMigrating }}
-              onPress={handleMigrate}
+              loading={isMigrating}
               disabled={isMigrating || selectedIds.size === 0}
-            >
-              {isMigrating ? (
-                <MorphingLoader size={24} />
-              ) : (
-                <Text style={[styles.migrateButtonText, { color: themeColors.textOnAccent }]}>
-                  {t('migration_modal.migrate', lang)}
-                </Text>
-              )}
-            </TouchableOpacity>
+              onPress={handleMigrate}
+            />
           </View>
     </BottomSheet>
   );
@@ -327,21 +313,5 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     width: '100%',
     gap: 12,
-  },
-  button: {
-    flex: 1,
-    height: 50,
-    borderRadius: 12,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  skipButtonText: {
-    fontSize: 16,
-    fontWeight: '600',
-  },
-  migrateButtonText: {
-    color: '#fff',
-    fontSize: 16,
-    fontWeight: '600',
   },
 });

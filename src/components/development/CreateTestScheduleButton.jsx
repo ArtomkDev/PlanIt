@@ -55,7 +55,7 @@ const presets = [
   { key: 'contentEn', icon: Camera, createSchedule: () => createUniversityContentSchedule(new Date(), 'en') },
 ];
 
-export default function CreateTestScheduleButton({ themeColors, onCreated }) {
+export default function CreateTestScheduleButton({ themeColors, onCreated, cardStyle }) {
   const { lang } = useScheduleData();
   const { addSchedule, setGlobalDraft } = useScheduleActions();
   const createdRef = useRef(new Set());
@@ -78,7 +78,7 @@ export default function CreateTestScheduleButton({ themeColors, onCreated }) {
         const labels = text[preset.key];
         const isCreated = created.includes(preset.key);
         return (
-          <View key={preset.key} style={[styles.container, { backgroundColor: themeColors.backgroundColor2, borderColor: themeColors.borderColor }]}>
+          <View key={preset.key} style={[styles.container, { backgroundColor: themeColors.backgroundColor2, borderColor: themeColors.borderColor }, cardStyle]}>
             <Text style={[styles.badge, { color: themeColors.accentTextColor }]}>DEV</Text>
             <SettingsRow
               icon={preset.icon}

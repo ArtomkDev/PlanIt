@@ -1,11 +1,13 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Animated, StyleSheet } from "react-native";
 import { useScheduleData, useScheduleSync } from "../context/ScheduleProvider";
+import useAppTheme from "../hooks/useAppTheme";
 import { t } from "../utils/i18n";
 
 export default function AutoSaveManager() {
   const { isOnline } = useScheduleSync();
   const { user, lang } = useScheduleData();
+  const { colors } = useAppTheme();
   
   const [statusMessage, setStatusMessage] = useState("");
   
@@ -69,12 +71,12 @@ export default function AutoSaveManager() {
 
   const backgroundColor = colorAnim.interpolate({
     inputRange: [0, 1],
-    outputRange: ["#FF3B30", "#34C759"]
+    outputRange: [colors.dangerFill, "#34C759"]
   });
 
   const textColor = colorAnim.interpolate({
     inputRange: [0, 1],
-    outputRange: ["#000000", "#FFFFFF"]
+    outputRange: [colors.onDanger, "#FFFFFF"]
   });
 
   const dynamicPaddingTop = heightAnim.interpolate({

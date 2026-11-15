@@ -1,14 +1,91 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { BackHandler, View, Text, Pressable, StyleSheet, ScrollView, Platform } from 'react-native';
+import { BackHandler, View, Text, StyleSheet, ScrollView, Platform } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { GitBranch, DeviceMobile, CloudArrowDown, Copy, CaretRight } from 'phosphor-react-native';
+import { GitBranch, DeviceMobile, CloudArrowDown, Copy } from 'phosphor-react-native';
 import useSystemThemeColors from '../../hooks/useSystemThemeColors';
 import AppBlur from '../../components/ui/AppBlur';
+import AppButton from '../../components/ui/AppButton';
+import BottomSheet, { SheetScrollView } from '../../components/ui/BottomSheet';
+import SectionLabel from '../../components/ui/SectionLabel';
+import { RADIUS, SPACE, SURFACE, TYPE } from '../../config/uiTokens';
+import useWindowClass from '../../hooks/useWindowClass';
+import { hasScheduleDataChanged } from '../../utils/scheduleDataFingerprint';
 import { t } from '../../utils/i18n';
-import { triggerHaptic } from '../../utils/haptics';
 import { useAppDialog } from '../../context/AppDialogContext';
 
-export default function SyncConflictScreen({ 
+const countClasses = schedule => (schedule?.schedule || []).reduce((count, day) => (
+  count + Object.values(day || {}).flat().filter(Boolean).length
+), 0);
+
+function ConflictComparison({ conflict, colors, lang }) {
+  const { local, cloud, kind } = conflict;
+  const locale = t('locale', lang);
+  const number = value => new Intl.NumberFormat(locale).format(value);
+  const date = value => Number(value) > 0 ? new Date(Number(value)).toLocaleString(locale) : '—';
+  const settings = ({ fileLibrary, lastModified, lastSynced, version, baseVersion, ...rest } = {}) => rest;
+  const rows = kind === 'global' ? [
+    ['sync_conflict.settings', settings, () => null],
+    ['attachments.title', value => value.fileLibrary, value => number(value.fileLibrary?.length || 0)],
+  ] : [
+    ['common.schedule_name', value => value.name, value => value.name || t('common.untitled', lang)],
+    ['sync_conflict.classes', value => value.schedule, value => number(countClasses(value))],
+    ['schedule.lesson_editor.subjects', value => value.subjects, value => number(value.subjects?.length || 0)],
+    ['sync_conflict.timing', value => [value.repeat, value.starting_week, value.start_time, value.duration, value.breaks, value.slotDurations],
+      value => value.start_time || '—'],
+    ['sync_conflict.tasks', value => value.tasks, value => number(value.tasks?.length || 0)],
+    ['sync_conflict.class_details', value => [value.teachers, value.links, value.gradients], () => null],
+  ];
+  return (
+    <View style={styles.comparison}>
+      {[[local, 'sync_conflict.this_device'], [cloud, 'sync_conflict.in_cloud']].map(([copy, label]) => (
+        <View key={label} style={[styles.copy, { borderColor: colors.borderColor, backgroundColor: colors.backgroundColor }]}>
+          <SectionLabel themeColors={colors}>{t(label, lang)}</SectionLabel>
+          {!copy || copy.isDeleted ? (
+            <Text style={{ color: colors.textColor2 }}>{t('sync_conflict.deleted_copy', lang)}</Text>
+          ) : (
+            <>
+              <Text style={{ color: colors.textColor2 }}>{t('sync_conflict.modified', lang, { date: date(copy.lastModified) })}</Text>
+              {rows.map(([key, getValue, format]) => {
+                const differs = hasScheduleDataChanged(getValue(local || {}), getValue(cloud || {}));
+                const value = format(copy);
+                return (
+                  <View key={key} style={[styles.comparisonRow, differs && { backgroundColor: colors.accentColorLight }]}>
+                    <Text style={{ color: colors.textColor2 }}>{t(key, lang)}</Text>
+                    {(value !== null || differs) && <Text style={[styles.comparisonValue, { color: colors.textColor }]}>
+                      {[value, differs ? t('sync_conflict.differs', lang) : null].filter(Boolean).join(' · ')}
+                    </Text>}
+                  </View>
+                );
+              })}
+            </>
+          )}
+        </View>
+      ))}
+    </View>
+  );
+}
+
+// The note under each choice states what it overwrites, so it stays visible beside the button.
+function ConflictAction({ icon, title, subtitle, variant, haptic, disabled, onPress, colors, style }) {
+  return (
+    <View style={[styles.action, style]}>
+      <AppButton
+        label={title}
+        icon={icon}
+        variant={variant}
+        themeColors={colors}
+        size="lg"
+        fullWidth
+        haptic={haptic}
+        disabled={disabled}
+        onPress={onPress}
+      />
+      <Text style={[styles.actionNote, { color: colors.textColor2 }]}>{subtitle}</Text>
+    </View>
+  );
+}
+
+export default function SyncConflictScreen({
   conflictQueue, 
   handleResolveConflict, 
   lang = 'uk' 
@@ -16,6 +93,9 @@ export default function SyncConflictScreen({
   const { colors } = useSystemThemeColors();
   const dialog = useAppDialog();
   const insets = useSafeAreaInsets();
+  const { windowClass, isShort, supportsWideLayout } = useWindowClass();
+  const wide = !isShort && ['expanded', 'large', 'xlarge'].includes(windowClass);
+  const dialogPresentation = wide && supportsWideLayout;
   const [headerHeight, setHeaderHeight] = useState(200);
   const [resolvingId, setResolvingId] = useState(null);
   const resolvingRef = useRef(false);
@@ -29,68 +109,19 @@ export default function SyncConflictScreen({
 
   if (!conflictQueue?.length) return null;
 
-  const ActionButton = ({ icon: Icon, title, subtitle, onPress, type, disabled }) => {
-    const getBgColor = () => {
-      if (type === 'local') return colors.accentColor;
-      if (type === 'cloud') return colors.backgroundColor3;
-      return 'transparent';
-    };
-
-    return (
-      <Pressable 
-        accessibilityRole="button"
-        accessibilityLabel={title}
-        accessibilityHint={subtitle}
-        accessibilityState={{ disabled, busy: disabled }}
-        disabled={disabled}
-        style={({ pressed }) => [
-          styles.actionBtn, 
-          { 
-            backgroundColor: getBgColor(),
-            opacity: disabled ? 0.5 : (pressed ? 0.85 : 1)
-          },
-          type === 'both' && { 
-            borderStyle: 'dashed', 
-            borderWidth: 1, 
-            borderColor: colors.borderColor 
-          }
-        ]} 
-        onPress={async () => {
-          if (disabled) return;
-          triggerHaptic(type === 'cloud' ? "warning" : "success");
-          await onPress?.();
-        }}
-      >
-        <View style={styles.actionIconWrapper}>
-          <Icon color={type === 'local' ? colors.textOnAccent : colors.textColor} size={20} weight="fill" />
-        </View>
-        <View style={styles.actionTextContent}>
-          <Text style={[styles.actionTitle, { color: type === 'local' ? colors.textOnAccent : colors.textColor }]}>
-            {title}
-          </Text>
-          <Text style={[styles.actionSubtitle, { color: type === 'local' ? 'rgba(255,255,255,0.7)' : colors.textColor2 }]} numberOfLines={1}>
-            {subtitle}
-          </Text>
-        </View>
-        <CaretRight size={16} color={type === 'local' ? colors.textOnAccent : colors.textColor3} weight="bold" />
-      </Pressable>
-    );
-  };
-
-  return (
-    <View accessibilityViewIsModal style={[styles.absoluteOverlay, { backgroundColor: colors.backgroundColor }]} pointerEvents="auto">
-      
-      <ScrollView 
+  const ContentScroll = dialogPresentation ? SheetScrollView : ScrollView;
+  const content = (
+      <ContentScroll
         contentContainerStyle={[
           styles.scrollContent,
           { 
-            paddingTop: headerHeight + 16, 
+            paddingTop: dialogPresentation ? 8 : headerHeight + 16,
             paddingBottom: Math.max(insets.bottom, 24) + 40 
           }
         ]}
         showsVerticalScrollIndicator={false}
       >
-        {error && <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={{ color: colors.textColor, marginBottom: 16 }}>{t('common.action_failed', lang)}</Text>}
+        {error && <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={{ color: colors.dangerColor, marginBottom: SPACE.lg }}>{t('common.action_failed', lang)}</Text>}
         {conflictQueue.map((conflict, index) => {
           const localSch = conflict?.local;
           if (!localSch) return null;
@@ -125,19 +156,26 @@ export default function SyncConflictScreen({
                   {localName}
                 </Text>
               </View>
+              {wide && <ConflictComparison conflict={conflict} colors={colors} lang={lang} />}
 
-              <View style={styles.actionsGap}>
-                <ActionButton 
-                  type="local"
+              <View style={[styles.actionsGap, wide && styles.wideActions]}>
+                <ConflictAction
+                  colors={colors}
+                  variant="primary"
+                  haptic="success"
+                  style={wide && styles.actionWide}
                   icon={DeviceMobile}
                   title={t('sync_conflict.this_device', lang)}
                   subtitle={t('sync_conflict.overwrite_cloud', lang)}
                   disabled={isResolving}
                   onPress={() => resolveOnce('local')}
                 />
-                
-                <ActionButton 
-                  type="cloud"
+
+                <ConflictAction
+                  colors={colors}
+                  variant="secondary"
+                  haptic="warning"
+                  style={wide && styles.actionWide}
                   icon={CloudArrowDown}
                   title={t(
                     conflict.reason === 'remote-missing'
@@ -150,8 +188,11 @@ export default function SyncConflictScreen({
                   onPress={() => resolveOnce('cloud')}
                 />
 
-                <ActionButton 
-                  type="both"
+                <ConflictAction
+                  colors={colors}
+                  variant="ghost"
+                  haptic="success"
+                  style={wide && styles.actionWide}
                   icon={Copy}
                   title={t('sync_conflict.keep_both', lang)}
                   subtitle={t(
@@ -167,26 +208,27 @@ export default function SyncConflictScreen({
             </View>
           );
         })}
-      </ScrollView>
-
+      </ContentScroll>
+  );
+  const header = (
       <View 
         style={[
-          styles.absoluteHeader, 
+          !dialogPresentation && styles.absoluteHeader,
           { 
             borderBottomColor: colors.borderColor,
             backgroundColor: Platform.OS === 'android' ? colors.backgroundColor : 'transparent' 
           }
         ]}
-        onLayout={(e) => setHeaderHeight(e.nativeEvent.layout.height)}
+        onLayout={dialogPresentation ? undefined : (e) => setHeaderHeight(e.nativeEvent.layout.height)}
       >
-        {Platform.OS !== 'android' && (
+        {!dialogPresentation && Platform.OS !== 'android' && (
           <>
             <AppBlur intensity={80} style={[StyleSheet.absoluteFill, { zIndex: -1 }]} />
             <View style={[StyleSheet.absoluteFill, { backgroundColor: colors.backgroundColor, opacity: 0.65, zIndex: -1 }]} />
           </>
         )}
         
-        <View style={[styles.headerContent, { paddingTop: Math.max(insets.top, 16) + 20 }]}>
+        <View style={[styles.headerContent, { paddingTop: dialogPresentation ? 8 : Math.max(insets.top, 16) + 20 }]}>
           <View style={[styles.iconBadge, { backgroundColor: colors.accentColorLight }]}>
             <GitBranch color={colors.accentColor} size={32} weight="bold" />
           </View>
@@ -198,6 +240,28 @@ export default function SyncConflictScreen({
           </Text>
         </View>
       </View>
+  );
+  if (dialogPresentation) {
+    return (
+      <BottomSheet
+        snapPoints={['88%']}
+        maxWidth={SURFACE.dialogWidth.lg}
+        backgroundColor={colors.backgroundColor}
+        closeOnBackdropPress={false}
+        enablePanDownToClose={false}
+        onKeyDown={event => { if (event.key === 'Escape') event.preventDefault(); }}
+        accessibilityLabel={t('sync_conflict.title', lang)}
+        header={header}
+        testID="sync-conflict-sheet"
+      >
+        {content}
+      </BottomSheet>
+    );
+  }
+  return (
+    <View accessibilityViewIsModal style={[styles.absoluteOverlay, { backgroundColor: colors.backgroundColor }]} pointerEvents="auto">
+      {content}
+      {header}
     </View>
   );
 }
@@ -230,26 +294,24 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginBottom: 16,
   },
-  title: { 
-    fontSize: 22, 
-    fontWeight: '800', 
-    marginBottom: 8, 
+  title: {
+    ...TYPE.title,
+    marginBottom: 8,
     textAlign: 'center',
-    letterSpacing: 0
   },
-  subtitle: { 
-    fontSize: 14, 
-    textAlign: 'center', 
+  subtitle: {
+    fontSize: 14,
+    textAlign: 'center',
     lineHeight: 20,
     paddingHorizontal: 10
   },
-  scrollContent: { 
-    paddingHorizontal: 16, 
+  scrollContent: {
+    paddingHorizontal: SPACE.lg,
   },
-  card: { 
-    borderRadius: 24, 
-    padding: 12, 
-    marginBottom: 12, 
+  card: {
+    borderRadius: RADIUS.card,
+    padding: 12,
+    marginBottom: 12,
     borderWidth: 1,
     shadowColor: "#000",
     shadowOffset: { width: 0, height: 2 },
@@ -264,40 +326,21 @@ const styles = StyleSheet.create({
     marginBottom: 12,
     paddingHorizontal: 4
   },
-  scheduleName: { 
-    fontSize: 16, 
-    fontWeight: '700', 
+  scheduleName: {
+    ...TYPE.subtitle,
     flex: 1,
     marginRight: 8
   },
   actionsGap: {
-    gap: 8, 
+    gap: SPACE.md,
   },
-  actionBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    padding: 10,
-    borderRadius: 16,
-    height: 56,
-  },
-  actionIconWrapper: {
-    width: 36,
-    height: 36,
-    borderRadius: 12,
-    backgroundColor: 'rgba(0,0,0,0.05)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginRight: 12,
-  },
-  actionTextContent: {
-    flex: 1,
-  },
-  actionTitle: {
-    fontSize: 14,
-    fontWeight: '600',
-  },
-  actionSubtitle: {
-    fontSize: 11,
-    marginTop: 1,
-  }
+  wideActions: { flexDirection: 'row', flexWrap: 'wrap' },
+  comparison: { flexDirection: 'row', gap: 12, marginBottom: 12 },
+  copy: { flex: 1, minWidth: 0, borderWidth: StyleSheet.hairlineWidth, borderRadius: RADIUS.button, padding: 12, gap: 8 },
+  comparisonRow: { padding: 8, gap: 2, borderRadius: RADIUS.small },
+  comparisonValue: { ...TYPE.label },
+  action: { minWidth: 0, gap: SPACE.xs },
+  // In the wide row the three choices share the width and wrap when it gets narrow.
+  actionWide: { flexGrow: 1, flexBasis: 180 },
+  actionNote: { ...TYPE.caption, paddingHorizontal: SPACE.xs },
 });

@@ -108,6 +108,8 @@ async function mount(t, options = {}) {
     '../context/AppDialogContext': { useAppDialog: () => ({ confirm: async value => { confirmations.push(value); return options.confirm ? options.confirm(value) : true; } }) },
     '../../../services/shareService': service, '../services/shareService': service,
     '../../../layouts/SettingsScreenLayout': 'Layout', '../../../components/ui/MorphingLoader': 'Loader',
+    '../../../components/ui/AppButton': props => React.createElement('Button', props, React.createElement('Text', null, props.label)),
+    '../../../components/ui/IconButton': 'Button',
     '../../../components/ui/TabSwitcher': 'Tabs', '../../../components/ui/SettingsKit/SettingsGroup': 'Group',
     '../../../components/ui/SettingsKit/SettingsRow': 'Row', '../../../components/schedule/SharedSchedulePreview': 'Preview',
     '../../../utils/i18n': { t: translate, getLocale: () => 'en-US' }, '../utils/i18n': { t: translate },

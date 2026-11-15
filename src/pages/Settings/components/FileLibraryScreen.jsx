@@ -26,9 +26,12 @@ import {
 } from "phosphor-react-native";
 
 import SettingsScreenLayout from "../../../layouts/SettingsScreenLayout";
+import { useSettingsPresentation } from "../../../layouts/SettingsPresentationContext";
 import SettingsGroup from "../../../components/ui/SettingsKit/SettingsGroup";
 import StagedAttachmentImage from "../../../components/attachments/StagedAttachmentImage";
 import TabSwitcher from "../../../components/ui/TabSwitcher";
+import AppButton from "../../../components/ui/AppButton";
+import IconButton from "../../../components/ui/IconButton";
 import { useScheduleActions, useScheduleData } from "../../../context/ScheduleProvider";
 import { useAttachmentImagePreview } from "../../../context/AttachmentImagePreviewContext";
 import { useAppDialog } from "../../../context/AppDialogContext";
@@ -62,7 +65,8 @@ import {
   storeAttachmentDrafts,
   upsertAttachmentLibraryFiles,
 } from "../../../services/attachmentService";
-import { t, formatText as interpolate } from "../../../utils/i18n";
+import { getLocale, t, formatText as interpolate } from "../../../utils/i18n";
+import { getScheduleDisplayName } from "../../../utils/scheduleDisplay";
 import { triggerHaptic } from "../../../utils/haptics";
 
 const getFileIcon = (file) => (
@@ -174,7 +178,8 @@ const removeFileReferencesFromSchedule = (schedule, fileId, now) => {
 };
 
 export default function FileLibraryScreen() {
-  const { global, lang, user } = useScheduleData();
+  const { global, lang, user, schedules } = useScheduleData();
+  const { split } = useSettingsPresentation();
   const dialog = useAppDialog();
   const { setData } = useScheduleActions();
   const [mode, accent] = global?.theme || ["light", "blue"];
@@ -189,6 +194,7 @@ export default function FileLibraryScreen() {
   const [storageMode, setStorageMode] = useState("cloud");
   const [search, setSearch] = useState("");
   const [visibleLimit, setVisibleLimit] = useState(30);
+  const [selectedFileId, setSelectedFileId] = useState(null);
   const photoPreviewLoadsRef = useRef(new Set());
   const photoPreviewCacheRef = useRef({});
   const webDropDepthRef = useRef(0);
@@ -218,6 +224,24 @@ export default function FileLibraryScreen() {
   const otherFiles = useMemo(() => filesWithPreviewUris.filter((file) => !isImageAttachment(file)), [filesWithPreviewUris]);
   const visibleFiles = (activeFileTab === "photos" ? photoFiles : otherFiles)
     .filter((file) => file.name.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()));
+  const selectedFile = visibleFiles.find(file => file.id === selectedFileId) || visibleFiles[0];
+  const fileUsage = useMemo(() => {
+    const byFile = new Map();
+    if (!split) return byFile;
+    for (const schedule of schedules || []) {
+      const name = getScheduleDisplayName(schedule, lang);
+      const lessons = (schedule.schedule || []).flatMap(day => Object.values(day || {}).flat());
+      for (const item of [...(schedule.subjects || []), ...(schedule.tasks || []), ...lessons]) {
+        for (const attachment of normalizeAttachmentDraftList(item?.attachments)) {
+          const fileId = getAttachmentFileRefId(attachment);
+          if (!fileId) continue;
+          if (!byFile.has(fileId)) byFile.set(fileId, new Set());
+          byFile.get(fileId).add(name);
+        }
+      }
+    }
+    return byFile;
+  }, [lang, schedules, split]);
   const localUsage = files.filter((file) => file.storageMode === "local")
     .reduce((total, file) => total + file.size, 0);
   const cloudUsage = useMemo(() => getAttachmentLibraryUsage(files), [files]);
@@ -550,36 +574,17 @@ export default function FileLibraryScreen() {
     const isDisabled = !!addingSource || !!busyFileId;
 
     return (
-      <TouchableOpacity
-        activeOpacity={0.76}
-        disabled={isDisabled}
-        onPress={() => handleAddLibraryFiles(picker, id, fallbackTab)}
-        style={[
-          styles.addLibraryButton,
-          {
-            backgroundColor: isAdding ? themeColors.accentColor : themeColors.backgroundColor2,
-            borderColor: isAdding ? themeColors.accentColor : themeColors.borderColor,
-            opacity: isDisabled && !isAdding ? 0.58 : 1,
-          },
-        ]}
-        accessibilityRole="button"
+      <AppButton
+        variant={isAdding ? "primary" : "secondary"}
+        fullWidth
+        icon={Icon}
+        themeColors={themeColors}
+        label={isAdding ? t("settings.files.adding_file", lang) : label}
         accessibilityLabel={label}
-      >
-        <Icon
-          size={18}
-          color={isAdding ? themeColors.textOnAccent : themeColors.accentColor}
-          weight="bold"
-        />
-        <Text
-          style={[
-            styles.addLibraryButtonText,
-            { color: isAdding ? themeColors.textOnAccent : themeColors.textColor },
-          ]}
-          numberOfLines={1}
-        >
-          {isAdding ? t("settings.files.adding_file", lang) : label}
-        </Text>
-      </TouchableOpacity>
+        disabled={isDisabled && !isAdding}
+        onPress={() => handleAddLibraryFiles(picker, id, fallbackTab)}
+        style={styles.addLibraryButton}
+      />
     );
   };
 
@@ -744,23 +749,17 @@ export default function FileLibraryScreen() {
   };
 
   const renderIconButton = ({ icon: Icon, color, onPress, disabled, label, danger }) => (
-    <TouchableOpacity
-      activeOpacity={0.7}
+    <IconButton
+      icon={Icon}
+      iconSize={18}
+      iconWeight="bold"
+      iconColor={danger ? themeColors.dangerColor : color || themeColors.textColor2}
+      themeColors={themeColors}
+      accessibilityLabel={label}
       disabled={disabled}
       onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      accessibilityState={{ disabled: !!disabled }}
-      style={[
-        styles.iconButton,
-        {
-          backgroundColor: danger ? "#FF3B3012" : themeColors.backgroundColor3,
-          opacity: disabled ? 0.45 : 1,
-        },
-      ]}
-    >
-      <Icon size={18} color={color || themeColors.textColor2} weight="bold" />
-    </TouchableOpacity>
+      style={{ backgroundColor: danger ? themeColors.dangerSoft : themeColors.backgroundColor3 }}
+    />
   );
 
   const renderFileRow = (file) => {
@@ -892,7 +891,6 @@ export default function FileLibraryScreen() {
               })}
               {renderIconButton({
                 icon: Trash,
-                color: "#FF3B30",
                 disabled: isBusy,
                 danger: true,
                 label: t("attachments.delete", lang),
@@ -1050,7 +1048,6 @@ export default function FileLibraryScreen() {
                 })}
                 {renderIconButton({
                   icon: Trash,
-                  color: "#FF3B30",
                   disabled: isBusy,
                   danger: true,
                   label: t("attachments.delete", lang),
@@ -1091,8 +1088,21 @@ export default function FileLibraryScreen() {
     );
   };
 
+  const searchInput = (
+    <TextInput
+      value={search}
+      onChangeText={setSearch}
+      accessibilityLabel={t("settings.files.search", lang)}
+      placeholder={t("settings.files.search", lang)}
+      placeholderTextColor={themeColors.textColor2}
+      autoCorrect={false}
+      style={[styles.renameInput, split && styles.toolbarSearch,
+        { color: themeColors.textColor, backgroundColor: themeColors.backgroundColor2, borderColor: themeColors.borderColor, minHeight: 44 }]}
+    />
+  );
+
   return (
-    <SettingsScreenLayout contentContainerStyle={styles.container}>
+    <SettingsScreenLayout contentContainerStyle={styles.container} wideContent>
       <SettingsGroup
         themeColors={themeColors}
         title={t("settings.files.storage_title", lang)}
@@ -1120,8 +1130,8 @@ export default function FileLibraryScreen() {
               style={[
                 styles.storagePercent,
                 {
-                  color: usageRatio >= 0.92 ? "#FF3B30" : themeColors.accentTextColor,
-                  backgroundColor: usageRatio >= 0.92 ? "#FF3B3014" : themeColors.accentColor + "14",
+                  color: usageRatio >= 0.92 ? themeColors.dangerColor : themeColors.accentTextColor,
+                  backgroundColor: usageRatio >= 0.92 ? themeColors.dangerSoft : themeColors.accentColor + "14",
                 },
               ]}
               numberOfLines={1}
@@ -1136,7 +1146,7 @@ export default function FileLibraryScreen() {
                 styles.usageFill,
                 {
                   width: `${Math.round(usageRatio * 100)}%`,
-                  backgroundColor: usageRatio >= 0.92 ? "#FF3B30" : themeColors.accentColor,
+                  backgroundColor: usageRatio >= 0.92 ? themeColors.dangerFill : themeColors.accentColor,
                 },
               ]}
             />
@@ -1224,35 +1234,31 @@ export default function FileLibraryScreen() {
         </View>
       )}
 
-      <View style={styles.libraryTabs}>
-        <TabSwitcher
-          tabs={fileTabs}
-          activeTab={activeFileTab}
-          onTabPress={setActiveFileTab}
-          themeColors={themeColors}
-          containerBorderColor={themeColors.borderColor}
-          activeTabBackgroundColor={themeColors.accentColor}
-          withShadow
-        />
+      {/* Beside the settings menu the file type and the search share one toolbar row. */}
+      <View style={[styles.libraryTabs, split && styles.libraryToolbar]}>
+        <View style={split && styles.toolbarTabs}>
+          <TabSwitcher
+            tabs={fileTabs}
+            activeTab={activeFileTab}
+            onTabPress={setActiveFileTab}
+            themeColors={themeColors}
+            containerBorderColor={themeColors.borderColor}
+            activeTabBackgroundColor={themeColors.accentColor}
+            withShadow
+          />
+        </View>
+        {split && searchInput}
       </View>
 
-      <TextInput
-        value={search}
-        onChangeText={setSearch}
-        accessibilityLabel={t("settings.files.search", lang)}
-        placeholder={t("settings.files.search", lang)}
-        placeholderTextColor={themeColors.textColor2}
-        autoCorrect={false}
-        style={[styles.renameInput, { color: themeColors.textColor, backgroundColor: themeColors.backgroundColor2, borderColor: themeColors.borderColor, minHeight: 44 }]}
-      />
+      {!split && searchInput}
       {activeFileTab === "files" && <Text style={[styles.emptyText, { color: themeColors.textColor2 }]}>
         {t(Platform.OS === "web" ? "attachments.documents_web_hint" : "attachments.documents_native_hint", lang)}
       </Text>}
 
       {!!error && (
-        <View accessibilityRole="alert" style={[styles.errorBox, { borderColor: "#FF3B3030", backgroundColor: "#FF3B3012" }]}>
-          <WarningCircle size={18} color="#FF3B30" weight="bold" />
-          <Text style={styles.errorText}>{error}</Text>
+        <View accessibilityRole="alert" style={[styles.errorBox, { borderColor: themeColors.dangerColor + "30", backgroundColor: themeColors.dangerSoft }]}>
+          <WarningCircle size={18} color={themeColors.dangerColor} weight="bold" />
+          <Text style={[styles.errorText, { color: themeColors.dangerColor }]}>{error}</Text>
         </View>
       )}
 
@@ -1264,6 +1270,46 @@ export default function FileLibraryScreen() {
       >
         {visibleFiles.length === 0 ? (
           renderEmptyState()
+        ) : split ? (
+          <View style={styles.fileSplit}>
+            <View accessibilityRole="table" style={styles.fileTable}>
+              <View accessibilityRole="row" style={styles.tableRow}>
+                {["file_name", "file_type", "file_size", "file_used_in", "file_date"].map((key, index) => (
+                  <Text key={key} accessibilityRole="columnheader" style={[
+                    styles.tableCell, index === 0 && styles.nameCell, { color: themeColors.textColor2, fontWeight: "700" },
+                  ]}>{t(`settings.layer.${key}`, lang)}</Text>
+                ))}
+              </View>
+              {visibleFiles.slice(0, visibleLimit).map(file => (
+                <View key={file.id} accessibilityRole="row" style={[styles.tableRow, {
+                  borderTopColor: themeColors.borderColor,
+                  backgroundColor: file.id === selectedFile?.id ? themeColors.accentColor + "18" : "transparent",
+                }]}>
+                  <View accessibilityRole="cell" style={[styles.tableCell, styles.nameCell]}>
+                    <TouchableOpacity accessibilityRole="button" aria-current={file.id === selectedFile?.id ? "true" : undefined}
+                      onPress={() => setSelectedFileId(file.id)} style={styles.fileSelect}>
+                      <Text numberOfLines={2} style={{ color: themeColors.textColor, fontWeight: "600" }}>{file.name}</Text>
+                    </TouchableOpacity>
+                  </View>
+                  {[
+                    file.mimeType?.split("/")[1],
+                    formatFileSize(file.size),
+                    [...(fileUsage.get(file.id) || [])].join(", "),
+                    file.createdAt && new Date(file.createdAt).toLocaleDateString(getLocale(lang)),
+                  ].map((value, index) => (
+                    <Text key={index} accessibilityRole="cell" numberOfLines={2}
+                      style={[styles.tableCell, { color: themeColors.textColor2 }]}>{value || "—"}</Text>
+                  ))}
+                </View>
+              ))}
+            </View>
+            {selectedFile && <View style={[styles.fileInspector, { backgroundColor: themeColors.backgroundColor }]}>
+              {isImageAttachment(selectedFile) && <StagedAttachmentImage
+                uri={getAttachmentPreviewUri(selectedFile)} attachment={selectedFile} resizeMode="contain"
+                baseColor={themeColors.backgroundColor3} style={styles.filePreview} />}
+              {renderFileRow(selectedFile)}
+            </View>}
+          </View>
         ) : (
           visibleFiles.slice(0, visibleLimit).map((file) => (
             activeFileTab === "photos" ? renderPhotoRow(file) : renderFileRow(file)
@@ -1271,21 +1317,27 @@ export default function FileLibraryScreen() {
         )}
       </SettingsGroup>
       {visibleFiles.length > visibleLimit && (
-        <TouchableOpacity
-          accessibilityRole="button"
+        <AppButton
+          variant="ghost"
+          fullWidth
+          themeColors={themeColors}
+          label={t("settings.files.show_more", lang)}
           onPress={() => setVisibleLimit((limit) => limit + 30)}
-          style={[styles.addLibraryButton, { minHeight: 44, backgroundColor: themeColors.backgroundColor2 }]}
-        >
-          <Text style={[styles.addLibraryButtonText, { color: themeColors.accentTextColor }]}>
-            {t("settings.files.show_more", lang)}
-          </Text>
-        </TouchableOpacity>
+        />
       )}
     </SettingsScreenLayout>
   );
 }
 
 const styles = StyleSheet.create({
+  fileSplit: { flexDirection: 'row', alignItems: 'flex-start', padding: 12, gap: 12 },
+  fileTable: { flex: 2, minWidth: 0 },
+  tableRow: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 6, minHeight: 42, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: 'transparent' },
+  tableCell: { flex: 1, minWidth: 0, fontSize: 12 },
+  nameCell: { flex: 1.8 },
+  fileSelect: { minHeight: 44, justifyContent: 'center' },
+  fileInspector: { flex: 1, minWidth: 0, borderRadius: 12, overflow: 'hidden' },
+  filePreview: { width: '100%', height: 180 },
   container: {
     paddingHorizontal: 16,
   },
@@ -1350,22 +1402,6 @@ const styles = StyleSheet.create({
   },
   addLibraryButton: {
     flex: 1,
-    minHeight: 44,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: 10,
-    borderWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: 8,
-    paddingVertical: 11,
-  },
-  addLibraryButtonText: {
-    flexShrink: 1,
-    minWidth: 0,
-    fontSize: 14,
-    lineHeight: 18,
-    fontWeight: "900",
-    marginLeft: 8,
   },
   webUploadPanel: {
     minHeight: 92,
@@ -1409,6 +1445,21 @@ const styles = StyleSheet.create({
   libraryTabs: {
     marginBottom: 8,
   },
+  libraryToolbar: {
+    flexDirection: "row",
+    alignItems: "stretch",
+    gap: 12,
+  },
+  toolbarTabs: {
+    width: 360,
+    maxWidth: "50%",
+  },
+  toolbarSearch: {
+    flex: 1,
+    minWidth: 0,
+    marginTop: 0,
+    marginBottom: 0,
+  },
   errorBox: {
     flexDirection: "row",
     alignItems: "flex-start",
@@ -1421,7 +1472,6 @@ const styles = StyleSheet.create({
   errorText: {
     flex: 1,
     minWidth: 0,
-    color: "#FF3B30",
     fontSize: 13,
     lineHeight: 18,
     fontWeight: "700",
@@ -1493,13 +1543,6 @@ const styles = StyleSheet.create({
     flexWrap: "wrap",
     justifyContent: "flex-end",
     gap: Platform.OS === "web" ? 6 : 4,
-  },
-  iconButton: {
-    width: 44,
-    height: 44,
-    borderRadius: 8,
-    alignItems: "center",
-    justifyContent: "center",
   },
   photoRow: {
     minHeight: 116,

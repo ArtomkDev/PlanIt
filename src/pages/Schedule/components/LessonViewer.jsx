@@ -3,6 +3,7 @@ import {
   View,
   Text,
   StyleSheet,
+  ScrollView,
   TouchableOpacity,
   Platform,
   Linking,
@@ -23,10 +24,12 @@ import {
   ShareNetwork,
   Trash,
   PencilSimple,
+  ArrowsOutCardinal,
   CalendarDots
 } from "phosphor-react-native";
-import { useScheduleActions, useScheduleData } from "../../../context/ScheduleProvider";
+import { useScheduleData } from "../../../context/ScheduleProvider";
 import { useOptionalDaySchedule } from "../../../context/DayScheduleProvider";
+import useLessonDeletion from "../../../hooks/useLessonDeletion";
 import themes from "../../../config/themes";
 import GradientBackground from "../../../components/ui/GradientBackground";
 import { getIconComponent } from "../../../config/subjectIcons";
@@ -45,11 +48,13 @@ import {
 } from "../../../utils/contactData";
 import { buildScheduleSlots, getLessonSlotNumber, calculateScheduleWeek, getScheduleDayIndex } from "../../../utils/scheduleTime";
 import BottomSheet, { SheetScrollView } from "../../../components/ui/BottomSheet";
+import AppButton from "../../../components/ui/AppButton";
+import IconButton from "../../../components/ui/IconButton";
+import SidePanel from "../../../components/ui/SidePanel";
 import { useAttachmentImagePreview } from "../../../context/AttachmentImagePreviewContext";
 import { useAppDialog } from "../../../context/AppDialogContext";
 import { triggerHaptic } from "../../../utils/haptics";
 import {
-  deleteLocalAttachmentCaches,
   formatAttachmentError,
   formatFileSize,
   getAttachmentShareLabel,
@@ -59,8 +64,9 @@ import {
   shareAttachment,
 } from "../../../services/attachmentService";
 import { colorWithAlpha, getReadableForeground } from "../../../utils/gradientColors";
-import { deleteScheduleLesson } from "../../../utils/scheduleDeletion";
 
+// Wide windows show the same details in a SidePanel beside the week instead of a sheet. The panel slides in when it
+// mounts and keeps the last class while `visible` turns false; `onPanelExited` reports the end of its exit.
 export default function LessonViewer({
   visible,
   lesson,
@@ -68,22 +74,30 @@ export default function LessonViewer({
   sourceSchedule = null,
   sourceDate = null,
   readOnly = false,
+  presentation = "sheet",
+  panelMode = "docked",
+  panelCanFocus = true,
+  onPanelExited,
+  windowClass,
   onClose,
   onEdit,
+  onMove,
   onAddTask,
   onGoToLesson,
 }) {
   const { schedule, global, lang } = useScheduleData();
-  const { setScheduleDraft } = useScheduleActions();
   const daySchedule = useOptionalDaySchedule();
   const insets = useSafeAreaInsets();
   const { openImagePreview } = useAttachmentImagePreview();
   const dialog = useAppDialog();
+  const deleteLesson = useLessonDeletion();
   const suppressedContactPressRef = useRef(null);
   const { height } = useWindowDimensions();
   const [headerHeight, setHeaderHeight] = useState(0);
   const [contentHeight, setContentHeight] = useState(0);
   const [footerHeight, setFooterHeight] = useState(0);
+  const isPanel = presentation === "panel";
+  const panelLessonKey = isPanel && lesson ? `${daySchedule?.currentDate?.toDateString()}:${lesson.index}:${lesson.subjectId}` : null;
 
   if (!lesson) return null;
 
@@ -232,53 +246,8 @@ export default function LessonViewer({
     }
   };
 
-  const deleteLessonWithScope = (scope) => {
-    const recurrenceWeeks = Array.isArray(instanceData.recurrence?.weeks)
-      ? instanceData.recurrence.weeks
-      : [];
-    const keepsOtherOccurrences = (
-      scope === "occurrence"
-      && !!instanceData.recurrence?.id
-      && recurrenceWeeks.length > 1
-    );
-    triggerHaptic("success");
-    setScheduleDraft((prev) => {
-      const dayIndex = getDayIndex(currentDate);
-      const weekKey = `week${calculateCurrentWeek(currentDate)}`;
-      return deleteScheduleLesson(prev, dayIndex, weekKey, lesson.index, scope);
-    });
-    if (!keepsOtherOccurrences) {
-      deleteLocalAttachmentCaches(instanceData.attachments).catch(() => {});
-    }
-    onClose();
-  };
-
   const handleDelete = async () => {
-    triggerHaptic("warning");
-    const recurrenceWeeks = Array.isArray(instanceData.recurrence?.weeks)
-      ? instanceData.recurrence.weeks
-      : [];
-    const isRepeating = !!instanceData.recurrence?.id && recurrenceWeeks.length > 1;
-
-    if (isRepeating) {
-      const scope = await dialog.choose({
-        title: t('common.warning', lang),
-        message: t('schedule.lesson_editor.delete_series_confirm', lang),
-        options: [
-          { value: "occurrence", label: t('schedule.lesson_editor.delete_occurrence', lang) },
-          { value: "series", label: t('schedule.lesson_editor.delete_series', lang), destructive: true },
-        ],
-      });
-      if (scope) deleteLessonWithScope(scope);
-      return;
-    }
-    const confirmed = await dialog.confirm({
-      title: t('common.warning', lang),
-      message: t('schedule.lesson_editor.delete_lesson_confirm', lang),
-      confirmLabel: t('common.delete', lang),
-      destructive: true,
-    });
-    if (confirmed) deleteLessonWithScope("occurrence");
+    if (await deleteLesson(lesson, getDayIndex(currentDate), calculateCurrentWeek(currentDate))) onClose();
   };
 
   const handleClose = () => {
@@ -287,33 +256,68 @@ export default function LessonViewer({
   };
 
   const visibleRelatedTasks = Array.isArray(relatedTasks) ? relatedTasks.slice(0, 3) : [];
-
-  return (
-    <BottomSheet
-      visible={visible}
-      onClose={handleClose}
-      snapPoints={[sheetHeight]}
-      initialSnapIndex={0}
-      maxWidth={640}
-      backgroundColor={themeColors.backgroundColor}
-      handleColor={headerForeground}
-      headerBackground={(
-        <GradientBackground
-          gradient={headerGradient}
-          fallbackColor={headerColor}
-          style={StyleSheet.absoluteFill}
-        />
-      )}
-      header={(
+  const subjectName = fullSubject.name || t('common.untitled', lang);
+  const subjectIcon = MainIcon && (
+    <View style={[styles.subjectIcon, { backgroundColor: headerControlColor }]}>
+      <MainIcon size={26} color={headerForeground} weight="regular" />
+    </View>
+  );
+  const editLesson = () => {
+    triggerHaptic("open");
+    onClose();
+    onEdit({ ...lesson, subject: fullSubject, data: instanceData });
+  };
+  const Container = isPanel ? SidePanel : BottomSheet;
+  const ContentScroll = isPanel ? ScrollView : SheetScrollView;
+  const containerProps = isPanel
+    ? {
+      visible: visible !== false,
+      appear: true,
+      onExited: onPanelExited,
+      mode: panelMode,
+      windowClass,
+      themeColors,
+      title: subjectName,
+      subtitle: displayType,
+      headerLeft: subjectIcon,
+      headerForeground,
+      onClose: handleClose,
+      closeAccessibilityLabel: t('common.close', lang),
+      footer: !readOnly && (
+        <>
+          {!!onEdit && (
+            <AppButton label={t('common.edit', lang)} themeColors={themeColors} onPress={editLesson} style={styles.panelAction} />
+          )}
+          {!!onMove && (
+            <AppButton label={t('schedule.lesson_viewer.move', lang)} accessibilityLabel={t('schedule.week_grid.move', lang)}
+              variant="secondary" themeColors={themeColors} onPress={onMove} style={styles.panelAction} />
+          )}
+          <IconButton icon={Trash} iconWeight="bold" themeColors={themeColors} accessibilityLabel={t('common.delete', lang)}
+            onPress={handleDelete} iconColor={themeColors.dangerColor} style={{ backgroundColor: themeColors.dangerSoft }} />
+        </>
+      ),
+      bottomInset: insets.bottom,
+      contentKey: panelLessonKey,
+      focusKey: panelLessonKey,
+      canFocus: panelCanFocus,
+      testID: "lesson-viewer-panel",
+    }
+    : {
+      visible,
+      onClose: handleClose,
+      snapPoints: [sheetHeight],
+      initialSnapIndex: 0,
+      maxWidth: 640,
+      backgroundColor: themeColors.backgroundColor,
+      handleColor: headerForeground,
+      closeAccessibilityLabel: t('common.close', lang),
+      testID: "lesson-viewer-sheet",
+      header: (
         <View
           style={styles.headerContent}
           onLayout={(event) => setHeaderHeight(Math.ceil(event.nativeEvent.layout.height))}
         >
-          {MainIcon && (
-            <View style={[styles.subjectIcon, { backgroundColor: headerControlColor }]}>
-              <MainIcon size={26} color={headerForeground} weight="regular" />
-            </View>
-          )}
+          {subjectIcon}
           <View style={styles.headerTitle}>
             {!!displayType && (
               <Text style={[styles.typeText, { color: headerForeground }]}>{displayType}</Text>
@@ -323,7 +327,7 @@ export default function LessonViewer({
               style={[styles.subjectName, { color: headerForeground }]}
               numberOfLines={3}
             >
-              {fullSubject.name || t('common.untitled', lang)}
+              {subjectName}
             </Text>
           </View>
           <TouchableOpacity
@@ -336,18 +340,29 @@ export default function LessonViewer({
             <X size={22} color={headerForeground} weight="bold" />
           </TouchableOpacity>
         </View>
+      ),
+    };
+
+  return (
+    <Container
+      {...containerProps}
+      headerBackground={(
+        <GradientBackground
+          gradient={headerGradient}
+          fallbackColor={headerColor}
+          style={StyleSheet.absoluteFill}
+        />
       )}
-      accessibilityLabel={fullSubject.name || t('common.untitled', lang)}
-      closeAccessibilityLabel={t('common.close', lang)}
-      testID="lesson-viewer-sheet"
+      accessibilityLabel={subjectName}
     >
-          <SheetScrollView
+          <ContentScroll
             style={styles.contentScroll}
             contentContainerStyle={[
               styles.scrollContent,
               !hasFooter && { paddingBottom: Math.max(insets.bottom, 16) },
             ]}
-            onContentSizeChange={(_, nextHeight) => setContentHeight(Math.ceil(nextHeight))}
+            // Only the sheet sizes itself to its content; a panel measuring it would re-render while it slides in.
+            onContentSizeChange={isPanel ? undefined : (_, nextHeight) => setContentHeight(Math.ceil(nextHeight))}
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
           >
@@ -385,7 +400,7 @@ export default function LessonViewer({
 
             {displayTeachers.length > 0 && (
               <View style={styles.section}>
-                <Text style={[styles.sectionTitle, { color: themeColors.textColor2 }]}>
+                <Text style={[styles.sectionTitle, styles.sectionTitleUppercase, { color: themeColors.textColor2 }]}>
                   {t('schedule.lesson_viewer.teachers', lang)}
                 </Text>
                 {displayTeachers.map((teacher, index) => {
@@ -460,7 +475,7 @@ export default function LessonViewer({
 
             {displayLinks.length > 0 && (
               <View style={styles.section}>
-                <Text style={[styles.sectionTitle, { color: themeColors.textColor2 }]}>
+                <Text style={[styles.sectionTitle, styles.sectionTitleUppercase, { color: themeColors.textColor2 }]}>
                   {t('schedule.lesson_viewer.materials', lang)}
                 </Text>
                 {displayLinks.map((link, index) => {
@@ -549,9 +564,9 @@ export default function LessonViewer({
               </View>
             )}
 
-            {visibleRelatedTasks.length > 0 && (
+            {(visibleRelatedTasks.length > 0 || (isPanel && !!onAddTask)) && (
               <View style={styles.section}>
-                <Text style={[styles.sectionTitle, { color: themeColors.textColor2 }]}>
+                <Text style={[styles.sectionTitle, styles.sectionTitleUppercase, { color: themeColors.textColor2 }]}>
                   {t('schedule.lesson_viewer.related_tasks', lang)}
                 </Text>
                 {visibleRelatedTasks.map((task, index) => (
@@ -582,12 +597,28 @@ export default function LessonViewer({
                     </View>
                   </View>
                 ))}
+                {isPanel && !!onAddTask && (
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    accessibilityLabel={t('tasks.add_task', lang)}
+                    onPress={() => {
+                      triggerHaptic("success");
+                      onAddTask(lesson);
+                    }}
+                    style={[styles.rowCard, styles.addTaskRow, { borderColor: themeColors.borderColor }]}
+                  >
+                    <View style={[styles.rowIcon, { backgroundColor: themeColors.backgroundColor3 }]}>
+                      <Plus size={18} color={themeColors.accentTextColor} weight="bold" />
+                    </View>
+                    <Text style={[styles.rowTitle, { color: themeColors.accentTextColor }]}>{t('tasks.add_task', lang)}</Text>
+                  </TouchableOpacity>
+                )}
               </View>
             )}
 
-          </SheetScrollView>
+          </ContentScroll>
 
-          {hasFooter && (
+          {!isPanel && hasFooter && (
           <View
             onLayout={(event) => setFooterHeight(Math.ceil(event.nativeEvent.layout.height))}
             style={[
@@ -661,11 +692,7 @@ export default function LessonViewer({
                     borderColor: hasPrimaryAction ? themeColors.borderColor : "transparent",
                   },
                 ]}
-                onPress={() => {
-                    triggerHaptic("open");
-                    onClose();
-                    onEdit({ ...lesson, subject: fullSubject, data: instanceData });
-                }}
+                onPress={editLesson}
                 accessibilityRole="button"
                 accessibilityLabel={t('common.edit', lang)}
             >
@@ -680,9 +707,16 @@ export default function LessonViewer({
                 )}
             </TouchableOpacity>
             )}
+            {!readOnly && onMove && (
+              <TouchableOpacity accessibilityRole="button" accessibilityLabel={t('schedule.week_grid.move', lang)}
+                onPress={onMove} style={[styles.actionButton, styles.secondaryActionButton,
+                  { backgroundColor: themeColors.backgroundColor2 }]}>
+                <ArrowsOutCardinal size={20} color={themeColors.accentTextColor} weight="bold" />
+              </TouchableOpacity>
+            )}
           </View>
           )}
-    </BottomSheet>
+    </Container>
   );
 }
 
@@ -747,6 +781,7 @@ const styles = StyleSheet.create({
     marginBottom: 8,
     marginLeft: 2,
   },
+  sectionTitleUppercase: { textTransform: 'uppercase' },
   rowCard: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -805,6 +840,12 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: "transparent",
+  },
+  panelAction: { flex: 1 },
+  addTaskRow: {
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    backgroundColor: 'transparent',
   },
   addTaskButton: {
     flex: 1.65,

@@ -22,9 +22,12 @@ function load(relative, mocks = {}) {
   return loaded.exports;
 }
 
-async function renderViewer(t, { subject = {}, lesson = {}, readOnly = false, nativeOverrides = {}, dialog = { alert: async () => {} }, ...props } = {}) {
+async function renderViewer(t, {
+  subject = {}, lesson = {}, readOnly = false, nativeOverrides = {}, dialog = { alert: async () => {} },
+  deleteLesson = async () => false, ...props
+} = {}) {
   const native = {
-    View: 'View', Text: 'Text', TouchableOpacity: 'Button',
+    View: 'View', Text: 'Text', TouchableOpacity: 'Button', ScrollView: 'PanelScroll',
     Platform: { OS: 'ios' },
     StyleSheet: { create: (value) => value, hairlineWidth: 1, absoluteFill: { position: 'absolute' } },
     useWindowDimensions: () => ({ width: 390, height: 844 }),
@@ -41,6 +44,7 @@ async function renderViewer(t, { subject = {}, lesson = {}, readOnly = false, na
       useScheduleActions: () => ({ setScheduleDraft() {} }),
     },
     '../../../context/DayScheduleProvider': { useOptionalDaySchedule: () => null },
+    '../../../hooks/useLessonDeletion': { __esModule: true, default: () => deleteLesson },
     '../../../config/themes': { getColors: () => theme, accentColors: {} },
     '../../../components/ui/GradientBackground': 'GradientBackground',
     '../../../config/subjectIcons': { getIconComponent: () => null },
@@ -53,6 +57,20 @@ async function renderViewer(t, { subject = {}, lesson = {}, readOnly = false, na
       default: (sheetProps) => React.createElement('Sheet', sheetProps, sheetProps.header, sheetProps.children),
       SheetScrollView: 'ScrollView',
     },
+    '../../../components/ui/SidePanel': {
+      __esModule: true,
+      default: function SidePanel(panelProps) {
+        return React.createElement('View', { testID: panelProps.testID, role: 'region', 'aria-label': panelProps.accessibilityLabel },
+          React.createElement('Text', null, panelProps.title),
+          React.createElement('Button', { accessibilityLabel: panelProps.closeAccessibilityLabel, onPress: panelProps.onClose }),
+          panelProps.children, panelProps.footer);
+      },
+    },
+    '../../../components/ui/AppButton': {
+      __esModule: true,
+      default: (buttonProps) => React.createElement('Button', { ...buttonProps, accessibilityLabel: buttonProps.accessibilityLabel || buttonProps.label }),
+    },
+    '../../../components/ui/IconButton': { __esModule: true, default: (buttonProps) => React.createElement('Button', buttonProps) },
     '../../../context/AttachmentImagePreviewContext': { useAttachmentImagePreview: () => ({}) },
     '../../../context/AppDialogContext': { useAppDialog: () => dialog },
     '../../../utils/haptics': { triggerHaptic() {} },
@@ -149,4 +167,51 @@ test('read-only previews retain navigation but omit editing and deletion', async
   assert.ok(viewer.buttons().includes('schedule.lesson_viewer.go_to_lesson'));
   assert.ok(!viewer.buttons().includes('common.delete'));
   assert.ok(!viewer.buttons().includes('common.edit'));
+});
+
+test('the panel shows the same details and actions beside the week without a sheet', async (t) => {
+  const viewer = await renderViewer(t, { presentation: 'panel', onEdit() {}, onAddTask() {} });
+  const panel = viewer.root().find((node) => node.type === 'View' && node.props.testID === 'lesson-viewer-panel');
+  assert.equal(viewer.root().findAllByType('Sheet').length, 0);
+  assert.equal(panel.props.role, 'region');
+  assert.equal(panel.props['aria-label'], 'Systems');
+  assert.equal(panel.findAllByType('PanelScroll').length, 1);
+  assert.ok(viewer.text().includes('Systems'));
+  for (const label of ['common.close', 'tasks.add_task', 'common.delete', 'common.edit']) {
+    assert.ok(viewer.buttons().includes(label), label);
+  }
+  const sidePanel = viewer.root().find((node) => node.type?.name === 'SidePanel').props;
+  assert.deepEqual([sidePanel.title, sidePanel.mode, sidePanel.visible, sidePanel.headerForeground], ['Systems', 'docked', true, '#ffffff']);
+  assert.equal(sidePanel.focusKey, sidePanel.contentKey, 'each class takes focus and fades in place');
+});
+
+test('a closing panel keeps its class for the exit and floats when asked', async (t) => {
+  const onPanelExited = () => {};
+  const viewer = await renderViewer(t, {
+    presentation: 'panel', visible: false, panelMode: 'floating', windowClass: 'xlarge', onPanelExited, onEdit() {}, onMove() {},
+  });
+  const sidePanel = viewer.root().find((node) => node.type?.name === 'SidePanel').props;
+  assert.deepEqual([sidePanel.visible, sidePanel.mode, sidePanel.windowClass], [false, 'floating', 'xlarge']);
+  assert.equal(sidePanel.appear, true, 'a class opened into a new panel slides it in');
+  assert.equal(sidePanel.onExited, onPanelExited, 'the owner learns when the exit has ended');
+  assert.ok(viewer.text().includes('Systems'));
+  assert.deepEqual(viewer.buttons().slice(-3), ['common.edit', 'schedule.week_grid.move', 'common.delete'], 'the footer holds edit, move and delete');
+});
+
+test('deleting removes the class of the shown day and closes only after confirmation', async (t) => {
+  for (const confirmed of [false, true]) {
+    const calls = [];
+    let closed = 0;
+    const viewer = await renderViewer(t, {
+      lesson: { index: 2 },
+      sourceDate: new Date(2026, 10, 11),
+      onClose: () => { closed += 1; },
+      deleteLesson: async (...args) => { calls.push(args); return confirmed; },
+    });
+    await act(async () => viewer.root().findByProps({ accessibilityLabel: 'common.delete' }).props.onPress());
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0][0].index, 2);
+    assert.equal(calls[0][1], 2, 'Wednesday');
+    assert.equal(closed, confirmed ? 1 : 0);
+  }
 });

@@ -2,13 +2,14 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Animated,
   Easing,
+  Platform,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
 } from "react-native";
 import Reanimated, { interpolateColor, useAnimatedStyle } from "react-native-reanimated";
-import { ArrowCounterClockwise, Bell, CalendarBlank } from "phosphor-react-native";
+import { ArrowCounterClockwise, Bell, CalendarBlank, CaretLeft, CaretRight, Plus } from "phosphor-react-native";
 import { useNavigation } from "@react-navigation/native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -25,6 +26,10 @@ import {
 import useNotifications from "../../../hooks/useNotifications";
 import useReducedMotionPreference from "../../../hooks/useReducedMotionPreference";
 import ScheduleIcon from "../../../components/ScheduleIcon";
+import AppButton from "../../../components/ui/AppButton";
+import AppToolbar from "../../../components/ui/AppToolbar";
+import IconButton from "../../../components/ui/IconButton";
+import { RADIUS } from "../../../config/uiTokens";
 import SchedulePickerSheet from "./SchedulePickerSheet";
 
 const COMPACT_SCHEDULE_BUTTON_SIZE = 44;
@@ -58,7 +63,7 @@ function ScaleTouchable({ style, onPressIn, onPressOut, children, ...props }) {
       toValue: value,
       speed: 28,
       bounciness: 3,
-      useNativeDriver: true,
+      useNativeDriver: Platform.OS !== "web",
     }).start();
   };
 
@@ -81,7 +86,19 @@ function ScaleTouchable({ style, onPressIn, onPressOut, children, ...props }) {
   );
 }
 
-export default function Header({ currentDate, onTodayPress, onTitlePress }) {
+const STEP_LABELS = {
+  day: ["schedule.header.previous_day", "schedule.header.next_day"],
+  week: ["schedule.header.previous_week", "schedule.header.next_week"],
+  cycle: ["schedule.header.previous_cycle", "schedule.header.next_cycle"],
+};
+
+// With side navigation the schedule switcher and notifications live in the sidebar, and every view shares one
+// AppToolbar: Today, the arrows, the title, the view switch and New class. The title opens the calendar only when
+// the sidebar does not already show one (the caller then passes onTitlePress).
+export default function Header({
+  currentDate, onTodayPress, onTitlePress, sideNavigation = false, onAddLesson, addLessonLabel = false,
+  title, onPrevious, onNext, stepUnit = "week", showsToday, viewSwitch, calendarAnchorRef,
+}) {
   const { user, guest, global: globalSettings, schedule, lang } = useScheduleData();
   const { openNotifications, drawerProgress } = useNotificationDrawer();
   const navigation = useNavigation();
@@ -113,8 +130,9 @@ export default function Header({ currentDate, onTodayPress, onTitlePress }) {
   }), [themeColors.backgroundColor, themeColors.backgroundColor2]);
   const scheduleColor = resolveScheduleColor(schedule, themeColors.accentColor);
   const locale = t("locale", lang);
-  const isToday = isSameDay(currentDate, new Date());
-  const notificationsEnabled = !!user?.uid && !guest;
+  const isToday = showsToday ?? isSameDay(currentDate, new Date());
+  const [previousLabelKey, nextLabelKey] = STEP_LABELS[stepUnit] || STEP_LABELS.week;
+  const notificationsEnabled = !!user?.uid && !guest && !sideNavigation;
   const {
     notifications,
     unreadCount,
@@ -125,12 +143,13 @@ export default function Header({ currentDate, onTodayPress, onTitlePress }) {
   });
 
   const formattedDate = useMemo(() => {
+    if (title) return title;
     const value = currentDate.toLocaleDateString(locale, {
       month: "long",
       year: "numeric",
     });
     return value.charAt(0).toUpperCase() + value.slice(1);
-  }, [currentDate, locale]);
+  }, [currentDate, locale, title]);
 
   const scheduleName = schedule
     ? getScheduleDisplayName(schedule, lang, t("common.schedule", lang))
@@ -186,7 +205,7 @@ export default function Header({ currentDate, onTodayPress, onTitlePress }) {
       toValue: pressed ? 1 : 0,
       speed: 32,
       bounciness: pressed ? 0 : 4,
-      useNativeDriver: true,
+      useNativeDriver: Platform.OS !== "web",
     }).start();
   };
 
@@ -246,7 +265,7 @@ export default function Header({ currentDate, onTodayPress, onTitlePress }) {
         toValue: 1,
         duration: 640,
         easing: Easing.out(Easing.quad),
-        useNativeDriver: true,
+        useNativeDriver: Platform.OS !== "web",
       }).start(() => bellPulse.setValue(0));
     }
   }, [bellPulse, notifications, notificationsEnabled, notificationsLoading, reduceMotion]);
@@ -284,6 +303,54 @@ export default function Header({ currentDate, onTodayPress, onTitlePress }) {
     triggerHaptic("open");
     onTitlePress?.();
   };
+
+  if (sideNavigation) {
+    const newLessonLabel = t("schedule.lesson_editor.new_lesson", lang);
+    return (
+      <AppToolbar
+        themeColors={themeColors}
+        topInset={insets.top}
+        left={(
+          <>
+            <AppButton
+              label={t("common.today", lang)}
+              variant="secondary"
+              themeColors={themeColors}
+              disabled={isToday}
+              haptic="success"
+              onPress={onTodayPress}
+              style={styles.toolbarControl}
+            />
+            {!!onPrevious && (
+              <IconButton icon={CaretLeft} iconSize={18} iconWeight="bold" themeColors={themeColors}
+                accessibilityLabel={t(previousLabelKey, lang)} onPress={onPrevious} />
+            )}
+            {!!onNext && (
+              <IconButton icon={CaretRight} iconSize={18} iconWeight="bold" themeColors={themeColors}
+                accessibilityLabel={t(nextLabelKey, lang)} onPress={onNext} />
+            )}
+          </>
+        )}
+        title={formattedDate}
+        onTitlePress={onTitlePress ? openCalendar : undefined}
+        titleRef={calendarAnchorRef}
+        titleAccessibilityLabel={`${formattedDate}. ${t("schedule.header.open_calendar", lang)}`}
+        right={(!!viewSwitch || !!onAddLesson) && (
+          <>
+            {viewSwitch}
+            {!!onAddLesson && (addLessonLabel ? (
+              <AppButton label={newLessonLabel} icon={Plus} themeColors={themeColors} onPress={onAddLesson}
+                style={styles.toolbarControl} />
+            ) : (
+              <IconButton icon={Plus} iconWeight="bold" themeColors={themeColors} accessibilityLabel={newLessonLabel}
+                onPress={onAddLesson} iconColor={themeColors.textOnAccent}
+                style={{ backgroundColor: themeColors.accentColor }} />
+            ))}
+          </>
+        )}
+      />
+    );
+  }
 
   return (
     <>
@@ -347,109 +414,110 @@ export default function Header({ currentDate, onTodayPress, onTitlePress }) {
           </ScaleTouchable>
 
           <View style={styles.dateActions}>
-            <TouchableOpacity
-              accessibilityRole="button"
-              accessibilityLabel={t("schedule.header.open_calendar", lang)}
-              onPress={openCalendar}
-              activeOpacity={0.68}
-              style={styles.dateButton}
-            >
-              <Text
-                numberOfLines={1}
-                adjustsFontSizeToFit
-                minimumFontScale={MIN_DATE_FONT_SCALE}
-                style={[styles.dateText, { color: themeColors.textColor }]}
+              <TouchableOpacity
+                ref={calendarAnchorRef}
+                accessibilityRole="button"
+                accessibilityLabel={t("schedule.header.open_calendar", lang)}
+                onPress={openCalendar}
+                activeOpacity={0.68}
+                style={styles.dateButton}
               >
-                {formattedDate}
-              </Text>
-            </TouchableOpacity>
+                <Text
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={MIN_DATE_FONT_SCALE}
+                  style={[styles.dateText, { color: themeColors.textColor }]}
+                >
+                  {formattedDate}
+                </Text>
+              </TouchableOpacity>
 
-            <ScaleTouchable
-              accessibilityRole="button"
-              accessibilityLabel={t("schedule.header.open_calendar", lang)}
-              onPress={openCalendar}
-              style={styles.iconButton}
-            >
-              <CalendarBlank
-                size={17}
-                color={themeColors.accentTextColor}
-                weight="bold"
-              />
-            </ScaleTouchable>
-
-            {notificationsEnabled && (
               <ScaleTouchable
                 accessibilityRole="button"
-                accessibilityLabel={t("schedule.header.open_notifications", lang)}
-                onPress={openNotificationInbox}
+                accessibilityLabel={t("schedule.header.open_calendar", lang)}
+                onPress={openCalendar}
                 style={styles.iconButton}
               >
-                <Animated.View
-                  pointerEvents="none"
-                  style={[
-                    styles.notificationRing,
-                    {
-                      borderColor: themeColors.accentColor,
-                      opacity: bellRingOpacity,
-                      transform: [{ scale: bellRingScale }],
-                    },
-                  ]}
+                <CalendarBlank
+                  size={17}
+                  color={themeColors.accentTextColor}
+                  weight="bold"
                 />
-                <Animated.View style={{ transform: [{ scale: bellIconScale }] }}>
-                  <Bell
-                    size={17}
-                    color={themeColors.accentTextColor}
-                    weight={unreadCount > 0 ? "fill" : "bold"}
-                  />
-                </Animated.View>
-                {unreadCount > 0 && (
-                  <View
+              </ScaleTouchable>
+
+              {notificationsEnabled && (
+                <ScaleTouchable
+                  accessibilityRole="button"
+                  accessibilityLabel={t("schedule.header.open_notifications", lang)}
+                  onPress={openNotificationInbox}
+                  style={styles.iconButton}
+                >
+                  <Animated.View
+                    pointerEvents="none"
                     style={[
-                      styles.notificationDot,
+                      styles.notificationRing,
                       {
-                        backgroundColor: themeColors.accentColor,
-                        borderColor: themeColors.backgroundColor,
+                        borderColor: themeColors.accentColor,
+                        opacity: bellRingOpacity,
+                        transform: [{ scale: bellRingScale }],
                       },
                     ]}
                   />
-                )}
-              </ScaleTouchable>
-            )}
+                  <Animated.View style={{ transform: [{ scale: bellIconScale }] }}>
+                    <Bell
+                      size={17}
+                      color={themeColors.accentTextColor}
+                      weight={unreadCount > 0 ? "fill" : "bold"}
+                    />
+                  </Animated.View>
+                  {unreadCount > 0 && (
+                    <View
+                      style={[
+                        styles.notificationDot,
+                        {
+                          backgroundColor: themeColors.accentColor,
+                          borderColor: themeColors.backgroundColor,
+                        },
+                      ]}
+                    />
+                  )}
+                </ScaleTouchable>
+              )}
 
-            <ScaleTouchable
-              accessibilityRole="button"
-              accessibilityLabel={t("common.today", lang)}
-              accessibilityState={{ disabled: isToday }}
-              disabled={isToday}
-              onPressIn={() => animateResetIcon(true)}
-              onPressOut={() => animateResetIcon(false)}
-              onPress={() => {
-                animateResetIcon(false);
-                triggerHaptic("success");
-                onTodayPress?.();
-              }}
-              style={[
-                styles.iconButton,
-                { opacity: isToday ? 0.52 : 1 },
-              ]}
-            >
-              <Animated.View
-                style={{
-                  transform: [
-                    { rotate: resetIconRotate },
-                    { scale: resetIconScale },
-                  ],
+              <ScaleTouchable
+                accessibilityRole="button"
+                accessibilityLabel={t("common.today", lang)}
+                accessibilityState={{ disabled: isToday }}
+                disabled={isToday}
+                onPressIn={() => animateResetIcon(true)}
+                onPressOut={() => animateResetIcon(false)}
+                onPress={() => {
+                  animateResetIcon(false);
+                  triggerHaptic("success");
+                  onTodayPress?.();
                 }}
+                style={[
+                  styles.iconButton,
+                  { opacity: isToday ? 0.52 : 1 },
+                ]}
               >
-                <ArrowCounterClockwise
-                  size={17}
-                  color={
-                    isToday ? themeColors.textColor2 : themeColors.accentTextColor
-                  }
-                  weight="bold"
-                />
-              </Animated.View>
-            </ScaleTouchable>
+                <Animated.View
+                  style={{
+                    transform: [
+                      { rotate: resetIconRotate },
+                      { scale: resetIconScale },
+                    ],
+                  }}
+                >
+                  <ArrowCounterClockwise
+                    size={17}
+                    color={
+                      isToday ? themeColors.textColor2 : themeColors.accentTextColor
+                    }
+                    weight="bold"
+                  />
+                </Animated.View>
+              </ScaleTouchable>
           </View>
 
           <View
@@ -551,6 +619,10 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "flex-end",
     gap: 6,
+  },
+  // The wide toolbar keeps every control at the same corner radius.
+  toolbarControl: {
+    borderRadius: RADIUS.control,
   },
   dateButton: {
     flexShrink: 1,

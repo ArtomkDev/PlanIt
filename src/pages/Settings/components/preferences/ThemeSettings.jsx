@@ -1,12 +1,15 @@
-import React, { useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import { StyleSheet, Text, Pressable, View, Platform } from 'react-native';
+import { useFocusEffect, usePreventRemove } from '@react-navigation/native';
 import { PencilSimple, Check } from 'phosphor-react-native';
 import themes from '../../../../config/themes';
 import { useScheduleActions, useScheduleData } from '../../../../context/ScheduleProvider';
 import useAppTheme from '../../../../hooks/useAppTheme';
 import SettingsScreenLayout from '../../../../layouts/SettingsScreenLayout';
+import { useSettingsPresentation } from '../../../../layouts/SettingsPresentationContext';
 import AdvancedColorPicker from '../../../../components/ui/AdvancedColorPicker';
 import AppSwitch from '../../../../components/ui/AppSwitch';
+import SectionLabel from '../../../../components/ui/SectionLabel';
 import SettingsGroup from '../../../../components/ui/SettingsKit/SettingsGroup';
 import SettingsRow from '../../../../components/ui/SettingsKit/SettingsRow';
 import { t } from '../../../../utils/i18n';
@@ -14,29 +17,71 @@ import { triggerHaptic } from '../../../../utils/haptics';
 
 const MODE_KEYS = ['light', 'dark', 'oled'];
 const COLOR_KEYS = Object.keys(themes.accentColors);
+const PALETTE_SWATCH = 48;
+const PALETTE_MIN_GAP = 8;
+const PALETTE_PADDING = 16;
+// Rows that divide the palette evenly, widest first: a wide dialog shows two rows of twelve.
+const PALETTE_COLUMNS = [12, 8, 6, 4].filter(columns => COLOR_KEYS.length % columns === 0);
+const getPaletteColumns = (width) => {
+  // Until the palette is measured it takes a phone's six columns, so the first frame is not a tall one.
+  if (!width) return 6;
+  const fitting = PALETTE_COLUMNS.find(columns => columns * PALETTE_SWATCH + (columns - 1) * PALETTE_MIN_GAP <= width - 2 * PALETTE_PADDING);
+  return fitting || PALETTE_COLUMNS[PALETTE_COLUMNS.length - 1];
+};
 
 export default function ThemeSettings() {
-  const { global, lang } = useScheduleData();
-  const { setGlobalDraft } = useScheduleActions();
+  const { global, lang, savedAccent, accentPreview } = useScheduleData();
+  const { registerUnsavedChanges, warnUnsavedChanges } = useSettingsPresentation();
+  const { setGlobalDraft, setAccentPreview } = useScheduleActions();
   const { mode, colors } = useAppTheme();
   const accent = global?.theme?.[1] || 'blue';
   const blurEnabled = global?.blur ?? true;
   const [pickerVisible, setPickerVisible] = useState(false);
+  const customColorRef = useRef(null);
+  const [paletteWidth, setPaletteWidth] = useState(0);
+  const paletteColumns = getPaletteColumns(paletteWidth);
+  const hasUnsavedChanges = accentPreview != null;
   const accentValue = colors.accentColor;
   const isCustomColor = !COLOR_KEYS.includes(accent);
   const colorLabel = isCustomColor
     ? t('settings.theme_screen.custom_color', lang)
     : t(`settings.theme_screen.colors.${accent}`, lang);
 
+  const resetColor = useCallback(() => {
+    setPickerVisible(false);
+    setAccentPreview(null);
+  }, [setAccentPreview]);
+  const saveColor = useRef(null);
+  saveColor.current = () => {
+    if (!hasUnsavedChanges) return;
+    setGlobalDraft(prev => ({ ...prev, theme: [prev.theme?.[0] || mode, accentPreview] }));
+    resetColor();
+  };
+
+  usePreventRemove(hasUnsavedChanges, () => warnUnsavedChanges());
+  useFocusEffect(useCallback(() => resetColor, [resetColor]));
+  useFocusEffect(useCallback(() => {
+    if (!hasUnsavedChanges) return undefined;
+    return registerUnsavedChanges({ save: () => saveColor.current(), reset: resetColor });
+  }, [hasUnsavedChanges, registerUnsavedChanges, resetColor]));
+
   const selectMode = (nextMode) => {
     triggerHaptic(mode === nextMode ? 'selection' : 'success');
     if (mode === nextMode) return;
-    setGlobalDraft(prev => ({ ...prev, theme: [nextMode, prev.theme?.[1] || accent] }));
+    setGlobalDraft(prev => ({ ...prev, theme: [nextMode, prev.theme?.[1] || savedAccent] }));
   };
   const selectColor = (nextColor) => {
     triggerHaptic(accent === nextColor ? 'selection' : 'success');
-    if (accent === nextColor) return;
-    setGlobalDraft(prev => ({ ...prev, theme: [prev.theme?.[0] || mode, nextColor] }));
+    setAccentPreview(nextColor === savedAccent ? null : nextColor);
+  };
+  const previewCustomColor = (hex) => {
+    const savedHex = themes.getColors(mode, savedAccent).accentColor.toLowerCase();
+    const nextHex = hex.toLowerCase();
+    setAccentPreview(current => {
+      if (nextHex === savedHex) return null;
+      const currentHex = themes.accentColors[current] || current;
+      return nextHex === currentHex?.toLowerCase() ? current : nextHex;
+    });
   };
   const toggleBlur = (enabled) => {
     triggerHaptic(enabled ? 'toggleOn' : 'toggleOff');
@@ -44,12 +89,10 @@ export default function ThemeSettings() {
   };
 
   return (
-    <SettingsScreenLayout>
+    <SettingsScreenLayout wideContent>
       <View style={styles.container}>
         <View style={styles.section}>
-          <Text accessibilityRole="header" style={[styles.sectionTitle, { color: colors.textColor }]}>
-            {t('settings.theme_screen.mode_title', lang)}
-          </Text>
+          <SectionLabel themeColors={colors}>{t('settings.theme_screen.mode_title', lang)}</SectionLabel>
           <View style={styles.modes}>
             {MODE_KEYS.map(key => {
               const selected = mode === key;
@@ -91,14 +134,14 @@ export default function ThemeSettings() {
 
         <View style={styles.section}>
           <View style={styles.sectionHeader}>
-            <Text accessibilityRole="header" style={[styles.sectionTitle, styles.flexTitle, { color: colors.textColor }]}>
-              {t('settings.theme_screen.accent_title', lang)}
-            </Text>
+            <SectionLabel themeColors={colors} style={styles.flexTitle}>{t('settings.theme_screen.accent_title', lang)}</SectionLabel>
             <Text style={[styles.colorName, { color: colors.textColor2 }]}>{colorLabel}</Text>
           </View>
           <View style={[styles.paletteSurface, { backgroundColor: colors.backgroundColor2, borderColor: colors.borderColor }]}>
-            <View style={styles.palette}>
-              {COLOR_KEYS.map(key => {
+            <View style={styles.palette} onLayout={event => setPaletteWidth(event.nativeEvent.layout.width)}>
+              {Array.from({ length: COLOR_KEYS.length / paletteColumns }, (_, row) => (
+                <View key={row} style={styles.paletteRow}>
+                  {COLOR_KEYS.slice(row * paletteColumns, (row + 1) * paletteColumns).map(key => {
                 const selected = accent === key;
                 return (
                   <Pressable key={key} accessibilityRole="radio"
@@ -114,9 +157,11 @@ export default function ThemeSettings() {
                   </Pressable>
                 );
               })}
+                </View>
+              ))}
             </View>
             <View style={[styles.divider, { backgroundColor: colors.borderColor }]} />
-            <SettingsRow label={t('settings.theme_screen.custom_color', lang)} value={accentValue.toUpperCase()}
+            <SettingsRow ref={customColorRef} label={t('settings.theme_screen.custom_color', lang)} value={accentValue.toUpperCase()}
               valuePosition="below" icon={PencilSimple} themeColors={colors}
               accessibilityLabel={`${t('settings.theme_screen.custom_color', lang)}: ${accentValue.toUpperCase()}`}
               accessibilityState={{ expanded: pickerVisible }}
@@ -135,18 +180,16 @@ export default function ThemeSettings() {
         </SettingsGroup>}
       </View>
 
-      <AdvancedColorPicker visible={pickerVisible} initialColor={accentValue}
-        onClose={() => setPickerVisible(false)}
-        onSave={hex => { selectColor(hex); setPickerVisible(false); }} />
+      <AdvancedColorPicker visible={pickerVisible} initialColor={accentValue} anchorRef={customColorRef}
+        onChange={previewCustomColor} onClose={() => setPickerVisible(false)} />
     </SettingsScreenLayout>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { width: '100%', maxWidth: 600, alignSelf: 'center', paddingHorizontal: 20, paddingTop: 4, gap: 28 },
+  container: { width: '100%', paddingHorizontal: 16, paddingTop: 4, gap: 28 },
   section: { gap: 12 },
   sectionHeader: { flexDirection: 'row', alignItems: 'baseline', gap: 12 },
-  sectionTitle: { fontSize: 16, lineHeight: 22, fontWeight: '600' },
   flexTitle: { flex: 1 },
   colorName: { maxWidth: '48%', flexShrink: 1, fontSize: 13, lineHeight: 19, textAlign: 'right' },
   modes: { flexDirection: 'row', gap: 10 },
@@ -166,11 +209,13 @@ const styles = StyleSheet.create({
   modeLabel: { flexShrink: 1, fontSize: 13, lineHeight: 19, fontWeight: '500' },
   radio: { width: 16, height: 16, borderWidth: 1.5, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
   radioDot: { width: 8, height: 8, borderRadius: 4 },
-  paletteSurface: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 16, paddingTop: 10, overflow: 'hidden' },
-  palette: { flexDirection: 'row', flexWrap: 'wrap', paddingHorizontal: 8, paddingBottom: 8 },
-  colorOption: { flexBasis: '16.666%', minWidth: 44, minHeight: 48, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
-  swatchRing: { width: 44, height: 44, padding: 3, borderWidth: 2, borderRadius: 22 },
-  swatch: { flex: 1, borderRadius: 17, alignItems: 'center', justifyContent: 'center' },
+  paletteSurface: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 16, paddingTop: 14, overflow: 'hidden' },
+  // Every row is full, so the squares spread evenly and a wide dialog shows the palette in two rows, not four.
+  palette: { paddingHorizontal: PALETTE_PADDING, paddingBottom: 14, gap: 10 },
+  paletteRow: { flexDirection: 'row', justifyContent: 'space-between' },
+  colorOption: { width: PALETTE_SWATCH, height: PALETTE_SWATCH, borderRadius: 14 },
+  swatchRing: { width: PALETTE_SWATCH, height: PALETTE_SWATCH, padding: 3, borderWidth: 2, borderRadius: 14 },
+  swatch: { flex: 1, borderRadius: 9, alignItems: 'center', justifyContent: 'center' },
   divider: { height: StyleSheet.hairlineWidth, marginHorizontal: 16 },
   customSwatch: { width: 30, height: 30, borderRadius: 10, borderWidth: StyleSheet.hairlineWidth },
 });

@@ -2,16 +2,17 @@ import React from "react";
 import {
   StyleSheet,
   Text,
-  TouchableOpacity,
   View,
   useWindowDimensions,
 } from "react-native";
-import { X } from "phosphor-react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import ScheduleIcon from "./ScheduleIcon";
 import BottomSheet, { SheetScrollView } from "./ui/BottomSheet";
 import AppIconPickerGrid from "./ui/AppIconPickerGrid";
+import CloseButton from "./ui/CloseButton";
+import { SURFACE } from "../config/uiTokens";
+import { useBottomSheetPresentation } from "../context/BottomSheetPresentationContext";
 import { triggerHaptic } from "../utils/haptics";
 import { t } from "../utils/i18n";
 import { scheduleColorWithAlpha } from "../utils/scheduleColors";
@@ -25,9 +26,12 @@ export default function ScheduleIconPickerSheet({
   scheduleColor,
   themeColors,
   lang,
+  anchorRef,
 }) {
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
+  const { usesDialogs } = useBottomSheetPresentation();
+  const popover = usesDialogs && !!anchorRef;
   const snapPoints = [Math.min(height * 0.68, 560), Math.min(height * 0.9, 760)];
 
   const handleClose = () => {
@@ -47,14 +51,16 @@ export default function ScheduleIconPickerSheet({
       snapPoints={snapPoints}
       initialSnapIndex={1}
       maxWidth={640}
-      backgroundColor={themeColors.backgroundColor}
+      anchorRef={anchorRef}
+      popoverWidth={SURFACE.popoverWidth.lg}
+      backgroundColor={popover ? themeColors.backgroundColor2 : themeColors.backgroundColor}
       handleColor={themeColors.textColor3}
       accessibilityLabel={t("settings.schedule_editor.choose_icon", lang)}
       closeAccessibilityLabel={t("common.close", lang)}
       testID="schedule-icon-picker-sheet"
-      contentStyle={{ paddingBottom: Math.max(insets.bottom, 16) }}
+      contentStyle={popover ? styles.popoverContent : { paddingBottom: Math.max(insets.bottom, 16) }}
     >
-      <View style={styles.header}>
+      {!popover && <View style={styles.header}>
         <View style={styles.headerCopy}>
           <Text style={[styles.title, { color: themeColors.textColor }]}>
             {t("settings.schedule_editor.choose_icon", lang)}
@@ -64,21 +70,18 @@ export default function ScheduleIconPickerSheet({
           </Text>
         </View>
 
-        <TouchableOpacity
-          accessibilityRole="button"
+        <CloseButton
+          themeColors={themeColors}
           accessibilityLabel={t("common.close", lang)}
-          activeOpacity={0.7}
           onPress={handleClose}
-          style={[styles.closeButton, { backgroundColor: themeColors.backgroundColor3 }]}
-        >
-          <X size={20} color={themeColors.textColor} weight="bold" />
-        </TouchableOpacity>
-      </View>
+          style={styles.closeButton}
+        />
+      </View>}
 
       <SheetScrollView
-        style={styles.list}
-        contentContainerStyle={styles.listContent}
-        showsVerticalScrollIndicator={false}
+        style={popover ? styles.popoverList : styles.list}
+        contentContainerStyle={popover ? undefined : styles.listContent}
+        showsVerticalScrollIndicator={popover}
       >
         <AppIconPickerGrid
           selectedIcon={selectedIcon}
@@ -102,6 +105,8 @@ export default function ScheduleIconPickerSheet({
 }
 
 const styles = StyleSheet.create({
+  popoverContent: { padding: 6, flexBasis: "auto", flexShrink: 1, minHeight: 0 },
+  popoverList: { flexGrow: 1, flexShrink: 1, minHeight: 0 },
   header: {
     paddingHorizontal: 16,
     paddingBottom: 14,
@@ -122,12 +127,7 @@ const styles = StyleSheet.create({
     lineHeight: 18,
   },
   closeButton: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
     marginLeft: 12,
-    alignItems: "center",
-    justifyContent: "center",
   },
   list: {
     flex: 1,

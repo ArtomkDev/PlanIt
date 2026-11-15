@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { 
   View, Text, TouchableOpacity, StyleSheet,
   KeyboardAvoidingView, Platform, ScrollView, LayoutAnimation, UIManager,
-  Animated, Easing, useWindowDimensions, BackHandler, PanResponder, Linking
+  Animated, Easing, BackHandler, PanResponder, Linking
 } from 'react-native';
 import TextInput from '../components/ui/AppTextInput';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -19,10 +19,14 @@ import {
   signOut
 } from 'firebase/auth';
 import GradientBackground from '../components/ui/GradientBackground';
+import AppButton from '../components/ui/AppButton';
+import IconButton from '../components/ui/IconButton';
 
-import { auth } from '../config/firebase'; 
+import { auth } from '../config/firebase';
 import SocialAuthButtons from './components/SocialAuthButtons';
 import useAppTheme from '../hooks/useAppTheme';
+import { TYPE } from '../config/uiTokens';
+import useWindowClass from '../hooks/useWindowClass';
 import { useScheduleData } from '../context/ScheduleProvider';
 import SignedOutHeader from '../components/ui/SignedOutHeader';
 import useReducedMotionPreference from '../hooks/useReducedMotionPreference';
@@ -254,7 +258,7 @@ const InputField = ({
   isDark,
 }) => {
   const [isFocused, setIsFocused] = useState(false);
-  const iconColor = error ? '#ef4444' : isFocused ? colors.accentColor : colors.textColor2;
+  const iconColor = error ? colors.dangerColor : isFocused ? colors.accentColor : colors.textColor2;
 
   return (
     <View>
@@ -262,7 +266,7 @@ const InputField = ({
         styles.inputContainer,
         {
           backgroundColor: isDark ? 'rgba(255, 255, 255, 0.04)' : 'rgba(0, 0, 0, 0.02)',
-          borderColor: error ? '#ef4444' : isFocused ? colors.accentColor : (isDark ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.08)')
+          borderColor: error ? colors.dangerColor : isFocused ? colors.accentColor : (isDark ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.08)')
         }
       ]}>
         {InputIcon && <InputIcon size={20} color={iconColor} style={styles.inputIcon} weight={isFocused ? "fill" : "regular"} />}
@@ -296,26 +300,22 @@ const InputField = ({
           }}
         />
         {isPasswordButton && (
-          <TouchableOpacity
-            accessibilityRole="button"
+          <IconButton
+            icon={isPasswordVisible ? EyeClosed : Eye}
+            iconSize={22}
+            iconColor={colors.textColor2}
+            themeColors={colors}
             accessibilityLabel={passwordToggleLabel}
             accessibilityHint={passwordToggleHint}
-            onPress={() => {
-              triggerHaptic("selection");
-              setIsPasswordVisible(!isPasswordVisible);
-            }}
+            haptic="selection"
+            onPress={() => setIsPasswordVisible(!isPasswordVisible)}
             style={styles.eyeButton}
-          >
-            {isPasswordVisible ?
-              <EyeClosed size={22} color={colors.textColor2} weight="regular" /> :
-              <Eye size={22} color={colors.textColor2} weight="regular" />
-            }
-          </TouchableOpacity>
+          />
         )}
       </View>
       {children}
       {error ? (
-        <Text accessibilityLiveRegion="polite" style={styles.fieldError}>{error}</Text>
+        <Text accessibilityLiveRegion="polite" style={[styles.fieldError, { color: colors.dangerColor }]}>{error}</Text>
       ) : hint ? (
         <Text style={[styles.fieldHint, { color: colors.textColor2 }]}>{hint}</Text>
       ) : null}
@@ -378,11 +378,21 @@ const PendingImportNotice = ({ colors, lang, onBack, onSkip, disabled }) => (
           onPress={onSkip}
           style={styles.importNoticeAction}
         >
-          <X size={16} weight="bold" color="#ef4444" style={styles.importNoticeActionIcon} accessible={false} />
-          <Text style={[styles.importNoticeActionText, { color: '#ef4444' }]}>{t('share.skip_copy', lang)}</Text>
+          <X size={16} weight="bold" color={colors.dangerColor} style={styles.importNoticeActionIcon} accessible={false} />
+          <Text style={[styles.importNoticeActionText, { color: colors.dangerColor }]}>{t('share.skip_copy', lang)}</Text>
         </TouchableOpacity>
       </View>
     </View>
+  </View>
+);
+
+const FormErrorBox = ({ message, colors, style }) => (
+  <View
+    accessibilityRole="alert"
+    accessibilityLiveRegion="assertive"
+    style={[styles.errorBox, { backgroundColor: colors.dangerSoft, borderColor: colors.dangerColor + '4D' }, style]}>
+    <WarningCircle size={20} color={colors.dangerColor} weight="fill" />
+    <Text style={[styles.errorText, { color: colors.dangerColor }]}>{message}</Text>
   </View>
 );
 
@@ -403,39 +413,55 @@ const WelcomeContent = ({ onNavigate, colors, lang, onGuestLogin, acceptedTerms,
       </View>
       <View style={[styles.glassCard, { backgroundColor: isDark ? 'rgba(255, 255, 255, 0.03)' : 'rgba(255, 255, 255, 0.4)', borderColor: isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.06)' }]}>
         {notice}
-        {formError ? (
-          <View
-            accessibilityRole="alert"
-            accessibilityLiveRegion="assertive"
-            style={[styles.errorBox, { marginBottom: 16 }]}>
-            <WarningCircle size={20} color="#ef4444" weight="fill" />
-            <Text style={styles.errorText}>{formError}</Text>
-          </View>
-        ) : null}
+        {formError ? <FormErrorBox message={formError} colors={colors} style={{ marginBottom: 16 }} /> : null}
 
-        <TouchableOpacity accessibilityRole="button" disabled={busy} accessibilityState={{ disabled: busy }} accessibilityLabel={t('auth.signin.submit', lang)} style={[styles.primaryButton, { backgroundColor: colors.accentColor, opacity: acceptedTerms ? 1 : 0.6 }]} onPress={() => checkTerms(() => onNavigate('signin'))}>
-          <Text style={[styles.primaryButtonText, { color: colors.textOnAccent }]}>{t('auth.signin.submit', lang)}</Text>
-        </TouchableOpacity>
-        <TouchableOpacity accessibilityRole="button" disabled={busy} accessibilityState={{ disabled: busy }} accessibilityLabel={t('auth.signup.title', lang)} style={[styles.secondaryButton, { backgroundColor: isDark ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.02)', borderColor: colors.borderColor, opacity: acceptedTerms ? 1 : 0.6 }]} onPress={() => checkTerms(() => onNavigate('signup'))}>
-          <Text style={[styles.secondaryButtonText, { color: colors.textColor }]}>{t("auth.signup.title", lang)}</Text>
-        </TouchableOpacity>
-        {onGuestLogin && (
-          <TouchableOpacity accessibilityRole="button" disabled={busy} accessibilityState={{ disabled: busy }} accessibilityLabel={t('auth.welcome.guest_btn', lang)} style={styles.guestButton} onPress={() => checkTerms(onGuestLogin)}>
-            <Text style={[styles.guestButtonText, { color: acceptedTerms ? colors.textColor2 : colors.textColor2 + '80' }]}>{t('auth.welcome.guest_btn', lang)}</Text>
-          </TouchableOpacity>
-        )}
-        <View style={{ marginTop: 12 }}>
+        {/* The buttons stay dimmed until this is ticked, so it comes first. */}
+        <View style={{ marginBottom: 16 }}>
           <TermsCheckbox disabled={busy} acceptedTerms={acceptedTerms} onToggle={onToggleTerms} error={termsError} colors={colors} lang={lang} onOpenDocument={onOpenLegalDocument} />
         </View>
+        {/* Dimmed rather than disabled: pressing before the terms are ticked still reports the missing agreement. */}
+        <AppButton
+          label={t('auth.signin.submit', lang)}
+          accessibilityLabel={t('auth.signin.submit', lang)}
+          themeColors={colors}
+          size="lg"
+          fullWidth
+          disabled={busy}
+          style={!acceptedTerms && styles.dimmed}
+          onPress={() => checkTerms(() => onNavigate('signin'))}
+        />
+        <AppButton
+          label={t('auth.signup.title', lang)}
+          accessibilityLabel={t('auth.signup.title', lang)}
+          variant="secondary"
+          themeColors={colors}
+          size="lg"
+          fullWidth
+          disabled={busy}
+          style={[styles.secondaryAction, !acceptedTerms && styles.dimmed]}
+          onPress={() => checkTerms(() => onNavigate('signup'))}
+        />
+        {onGuestLogin && (
+          <AppButton
+            label={t('auth.welcome.guest_btn', lang)}
+            accessibilityLabel={t('auth.welcome.guest_btn', lang)}
+            variant="ghost"
+            themeColors={colors}
+            fullWidth
+            disabled={busy}
+            style={[styles.guestAction, !acceptedTerms && styles.dimmed]}
+            onPress={() => checkTerms(onGuestLogin)}
+          />
+        )}
       </View>
     </View>
   );
 };
 
-const AuthScreen = ({ onGuestLogin, navigation, route }) => {
+const AuthScreen = ({ onGuestLogin, onReturnToGuest, navigation, route }) => {
   const insets = useSafeAreaInsets();
   const reduceMotion = useReducedMotionPreference();
-  const { width: vw, height: vh } = useWindowDimensions(); 
+  const { width: vw, height: vh } = useWindowClass();
   const { lang, isLangLoading } = useScheduleData();
   const { colors, colorScheme } = useAppTheme();
   const isDark = colorScheme === 'dark';
@@ -853,7 +879,7 @@ const AuthScreen = ({ onGuestLogin, navigation, route }) => {
       );
       elements.push(
         <View key="verifyText" style={styles.verifyTextContainer}>
-          <Text style={[styles.formTitle, { color: colors.textColor, textAlign: 'center', fontSize: 24 }]}>
+          <Text style={[styles.formTitle, { color: colors.textColor, textAlign: 'center', fontSize: 24, lineHeight: 30 }]}>
             {t('auth.verify.title', lang)}
           </Text>
           <Text style={[styles.formSubtitle, { color: colors.textColor2, textAlign: 'center', marginTop: 16, lineHeight: 24 }]}>
@@ -867,45 +893,40 @@ const AuthScreen = ({ onGuestLogin, navigation, route }) => {
             </Text>
           </View>
 
-          <TouchableOpacity 
-            style={[styles.primaryButton, { backgroundColor: colors.accentColor, marginTop: 40, opacity: resendCooldown > 0 ? 0.6 : 1 }]} 
-            accessibilityRole="button"
+          <AppButton
+            label={resendCooldown > 0 ? t('auth.verify.resend_wait', lang, { time: resendCooldown }) : t('auth.verify.resend_btn', lang)}
             accessibilityLabel={t('auth.verify.resend_btn', lang)}
-            accessibilityState={{ disabled: isLoading || resendCooldown > 0, busy: isLoading }}
-            onPress={handleResendEmail}
+            themeColors={colors}
+            size="lg"
+            fullWidth
             disabled={isLoading || resendCooldown > 0}
-          >
-            <Text style={[styles.primaryButtonText, { color: colors.textOnAccent }]}>
-              {resendCooldown > 0 ? t('auth.verify.resend_wait', lang, { time: resendCooldown }) : t('auth.verify.resend_btn', lang)}
-            </Text>
-          </TouchableOpacity>
-          {!!formError && <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.errorText}>{formError}</Text>}
-          <TouchableOpacity 
-            style={{ marginTop: 20, padding: 10 }} 
-            accessibilityRole="button"
+            style={styles.resendButton}
+            onPress={handleResendEmail}
+          />
+          {!!formError && <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={[styles.errorText, { color: colors.dangerColor }]}>{formError}</Text>}
+          <AppButton
+            label={t('common.cancel', lang)}
             accessibilityLabel={t('common.cancel', lang)}
-            accessibilityState={{ disabled: isLoading }}
+            variant="ghost"
+            themeColors={colors}
+            fullWidth
             disabled={isLoading}
+            style={styles.cancelVerification}
             onPress={handleCancelVerification}
-          >
-            <Text style={{ color: colors.textColor2, fontSize: 16, fontWeight: '600' }}>
-              {t('common.cancel', lang)}
-            </Text>
-          </TouchableOpacity>
+          />
         </View>
       );
     } else {
       elements.push(
         <View key="header" style={styles.formHeader}>
-          <TouchableOpacity
-            accessibilityRole="button"
+          <IconButton
+            icon={ArrowLeft}
+            iconSize={22}
+            themeColors={colors}
             accessibilityLabel={t('common.back', lang)}
-            hitSlop={8}
             onPress={() => handleNavigate('welcome')}
             style={[styles.backBtn, { backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.04)' }]}
-          >
-            <ArrowLeft size={22} color={colors.textColor} weight="regular" />
-          </TouchableOpacity>
+          />
           <Text style={[styles.formTitle, { color: colors.textColor }]}>
             {currentView === 'signin' ? t('auth.signin.title', lang) : t('auth.signup.title', lang)}
           </Text>
@@ -998,15 +1019,7 @@ const AuthScreen = ({ onGuestLogin, navigation, route }) => {
 
           <TermsCheckbox disabled={isLoading} acceptedTerms={acceptedTerms} onToggle={handleToggleTerms} error={fieldErrors.terms} colors={colors} lang={lang} onOpenDocument={openLegalDocument} />
 
-          {formError ? (
-            <View
-              accessibilityRole="alert"
-              accessibilityLiveRegion="assertive"
-              style={styles.errorBox}>
-              <WarningCircle size={20} color="#ef4444" weight="fill" />
-              <Text style={styles.errorText}>{formError}</Text>
-            </View>
-          ) : null}
+          {formError ? <FormErrorBox message={formError} colors={colors} /> : null}
 
           {successMessage ? (
             <View
@@ -1020,22 +1033,20 @@ const AuthScreen = ({ onGuestLogin, navigation, route }) => {
         </View>
       );
 
+      // Dimmed rather than disabled while the form is incomplete: pressing it still reports what is missing.
+      const submitDimmed = !acceptedTerms || (currentView === 'signup' && !isPasswordAllowed(password));
       elements.push(
-        <View key="loader" style={styles.buttonLoaderContainer}>
-          <TouchableOpacity
-            style={[styles.primaryButton, { backgroundColor: colors.accentColor, opacity: isLoading || !acceptedTerms || (currentView === 'signup' && !isPasswordAllowed(password)) ? 0.6 : 1 }]}
-            onPress={currentView === 'signin' ? handleSignIn : handleSignUp}
-            disabled={isLoading}
-            accessibilityRole="button"
-            accessibilityLabel={currentView === 'signin' ? t('auth.signin.submit', lang) : t("auth.signup.title", lang)}
-            accessibilityState={{ disabled: isLoading, busy: isLoading }}
-          >
-            {isLoading ? <MorphingLoader size={24} /> : null}
-            <Text style={[styles.primaryButtonText, { color: colors.textOnAccent }]}>
-              {currentView === 'signin' ? t('auth.signin.submit', lang) : t("auth.signup.title", lang)}
-            </Text>
-          </TouchableOpacity>
-        </View>
+        <AppButton
+          key="submit"
+          label={currentView === 'signin' ? t('auth.signin.submit', lang) : t("auth.signup.title", lang)}
+          accessibilityLabel={currentView === 'signin' ? t('auth.signin.submit', lang) : t("auth.signup.title", lang)}
+          themeColors={colors}
+          size="lg"
+          fullWidth
+          loading={isLoading}
+          style={[styles.submitButton, submitDimmed && styles.dimmed]}
+          onPress={currentView === 'signin' ? handleSignIn : handleSignUp}
+        />
       );
 
       elements.push(
@@ -1084,7 +1095,15 @@ const AuthScreen = ({ onGuestLogin, navigation, route }) => {
 
         <View style={{ paddingTop: insets.top }}>
           <SignedOutHeader>
-            {currentView !== 'welcome' && <PlanItWordmark fontSize={24} color={colors.textColor} isDark={isDark} />}
+            {currentView !== 'welcome' ? <PlanItWordmark fontSize={24} color={colors.textColor} isDark={isDark} /> : onReturnToGuest && (
+              <TouchableOpacity accessibilityRole="button" onPress={onReturnToGuest}
+                style={[styles.returnToGuest, { backgroundColor: colors.backgroundColor2, borderColor: colors.borderColor }]}>
+                <ArrowLeft size={18} color={colors.textColor} weight="bold" accessible={false} />
+                <Text numberOfLines={1} style={[styles.returnToGuestText, { color: colors.textColor }]}>
+                  {t('auth.welcome.back_to_guest', lang)}
+                </Text>
+              </TouchableOpacity>
+            )}
           </SignedOutHeader>
         </View>
 
@@ -1142,6 +1161,8 @@ const AuthScreen = ({ onGuestLogin, navigation, route }) => {
 };
 
 const styles = StyleSheet.create({
+  returnToGuest: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 14, borderRadius: 22, borderWidth: 1 },
+  returnToGuestText: { flexShrink: 1, fontSize: 14, fontWeight: '700' },
   container: { flex: 1, overflow: 'hidden' },
   edgeSwipeArea: { position: 'absolute', top: 0, bottom: 0, left: 0, width: 45, zIndex: 9999, elevation: 9999 },
   loadingWrapper: { flex: 1, justifyContent: 'center', alignItems: 'center' },
@@ -1156,23 +1177,24 @@ const styles = StyleSheet.create({
   welcomeHeader: { alignItems: 'center', marginTop: '15%', marginBottom: '10%' },
   welcomeTitle: { marginBottom: 18 },
   welcomeSubtitle: { fontSize: 16, textAlign: 'center', lineHeight: 24, maxWidth: '85%', marginHorizontal: 'auto' },
-  primaryButton: { width: '100%', height: 56, borderRadius: 16, flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center', elevation: 2, shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.08, shadowRadius: 4 },
-  primaryButtonText: { color: '#fff', fontSize: 17, fontWeight: '600' },
-  secondaryButton: { width: '100%', height: 56, borderRadius: 16, alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, marginTop: 12 },
-  secondaryButtonText: { fontSize: 17, fontWeight: '600' },
-  guestButton: { alignItems: 'center', marginTop: 14 },
-  guestButtonText: { fontSize: 15, fontWeight: '500' },
+  dimmed: { opacity: 0.6 },
+  secondaryAction: { marginTop: 12 },
+  guestAction: { marginTop: 4 },
+  submitButton: { marginTop: 14 },
+  resendButton: { marginTop: 40 },
+  cancelVerification: { marginTop: 12 },
   formHeader: { marginTop: 10, marginBottom: 24 },
-  backBtn: { width: 40, height: 40, borderRadius: 12, justifyContent: 'center', alignItems: 'center', marginBottom: 16 },
-  formTitle: { fontSize: 28, fontWeight: '800', marginBottom: 6, letterSpacing: 0 },
+  backBtn: { marginBottom: 16 },
+  formTitle: { ...TYPE.display, marginBottom: 6, letterSpacing: 0 },
   formSubtitle: { fontSize: 15, lineHeight: 22 },
   formGroup: { gap: 14 },
   inputContainer: { flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderRadius: 14, paddingHorizontal: 14, height: 54 },
   inputIcon: { marginRight: 10 },
   // The container border already shows focus; drop the browser's inner outline.
   input: { flex: 1, height: '100%', fontSize: 16, ...Platform.select({ web: { outlineStyle: 'none' } }) },
-  eyeButton: { width: 48, height: 48, marginRight: -12, alignItems: 'center', justifyContent: 'center' },
-  fieldError: { color: '#ef4444', fontSize: 13, lineHeight: 18, fontWeight: '500', marginTop: 6, marginHorizontal: 4 },
+  // Pulls the 44px button into the field padding so the eye sits as far from the right edge as the lock icon does from the left.
+  eyeButton: { marginRight: -12 },
+  fieldError: { fontSize: 13, lineHeight: 18, fontWeight: '500', marginTop: 6, marginHorizontal: 4 },
   fieldHint: { fontSize: 13, lineHeight: 18, marginTop: 6, marginHorizontal: 4 },
   forgotPassword: { alignSelf: 'flex-end', marginTop: -6 },
   forgotPasswordText: { fontSize: 14, fontWeight: '500' },
@@ -1182,10 +1204,9 @@ const styles = StyleSheet.create({
   authLoaderMotion: { width: 70, height: 70, alignItems: 'center', justifyContent: 'center' },
   verifyLoaderContainer: { minHeight: 86, alignItems: 'center', justifyContent: 'center', alignSelf: 'stretch', marginBottom: 24 },
   verifyTextContainer: { alignItems: 'center', width: '100%' },
-  buttonLoaderContainer: { minHeight: 56, alignItems: 'center', justifyContent: 'center', alignSelf: 'stretch', marginTop: 14 },
   socialGroup: { marginTop: 14 },
-  errorBox: { flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(239, 68, 68, 0.1)', padding: 12, borderRadius: 12, borderWidth: 1, borderColor: 'rgba(239, 68, 68, 0.3)', gap: 10 },
-  errorText: { color: '#ef4444', fontSize: 14, fontWeight: '500', flex: 1 },
+  errorBox: { flexDirection: 'row', alignItems: 'center', padding: 12, borderRadius: 12, borderWidth: 1, gap: 10 },
+  errorText: { fontSize: 14, fontWeight: '500', flex: 1 },
   successBox: { flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(16, 185, 129, 0.1)', padding: 12, borderRadius: 12, borderWidth: 1, borderColor: 'rgba(16, 185, 129, 0.3)', gap: 10 },
   successText: { color: '#10b981', fontSize: 14, fontWeight: '500', flex: 1 },
   spamBox: { flexDirection: 'row', alignItems: 'center', padding: 14, borderRadius: 12, borderWidth: 1, marginTop: 20, gap: 12, width: '100%' },

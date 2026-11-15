@@ -14,13 +14,16 @@ import {
   CaretLeft,
   CaretRight,
   CaretUp,
-  X,
 } from "phosphor-react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import BottomSheet from "../ui/BottomSheet";
+import BottomSheet, { SheetScrollView } from "../ui/BottomSheet";
+import CloseButton from "../ui/CloseButton";
+import IconButton from "../ui/IconButton";
 import themes from "../../config/themes";
+import { CONTROL_HEIGHT, SURFACE } from "../../config/uiTokens";
 import { useScheduleData } from "../../context/ScheduleProvider";
+import { useBottomSheetPresentation } from "../../context/BottomSheetPresentationContext";
 import { triggerHaptic } from "../../utils/haptics";
 import { t } from "../../utils/i18n";
 import useReducedMotionPreference from "../../hooks/useReducedMotionPreference";
@@ -35,10 +38,14 @@ export default function CalendarSheet({
   onDateSelect,
   currentDate,
   customSchedule,
+  embedded = false,
+  anchorRef,
 }) {
   const { global, schedule: activeSchedule, lang } = useScheduleData();
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
+  const { usesDialogs } = useBottomSheetPresentation();
+  const popover = !embedded && usesDialogs && !!anchorRef;
   const [isMonthPickerOpen, setIsMonthPickerOpen] = useState(false);
 
   const [mode, accent] = global?.theme || ["light", "blue"];
@@ -139,6 +146,11 @@ export default function CalendarSheet({
 
   const selectToday = () => selectDate(new Date());
 
+  const closeSheet = () => {
+    triggerHaptic("sheetClose");
+    onClose();
+  };
+
   const skipDate = () => {
     triggerHaptic("selection");
     onSkip?.();
@@ -197,37 +209,47 @@ export default function CalendarSheet({
   );
 
   const snapPoints = [Math.min(height * 0.58, 450), Math.min(height * 0.82, 640)];
-
-  return (
-    <BottomSheet
-      visible={visible}
-      onClose={onClose}
-      snapPoints={snapPoints}
-      initialSnapIndex={1}
-      maxWidth={680}
-      backgroundColor={themeColors.backgroundColor2}
-      handleColor={themeColors.textColor3}
-      accessibilityLabel={t("schedule.calendar.title", lang)}
-      closeAccessibilityLabel={t("common.close", lang)}
-      testID="calendar-sheet"
-      contentStyle={[
-        styles.sheetContent,
-        { paddingBottom: Math.max(insets.bottom, 12) },
+  const dateActionLabel = onSkip ? skipLabel || t("common.skip", lang) : t("common.today", lang);
+  const dateActionDisabled = !onSkip && isTodaySelected;
+  const dateActionColor = dateActionDisabled ? themeColors.textColor3 : themeColors.accentTextColor;
+  const dateAction = (
+    <TouchableOpacity
+      accessibilityRole="button"
+      accessibilityLabel={dateActionLabel}
+      accessibilityState={onSkip ? undefined : { disabled: dateActionDisabled }}
+      disabled={dateActionDisabled}
+      onPress={onSkip ? skipDate : selectToday}
+      activeOpacity={0.7}
+      style={[
+        styles.todayButton,
+        !popover && { backgroundColor: dateActionDisabled ? themeColors.backgroundColor3 : themeColors.accentColorLight },
       ]}
     >
-      <View style={styles.sheetHeader}>
-        <TouchableOpacity
-          accessibilityRole="button"
-          accessibilityLabel={t("common.close", lang)}
-          onPress={() => {
-            triggerHaptic("sheetClose");
-            onClose();
-          }}
-          activeOpacity={0.7}
-          style={[styles.roundButton, { backgroundColor: themeColors.backgroundColor3 }]}
-        >
-          <X size={20} color={themeColors.textColor} weight="bold" />
-        </TouchableOpacity>
+      {!onSkip && !popover && <ArrowCounterClockwise size={17} color={dateActionColor} weight="bold" />}
+      <Text style={[styles.todayText, { color: dateActionColor }]}>{dateActionLabel}</Text>
+    </TouchableOpacity>
+  );
+  const CalendarBody = popover ? SheetScrollView : View;
+
+  const content = (
+    <>
+      {!popover && <View style={styles.sheetHeader}>
+        {embedded ? (
+          <IconButton
+            icon={CaretLeft}
+            iconSize={20}
+            iconWeight="bold"
+            themeColors={themeColors}
+            accessibilityLabel={t("common.back", lang)}
+            onPress={closeSheet}
+          />
+        ) : (
+          <CloseButton
+            themeColors={themeColors}
+            accessibilityLabel={t("common.close", lang)}
+            onPress={closeSheet}
+          />
+        )}
 
         <View style={styles.headerCopy}>
           <Text style={[styles.sheetTitle, { color: themeColors.textColor }]}>
@@ -241,62 +263,20 @@ export default function CalendarSheet({
           </Text>
         </View>
 
-        {onSkip ? (
-          <TouchableOpacity
-            accessibilityRole="button"
-            accessibilityLabel={skipLabel || t("common.skip", lang)}
-            onPress={skipDate}
-            activeOpacity={0.7}
-            style={[styles.todayButton, { backgroundColor: themeColors.accentColorLight }]}
-          >
-            <Text style={[styles.todayText, { color: themeColors.accentTextColor }]}>
-              {skipLabel || t("common.skip", lang)}
-            </Text>
-          </TouchableOpacity>
-        ) : (
-          <TouchableOpacity
-            accessibilityRole="button"
-            accessibilityLabel={t("common.today", lang)}
-            accessibilityState={{ disabled: isTodaySelected }}
-            disabled={isTodaySelected}
-            onPress={selectToday}
-            activeOpacity={0.7}
-            style={[
-              styles.todayButton,
-              {
-                backgroundColor: isTodaySelected
-                  ? themeColors.backgroundColor3
-                  : themeColors.accentColorLight,
-              },
-            ]}
-          >
-            <ArrowCounterClockwise
-              size={17}
-              color={isTodaySelected ? themeColors.textColor3 : themeColors.accentTextColor}
-              weight="bold"
-            />
-            <Text
-              style={[
-                styles.todayText,
-                { color: isTodaySelected ? themeColors.textColor3 : themeColors.accentTextColor },
-              ]}
-            >
-              {t("common.today", lang)}
-            </Text>
-          </TouchableOpacity>
-        )}
-      </View>
+        {dateAction}
+      </View>}
 
-      <View style={styles.monthNavigation}>
-        <TouchableOpacity
-          accessibilityRole="button"
+      <View style={[styles.monthNavigation, popover && styles.popoverMonthNavigation]}>
+        <IconButton
+          icon={CaretLeft}
+          iconSize={20}
+          iconWeight="bold"
+          iconColor={themeColors.textColor}
+          themeColors={themeColors}
           accessibilityLabel={t("schedule.calendar.previous_month", lang)}
-          onPress={() => handleAnimatedMonthChange(-1)} 
-          activeOpacity={0.7}
-          style={[styles.monthArrow, { backgroundColor: themeColors.backgroundColor4 }]}
-        >
-          <CaretLeft size={21} color={themeColors.textColor} weight="bold" />
-        </TouchableOpacity>
+          onPress={() => handleAnimatedMonthChange(-1)}
+          style={{ backgroundColor: themeColors.backgroundColor4 }}
+        />
 
         <TouchableOpacity
           accessibilityRole="button"
@@ -326,50 +306,54 @@ export default function CalendarSheet({
           )}
         </TouchableOpacity>
 
-        <TouchableOpacity
-          accessibilityRole="button"
+        <IconButton
+          icon={CaretRight}
+          iconSize={20}
+          iconWeight="bold"
+          iconColor={themeColors.textColor}
+          themeColors={themeColors}
           accessibilityLabel={t("schedule.calendar.next_month", lang)}
-          onPress={() => handleAnimatedMonthChange(1)} 
-          activeOpacity={0.7}
-          style={[styles.monthArrow, { backgroundColor: themeColors.backgroundColor4 }]}
-        >
-          <CaretRight size={21} color={themeColors.textColor} weight="bold" />
-        </TouchableOpacity>
+          onPress={() => handleAnimatedMonthChange(1)}
+          style={{ backgroundColor: themeColors.backgroundColor4 }}
+        />
+        {popover && dateAction}
       </View>
 
-      <View style={styles.content}>
+      <CalendarBody style={popover ? styles.popoverBody : styles.content}>
         {isMonthPickerOpen ? (
           <View style={styles.pickerContainer}>
             <View style={styles.yearNavigation}>
-              <TouchableOpacity
-                accessibilityRole="button"
+              <IconButton
+                icon={CaretLeft}
+                iconSize={20}
+                iconWeight="bold"
+                iconColor={themeColors.textColor}
+                themeColors={themeColors}
                 accessibilityLabel={t("schedule.calendar.previous_year", lang)}
                 onPress={() => {
                   triggerHaptic("selection");
                   setYear(viewDate.getFullYear() - 1);
                 }}
-                activeOpacity={0.7}
-                style={[styles.yearArrow, { backgroundColor: themeColors.backgroundColor4 }]}
-              >
-                <CaretLeft size={20} color={themeColors.textColor} weight="bold" />
-              </TouchableOpacity>
+                style={{ backgroundColor: themeColors.backgroundColor4 }}
+              />
 
               <Text style={[styles.yearTitle, { color: themeColors.textColor }]}>
                 {viewDate.getFullYear()}
               </Text>
 
-              <TouchableOpacity
-                accessibilityRole="button"
+              <IconButton
+                icon={CaretRight}
+                iconSize={20}
+                iconWeight="bold"
+                iconColor={themeColors.textColor}
+                themeColors={themeColors}
                 accessibilityLabel={t("schedule.calendar.next_year", lang)}
                 onPress={() => {
                   triggerHaptic("selection");
                   setYear(viewDate.getFullYear() + 1);
                 }}
-                activeOpacity={0.7}
-                style={[styles.yearArrow, { backgroundColor: themeColors.backgroundColor4 }]}
-              >
-                <CaretRight size={20} color={themeColors.textColor} weight="bold" />
-              </TouchableOpacity>
+                style={{ backgroundColor: themeColors.backgroundColor4 }}
+              />
             </View>
 
             <View style={styles.monthsGrid}>
@@ -435,12 +419,25 @@ export default function CalendarSheet({
             />
           </Animated.View>
         )}
-      </View>
+      </CalendarBody>
+    </>
+  );
+  if (embedded) return visible ? <View style={styles.sheetContent}>{content}</View> : null;
+  return (
+    <BottomSheet visible={visible} onClose={onClose} snapPoints={snapPoints} initialSnapIndex={1} maxWidth={680}
+      anchorRef={anchorRef} popoverWidth={SURFACE.popoverWidth.lg}
+      backgroundColor={themeColors.backgroundColor2} handleColor={themeColors.textColor3}
+      accessibilityLabel={t("schedule.calendar.title", lang)} closeAccessibilityLabel={t("common.close", lang)}
+      testID="calendar-sheet" contentStyle={popover ? styles.popoverContent : [styles.sheetContent, { paddingBottom: Math.max(insets.bottom, 12) }]}>
+      {content}
     </BottomSheet>
   );
 }
 
 const styles = StyleSheet.create({
+  popoverContent: { padding: 6, flexBasis: "auto", flexShrink: 1, minHeight: 0 },
+  popoverBody: { flexGrow: 1, flexShrink: 1, minHeight: 0 },
+  popoverMonthNavigation: { height: 44, marginTop: 0 },
   sheetContent: {
     paddingHorizontal: 14,
   },
@@ -448,13 +445,6 @@ const styles = StyleSheet.create({
     minHeight: 48,
     flexDirection: "row",
     alignItems: "center",
-  },
-  roundButton: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    alignItems: "center",
-    justifyContent: "center",
   },
   headerCopy: {
     flex: 1,
@@ -490,16 +480,9 @@ const styles = StyleSheet.create({
     alignItems: "center",
     marginTop: 8,
   },
-  monthArrow: {
-    width: 40,
-    height: 40,
-    borderRadius: 14,
-    alignItems: "center",
-    justifyContent: "center",
-  },
   monthTitleButton: {
     flex: 1,
-    minHeight: 42,
+    minHeight: CONTROL_HEIGHT.md,
     borderRadius: 14,
     marginHorizontal: 8,
     flexDirection: "row",
@@ -529,13 +512,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     marginBottom: 18,
-  },
-  yearArrow: {
-    width: 40,
-    height: 40,
-    borderRadius: 14,
-    alignItems: "center",
-    justifyContent: "center",
   },
   yearTitle: {
     width: 120,

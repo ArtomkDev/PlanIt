@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import { View, Text, StyleSheet } from 'react-native';
 import TextInput from '../../../../../components/ui/AppTextInput';
 import { useIsFocused, useNavigation } from '@react-navigation/native';
 import { reauthenticateWithCredential, EmailAuthProvider, updatePassword } from 'firebase/auth';
@@ -7,7 +7,7 @@ import { reauthenticateWithCredential, EmailAuthProvider, updatePassword } from 
 import { auth } from '../../../../../config/firebase';
 import { useScheduleData } from '../../../../../context/ScheduleProvider';
 import { useAppDialog } from '../../../../../context/AppDialogContext';
-import MorphingLoader from '../../../../../components/ui/MorphingLoader';
+import AppButton from '../../../../../components/ui/AppButton';
 import themes from '../../../../../config/themes';
 import SettingsScreenLayout from '../../../../../layouts/SettingsScreenLayout';
 import { t } from '../../../../../utils/i18n';
@@ -163,33 +163,14 @@ export default function ChangePasswordScreen() {
           ) : null}
           {errorMsg ? <Text accessibilityRole="alert" style={styles.errorText}>{errorMsg}</Text> : null}
 
-          <TouchableOpacity
-            style={[
-              styles.actionButton,
-              { backgroundColor: themeColors.accentColor },
-              (loading || resetCooldown > 0) && styles.actionButtonDisabled,
-            ]}
-            onPress={handleEmailVerification}
-            disabled={loading || resetCooldown > 0}
-            accessibilityRole="button"
+          <AppButton size="lg" fullWidth themeColors={themeColors} loading={loading} disabled={resetCooldown > 0}
+            label={resetCooldown > 0
+              ? `${t("auth.verify.resend_btn", lang)} (${resetCooldown})`
+              : verificationSent
+                ? t("auth.verify.resend_btn", lang)
+                : t('settings.account_settings.change_password.send_email_btn', lang)}
             accessibilityLabel={verificationSent ? t("auth.verify.resend_btn", lang) : t('settings.account_settings.change_password.send_email_btn', lang)}
-            accessibilityState={{ disabled: loading || resetCooldown > 0, busy: loading }}
-          >
-            {loading ? (
-              <View style={styles.loadingButtonContent}>
-                <MorphingLoader size={22} />
-                <Text style={styles.actionButtonText}>{t('settings.account_settings.change_password.send_email_btn', lang)}</Text>
-              </View>
-            ) : (
-              <Text style={styles.actionButtonText}>
-                {resetCooldown > 0
-                  ? `${t("auth.verify.resend_btn", lang)} (${resetCooldown})`
-                  : verificationSent
-                    ? t("auth.verify.resend_btn", lang)
-                    : t('settings.account_settings.change_password.send_email_btn', lang)}
-              </Text>
-            )}
-          </TouchableOpacity>
+            onPress={handleEmailVerification} style={styles.actionButton} />
         </>
       ) : (
         <>
@@ -222,20 +203,12 @@ export default function ChangePasswordScreen() {
             autoComplete="current-password"
           />
 
-          <TouchableOpacity
-            style={styles.forgotPasswordButton}
-            onPress={handleEmailVerification}
-            disabled={loading || resetCooldown > 0}
-            accessibilityRole="button"
+          <AppButton variant="ghost" themeColors={themeColors} disabled={loading || resetCooldown > 0}
+            label={resetCooldown > 0
+              ? `${t('settings.account_settings.change_password.forgot_password', lang)} (${resetCooldown})`
+              : t('settings.account_settings.change_password.forgot_password', lang)}
             accessibilityLabel={t('settings.account_settings.change_password.forgot_password', lang)}
-            accessibilityState={{ disabled: loading || resetCooldown > 0, busy: loading }}
-          >
-            <Text style={[styles.forgotPasswordText, { color: themeColors.accentTextColor }]}>
-              {resetCooldown > 0
-                ? `${t('settings.account_settings.change_password.forgot_password', lang)} (${resetCooldown})`
-                : t('settings.account_settings.change_password.forgot_password', lang)}
-            </Text>
-          </TouchableOpacity>
+            onPress={handleEmailVerification} style={styles.forgotPasswordButton} />
 
           {verificationSent ? (
             <Text accessibilityRole="alert" style={styles.successText}>
@@ -291,25 +264,8 @@ export default function ChangePasswordScreen() {
 
           {errorMsg ? <Text accessibilityRole="alert" style={styles.errorText}>{errorMsg}</Text> : null}
 
-          <TouchableOpacity 
-            style={[styles.actionButton, { backgroundColor: themeColors.accentColor }, loading && styles.actionButtonDisabled]} 
-            onPress={handleChangePassword}
-            disabled={loading}
-            accessibilityRole="button"
-            accessibilityLabel={t('common.save', lang)}
-            accessibilityState={{ disabled: loading, busy: loading }}
-          >
-            {loading ? (
-              <View style={styles.loadingButtonContent}>
-                <MorphingLoader size={22} />
-                <Text style={styles.actionButtonText}>{t('common.save', lang)}</Text>
-              </View>
-            ) : (
-              <Text style={styles.actionButtonText}>
-                {t('common.save', lang)}
-              </Text>
-            )}
-          </TouchableOpacity>
+          <AppButton size="lg" fullWidth label={t('common.save', lang)} themeColors={themeColors}
+            loading={loading} onPress={handleChangePassword} style={styles.actionButton} />
         </>
       )}
     </SettingsScreenLayout>
@@ -325,12 +281,8 @@ const getStyles = (themeColors) => StyleSheet.create({
   input: { backgroundColor: themeColors.backgroundColor2, borderWidth: 1, borderColor: themeColors.borderColor, borderRadius: 12, paddingHorizontal: 16, paddingVertical: 14, fontSize: 16, color: themeColors.textColor, marginBottom: 16 },
   passwordFieldGroup: { marginBottom: 16 },
   passwordInput: { marginBottom: 0 },
-  errorText: { color: '#FF3B30', fontSize: 14, marginBottom: 16, marginLeft: 4 },
+  errorText: { color: themeColors.dangerColor, fontSize: 14, marginBottom: 16, marginLeft: 4 },
   successText: { color: '#34C759', fontSize: 14, marginBottom: 16, marginLeft: 4 },
-  forgotPasswordButton: { alignSelf: 'flex-end', marginTop: -8, marginBottom: 16, paddingVertical: 6 },
-  forgotPasswordText: { fontSize: 14, fontWeight: '600' },
-  actionButton: { borderRadius: 12, paddingVertical: 16, alignItems: 'center', justifyContent: 'center', marginTop: 8 },
-  actionButtonDisabled: { opacity: 0.6 },
-  loadingButtonContent: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10 },
-  actionButtonText: { color: themeColors.textOnAccent, fontSize: 16, fontWeight: 'bold' },
+  forgotPasswordButton: { alignSelf: 'flex-end', marginTop: -8, marginBottom: 8 },
+  actionButton: { marginTop: 8 },
 });

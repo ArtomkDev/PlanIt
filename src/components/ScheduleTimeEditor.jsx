@@ -3,14 +3,16 @@ import { View, Text, TouchableOpacity, StyleSheet, Platform } from 'react-native
 import TextInput from './ui/AppTextInput';
 import DateTimePicker from './ui/AppDateTimePicker';
 import { Clock, Hourglass, Plus, Minus, CaretDown } from 'phosphor-react-native';
+import AppButton from './ui/AppButton';
 import SettingsGroup from './ui/SettingsKit/SettingsGroup';
 import SettingsRow from './ui/SettingsKit/SettingsRow';
 import TabSwitcher from './ui/TabSwitcher';
+import { CONTROL_HEIGHT } from '../config/uiTokens';
 import { t } from '../utils/i18n';
 import { appendScheduleSlot, buildScheduleSlots, MAX_LESSON_SLOTS, updateScheduleSlotTime } from '../utils/scheduleTime';
 import { triggerHaptic } from '../utils/haptics';
 
-export default function ScheduleTimeEditor({ value, onChange, themeColors, lang, mode = 'light', title, minimumSlots = 1, active = true, slotNumber }) {
+export default function ScheduleTimeEditor({ value, onChange, themeColors, lang, mode = 'light', title, minimumSlots = 1, active = true, slotNumber, dense = false }) {
   const [bulkExpanded, setBulkExpanded] = useState(false);
   const [showAll, setShowAll] = useState(false);
   const [picker, setPicker] = useState(null);
@@ -23,7 +25,7 @@ export default function ScheduleTimeEditor({ value, onChange, themeColors, lang,
   const uniformDuration = value.slotDurations.every((duration) => Number(duration) === Number(value.slotDurations[0]));
   const copy = (key, params) => t(`settings.schedule_editor.timing.${key}`, lang, params);
   const minutes = t('schedule.main_screen.minutes', lang);
-  const errorColor = mode === 'dark' || mode === 'oled' ? '#FF8A80' : '#B91C1C';
+  const errorColor = themeColors.dangerColor;
   const invalidNumber = (number, minimum) => String(number).trim() === '' || !Number.isInteger(Number(number)) || Number(number) < minimum || Number(number) > 600;
 
   useEffect(() => {
@@ -184,12 +186,8 @@ export default function ScheduleTimeEditor({ value, onChange, themeColors, lang,
       <View style={styles.countActions}>
         {[{ delta: -1, Icon: Minus, label: 'remove', disabled: count <= Math.max(1, minimumSlots) },
           { delta: 1, Icon: Plus, label: 'add', disabled: count >= MAX_LESSON_SLOTS }].map(({ delta, Icon, label, disabled }) => (
-          <TouchableOpacity key={label} accessibilityRole="button" accessibilityLabel={copy(label)}
-            accessibilityState={{ disabled }} disabled={disabled} onPress={() => changeCount(delta)}
-            style={[styles.countButton, { borderColor: themeColors.borderColor, opacity: disabled ? 0.45 : 1 }]}>
-            <Icon size={20} color={themeColors.accentTextColor} />
-            <Text style={[styles.countLabel, { color: themeColors.accentTextColor }]}>{copy(label)}</Text>
-          </TouchableOpacity>
+          <AppButton key={label} variant="secondary" icon={Icon} label={copy(label)} accessibilityLabel={copy(label)}
+            themeColors={themeColors} disabled={disabled} onPress={() => changeCount(delta)} style={styles.countButton} />
         ))}
       </View>
       </>}
@@ -198,7 +196,25 @@ export default function ScheduleTimeEditor({ value, onChange, themeColors, lang,
       <Text style={[styles.hint, { color: themeColors.textColor2 }]}>{copy('hint')}</Text>
       {value.slotDurations.slice(0, visibleCount).map((duration, index) => (!singleSlot || index === slotNumber - 1) && (
         <View key={index}>
-          <View style={[styles.slot, { backgroundColor: themeColors.backgroundColor2, borderColor: themeColors.borderColor }]}>
+          <View style={[styles.slot, dense && styles.denseSlot, { backgroundColor: themeColors.backgroundColor2, borderColor: themeColors.borderColor }]}>
+            {dense ? (
+              <View style={styles.denseRow}>
+                <Text style={[styles.slotTitle, styles.denseTitle, { color: themeColors.textColor }]} numberOfLines={1}>
+                  {copy('lesson', { number: index + 1 })}
+                </Text>
+                {['start', 'end'].map((field) => (
+                  <TouchableOpacity key={field} accessibilityRole="button"
+                    accessibilityLabel={copy('lesson_time', { number: index + 1, field: copy(field), time: preview[index]?.[field] || '—' })}
+                    disabled={!slots.length} accessibilityState={{ disabled: !slots.length }}
+                    style={[styles.denseTime, { borderColor: themeColors.borderColor, backgroundColor: themeColors.backgroundColor, opacity: slots.length ? 1 : 0.5 }]}
+                    onPress={() => openPicker(index, field)} activeOpacity={0.7}>
+                    <Text style={[styles.denseTimeText, { color: themeColors.textColor }]}>{preview[index]?.[field] || '—'}</Text>
+                  </TouchableOpacity>
+                ))}
+                {numberInput(copy('lesson_duration', { number: index + 1 }), duration, (text) => setDuration(text, index), 1)}
+              </View>
+            ) : (
+            <>
             <View style={styles.slotHeading}>
               <Text style={[styles.slotTitle, { color: themeColors.textColor }]}>{copy('lesson', { number: index + 1 })}</Text>
               {numberInput(copy('lesson_duration', { number: index + 1 }), duration, (text) => setDuration(text, index), 1)}
@@ -215,12 +231,14 @@ export default function ScheduleTimeEditor({ value, onChange, themeColors, lang,
                 </TouchableOpacity>
               ))}
             </View>
+            </>
+            )}
             {renderPicker(index, 'start')}
             {renderPicker(index, 'end')}
             {renderTimeError(index)}
           </View>
           {index < count - 1 && (
-            <View style={styles.breakRow}>
+            <View style={[styles.breakRow, dense && styles.denseBreakRow]}>
               <View style={styles.breakLabel}>
                 <Text style={[styles.label, { color: themeColors.textColor2 }]}>{copy('break_after', { number: index + 1 })}</Text>
                 <Text style={[styles.timeLabel, { color: themeColors.textColor2 }]}>{preview[index]?.end || '—'} → {preview[index + 1]?.start || '—'}</Text>
@@ -254,6 +272,12 @@ const styles = StyleSheet.create({
   fieldRow: { flexDirection: 'row', alignItems: 'center' },
   hint: { fontSize: 13, lineHeight: 19, marginBottom: 12 },
   slot: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 16, padding: 12, marginBottom: 4 },
+  denseSlot: { paddingVertical: 8, borderRadius: 12 },
+  denseRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  denseTitle: { flex: 1, minWidth: 0, fontSize: 15 },
+  denseTime: { minWidth: 72, minHeight: CONTROL_HEIGHT.md, borderRadius: 10, borderWidth: StyleSheet.hairlineWidth, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 10 },
+  denseTimeText: { fontSize: 16, fontWeight: '600', fontVariant: ['tabular-nums'] },
+  denseBreakRow: { paddingVertical: 4 },
   slotHeading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, marginBottom: 10 },
   slotTitle: { fontSize: 16, fontWeight: '700', flexShrink: 1 },
   timeRow: { flexDirection: 'row', gap: 10 },
@@ -267,8 +291,7 @@ const styles = StyleSheet.create({
   breakLabel: { flexShrink: 1, gap: 2 },
   showMore: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
   countActions: { flexDirection: 'row', gap: 10, marginTop: 12, marginBottom: 12 },
-  countButton: { flex: 1, minHeight: 48, borderWidth: StyleSheet.hairlineWidth, borderRadius: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', padding: 8, gap: 6 },
-  countLabel: { flexShrink: 1, fontSize: 14, fontWeight: '600' },
+  countButton: { flex: 1 },
   picker: { padding: 8 },
   iosPicker: { height: 160, width: '100%' },
   pickerActions: { flexDirection: 'row', justifyContent: 'flex-end', flexWrap: 'wrap', gap: 8 },

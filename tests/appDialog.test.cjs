@@ -26,15 +26,41 @@ function load(relative, mocks = {}) {
 const i18n = load('src/utils/i18n.js');
 const themes = load('src/config/themes.js').default;
 
-async function mountDialogs(t, { platform = 'android', theme = ['light', 'blue'], reduceMotion = false, lang = 'uk' } = {}) {
+// Animations finish as soon as they start unless the test holds them to finish by hand.
+function animatedMock(manual) {
+  const running = [];
+  class Value {
+    constructor(value) { this.value = value; }
+    setValue(value) { this.value = value; }
+    interpolate(config) { return { from: this, ...config }; }
+  }
+  const timing = (value, config) => ({
+    start(callback) {
+      const animation = { config, finish: () => { value.setValue(config.toValue); callback?.({ finished: true }); } };
+      if (manual) running.push(animation);
+      else animation.finish();
+    },
+    stop() {},
+  });
+  return { Animated: { View: 'AnimatedView', Value, timing }, Easing: { bezier: (...points) => points }, running };
+}
+
+async function mountDialogs(t, {
+  platform = 'android', theme = ['light', 'blue'], reduceMotion = false, lang = 'uk', manualAnimations = false,
+} = {}) {
+  const { Animated, Easing, running } = animatedMock(manualAnimations);
   const native = {
-    View: 'View', Text: 'Text', Pressable: 'Pressable', ScrollView: 'ScrollView',
+    View: 'View', Text: 'Text', Pressable: 'Pressable', ScrollView: 'ScrollView', Animated, Easing,
     Modal: ({ children, ...props }) => React.createElement('Modal', props, props.visible ? children : null),
-    Platform: { OS: platform },
+    Platform: { OS: platform, select: values => values[platform] ?? values.default },
     StyleSheet: { create: value => value, hairlineWidth: 1, absoluteFill: { position: 'absolute' } },
     useColorScheme: () => 'light',
   };
-  const AppDialog = load('src/components/ui/AppDialog.jsx', { 'react-native': native });
+  const AppDialog = load('src/components/ui/AppDialog.jsx', {
+    'react-native': native,
+    '../../hooks/usePresence': load('src/hooks/usePresence.js', { 'react-native': native }),
+    './DialogCard': load('src/components/ui/DialogCard.jsx', { 'react-native': native }),
+  });
   const { AppDialogProvider, useAppDialog, useIsAppDialogVisible } = load('src/context/AppDialogContext.jsx', {
     'react-native': native,
     '../components/ui/AppDialog': AppDialog,
@@ -61,12 +87,14 @@ async function mountDialogs(t, { platform = 'android', theme = ['light', 'blue']
   const modal = () => tree.root.findByType('Modal');
   const buttons = () => tree.root.findAll(node => node.type === 'Pressable' && node.props.accessibilityRole === 'button');
   return {
-    state, focused, modal, buttons,
+    state, focused, modal, buttons, running,
     labels: () => buttons().map(node => node.props.accessibilityLabel),
     press: label => act(async () => buttons().find(node => node.props.accessibilityLabel === label).props.onPress()),
     dismiss: () => act(async () => modal().props.onRequestClose()),
     tapBackdrop: () => act(async () => tree.root.findByProps({ testID: 'app-dialog-backdrop' }).props.onPress()),
     card: () => tree.root.findByProps({ testID: 'app-dialog' }),
+    surface: () => flatten(tree.root.findByProps({ testID: 'app-dialog' }).findByType('AnimatedView').props.style),
+    scrim: () => flatten(tree.root.findByProps({ testID: 'app-dialog-backdrop' }).findByType('AnimatedView').props.style),
   };
 }
 
@@ -129,18 +157,46 @@ test('alerts and multi-option choices resolve once, queue in order, and ignore d
   assert.equal(await choice, null);
 });
 
-test('the dialog follows the app theme and accent, and reduced motion disables the fade', async t => {
+test('the dialog uses the shared surface, scrim and theme, and reduced motion drops the scale and shift', async t => {
   const dark = await mountDialogs(t, { theme: ['dark', 'green'], reduceMotion: true });
   await act(async () => { dark.state.dialog.confirm({ title: 'Save?', confirmLabel: 'Save' }); });
   const colors = themes.getColors('dark', 'green');
-  assert.equal(flatten(dark.card().props.style).backgroundColor, colors.backgroundColor2);
+  const surface = dark.surface();
+  assert.equal(surface.backgroundColor, colors.backgroundColor2);
+  assert.equal(surface.borderColor, colors.borderColor);
+  assert.deepEqual([surface.borderRadius, surface.borderWidth, surface.maxWidth, surface.elevation], [18, 1, 400, 24]);
+  assert.equal(dark.scrim().backgroundColor, colors.scrimColor);
   assert.equal(flatten(dark.buttons()[1].props.style({ pressed: false })).backgroundColor, colors.accentColor);
-  assert.equal(dark.modal().props.animationType, 'none');
+  assert.equal(dark.modal().props.animationType, 'none', 'the dialog animates itself instead of the modal fade');
+  assert.equal(surface.transform, undefined);
+  assert.equal(surface.opacity.value, 1);
 
   const light = await mountDialogs(t);
   await act(async () => { light.state.dialog.alert({ title: 'Done' }); });
-  assert.equal(flatten(light.card().props.style).backgroundColor, themes.getColors('light', 'blue').backgroundColor2);
-  assert.equal(light.modal().props.animationType, 'fade');
+  assert.equal(light.surface().backgroundColor, themes.getColors('light', 'blue').backgroundColor2);
+  assert.equal(light.modal().props.animationType, 'none');
+  const [shift, scale] = light.surface().transform;
+  assert.deepEqual([shift.translateY.outputRange, scale.scale.outputRange], [[8, 0], [0.97, 1]]);
+});
+
+test('the dialog enters and leaves with its own animation and stays up until it has left', async t => {
+  const ui = await mountDialogs(t, { manualAnimations: true });
+  let result;
+  await act(async () => { result = ui.state.dialog.confirm({ title: 'Delete?', confirmLabel: 'Delete', destructive: true }); });
+  const [enter] = ui.running.splice(0);
+  assert.deepEqual([enter.config.toValue, enter.config.duration, enter.config.easing], [1, 240, [0, 0, 0, 1]]);
+  assert.equal(ui.surface().opacity, ui.scrim().opacity, 'the scrim and the card share one progress');
+  await act(async () => enter.finish());
+
+  await ui.press('Delete');
+  assert.equal(await result, true);
+  assert.equal(ui.state.visible, false);
+  assert.equal(ui.modal().props.visible, true, 'the modal stays up while the card leaves');
+  assert.deepEqual(ui.labels(), [i18n.t('common.cancel', 'uk'), 'Delete'], 'the closing dialog keeps its content');
+  const [exit] = ui.running.splice(0);
+  assert.deepEqual([exit.config.toValue, exit.config.duration, exit.config.easing], [0, 160, [0.3, 0, 1, 1]]);
+  await act(async () => exit.finish());
+  assert.equal(ui.modal().props.visible, false);
 });
 
 test('on web the safe action receives initial focus', async t => {
@@ -153,6 +209,34 @@ test('on web the safe action receives initial focus', async t => {
   frames.forEach(callback => callback());
   assert.deepEqual(ui.focused, [i18n.t('common.cancel', 'uk')]);
 });
+
+test('on web Escape closes the dialog before a sheet underneath can take the same key', async t => {
+  const listeners = [];
+  const originalDocument = global.document;
+  global.document = {
+    addEventListener: (type, fn, capture) => listeners.push({ type, fn, capture }),
+    removeEventListener: (type, fn) => listeners.splice(listeners.findIndex(listener => listener.fn === fn), 1),
+  };
+  global.requestAnimationFrame = () => 0;
+  global.cancelAnimationFrame = () => {};
+  const ui = await mountDialogs(t, { platform: 'web' });
+  t.after(() => {
+    global.document = originalDocument;
+    delete global.requestAnimationFrame;
+    delete global.cancelAnimationFrame;
+  });
+  let result;
+  await act(async () => { result = ui.state.dialog.confirm({ title: 'Не зберігати?', confirmLabel: 'Не зберігати', destructive: true }); });
+  assert.equal(ui.modal().props.onRequestClose, undefined, 'a key release cannot also close the next queued dialog');
+  const [escape] = listeners.filter(listener => listener.type === 'keydown');
+  assert.equal(escape.capture, true);
+  const event = { key: 'Escape', defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } };
+  await act(async () => escape.fn(event));
+  assert.equal(event.defaultPrevented, true);
+  assert.equal(await result, false);
+  assert.equal(listeners.filter(listener => listener.type === 'keydown').length, 0);
+});
+
 
 test('application code uses the shared dialog instead of system alerts', () => {
   const offenders = [];

@@ -32,6 +32,9 @@ test('application URLs use short public paths and restore the requested screen',
     '/settings': ['SettingsTab', 'SettingsOverview'],
     '/settings/account': ['SettingsTab', 'AccountSettings'],
     '/settings/account/password': ['SettingsTab', 'ChangePassword'],
+    '/settings/theme': ['SettingsTab', 'Theme'],
+    '/settings/files': ['SettingsTab', 'FileLibrary'],
+    '/settings/general': ['SettingsTab', 'General'],
     '/settings/schedule/web-test': ['SettingsTab', 'ScheduleEditorScreen'],
     '/settings/legal/privacy': ['SettingsTab', 'LegalDocument'],
   };
@@ -59,7 +62,7 @@ test('in-app intents and unrelated schedule ids stay out of application URLs', (
 });
 
 function signOutHandler({ confirmed = true, fail = false, refused = false, guest = false } = {}) {
-  const source = fs.readFileSync(require.resolve('../src/pages/Settings/Settings.jsx'), 'utf8');
+  const source = fs.readFileSync(require.resolve('../src/pages/Settings/useSettingsSections.jsx'), 'utf8');
   const handlers = {};
   babel.traverse(babel.parseSync(source, { configFile: false, parserOpts: { plugins: ['jsx'] } }), {
     VariableDeclarator(path) {

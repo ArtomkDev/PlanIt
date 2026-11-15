@@ -11,6 +11,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { useScheduleActions, useScheduleData } from '../../context/ScheduleProvider';
 import useAppTheme from '../../hooks/useAppTheme';
+import AppButton from '../../components/ui/AppButton';
 import MorphingLoader from '../../components/ui/MorphingLoader';
 import { createSharedScheduleAndroidIntentUrl, getSharedScheduleErrorKey, subscribeToSharedSchedule } from '../../services/shareService';
 import { sanitizeImportedSchedule } from '../../utils/scheduleValidation';
@@ -18,6 +19,7 @@ import { getLocale, t } from '../../utils/i18n';
 import { getLegalDocumentBrowserUrl } from '../../utils/legalDocumentLinks';
 import SharedSchedulePreview from '../../components/schedule/SharedSchedulePreview';
 import { getSharedSchedulePreviewPageWidth } from '../../components/schedule/sharedSchedulePreviewModel';
+import { WINDOW_CLASS_BREAKPOINTS } from '../../config/layoutMetrics';
 
 const isAndroidBrowser = Platform.OS === 'web' && typeof navigator !== 'undefined' && /android/i.test(navigator.userAgent || '');
 
@@ -38,7 +40,7 @@ export default function SharedScheduleScreen({ route, navigation, fallbackRoute,
   const [needsAcceptance, setNeedsAcceptance] = useState(true);
   const [detailsVisible, setDetailsVisible] = useState(false);
   const { width } = useWindowDimensions();
-  const desktop = width >= 960;
+  const desktop = width >= WINDOW_CLASS_BREAKPOINTS.expanded;
   const resumeAttemptRef = useRef(null);
   const busyRef = useRef(false);
   const scopeRef = useRef(null);
@@ -216,13 +218,8 @@ export default function SharedScheduleScreen({ route, navigation, fallbackRoute,
   };
 
   const saveLabel = t(saved ? 'share.copy_saved' : saving ? 'share.preparing' : 'share.save_copy', lang);
-  const saveButton = <TouchableOpacity accessibilityRole="button" accessibilityLabel={saveLabel}
-    accessibilityState={{ disabled: saving || saved || !shared || (!!(user || guest) && isLoading), busy: saving }}
-    disabled={saving || saved || !shared || (!!(user || guest) && isLoading)} onPress={saveCopy}
-    style={[styles.saveButton, { backgroundColor: colors.textColor, opacity: saving || !shared ? 0.6 : 1 }]}>
-    <DownloadSimple size={16} weight="bold" color={colors.backgroundColor} accessible={false} />
-    <Text style={[styles.saveButtonText, { color: colors.backgroundColor }]}>{saveLabel}</Text>
-  </TouchableOpacity>;
+  const saveButton = <AppButton variant="primary" size="md" themeColors={colors} icon={DownloadSimple} label={saveLabel} accessibilityLabel={saveLabel}
+    disabled={saving || saved || !shared || (!!(user || guest) && isLoading)} onPress={saveCopy} />;
   const DetailCaret = detailsVisible ? CaretUp : CaretDown;
   const isDark = colorScheme === 'dark';
 
@@ -256,9 +253,8 @@ export default function SharedScheduleScreen({ route, navigation, fallbackRoute,
       {saveError && <Text accessibilityRole="alert" style={[styles.meta, { color: colors.textColor }]}>{t(saveError, lang)}</Text>}
       {errorKey ? <View style={styles.state}>
         <Text accessibilityRole="alert" style={[styles.meta, { color: colors.textColor }]}>{t(errorKey, lang)}</Text>
-        <TouchableOpacity accessibilityRole="button" onPress={() => setAttempt(value => value + 1)} style={[styles.button, { borderColor: colors.borderColor }]}>
-          <Text style={{ color: colors.accentTextColor }}>{t('common.retry', lang)}</Text>
-        </TouchableOpacity>
+        <AppButton variant="secondary" size="md" themeColors={colors} label={t('common.retry', lang)} accessibilityLabel={t('common.retry', lang)}
+          onPress={() => setAttempt(value => value + 1)} />
       </View> : !shared ? <View accessibilityRole="progressbar" accessibilityLabel={t('schedule.loading', lang)} style={styles.state}>
         <MorphingLoader size={58} />
       </View> : <>
@@ -304,8 +300,6 @@ const styles = StyleSheet.create({
   title: { fontSize: 30, fontWeight: '700', lineHeight: 38 },
   meta: { fontSize: 14, lineHeight: 21 },
   button: { minHeight: 48, paddingHorizontal: 18, paddingVertical: 12, borderWidth: 1, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
-  saveButton: { minHeight: 44, paddingHorizontal: 16, paddingVertical: 10, borderRadius: 22, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
-  saveButtonText: { fontSize: 14, fontWeight: '700' },
   buttonText: { fontSize: 15, fontWeight: '600' },
   aboutButton: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8, alignSelf: 'flex-start' },
   info: { gap: 8, padding: 16, borderWidth: 1, borderRadius: 16 },

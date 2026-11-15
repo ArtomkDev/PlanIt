@@ -1,11 +1,13 @@
 import React, { useState } from "react";
 import { StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { CaretDown, Palette } from "phosphor-react-native";
+import AppButton from "../../../../../components/ui/AppButton";
 import {
   CONTACT_COLOR_OPTIONS,
   CONTACT_ICON_OPTIONS,
   getContactIconComponent,
 } from "../../../../../config/contactTypes";
+import { CONTROL_HEIGHT, RADIUS } from "../../../../../config/uiTokens";
 import { t } from "../../../../../utils/i18n";
 
 export default function ContactAppearancePicker({
@@ -125,18 +127,14 @@ export default function ContactAppearancePicker({
             );
           })}
           {onCustomColorPress ? (
-            <TouchableOpacity
-              style={[styles.customColorButton, { backgroundColor: themeColors.backgroundColor, borderColor: themeColors.borderColor }]}
+            <AppButton
+              variant="tinted"
+              color={color}
+              icon={Palette}
+              label={t("schedule.lesson_editor.contact_custom_color", lang)}
               onPress={onCustomColorPress}
-              accessibilityRole="button"
-              accessibilityLabel={t("schedule.lesson_editor.contact_custom_color", lang)}
-              activeOpacity={0.72}
-            >
-              <Palette size={19} color={color} weight="bold" />
-              <Text style={[styles.customColorText, { color: themeColors.textColor }]} numberOfLines={1}>
-                {t("schedule.lesson_editor.contact_custom_color", lang)}
-              </Text>
-            </TouchableOpacity>
+              themeColors={themeColors}
+            />
           ) : null}
         </View>
       ) : null}
@@ -151,8 +149,8 @@ const styles = StyleSheet.create({
     flexGrow: 1,
     flexBasis: 140,
     minWidth: 0,
-    minHeight: 46,
-    borderRadius: 12,
+    minHeight: CONTROL_HEIGHT.md,
+    borderRadius: RADIUS.button,
     borderWidth: 1,
     paddingHorizontal: 9,
     flexDirection: "row",
@@ -165,9 +163,9 @@ const styles = StyleSheet.create({
   caretOpen: { transform: [{ rotate: "180deg" }] },
   optionRow: { flexDirection: "row", flexWrap: "wrap", gap: 10, paddingTop: 14 },
   iconButton: {
-    width: 44,
-    height: 44,
-    borderRadius: 11,
+    width: CONTROL_HEIGHT.md,
+    height: CONTROL_HEIGHT.md,
+    borderRadius: RADIUS.control,
     borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
@@ -188,15 +186,4 @@ const styles = StyleSheet.create({
     borderWidth: 2,
     borderColor: "rgba(0,0,0,0.16)",
   },
-  customColorButton: {
-    minHeight: 44,
-    maxWidth: 160,
-    borderRadius: 12,
-    borderWidth: 1,
-    paddingHorizontal: 12,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-  },
-  customColorText: { flexShrink: 1, fontSize: 13, fontWeight: "700" },
 });

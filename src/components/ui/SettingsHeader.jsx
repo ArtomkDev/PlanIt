@@ -1,17 +1,21 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, Animated } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet, Animated, Platform } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { CaretLeft } from 'phosphor-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import AppBlur from './AppBlur';
+import AppButton from './AppButton';
+import AppToolbar from './AppToolbar';
 import themes from '../../config/themes';
 import { useScheduleData } from '../../context/ScheduleProvider';
 import { triggerHaptic } from '../../utils/haptics';
 import { t } from '../../utils/i18n';
 import useReducedMotionPreference from '../../hooks/useReducedMotionPreference';
-import { getSettingsHeaderHeight, SETTINGS_HEADER_BODY_HEIGHT } from '../../config/layoutMetrics';
+import { getSettingsHeaderHeight, READING_MAX_WIDTH, SETTINGS_HEADER_BODY_HEIGHT } from '../../config/layoutMetrics';
 
-export default function SettingsHeader({ title, subTitle, subTitleIndex, scrollY, showBackButton = true, rightButton }) {
+export default function SettingsHeader({
+  title, subTitle, subTitleIndex, scrollY, showBackButton = true, rightButton, embedded = false, parentTitle, onBack, contentMaxWidth,
+}) {
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
   const { global, lang } = useScheduleData();
@@ -68,15 +72,15 @@ export default function SettingsHeader({ title, subTitle, subTitleIndex, scrollY
       textTranslate.stopAnimation();
 
       Animated.parallel([
-        Animated.timing(textFade, { toValue: 0, duration: 100, useNativeDriver: true }),
-        Animated.timing(textTranslate, { toValue: exitTo, duration: 100, useNativeDriver: true }),
+        Animated.timing(textFade, { toValue: 0, duration: 100, useNativeDriver: Platform.OS !== 'web' }),
+        Animated.timing(textTranslate, { toValue: exitTo, duration: 100, useNativeDriver: Platform.OS !== 'web' }),
       ]).start(({ finished }) => {
         if (!finished) return;
         setDisplayedSubTitle(subTitle || "");
         textTranslate.setValue(enterFrom); 
         Animated.parallel([
-          Animated.timing(textFade, { toValue: 1, duration: 150, useNativeDriver: true }),
-          Animated.timing(textTranslate, { toValue: 0, duration: 150, useNativeDriver: true }),
+          Animated.timing(textFade, { toValue: 1, duration: 150, useNativeDriver: Platform.OS !== 'web' }),
+          Animated.timing(textTranslate, { toValue: 0, duration: 150, useNativeDriver: Platform.OS !== 'web' }),
         ]).start();
       });
 
@@ -92,8 +96,27 @@ export default function SettingsHeader({ title, subTitle, subTitleIndex, scrollY
 
   const handleGoBack = () => {
     triggerHaptic("navigateBack");
-    navigation.goBack();
+    if (onBack) onBack();
+    else navigation.goBack();
   };
+
+  if (embedded) {
+    return (
+      <View style={[styles.embedded, { borderColor: themeColors.borderColor, backgroundColor: themeColors.backgroundColor }]}>
+        {/* The line under the bar spans the page; the bar itself keeps the title and the actions over the page's own column. */}
+        <AppToolbar
+          themeColors={themeColors}
+          title={title}
+          left={parentTitle && shouldShowBack ? (
+            <AppButton variant="ghost" icon={CaretLeft} themeColors={themeColors} label={parentTitle}
+              accessibilityLabel={t('common.back', lang)} onPress={handleGoBack} style={styles.embeddedBack} />
+          ) : undefined}
+          right={rightButton}
+          style={[styles.embeddedBar, contentMaxWidth && { maxWidth: contentMaxWidth }]}
+        />
+      </View>
+    );
+  }
 
   return (
     <View style={[styles.container, { height: HEADER_HEIGHT, paddingTop: insets.top }]}>
@@ -150,6 +173,9 @@ export default function SettingsHeader({ title, subTitle, subTitleIndex, scrollY
 }
 
 const styles = StyleSheet.create({
+  embedded: { borderBottomWidth: StyleSheet.hairlineWidth },
+  embeddedBar: { width: '100%', alignSelf: 'center', borderBottomWidth: 0 },
+  embeddedBack: { maxWidth: 280 },
   container: {
     position: 'absolute',
     top: 0,
@@ -159,6 +185,9 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-start',
   },
   content: {
+    width: '100%',
+    maxWidth: READING_MAX_WIDTH,
+    alignSelf: 'center',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',

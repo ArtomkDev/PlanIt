@@ -1,6 +1,6 @@
 import TabSwitcher from "../../../../../components/ui/TabSwitcher";
 import React, { useEffect, useState } from "react";
-import { StyleSheet, View, Text, Platform, TouchableOpacity, Modal } from "react-native";
+import { StyleSheet, View, Text, Platform, TouchableOpacity } from "react-native";
 import TextInput from '../../../../../components/ui/AppTextInput';
 import { SheetScrollView } from "../../../../../components/ui/BottomSheet";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -18,15 +18,20 @@ import {
   Bell,
   Plus,
   PencilSimple,
-  CalendarDots
+  CalendarDots,
+  Trash,
 } from "phosphor-react-native";
 
 import SettingsGroup from "../ui/Group";
 import SettingsRow from "../ui/SettingRow";
 import AttachmentManager from "../../../../../components/attachments/AttachmentManager";
 
+import AppButton from "../../../../../components/ui/AppButton";
 import GradientBackground from "../../../../../components/ui/GradientBackground";
+import IconButton from "../../../../../components/ui/IconButton";
 import themes from "../../../../../config/themes";
+import { CONTROL_HEIGHT, RADIUS, SPACE } from "../../../../../config/uiTokens";
+import { getSettingsColumnStyle } from "../../../../../config/layoutMetrics";
 import { getIconComponent } from "../../../../../config/subjectIcons";
 import { useScheduleData } from "../../../../../context/ScheduleProvider";
 import { useAppDialog } from "../../../../../context/AppDialogContext";
@@ -52,6 +57,9 @@ import {
 export default function LessonEditorMainScreen({
   themeColors,
   scrollOffsetRef,
+  split,
+  changesOverlay,
+  onDelete,
   selectedSubjectId,
   currentSubject,
   gradients,
@@ -91,7 +99,8 @@ export default function LessonEditorMainScreen({
   fileLibrary,
   getItemVisual,
   onFileLibraryChange,
-  attachmentStorageLimitBytes
+  attachmentStorageLimitBytes,
+  enableFileDrop,
 }) {
   const { global, lang } = useScheduleData();
   const dialog = useAppDialog();
@@ -132,6 +141,24 @@ export default function LessonEditorMainScreen({
       setCustomSubjectReminderMinutes(String(subjectReminder.minutesBefore));
     }
   }, [currentSubject?.id, subjectReminder?.enabled, subjectReminder?.minutesBefore]);
+
+  // An occupied slot asks for a decision in the shared dialog. Replacing removes the lessons in that slot when saving.
+  useEffect(() => {
+    if (!slotConflict) return undefined;
+    let active = true;
+    const subjects = [...new Set((slotConflict.conflicts || []).map(item => safeGetLabel('subject', item.lesson.subjectId)))].filter(Boolean).join(', ');
+    dialog.choose({
+      title: t('schedule.lesson_editor.slot_occupied_title', lang, { number: slotConflict.slotNumber }),
+      message: [subjects, t('schedule.lesson_editor.slot_occupied_hint', lang), !slotConflict.canSwap && t('schedule.lesson_editor.slot_swap_unavailable', lang)]
+        .filter(Boolean).join('\n\n'),
+      options: [
+        { label: t('schedule.lesson_editor.slot_replace', lang), value: 'replace', destructive: true },
+        ...(slotConflict.canSwap ? [{ label: t('schedule.lesson_editor.slot_swap', lang), value: 'swap' }] : []),
+      ],
+      cancelLabel: t('schedule.lesson_editor.slot_cancel', lang),
+    }).then(action => { if (active) onConflictResolution(action || 'cancel'); });
+    return () => { active = false; };
+  }, [slotConflict]);
 
   const toggleExpand = (field) => {
     const isClosing = expandedField === field;
@@ -339,12 +366,32 @@ export default function LessonEditorMainScreen({
   const cardGradient = currentSubject?.typeColor === "gradient"
     ? gradients.find(item => item.id === currentSubject?.colorGradient) : null;
   const cardColor = themes.accentColors[currentSubject?.color] || currentSubject?.color || themes.accentColors.grey;
+  const scrollContent = [styles.scrollContent, getSettingsColumnStyle(split), {
+    paddingBottom: Math.max(changesOverlay ? 104 : 24, insets.bottom + 16),
+  }];
+  const subjectSettings = (
+    <SettingsGroup title={t('common.subject', lang)} themeColors={themeColors} onReset={selectedSubjectId ? onClearSubject : undefined}>
+      <SettingsRow
+        label={t('common.subject_name', lang)}
+        value={safeGetLabel("subject", selectedSubjectId) || t('schedule.lesson_editor.not_selected', lang)}
+        onPress={() => setActivePicker("subject")}
+        themeColors={themeColors}
+        icon={BookOpen}
+      />
+    </SettingsGroup>
+  );
+  const deleteSettings = onDelete && (
+    <SettingsGroup title={t('settings.sections.danger_zone', lang)} themeColors={themeColors}>
+      <SettingsRow label={t('schedule.lesson_editor.delete_class', lang)} icon={Trash} danger showCaret={false}
+        themeColors={themeColors} onPress={onDelete} skipHaptic />
+    </SettingsGroup>
+  );
 
   if (!selectedSubjectId) {
     return (
       <SheetScrollView
         style={styles.content}
-        contentContainerStyle={[styles.scrollContent, { paddingBottom: Math.max(24, insets.bottom + 16) }]}
+        contentContainerStyle={scrollContent}
         keyboardShouldPersistTaps="handled"
         nestedScrollEnabled
         bounces={false}
@@ -356,18 +403,8 @@ export default function LessonEditorMainScreen({
           <Text style={[styles.introTitle, { color: themeColors.textColor }]}>{t('schedule.lesson_editor.start_with_subject', lang)}</Text>
           <Text style={[styles.introText, { color: themeColors.textColor2 }]}>{t('schedule.lesson_editor.start_with_subject_hint', lang)}</Text>
         </View>
-        <SettingsGroup
-          themeColors={themeColors}
-          title={t('common.subject', lang)}
-        >
-          <SettingsRow
-            label={t('common.subject_name', lang)}
-            value={safeGetLabel("subject", selectedSubjectId) || t('schedule.lesson_editor.not_selected', lang)}
-            onPress={() => setActivePicker("subject")}
-            themeColors={themeColors}
-            icon={BookOpen}
-          />
-        </SettingsGroup>
+        {subjectSettings}
+        {deleteSettings}
       </SheetScrollView>
     );
   }
@@ -375,35 +412,8 @@ export default function LessonEditorMainScreen({
   const { array: teachersArr } = getArrayData("teachers", "people");
   const { array: linksArr } = getArrayData("links", "materials");
 
-  return (
-    <SheetScrollView
-      style={styles.content}
-      contentContainerStyle={[styles.scrollContent, { paddingBottom: Math.max(24, insets.bottom + 16) }]}
-      keyboardShouldPersistTaps="handled"
-      nestedScrollEnabled
-      bounces={false}
-      overScrollMode="never"
-      showsVerticalScrollIndicator={false}
-      automaticallyAdjustKeyboardInsets
-      contentOffset={{ x: 0, y: scrollOffsetRef?.current || 0 }}
-      onScroll={(event) => { if (scrollOffsetRef) scrollOffsetRef.current = event.nativeEvent.contentOffset.y; }}
-      scrollEventThrottle={32}
-    >
-
-      <SettingsGroup
-        themeColors={themeColors}
-        title={t('common.subject', lang)}
-        onReset={onClearSubject}
-      >
-        <SettingsRow
-          label={t('common.subject_name', lang)}
-          value={safeGetLabel("subject", selectedSubjectId) || t('schedule.lesson_editor.not_selected', lang)}
-          onPress={() => setActivePicker("subject")}
-          themeColors={themeColors}
-          icon={BookOpen}
-        />
-      </SettingsGroup>
-
+  const timeSettings = (
+    <>
       <SettingsGroup
         themeColors={themeColors}
         title={t('schedule.main_screen.time', lang)}
@@ -420,28 +430,6 @@ export default function LessonEditorMainScreen({
               setExpandedField(null);
             }} />
         </View>
-        {!!slotConflict && <Modal transparent visible onRequestClose={() => onConflictResolution('cancel')}>
-          <View style={styles.conflictBackdrop}>
-          <View accessibilityViewIsModal style={[styles.slotConflict, { backgroundColor: themeColors.backgroundColor2, borderColor: themeColors.borderColor }]}>
-          <Text accessibilityRole="header" style={{ color: themeColors.textColor, fontWeight: '700' }}>{t('schedule.lesson_editor.slot_occupied_title', lang, { number: slotConflict.slotNumber })}</Text>
-          <Text style={{ color: themeColors.textColor }}>{[...new Set((slotConflict.conflicts || []).map(item => safeGetLabel('subject', item.lesson.subjectId)))].filter(Boolean).join(', ')}</Text>
-          <Text style={{ color: themeColors.textColor2 }}>{t('schedule.lesson_editor.slot_occupied_hint', lang)}</Text>
-          {!slotConflict.canSwap && <Text style={{ color: themeColors.textColor2 }}>{t('schedule.lesson_editor.slot_swap_unavailable', lang)}</Text>}
-          <View style={styles.slotActions}>
-            {['replace', 'swap', 'cancel'].map(action => (
-              <TouchableOpacity key={action} accessibilityRole="button"
-                accessibilityLabel={t(`schedule.lesson_editor.slot_${action}`, lang)}
-                disabled={action === 'swap' && !slotConflict.canSwap}
-                accessibilityState={{ disabled: action === 'swap' && !slotConflict.canSwap }}
-                onPress={() => onConflictResolution(action)}
-                style={[styles.slotAction, { borderColor: themeColors.borderColor, opacity: action === 'swap' && !slotConflict.canSwap ? 0.4 : 1 }]}>
-                <Text style={{ color: themeColors.textColor, fontWeight: '600' }}>{t(`schedule.lesson_editor.slot_${action}`, lang)}</Text>
-              </TouchableOpacity>
-            ))}
-          </View>
-          </View>
-          </View>
-        </Modal>}
         {customTime ? <View>
         <SettingsRow
           label={t('schedule.main_screen.start_time', lang)}
@@ -479,7 +467,7 @@ export default function LessonEditorMainScreen({
               <TouchableOpacity
                 accessibilityRole="button"
                 accessibilityLabel={`${t('schedule.lesson_editor.slot_number', lang, { number: slot.number })}, ${slot.start} – ${slot.end}${slot.occupied ? ', ' + t('schedule.lesson_editor.slot_occupied', lang) : ''}`}
-                accessibilityHint={t('schedule.lesson_editor.slot_edit_hint', lang)}
+                accessibilityHint={t(Platform.OS === 'web' ? 'schedule.lesson_editor.slot_edit_hint_pointer' : 'schedule.lesson_editor.slot_edit_hint', lang)}
                 accessibilityState={{ selected: instanceData.slotNumber === slot.number }}
                 onPress={() => onSlotChange(slot.number)}
                 onLongPress={() => onEditSlot(slot.number)}
@@ -489,15 +477,13 @@ export default function LessonEditorMainScreen({
                 <Text style={{ color: themeColors.textColor2, fontSize: 12 }}>{slot.start} – {slot.end}</Text>
                 {slot.occupied && <Text style={{ color: themeColors.textColor2, fontSize: 12 }}>{t('schedule.lesson_editor.slot_occupied', lang)}</Text>}
               </TouchableOpacity>
-              <TouchableOpacity accessibilityRole="button"
+              <IconButton icon={PencilSimple} iconSize={16} iconColor={themeColors.accentTextColor} themeColors={themeColors}
                 accessibilityLabel={t('schedule.lesson_editor.slot_edit', lang, { number: slot.number })}
-                onPress={() => onEditSlot(slot.number)} style={styles.slotEdit}>
-                <PencilSimple size={16} color={themeColors.accentTextColor} />
-              </TouchableOpacity>
+                onPress={() => onEditSlot(slot.number)} style={styles.slotEdit} />
               </View>
             ))}
           </View>
-          <Text style={[styles.slotHint, { color: themeColors.textColor2 }]}>{t('schedule.lesson_editor.slot_edit_hint', lang)}</Text>
+          <Text style={[styles.slotHint, { color: themeColors.textColor2 }]}>{t(Platform.OS === 'web' ? 'schedule.lesson_editor.slot_edit_hint_pointer' : 'schedule.lesson_editor.slot_edit_hint', lang)}</Text>
           {nextSlot ? <TouchableOpacity accessibilityRole="button"
             accessibilityLabel={`${t('schedule.lesson_editor.slot_add', lang, { number: nextSlot.number })}, ${nextSlot.start} – ${nextSlot.end}`}
             onPress={onAddSlot} activeOpacity={0.7}
@@ -553,7 +539,7 @@ export default function LessonEditorMainScreen({
                     accessibilityLabel={option.label}
                     accessibilityState={{ selected, checked: selected }}
                   >
-                    <Text style={[styles.reminderChoiceText, { color: selected ? "#fff" : themeColors.textColor }]}>
+                    <Text style={[styles.reminderChoiceText, { color: selected ? themeColors.textOnAccent : themeColors.textColor }]}>
                       {option.label}
                     </Text>
                   </TouchableOpacity>
@@ -587,7 +573,7 @@ export default function LessonEditorMainScreen({
                         accessibilityLabel={label}
                         accessibilityState={{ checked: selected }}
                       >
-                        <Text style={[styles.reminderChoiceText, { color: selected ? "#fff" : themeColors.textColor }]}>
+                        <Text style={[styles.reminderChoiceText, { color: selected ? themeColors.textOnAccent : themeColors.textColor }]}>
                           {week}
                         </Text>
                       </TouchableOpacity>
@@ -604,6 +590,11 @@ export default function LessonEditorMainScreen({
         )}
       </SettingsGroup>
 
+    </>
+  );
+
+  const detailsSettings = (
+    <>
       <SettingsGroup
         themeColors={themeColors}
         title={t('common.class_type', lang)}
@@ -645,23 +636,16 @@ export default function LessonEditorMainScreen({
         showScopeToggle scope={scopes.people} onScopeChange={(scope) => onScopeChange('people', scope)} onAdd={() => setActivePicker('teacher', teachersArr.length)}
       >
         {teachersArr.length === 0 ? (
-           <TouchableOpacity
-             style={styles.emptyContainer}
-             onPress={() => {
-               triggerHaptic("open");
-               setActivePicker('teacher', teachersArr.length);
-             }}
-             activeOpacity={0.72}
-             accessibilityRole="button"
-             accessibilityLabel={t('schedule.lesson_editor.add_teacher', lang)}
-           >
-               <View style={[styles.emptyAddIcon, { backgroundColor: themeColors.accentColor + "15" }]}>
-                   <Plus size={18} color={themeColors.accentTextColor} weight="bold" />
-               </View>
-               <Text style={[styles.emptyText, { color: themeColors.accentTextColor }]}>
-                   {t('schedule.lesson_editor.add_teacher', lang)}
-               </Text>
-           </TouchableOpacity>
+           <AppButton
+             variant="ghost"
+             icon={Plus}
+             label={t('schedule.lesson_editor.add_teacher', lang)}
+             onPress={() => setActivePicker('teacher', teachersArr.length)}
+             haptic="open"
+             themeColors={themeColors}
+             fullWidth
+             style={styles.emptyAction}
+           />
         ) : (
             teachersArr.map((id, index) => {
                 const visual = getItemVisual?.("teacher", id);
@@ -689,23 +673,16 @@ export default function LessonEditorMainScreen({
         showScopeToggle scope={scopes.materials} onScopeChange={(scope) => onScopeChange('materials', scope)} onAdd={() => setActivePicker('link', linksArr.length)}
       >
         {linksArr.length === 0 ? (
-           <TouchableOpacity
-             style={styles.emptyContainer}
-             onPress={() => {
-               triggerHaptic("open");
-               setActivePicker('link', linksArr.length);
-             }}
-             activeOpacity={0.72}
-             accessibilityRole="button"
-             accessibilityLabel={t('schedule.lesson_editor.add_link', lang)}
-           >
-               <View style={[styles.emptyAddIcon, { backgroundColor: themeColors.accentColor + "15" }]}>
-                   <Plus size={18} color={themeColors.accentTextColor} weight="bold" />
-               </View>
-               <Text style={[styles.emptyText, { color: themeColors.accentTextColor }]}>
-                   {t('schedule.lesson_editor.add_link', lang)}
-               </Text>
-           </TouchableOpacity>
+           <AppButton
+             variant="ghost"
+             icon={Plus}
+             label={t('schedule.lesson_editor.add_link', lang)}
+             onPress={() => setActivePicker('link', linksArr.length)}
+             haptic="open"
+             themeColors={themeColors}
+             fullWidth
+             style={styles.emptyAction}
+           />
         ) : (
             linksArr.map((id, index) => {
                 const visual = getItemVisual?.("link", id);
@@ -733,6 +710,7 @@ export default function LessonEditorMainScreen({
         showScopeToggle scope={scopes.attachments} onScopeChange={(scope) => onScopeChange('attachments', scope)}
       >
         <AttachmentManager
+          enableFileDrop={enableFileDrop}
           attachments={attachments}
           onChange={onAttachmentsChange}
           onRemoveStoredAttachment={onRemoveStoredAttachment}
@@ -749,6 +727,11 @@ export default function LessonEditorMainScreen({
         />
       </SettingsGroup>
 
+    </>
+  );
+
+  const preferencesSettings = (
+    <>
       <SettingsGroup
         themeColors={themeColors}
         title={t('schedule.reminders.title', lang)}
@@ -790,7 +773,7 @@ export default function LessonEditorMainScreen({
                     accessibilityLabel={option.label}
                     accessibilityState={{ selected, checked: selected }}
                   >
-                    <Text style={[styles.reminderChoiceText, { color: selected ? "#fff" : themeColors.textColor }]}>
+                    <Text style={[styles.reminderChoiceText, { color: selected ? themeColors.textOnAccent : themeColors.textColor }]}>
                       {option.label}
                     </Text>
                   </TouchableOpacity>
@@ -824,14 +807,13 @@ export default function LessonEditorMainScreen({
         themeColors={themeColors}
         title={t("settings.sections.appearance", lang)}
       >
-        <TouchableOpacity onPress={onEditSubjectColor} accessibilityRole="button" accessibilityLabel={t('common.card_color', lang)} activeOpacity={0.8} style={{ margin: 8, borderRadius: 12, overflow: 'hidden' }}>
-          <GradientBackground gradient={cardGradient} fallbackColor={cardColor} style={{ minHeight: 48, padding: 12 }}>
-            <View style={{ backgroundColor: 'rgba(0,0,0,0.65)', alignSelf: 'flex-start', borderRadius: 8, padding: 6, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              <Palette size={20} color="#fff" />
-              <Text style={{ color: '#fff', fontSize: 15, fontWeight: '600' }}>{t('common.card_color', lang)}</Text>
-            </View>
-          </GradientBackground>
-        </TouchableOpacity>
+        <SettingsRow
+          label={t('common.card_color', lang)}
+          rightContent={<GradientBackground gradient={cardGradient} fallbackColor={cardColor} style={styles.colorPreview} />}
+          onPress={onEditSubjectColor}
+          themeColors={themeColors}
+          icon={Palette}
+        />
         <SettingsRow
           label={t('schedule.main_screen.subject_icon', lang)}
           rightContent={renderIconValue()}
@@ -840,20 +822,37 @@ export default function LessonEditorMainScreen({
           icon={ImageIcon}
         />
       </SettingsGroup>
+    </>
+  );
 
+  return (
+    <SheetScrollView
+      style={styles.content}
+      contentContainerStyle={scrollContent}
+      keyboardShouldPersistTaps="handled"
+      nestedScrollEnabled
+      bounces={false}
+      overScrollMode="never"
+      automaticallyAdjustKeyboardInsets
+      contentOffset={{ x: 0, y: scrollOffsetRef?.current || 0 }}
+      onScroll={(event) => { if (scrollOffsetRef) scrollOffsetRef.current = event.nativeEvent.contentOffset.y; }}
+      scrollEventThrottle={32}
+    >
+      {split ? (
+        <View style={styles.columns}>
+          <View style={styles.column}>{subjectSettings}{detailsSettings}{deleteSettings}</View>
+          <View style={styles.column}>{timeSettings}{preferencesSettings}</View>
+        </View>
+      ) : <>{subjectSettings}{timeSettings}{detailsSettings}{preferencesSettings}{deleteSettings}</>}
     </SheetScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  conflictBackdrop: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 24, backgroundColor: 'rgba(0,0,0,0.5)' },
-  slotConflict: { width: '100%', maxWidth: 460, padding: 20, borderRadius: 16, borderWidth: 1, gap: 12 },
-  slotActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  slotAction: { minHeight: 44, paddingHorizontal: 12, justifyContent: 'center', borderWidth: 1, borderRadius: 10 },
   slotGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingVertical: 12 },
   slotOption: { flexBasis: '45%', flexGrow: 1, minWidth: 0, borderWidth: 1, borderRadius: 12 },
   slotSelect: { minHeight: 64, padding: 10, gap: 4 },
-  slotEdit: { position: 'absolute', top: 0, right: 0, width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  slotEdit: { position: 'absolute', top: 0, right: 0 },
   addSlot: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, padding: 12, borderWidth: 1, borderRadius: 12 },
   slotHint: { fontSize: 13, lineHeight: 18, paddingVertical: 4 },
   content: { flex: 1 },
@@ -862,11 +861,10 @@ const styles = StyleSheet.create({
   introText: { fontSize: 15, lineHeight: 22, textAlign: 'center' },
   scrollContent: {
     paddingHorizontal: 16,
-    paddingTop: 12,
-    width: '100%',
-    maxWidth: 720,
-    alignSelf: 'center',
+    paddingTop: 16,
   },
+  columns: { flexDirection: 'row', alignItems: 'flex-start', gap: 20 },
+  column: { flex: 1, minWidth: 0 },
   recurrenceHelp: {
     fontSize: 13,
     lineHeight: 18,
@@ -893,8 +891,8 @@ const styles = StyleSheet.create({
   },
   reminderChoice: {
     minWidth: 64,
-    minHeight: 44,
-    borderRadius: 10,
+    minHeight: CONTROL_HEIGHT.md,
+    borderRadius: RADIUS.control,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
@@ -938,22 +936,5 @@ const styles = StyleSheet.create({
     height: 34,
     borderRadius: 8,
   },
-  emptyContainer: {
-    paddingVertical: 14,
-    paddingHorizontal: 16,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-  },
-  emptyAddIcon: {
-    width: 32,
-    height: 32,
-    borderRadius: 8,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  emptyText: {
-    fontSize: 15,
-    fontWeight: "700",
-  }
+  emptyAction: { margin: SPACE.sm },
 });

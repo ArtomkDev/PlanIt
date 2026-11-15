@@ -6,12 +6,17 @@ import {
   View,
   useWindowDimensions,
 } from "react-native";
-import { Check, PlusCircle, X } from "phosphor-react-native";
+import { Check, DownloadSimple, GearSix, Plus, PlusCircle, SlidersHorizontal } from "phosphor-react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import BottomSheet, { SheetScrollView } from "../../../components/ui/BottomSheet";
+import CloseButton from "../../../components/ui/CloseButton";
+import IconButton from "../../../components/ui/IconButton";
+import MenuItem from "../../../components/ui/MenuItem";
 import ScheduleIcon from "../../../components/ScheduleIcon";
 import themes from "../../../config/themes";
+import { SURFACE } from "../../../config/uiTokens";
+import { useBottomSheetPresentation } from "../../../context/BottomSheetPresentationContext";
 import { useScheduleActions, useScheduleData } from "../../../context/ScheduleProvider";
 import { triggerHaptic } from "../../../utils/haptics";
 import { t } from "../../../utils/i18n";
@@ -27,14 +32,20 @@ export default function SchedulePickerSheet({
   onEditSchedule,
   onAddSchedule,
   onSelectSchedule,
+  onManageSchedules,
+  onImportSchedule,
   selectedScheduleId,
   variant = "home",
   testID = "schedule-picker-sheet",
+  anchorRef,
 }) {
   const { global, schedules, lang } = useScheduleData();
   const { setGlobalDraft } = useScheduleActions();
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
+  // Next to its anchor the picker is a plain menu: no title, hint or close button.
+  const { usesDialogs } = useBottomSheetPresentation();
+  const popover = usesDialogs && !!anchorRef;
 
   const [mode, accent] = global?.theme || ["light", "blue"];
   const themeColors = themes.getColors(mode, accent);
@@ -83,6 +94,17 @@ export default function SchedulePickerSheet({
     onEditSchedule?.(scheduleId);
   };
 
+  const handleImportSchedule = () => {
+    triggerHaptic("open");
+    onClose();
+    onImportSchedule();
+  };
+
+  const handleManageSchedules = () => {
+    onClose();
+    onManageSchedules();
+  };
+
   const snapPoints = [Math.min(height * 0.42, 360), Math.min(height * 0.72, 560)];
 
   return (
@@ -92,17 +114,20 @@ export default function SchedulePickerSheet({
       snapPoints={snapPoints}
       initialSnapIndex={1}
       maxWidth={640}
+      anchorRef={anchorRef}
+      popoverWidth={SURFACE.popoverWidth.md}
+      popoverPlacement="beside"
       backgroundColor={themeColors.backgroundColor2}
       handleColor={themeColors.textColor3}
       accessibilityLabel={t(titleKey, lang)}
       closeAccessibilityLabel={t("common.close", lang)}
       testID={testID}
-      contentStyle={[
+      contentStyle={popover ? styles.popoverContent : [
         styles.sheetContent,
         { paddingBottom: Math.max(insets.bottom, 16) },
       ]}
     >
-          <View style={styles.header}>
+          {!popover && <View style={styles.header}>
             <View style={styles.headerCopy}>
               <Text style={[styles.title, { color: themeColors.textColor }]}>
                 {t(titleKey, lang)}
@@ -112,26 +137,59 @@ export default function SchedulePickerSheet({
               </Text>
             </View>
 
-            <TouchableOpacity
-              accessibilityRole="button"
+            <CloseButton
+              themeColors={themeColors}
               accessibilityLabel={t("common.close", lang)}
               onPress={handleClose}
-              activeOpacity={0.7}
-              style={[styles.closeButton, { backgroundColor: themeColors.backgroundColor3 }]}
-            >
-              <X size={20} color={themeColors.textColor} weight="bold" />
-            </TouchableOpacity>
-          </View>
+              style={styles.closeButton}
+            />
+          </View>}
 
           <SheetScrollView
             style={styles.list}
-            contentContainerStyle={styles.listContent}
+            contentContainerStyle={popover ? styles.popoverList : styles.listContent}
             showsVerticalScrollIndicator={false}
           >
             {schedules.map((item) => {
               const isActive = item.id === (selectedScheduleId ?? global?.currentScheduleId);
               const name = getScheduleDisplayName(item, lang);
               const itemColor = resolveScheduleColor(item, themeColors.accentColor);
+
+              if (popover) {
+                return (
+                  <View key={item.id} style={styles.popoverRow}>
+                    <MenuItem
+                      accessibilityRole="radio"
+                      accessibilityState={{ checked: isActive, selected: isActive }}
+                      label={name}
+                      themeColors={themeColors}
+                      onPress={() => selectSchedule(item.id)}
+                      style={[styles.popoverOption, isActive && { backgroundColor: scheduleColorWithAlpha(itemColor, 0.14) }]}
+                      renderIcon={() => (
+                        <ScheduleIcon
+                          icon={item.icon}
+                          name={name}
+                          size={28}
+                          iconSize={16}
+                          backgroundColor={scheduleColorWithAlpha(itemColor, 0.16)}
+                          color={itemColor}
+                        />
+                      )}
+                    >
+                      {isActive && <Check size={16} color={itemColor} weight="bold" />}
+                    </MenuItem>
+                    {!!onEditSchedule && (
+                      <IconButton
+                        icon={GearSix}
+                        iconColor={themeColors.textColor2}
+                        themeColors={themeColors}
+                        accessibilityLabel={t("schedule.header.schedule_settings", lang, { name })}
+                        onPress={() => onEditSchedule(item.id)}
+                      />
+                    )}
+                  </View>
+                );
+              }
 
               return (
                 <TouchableOpacity
@@ -181,7 +239,37 @@ export default function SchedulePickerSheet({
               );
             })}
 
-            {!!onAddSchedule && (
+            {popover && (!!onAddSchedule || !!onImportSchedule || !!onManageSchedules) && (
+              <View style={[styles.popoverFooter, { borderTopColor: themeColors.borderColor }]}>
+                {!!onAddSchedule && (
+                  <MenuItem
+                    accent
+                    label={t("settings.schedule_switcher.create_schedule", lang)}
+                    themeColors={themeColors}
+                    onPress={handleAddSchedule}
+                    renderIcon={({ color, size }) => <Plus size={size} color={color} weight="bold" />}
+                  />
+                )}
+                {!!onImportSchedule && (
+                  <MenuItem
+                    label={t("share.import_new", lang)}
+                    themeColors={themeColors}
+                    onPress={handleImportSchedule}
+                    renderIcon={({ color, size }) => <DownloadSimple size={size} color={color} />}
+                  />
+                )}
+                {!!onManageSchedules && (
+                  <MenuItem
+                    label={t("schedule.header.manage_schedules", lang)}
+                    themeColors={themeColors}
+                    onPress={handleManageSchedules}
+                    renderIcon={({ color, size }) => <SlidersHorizontal size={size} color={color} />}
+                  />
+                )}
+              </View>
+            )}
+
+            {!popover && !!onAddSchedule && (
               <TouchableOpacity
                 accessibilityRole="button"
                 accessibilityLabel={t("settings.schedule_switcher.add_new", lang)}
@@ -217,6 +305,9 @@ const styles = StyleSheet.create({
   sheetContent: {
     paddingHorizontal: 16,
   },
+  popoverContent: {
+    padding: 6,
+  },
   header: {
     flexDirection: "row",
     alignItems: "center",
@@ -236,11 +327,6 @@ const styles = StyleSheet.create({
     marginTop: 3,
   },
   closeButton: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    alignItems: "center",
-    justifyContent: "center",
     marginLeft: 12,
   },
   list: {
@@ -295,5 +381,23 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 16,
     fontWeight: "800",
+  },
+  popoverList: {
+    gap: 2,
+  },
+  popoverRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+  },
+  popoverOption: {
+    flex: 1,
+    minWidth: 0,
+  },
+  popoverFooter: {
+    marginTop: 6,
+    paddingTop: 6,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    gap: 2,
   },
 });

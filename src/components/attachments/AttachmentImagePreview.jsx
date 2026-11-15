@@ -1852,8 +1852,8 @@ export default function AttachmentImagePreview({
               )}
               {!!errorLabel && (
                 <View style={styles.errorRow}>
-                  <WarningCircle size={14} color="#FF453A" weight="bold" />
-                  <Text style={styles.errorText} numberOfLines={1}>
+                  <WarningCircle size={14} color={themeColors?.dangerColor} weight="bold" />
+                  <Text style={[styles.errorText, { color: themeColors?.dangerColor }]} numberOfLines={1}>
                     {errorLabel}
                   </Text>
                 </View>
@@ -2062,7 +2062,6 @@ const styles = StyleSheet.create({
   errorText: {
     flexShrink: 1,
     minWidth: 0,
-    color: "#FF453A",
     fontSize: 12,
     lineHeight: 16,
     fontWeight: "700",

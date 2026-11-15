@@ -1,16 +1,24 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AccessibilityInfo,
   Animated,
   Linking,
+  Modal,
   Pressable,
   StyleSheet,
   Text,
   useWindowDimensions,
   View,
 } from 'react-native';
-import { ArrowRight, Cookie, X } from 'phosphor-react-native';
+import { ArrowRight, Cookie } from 'phosphor-react-native';
 
+import AppButton from '../ui/AppButton';
+import CloseButton from '../ui/CloseButton';
+import DialogCard, { DialogScrim, getDialogMotionStyle } from '../ui/DialogCard';
+import { DURATION, EXIT_DURATION } from '../../config/motion';
+import { RADIUS, SHADOW, SURFACE } from '../../config/uiTokens';
+import usePresence from '../../hooks/usePresence';
+import useReducedMotionPreference from '../../hooks/useReducedMotionPreference';
 import {
   readCookieConsent,
   saveCookieConsent,
@@ -23,7 +31,6 @@ import { getLegalDocumentBrowserUrl } from '../../utils/legalDocumentLinks';
 // planitflow.com palette: the banner looks the same in the web app and on the website.
 const PALETTE = {
   light: {
-    bg: '#f7f7fa',
     surface: '#ffffff',
     surfaceMuted: '#f5f5f8',
     text: '#18181b',
@@ -33,10 +40,8 @@ const PALETTE = {
     brand: '#f45b8a',
     brandStrong: '#b92f60',
     brandSoft: '#fbe7ee',
-    shadow: 'rgba(24, 24, 39, 0.12)',
   },
   dark: {
-    bg: '#09090b',
     surface: '#18181b',
     surfaceMuted: '#27272a',
     text: '#fafafa',
@@ -46,9 +51,18 @@ const PALETTE = {
     brand: '#3ef7d2',
     brandStrong: '#82ffe6',
     brandSoft: '#0d332e',
-    shadow: 'rgba(0, 0, 0, 0.55)',
   },
 };
+
+const SCRIM_COLOR = `rgba(0, 0, 0, ${SURFACE.scrimOpacity})`;
+
+// The shared buttons read their colors from an app theme; this gives them the website palette instead.
+const getButtonTheme = (palette) => ({
+  backgroundColor3: palette.surfaceMuted,
+  textColor: palette.text,
+  textColor2: palette.muted,
+  hoverColor: `${palette.text}0F`,
+});
 
 function ConsentCategory({ title, description, badge, isBadgeActive, palette, isLast }) {
   return (
@@ -77,8 +91,16 @@ export default function CookieConsentBanner({ lang = 'en', isDark = false }) {
   const [consent, setConsent] = useState(() => readCookieConsent());
   const [isPreferenceEditorOpen, setIsPreferenceEditorOpen] = useState(false);
   const appearance = useRef(new Animated.Value(0)).current;
+  const reduceMotion = useReducedMotionPreference();
+  // Stays mounted until the dialog has faded out, so the banner returns only after it is gone.
+  const preferences = usePresence(isPreferenceEditorOpen, {
+    enterDuration: DURATION.slow,
+    exitDuration: EXIT_DURATION.slow,
+    reduceMotion,
+  });
+  const buttonTheme = useMemo(() => getButtonTheme(palette), [palette]);
   const isWide = width >= 640;
-  const shouldShow = !consent || isPreferenceEditorOpen;
+  const showBanner = !consent && !preferences.mounted;
 
   useEffect(() => {
     const unsubscribeConsent = subscribeToCookieConsent((nextConsent) => {
@@ -95,7 +117,7 @@ export default function CookieConsentBanner({ lang = 'en', isDark = false }) {
   }, []);
 
   useEffect(() => {
-    if (!shouldShow) {
+    if (!showBanner) {
       appearance.setValue(0);
       return undefined;
     }
@@ -116,53 +138,42 @@ export default function CookieConsentBanner({ lang = 'en', isDark = false }) {
       isActive = false;
       animation?.stop();
     };
-  }, [appearance, shouldShow]);
+  }, [appearance, showBanner]);
+
+  const closePreferences = () => setIsPreferenceEditorOpen(false);
 
   const chooseAnalytics = (status) => {
     const nextConsent = saveCookieConsent(status);
     setConsent(nextConsent);
-    setIsPreferenceEditorOpen(false);
+    closePreferences();
   };
 
-  if (!shouldShow) return null;
+  if (!showBanner && !preferences.mounted) return null;
 
+  const title = t('cookie_consent.title', lang);
   const analyticsBadge = !consent
     ? t('cookie_consent.analytics_optional', lang)
     : t(consent.analytics === 'granted' ? 'cookie_consent.analytics_on' : 'cookie_consent.analytics_off', lang);
+  const surfaceStyle = { backgroundColor: palette.surface, borderColor: palette.border };
 
-  return (
-    <Animated.View
-      style={[
-        styles.banner,
-        isWide ? styles.bannerWide : styles.bannerNarrow,
-        {
-          backgroundColor: palette.surface,
-          borderColor: palette.border,
-          boxShadow: `0 28px 70px -36px ${palette.shadow}`,
-          opacity: appearance,
-          transform: [{ translateY: appearance.interpolate({ inputRange: [0, 1], outputRange: [24, 0] }) }],
-        },
-      ]}
-      accessibilityRole="alert"
-      accessibilityLiveRegion="polite"
-    >
+  const content = (
+    <>
       <View style={styles.header}>
         <View style={[styles.iconTile, { backgroundColor: palette.brandSoft }]}>
           <Cookie size={24} weight="duotone" color={palette.brand} />
         </View>
         <Text style={[styles.title, { color: palette.text }]} accessibilityRole="header">
-          {t('cookie_consent.title', lang)}
+          {title}
         </Text>
-        {consent ? (
-          <Pressable
-            onPress={() => setIsPreferenceEditorOpen(false)}
-            style={({ hovered }) => [styles.closeButton, hovered && { backgroundColor: palette.surfaceMuted }]}
-            accessibilityRole="button"
+        {preferences.mounted && (
+          <CloseButton
+            themeColors={buttonTheme}
+            iconColor={palette.muted}
             accessibilityLabel={t('cookie_consent.close', lang)}
-          >
-            <X size={18} weight="bold" color={palette.muted} />
-          </Pressable>
-        ) : null}
+            onPress={closePreferences}
+            style={styles.closeButton}
+          />
+        )}
       </View>
 
       <Text style={[styles.description, { color: palette.muted }]}>
@@ -192,17 +203,14 @@ export default function CookieConsentBanner({ lang = 'en', isDark = false }) {
           { status: 'denied', label: t('cookie_consent.reject', lang) },
           { status: 'granted', label: t('cookie_consent.accept', lang) },
         ].map(({ status, label }) => (
-          <Pressable
+          <AppButton
             key={status}
+            label={label}
+            variant="secondary"
+            themeColors={buttonTheme}
+            style={[styles.choiceButton, { borderColor: palette.borderStrong }]}
             onPress={() => chooseAnalytics(status)}
-            style={({ hovered }) => [
-              styles.choiceButton,
-              { backgroundColor: hovered ? palette.bg : palette.surfaceMuted, borderColor: palette.borderStrong },
-            ]}
-            accessibilityRole="button"
-          >
-            <Text style={[styles.choiceButtonText, { color: palette.text }]}>{label}</Text>
-          </Pressable>
+          />
         ))}
       </View>
 
@@ -221,24 +229,71 @@ export default function CookieConsentBanner({ lang = 'en', isDark = false }) {
           );
         }}
       </Pressable>
+    </>
+  );
+
+  if (preferences.mounted) {
+    return (
+      <Modal transparent visible animationType="none" onRequestClose={closePreferences} aria-label={title}>
+        <View style={styles.dialogLayout}>
+          <DialogScrim progress={preferences.progress} color={SCRIM_COLOR} onPress={closePreferences} />
+          <DialogCard
+            as={Animated.View}
+            surface
+            wide={false}
+            style={[styles.card, styles.dialog, surfaceStyle, getDialogMotionStyle(preferences.progress, reduceMotion)]}
+          >
+            {content}
+          </DialogCard>
+        </View>
+      </Modal>
+    );
+  }
+
+  return (
+    <Animated.View
+      style={[
+        styles.card,
+        styles.banner,
+        isWide ? styles.bannerWide : styles.bannerNarrow,
+        surfaceStyle,
+        {
+          opacity: appearance,
+          transform: [{ translateY: appearance.interpolate({ inputRange: [0, 1], outputRange: [24, 0] }) }],
+        },
+      ]}
+      accessibilityRole="alert"
+      accessibilityLiveRegion="polite"
+    >
+      {content}
     </Animated.View>
   );
 }
 
 const styles = StyleSheet.create({
-  banner: {
-    position: 'fixed',
-    zIndex: 10000,
+  card: {
     maxHeight: 'calc(100dvh - 32px)',
     overflowY: 'auto',
     padding: 20,
-    borderRadius: 24,
-    borderWidth: 1,
   },
+  banner: {
+    position: 'fixed',
+    zIndex: 10000,
+    borderRadius: RADIUS.surface,
+    borderWidth: StyleSheet.hairlineWidth,
+    boxShadow: SHADOW.popover.web,
+  },
+  dialogLayout: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 16,
+  },
+  dialog: { width: '100%', maxWidth: SURFACE.dialogWidth.sm, overscrollBehavior: 'contain' },
   bannerWide: {
     left: 24,
     bottom: 24,
-    width: 420,
+    width: SURFACE.popoverWidth.lg,
   },
   bannerNarrow: {
     left: 16,
@@ -253,7 +308,7 @@ const styles = StyleSheet.create({
   iconTile: {
     width: 44,
     height: 44,
-    borderRadius: 14,
+    borderRadius: RADIUS.card,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -264,14 +319,8 @@ const styles = StyleSheet.create({
     fontWeight: '900',
     letterSpacing: -0.4,
   },
-  closeButton: {
-    width: 36,
-    height: 36,
-    marginRight: -6,
-    borderRadius: 999,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
+  // The 44px button reaches into the card padding so its icon keeps the position the smaller one had.
+  closeButton: { marginRight: -10 },
   description: {
     marginTop: 12,
     fontSize: 14,
@@ -280,7 +329,7 @@ const styles = StyleSheet.create({
   categories: {
     marginTop: 16,
     paddingHorizontal: 14,
-    borderRadius: 16,
+    borderRadius: RADIUS.card,
     borderWidth: 1,
   },
   category: {
@@ -318,20 +367,11 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     gap: 8,
   },
+  // The border keeps the muted fill readable on the white card of the website palette.
   choiceButton: {
     flexGrow: 1,
     flexBasis: 140,
-    minHeight: 44,
-    paddingHorizontal: 16,
-    borderRadius: 14,
     borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  choiceButtonText: {
-    fontSize: 14,
-    fontWeight: '700',
-    textAlign: 'center',
   },
   policyLink: {
     alignSelf: 'flex-start',

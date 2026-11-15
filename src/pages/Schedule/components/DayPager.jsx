@@ -24,12 +24,13 @@ const IS_ANDROID = Platform.OS === "android";
 const SWIPE_THRESHOLD = 0.22;
 const VERTICAL_TOLERANCE = 12;
 const DAY_BUFFER_RADIUS = 2;
+const TRACK_PAGES = DAY_BUFFER_RADIUS * 2 + 1;
 // Cached history pages outside the required window keep their state but drop
 // their native views once idle: every mounted view costs layout and ads SDK
 // viewability walks, and gestures can only reach required pages.
 const CONTENT_RELEASE_DELAY = 1500;
 
-const PagerPage = memo(function PagerPage({ page, width, viewportWidth, phase, moving, center, active, retained, renderDay, onPageLayout, weekTransition, weekProgress }) {
+const PagerPage = memo(function PagerPage({ page, width, phase, moving, center, active, retained, renderDay, onPageLayout, weekTransition, weekProgress }) {
   const { position, timestamp } = page;
   const day = getCalendarDayNumber(timestamp);
   const [decorationsReady, setDecorationsReady] = useState(false);
@@ -61,16 +62,18 @@ const PagerPage = memo(function PagerPage({ page, width, viewportWidth, phase, m
       const offset = (day - weekTransition.value.origin) / 7;
       return {
         opacity: Number.isInteger(offset) ? 1 : 0,
-        transform: [{ translateX: (offset - weekProgress.value + DAY_BUFFER_RADIUS) * width.value }],
+        transform: [{ translateX: (offset - weekProgress.value) * width.value }],
       };
     }
-    return { opacity: 1, transform: [{ translateX: (position - center.value + DAY_BUFFER_RADIUS) * width.value }] };
+    // Resting neighbours stay hidden, so a width the UI has not caught up with yet cannot reveal them.
+    const visible = position === center.value || phase.value !== IDLE && width.value > 0;
+    return { opacity: visible ? 1 : 0, transform: [{ translateX: (position - center.value) * width.value }] };
   });
 
   return (
     <Animated.View
       onLayout={(event) => onPageLayout(timestamp, event.nativeEvent.layout.width)}
-      style={[styles.page, { width: viewportWidth }, style]}
+      style={[styles.page, style]}
       pointerEvents={active ? "auto" : "none"}
       accessibilityElementsHidden={!active}
       importantForAccessibility={active ? "auto" : "no-hide-descendants"}
@@ -324,7 +327,8 @@ const DayPager = memo(forwardRef(function DayPager({ date, onDateChange, renderD
   }, [dateTimestamp, navigateToDate]);
 
   const targetPage = window.pages.find((page) => page.position === window.target);
-  const targetReady = !targetPage || measuredPages.current.get(targetPage.timestamp) === viewportWidth;
+  // Percentage page widths may differ from the viewport's by a rounding fraction.
+  const targetReady = !targetPage || Math.abs((measuredPages.current.get(targetPage.timestamp) ?? 0) - viewportWidth) < 1;
 
   useLayoutEffect(() => {
     if (viewportWidth <= 0) return;
@@ -339,16 +343,6 @@ const DayPager = memo(forwardRef(function DayPager({ date, onDateChange, renderD
     const pages = window.pages.map(({ timestamp, position }) => ({ timestamp, position, day: getCalendarDayNumber(timestamp) }));
     runOnUI(() => {
       cancelAnimation(camera);
-      if (width.value !== viewportWidth) {
-        if (weekTransition?.value.active) {
-          cancelAnimation(weekProgress);
-          weekTransition.value = { ...weekTransition.value, active: false };
-        }
-        layoutEpoch.value += 1;
-        pendingSteps.value = 0;
-        queuedGesture.value = false;
-      }
-      width.value = viewportWidth;
       center.value = nextCenter;
       revision.value = nextRevision;
       mountedPages.value = pages;
@@ -364,7 +358,7 @@ const DayPager = memo(forwardRef(function DayPager({ date, onDateChange, renderD
         phase.value = IDLE;
       }
     })();
-  }, [animateTo, camera, center, committedWeekId, layoutEpoch, mountedPages, pendingSteps, phase, queuedGesture, revision, targetReady, viewportWidth, weekProgress, weekTransition, width, window]);
+  }, [animateTo, camera, center, committedWeekId, mountedPages, phase, revision, targetReady, viewportWidth, weekTransition, window]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -381,11 +375,26 @@ const DayPager = memo(forwardRef(function DayPager({ date, onDateChange, renderD
     if (nextWidth <= 0 || nextWidth === widthRef.current) return;
     widthRef.current = nextWidth;
     const current = windowRef.current;
+    const shownCenter = current.center;
+    // A new width stops animations and queued input on the next UI frame instead of after React re-renders.
+    runOnUI(() => {
+      cancelAnimation(camera);
+      if (weekTransition?.value.active) {
+        cancelAnimation(weekProgress);
+        weekTransition.value = { ...weekTransition.value, active: false };
+      }
+      layoutEpoch.value += 1;
+      pendingSteps.value = 0;
+      queuedGesture.value = false;
+      phase.value = COMMITTING;
+      width.value = nextWidth;
+      camera.value = shownCenter;
+    })();
     publishWindow(createDayWindow(
       current.timestamp, current.center, ++revisionRef.current, current.pages,
     ));
     setViewportWidth(nextWidth);
-  }, [publishWindow]);
+  }, [camera, layoutEpoch, pendingSteps, phase, publishWindow, queuedGesture, weekProgress, weekTransition, width]);
 
   const pan = useMemo(() => Gesture.Pan()
     .enabled(viewportWidth > 0)
@@ -448,17 +457,13 @@ const DayPager = memo(forwardRef(function DayPager({ date, onDateChange, renderD
   return (
     <GestureDetector gesture={pan} touchAction="pan-y">
       <View style={styles.viewport} onLayout={handleLayout}>
-        <Animated.View testID="day-pager-track" pointerEvents="box-none" style={[
-          styles.track,
-          { left: -DAY_BUFFER_RADIUS * viewportWidth, width: (DAY_BUFFER_RADIUS * 2 + 1) * viewportWidth },
-          trackStyle,
-        ]}>
-          {viewportWidth > 0 && window.pages.map((page) => (
+        <Animated.View testID="day-pager-track" pointerEvents="box-none" style={[styles.track, trackStyle]}>
+          {/* Neighbours need the measured width to move; the shown day is laid out without it. */}
+          {window.pages.filter((page) => viewportWidth > 0 || page.position === window.center).map((page) => (
             <PagerPage
               key={page.key}
               page={page}
               width={width}
-              viewportWidth={viewportWidth}
               phase={phase}
               moving={moving}
               center={center}
@@ -480,6 +485,7 @@ export default DayPager;
 
 const styles = StyleSheet.create({
   viewport: { flex: 1, overflow: "hidden" },
-  track: { position: "absolute", top: 0, bottom: 0 },
-  page: { position: "absolute", left: 0, top: 0, bottom: 0 },
+  // Percentages follow the viewport in the same layout pass, so the shown day never waits for onLayout.
+  track: { position: "absolute", top: 0, bottom: 0, left: `${-DAY_BUFFER_RADIUS * 100}%`, width: `${TRACK_PAGES * 100}%` },
+  page: { position: "absolute", top: 0, bottom: 0, left: `${DAY_BUFFER_RADIUS * 100 / TRACK_PAGES}%`, width: `${100 / TRACK_PAGES}%` },
 });

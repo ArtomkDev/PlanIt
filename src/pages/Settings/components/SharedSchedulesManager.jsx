@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
+import { View, Text, StyleSheet, Pressable, ScrollView } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { ArrowClockwise, Check, Copy, Eye, ShareNetwork } from 'phosphor-react-native';
 import { useScheduleData } from '../../../context/ScheduleProvider';
@@ -7,6 +7,9 @@ import useSharedScheduleActions from '../../../hooks/useSharedScheduleActions';
 import useSharedScheduleClock from '../../../hooks/useSharedScheduleClock';
 import { createSharedScheduleLink, getSharedScheduleStatus, getSharedScheduleTimestamp, getUserSharedSchedules } from '../../../services/shareService';
 import SettingsScreenLayout from '../../../layouts/SettingsScreenLayout';
+import { useSettingsPresentation } from '../../../layouts/SettingsPresentationContext';
+import AppButton from '../../../components/ui/AppButton';
+import IconButton from '../../../components/ui/IconButton';
 import MorphingLoader from '../../../components/ui/MorphingLoader';
 import themes from '../../../config/themes';
 import { t, getLocale } from '../../../utils/i18n';
@@ -25,9 +28,10 @@ const formatRemaining = (expiresAt, now, lang) => {
   return t('share.remaining', lang, { time });
 };
 
-export default function SharedSchedulesManager({ navigation }) {
+export default function SharedSchedulesManager({ navigation, selectedCode, detailContent }) {
   const { user, global, lang } = useScheduleData();
   const userId = user?.uid;
+  const { split } = useSettingsPresentation();
   const [mode, accent] = global?.theme || ['light', 'blue'];
   const colors = themes.getColors(mode, accent);
   const [result, setResult] = useState({ userId, items: EMPTY_LIST, loading: true, error: false });
@@ -67,7 +71,14 @@ export default function SharedSchedulesManager({ navigation }) {
     return timestamp === null ? t('share.manager_unknown_date', lang) : new Intl.DateTimeFormat(getLocale(lang), { dateStyle: 'medium', timeStyle: 'short' }).format(timestamp);
   };
 
-  return <SettingsScreenLayout title={t('settings.menu.shared_schedules.title', lang)}>
+  const selectShare = (code) => {
+    if (detailContent) navigation.setParams({ code });
+    else navigation.navigate('SharedScheduleDetails', { code });
+  };
+
+  // Beside an open share the list and the details scroll on their own, so a long share does not drag the list along.
+  const panes = split && !!detailContent;
+  const list = (
     <View style={styles.content}>
       <View style={styles.intro}>
         <View style={[styles.heroIcon, { backgroundColor: colors.accentColor + '18' }]}><ShareNetwork size={26} color={colors.accentTextColor} accessible={false} /></View>
@@ -75,23 +86,56 @@ export default function SharedSchedulesManager({ navigation }) {
           <Text accessibilityRole="header" style={[styles.title, { color: colors.textColor }]}>{t('share.manager_summary', lang, { count: activeItems.length })}</Text>
           <Text style={[styles.meta, { color: colors.textColor2 }]}>{t('share.manager_hint', lang)}</Text>
         </View>
-        <TouchableOpacity accessibilityRole="button" accessibilityLabel={t('share.manager_refresh', lang)} disabled={loading || !!actions.pending || !userId}
-          accessibilityState={{ disabled: loading || !!actions.pending || !userId, busy: loading }} onPress={() => setAttempt(value => value + 1)} style={styles.refresh}>
-          {loading && items.length ? <MorphingLoader size={22} /> : <ArrowClockwise size={22} color={colors.accentTextColor} accessible={false} />}
-        </TouchableOpacity>
+        <IconButton icon={ArrowClockwise} iconSize={22} iconColor={colors.accentTextColor} themeColors={colors}
+          accessibilityLabel={t('share.manager_refresh', lang)} disabled={loading || !!actions.pending || !userId}
+          loading={loading && items.length > 0} onPress={() => setAttempt(value => value + 1)} />
       </View>
       {!userId ? <Text style={[styles.empty, { color: colors.textColor2 }]}>{t('share.manager_account_required', lang)}</Text> : <>
         {current && result.error && <View style={styles.feedback}>
           <Text accessibilityRole="alert" style={[styles.meta, { color: colors.textColor }]}>{t('share.manager_load_failed', lang)}</Text>
-          <TouchableOpacity accessibilityRole="button" onPress={() => setAttempt(value => value + 1)} disabled={loading} style={styles.refresh}>
-            <Text style={{ color: colors.accentTextColor }}>{t('common.retry', lang)}</Text>
-          </TouchableOpacity>
+          <AppButton variant="ghost" themeColors={colors} label={t('common.retry', lang)} disabled={loading}
+            onPress={() => setAttempt(value => value + 1)} />
         </View>}
         {loading && !items.length ? <View accessibilityRole="progressbar" accessibilityLabel={t('schedule.loading', lang)} style={styles.empty}><MorphingLoader size={58} /></View>
           : !activeItems.length && !result.error ? <View style={styles.empty}>
             <Text style={[styles.emptyTitle, { color: colors.textColor }]}>{t('share.manager_empty', lang)}</Text>
             <Text style={[styles.meta, { color: colors.textColor2 }]}>{t('share.manager_empty_hint', lang)}</Text>
-          </View> : visibleItems.map(item => {
+          </View> : split ? (
+            <View accessibilityRole="table" style={styles.table}>
+              <View accessibilityRole="row" style={[styles.tableRow, styles.tableHead]}>
+                <View style={styles.headCells}>
+                <Text accessibilityRole="columnheader" style={[styles.headCell, styles.nameCell, { color: colors.textColor2 }]}>{t('settings.layer.file_name', lang)}</Text>
+                {!detailContent && <Text accessibilityRole="columnheader" style={[styles.headCell, styles.codeCell, { color: colors.textColor2 }]}>{t('share.code_label', lang)}</Text>}
+                <Text accessibilityRole="columnheader" style={[styles.headCell, styles.expiresCell, { color: colors.textColor2 }]}>{t('share.manager_expires', lang)}</Text>
+                </View>
+                <View style={styles.actionCell} />
+              </View>
+              {visibleItems.map(item => {
+                const selected = item.id === selectedCode;
+                const copied = actions.copied?.code === item.id && actions.copied.action === 'link';
+                return <View key={item.id} accessibilityRole="row" style={[styles.tableRow, styles.bodyRow, { borderColor: selected ? colors.accentColor : colors.borderColor }]}>
+                  <Pressable accessibilityRole="button" aria-current={selected ? 'true' : undefined} onPress={() => selectShare(item.id)}
+                    style={({ hovered, pressed }) => [styles.rowMain, {
+                      backgroundColor: selected ? colors.accentColor + '18' : hovered || pressed ? colors.backgroundColor3 : colors.backgroundColor2,
+                    }]}>
+                    <View accessibilityRole="cell" style={styles.nameCell}>
+                      <Text numberOfLines={2} style={[styles.rowName, { color: colors.textColor }]}>{item.scheduleName || t('share.open_title', lang)}</Text>
+                    </View>
+                    {!detailContent && <Text accessibilityRole="cell" numberOfLines={1} selectable style={[styles.rowCode, styles.codeCell, { color: colors.textColor }]}>{item.id}</Text>}
+                    <View accessibilityRole="cell" style={styles.expiresCell}>
+                      <Text style={[styles.rowText, { color: colors.textColor }]}>{dateLabel(item.expiresAt)}</Text>
+                      <Text style={[styles.rowHint, { color: colors.accentTextColor }]}>{formatRemaining(item.expiresAt, now, lang)}</Text>
+                    </View>
+                  </Pressable>
+                  <View style={[styles.actionCell, { backgroundColor: selected ? colors.accentColor + '18' : colors.backgroundColor2 }]}>
+                    <IconButton icon={copied ? Check : Copy} iconSize={20} iconColor={copied ? colors.accentTextColor : colors.textColor2} themeColors={colors}
+                      accessibilityLabel={t(copied ? 'common.copied' : 'share.copy_link', lang) + ': ' + item.scheduleName}
+                      disabled={!!actions.pending} loading={actions.pending?.code === item.id} onPress={() => actions.copyLink(item)} />
+                  </View>
+                </View>;
+              })}
+            </View>
+          ) : visibleItems.map(item => {
             const copied = actions.copied?.code === item.id && actions.copied.action === 'link';
             const CopyIcon = copied ? Check : Copy;
             return <View key={item.id} style={[styles.card, { backgroundColor: colors.backgroundColor2, borderColor: colors.borderColor }]}>
@@ -108,44 +152,60 @@ export default function SharedSchedulesManager({ navigation }) {
               </View>
               {actions.error?.code === item.id && <Text accessibilityRole="alert" style={[styles.meta, { color: colors.textColor }]}>{t(actions.error.key, lang)}</Text>}
               <View style={[styles.buttons, { borderColor: colors.borderColor }]}>
-                <TouchableOpacity accessibilityRole="button" accessibilityLabel={t('share.manager_details', lang) + ': ' + item.scheduleName}
-                  disabled={!!actions.pending} style={[styles.button, { backgroundColor: colors.backgroundColor3 }]}
-                  onPress={() => navigation.navigate('SharedScheduleDetails', { code: item.id })}>
-                  <Eye size={19} color={colors.textColor} accessible={false} />
-                  <Text style={[styles.buttonLabel, { color: colors.textColor }]}>{t('share.manager_details', lang)}</Text>
-                </TouchableOpacity>
-                <TouchableOpacity accessibilityRole="button" accessibilityLabel={t('share.copy_link', lang) + ': ' + item.scheduleName}
-                  accessibilityState={{ disabled: !!actions.pending, busy: actions.pending?.code === item.id }}
-                  disabled={!!actions.pending} onPress={() => actions.copyLink(item)}
-                  style={[styles.button, { backgroundColor: colors.accentColor, opacity: actions.pending ? 0.45 : 1 }]}>
-                  <CopyIcon size={19} color={colors.textOnAccent} accessible={false} />
-                  <Text accessibilityLiveRegion="polite" style={[styles.buttonLabel, { color: colors.textOnAccent }]}>{t(copied ? 'common.copied' : 'share.copy_link', lang)}</Text>
-                </TouchableOpacity>
+                <AppButton variant="secondary" icon={Eye} themeColors={colors} label={t('share.manager_details', lang)}
+                  accessibilityLabel={t('share.manager_details', lang) + ': ' + item.scheduleName} disabled={!!actions.pending}
+                  style={styles.button} onPress={() => navigation.navigate('SharedScheduleDetails', { code: item.id })} />
+                <AppButton icon={CopyIcon} themeColors={colors} label={t(copied ? 'common.copied' : 'share.copy_link', lang)}
+                  accessibilityLabel={t('share.copy_link', lang) + ': ' + item.scheduleName} accessibilityLiveRegion="polite"
+                  disabled={!!actions.pending} loading={actions.pending?.code === item.id} style={styles.button} onPress={() => actions.copyLink(item)} />
               </View>
             </View>;
           })}
         {pageCount > 1 && <View style={styles.pagination}>
-          <TouchableOpacity accessibilityRole="button" disabled={currentPage === 0} onPress={() => setPage(currentPage - 1)} style={styles.refresh}>
-            <Text style={{ color: currentPage === 0 ? colors.textColor2 : colors.accentTextColor }}>{t('share.manager_previous', lang)}</Text>
-          </TouchableOpacity>
+          <AppButton variant="ghost" themeColors={colors} label={t('share.manager_previous', lang)}
+            disabled={currentPage === 0} onPress={() => setPage(currentPage - 1)} />
           <Text style={[styles.meta, { color: colors.textColor2 }]}>{t('share.manager_page', lang, { current: currentPage + 1, total: pageCount })}</Text>
-          <TouchableOpacity accessibilityRole="button" disabled={currentPage === pageCount - 1} onPress={() => setPage(currentPage + 1)} style={styles.refresh}>
-            <Text style={{ color: currentPage === pageCount - 1 ? colors.textColor2 : colors.accentTextColor }}>{t('share.manager_next', lang)}</Text>
-          </TouchableOpacity>
+          <AppButton variant="ghost" themeColors={colors} label={t('share.manager_next', lang)}
+            disabled={currentPage === pageCount - 1} onPress={() => setPage(currentPage + 1)} />
         </View>}
       </>}
     </View>
+  );
+
+  return <SettingsScreenLayout title={t('settings.menu.shared_schedules.title', lang)} wideContent panes={panes}>
+    {panes ? <View style={styles.split}>
+      <ScrollView style={styles.listPane} contentContainerStyle={styles.paneContent}>{list}</ScrollView>
+      <ScrollView style={[styles.detail, { borderColor: colors.borderColor }]} contentContainerStyle={styles.paneContent}>{detailContent}</ScrollView>
+    </View> : list}
   </SettingsScreenLayout>;
 }
 
 const styles = StyleSheet.create({
-  content: { width: '100%', maxWidth: 900, alignSelf: 'center', padding: 16, gap: 20 },
+  split: { flex: 1, flexDirection: 'row' },
+  paneContent: { paddingTop: 20, paddingBottom: 24 },
+  listPane: { width: '38%', minWidth: 340, maxWidth: 440, flexGrow: 0, flexShrink: 0 },
+  detail: { flex: 1, minWidth: 0, borderLeftWidth: StyleSheet.hairlineWidth },
+  table: { gap: 8 },
+  tableRow: { flexDirection: 'row', alignItems: 'stretch' },
+  tableHead: { paddingHorizontal: 1 },
+  headCells: { flex: 1, minWidth: 0, flexDirection: 'row', gap: 12, paddingHorizontal: 16 },
+  headCell: { fontSize: 12, fontWeight: '600', textTransform: 'uppercase', letterSpacing: 0.4 },
+  bodyRow: { minHeight: 64, borderWidth: 1, borderRadius: 14, overflow: 'hidden' },
+  rowMain: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 10 },
+  nameCell: { flex: 3, minWidth: 0 },
+  codeCell: { flex: 2, minWidth: 0 },
+  expiresCell: { flex: 2, minWidth: 0, gap: 2 },
+  actionCell: { width: 56, alignItems: 'center', justifyContent: 'center' },
+  rowName: { fontSize: 15, fontWeight: '700', lineHeight: 21 },
+  rowCode: { fontSize: 14, fontWeight: '600', letterSpacing: 0.5 },
+  rowText: { fontSize: 14 },
+  rowHint: { fontSize: 12, fontWeight: '600' },
+  content: { width: '100%', padding: 16, gap: 20 },
   intro: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
   heroIcon: { width: 48, height: 48, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
   introText: { flex: 1, minWidth: 0, gap: 6 },
   title: { fontSize: 20, fontWeight: '700', lineHeight: 27 },
   meta: { fontSize: 13, lineHeight: 20 },
-  refresh: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   feedback: { gap: 8, padding: 16 },
   empty: { alignItems: 'center', paddingVertical: 48, gap: 12 },
   emptyTitle: { fontSize: 17, fontWeight: '600', textAlign: 'center' },
@@ -157,7 +217,6 @@ const styles = StyleSheet.create({
   url: { fontSize: 13, lineHeight: 21 },
   dates: { gap: 4 },
   buttons: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 14 },
-  button: { flex: 1, minWidth: 130, minHeight: 48, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 12, flexDirection: 'row', gap: 8, justifyContent: 'center', alignItems: 'center' },
-  buttonLabel: { flexShrink: 1, fontSize: 14, fontWeight: '600', textAlign: 'center' },
+  button: { flex: 1, minWidth: 130 },
   pagination: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
 });

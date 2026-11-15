@@ -14,33 +14,39 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import themes from "../../../config/themes";
 import { getLegalDocument } from "../../../config/legalDocuments.generated";
+import AppButton from "../../../components/ui/AppButton";
 import SettingsHeader from "../../../components/ui/SettingsHeader";
-import TabSwitcher from "../../../components/ui/TabSwitcher";
 import { useScheduleData } from "../../../context/ScheduleProvider";
 import { useAppDialog } from "../../../context/AppDialogContext";
+import { TYPE } from "../../../config/uiTokens";
 import { t } from "../../../utils/i18n";
 import { triggerHaptic } from "../../../utils/haptics";
 import { getLegalDocumentBrowserUrl } from "../../../utils/legalDocumentLinks";
 import { getSettingsHeaderHeight } from '../../../config/layoutMetrics';
+import { useSettingsPresentation } from '../../../layouts/SettingsPresentationContext';
 
-const DOCUMENT_LANGUAGES = [
-  { id: "en", label: "English" },
-  { id: "uk", label: "Українська" },
-];
+// Each language is named in itself, so the switch reads the same whichever document is open.
+const DOCUMENT_LANGUAGE_NAMES = { en: "English", uk: "Українська" };
 
+// The English text is the binding version, so every document opens in English and the whole page,
+// header included, follows the language picked for the document.
 export default function LegalDocumentScreen() {
   const route = useRoute();
   const insets = useSafeAreaInsets();
+  const { embedded, split } = useSettingsPresentation();
   const { global } = useScheduleData();
   const dialog = useAppDialog();
   const [documentLanguage, setDocumentLanguage] = React.useState("en");
+  const nextLanguage = documentLanguage === "uk" ? "en" : "uk";
   const [mode, accent] = global?.theme || ["light", "blue"];
   const themeColors = themes.getColors(mode, accent);
   const documentType = route.params?.documentType;
   const document = getLegalDocument(documentType, documentLanguage);
   const scrollY = React.useRef(new Animated.Value(0)).current;
   const scrollRef = React.useRef(null);
+  const sectionOffsets = React.useRef({});
   const headerHeight = getSettingsHeaderHeight(insets.top);
+  const topPadding = embedded ? 24 : headerHeight + 24;
   const browserUrl = getLegalDocumentBrowserUrl(documentType, documentLanguage);
 
   useFocusEffect(React.useCallback(() => {
@@ -145,16 +151,18 @@ export default function LegalDocumentScreen() {
       <SettingsHeader
         title={document.title}
         scrollY={scrollY}
+        embedded={embedded}
+        parentTitle={t('settings.sections.about', documentLanguage)}
         rightButton={(
-          <TouchableOpacity
-            accessibilityRole="button"
-            accessibilityLabel={t("settings.about_screen.open_in_browser", documentLanguage)}
-            onPress={openInBrowser}
-            activeOpacity={0.7}
-            style={styles.headerAction}
-          >
-            <Globe size={24} color={themeColors.accentColor} weight="bold" />
-          </TouchableOpacity>
+          <AppButton
+            variant="ghost"
+            icon={Globe}
+            themeColors={themeColors}
+            label={nextLanguage.toUpperCase()}
+            accessibilityLabel={DOCUMENT_LANGUAGE_NAMES[nextLanguage]}
+            haptic="selection"
+            onPress={() => setDocumentLanguage(nextLanguage)}
+          />
         )}
       />
 
@@ -164,7 +172,7 @@ export default function LegalDocumentScreen() {
         contentContainerStyle={[
           styles.content,
           {
-            paddingTop: headerHeight + 24,
+            paddingTop: topPadding,
             paddingBottom: Math.max(insets.bottom, 20) + 24,
           },
         ]}
@@ -174,12 +182,18 @@ export default function LegalDocumentScreen() {
         )}
         scrollEventThrottle={16}
       >
-        <TabSwitcher
-          tabs={DOCUMENT_LANGUAGES}
-          activeTab={documentLanguage}
-          onTabPress={setDocumentLanguage}
-          themeColors={themeColors}
-        />
+        <View style={split && styles.reader}>
+        {split && (
+          <View accessibilityRole="navigation" style={styles.contents}>
+            {document.sections.map(section => (
+              <TouchableOpacity key={section.title} accessibilityRole="button" style={styles.contentsItem}
+                onPress={() => scrollRef.current?.scrollTo({ y: (sectionOffsets.current[section.title] || 0) + topPadding, animated: false })}>
+                <Text style={{ color: themeColors.accentTextColor }}>{section.title}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        )}
+        <View style={embedded && [styles.article, !split && styles.centeredArticle]}>
         <Text style={[styles.title, { color: themeColors.textColor }]}>
           {document.title}
         </Text>
@@ -191,36 +205,26 @@ export default function LegalDocumentScreen() {
         <Text style={[styles.meta, { color: themeColors.textColor2 }]}>
           {document.effectiveDateLine || document.effectiveDate}
         </Text>
-        <TouchableOpacity
-          accessibilityRole="button"
-          accessibilityLabel={t("settings.about_screen.open_in_browser", documentLanguage)}
+        <AppButton
+          variant="tinted"
+          icon={Globe}
+          themeColors={themeColors}
+          label={t("settings.about_screen.open_in_browser", documentLanguage)}
           onPress={openInBrowser}
-          activeOpacity={0.82}
-          style={[
-            styles.browserButton,
-            {
-              backgroundColor: themeColors.accentColorLight,
-              borderColor: themeColors.accentColor,
-            },
-          ]}
-        >
-          <Globe size={18} color={themeColors.accentColor} weight="bold" />
-          <Text
-            numberOfLines={1}
-            style={[styles.browserButtonText, { color: themeColors.accentTextColor }]}
-          >
-            {t("settings.about_screen.open_in_browser", documentLanguage)}
-          </Text>
-        </TouchableOpacity>
+          style={styles.browserButton}
+        />
 
         {document.sections.map((section) => (
-          <View key={section.title} style={styles.section}>
+          <View key={section.title} style={styles.section}
+            onLayout={split ? event => { sectionOffsets.current[section.title] = event.nativeEvent.layout.y; } : undefined}>
             <Text style={[styles.sectionTitle, { color: themeColors.textColor }]}>
               {section.title}
             </Text>
             {(section.blocks || []).map((block, index) => renderBlock(section, block, index))}
           </View>
         ))}
+        </View>
+        </View>
       </Animated.ScrollView>
       </View>
     </View>
@@ -228,14 +232,13 @@ export default function LegalDocumentScreen() {
 }
 
 const styles = StyleSheet.create({
+  reader: { flexDirection: 'row', justifyContent: 'center', alignItems: 'flex-start', gap: 28 },
+  contents: { width: 218, gap: 4 },
+  contentsItem: { minHeight: 40, justifyContent: 'center', paddingVertical: 6 },
+  article: { flex: 1, minWidth: 0, maxWidth: 720, width: '100%' },
+  centeredArticle: { alignSelf: 'center' },
   screen: {
     flex: 1,
-  },
-  headerAction: {
-    width: 48,
-    height: 48,
-    alignItems: "center",
-    justifyContent: "center",
   },
   content: {
     paddingHorizontal: 20,
@@ -252,32 +255,13 @@ const styles = StyleSheet.create({
     lineHeight: 18,
   },
   browserButton: {
-    alignSelf: "flex-start",
-    minHeight: 42,
-    maxWidth: "100%",
-    borderWidth: 1,
-    borderRadius: 8,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
     marginTop: 16,
-    paddingHorizontal: 14,
-  },
-  browserButtonText: {
-    flexShrink: 1,
-    minWidth: 0,
-    fontSize: 14,
-    lineHeight: 19,
-    fontWeight: "800",
   },
   section: {
     marginTop: 28,
   },
   sectionTitle: {
-    fontSize: 19,
-    lineHeight: 25,
-    fontWeight: "800",
-    letterSpacing: 0,
+    ...TYPE.title,
     marginBottom: 8,
   },
   paragraph: {
@@ -286,10 +270,7 @@ const styles = StyleSheet.create({
     marginTop: 8,
   },
   subheading: {
-    fontSize: 16,
-    lineHeight: 22,
-    fontWeight: "800",
-    letterSpacing: 0,
+    ...TYPE.subtitle,
     marginTop: 16,
   },
   bulletRow: {

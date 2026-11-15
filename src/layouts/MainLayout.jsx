@@ -2,7 +2,7 @@ import { StatusBar } from 'expo-status-bar';
 import { requireOptionalNativeModule } from 'expo';
 import * as SystemUI from 'expo-system-ui';
 import React, { useState, useEffect, useRef } from 'react';
-import { StyleSheet, View, Text, TouchableOpacity, Animated, AppState, Appearance, Platform } from 'react-native';
+import { StyleSheet, View, Text, Animated, AppState, Appearance, Platform } from 'react-native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { useNavigation, useNavigationState } from '@react-navigation/native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -15,6 +15,7 @@ import { t } from '../utils/i18n';
 import MigrationModal from '../components/modals/MigrationModal';
 import ImportScheduleModal from '../components/modals/ImportScheduleModal';
 import AppBlur from '../components/ui/AppBlur';
+import AppButton from '../components/ui/AppButton';
 import MorphingLoader from '../components/ui/MorphingLoader';
 import AdBanner from '../components/AdBanner/AdBanner';
 import { useBottomSheetPresentation } from '../context/BottomSheetPresentationContext';
@@ -160,14 +161,14 @@ export default function MainLayout({ guest, onExitGuest }) {
       Animated.timing(overlayOpacity, {
         toValue: 1,
         duration: reduceMotion ? 0 : 160,
-        useNativeDriver: true,
+        useNativeDriver: Platform.OS !== 'web',
       }).start();
     } else {
       setIsFatalTimeout(false);
       Animated.timing(overlayOpacity, {
         toValue: 0,
         duration: reduceMotion ? 0 : 180,
-        useNativeDriver: true,
+        useNativeDriver: Platform.OS !== 'web',
       }).start(({ finished }) => {
         if (finished) setShowOverlay(false);
       });
@@ -285,17 +286,12 @@ export default function MainLayout({ guest, onExitGuest }) {
                   <Text style={[styles.fatalDesc, { color: themeColors.textColor2 }]}>
                     {t('main_layout.fatal_desc', lang)}
                   </Text>
-                  <TouchableOpacity
-                    style={[styles.retryButton, { backgroundColor: themeColors.accentColor }]}
-                    accessibilityRole="button"
+                  <AppButton
+                    variant="primary" size="lg" fullWidth themeColors={themeColors}
+                    label={t('common.retry', lang)}
                     accessibilityLabel={t('common.retry', lang)}
                     onPress={handleRetry}
-                    activeOpacity={0.8}
-                  >
-                    <Text style={[styles.retryButtonText, { color: themeColors.textOnAccent }]}>
-                      {t('common.retry', lang)}
-                    </Text>
-                  </TouchableOpacity>
+                  />
                 </View>
               </View>
             </>
@@ -332,6 +328,4 @@ const styles = StyleSheet.create({
   fatalBox: { alignItems: 'center', width: '100%' },
   fatalTitle: { fontSize: 18, fontWeight: 'bold', marginBottom: 10, textAlign: 'center' },
   fatalDesc: { fontSize: 14, textAlign: 'center', marginBottom: 24, lineHeight: 20 },
-  retryButton: { paddingHorizontal: 20, paddingVertical: 14, borderRadius: 12, width: '100%', alignItems: 'center' },
-  retryButtonText: { fontSize: 16, fontWeight: '700' }
 });

@@ -31,6 +31,7 @@ function load(relative, mocks = {}) {
 }
 const i18n = load('src/utils/i18n.js');
 const tr = key => i18n.t(key, 'uk');
+const dialogStub = { alert: async () => {}, choose: async () => null };
 const mocks = {
   'react-native': { Modal: 'Modal', View: 'View', Text: 'Text', TextInput: 'Input', Pressable: 'Button', TouchableOpacity: 'Button', KeyboardAvoidingView: 'Keyboard', Platform: { OS: 'ios' }, StyleSheet: { create: x => x, hairlineWidth: 1 } },
   'phosphor-react-native': new Proxy({}, { get: (_, key) => key }),
@@ -38,8 +39,11 @@ const mocks = {
   'react-native-safe-area-context': { useSafeAreaInsets: () => ({ bottom: 24 }) },
   '@react-native-community/datetimepicker': 'TimePicker',
   '../../../../../context/ScheduleProvider': { useScheduleData: () => ({ lang: 'uk', global: {} }) },
-  '../../../../../context/AppDialogContext': { useAppDialog: () => ({ alert: async () => {} }) },
+  '../../context/ScheduleProvider': { useScheduleData: () => ({ lang: 'uk' }) },
+  '../../../../../context/AppDialogContext': { useAppDialog: () => dialogStub },
   '../../../../../utils/haptics': { triggerHaptic() {} },
+  '../../utils/haptics': { triggerHaptic() {} },
+  './MorphingLoader': 'Loader',
   '../../../../../components/ui/BottomSheet': {
     SheetScrollView: 'Scroll',
     SheetFlatList: props => React.createElement('List', {}, props.data.length ? props.data.map((item, index) => React.createElement(React.Fragment, { key: item.key }, props.renderItem({ item, index }))) : props.ListEmptyComponent, props.ListFooterComponent),
@@ -72,6 +76,92 @@ async function render(t, file, props) {
 const press = async node => act(async () => node.props.onPress());
 const button = (root, label) => root.findAllByType('Button').find(node => node.props.accessibilityLabel === label || node.findAllByType('Text').some(text => text.props.children === label));
 
+test('a wide editor guards closing and deleting until edits are saved or reset', async t => {
+  const date = new Date(2026, 10, 2);
+  const schedule = {
+    start_time: '09:00', duration: 45, slotDurations: [45], repeat: 1,
+    subjects: [{ id: 'math', name: 'Math', color: '#111111' }],
+    schedule: [{ week1: [{ subjectId: 'math', timeMode: 'slot', slotNumber: 1 }] }],
+  };
+  let closed = 0, deleted = 0, saved, preventRemove;
+  function Sheet({ ref, children, header, ...props }) {
+    React.useImperativeHandle(ref, () => ({ close: props.onClose }));
+    return React.createElement('Sheet', props, header, children);
+  }
+  class AnimatedValue {
+    stopAnimation() {}
+    setValue() {}
+  }
+  const Component = load('src/pages/Schedule/components/LessonEditor.jsx', {
+    ...mocks,
+    'react-native': {
+      ...mocks['react-native'], Platform: { OS: 'web', select: values => values.web ?? values.default },
+      Keyboard: { dismiss() {} }, Animated: { Value: AnimatedValue, View: 'AnimatedView' },
+    },
+    '@react-navigation/native': { usePreventRemove: (...args) => { preventRemove = args; } },
+    '../../../context/ScheduleProvider': {
+      useScheduleData: () => ({ lang: 'uk', global: {}, schedule }),
+      useScheduleActions: () => ({ setScheduleDraft: update => { saved = update(schedule); } }),
+    },
+    '../../../context/DayScheduleProvider': {
+      useDaySchedule: () => ({ getDayIndex: () => 0, calculateCurrentWeek: () => 1, currentDate: date }),
+    },
+    '../../../context/AppDialogContext': { useAppDialog: () => ({ alert: () => assert.fail('Unexpected validation error') }) },
+    '../../../hooks/useWindowClass': () => ({ windowClass: 'large', isShort: false, supportsWideLayout: true }),
+    '../../../hooks/useReducedMotionPreference': () => true,
+    '../../../services/attachmentService': {
+      normalizeAttachmentLibrary: value => value || [],
+      normalizeAttachmentDraftList: value => value || [],
+      resolveAttachmentList: value => value,
+    },
+    '../../../components/ui/BottomSheet': { __esModule: true, default: Sheet, SheetScrollView: 'Scroll' },
+    '../../../components/ScheduleTimeEditor': 'TimingEditor',
+    '../../../components/ui/AppBlur': 'Blur',
+    '../../../components/ui/AdvancedColorPicker': 'AdvancedPicker',
+    '../../Settings/components/UnsavedChangesBar': 'ChangesBar',
+    './LessonEditor/screens/MainScreen': 'MainForm',
+    './LessonEditor/screens/ColorScreen': 'ColorForm',
+    './LessonEditor/screens/GradientScreen': 'GradientForm',
+    './LessonEditor/screens/PickerScreen': 'PickerForm',
+    './LessonEditor/screens/InputScreen': 'InputForm',
+    './LessonEditor/forms/TeacherForm': 'TeacherForm',
+    './LessonEditor/forms/LinkForm': 'LinkForm',
+  }).default;
+  let tree;
+  await act(async () => {
+    tree = create(React.createElement(Component, { lesson: { subjectId: 'math', index: 0 }, onClose: () => closed++, onDelete: () => deleted++ }));
+  });
+  t.after(async () => act(async () => tree.unmount()));
+  const main = () => tree.root.findByType('MainForm');
+  const sheet = () => tree.root.findByType('Sheet').props;
+  const bar = () => tree.root.findByType('ChangesBar').props;
+  assert.equal(sheet().wideDialog, true);
+  assert.equal(main().props.split, true);
+  assert.equal(bar().changes, null);
+  await act(async () => main().props.onEditSubjectColor());
+  assert.equal(main().props.currentSubject.name, 'Math');
+  assert.equal(main().props.split, false);
+  await act(async () => tree.root.findByType('ColorForm').props.onSelect({ color: '#333333' }));
+  assert.equal(main().props.currentSubject.color, '#333333');
+  await act(async () => sheet().onRequestClose());
+  await press(button(tree.root, tr('common.close')));
+  await act(async () => main().props.onDelete());
+  assert.equal(preventRemove[0], true);
+  await act(async () => preventRemove[1]());
+  assert.equal(bar().alertCount, 4);
+  assert.deepEqual([closed, deleted, saved], [0, 0, undefined]);
+
+  await act(async () => bar().changes.reset());
+  assert.equal(main().props.currentSubject.color, '#111111');
+  assert.equal(bar().changes, null);
+  assert.equal(preventRemove[0], false);
+  await act(async () => main().props.onEditSubjectColor());
+  await act(async () => tree.root.findByType('ColorForm').props.onSelect({ color: '#444444' }));
+  await act(async () => bar().changes.save());
+  assert.equal(saved.subjects[0].color, '#444444');
+  assert.equal(closed, 1);
+});
+
 test('picker searches labels and hints; editing, resetting and removing do not select another item', async t => {
   const saves = [], edits = []; let resets = 0;
   const root = await render(t, 'screens/PickerScreen.jsx', { options: [{ key: 'a', label: 'Алгебра', hint: 'Кімната 25' }, { key: 'b', label: 'Фізика' }, { key: 'none', label: 'None' }], onSave: x => saves.push(x), onEdit: x => edits.push(x), onReset: () => resets++ });
@@ -100,14 +190,18 @@ test('multi-picker retains hidden selections, blocks duplicates and commits only
 });
 
 test('input commits current text, supports clear/reset/delete and keeps save outside the scroll area', async t => {
-  const saves = []; let resets = 0, deletes = 0;
-  const root = await render(t, 'screens/InputScreen.jsx', { title: 'Аудиторія', initialValue: '201', onSave: x => saves.push(x), onReset: () => resets++, onDelete: () => deletes++ });
+  const saves = [], dirty = []; let resets = 0, deletes = 0;
+  const root = await render(t, 'screens/InputScreen.jsx', { title: 'Аудиторія', initialValue: '201', onSave: x => saves.push(x), onReset: () => resets++, onDelete: () => deletes++, onDirtyChange: value => dirty.push(value) });
+  assert.equal(dirty.at(-1), false);
   await act(async () => root.findByType('Input').props.onChangeText('305'));
+  assert.equal(dirty.at(-1), true);
   await press(button(root, tr('common.save')));
   assert.deepEqual(saves, ['305']);
   assert.equal(button(root.findByType('Scroll'), tr('common.save')), undefined);
   await press(button(root, tr('common.clear')));
   assert.equal(root.findByType('Input').props.value, '');
+  await act(async () => root.findByType('Input').props.onChangeText('201'));
+  assert.equal(dirty.at(-1), false);
   await press(button(root, tr('schedule.lesson_editor.restore_subject')));
   await press(button(root, tr('schedule.lesson_editor.delete_entity')));
   assert.equal(resets, 1); assert.equal(deletes, 1);
@@ -128,13 +222,16 @@ function mainProps(overrides = {}) {
   return { selectedSubjectId: 'math', currentSubject: { id: 'math', name: 'Math' }, gradients: [], scopes: { type: 'global', location: 'global', people: 'local', materials: 'global', attachments: 'local' }, instanceData: {}, defaultTime: { start: '09:00', end: '10:00' }, recurrenceSelection: { mode: 'selected', weeks: [1] }, scheduleRepeat: 2, currentWeekNumber: 1, getValueLabel: () => 'Value', getLabel: (_, id) => id, getArrayData: kind => ({ array: kind === 'teachers' ? ['teacher'] : ['link'] }), setActivePicker() {}, onDirectEdit() {}, attachments: [], ...overrides };
 }
 
-test('occupied time slots remain pressable and conflict choices expose swap availability', async t => {
-  const selected = [], actions = [];
+test('occupied time slots remain pressable and the conflict is decided in the shared dialog, offering swap only when possible', async t => {
+  const selected = [], actions = [], asked = [], answers = ['replace', null];
+  dialogStub.choose = async options => { asked.push(options); return answers.shift(); };
+  t.after(() => { dialogStub.choose = async () => null; });
+  const conflict = { slotNumber: 2, canSwap: false, conflicts: [{ lesson: { subjectId: 'math' } }] };
   const root = await render(t, 'screens/MainScreen.jsx', mainProps({
     instanceData: { timeMode: 'slot', slotNumber: 1 },
     timeSlots: [{ number: 2, start: '10:00', end: '11:20', occupied: true }],
     onSlotChange: number => selected.push(number),
-    slotConflict: { slotNumber: 2, canSwap: false },
+    slotConflict: conflict,
     onConflictResolution: action => actions.push(action),
   }));
   const occupied = root.findAllByType('Button').find(node => node.props.accessibilityLabel?.includes(tr('schedule.lesson_editor.slot_occupied')));
@@ -142,10 +239,21 @@ test('occupied time slots remain pressable and conflict choices expose swap avai
   assert.notEqual(occupied.props.disabled, true);
   await press(occupied);
   assert.deepEqual(selected, [2]);
-  assert.equal(button(root, tr('schedule.lesson_editor.slot_swap')).props.disabled, true);
-  await press(button(root, tr('schedule.lesson_editor.slot_replace')));
-  await press(button(root, tr('schedule.lesson_editor.slot_cancel')));
-  assert.deepEqual(actions, ['replace', 'cancel']);
+  assert.equal(root.findAllByType('Modal').length, 0, 'the conflict no longer draws its own modal');
+  assert.equal(asked.length, 1);
+  assert.equal(asked[0].title, i18n.t('schedule.lesson_editor.slot_occupied_title', 'uk', { number: 2 }));
+  assert.equal(asked[0].message, ['math', tr('schedule.lesson_editor.slot_occupied_hint'), tr('schedule.lesson_editor.slot_swap_unavailable')].join('\n\n'));
+  assert.deepEqual(asked[0].options, [{ label: tr('schedule.lesson_editor.slot_replace'), value: 'replace', destructive: true }]);
+  assert.equal(asked[0].cancelLabel, tr('schedule.lesson_editor.slot_cancel'));
+  assert.deepEqual(actions, ['replace']);
+
+  const swappable = await render(t, 'screens/MainScreen.jsx', mainProps({
+    slotConflict: { ...conflict, canSwap: true }, onConflictResolution: action => actions.push(action),
+  }));
+  assert.ok(swappable);
+  assert.deepEqual(asked[1].options.map(option => option.value), ['replace', 'swap']);
+  assert.equal(asked[1].message.includes(tr('schedule.lesson_editor.slot_swap_unavailable')), false);
+  assert.deepEqual(actions, ['replace', 'cancel'], 'dismissing the dialog keeps the current timing');
 });
 test('main editor orders essential details first and preserves direct edit, time reset and attachment events', async t => {
   const edited = [], times = []; const upload = () => {};
@@ -215,7 +323,7 @@ test('new lesson starts at subject selection and Back closes without showing an 
   assert.equal(initial(null, { subjects: [{ id: 'math' }] }, 'math').currentScreen, 'main');
   for (const currentScreen of ['picker', 'input']) {
     let closed = 0;
-    const back = editorHandler('handleBack', { triggerHaptic() {}, selectedSubjectId: null, currentScreen, localData: { subjects: [] }, sheetRef: { current: { close: () => closed++ } }, goToScreen() { assert.fail('Must close instead of navigating'); } });
+    const back = editorHandler('handleBack', { triggerHaptic() {}, selectedSubjectId: null, currentScreen, localData: { subjects: [] }, requestClose: () => closed++, goToScreen() { assert.fail('Must close instead of navigating'); } });
     back(); assert.equal(closed, 1);
   }
 });
@@ -262,6 +370,19 @@ test('new lessons choose period one or the first available period, and editing p
   context.dataSource.schedule[0].week1 = [{ subjectId: 'math', timeMode: 'slot', slotNumber: 3 }];
   context.lesson = { index: 0 };
   assert.equal(editorHandler('initialTimingData', context)().slotNumber, 3);
+});
+
+test('a new class added from a week grid cell takes that cell, or the first free one when it is taken', () => {
+  const timing = load('src/utils/scheduleTime.js');
+  const context = {
+    ...timing, getDayIndex: () => 0, calculateCurrentWeek: () => 1,
+    currentDate: new Date(), getCleanInstanceData: x => x,
+    dataSource: { start_time: '08:30', duration: 80, breaks: [10], schedule: [{ week1: [{ subjectId: 'math', timeMode: 'slot', slotNumber: 1 }] }] },
+    lesson: { index: null, subjectId: null, slotNumber: 4 },
+  };
+  assert.equal(editorHandler('initialTimingData', context)().slotNumber, 4);
+  context.lesson = { index: null, subjectId: null, slotNumber: 1 };
+  assert.equal(editorHandler('initialTimingData', context)().slotNumber, 2);
 });
 
 test('occupied selection waits for a decision; cancellation retains timing and saving rechecks conflicts', async () => {

@@ -1,8 +1,9 @@
 import React, { createContext, useCallback, useContext, useMemo, useRef, useState } from "react";
-import { Platform, StyleSheet, View, useWindowDimensions } from "react-native";
+import { Platform, StyleSheet, View } from "react-native";
 import { BottomSheetModalProvider } from "@gorhom/bottom-sheet";
 import Animated, { useAnimatedStyle } from "react-native-reanimated";
 import useReducedMotionPreference from "../hooks/useReducedMotionPreference";
+import useWindowClass from "../hooks/useWindowClass";
 
 const BottomSheetPresentationContext = createContext(null);
 
@@ -10,8 +11,8 @@ export function BottomSheetPresentationProvider({ children }) {
   const [sheets, setSheets] = useState([]);
   const sheetsRef = useRef([]);
   const reduceMotion = useReducedMotionPreference();
-  const { width } = useWindowDimensions();
-  const depthScale = Platform.OS === "web" && width >= 768 ? 0.97 : 0.94;
+  const { isCompact, isShort, supportsWideLayout } = useWindowClass();
+  const usesDialogs = supportsWideLayout && !isCompact && !isShort;
 
   const registerSheet = useCallback((id, animatedIndex) => {
     const next = [...sheetsRef.current.filter((sheet) => sheet.id !== id), { id, animatedIndex }];
@@ -30,8 +31,8 @@ export function BottomSheetPresentationProvider({ children }) {
     sheetsRef.current[sheetsRef.current.length - 1]?.id === id
   ), []);
 
-  const value = useMemo(() => ({ registerSheet, unregisterSheet, isTopSheet, hasPresentedSheets: sheets.length > 0 }), [
-    registerSheet, unregisterSheet, isTopSheet, sheets.length,
+  const value = useMemo(() => ({ registerSheet, unregisterSheet, isTopSheet, hasPresentedSheets: sheets.length > 0, usesDialogs }), [
+    registerSheet, unregisterSheet, isTopSheet, sheets.length, usesDialogs,
   ]);
 
   const sceneStyle = useAnimatedStyle(() => {
@@ -39,12 +40,12 @@ export function BottomSheetPresentationProvider({ children }) {
     for (const sheet of sheets) {
       progress = Math.max(progress, Math.min(1, Math.max(0, sheet.animatedIndex.value + 1)));
     }
-    if (reduceMotion) progress = 0;
+    if (reduceMotion || usesDialogs) progress = 0;
     return {
       borderRadius: 28 * progress,
-      transform: [{ translateY: -8 * progress }, { scale: 1 - (1 - depthScale) * progress }],
+      transform: [{ translateY: -8 * progress }, { scale: 1 - 0.06 * progress }],
     };
-  }, [sheets, reduceMotion, depthScale]);
+  }, [sheets, reduceMotion, usesDialogs]);
 
   return (
     <BottomSheetPresentationContext.Provider value={value}>

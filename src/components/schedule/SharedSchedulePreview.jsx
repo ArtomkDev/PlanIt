@@ -4,7 +4,11 @@ import { ArrowClockwise, ArrowRight, CalendarBlank, CalendarCheck, CaretDown, Ca
 import { buildScheduleExport } from '../../utils/scheduleExport';
 import { getLocale, t } from '../../utils/i18n';
 import { calculateScheduleWeek, getScheduleDayIndex } from '../../utils/scheduleTime';
+import { buildWeekGrid, getCycleWeekStart } from '../../utils/scheduleWeekGrid';
+import WeekGrid from '../../pages/Schedule/components/WeekGrid';
+import AppButton from '../ui/AppButton';
 import { getIconComponent } from '../../config/subjectIcons';
+import { WINDOW_CLASS_BREAKPOINTS } from '../../config/layoutMetrics';
 import { getSharedSchedulePreviewLiveLessons, getSharedSchedulePreviewRefreshAt, getSharedSchedulePreviewRows, getSharedSchedulePreviewSelection } from './sharedSchedulePreviewModel';
 
 const formatDuration = (milliseconds, lang) => {
@@ -130,8 +134,16 @@ export default function SharedSchedulePreview({ schedule, lang, themeColors }) {
   const dayPositions = useRef({});
   const week = document.weeks.find(item => String(item.number) === selection.week) || document.weeks[0];
   const day = week.days.find(item => item.index === selection.day) || week.days[0];
-  const wide = width >= 960;
-  const rows = useMemo(() => getSharedSchedulePreviewRows(schedule, week), [schedule, week]);
+  const wide = width >= WINDOW_CLASS_BREAKPOINTS.expanded;
+  const weekStartTime = +getCycleWeekStart(schedule, week.number, selection.date);
+  const grid = useMemo(() => wide ? buildWeekGrid(schedule, new Date(weekStartTime), undefined, {
+    dayIndexes: week.days.map(item => item.index),
+    weekNumber: week.number,
+  }) : null, [wide, schedule, week, weekStartTime]);
+  const exportLessonsByDay = useMemo(() => new Map(grid?.days.map(gridDay => {
+    const lessons = week.days.find(item => item.index === gridDay.dayIndex)?.lessons || [];
+    return [gridDay.dayIndex, new Map(gridDay.lessons.map((lesson, index) => [lesson.index, lessons[index]]))];
+  })), [grid, week]);
   const mobileRows = useMemo(() => getSharedSchedulePreviewRows(schedule, { days: day ? [day] : [] }), [schedule, day]);
   const hasLessons = document.weeks.some(item => item.days.some(value => value.lessons.length));
   const weekEmpty = !week.days.some(value => value.lessons.length);
@@ -146,7 +158,6 @@ export default function SharedSchedulePreview({ schedule, lang, themeColors }) {
     if (live.next?.lesson === lesson) return { kind: 'next', label: t('share.live_next', lang) };
     return null;
   };
-  const webRole = role => Platform.OS === 'web' ? role : undefined;
   const todayLabel = <Text style={[styles.liveLabel, { color: themeColors.accentTextColor }]}>{t('share.live_today', lang)}</Text>;
 
   // Re-evaluated when a class ends, at midnight and on return to the app, also while browsing manually,
@@ -184,8 +195,6 @@ export default function SharedSchedulePreview({ schedule, lang, themeColors }) {
 
   const chooseWeek = value => { setAutomatic(false); setSelection(previous => ({ ...previous, week: value })); };
   const chooseDay = value => { setAutomatic(false); setSelection(previous => ({ ...previous, day: value })); };
-  const emptySlot = (row, title) => <View accessible accessibilityLabel={title + ', ' + row.start + ' – ' + row.end + ', ' + t('share.preview_free', lang)}
-    style={[styles.emptySlot, { borderColor: themeColors.borderColor }]}><Text style={{ color: themeColors.textColor3 || themeColors.textColor2 }}>—</Text></View>;
 
   const openLiveTarget = () => {
     setAutomatic(false);
@@ -204,11 +213,8 @@ export default function SharedSchedulePreview({ schedule, lang, themeColors }) {
     <Text accessibilityRole="header" style={[styles.emptyTitle, { color: themeColors.textColor }]}>
       {hasLessons && multiWeek ? t('share.preview_week_no_lessons', lang, { week: week.number }) : document.empty}</Text>
     {hasLessons && multiWeek && <Text style={[styles.emptyHint, { color: themeColors.textColor2 }]}>{t('share.preview_week_empty_hint', lang)}</Text>}
-    {hasLessons && !!liveTarget && <TouchableOpacity accessibilityRole="button" onPress={openLiveTarget}
-      style={[styles.emptyAction, { borderColor: themeColors.accentColor }]}>
-      <Text style={[styles.emptyActionText, { color: themeColors.accentTextColor }]}>{t(live.current ? 'share.live_go_current' : 'share.live_go_next', lang)}</Text>
-      <ArrowRight size={16} weight="bold" color={themeColors.accentTextColor} accessible={false} />
-    </TouchableOpacity>}
+    {hasLessons && !!liveTarget && <AppButton variant="ghost" icon={ArrowRight} iconPosition="end" themeColors={themeColors}
+      label={t(live.current ? 'share.live_go_current' : 'share.live_go_next', lang)} onPress={openLiveTarget} style={styles.emptyAction} />}
   </View>;
 
   return <View style={styles.container} onLayout={event => setWidth(event.nativeEvent.layout.width)}>
@@ -241,31 +247,12 @@ export default function SharedSchedulePreview({ schedule, lang, themeColors }) {
         </TouchableOpacity>;
       })}
     </ScrollView>}
-    {!emptyState && (wide ? <View accessibilityRole={webRole('table')} accessibilityLabel={t('share.preview_grid', lang)} style={styles.grid}>
-      <View accessibilityRole={webRole('row')} style={[styles.gridRow, styles.headerRow]}>
-        <View accessibilityRole={webRole('columnheader')} style={[styles.timeColumn, styles.headerTimeColumn]}>
-          <Text style={[styles.count, { color: themeColors.textColor2 }]}>{t('share.time', lang)}</Text>
-        </View>
-        {week.days.map(item => <View key={item.index} accessibilityRole={webRole('columnheader')} style={[styles.gridCell, styles.dayHeader]}>
-          {isToday(item) && todayLabel}
-          <View style={styles.dayHeading}>
-            <Text accessibilityRole="header" style={[styles.dayTitle, { color: isToday(item) ? themeColors.accentTextColor : themeColors.textColor }]}>{item.title}</Text>
-            <Text style={[styles.count, { color: themeColors.textColor2 }]}>{item.lessons.length}</Text>
-          </View>
-        </View>)}
-      </View>
-      {rows.map(row => <View key={row.key} accessibilityRole={webRole('row')} style={styles.gridRow}>
-        <View accessibilityRole={webRole('rowheader')} style={styles.timeColumn}>
-          <Text style={[styles.slotNumber, { color: themeColors.textColor }]}>{row.number ? t('share.preview_slot', lang, { number: row.number }) : t('share.preview_custom_time', lang)}</Text>
-          <Text style={[styles.time, { color: themeColors.accentTextColor }]}>{row.start}</Text>
-          <Text style={[styles.count, { color: themeColors.textColor2 }]}>{row.end}</Text>
-        </View>
-        {row.cells.map((lessons, index) => <View key={week.days[index].index} accessibilityRole={webRole('cell')} style={styles.gridCell}>
-          {lessons.length ? lessons.map((lesson, position) => <Lesson key={week.number + ':' + index + ':' + position} lesson={lesson} showTime={false} fill live={liveOf(lesson)} themeColors={themeColors} lang={lang} />)
-            : emptySlot(row, week.days[index].title)}
-        </View>)}
-      </View>)}
-    </View> : day && <View style={styles.mobileDay}>
+    {!emptyState && (grid ? (
+      <WeekGrid grid={grid} embedded lang={lang} themeColors={themeColors} accessibilityLabel={t('share.preview_grid', lang)} renderLesson={(lesson, gridDay) => {
+        const item = exportLessonsByDay.get(gridDay.dayIndex)?.get(lesson.index);
+        return item && <Lesson lesson={item} showTime={false} fill live={liveOf(item)} themeColors={themeColors} lang={lang} />;
+      }} />
+    ) : day && <View style={styles.mobileDay}>
       <View style={styles.dayHeader}>
         {isToday(day) && todayLabel}
         <View style={styles.dayHeading}>
@@ -298,8 +285,7 @@ const styles = StyleSheet.create({
   emptyState: { alignItems: 'center', gap: 8, paddingVertical: 40, paddingHorizontal: 24, borderWidth: 1, borderStyle: 'dashed', borderRadius: 20 },
   emptyTitle: { fontSize: 17, fontWeight: '700', textAlign: 'center' },
   emptyHint: { fontSize: 14, lineHeight: 21, textAlign: 'center' },
-  emptyAction: { marginTop: 8, minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, borderWidth: 1, borderRadius: 22 },
-  emptyActionText: { flexShrink: 1, fontSize: 14, fontWeight: '700' },
+  emptyAction: { marginTop: 8, alignSelf: 'center' },
   dayEmpty: { alignItems: 'center', paddingVertical: 24, borderWidth: 1, borderStyle: 'dashed', borderRadius: 16 },
   weekNumbers: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   weekNumber: { minWidth: 42, minHeight: 42, paddingHorizontal: 8, borderWidth: 1, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
@@ -323,11 +309,6 @@ const styles = StyleSheet.create({
   liveBadgeText: { fontSize: 11, fontWeight: '700' },
   lessonProgressTrack: { height: 3 },
   lessonProgress: { height: '100%' },
-  grid: { gap: 12 },
-  gridRow: { flexDirection: 'row', alignItems: 'stretch', gap: 12 },
-  gridCell: { flex: 1, minWidth: 0, gap: 10 },
-  timeColumn: { width: 90, flexShrink: 0, paddingVertical: 14, gap: 8 },
-  emptySlot: { flex: 1, minHeight: 112, borderWidth: StyleSheet.hairlineWidth, borderStyle: 'dashed', borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
   gridLesson: { flex: 1, minHeight: 112 },
   mobileDay: { gap: 12 },
   mobileRow: { gap: 10 },
@@ -335,8 +316,6 @@ const styles = StyleSheet.create({
   lessonTiming: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
   slotNumber: { fontSize: 12, lineHeight: 18, fontWeight: '600' },
   dayHeader: { justifyContent: 'flex-end', gap: 2 },
-  headerRow: { alignItems: 'flex-end' },
-  headerTimeColumn: { paddingVertical: 0, marginBottom: 6 },
   dayHeading: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 4 },
   dayTitle: { fontSize: 17, fontWeight: '700' },
   count: { fontSize: 12 },

@@ -167,6 +167,12 @@ export const formatOccurrenceTimeLabel = (occurrence) => (
   [occurrence?.timeInfo?.start, occurrence?.timeInfo?.end].filter(Boolean).join(" - ")
 );
 
+export const createTaskDateRef = (scheduleId, date, subjectId = null) => normalizeLessonRef({
+  scheduleId,
+  subjectId,
+  date: getLocalISODate(date || new Date()),
+}, scheduleId);
+
 export const createLessonRefForDate = (schedule, lesson, dateInput = new Date()) => {
   if (!schedule?.id || !lesson) return null;
 

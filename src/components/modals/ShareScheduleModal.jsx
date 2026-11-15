@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { View, Text, TouchableOpacity, StyleSheet, Share, Platform, Linking } from "react-native";
-import { ShareNetwork, Copy, CheckCircle, X, FilePdf, FileDoc, Table, ChatText, Check, CalendarBlank,
+import { ShareNetwork, Copy, CheckCircle, FilePdf, FileDoc, Table, ChatText, Check, CalendarBlank,
   Stack, SquaresFour, ListBullets, ListChecks, Translate, SlidersHorizontal, CaretDown, CaretUp } from "phosphor-react-native";
 import * as Clipboard from "expo-clipboard";
 import { useScheduleData } from "../../context/ScheduleProvider";
@@ -17,7 +17,9 @@ import { SUPPORTED_LANGUAGES, getLocale, t } from "../../utils/i18n";
 import { getScheduleWeekNumbers } from "../../utils/scheduleTime";
 import { SCHEDULE_EXPORT_DEFAULTS, getScheduleExportCalendarRange, buildScheduleWeekCalendar } from "../../utils/scheduleExport";
 import BottomSheet, { SheetScrollView } from "../ui/BottomSheet";
-import MorphingLoader from "../ui/MorphingLoader";
+import AppButton from "../ui/AppButton";
+import ScheduleCodeReveal from "../schedule/ScheduleCodeReveal";
+import CloseButton from "../ui/CloseButton";
 import { triggerHaptic } from "../../utils/haptics";
 import { logCrashlyticsError } from "../../utils/analytics/crashlytics";
 
@@ -198,10 +200,7 @@ export default function ShareScheduleModal({ visible, onClose, scheduleToShare }
           <Text style={[styles.title, { color: themeColors.textColor }]}>{t("share.modal_title", lang)}</Text>
           <Text style={[styles.subtitle, { color: themeColors.textColor2 }]} numberOfLines={2}>{scheduleToShare?.name}</Text>
         </View>
-        <TouchableOpacity accessibilityRole="button" accessibilityLabel={t("common.close", lang)}
-          accessibilityState={{ disabled: loading }} onPress={close} disabled={loading} style={styles.closeButton}>
-          <X size={24} color={themeColors.textColor} weight="bold" />
-        </TouchableOpacity>
+        <CloseButton onPress={close} themeColors={themeColors} accessibilityLabel={t("common.close", lang)} disabled={loading} />
       </View>
       <SheetScrollView style={styles.scrollView} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         {!generatedCode ? <>
@@ -332,7 +331,7 @@ export default function ShareScheduleModal({ visible, onClose, scheduleToShare }
         </> : <View>
           <Text style={[styles.title, { color: themeColors.textColor }]}>{t("share.success_title", lang)}</Text>
           <View style={[styles.codeBox, { backgroundColor: themeColors.backgroundColor2, borderColor: themeColors.borderColor }]}>
-            <Text selectable style={[styles.code, { color: themeColors.accentTextColor }]}>{generatedCode}</Text>
+            <ScheduleCodeReveal code={generatedCode} color={themeColors.accentTextColor} />
             <Text selectable style={[styles.link, { color: themeColors.textColor2 }]}>{shareUrl}</Text>
           </View>
           <Text style={[styles.fieldHint, { color: themeColors.textColor2 }]}>{t("share.snapshot_hint", lang)}</Text>
@@ -347,29 +346,20 @@ export default function ShareScheduleModal({ visible, onClose, scheduleToShare }
             <Text style={[styles.buttonText, { color: themeColors.accentTextColor }]}>{t("share.view_link", lang)}</Text>
           </TouchableOpacity>
           <View style={styles.actionRow}>
-            <TouchableOpacity accessibilityRole="button" onPress={handleCopy} style={[styles.actionBtn, { backgroundColor: themeColors.backgroundColor2 }]}>
-              {copied ? <CheckCircle size={22} color={themeColors.accentTextColor} /> : <Copy size={22} color={themeColors.textColor} />}
-              <Text style={[styles.buttonText, { color: themeColors.textColor }]}>{t(copied ? "common.copied" : "share.copy_link", lang)}</Text>
-            </TouchableOpacity>
-            <TouchableOpacity accessibilityRole="button" onPress={handleShare} style={[styles.actionBtn, { backgroundColor: themeColors.accentColor }]}>
-              <ShareNetwork size={22} color={themeColors.textOnAccent} />
-              <Text style={[styles.buttonText, { color: themeColors.textOnAccent }]}>{t("common.share", lang)}</Text>
-            </TouchableOpacity>
+            <AppButton variant="secondary" size="lg" themeColors={themeColors} style={{ flex: 1 }}
+              icon={copied ? CheckCircle : Copy} label={t(copied ? "common.copied" : "share.copy_link", lang)} onPress={handleCopy} />
+            <AppButton variant="primary" size="lg" themeColors={themeColors} style={{ flex: 1 }}
+              icon={ShareNetwork} label={t("common.share", lang)} onPress={handleShare} />
           </View>
         </View>}
       </SheetScrollView>
       {(!generatedCode && (method === "document" || user?.uid) || errorMessage || successMessage) && <View style={[styles.footer, { borderColor: themeColors.borderColor }]}>
-        {!!errorMessage && <Text accessibilityRole="alert" style={styles.error}>{errorMessage}</Text>}
+        {!!errorMessage && <Text accessibilityRole="alert" style={[styles.error, { color: themeColors.dangerColor }]}>{errorMessage}</Text>}
         {!!successMessage && <Text accessibilityLiveRegion="polite" style={[styles.fieldHint, { color: themeColors.textColor2 }]}>{successMessage}</Text>}
-        {!generatedCode && (method === "document" || user?.uid) && <TouchableOpacity accessibilityRole="button" accessibilityState={{ disabled: loading || !!calendarError, busy: loading }}
-          style={[styles.primaryBtn, { backgroundColor: themeColors.accentColor, opacity: loading || calendarError ? 0.7 : 1 }]}
-          onPress={handleCreate} disabled={loading || !!calendarError}>
-          {loading ? <MorphingLoader size={22} /> : <ShareNetwork size={22} color={themeColors.textOnAccent} weight="bold" />}
-          <Text style={[styles.buttonText, { color: themeColors.textOnAccent }]}>
-            {t(loading ? "share.preparing" : method === "code" ? "share.generate_btn" : format === "text" ? "share.send_text" : "share.create_file", lang,
-              { format: format.toUpperCase() })}
-          </Text>
-        </TouchableOpacity>}
+        {!generatedCode && (method === "document" || user?.uid) && <AppButton variant="primary" size="lg" fullWidth themeColors={themeColors}
+          icon={ShareNetwork} loading={loading} disabled={loading || !!calendarError} onPress={handleCreate}
+          label={t(loading ? "share.preparing" : method === "code" ? "share.generate_btn" : format === "text" ? "share.send_text" : "share.create_file", lang,
+            { format: format.toUpperCase() })} />}
       </View>}
     </BottomSheet>
     {calendarField && calendarAvailable && <CalendarSheet visible={visible} onClose={() => setCalendarField(null)}
@@ -385,7 +375,6 @@ const styles = StyleSheet.create({
   heading: { flex: 1 },
   title: { fontSize: 20, fontWeight: "700" },
   subtitle: { fontSize: 14, marginTop: 4 },
-  closeButton: { minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center" },
   content: { padding: 20, paddingBottom: 24 },
   footer: { borderTopWidth: StyleSheet.hairlineWidth, padding: 16 },
   description: { fontSize: 14, lineHeight: 21, marginBottom: 16 },
@@ -402,11 +391,9 @@ const styles = StyleSheet.create({
   calendarError: { paddingHorizontal: 16 },
   customizeTitle: { marginTop: 12 },
   fieldHint: { fontSize: 13, lineHeight: 19, marginBottom: 12 },
-  primaryBtn: { minHeight: 52, flexDirection: "row", alignItems: "center", justifyContent: "center", padding: 16, borderRadius: 16, gap: 10 },
   buttonText: { fontSize: 15, fontWeight: "600", flexShrink: 1 },
-  error: { color: "#FF3B30", fontSize: 14, lineHeight: 21, marginBottom: 12 },
+  error: { fontSize: 14, lineHeight: 21, marginBottom: 12 },
   codeBox: { padding: 20, borderRadius: 16, borderWidth: 1, marginVertical: 20 },
-  code: { fontSize: 26, fontWeight: "800", letterSpacing: 2 },
   link: { fontSize: 14, lineHeight: 21, marginTop: 12 },
   actionRow: { flexDirection: "row", gap: 12 },
   actionBtn: { flex: 1, minHeight: 52, flexDirection: "row", alignItems: "center", justifyContent: "center", padding: 12, borderRadius: 16, gap: 8 },

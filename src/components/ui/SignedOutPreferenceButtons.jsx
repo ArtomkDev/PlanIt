@@ -27,8 +27,10 @@ export default function SignedOutPreferenceButtons({ style }) {
       </TouchableOpacity>
       <TouchableOpacity accessibilityRole="button" accessibilityLabel={t(isDark ? 'share.switch_to_light' : 'share.switch_to_dark', lang)}
         onPress={() => setSignedOutPreferences({ theme: [isDark ? 'light' : 'dark', 'blue'] })} style={buttonStyle}>
-        {isDark ? <Moon size={20} weight="duotone" color={WEBSITE_ACCENT_DARK} accessible={false} />
-          : <Sun size={20} weight="duotone" color="#F59E0B" accessible={false} />}
+        <View aria-hidden>
+          {isDark ? <Moon size={20} weight="duotone" color={WEBSITE_ACCENT_DARK} />
+            : <Sun size={20} weight="duotone" color="#F59E0B" />}
+        </View>
       </TouchableOpacity>
     </View>
   );

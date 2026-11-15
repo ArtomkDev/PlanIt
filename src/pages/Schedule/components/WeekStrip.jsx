@@ -60,8 +60,11 @@ const DayButton = React.memo(({ number, name, locale, today, selected, progress,
 
 const WeekRow = React.memo(({ week, offset, camera, width, progress, weekTransition, weekProgress, names, locale, today, selected, colors, onSelect, active }) => {
   const firstDay = week * 7 + offset;
+  // Days and the accent share the measured width, so a resize cannot put the accent under another day.
+  // Resting buffer weeks stay hidden while that width catches up with the layout.
   const rowStyle = useAnimatedStyle(() => ({
-    opacity: width.value > 0 || week === Math.round(camera.value) ? 1 : 0,
+    width: width.value > 0 ? width.value : "100%",
+    opacity: Math.abs(week - camera.value) < 1 && (width.value > 0 || week === Math.round(camera.value)) ? 1 : 0,
     transform: [{ translateX: (week - camera.value) * width.value }],
   }));
   const accentStyle = useAnimatedStyle(() => {
@@ -100,20 +103,20 @@ const WeekStrip = React.memo(({ currentDate, onSelectDate, dayProgress, weekTran
     return Number.isNaN(date.getTime()) ? 1 : date.getDay();
   }, [globalSettings?.starting_week]);
   const offset = (startDay - 4 + 7) % 7;
-  const initialWeek = Math.floor((selected - offset) / 7);
+  const selectedWeek = Math.floor((selected - offset) / 7);
   const fallbackProgress = useSharedValue(selected);
   const progress = dayProgress ?? fallbackProgress;
-  const camera = useSharedValue(initialWeek);
+  const camera = useSharedValue(selectedWeek);
   const width = useSharedValue(0);
   const dragging = useSharedValue(false);
-  const dragOrigin = useSharedValue(initialWeek);
+  const dragOrigin = useSharedValue(selectedWeek);
   const dragDay = useSharedValue(selected);
   const dragBase = useSharedValue(0);
   const weekTarget = useSharedValue(0);
   const queuedGesture = useSharedValue(false);
   const queuedWeeks = useSharedValue([]);
   const translation = useSharedValue(0);
-  const [renderedWeek, setRenderedWeek] = useState(initialWeek);
+  const [renderedWeek, setRenderedWeek] = useState(selectedWeek);
   const names = useMemo(() => Array.from({ length: 7 }, (_, index) => {
     const name = new Date(2023, 0, 1 + (startDay + index) % 7).toLocaleDateString(locale, { weekday: "short" });
     return name.replace(".", "").toUpperCase();
@@ -284,13 +287,20 @@ const WeekStrip = React.memo(({ currentDate, onSelectDate, dayProgress, weekTran
     if (next <= 0) return;
     runOnUI(() => {
       if (width.value > 0 && width.value !== next) {
+        // The pager drops unfinished gestures on resize too, so the strip settles on the selected week without motion.
+        if (weekTransition?.value.active) {
+          cancelAnimation(weekProgress);
+          weekTransition.value = { ...weekTransition.value, active: false };
+        }
+        cancelAnimation(camera);
+        camera.value = selectedWeek;
         queuedWeeks.value = [];
         queuedGesture.value = false;
         dragging.value = false;
       }
       width.value = next;
     })();
-  }, [dragging, queuedGesture, queuedWeeks, width]);
+  }, [camera, dragging, queuedGesture, queuedWeeks, selectedWeek, weekProgress, weekTransition, width]);
 
   useLayoutEffect(() => () => {
     cancelAnimation(camera);

@@ -1,0 +1,255 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const Module = require('node:module');
+const path = require('node:path');
+const test = require('node:test');
+const babel = require('@babel/core');
+const React = require('react');
+const { act, create } = require('react-test-renderer');
+
+global.IS_REACT_ACT_ENVIRONMENT = true;
+
+const pointer = { hovered: false, pressed: false };
+const Pressable = React.forwardRef(function Pressable({ style, children, ...props }, ref) {
+  return React.createElement('Pressable', {
+    ref, ...props, style: typeof style === 'function' ? style(pointer) : style,
+  }, typeof children === 'function' ? children(pointer) : children);
+});
+
+// A shared value is a plain box and every timing is kept as data, so a test reads what the sidebar scheduled.
+const sharedValues = [];
+const reanimated = {
+  View: 'AnimatedView',
+  Easing: { bezier: (...points) => ({ points }) },
+  useSharedValue: initial => {
+    const ref = React.useRef(null);
+    if (!ref.current) {
+      ref.current = { value: initial };
+      sharedValues.push(ref.current);
+    }
+    return ref.current;
+  },
+  useAnimatedStyle: factory => factory(),
+  withDelay: (delay, animation) => ({ delay, ...animation }),
+  withTiming: (to, { duration }) => ({ to, duration }),
+};
+
+const environment = {
+  reduceMotion: false,
+  preferences: [],
+  place: {
+    user: { uid: 'u1' }, guest: false, global: { theme: ['light', 'blue'] }, schedule: { id: 's1' }, schedules: [], lang: 'en',
+  },
+};
+
+const mocks = {
+  'react-native': {
+    Platform: { OS: 'web', isPad: false },
+    Pressable, ScrollView: 'ScrollView', Text: 'Text', View: 'View',
+    StyleSheet: { create: value => value, hairlineWidth: 1 },
+  },
+  'react-native-reanimated': reanimated,
+  'phosphor-react-native': { Bell: 'Bell', CaretUpDown: 'CaretUpDown', SidebarSimple: 'SidebarSimple', SignIn: 'SignIn', UserCircle: 'UserCircle' },
+  '../context/ScheduleProvider': {
+    useScheduleData: () => environment.place,
+    useScheduleLayout: () => ({ setSidebarPreference: value => environment.preferences.push(value) }),
+  },
+  '../context/BottomSheetPresentationContext': { useBottomSheetPresentation: () => ({ hasPresentedSheets: false }) },
+  '../context/ScheduleDateContext': { useScheduleDate: () => ({ visibleDate: new Date(2026, 10, 12), requestDate() {} }) },
+  '../context/TaskScheduleFilterContext': { useTaskScheduleFilter: () => null },
+  '../components/ScheduleIcon': { __esModule: true, default: 'ScheduleIcon' },
+  '../components/ui/IconButton': {
+    __esModule: true,
+    default: ({ accessibilityLabel, onPress }) => React.createElement('Pressable', { accessibilityLabel, onPress }),
+  },
+  '../components/ui/PlanItWordmark': { __esModule: true, default: 'Wordmark' },
+  '../pages/Schedule/components/SchedulePickerSheet': { __esModule: true, default: 'Picker' },
+  '../hooks/useCoarsePointer': { __esModule: true, default: () => false },
+  '../hooks/useNotifications': { __esModule: true, default: () => ({ unreadCount: 2 }) },
+  '../hooks/useReducedMotionPreference': { __esModule: true, default: () => environment.reduceMotion },
+  '../hooks/useWindowClass': {
+    __esModule: true, default: () => ({ windowClass: 'large', supportsWideLayout: true, height: 900 }),
+  },
+  './navigationMetrics': { getNavigationPlacement: () => 'sidebar' },
+  './SidebarCalendar': { __esModule: true, default: 'Calendar', getMonthCalendarHeight: () => 262 },
+  '../utils/scheduleDisplay': { getScheduleDisplayName: () => 'Group' },
+  '../utils/scheduleColors': { resolveScheduleColor: () => '#336699', scheduleColorWithAlpha: color => color },
+  '../utils/i18n': { t: key => key },
+};
+
+const compiled = new Map();
+function load(relative) {
+  const filename = path.resolve(__dirname, '..', relative);
+  const mod = new Module(filename, module);
+  mod.filename = filename;
+  mod.paths = Module._nodeModulePaths(path.dirname(filename));
+  const original = mod.require.bind(mod);
+  mod.require = name => {
+    if (name in mocks) return mocks[name];
+    if (!name.startsWith('.')) return original(name);
+    const target = path.resolve(path.dirname(filename), name);
+    const resolved = [target, target + '.js', target + '.jsx'].find(file => fs.existsSync(file) && fs.statSync(file).isFile());
+    return load(path.relative(path.resolve(__dirname, '..'), resolved));
+  };
+  if (!compiled.has(filename)) {
+    compiled.set(filename, babel.transformFileSync(filename, {
+      configFile: false, babelrc: false,
+      plugins: ['@babel/plugin-transform-modules-commonjs', '@babel/plugin-transform-react-jsx'],
+    }).code);
+  }
+  mod._compile(compiled.get(filename), filename);
+  return mod.exports;
+}
+
+const PlanItSidebar = load('src/navigation/PlanItSidebar.jsx').default;
+const { RAIL_WIDTH, SIDEBAR_WIDTH } = load('src/config/layoutMetrics.js');
+
+const flatten = style => Object.assign({}, ...[].concat(style).flat(Infinity).filter(Boolean));
+const icon = () => React.createElement('Icon');
+const routes = ['ScheduleTab', 'TasksTab', 'SettingsTab'].map(name => ({ key: `${name}-key`, name }));
+const props = {
+  state: { routes, index: 0 },
+  descriptors: Object.fromEntries(routes.map(route => [route.key, { options: { title: route.name, tabBarIcon: icon } }])),
+  navigation: { emit: () => ({ defaultPrevented: false }), navigate() {} },
+  insets: { left: 0, top: 0, bottom: 0 },
+  notificationsAnchorRef: React.createRef(),
+  onOpenNotifications() {},
+};
+
+const clocks = new WeakSet();
+
+async function mount(t, variant) {
+  sharedValues.length = 0;
+  environment.preferences.length = 0;
+  environment.reduceMotion = false;
+  if (!clocks.has(t)) {
+    clocks.add(t);
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+  }
+  let tree;
+  let mounted = true;
+  await act(async () => { tree = create(React.createElement(PlanItSidebar, { ...props, variant })); });
+  t.after(() => mounted && act(async () => tree.unmount()));
+  const view = {
+    tree,
+    unmount: () => act(async () => { mounted = false; tree.unmount(); }),
+    update: variant => act(async () => tree.update(React.createElement(PlanItSidebar, { ...props, variant }))),
+    tick: ms => act(async () => t.mock.timers.tick(ms)),
+    root: () => tree.root.findAll(node => node.type === 'AnimatedView' && flatten(node.props.style).paddingTop !== undefined)[0],
+    labels: () => tree.root.findAllByType('Text').map(node => node.props.children),
+    wordmarks: () => tree.root.findAllByType('Wordmark').length,
+    button: label => tree.root.findAll(node => node.type === 'Pressable' && node.props.accessibilityLabel === label)[0],
+    tooltips: () => tree.root.findAll(node => node.type === 'AnimatedView' && node.props['aria-hidden'] === true),
+  };
+  return view;
+}
+
+test('the sidebar and the rail share one layout, so icons stay where they are', async t => {
+  const sidebar = await mount(t, 'sidebar');
+  const rail = await mount(t, 'rail');
+  const sidebarRoot = flatten(sidebar.root().props.style);
+  const railRoot = flatten(rail.root().props.style);
+  assert.deepEqual([sidebarRoot.width, railRoot.width], [SIDEBAR_WIDTH, RAIL_WIDTH]);
+  assert.equal(sidebarRoot.paddingLeft, railRoot.paddingLeft);
+  assert.equal(RAIL_WIDTH - railRoot.paddingLeft - railRoot.paddingRight, 44, 'a rail item is a 44 px square');
+
+  assert.ok(sidebar.wordmarks() === 1 && rail.wordmarks() === 0);
+  for (const label of ['ScheduleTab', 'TasksTab', 'settings.menu.notifications.title', 'SettingsTab']) {
+    assert.ok(sidebar.labels().includes(label), label);
+  }
+  assert.equal(rail.labels().includes('ScheduleTab'), false, 'the rail names its buttons in tooltips');
+  assert.equal(rail.tooltips().length, 6, 'three tabs, notifications, account, and the expand button');
+  assert.equal(sidebar.tooltips().length, 0);
+  const tooltipTop = flatten(rail.tooltips()[0].props.style);
+  assert.equal(tooltipTop.top + tooltipTop.height / 2, 22, 'the tooltip is centered on its 44 px item');
+});
+
+test('collapsing keeps the labels until they have faded, then the width shrinks', async t => {
+  const view = await mount(t, 'sidebar');
+  const [progress, labels] = sharedValues;
+  assert.deepEqual([progress.value, labels.value], [1, 1]);
+
+  await act(async () => view.button('main_layout.collapse_sidebar').props.onPress());
+  await view.update('rail');
+  assert.deepEqual(labels.value, { delay: 0, to: 0, duration: 80 });
+  assert.deepEqual(progress.value, { delay: 80, to: 0, duration: 240 });
+  assert.equal(view.wordmarks(), 1, 'the sidebar layout stays while the labels fade');
+
+  await view.tick(79);
+  assert.equal(view.wordmarks(), 1);
+  await view.tick(1);
+  assert.equal(view.wordmarks(), 0);
+  assert.equal(view.labels().includes('ScheduleTab'), false);
+  assert.equal(environment.preferences.length, 1);
+});
+
+test('expanding grows the width at once and fades the labels in after 80 ms', async t => {
+  const view = await mount(t, 'rail');
+  const [progress, labels] = sharedValues;
+  assert.deepEqual([progress.value, labels.value], [0, 0]);
+
+  await act(async () => view.button('main_layout.expand_sidebar').props.onPress());
+  await view.update('sidebar');
+  assert.deepEqual(progress.value, { delay: 0, to: 1, duration: 240 });
+  assert.deepEqual(labels.value, { delay: 80, to: 1, duration: 120 });
+  assert.equal(view.wordmarks(), 1);
+  assert.equal(view.tooltips().length, 0);
+});
+
+test('a layout change nobody clicked, such as a window resize, snaps without motion', async t => {
+  const view = await mount(t, 'sidebar');
+  const [progress, labels] = sharedValues;
+  await view.update('rail');
+  assert.deepEqual([progress.value, labels.value], [0, 0]);
+  assert.equal(view.wordmarks(), 0, 'the layout switches in the same frame');
+  await view.update('sidebar');
+  assert.deepEqual([progress.value, labels.value], [1, 1]);
+  assert.equal(view.wordmarks(), 1);
+});
+
+test('reduced motion switches at once even after a click', async t => {
+  const view = await mount(t, 'sidebar');
+  environment.reduceMotion = true;
+  await view.update('sidebar');
+  const [progress, labels] = sharedValues;
+  await act(async () => view.button('main_layout.collapse_sidebar').props.onPress());
+  await view.update('rail');
+  assert.deepEqual([progress.value, labels.value], [0, 0]);
+  assert.equal(view.wordmarks(), 0);
+});
+
+// A tooltip's shared value holds the timing it was last given; its target says whether it shows.
+const targets = () => sharedValues.slice(2).map(value => (typeof value.value === 'number' ? value.value : value.value.to));
+
+test('a rail tooltip waits 400 ms, then fades in; the next one is immediate', async t => {
+  const view = await mount(t, 'rail');
+  assert.ok(targets().every(target => target === 0), 'every tooltip starts hidden');
+
+  const item = view.button('ScheduleTab');
+  await act(async () => item.props.onHoverIn());
+  await view.tick(399);
+  assert.ok(targets().every(target => target === 0));
+  await view.tick(1);
+  assert.deepEqual(targets().filter(target => target === 1).length, 1);
+  const shown = sharedValues.slice(2).find(value => value.value.to === 1);
+  assert.equal(shown.value.duration, 120);
+
+  await act(async () => item.props.onHoverOut());
+  assert.ok(targets().every(target => target === 0), 'it fades out');
+  assert.equal(shown.value.duration, 80);
+
+  await act(async () => view.button('TasksTab').props.onHoverIn());
+  assert.equal(targets().filter(target => target === 1).length, 1, 'the neighbour shows without a second wait');
+});
+
+test('leaving the rail with a tooltip pending shows nothing, and unmounting clears the timer', async t => {
+  const view = await mount(t, 'rail');
+  await act(async () => view.button('ScheduleTab').props.onHoverIn());
+  await act(async () => view.root().props.onPointerLeave());
+  await view.tick(1000);
+  assert.ok(targets().every(target => target === 0));
+
+  await act(async () => view.button('TasksTab').props.onHoverIn());
+  await view.unmount();
+  assert.doesNotThrow(() => t.mock.timers.tick(1000));
+});

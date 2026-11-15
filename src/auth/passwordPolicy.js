@@ -35,7 +35,8 @@ export const getPasswordPolicyMessage = (lang = 'en') => (
   t('auth.password_requirements', lang, { min: MIN_PASSWORD_LENGTH, max: MAX_PASSWORD_LENGTH })
 );
 
-export const getPasswordStrength = (password = '') => {
+// The weak level is an error colour, so callers with a theme pass its danger colour; the other levels are fixed.
+export const getPasswordStrength = (password = '', weakColor = '#ef4444') => {
   const status = getPasswordPolicyStatus(password);
   let score = 0;
 
@@ -47,7 +48,7 @@ export const getPasswordStrength = (password = '') => {
   if (status.hasSpecialCharacter) score += 1;
 
   if (!status.meetsMaxLength || !status.meetsMinLength || score <= 3) {
-    return { width: '30%', color: '#ef4444' };
+    return { width: '30%', color: weakColor };
   }
   if (score <= 5) {
     return { width: '65%', color: '#f59e0b' };

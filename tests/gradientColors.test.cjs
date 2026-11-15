@@ -382,8 +382,12 @@ test('all UI gradient call sites use the shared surface component', () => {
   assert.match(gradientSource, /component: Component = View/);
   assert.match(gradientSource, /const composedStyle = typeof style === "function"/);
   assert.match(gridSource, /<Pressable[\s\S]*onSelect\(item\.id\)[\s\S]*accessibilityRole="radio"[\s\S]*<GradientBackground gradient=\{item\}/);
-  assert.match(lessonSource, /<GradientBackground[\s\S]*component=\{TouchableOpacity\}[\s\S]*gradient=\{activeGrad\}[\s\S]*fallbackColor=\{subjectColor\}/);
+  // Day and week cards both show the subject gradient at full strength.
+  assert.match(lessonSource, /<GradientBackground[\s\S]*component=\{onPress \? TouchableOpacity : View\}[\s\S]*gradient=\{activeGrad\}[\s\S]*fallbackColor=\{subjectColor\}/);
+  assert.doesNotMatch(lessonSource, /gradientOpacity=/);
+  // Task cards keep the subject gradient on every screen width.
   assert.match(taskSource, /<GradientBackground[\s\S]*component=\{AnimatedTouchableOpacity\}[\s\S]*gradient=\{activeGradient\}[\s\S]*fallbackColor=\{cardColor\}/);
+  assert.doesNotMatch(taskSource, /tinted/);
   assert.match(lessonViewerSource, /headerBackground=\{\([\s\S]*<GradientBackground[\s\S]*gradient=\{headerGradient\}[\s\S]*fallbackColor=\{headerColor\}[\s\S]*style=\{StyleSheet\.absoluteFill\}/);
   assert.doesNotMatch(lessonViewerSource, /getHeaderBackground/);
   assert.match(breakCardSource, /<GradientBackground[\s\S]*appearance\.fillGradient/);
@@ -411,6 +415,7 @@ test('all UI gradient call sites use the shared surface component', () => {
   assert.match(taskSource, /importantForAccessibility="no-hide-descendants"/);
   assert.doesNotMatch(lessonSource, /<MainIcon size=\{18\}/);
   assert.doesNotMatch(taskSource, /<SubjectIcon size=\{17\}/);
+  assert.doesNotMatch(lessonSource, /surfaceDark/);
   assert.match(lessonSource, /isLightForeground\(contentColor\)/);
   assert.match(taskSource, /isLightForeground\(textOnCard\)/);
   assert.doesNotMatch(taskSource, /textOnCard === "#fff"/);

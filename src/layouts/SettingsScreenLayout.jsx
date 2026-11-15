@@ -1,82 +1,120 @@
 import { StatusBar } from 'expo-status-bar';
 import React, { useRef } from 'react';
-import { Animated, KeyboardAvoidingView, Platform, StyleSheet, View } from 'react-native';
-import { useRoute } from '@react-navigation/native';
+import { Animated, KeyboardAvoidingView, Modal, Platform, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { useIsFocused, useNavigation, useRoute } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useScheduleData, useScheduleLayout } from '../context/ScheduleProvider';
 import themes from '../config/themes';
 import SettingsHeader from '../components/ui/SettingsHeader';
+import DialogCard, { getDialogMotionStyle } from '../components/ui/DialogCard';
 import { t } from '../utils/i18n';
-import { getSettingsHeaderHeight } from '../config/layoutMetrics';
+import { DURATION, EXIT_DURATION } from '../config/motion';
+import { SURFACE } from '../config/uiTokens';
+import { getSettingsColumnStyle, getSettingsHeaderHeight, getTabBarHeight } from '../config/layoutMetrics';
+import { getSettingsRouteTitleKey, SETTINGS_PARENT_SECTIONS, useSettingsPresentation } from './SettingsPresentationContext';
+import useReducedMotionPreference from '../hooks/useReducedMotionPreference';
+import usePresence from '../hooks/usePresence';
+import useSettingsScreenEnter from '../hooks/useSettingsScreenEnter';
 
-export default function SettingsScreenLayout({ children, contentContainerStyle, title: titleOverride }) {
+const DIALOG_PADDING = 16;
+
+export default function SettingsScreenLayout({ children, contentContainerStyle, title: titleOverride, wideContent = false, panes = false, rightButton, showBackButton, parentTitle }) {
   const { global , lang } = useScheduleData();
   const { tabBarHeight } = useScheduleLayout();
   const route = useRoute();
+  const navigation = useNavigation();
+  const focused = useIsFocused();
+  const reduceMotion = useReducedMotionPreference();
+  const { mounted, progress } = usePresence(focused, {
+    enterDuration: DURATION.slow,
+    exitDuration: EXIT_DURATION.slow,
+    reduceMotion,
+  });
+  const enterStyle = useSettingsScreenEnter();
   const insets = useSafeAreaInsets();
+  const { width, height } = useWindowDimensions();
+  const { embedded } = useSettingsPresentation();
   
   const [mode, accent] = global?.theme || ['light', 'blue'];
   const themeColors = themes.getColors(mode, accent);
 
-  const routeTitles = {
-    'Breaks': t('settings.menu.breaks.title', lang),
-    'Weeks': t('settings.menu.weeks.title', lang),
-    'StartWeek': t('settings.menu.start_date.title', lang),
-    'ScheduleSwitcher': t('settings.menu.global_schedule.title', lang),
-    'Theme': t('settings.menu.themes.title', lang),
-    'Navigation': t('settings.menu.navigation.title', lang),
-    'Language': t('settings.menu.language.title', lang),
-    'ResetDB': t('settings.menu.reset_db.title', lang),
-    'DeviceManagement': t('settings.menu.devices.title', lang),
-    'FileLibrary': t('settings.menu.files.title', lang),
-    'NotificationsScreen': t('settings.notifications.settings_title', lang),
-    'AccountSettings': t('settings.menu.account_settings.title', lang),
-    'ChangeEmail': t('settings.account_settings.change_email_screen.title', lang),
-    'ChangeName': t('settings.account_settings.change_name.title', lang),
-    'ChangePassword': t('settings.account_settings.change_password.title', lang),
-    'DeleteAccount': t('settings.account_settings.delete_screen.title', lang),
-  };
-  
-  const title = titleOverride || routeTitles[route.name] || route.name;
+  const routeTitleKey = getSettingsRouteTitleKey(route.name, embedded);
+  const title = titleOverride || (routeTitleKey && t(routeTitleKey, lang)) || route.name;
+  const parentSection = SETTINGS_PARENT_SECTIONS[route.name];
+  const accountForm = embedded && parentSection === 'AccountSettings';
+  const parentTitleKey = parentSection === 'SharedSchedulesManager'
+    ? 'settings.menu.shared_schedules.title'
+    : getSettingsRouteTitleKey(parentSection, embedded);
+  const parentName = parentTitle || (parentTitleKey && t(parentTitleKey, lang));
+  // A screen that carries its parent's title, such as a share open beside the list, needs no way back to it.
+  const parent = parentName === title ? undefined : parentName;
+  const closeForm = () => navigation.popTo('AccountSettings');
 
   const scrollY = useRef(new Animated.Value(0)).current;
   const headerHeight = getSettingsHeaderHeight(insets.top);
   
-  const safeTabBarHeight = tabBarHeight || (110 + insets.bottom);
+  const safeTabBarHeight = getTabBarHeight(tabBarHeight, insets.bottom);
   const bottomPadding = safeTabBarHeight + 16;
 
-  return (
-    <View style={[styles.container, { backgroundColor: themeColors.backgroundColor, paddingLeft: insets.left, paddingRight: insets.right }]}>
+  const column = getSettingsColumnStyle(embedded && wideContent, width);
+  const content = (
+    <Animated.View style={[styles.container, accountForm && styles.dialogContent, { backgroundColor: themeColors.backgroundColor, paddingLeft: insets.left, paddingRight: insets.right }, !accountForm && enterStyle]}>
       <StatusBar style={mode === 'light' ? 'dark' : 'light'} />
-      <KeyboardAvoidingView style={styles.container} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <SettingsHeader title={title} scrollY={scrollY} />
-        <Animated.ScrollView
-          style={Platform.OS === 'web' && {
+      <KeyboardAvoidingView style={[styles.container, accountForm && styles.dialogContent]} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <SettingsHeader title={title} scrollY={scrollY} embedded={embedded} parentTitle={parent}
+          contentMaxWidth={accountForm ? undefined : column.maxWidth}
+          rightButton={rightButton} showBackButton={showBackButton} onBack={accountForm ? closeForm : undefined} />
+        {panes ? <View style={[styles.container, column]}>{children}</View> : <Animated.ScrollView
+          style={Platform.OS === 'web' && !embedded && {
             '--planit-scrollbar-top': `${headerHeight}px`,
             '--planit-scrollbar-bottom': `${safeTabBarHeight}px`,
           }}
           contentContainerStyle={[
+            column,
             contentContainerStyle,
             {
-              paddingTop: headerHeight + 20,
-              paddingBottom: bottomPadding
+              paddingTop: embedded ? 20 : headerHeight + 20,
+              paddingBottom: embedded ? 24 : bottomPadding
             }
           ]}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
           onScroll={Animated.event(
             [{ nativeEvent: { contentOffset: { y: scrollY } } }],
-            { useNativeDriver: true }
+            { useNativeDriver: Platform.OS !== 'web' }
           )}
           scrollEventThrottle={16}
         >
           {children}
-        </Animated.ScrollView>
+        </Animated.ScrollView>}
       </KeyboardAvoidingView>
-    </View>
+    </Animated.View>
+  );
+  if (!accountForm) return content;
+  // The settings dialog underneath already dims the app, so the form adds no scrim of its own.
+  return (
+    <Modal transparent visible={mounted} animationType="none" aria-label={title} onRequestClose={closeForm}>
+      <View style={styles.dialogBackdrop}>
+        <DialogCard
+          as={Animated.View}
+          surface
+          wide={false}
+          style={[
+            styles.dialog,
+            { maxHeight: Math.min(760, Math.max(0, height - 2 * DIALOG_PADDING) * 0.92), backgroundColor: themeColors.backgroundColor, borderColor: themeColors.borderColor },
+            getDialogMotionStyle(progress, reduceMotion),
+          ]}
+        >
+          {content}
+        </DialogCard>
+      </View>
+    </Modal>
   );
 }
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
+  dialogBackdrop: { flex: 1, padding: DIALOG_PADDING, justifyContent: 'center', alignItems: 'center' },
+  dialog: { width: '100%', maxWidth: SURFACE.dialogWidth.md },
+  dialogContent: { flexBasis: 'auto', flexShrink: 1, minHeight: 0 },
 });

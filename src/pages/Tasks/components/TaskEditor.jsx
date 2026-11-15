@@ -20,13 +20,17 @@ import {
   Trash,
   XCircle,
 } from "phosphor-react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import tinycolor from "tinycolor2";
 
 import CalendarSheet from "../../../components/CalendarSheet/CalendarSheet";
 import AppBlur from "../../../components/ui/AppBlur";
+import AppButton from "../../../components/ui/AppButton";
 import AttachmentManager from "../../../components/attachments/AttachmentManager";
 import BottomSheet, { SheetScrollView } from "../../../components/ui/BottomSheet";
 import GradientBackground from "../../../components/ui/GradientBackground";
+import IconButton from "../../../components/ui/IconButton";
+import SidePanel from "../../../components/ui/SidePanel";
 import SettingsActionRow from "../../../components/ui/SettingsKit/SettingsActionRow";
 import SettingsGroup from "../../../components/ui/SettingsKit/SettingsGroup";
 import SettingsRow from "../../../components/ui/SettingsKit/SettingsRow";
@@ -60,6 +64,7 @@ import {
   formatOccurrenceDayLabel,
   formatOccurrenceTimeLabel,
   getLocalISODate,
+  createTaskDateRef as buildDateOnlyLessonRef,
   getTaskAutoLinkMode,
   listLessonGroupOccurrences,
   normalizeLessonRef,
@@ -120,8 +125,6 @@ const getSubjectPalette = (subject, schedule, themeColors) => {
     panelBackground: colorWithAlpha(accentColor, 0.12, themeColors.backgroundColor2),
     panelBorder: colorWithAlpha(accentColor, 0.38, themeColors.borderColor),
     iconBackground: colorWithAlpha(accentColor, 0.18, themeColors.backgroundColor3),
-    buttonBackground: colorWithAlpha(accentColor, 0.12, themeColors.backgroundColor2),
-    buttonBorder: colorWithAlpha(accentColor, 0.24, themeColors.borderColor),
   };
 };
 
@@ -165,12 +168,6 @@ const buildTaskEditorSessionKey = (task, sourceScheduleId) => {
 };
 
 const getInitialTaskEditorScreen = () => "main";
-
-const buildDateOnlyLessonRef = (scheduleId, date, subjectId = null) => normalizeLessonRef({
-  scheduleId,
-  subjectId,
-  date: getLocalISODate(date || new Date()),
-}, scheduleId);
 
 const getLessonRefDate = (lessonRef) => {
   if (!lessonRef?.date) return null;
@@ -652,11 +649,22 @@ export default function TaskEditor({
   onSave,
   onDelete,
   onClose,
+  presentation = "sheet",
+  allowMinimize = true,
+  panelMode = "docked",
+  windowClass,
+  visible = true,
+  appear = false,
+  onExited,
+  canFocus = true,
 }) {
   const { global, schedule, schedules, lang, user } = useScheduleData();
   const { setGlobalDraft } = useScheduleActions();
   const dialog = useAppDialog();
+  const insets = useSafeAreaInsets();
   const sheetRef = useRef(null);
+  const textRef = useRef(null);
+  const panel = presentation === "panel";
 
   const [mode, accent] = global?.theme || ["light", "blue"];
   const themeColors = useMemo(() => themes.getColors(mode, accent), [mode, accent]);
@@ -734,6 +742,11 @@ export default function TaskEditor({
     [sourceSchedule?.id, task?.id, task?.lessonRef, task?.links, task?.attachments, task?.subjectId, task?.text]
   );
   const previousEditorSessionKeyRef = useRef(editorSessionKey);
+  useEffect(() => {
+    if (!panel) return;
+    setIsMinimized(false);
+    if (!task?.id && currentScreen === "main" && !lessonCalendarVisible) textRef.current?.focus();
+  }, [currentScreen, editorSessionKey, lessonCalendarVisible, panel, task?.id]);
 
   const handleExpand = (withHaptic = true) => {
     if (withHaptic) triggerHaptic("expand");
@@ -932,7 +945,8 @@ export default function TaskEditor({
   };
 
   const closeSheet = () => {
-    sheetRef.current?.close();
+    if (panel) closeEditor();
+    else sheetRef.current?.close();
   };
 
   const handleCancel = () => {
@@ -1012,11 +1026,15 @@ export default function TaskEditor({
     };
     if (persistedAttachments.length === 0) delete nextTask.attachments;
 
-    onSave?.({
+    const saved = onSave?.({
       scheduleId: targetSchedule.id,
       task: nextTask,
       links: localLinks,
     });
+    if (saved === false) {
+      dialog.alert({ title: t("common.error", lang), message: t("tasks.errors.save_failed", lang) });
+      return;
+    }
 
     if (removedStoredAttachments.length > 0) {
       deleteLocalAttachmentCaches(removedStoredAttachments).catch(() => {});
@@ -1032,10 +1050,7 @@ export default function TaskEditor({
     if (!task?.id) return;
 
     triggerHaptic("success");
-    onDelete?.(sourceSchedule?.id || targetSchedule.id, task.id);
-    deleteLocalAttachmentCaches([
-      ...normalizeAttachmentDraftList(task?.attachments).filter((attachment) => !attachment?.fileId),
-    ]).catch(() => {});
+    onDelete?.(sourceSchedule?.id || targetSchedule.id, task);
     dismissEditor();
   };
 
@@ -1300,9 +1315,10 @@ export default function TaskEditor({
     setLessonCalendarPurpose(null);
   };
 
+  const showCancel = currentScreen === "main" || isInitialLessonPicker;
   const renderHeader = () => (
     <View style={[styles.header, { borderBottomColor: themeColors.borderColor }]}>
-      {currentScreen === "main" || isInitialLessonPicker ? (
+      {showCancel ? (
         <TouchableOpacity onPress={handleCancel} hitSlop={15} accessibilityRole="button" accessibilityLabel={t("common.cancel", lang)}>
           <Text style={{ color: themeColors.accentTextColor, fontSize: 17 }}>{t("common.cancel", lang)}</Text>
         </TouchableOpacity>
@@ -1338,53 +1354,20 @@ export default function TaskEditor({
     label,
     onPress,
     primary = false,
-    icon: Icon = CalendarDots,
+    icon = CalendarDots,
     style,
-  }) => {
-    const actionAccent = linkedLessonInfo ? linkedLessonPalette.accentColor : themeColors.accentColor;
-    const actionForeground = tinycolor.mostReadable(actionAccent, ['#FFFFFF', '#111827'], { includeFallbackColors: true }).toHexString();
-
-    return (
-      <TouchableOpacity
-        activeOpacity={0.76}
-        accessibilityRole="button"
-        accessibilityLabel={label}
-        onPress={onPress}
-        style={[
-          styles.lessonQuickButton,
-          primary && styles.lessonQuickButtonPrimary,
-          style,
-          {
-            backgroundColor: primary
-              ? actionAccent
-              : linkedLessonInfo
-                ? linkedLessonPalette.buttonBackground
-                : themeColors.backgroundColor2,
-            borderColor: primary
-              ? actionAccent
-              : linkedLessonInfo
-                ? linkedLessonPalette.buttonBorder
-                : themeColors.borderColor,
-          },
-        ]}
-      >
-        <Icon
-          size={18}
-          color={primary ? actionForeground : actionAccent}
-          weight="bold"
-        />
-        <Text
-          style={[
-            styles.lessonQuickButtonText,
-            { color: primary ? actionForeground : themeColors.textColor },
-          ]}
-          numberOfLines={2}
-        >
-          {label}
-        </Text>
-      </TouchableOpacity>
-    );
-  };
+  }) => (
+    <AppButton
+      variant={primary ? "primary" : "tinted"}
+      color={linkedLessonInfo ? linkedLessonPalette.accentColor : themeColors.accentColor}
+      fullWidth
+      icon={icon}
+      label={label}
+      themeColors={themeColors}
+      onPress={onPress}
+      style={style}
+    />
+  );
 
   const renderLessonLinkMeta = () => {
     if (!linkedLessonInfo) {
@@ -1544,6 +1527,7 @@ export default function TaskEditor({
           <View style={[styles.textAreaWrap, { backgroundColor: themeColors.backgroundColor2 }]}>
             <NotePencil size={22} color={themeColors.textColor2} weight="bold" style={styles.textAreaIcon} />
             <TextInput
+              ref={textRef}
               value={text}
               accessibilityLabel={t("tasks.editor.task_text", lang)}
               onChangeText={setText}
@@ -1570,6 +1554,7 @@ export default function TaskEditor({
             uploadState={attachmentUploadState}
             themeColors={themeColors}
             lang={lang}
+            enableFileDrop={Platform.OS === "web"}
           />
         </SettingsGroup>
 
@@ -1597,7 +1582,7 @@ export default function TaskEditor({
           ))}
         </SettingsGroup>
 
-        {task?.id && (
+        {!panel && task?.id && (
           <SettingsActionRow
             icon={Trash}
             label={t("tasks.editor.delete_task", lang)}
@@ -1613,6 +1598,167 @@ export default function TaskEditor({
   const minimizedTitle = task?.id ? t("tasks.editor.edit_task", lang) : t("tasks.editor.new_task", lang);
   const minimizedSubtitle = selectedSubject?.name || linkedLessonLabel || text.trim() || t("tasks.editor.no_subject", lang);
   const calendarCurrentDate = lessonDateFilter || getLessonRefDate(activeLessonRef) || new Date();
+
+  const closeCalendar = () => {
+    setLessonCalendarVisible(false);
+    setLessonCalendarPurpose(null);
+  };
+
+  const handleEditorKeyDown = (event) => {
+    if (event.defaultPrevented || !event.currentTarget.contains(event.target)) return;
+    if (event.key === "Escape" && panel) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (lessonCalendarVisible) closeCalendar();
+      else if (currentScreen !== "main") goBack();
+      else handleCancel();
+    } else if (event.key === "Enter" && event.ctrlKey && !event.altKey && !event.metaKey
+      && !event.shiftKey && !event.nativeEvent.isComposing && currentScreen === "main"
+      && !lessonCalendarVisible && canSave) {
+      event.preventDefault();
+      if (!event.repeat) handleSave();
+    }
+  };
+
+  const content = (
+    <View style={{ flex: 1 }}>
+      {currentScreen === "main" && renderMain()}
+
+      {currentScreen === "lessonPicker" && (
+        <LessonCatalogueScreen
+          schedules={allSchedules}
+          selectedScheduleIds={selectedScheduleIds}
+          selectedLessonRef={activeLessonRef}
+          onOpenLessonGroup={handleOpenLessonGroup}
+          onDetachLessonOccurrence={detachLessonOccurrence}
+          themeColors={themeColors}
+          lang={lang}
+        />
+      )}
+
+      {currentScreen === "lessonOccurrence" && (
+        <LessonOccurrenceScreen
+          schedule={selectedOccurrenceSchedule}
+          lessonGroup={selectedLessonGroup?.lessonGroup}
+          selectedLessonRef={activeLessonRef}
+          dateFilter={lessonDateFilter}
+          onSelectOccurrence={handleSelectLessonOccurrence}
+          onChooseDate={openLessonGroupDateCalendar}
+          showQuickActions={lessonOccurrenceQuickActionsVisible}
+          themeColors={themeColors}
+          lang={lang}
+        />
+      )}
+
+      {currentScreen === "linkPicker" && (
+        <LessonEditorPickerScreen
+          options={localLinks.map((link) => ({ key: link.id, label: link.name || t("common.link", lang) }))}
+          selectedValues={selectedLinks}
+          multiSelect
+          onSave={(keys) => {
+            triggerHaptic("success");
+            setSelectedLinks(sanitizeIdArray(keys));
+            setCurrentScreen("main");
+          }}
+          onEdit={(id) => {
+            triggerHaptic("open");
+            setEditingLinkId(id);
+            setCurrentScreen("linkEditor");
+          }}
+          onAdd={() => {
+            triggerHaptic("open");
+            setEditingLinkId(generateId());
+            setCurrentScreen("linkEditor");
+          }}
+          themeColors={themeColors}
+        />
+      )}
+
+      {currentScreen === "linkEditor" && (
+        <LinkEditor
+          linkId={editingLinkId}
+          localLinkData={localLinks.find((link) => link.id === editingLinkId) || {}}
+          onSaveLocal={handleSaveLink}
+          onBack={goBack}
+          themeColors={themeColors}
+        />
+      )}
+    </View>
+  );
+  const calendar = (
+    <CalendarSheet
+      embedded={panel}
+      visible={lessonCalendarVisible}
+      onClose={closeCalendar}
+      onSkip={lessonCalendarPurpose ? handleCalendarSkip : undefined}
+      skipLabel={t("common.skip", lang)}
+      currentDate={calendarCurrentDate}
+      customSchedule={selectedOccurrenceSchedule || targetSchedule}
+      onDateSelect={handleDateSelect}
+    />
+  );
+
+  if (panel) {
+    // The calendar brings its own header, so the panel draws none while it is open.
+    const showPanelHeader = !lessonCalendarVisible;
+    const uploading = attachmentUploadState.uploading;
+    const panelTaskKey = `${sourceSchedule?.id}:${task?.id ?? "new"}`;
+    const panelFocusKey = task?.id || currentScreen !== "main" || lessonCalendarVisible
+      ? `${panelTaskKey}:${currentScreen}:${lessonCalendarVisible}`
+      : null;
+    return (
+      <SidePanel
+        kind="editor"
+        mode={panelMode}
+        windowClass={windowClass}
+        visible={visible}
+        appear={appear}
+        onExited={onExited}
+        themeColors={themeColors}
+        title={showPanelHeader ? getScreenTitle() : undefined}
+        accessibilityLabel={getScreenTitle()}
+        headerLeft={showPanelHeader && !showCancel ? (
+          <IconButton
+            icon={CaretLeft}
+            iconWeight="bold"
+            themeColors={themeColors}
+            accessibilityLabel={t("common.back", lang)}
+            onPress={goBack}
+          />
+        ) : undefined}
+        onClose={showPanelHeader && showCancel ? handleCancel : undefined}
+        footer={currentScreen === "main" && !lessonCalendarVisible && (
+          <>
+            {!!task?.id && (
+              <AppButton
+                variant="dangerSoft"
+                themeColors={themeColors}
+                label={t("common.delete", lang)}
+                accessibilityLabel={t("tasks.editor.delete_task", lang)}
+                onPress={handleDelete}
+              />
+            )}
+            <View style={styles.panelFooterSpacer} />
+            <AppButton
+              themeColors={themeColors}
+              label={t(uploading ? "attachments.uploading" : "common.save", lang)}
+              disabled={!canSave}
+              loading={uploading}
+              onPress={handleSave}
+            />
+          </>
+        )}
+        bottomInset={insets.bottom}
+        contentKey={`${panelTaskKey}:${lessonCalendarVisible ? "calendar" : currentScreen}`}
+        focusKey={panelFocusKey}
+        canFocus={canFocus}
+        onKeyDown={handleEditorKeyDown}
+        testID="task-editor-panel"
+      >
+        {lessonCalendarVisible ? <SheetScrollView>{calendar}</SheetScrollView> : content}
+      </SidePanel>
+    );
+  }
 
   return (
     <>
@@ -1683,103 +1829,31 @@ export default function TaskEditor({
         ref={sheetRef}
         visible={!isMinimized}
         onClose={closeEditor}
-        onMinimize={() => {
+        onKeyDown={handleEditorKeyDown}
+        onMinimize={allowMinimize ? () => {
           triggerHaptic("minimize");
           setIsMinimized(true);
-        }}
+        } : undefined}
         snapPoints={["62%", "92%"]}
         initialSnapIndex={1}
         maxWidth={800}
         backgroundColor={themeColors.backgroundColor}
-        handleColor={themeColors.borderColor || "#ccc"}
+        handleColor={themeColors.borderColor}
         header={renderHeader()}
         enableContentPanningGesture={false}
         accessibilityLabel={getScreenTitle()}
         closeAccessibilityLabel={t("common.close", lang)}
         testID="task-editor-sheet"
       >
-        <View style={{ flex: 1 }}>
-          {currentScreen === "main" && renderMain()}
-
-          {currentScreen === "lessonPicker" && (
-            <LessonCatalogueScreen
-              schedules={allSchedules}
-              selectedScheduleIds={selectedScheduleIds}
-              selectedLessonRef={activeLessonRef}
-              onOpenLessonGroup={handleOpenLessonGroup}
-              onDetachLessonOccurrence={detachLessonOccurrence}
-              themeColors={themeColors}
-              lang={lang}
-            />
-          )}
-
-          {currentScreen === "lessonOccurrence" && (
-            <LessonOccurrenceScreen
-              schedule={selectedOccurrenceSchedule}
-              lessonGroup={selectedLessonGroup?.lessonGroup}
-              selectedLessonRef={activeLessonRef}
-              dateFilter={lessonDateFilter}
-              onSelectOccurrence={handleSelectLessonOccurrence}
-              onChooseDate={openLessonGroupDateCalendar}
-              showQuickActions={lessonOccurrenceQuickActionsVisible}
-              themeColors={themeColors}
-              lang={lang}
-            />
-          )}
-
-          {currentScreen === "linkPicker" && (
-            <LessonEditorPickerScreen
-              options={localLinks.map((link) => ({ key: link.id, label: link.name || t("common.link", lang) }))}
-              selectedValues={selectedLinks}
-              multiSelect
-              onSave={(keys) => {
-                triggerHaptic("success");
-                setSelectedLinks(sanitizeIdArray(keys));
-                setCurrentScreen("main");
-              }}
-              onEdit={(id) => {
-                triggerHaptic("open");
-                setEditingLinkId(id);
-                setCurrentScreen("linkEditor");
-              }}
-              onAdd={() => {
-                triggerHaptic("open");
-                setEditingLinkId(generateId());
-                setCurrentScreen("linkEditor");
-              }}
-              themeColors={themeColors}
-            />
-          )}
-
-          {currentScreen === "linkEditor" && (
-            <LinkEditor
-              linkId={editingLinkId}
-              localLinkData={localLinks.find((link) => link.id === editingLinkId) || {}}
-              onSaveLocal={handleSaveLink}
-              onBack={goBack}
-              themeColors={themeColors}
-            />
-          )}
-        </View>
+        {content}
       </BottomSheet>
-
-      <CalendarSheet
-        visible={lessonCalendarVisible}
-        onClose={() => {
-          setLessonCalendarVisible(false);
-          setLessonCalendarPurpose(null);
-        }}
-        onSkip={lessonCalendarPurpose ? handleCalendarSkip : undefined}
-        skipLabel={t("common.skip", lang)}
-        currentDate={calendarCurrentDate}
-        customSchedule={selectedOccurrenceSchedule || targetSchedule}
-        onDateSelect={handleDateSelect}
-      />
+      {calendar}
     </>
   );
 }
 
 const styles = StyleSheet.create({
+  panelFooterSpacer: { flex: 1 },
   header: {
     flexDirection: "row",
     justifyContent: "space-between",
@@ -1967,43 +2041,12 @@ const styles = StyleSheet.create({
     alignItems: "stretch",
     gap: 8,
   },
-  lessonQuickButton: {
-    minHeight: 44,
-    maxWidth: "100%",
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: 12,
-    borderWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-  },
   lessonQuickButtonFull: {
     width: "100%",
   },
   lessonQuickButtonHalf: {
     flex: 1,
     minWidth: 0,
-  },
-  lessonQuickButtonPrimary: {
-    ...Platform.select({
-      web: { boxShadow: "0px 3px 10px rgba(0,0,0,0.12)" },
-      default: {
-        shadowColor: "#000",
-        shadowOffset: { width: 0, height: 3 },
-        shadowOpacity: 0.12,
-        shadowRadius: 6,
-        elevation: 3,
-      },
-    }),
-  },
-  lessonQuickButtonText: {
-    flexShrink: 1,
-    minWidth: 0,
-    fontSize: 13,
-    lineHeight: 17,
-    fontWeight: "800",
-    marginLeft: 7,
   },
   textAreaWrap: {
     minHeight: 132,

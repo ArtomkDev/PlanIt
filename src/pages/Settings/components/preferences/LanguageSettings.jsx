@@ -1,13 +1,16 @@
 import React, { useEffect, useRef } from "react";
 import { StyleSheet, Text, View, Platform } from "react-native";
+import { Check } from "phosphor-react-native";
 import { useScheduleActions, useScheduleData, useScheduleSync } from "../../../../context/ScheduleProvider";
 import themes from "../../../../config/themes";
 import SettingsScreenLayout from "../../../../layouts/SettingsScreenLayout";
 import { t, SUPPORTED_LANGUAGES } from "../../../../utils/i18n";
 
 import SettingsSelectionRow from "../../../../components/ui/SettingsKit/SettingsSelectionRow";
+import SettingsGroup from "../../../../components/ui/SettingsKit/SettingsGroup";
+import SettingsRow from "../../../../components/ui/SettingsKit/SettingsRow";
 
-const LanguageSettings = () => {
+function useLanguageChoice() {
   const { global, lang } = useScheduleData();
   const { setGlobalDraft, saveNow } = useScheduleActions();
   const { isDirty } = useScheduleSync();
@@ -33,6 +36,30 @@ const LanguageSettings = () => {
       saveNow();
     }
   }, [currentAppLang, isDirty, saveNow]);
+
+  return { currentAppLang, themeColors, handleSelect };
+}
+
+export function LanguageOptions() {
+  const { currentAppLang, themeColors, handleSelect } = useLanguageChoice();
+  return (
+    <SettingsGroup title={t('settings.menu.language.title', currentAppLang)} themeColors={themeColors}>
+      {SUPPORTED_LANGUAGES.map((item) => {
+        const isSelected = currentAppLang === item.code;
+        const translatedName = t(`languages.${item.code}`, currentAppLang);
+        return (
+          <SettingsRow key={item.code} label={item.label} desc={translatedName !== item.label ? translatedName : undefined}
+            themeColors={themeColors} accessibilityRole="radio" accessibilityState={{ checked: isSelected }}
+            showCaret={false} onPress={() => handleSelect(item.code)}
+            rightContent={isSelected ? <Check size={20} color={themeColors.accentTextColor} weight="bold" /> : null} />
+        );
+      })}
+    </SettingsGroup>
+  );
+}
+
+const LanguageSettings = () => {
+  const { currentAppLang, themeColors, handleSelect } = useLanguageChoice();
 
   return (
     <SettingsScreenLayout>

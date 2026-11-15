@@ -74,6 +74,32 @@ export const buildScheduleSlots = (startTime, duration, breaks = [], slotDuratio
   return slots;
 };
 
+// How many slots below the last one a dragged class can reach in a schedule with its own slot list.
+export const SPARE_SLOT_LIMIT = 6;
+const DEFAULT_SLOT_BREAK = 10;
+
+// A schedule with an explicit slot list grows by slots like its last one, after the same break, until it has `total`.
+// A schedule that derives its slots from one duration already has them, and one that cannot grow is returned as is.
+export const extendScheduleSlots = (schedule, total) => {
+  const wanted = Math.min(Number(total) || 0, MAX_LESSON_SLOTS);
+  if (!Array.isArray(schedule?.slotDurations) || schedule.slotDurations.length >= wanted) return schedule;
+  const slotDurations = [...schedule.slotDurations];
+  const breaks = [...(schedule.breaks || [])];
+  const gap = Number(breaks[breaks.length - 1]);
+  while (slotDurations.length < wanted) {
+    const last = slotDurations.length - 1;
+    breaks[last] = breaks[last] ?? (Number.isInteger(gap) && gap >= 0 ? gap : DEFAULT_SLOT_BREAK);
+    for (let index = 0; index < last; index += 1) breaks[index] = breaks[index] ?? breaks[last];
+    slotDurations.push(slotDurations[last]);
+    const grown = buildScheduleSlots(schedule.start_time, schedule.duration, breaks, slotDurations);
+    if (grown.length < slotDurations.length) {
+      slotDurations.pop();
+      break;
+    }
+  }
+  return slotDurations.length === schedule.slotDurations.length ? schedule : { ...schedule, slotDurations, breaks };
+};
+
 export const buildLessonTimes = (startTime, duration, breaks, daySchedule, slotDurations) => {
   if (!startTime || !duration || !Array.isArray(daySchedule)) return [];
 
@@ -317,7 +343,12 @@ export const prepareScheduleDays = (schedule) => {
       prepared.set(lessons, { lessons, cards, lessonTimes, timeline });
     }
   }
-  return (date) => prepared.get(getScheduleDayLessons(schedule, date)) ?? emptyDay;
+  return (date, weekNumber) => {
+    const lessons = weekNumber === undefined
+      ? getScheduleDayLessons(schedule, date)
+      : schedule?.schedule?.[getScheduleDayIndex(date)]?.[`week${weekNumber}`];
+    return prepared.get(lessons) ?? emptyDay;
+  };
 };
 
 export const getLessonData = (lesson) => (

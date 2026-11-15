@@ -6,26 +6,33 @@ import {
   View,
   useWindowDimensions,
 } from "react-native";
-import { CalendarDots, CheckSquare, Square, X } from "phosphor-react-native";
+import { CalendarDots, CheckSquare, Square } from "phosphor-react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import BottomSheet, { SheetScrollView } from "../../../components/ui/BottomSheet";
+import CloseButton from "../../../components/ui/CloseButton";
+import MenuItem from "../../../components/ui/MenuItem";
+import Popover from "../../../components/ui/Popover";
 import ScheduleIcon from "../../../components/ScheduleIcon";
 import themes from "../../../config/themes";
+import { CONTROL_HEIGHT, SURFACE } from "../../../config/uiTokens";
 import { useScheduleData } from "../../../context/ScheduleProvider";
 import { t } from "../../../utils/i18n";
 import { triggerHaptic } from "../../../utils/haptics";
 import { getScheduleDisplayName } from "../../../utils/scheduleDisplay";
+import { uniqueIds } from "../../../utils/taskLessonLinking";
 import {
   resolveScheduleColor,
   scheduleColorWithAlpha,
 } from "../../../utils/scheduleColors";
 
-const uniqueIds = (value) => (
-  Array.isArray(value)
-    ? [...new Set(value.filter(Boolean))]
-    : []
-);
+const POPOVER_HEIGHT = 440;
+const POPOVER_PADDING = 6;
+const ROW_GAP = 2;
+// Room for the popover's padding, its two actions and the two-line note under the list.
+const ACTIONS_HEIGHT = CONTROL_HEIGHT.md + 6;
+const NOTE_HEIGHT = 48;
+const POPOVER_CHROME = POPOVER_PADDING * 2 + ACTIONS_HEIGHT + NOTE_HEIGHT;
 
 export default function TaskScheduleFilterSheet({
   visible,
@@ -33,6 +40,8 @@ export default function TaskScheduleFilterSheet({
   selectedIds,
   onChange,
   activeScheduleId,
+  presentation = "sheet",
+  anchorRef,
 }) {
   const { global, schedules, lang } = useScheduleData();
   const insets = useSafeAreaInsets();
@@ -81,24 +90,20 @@ export default function TaskScheduleFilterSheet({
   };
 
   const snapPoints = [Math.min(height * 0.46, 380), Math.min(height * 0.74, 580)];
-
-  return (
-    <BottomSheet
-      visible={visible}
-      onClose={handleClose}
-      snapPoints={snapPoints}
-      initialSnapIndex={1}
-      maxWidth={640}
-      backgroundColor={themeColors.backgroundColor2}
-      handleColor={themeColors.textColor3}
-      accessibilityLabel={t("tasks.filter.title", lang)}
-      closeAccessibilityLabel={t("common.close", lang)}
-      testID="task-schedule-filter-sheet"
-      contentStyle={[
-        styles.sheetContent,
-        { paddingBottom: Math.max(insets.bottom, 16) },
-      ]}
-    >
+  const inline = presentation === "inline";
+  const popover = presentation === "popover";
+  const menuRows = inline || popover;
+  const popoverHeight = Math.min(
+    POPOVER_HEIGHT,
+    POPOVER_CHROME + schedules.length * (CONTROL_HEIGHT.md + ROW_GAP),
+  );
+  const content = (
+    <>
+      {inline ? (
+        <Text accessibilityRole="header" style={[styles.inlineTitle, { color: themeColors.textColor2 }]}>
+          {t("tasks.filter.title", lang)}
+        </Text>
+      ) : !popover && (
       <View style={styles.header}>
         <View style={[styles.headerIcon, { backgroundColor: themeColors.accentColor + "18" }]}>
           <CalendarDots size={23} color={themeColors.accentTextColor} weight="bold" />
@@ -112,18 +117,16 @@ export default function TaskScheduleFilterSheet({
           </Text>
         </View>
 
-        <TouchableOpacity
-          accessibilityRole="button"
+        <CloseButton
+          themeColors={themeColors}
           accessibilityLabel={t("common.close", lang)}
           onPress={handleClose}
-          activeOpacity={0.7}
-          style={[styles.closeButton, { backgroundColor: themeColors.backgroundColor3 }]}
-        >
-          <X size={20} color={themeColors.textColor} weight="bold" />
-        </TouchableOpacity>
+          style={styles.closeButton}
+        />
       </View>
+      )}
 
-      <View style={styles.actionsRow}>
+      {!inline && <View style={[styles.actionsRow, popover && styles.popoverActions]}>
         <TouchableOpacity
           activeOpacity={0.75}
           accessibilityRole="button"
@@ -153,11 +156,11 @@ export default function TaskScheduleFilterSheet({
             {t("tasks.filter.clear", lang)}
           </Text>
         </TouchableOpacity>
-      </View>
+      </View>}
 
       <SheetScrollView
         style={styles.list}
-        contentContainerStyle={styles.listContent}
+        contentContainerStyle={menuRows ? styles.menuListContent : styles.listContent}
         showsVerticalScrollIndicator={false}
       >
         {schedules.map((item) => {
@@ -165,12 +168,42 @@ export default function TaskScheduleFilterSheet({
           const name = getScheduleDisplayName(item, lang);
           const itemColor = resolveScheduleColor(item, themeColors.accentColor);
 
+          if (menuRows) {
+            return (
+              <MenuItem
+                key={item.id}
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: isSelected }}
+                aria-checked={isSelected}
+                label={name}
+                themeColors={themeColors}
+                onPress={() => toggleSchedule(item.id)}
+                style={isSelected && { backgroundColor: scheduleColorWithAlpha(itemColor, 0.14) }}
+                renderIcon={() => (
+                  <ScheduleIcon
+                    icon={item.icon}
+                    name={name}
+                    size={28}
+                    iconSize={16}
+                    backgroundColor={scheduleColorWithAlpha(itemColor, 0.16)}
+                    color={itemColor}
+                  />
+                )}
+              >
+                {isSelected
+                  ? <CheckSquare size={22} color={itemColor} weight="fill" />
+                  : <Square size={22} color={themeColors.textColor2} weight="regular" />}
+              </MenuItem>
+            );
+          }
+
           return (
             <TouchableOpacity
               key={item.id}
               accessibilityRole="checkbox"
               accessibilityLabel={name}
               accessibilityState={{ checked: isSelected }}
+              aria-checked={isSelected}
               onPress={() => toggleSchedule(item.id)}
               activeOpacity={0.75}
               style={[
@@ -209,15 +242,37 @@ export default function TaskScheduleFilterSheet({
           );
         })}
 
-        <Text style={[styles.fallbackNote, { color: themeColors.textColor2 }]}>
+        {!inline && <Text style={[styles.fallbackNote, { color: themeColors.textColor2 }]}>
           {t("tasks.filter.active_fallback", lang)}
-        </Text>
+        </Text>}
       </SheetScrollView>
+    </>
+  );
+
+  if (inline) return <View style={styles.inline}>{content}</View>;
+  if (popover) {
+    return (
+      <Popover visible={visible} onClose={handleClose} anchorRef={anchorRef} width={SURFACE.popoverWidth.md} height={popoverHeight}
+        themeColors={themeColors} accessibilityLabel={t("tasks.filter.title", lang)}>
+        <View style={styles.popoverContent}>{content}</View>
+      </Popover>
+    );
+  }
+  return (
+    <BottomSheet visible={visible} onClose={handleClose} snapPoints={snapPoints} initialSnapIndex={1}
+      maxWidth={640} backgroundColor={themeColors.backgroundColor2} handleColor={themeColors.textColor3}
+      accessibilityLabel={t("tasks.filter.title", lang)} closeAccessibilityLabel={t("common.close", lang)}
+      testID="task-schedule-filter-sheet" contentStyle={[styles.sheetContent, { paddingBottom: Math.max(insets.bottom, 16) }]}>
+      {content}
     </BottomSheet>
   );
 }
 
 const styles = StyleSheet.create({
+  inline: { minHeight: 0, flexShrink: 1 },
+  inlineTitle: { paddingHorizontal: 8, paddingBottom: 8, fontSize: 12, fontWeight: "700" },
+  popoverContent: { flex: 1, minHeight: 0, padding: POPOVER_PADDING },
+  popoverActions: { gap: 6, marginBottom: 6 },
   sheetContent: {
     paddingHorizontal: 16,
   },
@@ -248,11 +303,6 @@ const styles = StyleSheet.create({
     fontWeight: "500",
   },
   closeButton: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    alignItems: "center",
-    justifyContent: "center",
     marginLeft: 12,
   },
   actionsRow: {
@@ -262,7 +312,7 @@ const styles = StyleSheet.create({
   },
   actionButton: {
     flex: 1,
-    minHeight: 42,
+    minHeight: CONTROL_HEIGHT.md,
     borderRadius: 14,
     borderWidth: 1,
     alignItems: "center",
@@ -279,6 +329,9 @@ const styles = StyleSheet.create({
   listContent: {
     gap: 9,
     paddingBottom: 8,
+  },
+  menuListContent: {
+    gap: ROW_GAP,
   },
   scheduleRow: {
     minHeight: 62,

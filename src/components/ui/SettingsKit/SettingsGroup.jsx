@@ -27,7 +27,7 @@ export default function SettingsGroup({
               styles.title, 
               { color: isAndroid ? themeColors.accentTextColor : themeColors.textColor2 }
             ]}>
-              {isAndroid ? title : title.toUpperCase()}
+              {title}
             </Text>
           ) : <View />}
           
@@ -87,6 +87,7 @@ const styles = StyleSheet.create({
     fontSize: isAndroid ? 14 : 13,
     fontWeight: isAndroid ? "700" : "400",
     letterSpacing: isAndroid ? 0 : 0.5,
+    textTransform: isAndroid ? "none" : "uppercase",
   },
   headerRight: {
     flexShrink: 1,

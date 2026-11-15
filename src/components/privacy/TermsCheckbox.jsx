@@ -31,7 +31,7 @@ const TermsCheckbox = ({ acceptedTerms, onToggle, error, colors, lang, onOpenDoc
         >
           {acceptedTerms ?
             <CheckSquare size={22} color={colors.accentColor} weight="fill" /> :
-            <Square size={22} color={error ? '#ef4444' : colors.textColor2} weight={error ? "bold" : "regular"} />
+            <Square size={22} color={error ? colors.dangerColor : colors.textColor2} weight={error ? "bold" : "regular"} />
           }
         </TouchableOpacity>
         <Text style={[styles.checkboxText, { color: colors.textColor2 }]}>
@@ -46,7 +46,7 @@ const TermsCheckbox = ({ acceptedTerms, onToggle, error, colors, lang, onOpenDoc
         </Text>
       </View>
       {error ? (
-        <Text accessibilityLiveRegion="polite" style={[styles.fieldError, styles.termsError]}>{error}</Text>
+        <Text accessibilityLiveRegion="polite" style={[styles.fieldError, styles.termsError, { color: colors.dangerColor }]}>{error}</Text>
       ) : null}
     </View>
   );
@@ -57,6 +57,6 @@ const styles = StyleSheet.create({
  checkboxContainer: { flexDirection: 'row', alignItems: 'center', gap: 4 },
  checkboxButton: { width: 44, height: 48, alignItems: 'center', justifyContent: 'center' },
  checkboxText: { fontSize: 14, lineHeight: 21, flex: 1 },
- fieldError: { color: '#ef4444', fontSize: 13, marginTop: 6 },
+ fieldError: { fontSize: 13, marginTop: 6 },
  termsError: { marginLeft: 48 },
 });

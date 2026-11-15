@@ -6,12 +6,16 @@ import React, {
   useImperativeHandle,
   useMemo,
   useRef,
+  useState,
 } from "react";
 import {
+  Animated,
   BackHandler,
   FlatList,
   Keyboard,
+  Modal,
   Platform,
+  Pressable,
   ScrollView,
   StyleSheet,
   View,
@@ -25,17 +29,36 @@ import {
 } from "@gorhom/bottom-sheet";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ReduceMotion, useSharedValue } from "react-native-reanimated";
+import { DURATION, EXIT_DURATION } from "../../config/motion";
+import { SURFACE } from "../../config/uiTokens";
 import { useBottomSheetPresentation } from "../../context/BottomSheetPresentationContext";
+import useAppTheme from "../../hooks/useAppTheme";
+import usePresence from "../../hooks/usePresence";
 import useReducedMotionPreference from "../../hooks/useReducedMotionPreference";
+import DialogCard, { DIALOG_WINDOW_MARGIN, DialogScrim, getDialogMotionStyle } from "./DialogCard";
+import { getPopoverFrame, getPopoverMotion, getPopoverMotionStyle, popoverSurfaceStyle } from "./Popover";
 
 const DEFAULT_SNAP_POINTS = ["48%", "90%"];
-const DESKTOP_BREAKPOINT = 768;
 const BOTTOM_SHEET_LAYER = 1000;
+const HANDLE_HEIGHT = 44;
+const DIALOG_TOP_INSET = 16;
+
+// Callers size sheets for a 44px drag handle. A dialog has no handle, so it keeps the same content height.
+const getDialogHeight = (snapPoint, windowHeight) => {
+  const requested = typeof snapPoint === "string" && snapPoint.trim().endsWith("%")
+    ? windowHeight * (parseFloat(snapPoint) / 100)
+    : Number(snapPoint) || 0;
+  return Math.max(0, Math.min(
+    requested - HANDLE_HEIGHT + DIALOG_TOP_INSET,
+    windowHeight - DIALOG_WINDOW_MARGIN * 2,
+  ));
+};
 
 const BottomSheet = forwardRef(function BottomSheet(
   {
     visible = true,
     onClose,
+    onRequestClose,
     onMinimize,
     onChange,
     children,
@@ -45,7 +68,10 @@ const BottomSheet = forwardRef(function BottomSheet(
     handleColor = "rgba(120,120,128,0.55)",
     snapPoints = DEFAULT_SNAP_POINTS,
     initialSnapIndex,
-    maxWidth = 720,
+    maxWidth = SURFACE.dialogWidth.lg,
+    wideDialog = false,
+    onKeyDown,
+    // Phone sheets only; dialogs use the shared scrim.
     backdropOpacity = 0.36,
     closeOnBackdropPress = true,
     enablePanDownToClose = true,
@@ -57,22 +83,35 @@ const BottomSheet = forwardRef(function BottomSheet(
     accessibilityLabel,
     closeAccessibilityLabel = "Close dialog",
     testID,
+    // Wide windows open the sheet as a popover at this control instead of a centered dialog.
+    anchorRef,
+    popoverWidth = SURFACE.popoverWidth.lg,
+    popoverPlacement = "below",
+    // The field a dialog focuses as it opens, so typing can start at once; without it the dialog itself takes focus.
+    initialFocusRef,
   },
   ref
 ) {
   const modalRef = useRef(null);
   const sheetId = useId();
   const animatedIndex = useSharedValue(-1);
-  const { registerSheet, unregisterSheet, isTopSheet } = useBottomSheetPresentation();
+  const { registerSheet, unregisterSheet, isTopSheet, usesDialogs } = useBottomSheetPresentation();
+  const { colors } = useAppTheme();
   const reduceMotion = useReducedMotionPreference();
   const visibleRef = useRef(visible);
   const phaseRef = useRef("idle");
   const dismissReasonRef = useRef(null);
   const headerRef = useRef(null);
   const contentRef = useRef(null);
+  const presentationRef = useRef("sheet");
+  // The web modal mounts its content a render after it opens, so the card is kept in state and focus waits for it.
+  const [dialogCard, setDialogCard] = useState(null);
+  const dialogOpenerRef = useRef(null);
+  const [dialogState, setDialogState] = useState("closed");
+  const [popoverAnchor, setPopoverAnchor] = useState(null);
+  const [measuringAnchor, setMeasuringAnchor] = useState(false);
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
-  const isDesktop = Platform.OS === "web" && width >= DESKTOP_BREAKPOINT;
 
   const snapPointsKey = JSON.stringify(snapPoints);
   const resolvedSnapPoints = useMemo(
@@ -96,9 +135,42 @@ const BottomSheet = forwardRef(function BottomSheet(
   const present = useCallback(() => {
     phaseRef.current = "presented";
     dismissReasonRef.current = null;
+    presentationRef.current = usesDialogs ? "dialog" : "sheet";
+    if (usesDialogs && typeof document !== "undefined") {
+      // Read before the page turns inert and drops focus, so closing can return it to the opener.
+      dialogOpenerRef.current = document.activeElement;
+    }
     registerSheet(sheetId, animatedIndex);
-    modalRef.current?.present();
-  }, [animatedIndex, registerSheet, sheetId]);
+    if (presentationRef.current !== "dialog") {
+      modalRef.current?.present();
+      return;
+    }
+    const anchor = anchorRef?.current;
+    setPopoverAnchor(null);
+    setMeasuringAnchor(!!anchor?.measureInWindow);
+    anchor?.measureInWindow?.((x, y, anchorWidth, anchorHeight) => {
+      setPopoverAnchor(anchorWidth || anchorHeight ? { x, y, width: anchorWidth, height: anchorHeight } : null);
+      setMeasuringAnchor(false);
+    });
+    setDialogState("open");
+  }, [anchorRef, animatedIndex, registerSheet, sheetId, usesDialogs]);
+
+  // A resized window moves the anchor, so the popover follows it.
+  const anchoredPopoverOpen = dialogState === "open" && !!popoverAnchor;
+  useEffect(() => {
+    if (!anchoredPopoverOpen) return;
+    anchorRef?.current?.measureInWindow?.((x, y, anchorWidth, anchorHeight) => {
+      if (anchorWidth || anchorHeight) setPopoverAnchor({ x, y, width: anchorWidth, height: anchorHeight });
+    });
+  }, [anchorRef, anchoredPopoverOpen, width, height]);
+
+  useEffect(() => {
+    const card = dialogCard;
+    if (dialogState !== "open" || !card?.focus || typeof document === "undefined") return;
+    if (card.contains?.(document.activeElement)) return;
+    const field = initialFocusRef?.current;
+    (field?.focus ? field : card).focus({ preventScroll: true });
+  }, [dialogCard, dialogState, initialFocusRef]);
 
   const requestDismiss = useCallback(
     (reason = "close") => {
@@ -114,16 +186,35 @@ const BottomSheet = forwardRef(function BottomSheet(
         });
       }
       Keyboard.dismiss();
-      modalRef.current?.dismiss();
+      if (presentationRef.current === "dialog") {
+        // Leaving the stack before the fade-out makes the page interactive again, so focus can return to the opener.
+        unregisterSheet(sheetId);
+        setDialogState("closing");
+      } else {
+        modalRef.current?.dismiss();
+      }
     },
-    []
+    [sheetId, unregisterSheet]
   );
+
+  const handleCloseRequest = useCallback(() => {
+    if (phaseRef.current !== "presented" || !isTopSheet(sheetId)) return;
+    if (onRequestClose) onRequestClose();
+    else requestDismiss(onMinimize ? "minimize" : "close");
+  }, [isTopSheet, onMinimize, onRequestClose, requestDismiss, sheetId]);
 
   useEffect(() => {
     visibleRef.current = visible;
     if (visible && phaseRef.current === "idle") present();
     if (!visible) requestDismiss("controlled");
   }, [present, requestDismiss, visible]);
+
+  // Crossing the dialog breakpoint while open reopens the sheet in the other presentation.
+  useEffect(() => {
+    if (phaseRef.current === "presented" && presentationRef.current !== (usesDialogs ? "dialog" : "sheet")) {
+      requestDismiss("controlled");
+    }
+  }, [requestDismiss, usesDialogs]);
 
   useEffect(() => () => unregisterSheet(sheetId), [sheetId, unregisterSheet]);
 
@@ -145,22 +236,23 @@ const BottomSheet = forwardRef(function BottomSheet(
     if (!visible) return undefined;
     const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
       if (!isTopSheet(sheetId)) return false;
-      requestDismiss(onMinimize ? "minimize" : "close");
+      handleCloseRequest();
       return true;
     });
     return () => subscription.remove();
-  }, [isTopSheet, onMinimize, requestDismiss, sheetId, visible]);
+  }, [handleCloseRequest, isTopSheet, sheetId, visible]);
 
   useEffect(() => {
     if (!visible || Platform.OS !== "web" || typeof document === "undefined") return undefined;
     const onKeyDown = (event) => {
-      if (event.key !== "Escape" || !isTopSheet(sheetId)) return;
+      // A dialog leaves the stack as soon as Escape closes it, so the sheet below must not take the same key.
+      if (event.key !== "Escape" || event.defaultPrevented || !isTopSheet(sheetId)) return;
       event.preventDefault();
-      requestDismiss(onMinimize ? "minimize" : "close");
+      if (!event.repeat) handleCloseRequest();
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [isTopSheet, onMinimize, requestDismiss, sheetId, visible]);
+  }, [handleCloseRequest, isTopSheet, sheetId, visible]);
 
   const handleDismiss = useCallback(() => {
     phaseRef.current = "idle";
@@ -180,8 +272,35 @@ const BottomSheet = forwardRef(function BottomSheet(
     onClose?.();
   }, [onClose, onMinimize, present, sheetId, unregisterSheet]);
 
+  const handleDialogDismiss = useCallback(() => {
+    if (phaseRef.current !== "dismissing") return;
+    setDialogState("closed");
+    const opener = dialogOpenerRef.current;
+    dialogOpenerRef.current = null;
+    if (opener?.isConnected && opener.focus) opener.focus({ preventScroll: true });
+    handleDismiss();
+  }, [handleDismiss]);
+
+  // The card enters once its anchor is measured, and the modal stays up until the card has left.
+  const dialogPresence = usePresence(dialogState === "open" && !measuringAnchor, {
+    enterDuration: popoverAnchor ? DURATION.base : DURATION.slow,
+    exitDuration: popoverAnchor ? EXIT_DURATION.base : EXIT_DURATION.slow,
+    reduceMotion,
+  });
+  const dialogModalVisible = dialogState === "open" || dialogPresence.mounted;
+
+  // The web modal reports onDismiss after it returns focus; native modals report nothing on Android.
+  useEffect(() => {
+    if (Platform.OS !== "web" && dialogState === "closing" && !dialogModalVisible) handleDialogDismiss();
+  }, [dialogModalVisible, dialogState, handleDialogDismiss]);
+
+  const handleKeyDown = useCallback((event) => {
+    if (isTopSheet(sheetId) && event.currentTarget.contains(event.target)) onKeyDown?.(event);
+  }, [isTopSheet, onKeyDown, sheetId]);
+  const webKeyDown = Platform.OS === 'web' && onKeyDown ? handleKeyDown : undefined;
+
   const renderHandle = useCallback((props) => (
-    <View ref={headerRef} style={{ backgroundColor }}>
+    <View ref={headerRef} style={{ backgroundColor }} onKeyDown={webKeyDown}>
       {headerBackground && (
         <View pointerEvents="none" style={StyleSheet.absoluteFill}>
           {headerBackground}
@@ -195,7 +314,7 @@ const BottomSheet = forwardRef(function BottomSheet(
       />
       {header}
     </View>
-  ), [backgroundColor, handleColor, header, headerBackground]);
+  ), [backgroundColor, handleColor, header, headerBackground, webKeyDown]);
 
   const renderBackdrop = useCallback(
     (props) => (
@@ -203,80 +322,159 @@ const BottomSheet = forwardRef(function BottomSheet(
         {...props}
         accessibilityRole="button"
         accessibilityLabel={closeAccessibilityLabel}
-        accessible={closeOnBackdropPress}
+        accessible={closeOnBackdropPress && !onRequestClose}
         accessibilityHint={closeAccessibilityLabel}
         appearsOnIndex={0}
         disappearsOnIndex={-1}
         opacity={backdropOpacity}
-        pressBehavior={closeOnBackdropPress ? "close" : "none"}
+        pressBehavior={closeOnBackdropPress && !onRequestClose ? "close" : "none"}
         onPress={() => {
           if (closeOnBackdropPress) {
             dismissReasonRef.current = onMinimize ? "minimize" : "close";
             Keyboard.dismiss();
           }
         }}
-      />
+      >
+        {closeOnBackdropPress && onRequestClose && (
+          <Pressable style={StyleSheet.absoluteFill} onPress={handleCloseRequest}
+            accessible={false} focusable={false} importantForAccessibility="no" />
+        )}
+      </BottomSheetBackdrop>
     ),
-    [backdropOpacity, closeAccessibilityLabel, closeOnBackdropPress, onMinimize]
+    [backdropOpacity, closeAccessibilityLabel, closeOnBackdropPress, handleCloseRequest, onMinimize, onRequestClose]
   );
 
-  const desktopWidth = Math.min(maxWidth, Math.max(320, width - 32));
+  const dialogWidth = Math.min(maxWidth, Math.max(320, width - 32));
+  const dialogHeight = getDialogHeight(resolvedSnapPoints[openIndex], height);
+  const popoverFrame = popoverAnchor && getPopoverFrame(
+    popoverAnchor,
+    { width: Math.min(popoverWidth, dialogWidth), height: dialogHeight },
+    { width, height },
+    popoverPlacement,
+  );
+  // On the web a popover shrinks to its content; one that opens upward stays attached to its anchor.
+  const popoverStyle = popoverFrame && (Platform.OS === "web" ? {
+    left: popoverFrame.left,
+    width: popoverFrame.width,
+    maxHeight: popoverFrame.height,
+    ...(popoverFrame.top < popoverAnchor.y
+      ? { bottom: height - popoverFrame.top - popoverFrame.height }
+      : { top: popoverFrame.top }),
+  } : popoverFrame);
   const maxDynamicContentSize = Math.max(240, height - insets.top - 16);
 
-  return (
-    <BottomSheetModal
-      ref={modalRef}
-      name={testID}
-      index={openIndex}
-      animatedIndex={animatedIndex}
-      snapPoints={resolvedSnapPoints}
-      stackBehavior={stackBehavior}
-      animateOnMount
-      enableDynamicSizing={false}
-      enableDismissOnClose
-      enablePanDownToClose={enablePanDownToClose}
-      enableContentPanningGesture={enableContentPanningGesture}
-      enableHandlePanningGesture
-      enableOverDrag
-      overDragResistanceFactor={3.2}
-      keyboardBehavior={keyboardBehavior}
-      keyboardBlurBehavior="restore"
-      enableBlurKeyboardOnGesture
-      android_keyboardInputMode="adjustResize"
-      maxDynamicContentSize={maxDynamicContentSize}
-      topInset={Math.max(insets.top + 12, 20)}
-      bottomInset={isDesktop ? 16 : 0}
-      detached={isDesktop}
-      animationConfigs={animationConfigs}
-      overrideReduceMotion={reduceMotion ? ReduceMotion.Always : ReduceMotion.System}
-      backdropComponent={renderBackdrop}
-      handleComponent={renderHandle}
-      containerStyle={styles.modalContainer}
-      backgroundStyle={[styles.background, { backgroundColor }]}
-      style={[
-        styles.sheet,
-        { backgroundColor },
-        isDesktop && { width: desktopWidth, marginLeft: (width - desktopWidth) / 2 },
-        sheetStyle,
-      ]}
-      accessibilityLabel={accessibilityLabel}
-      accessible={false}
-      accessibilityRole={null}
-      accessibilityViewIsModal
-      onChange={onChange}
-      onDismiss={handleDismiss}
+  const dialogMotionStyle = popoverFrame
+    ? getPopoverMotionStyle(dialogPresence.progress, getPopoverMotion(popoverAnchor, popoverFrame), {
+      closing: dialogPresence.closing,
+      reduceMotion,
+    })
+    : getDialogMotionStyle(dialogPresence.progress, reduceMotion);
+
+  const dialog = dialogState !== "closed" && (
+    <Modal
+      transparent
+      visible={dialogModalVisible}
+      animationType="none"
+      onDismiss={Platform.OS === "web" ? handleDialogDismiss : undefined}
+      onRequestClose={Platform.OS === "web" || !(onClose || onMinimize || onRequestClose) ? undefined : handleCloseRequest}
+      supportedOrientations={Platform.isPad ? ["portrait", "portrait-upside-down", "landscape"] : undefined}
+      statusBarTranslucent
+      aria-label={accessibilityLabel}
     >
-      <View
-        role={Platform.OS === 'web' ? 'dialog' : undefined}
-        aria-modal={Platform.OS === 'web' ? true : undefined}
-        accessibilityLabel={accessibilityLabel}
-        style={[styles.content, { backgroundColor }, contentStyle]}
-        ref={contentRef}
-        testID={testID}
-      >
-        {children}
+      <View style={popoverFrame ? styles.popoverRoot : styles.dialogRoot}>
+        <DialogScrim
+          progress={dialogPresence.progress}
+          color={popoverFrame ? "transparent" : colors.scrimColor}
+          onPress={closeOnBackdropPress ? handleCloseRequest : undefined}
+          testID={testID ? `${testID}-backdrop` : undefined}
+        />
+        {!measuringAnchor && <DialogCard
+          as={Animated.View}
+          ref={setDialogCard}
+          surface={!popoverFrame}
+          wide={wideDialog && !popoverFrame}
+          tabIndex={-1}
+          onKeyDown={webKeyDown}
+          testID={testID ? `${testID}-dialog` : undefined}
+          style={[
+            styles.dialogCard,
+            popoverFrame ? [popoverSurfaceStyle, popoverStyle] : [
+              { height: dialogHeight },
+              !wideDialog && { width: dialogWidth },
+            ],
+            { backgroundColor, borderColor: colors.borderColor },
+            dialogMotionStyle,
+            sheetStyle,
+          ]}
+        >
+          <View ref={headerRef} style={{ backgroundColor }}>
+            {headerBackground && (
+              <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+                {headerBackground}
+              </View>
+            )}
+            <View style={styles.dialogTopInset} />
+            {header}
+          </View>
+          <View ref={contentRef} style={[styles.content, { backgroundColor }, contentStyle]} testID={testID}>
+            {children}
+          </View>
+        </DialogCard>}
       </View>
-    </BottomSheetModal>
+    </Modal>
+  );
+
+  return (
+    <>
+      {dialog}
+      <BottomSheetModal
+        ref={modalRef}
+        name={testID}
+        index={openIndex}
+        animatedIndex={animatedIndex}
+        snapPoints={resolvedSnapPoints}
+        stackBehavior={stackBehavior}
+        animateOnMount
+        enableDynamicSizing={false}
+        enableDismissOnClose
+        enablePanDownToClose={enablePanDownToClose && !onRequestClose}
+        enableContentPanningGesture={enableContentPanningGesture}
+        enableHandlePanningGesture
+        enableOverDrag
+        overDragResistanceFactor={3.2}
+        keyboardBehavior={keyboardBehavior}
+        keyboardBlurBehavior="restore"
+        enableBlurKeyboardOnGesture
+        android_keyboardInputMode="adjustResize"
+        maxDynamicContentSize={maxDynamicContentSize}
+        topInset={Math.max(insets.top + 12, 20)}
+        animationConfigs={animationConfigs}
+        overrideReduceMotion={reduceMotion ? ReduceMotion.Always : ReduceMotion.System}
+        backdropComponent={renderBackdrop}
+        handleComponent={renderHandle}
+        containerStyle={styles.modalContainer}
+        backgroundStyle={[styles.background, { backgroundColor }]}
+        style={[styles.sheet, { backgroundColor }, sheetStyle]}
+        accessibilityLabel={accessibilityLabel}
+        accessible={false}
+        accessibilityRole={null}
+        accessibilityViewIsModal
+        onChange={onChange}
+        onDismiss={handleDismiss}
+      >
+        <View
+          role={Platform.OS === 'web' ? 'dialog' : undefined}
+          aria-modal={Platform.OS === 'web' ? true : undefined}
+          accessibilityLabel={accessibilityLabel}
+          style={[styles.content, { backgroundColor }, contentStyle]}
+          ref={contentRef}
+          onKeyDown={webKeyDown}
+          testID={testID}
+        >
+          {children}
+        </View>
+      </BottomSheetModal>
+    </>
   );
 });
 
@@ -347,9 +545,22 @@ const styles = StyleSheet.create({
     ...(Platform.OS === "web" ? { borderBottomLeftRadius: 24, borderBottomRightRadius: 24 } : null),
   },
   handleArea: {
-    height: 44,
+    height: HANDLE_HEIGHT,
     paddingVertical: 0,
     justifyContent: "center",
+  },
+  dialogRoot: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    padding: DIALOG_WINDOW_MARGIN,
+  },
+  popoverRoot: {
+    flex: 1,
+  },
+  dialogCard: Platform.select({ web: { outlineStyle: "none" }, default: null }),
+  dialogTopInset: {
+    height: DIALOG_TOP_INSET,
   },
   handle: {
     width: 40,

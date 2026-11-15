@@ -66,6 +66,9 @@ test('device screen groups sessions and preserves the current device; subscripti
     '../../../../config/themes': { getColors: () => ({}), accentColors: { red: 'red' } },
     '../../../../utils/i18n': load('src/utils/i18n.js'),
     '../../../../components/ui/MorphingLoader': 'Loader',
+    '../../../../components/ui/AppButton': (props) => React.createElement('Button', props, React.createElement('Text', null, props.label)),
+    '../../../../components/ui/IconButton': 'Button',
+    '../../../../components/ui/SectionLabel': (props) => React.createElement('Text', null, props.children),
     './devicePresentation': { getDevicePresentation, getDeviceActivity, formatDeviceActivity },
   };
   const originalRequire = loaded.require.bind(loaded);

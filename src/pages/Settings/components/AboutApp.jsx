@@ -8,6 +8,7 @@ import Constants from 'expo-constants';
 import { useNavigation } from '@react-navigation/native';
 
 import SettingsScreenLayout from '../../../layouts/SettingsScreenLayout';
+import { useSettingsPresentation } from '../../../layouts/SettingsPresentationContext';
 import { useScheduleData } from '../../../context/ScheduleProvider';
 import { useAppDialog } from '../../../context/AppDialogContext';
 import themes from '../../../config/themes';
@@ -19,6 +20,7 @@ import SettingsRow from '../../../components/ui/SettingsKit/SettingsRow';
 import PlanItWordmark from '../../../components/ui/PlanItWordmark';
 
 export default function AboutApp() {
+  const { embedded } = useSettingsPresentation();
   const { lang, global } = useScheduleData();
   const dialog = useAppDialog();
   const navigation = useNavigation();
@@ -61,8 +63,9 @@ export default function AboutApp() {
     <SettingsScreenLayout title={t('settings.sections.about', lang)}>
       <View style={styles.container}>
         
-        <View style={styles.header}>
-          <PlanItWordmark fontSize={52} color={themeColors.textColor} isDark={mode === 'dark' || mode === 'oled'} />
+        {/* Beside the settings menu the page already has a title, so the wordmark is a smaller mark above the rows. */}
+        <View style={[styles.header, embedded && styles.embeddedHeader]}>
+          <PlanItWordmark fontSize={embedded ? 32 : 52} color={themeColors.textColor} isDark={mode === 'dark' || mode === 'oled'} />
         </View>
 
         <SettingsGroup themeColors={themeColors}>
@@ -158,5 +161,11 @@ const styles = StyleSheet.create({
     alignItems: 'center', 
     marginBottom: 32, 
     marginTop: 10 
+  },
+  embeddedHeader: {
+    alignItems: 'flex-start',
+    marginTop: 0,
+    marginBottom: 20,
+    paddingHorizontal: 4,
   }
 });

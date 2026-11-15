@@ -568,8 +568,9 @@ test('ordinary attachment edits never hard-delete the cloud blob before sync', (
 
   for (const relativePath of [
     '../src/pages/Tasks/components/TaskEditor.jsx',
+    '../src/hooks/useTaskActions.js',
     '../src/pages/Schedule/components/LessonEditor.jsx',
-    '../src/pages/Schedule/components/LessonViewer.jsx',
+    '../src/hooks/useLessonDeletion.js',
   ]) {
     const source = fs.readFileSync(path.resolve(__dirname, relativePath), 'utf8');
     assert.match(source, /deleteLocalAttachmentCaches/);

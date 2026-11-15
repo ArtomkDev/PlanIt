@@ -86,9 +86,20 @@ test('startup mounts header and pager only after hydration, already on the chose
   s.schedule[0].week2 = [lesson];
   let state = { isLoading: true, isDevicePrefsReady: false, schedule: null, global: {} };
   const seen = [], listeners = new Set();
+  class AnimatedValue {
+    constructor(value) { this.value = value; }
+    setValue(value) { this.value = value; }
+    interpolate(config) { return config; }
+  }
+  const native = { StyleSheet: { create: value => value }, View: 'View', Text: 'Text', ScrollView: 'ScrollView', TouchableOpacity: 'Button',
+    Platform: { OS: 'ios', select: values => values.ios ?? values.default },
+    Animated: { View: 'FadeView', Value: AnimatedValue, timing: () => ({ start() {}, stop() {} }) },
+    Easing: { bezier: () => value => value },
+    AppState: { currentState: 'active', addEventListener: (_, fn) => { listeners.add(fn); return { remove: () => listeners.delete(fn) }; } } };
   const mocks = {
-    'react-native': { StyleSheet: { create: value => value }, View: 'View', TouchableOpacity: 'Button',
-      AppState: { currentState: 'active', addEventListener: (_, fn) => { listeners.add(fn); return { remove: () => listeners.delete(fn) }; } } },
+    'react-native': native,
+    '../../hooks/usePresence': load('src/hooks/usePresence.js', { 'react-native': native }),
+    '../../hooks/useReducedMotionPreference': { __esModule: true, default: () => false },
     'react-native-reanimated': { __esModule: true, default: { View: 'AnimatedView' },
       useSharedValue: value => React.useRef({ value }).current, useAnimatedStyle: () => ({}) },
     'phosphor-react-native': { Plus: 'Plus' },
@@ -99,6 +110,20 @@ test('startup mounts header and pager only after hydration, already on the chose
     '../../context/NotificationDrawerContext': { useNotificationDrawer: () => ({}) },
     '../../context/DayScheduleProvider': { DayScheduleProvider: ({ children }) => children },
     '../../hooks/useNowTick': { NowTickProvider: ({ children }) => children },
+    '../../hooks/useNavigationPlacement': { __esModule: true, default: () => 'bottom' },
+    '../../hooks/useWindowClass': { __esModule: true, default: () => ({ windowClass: 'compact', isShort: false }) },
+    '../../utils/idGenerator': { generateId: () => 'moved-class' },
+    '../../utils/scheduleLessonMove': { moveScheduleLesson: () => {} },
+    '../../utils/scheduleWeekGrid': { buildWeekGrid: () => null, getWeekGridDayIndexes: () => [0, 1, 2, 3, 4] },
+    './components/WeekGrid': Object.assign(() => null, { getWeekGridDayWidth: () => 0 }), '../../components/ui/TabSwitcher': () => null,
+    './components/DaySummaryPanel': () => null,
+    './useScheduleShortcuts': { __esModule: true, default: () => {} },
+    '../../components/ui/ContextMenu': () => null,
+    '../../context/BottomSheetPresentationContext': { useBottomSheetPresentation: () => ({ hasPresentedSheets: false }) },
+    '../../context/ScheduleDateContext': { useScheduleDate: () => null },
+    '../../context/AppDialogContext': { useAppDialog: () => ({}) },
+    '../../hooks/useLessonDeletion': { __esModule: true, default: () => async () => false },
+    '../../hooks/useTaskActions': { __esModule: true, default: () => ({}) },
     '../../config/themes': { __esModule: true, default: { getColors: () => ({}) } },
     '../../utils/scheduleTime': time,
     '../../utils/taskLessonLinking': {},

@@ -1225,6 +1225,7 @@ const theme = { backgroundColor: '#ffffff', backgroundColor2: '#f2f5fa', backgro
 const uiMocks = {
   'react-native': { View: 'View', Text: 'Text', TouchableOpacity: 'Button', TextInput: 'Input', Platform: { OS: 'android' }, StyleSheet: { create: value => value, hairlineWidth: 1 } },
   'phosphor-react-native': new Proxy({}, { get: (_, name) => name === '__esModule' ? false : name }),
+  '../../../components/ui/AppButton': 'Button', '../../../components/ui/IconButton': 'Button',
 };
 
 test('web settings rows expose radio and expanded states to assistive technology', async t => {
@@ -1248,6 +1249,8 @@ function shareUIEnvironment({ user = null, lang = 'uk', platform = 'android' } =
   const exported = [];
   const shared = [];
   const { default: Modal } = load('src/components/modals/ShareScheduleModal.jsx', {
+    '../ui/AppButton': 'Button',
+    '../ui/CloseButton': 'Button',
     ...uiMocks,
     'react-native': { ...uiMocks['react-native'], Platform: { OS: platform } },
     '../../context/ScheduleProvider': { useScheduleData: () => ({ global: {}, lang, user }) },
@@ -1287,7 +1290,7 @@ test('guest share UI exports Word without creating a public schedule and explain
   assert.equal(row('Графік тижнів').props.accessibilityState.checked, true);
   assert.equal(row('Мова документа').props.accessibilityState.expanded, false);
   await chooseFormat('Word (.docx)');
-  const exportButton = tree.root.findAllByType('Button').find(button => button.props.accessibilityState?.busy !== undefined);
+  const exportButton = tree.root.findAllByType('Button').find(button => button.props.loading !== undefined);
   await act(async () => exportButton.props.onPress());
   assert.equal(exported[0][1], 'docx');
   assert.equal(exported[0][2], 'uk');
@@ -1345,7 +1348,7 @@ test('share defaults follow the cycle, retain at least one week, and recover fro
   t.after(async () => { await act(async () => tree.unmount()); });
   const row = label => tree.root.findAllByType('Row').find(item => item.props.label === label);
   const button = label => tree.root.findAllByType('Button').find(item => item.props.accessibilityLabel === label);
-  const submit = () => tree.root.findAllByType('Button').find(item => item.props.accessibilityState?.busy !== undefined);
+  const submit = () => tree.root.findAllByType('Button').find(item => item.props.loading !== undefined);
   assert.equal(row('Графік тижнів').props.accessibilityState.checked, false);
   assert.equal(row('Які тижні додати'), undefined);
   assert.equal(submit().props.disabled, false);
@@ -1380,7 +1383,7 @@ test('share details and appearance remain editable, and code sharing keeps its p
   t.after(async () => { await act(async () => tree.unmount()); });
   const row = label => tree.root.findAllByType('Row').find(item => item.props.label === label);
   const button = label => tree.root.findAllByType('Button').find(item => item.props.accessibilityLabel === label);
-  const submit = () => tree.root.findAllByType('Button').find(item => item.props.accessibilityState?.busy !== undefined);
+  const submit = () => tree.root.findAllByType('Button').find(item => item.props.loading !== undefined);
   await act(async () => row('Document content').props.onPress());
   await act(async () => row('Include class notes').props.onPress());
   await act(async () => row('Teacher names').props.onPress());
@@ -1415,6 +1418,7 @@ test('guest library UI adds, searches, and renames a local PDF without authentic
   const { default: Library } = load('src/pages/Settings/components/FileLibraryScreen.jsx', {
     ...uiMocks,
     '../../../layouts/SettingsScreenLayout': 'Layout', '../../../components/ui/SettingsKit/SettingsGroup': 'Group',
+    '../../../utils/scheduleDisplay': { getScheduleDisplayName: schedule => schedule.name },
     '../../../components/attachments/StagedAttachmentImage': 'Photo', '../../../components/ui/TabSwitcher': 'Tabs',
     '../../../context/ScheduleProvider': {
       useScheduleData: () => React.useContext(Context).data,
@@ -1465,6 +1469,7 @@ for (const screen of ['library', 'attachments']) {
         Component = load('src/pages/Settings/components/FileLibraryScreen.jsx', {
           ...common,
           '../../../layouts/SettingsScreenLayout': 'Layout', '../../../components/ui/SettingsKit/SettingsGroup': 'Group',
+          '../../../utils/scheduleDisplay': { getScheduleDisplayName: schedule => schedule.name },
           '../../../components/attachments/StagedAttachmentImage': 'Photo', '../../../components/ui/TabSwitcher': 'Tabs',
           '../../../context/ScheduleProvider': { useScheduleData: () => ({ global: {}, lang: 'uk', user: userId ? { uid: userId } : null }), useScheduleActions: () => ({ setData() {} }) },
           '../../../context/AttachmentImagePreviewContext': { useAttachmentImagePreview: () => ({}) },

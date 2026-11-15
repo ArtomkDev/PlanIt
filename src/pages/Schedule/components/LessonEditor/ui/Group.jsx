@@ -1,8 +1,10 @@
 import React, { useState } from "react";
 import { View, Text, StyleSheet, Pressable } from "react-native";
 import { Plus, ArrowsCounterClockwise, CaretDown } from "phosphor-react-native";
+import IconButton from "../../../../../components/ui/IconButton";
 import SettingsGroup from "../../../../../components/ui/SettingsKit/SettingsGroup";
 import TabSwitcher from "../../../../../components/ui/TabSwitcher";
+import { CONTROL_HEIGHT, RADIUS } from "../../../../../config/uiTokens";
 import { useScheduleData } from "../../../../../context/ScheduleProvider";
 import { t } from "../../../../../utils/i18n";
 
@@ -22,14 +24,20 @@ export default function Group({ title, children, onAdd, onReset, themeColors, sh
             <Text style={[styles.scopeText, { color: themeColors.accentTextColor }]}>{t(scope === 'local' ? 'schedule.lesson_editor.scope_local' : 'schedule.lesson_editor.scope_global', lang)}</Text>
             <CaretDown size={14} color={themeColors.accentTextColor} />
           </Pressable>}
-          {(onAdd || onReset) && <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`${t(onAdd ? 'common.add' : 'common.reset', lang)}: ${title}`}
-            onPress={onAdd || onReset}
-            style={({ pressed }) => [styles.iconButton, { backgroundColor: pressed ? themeColors.borderColor : themeColors.backgroundColor2 }]}
-          >
-            {onAdd ? <Plus size={19} color={themeColors.accentTextColor} /> : <ArrowsCounterClockwise size={19} color={themeColors.textColor2} />}
-          </Pressable>}
+          {onAdd && <IconButton
+            icon={Plus}
+            variant="tinted"
+            themeColors={themeColors}
+            accessibilityLabel={`${t('common.add', lang)}: ${title}`}
+            onPress={onAdd}
+          />}
+          {!onAdd && onReset && <IconButton
+            icon={ArrowsCounterClockwise}
+            iconColor={themeColors.textColor2}
+            themeColors={themeColors}
+            accessibilityLabel={`${t('common.reset', lang)}: ${title}`}
+            onPress={onReset}
+          />}
         </View>
       }>
       {showScopeToggle && scopeOpen && <View style={styles.scopePanel}>
@@ -47,9 +55,8 @@ export default function Group({ title, children, onAdd, onReset, themeColors, sh
 }
 const styles = StyleSheet.create({
   actions: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  scopeButton: { minHeight: 44, paddingHorizontal: 8, borderRadius: 10, flexDirection: 'row', alignItems: 'center', gap: 6 },
+  scopeButton: { minHeight: CONTROL_HEIGHT.md, paddingHorizontal: 8, borderRadius: RADIUS.control, flexDirection: 'row', alignItems: 'center', gap: 6 },
   scopeText: { fontSize: 12, fontWeight: '600' },
-  iconButton: { width: 44, height: 44, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   scopePanel: { padding: 16 },
   help: { fontSize: 13, lineHeight: 19 },
 });

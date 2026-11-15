@@ -471,6 +471,7 @@ test(`MainLayout scopes screen safe areas without reserving a missing banner on 
     '../pages/Schedule/components/SchedulePickerSheet',
   ]) mocks[relative] = () => relative.split('/').at(-1);
   mocks['../navigation/TabNavigator'] = () => ({ __esModule: true, default: 'TabNavigator' });
+  mocks['../components/ui/AppButton'] = () => ({ __esModule: true, default: 'Button' });
   const MainLayout = loadAdComponent('src/layouts/MainLayout.jsx', mocks);
   let tree;
   await act(async () => { tree = create(React.createElement(MainLayout, { guest: true })); });

@@ -215,13 +215,21 @@ const mountPager = async (initialDay = 7, reducedMotion = false, initialLayout =
     renderer = create(React.createElement(React.Profiler, { id: 'pager', onRender: () => { commitCount++; } }, React.createElement(App)));
   });
   let measuredWidth = 400;
-  const resize = async (width) => {
+  // `dispatch: false` models the frames where layout already changed but onLayout has not arrived.
+  const layout = async (width, dispatch = true) => {
     measuredWidth = width;
+    if (!dispatch) return;
     await act(async () => {
       renderer.root.findByType('View').props.onLayout({ nativeEvent: { layout: { width } } });
     });
+  };
+  const resize = async (width) => {
+    await layout(width);
     await runtime.flush();
   };
+  const resolve = (value, base) => typeof value === 'string' ? parseFloat(value) * base / 100 : value;
+  const trackStyle = () => renderer.root.findByProps({ testID: 'day-pager-track' }).props.style;
+  const trackLeft = () => resolve(trackStyle()[0].left, measuredWidth) + trackStyle().at(-1).readStyle().transform[0].translateX;
   if (initialLayout) await resize(400);
   const measurePages = async () => {
     await act(async () => {
@@ -236,26 +244,26 @@ const mountPager = async (initialDay = 7, reducedMotion = false, initialLayout =
     await runtime.flush();
   };
   return {
-    ...runtime, ref, commits, resize, dayProgress, weekTransition, weekProgress,
+    ...runtime, ref, commits, layout, resize, dayProgress, weekTransition, weekProgress,
     flush, measurePages, flushWithoutLayout: runtime.flush,
     commitCount: () => commitCount,
     animatedStyles: () => renderer.root.findAllByType('AnimatedView').map((node) => node.props.style.at(-1).readStyle()),
     trackBounds() {
-      const styles = renderer.root.findByProps({ testID: 'day-pager-track' }).props.style;
-      const left = styles[1].left + styles.at(-1).readStyle().transform[0].translateX;
-      return { left, right: left + styles[1].width };
+      const left = trackLeft();
+      return { left, right: left + resolve(trackStyle()[0].width, measuredWidth) };
     },
     page(number) {
       const instance = renderer.root.findAllByType('AnimatedView').find((page) => (
         page.props.onLayout && page.findByType('Day').props.timestamp === day(number).getTime()
       ));
       if (!instance) return null;
+      const trackWidth = resolve(trackStyle()[0].width, measuredWidth);
       return {
         identity: instance.findByType('Day').props.identity,
         decorationsReady: instance.findByType('Day').props.decorationsReady,
-        x: instance.props.style.at(-1).readStyle().transform[0].translateX
-          + renderer.root.findByProps({ testID: 'day-pager-track' }).props.style.at(-1).readStyle().transform[0].translateX
-          + renderer.root.findByProps({ testID: 'day-pager-track' }).props.style[1].left,
+        x: trackLeft() + resolve(instance.props.style[0].left, trackWidth)
+          + instance.props.style.at(-1).readStyle().transform[0].translateX,
+        width: resolve(instance.props.style[0].width, trackWidth),
         opacity: instance.props.style.at(-1).readStyle().opacity,
         active: instance.props.pointerEvents === 'auto',
       };
@@ -311,7 +319,7 @@ test('week strip follows live days and animates week gestures and distant jumps'
     await runtime.flush();
     assert.equal(selected.length, beforeCancel);
     assert.equal(x(rows()[1]), 0);
-    const accents = () => renderer.root.findAllByType('AnimatedView').filter((node) => Array.isArray(node.props.style) && node.props.style[2]?.readStyle?.().width !== undefined);
+    const accents = () => renderer.root.findAllByType('AnimatedView').filter((node) => node.props['aria-hidden'] === undefined && Array.isArray(node.props.style) && node.props.style[2]?.readStyle?.().width !== undefined);
     progress.value += 0.5;
     runtime.ui();
     assert.equal(accents()[1].props.style[2].readStyle().transform[0].translateX, 26);
@@ -359,6 +367,7 @@ test('week accents shrink and grow at gesture progress, including hold, reversal
   let renderer;
   await act(async () => { renderer = create(React.createElement(App)); });
   const scales = () => renderer.root.findAllByType('AnimatedView')
+    .filter((node) => node.props['aria-hidden'] === undefined)
     .map((node) => node.props.style?.[2]?.readStyle?.())
     .filter((style) => style?.width !== undefined)
     .map((style) => style.transform[1].scale).filter((scale) => scale > 0).sort();
@@ -487,6 +496,52 @@ test('week input survives delayed commits and can reverse an unfinished transiti
     runtime.gesture('onFinalize');
     runtime.animate();
     assert.equal(amount.value, 0);
+  } finally { await act(async () => renderer.unmount()); }
+});
+
+test('week strip resizes its days and accent together and settles a running slide without motion', async () => {
+  const runtime = createRuntime();
+  const WeekStrip = compileWeekStrip(runtime);
+  const progress = { mockShared: true, value: model.getCalendarDayNumber(day(9)) };
+  const element = (date) => React.createElement(WeekStrip, { currentDate: date, dayProgress: progress, onSelectDate() {} });
+  let renderer;
+  await act(async () => { renderer = create(element(day(9))); });
+  const rows = () => renderer.root.findAllByType('AnimatedView').filter((node) => node.props['aria-hidden'] !== undefined);
+  const rowStyle = (row) => row.props.style.at(-1).readStyle();
+  const accentStyle = (row) => row.findAll((node) => node.type === 'AnimatedView' && node.props['aria-hidden'] === undefined)[0].props.style.at(-1).readStyle();
+  const layout = (width) => act(async () => renderer.root.findAllByType('View').find((node) => node.props.onLayout)
+    .props.onLayout({ nativeEvent: { layout: { width } } }));
+  const assertAligned = (width) => {
+    assert.equal(rowStyle(rows()[1]).width, width);
+    assert.equal(accentStyle(rows()[1]).width, width / 7 - 2);
+  };
+  try {
+    assert.equal(rowStyle(rows()[1]).width, '100%', 'the current week fills the strip before it is measured');
+    assert.deepEqual(rows().map((row) => rowStyle(row).opacity), [0, 1, 0]);
+    await layout(350);
+    await runtime.flush();
+    assertAligned(350);
+    const restingColumn = (accentStyle(rows()[1]).transform[0].translateX - 1) / 50;
+    assert.ok(Number.isInteger(restingColumn));
+    assert.deepEqual(rows().map((row) => rowStyle(row).opacity), [0, 1, 0], 'resting buffer weeks stay hidden');
+    await layout(700);
+    assert.equal(accentStyle(rows()[1]).transform[0].translateX, restingColumn * 50 + 1, 'days and accent wait for the same width');
+    assert.equal(rowStyle(rows()[1]).width, 350);
+    await runtime.flush();
+    assertAligned(700);
+    assert.equal(accentStyle(rows()[1]).transform[0].translateX, restingColumn * 100 + 1);
+    progress.value = model.getCalendarDayNumber(day(16));
+    await act(async () => renderer.update(element(day(16))));
+    await runtime.flush();
+    runtime.animate(0.5);
+    assert.deepEqual(rows().map((row) => rowStyle(row).opacity), [0, 1, 1], 'both weeks show while the strip slides');
+    assert.equal(runtime.pendingAnimations(), 1);
+    await layout(1050);
+    await runtime.flush();
+    assert.equal(rowStyle(rows()[1]).transform[0].translateX, 0, 'a resize settles the slide before any animation frame');
+    assert.deepEqual(rows().map((row) => rowStyle(row).opacity), [0, 1, 0]);
+    assertAligned(1050);
+    assert.equal(accentStyle(rows()[1]).transform[0].translateX, restingColumn * 150 + 1);
   } finally { await act(async () => renderer.unmount()); }
 });
 
@@ -891,6 +946,57 @@ test('an instant lesson jump before initial layout keeps the requested date thro
     await pager.flush();
     assert.equal(pager.page(6).x, 0);
     assert.deepEqual(pager.commits, [6]);
+  } finally { await pager.close(); }
+});
+
+test('the shown day renders before the first layout and its neighbours wait for the measured width', async () => {
+  const pager = await mountPager(7, false, false);
+  try {
+    assert.equal(pager.pageCount(), 1, 'only the shown day is built before the pager is measured');
+    assert.deepEqual([pager.page(7).x, pager.page(7).width, pager.page(7).opacity], [0, 400, 1]);
+    const identity = pager.page(7).identity;
+    await pager.layout(400);
+    assert.equal(pager.pageCount(), 7);
+    assert.deepEqual([pager.page(7).x, pager.page(7).opacity], [0, 1]);
+    assert.equal(pager.page(8).opacity, 0, 'neighbours mounted before the UI knows the width cannot cover the shown day');
+    await pager.flush();
+    assert.equal(pager.page(7).identity, identity, 'measuring does not rebuild the shown day');
+    assert.deepEqual([pager.page(6).x, pager.page(7).x, pager.page(8).x], [-400, 0, 400]);
+    assert.deepEqual([pager.page(6).opacity, pager.page(8).opacity], [0, 0]);
+    pager.gesture('onStart');
+    assert.deepEqual([pager.page(6).opacity, pager.page(8).opacity], [1, 1], 'a drag reveals the days it can move into view');
+    pager.gesture('onUpdate', { translationX: -160 });
+    pager.gesture('onEnd', { velocityX: -500 });
+    pager.animate();
+    await pager.flush();
+    assert.deepEqual(pager.commits, [8]);
+    assert.deepEqual([pager.page(7).opacity, pager.page(8).opacity, pager.page(8).x], [0, 1, 0]);
+  } finally { await pager.close(); }
+});
+
+test('a resize keeps the shown day aligned in every frame and stops a running slide without motion', async () => {
+  const pager = await mountPager();
+  try {
+    await pager.flush();
+    await pager.layout(700, false);
+    assert.deepEqual([pager.page(7).x, pager.page(7).width], [0, 700], 'layout moves the shown day before onLayout reaches JS');
+    assert.equal(pager.page(8).opacity, 0, 'the next day at the stale width cannot show in the widened strip');
+    await pager.layout(700);
+    assert.deepEqual([pager.page(7).x, pager.page(8).opacity], [0, 0], 'React may commit before the UI applies the width');
+    pager.ui();
+    assert.deepEqual([pager.page(7).x, pager.page(8).x], [0, 700]);
+    pager.gesture('onStart');
+    pager.gesture('onUpdate', { translationX: -200 });
+    pager.gesture('onEnd', { velocityX: -500 });
+    pager.animate(0.5);
+    assert.equal(pager.pendingAnimations(), 1);
+    await pager.layout(1000);
+    pager.ui();
+    assert.equal(pager.pendingAnimations(), 0);
+    assert.deepEqual([pager.page(7).x, pager.page(8).x], [0, 1000]);
+    await pager.flush();
+    assert.deepEqual(pager.commits, []);
+    assert.equal(pager.page(8).opacity, 0);
   } finally { await pager.close(); }
 });
 

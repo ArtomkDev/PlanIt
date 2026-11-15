@@ -1,0 +1,113 @@
+const assert = require('node:assert/strict');
+const Module = require('node:module');
+const path = require('node:path');
+const test = require('node:test');
+const babel = require('@babel/core');
+const React = require('react');
+const { act, create } = require('react-test-renderer');
+
+global.IS_REACT_ACT_ENVIRONMENT = true;
+
+function load(relative, mocks = {}) {
+  const filename = path.resolve(__dirname, '..', relative);
+  const mod = new Module(filename, module);
+  mod.filename = filename;
+  mod.require = name => {
+    assert.ok(name in mocks, name);
+    return mocks[name];
+  };
+  mod._compile(babel.transformFileSync(filename, {
+    configFile: false, babelrc: false,
+    plugins: ['@babel/plugin-transform-modules-commonjs', '@babel/plugin-transform-react-jsx'],
+  }).code, filename);
+  return mod.exports;
+}
+
+const scheduleTime = load('src/utils/scheduleTime.js');
+let now = null;
+const panelModule = load('src/pages/Schedule/components/DaySummaryPanel.jsx', {
+  react: React,
+  'react-native': {
+    Pressable: 'Pressable', ScrollView: 'ScrollView', Text: 'Text', View: 'View',
+    StyleSheet: { create: value => value, hairlineWidth: 1 },
+  },
+  'phosphor-react-native': { CheckSquare: 'CheckSquare', Square: 'Square' },
+  '../../../components/ui/SidePanel': { __esModule: true, default: 'SidePanel' },
+  '../../../config/uiTokens': load('src/config/uiTokens.js', {}),
+  '../../../hooks/useNowTick': { useNowTick: () => now },
+  '../../../utils/scheduleTime': scheduleTime,
+  '../../../utils/scheduleColors': { getLessonColors: () => ({ subjectColor: '#2458ad' }) },
+  '../../../utils/i18n': {
+    t: (key, _lang, params) => (key === 'locale' ? 'uk-UA' : params ? `${key}${JSON.stringify(params)}` : key),
+  },
+});
+const { default: DaySummaryPanel, getDayFocus } = panelModule;
+
+const lesson = (index, start, end, subjectId = 'math', data = {}) => ({ subjectId, index, timeInfo: { start, end }, data });
+const tuesday = new Date(2026, 10, 10);
+const at = (hour, minute = 0) => new Date(2026, 10, 10, hour, minute).getTime();
+const lessons = [lesson(0, '08:30', '09:50'), lesson(1, '10:00', '11:20'), lesson(3, '13:10', '14:30', 'arch')];
+
+test('today shows the class in progress, then the next one, then that the day is over', () => {
+  assert.deepEqual(getDayFocus(tuesday, lessons, at(9)), { lesson: lessons[0], state: 'now', minutes: 50 });
+  assert.deepEqual(getDayFocus(tuesday, lessons, at(9, 55)), { lesson: lessons[1], state: 'next', minutes: 5 });
+  assert.deepEqual(getDayFocus(tuesday, lessons, at(11, 30)), { lesson: lessons[2], state: 'next', minutes: 100 });
+  assert.deepEqual(getDayFocus(tuesday, lessons, at(15)), { state: 'done' });
+  assert.equal(getDayFocus(tuesday, [], at(9)), null);
+});
+
+test('another day shows its first class', () => {
+  assert.deepEqual(getDayFocus(tuesday, lessons, new Date(2026, 10, 9, 12).getTime()), { lesson: lessons[0], state: 'first' });
+});
+
+test('the panel sums up the day, its free time and the tasks of its classes', async t => {
+  const schedule = { subjects: [{ id: 'math', name: 'Математика', room: '301' }, { id: 'arch', name: 'Архітектура' }] };
+  const dayData = { timeline: [
+    { type: 'lesson', lesson: lessons[0] },
+    { type: 'break', start: '09:50', end: '10:00', duration: 10 },
+    { type: 'lesson', lesson: lessons[1] },
+    { type: 'free', start: '11:20', end: '13:10', duration: 110, missingSlots: [3] },
+    { type: 'lesson', lesson: lessons[2] },
+  ] };
+  const getRelatedTasks = (item) => item.index === 3
+    ? [{ id: 'done', text: 'Звіт', completed: true }, { id: 'open', text: 'Підготуватися' }]
+    : [];
+  const opened = [];
+  let tree;
+  await act(async () => {
+    tree = create(React.createElement(DaySummaryPanel, {
+      date: new Date(2026, 9, 6), dayData, schedule, themeColors: {}, lang: 'uk', getRelatedTasks,
+      onLessonPress: item => opened.push(item.index),
+    }));
+  });
+  t.after(async () => act(async () => tree.unmount()));
+  const text = tree.root.findAllByType('Text').map(node => [node.props.children].flat().join('')).join('\n');
+  const panel = tree.root.findByType('SidePanel').props;
+  assert.match(panel.title, /schedule\.day_panel\.classes\{"count":3\} · 08:30 – 14:30/, 'the summary heads the panel');
+  assert.deepEqual([panel.role, panel.accessibilityLabel, panel.contentKey], ['complementary', 'schedule.day_panel.label', new Date(2026, 9, 6).toDateString()]);
+  assert.doesNotMatch(text, /day_panel\.classes/, 'the title is not repeated in the body');
+  assert.match(text, /schedule\.day_panel\.first/);
+  assert.match(text, /Математика/);
+  assert.match(text, /08:30 – 09:50 · 301/);
+  assert.match(text, /11:20 – 13:10/);
+  assert.doesNotMatch(text, /09:50 – 10:00/, 'short breaks are not free time');
+  const tasks = tree.root.findAll(node => node.type === 'Pressable' && node.findAllByType('Square').length + node.findAllByType('CheckSquare').length > 0);
+  assert.deepEqual(tasks.map(node => node.findAllByType('Text')[0].props.children), ['Підготуватися', 'Звіт'], 'open tasks come first');
+  await act(async () => tasks[0].props.onPress());
+  assert.deepEqual(opened, [3]);
+});
+
+test('below a tablet day the summary stays in the page with its own heading', async t => {
+  let tree;
+  await act(async () => {
+    tree = create(React.createElement(DaySummaryPanel, {
+      date: tuesday, dayData: { timeline: [] }, schedule: { subjects: [] }, themeColors: {}, lang: 'uk',
+      getRelatedTasks: () => [], onLessonPress() {}, placement: 'below', contentMaxWidth: 720,
+    }));
+  });
+  t.after(async () => act(async () => tree.unmount()));
+  assert.equal(tree.root.findAllByType('SidePanel').length, 0);
+  const heading = tree.root.findAll(node => node.type === 'Text' && node.props.accessibilityRole === 'header');
+  assert.deepEqual(heading.map(node => node.props.children), ['schedule.day_schedule.no_classes']);
+  assert.equal(tree.root.findByProps({ role: 'complementary' }).props['aria-label'], 'schedule.day_panel.label');
+});

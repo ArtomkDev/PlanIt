@@ -22,6 +22,8 @@ const themes = {
     textColorScheduleCard: '#1A202C',
     
     borderColor: '#E2E8F0',
+    // Darker than the fill red: #DC2626 is under 4.5:1 on the light background and on dangerSoft.
+    dangerColor: '#B91C1C',
   },
   
   dark: {
@@ -37,6 +39,7 @@ const themes = {
     textColorScheduleCard: '#FFFFFF',
     
     borderColor: '#2D2D33',
+    dangerColor: '#F87171',
   },
   
   oled: {
@@ -52,6 +55,7 @@ const themes = {
     textColorScheduleCard: '#E0E0E0',
     
     borderColor: '#333333',
+    dangerColor: '#F87171',
   },
   
   accentColors: {
@@ -105,6 +109,14 @@ const themes = {
       accentTextColor: accentColor,
       textOnAccent,
       accentColorLight: accentColor + '20',
+      accentSoft: accentColor + '1F',
+      accentSubtle: accentColor + '0F',
+      dangerSoft: baseTheme.dangerColor + '1F',
+      dangerFill: '#DC2626',
+      onDanger: '#FFFFFF',
+      hoverColor: baseTheme.textColor + '0F',
+      pressedColor: baseTheme.textColor + '1A',
+      scrimColor: 'rgba(0,0,0,0.5)',
     };
   },
 };

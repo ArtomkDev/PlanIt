@@ -1,0 +1,233 @@
+import React, { useCallback, useState } from 'react';
+import { Platform } from 'react-native';
+import {
+  Table, Palette, Translate, SignIn, UserCircle, Cpu, SlidersHorizontal,
+  SignOut, Trash, Info, ShareNetwork, SquaresFour, Bell, Vibrate, Files, Cookie, ShieldCheck,
+} from 'phosphor-react-native';
+import { useScheduleActions, useScheduleData } from '../../context/ScheduleProvider';
+import themes from '../../config/themes';
+import { t } from '../../utils/i18n';
+import { getScheduleDisplayName } from '../../utils/scheduleDisplay';
+import AppSwitch from '../../components/ui/AppSwitch';
+import { triggerHaptic } from '../../utils/haptics';
+import { useAds } from '../../context/AdsContext';
+import { useAppDialog } from '../../context/AppDialogContext';
+import { requestCookiePreferences } from '../../services/cookieConsentService';
+
+function useGeneralPreferences(global, lang, themeColors) {
+  const { setGlobalDraft } = useScheduleActions();
+  const hapticsEnabled = global?.hapticsEnabled !== false;
+  const autoSelectLessonDay = global?.autoSelectLessonDay !== false;
+
+  const handleToggleLessonDay = useCallback(() => {
+    const nextValue = !autoSelectLessonDay;
+    triggerHaptic(nextValue ? "toggleOn" : "toggleOff");
+    setGlobalDraft((prev) => ({ ...prev, autoSelectLessonDay: nextValue }));
+  }, [autoSelectLessonDay, setGlobalDraft]);
+
+  const handleToggleHaptics = useCallback(() => {
+    const nextValue = !hapticsEnabled;
+    triggerHaptic(nextValue ? "toggleOn" : "toggleOff");
+    setGlobalDraft((prev) => ({ ...prev, hapticsEnabled: nextValue }));
+  }, [hapticsEnabled, setGlobalDraft]);
+
+  const autoLessonDay = {
+    label: t('settings.menu.auto_lesson_day.title', lang),
+    desc: t('settings.menu.auto_lesson_day.desc', lang),
+    action: handleToggleLessonDay,
+    icon: Table,
+    showCaret: false,
+    skipHaptic: true,
+    accessibilityRole: "switch",
+    accessibilityState: { checked: autoSelectLessonDay },
+    rightContentPointerEvents: "none",
+    rightContent: (
+      <AppSwitch
+        value={autoSelectLessonDay}
+        onValueChange={handleToggleLessonDay}
+        themeColors={themeColors}
+        interactive={false}
+      />
+    ),
+  };
+  const haptics = {
+    label: t('settings.menu.haptics.title', lang),
+    action: handleToggleHaptics,
+    icon: Vibrate,
+    desc: t('settings.menu.haptics.desc', lang),
+    showCaret: false,
+    skipHaptic: true,
+    accessibilityRole: "switch",
+    accessibilityState: { checked: hapticsEnabled },
+    rightContentPointerEvents: "none",
+    rightContent: (
+      <AppSwitch
+        value={hapticsEnabled}
+        onValueChange={handleToggleHaptics}
+        themeColors={themeColors}
+        interactive={false}
+      />
+    ),
+  };
+  return { autoLessonDay, haptics };
+}
+
+export function useGeneralSettingsRows() {
+  const { global, lang } = useScheduleData();
+  const themeColors = themes.getColors(...(global?.theme || ['light', 'blue']));
+  const { autoLessonDay, haptics } = useGeneralPreferences(global, lang, themeColors);
+  return { rows: Platform.OS === 'web' ? [autoLessonDay] : [autoLessonDay, haptics], themeColors };
+}
+
+export default function useSettingsSections({ guest, onExitGuest, embedded = false } = {}) {
+  const { user, global, schedule, lang } = useScheduleData();
+  const { safeLogout } = useScheduleActions();
+  const themeColors = themes.getColors(...(global?.theme || ['light', 'blue']));
+  const { autoLessonDay, haptics } = useGeneralPreferences(global, lang, themeColors);
+  const {
+    isPrivacyOptionsLoading,
+    openPrivacyOptions,
+    privacyOptionsRequired,
+  } = useAds();
+  const dialog = useAppDialog();
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
+
+  const handleAuthAction = () => {
+    if (guest && onExitGuest) {
+      return performSignOut();
+    }
+  };
+
+  const performSignOut = async () => {
+    try {
+      setIsLoggingOut(true);
+      if (await safeLogout() === false) throw new Error('Logout was not completed.');
+      if (guest) onExitGuest?.();
+    } catch (error) {
+      console.error("Logout error:", error);
+      setIsLoggingOut(false);
+      dialog.alert({ title: t('common.error', lang), message: t('settings.alerts.logout_error', lang) });
+    }
+  };
+
+  const handleSignOut = async () => {
+    const confirmed = await dialog.confirm({
+      title: t('settings.alerts.logout_title', lang),
+      message: t('settings.alerts.logout_confirm', lang),
+      confirmLabel: t('settings.menu.logout.title', lang),
+      destructive: true,
+    });
+    if (confirmed) await performSignOut();
+  };
+
+  const handleAdPrivacyOptions = useCallback(async () => {
+    try {
+      await openPrivacyOptions();
+    } catch (_error) {
+      dialog.alert({
+        title: t('common.error', lang),
+        message: t('settings.alerts.ad_privacy_error', lang),
+      });
+    }
+  }, [dialog, lang, openPrivacyOptions]);
+
+  const signOut = { label: t('settings.menu.logout.title', lang), action: handleSignOut, icon: SignOut,
+    desc: t('settings.menu.logout.desc', lang), danger: true, leavesSettings: true };
+  const sections = [
+    {
+      title: t('settings.sections.schedule', lang),
+      data: [
+        ...(schedule?.id ? [{
+          label: t(embedded ? 'settings.layer.current_schedule' : 'settings.schedule_editor.current_schedule', lang),
+          screen: embedded ? 'SettingsOverview' : 'ScheduleEditorScreen',
+          params: embedded ? undefined : { scheduleId: schedule.id },
+          icon: Table,
+          desc: t('settings.schedule_editor.current_schedule_hint', lang),
+          meta: getScheduleDisplayName(schedule, lang),
+          valuePosition: 'below',
+        }] : []),
+        {
+          label: t(embedded ? 'settings.layer.schedules' : 'settings.menu.global_schedule.title', lang),
+          screen: 'ScheduleSwitcher',
+          icon: Table,
+          desc: t('settings.menu.global_schedule.desc', lang)
+        },
+        ...(!embedded ? [autoLessonDay] : []),
+        { label: t('settings.menu.files.title', lang), screen: 'FileLibrary', icon: Files, desc: t('settings.menu.files.desc', lang) },
+        ...(user ? [{
+          label: t('settings.menu.shared_schedules.title', lang),
+          screen: 'SharedSchedulesManager',
+          icon: ShareNetwork,
+          desc: t('settings.menu.shared_schedules.desc', lang)
+        }] : [])
+      ],
+    },
+    {
+      // The settings layer folds language and sidebar into General, which leaves an appearance page and a general one.
+      title: t(embedded ? 'settings.layer.app_section' : 'settings.sections.appearance', lang),
+      data: embedded ? [
+        { label: t('settings.layer.appearance', lang), screen: 'Theme', icon: Palette },
+        { label: t('settings.layer.general', lang), screen: 'General', icon: SlidersHorizontal },
+      ] : [
+        { label: t('settings.menu.themes.title', lang), screen: 'Theme', icon: Palette, desc: t('settings.menu.themes.desc', lang) },
+        { label: t('settings.menu.navigation.title', lang), screen: 'Navigation', icon: SquaresFour, desc: t('settings.menu.navigation.desc', lang) },
+        ...(Platform.OS !== 'web' ? [haptics] : []),
+        {
+          label: t('settings.menu.language.title', lang),
+          screen: 'Language',
+          icon: Translate,
+          meta: lang.toUpperCase(),
+          desc: t('settings.menu.language.desc', lang)
+        },
+      ],
+    },
+    {
+      title: t('settings.sections.account', lang),
+      data: !user ? [
+        { label: t(embedded ? 'settings.layer.sign_in' : 'settings.menu.login.title', lang), action: handleAuthAction, icon: SignIn, desc: t('settings.menu.login.desc', lang), leavesSettings: true },
+      ] : [
+        { label: t('settings.menu.account_settings.title', lang), screen: 'AccountSettings', icon: UserCircle, desc: t('settings.menu.account_settings.desc', lang) },
+        { label: t('settings.menu.devices.title', lang), screen: 'DeviceManagement', icon: Cpu, desc: t('settings.menu.devices.desc', lang) },
+        { label: t('settings.menu.notifications.title', lang), screen: 'NotificationsScreen', icon: Bell, desc: t('settings.menu.notifications.desc', lang) },
+        ...(!embedded ? [signOut] : []),
+      ],
+    },
+    {
+      title: t('settings.sections.about', lang),
+      data: [
+        {
+          label: t('settings.sections.about', lang),
+          screen: 'AboutApp',
+          icon: Info,
+          desc: t('settings.about_screen.description', lang)
+        },
+        ...(Platform.OS === 'web' ? [{
+          label: t(embedded ? 'settings.layer.cookies' : 'settings.about_screen.cookie_settings', lang),
+          action: requestCookiePreferences,
+          icon: Cookie,
+          desc: t('cookie_consent.settings_description', lang),
+        }] : []),
+        ...(Platform.OS !== 'web' && privacyOptionsRequired ? [{
+          label: t('settings.menu.ad_privacy.title', lang),
+          action: handleAdPrivacyOptions,
+          icon: ShieldCheck,
+          desc: t('settings.menu.ad_privacy.desc', lang),
+          meta: isPrivacyOptionsLoading
+            ? t('settings.menu.ad_privacy.loading', lang)
+            : undefined,
+          showCaret: !isPrivacyOptionsLoading,
+        }] : []),
+      ],
+    },
+    {
+      title: t('settings.sections.danger_zone', lang),
+      danger: true,
+      data: [
+        { label: t('settings.menu.reset_db.title', lang), screen: 'ResetDB', icon: Trash, desc: t('settings.menu.reset_db.desc', lang), danger: true },
+        ...(embedded && user ? [signOut] : []),
+      ],
+    },
+  ];
+
+  return { sections, isLoggingOut, themeColors, lang };
+}

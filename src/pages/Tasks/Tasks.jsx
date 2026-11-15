@@ -5,6 +5,7 @@ import {
   FlatList,
   Linking,
   Platform,
+  Pressable,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -26,15 +27,23 @@ import {
 } from "phosphor-react-native";
 import tinycolor from "tinycolor2";
 import Svg, { Defs, G, Use } from "react-native-svg";
+import Reanimated, { Easing as ReanimatedEasing, FadeIn, FadeOut, LinearTransition } from "react-native-reanimated";
 
 import AppBlur from "../../components/ui/AppBlur";
+import { getInteractionStyle, WEB_TRANSITION } from "../../components/ui/AppButton";
+import AppTextInput from "../../components/ui/AppTextInput";
+import AppToolbar from "../../components/ui/AppToolbar";
 import GradientBackground from "../../components/ui/GradientBackground";
+import IconButton from "../../components/ui/IconButton";
+import Popover from "../../components/ui/Popover";
+import SidePanel, { getSidePanelWidth } from "../../components/ui/SidePanel";
 import SubjectPattern from "../../components/SubjectPattern";
 import ScheduleIcon from "../../components/ScheduleIcon";
 import LessonViewer from "../Schedule/components/LessonViewer";
 import { useAttachmentImagePreview } from "../../context/AttachmentImagePreviewContext";
 import { useAppDialog } from "../../context/AppDialogContext";
-import { useScheduleActions, useScheduleData, useScheduleLayout } from "../../context/ScheduleProvider";
+import { useBottomSheetPresentation } from "../../context/BottomSheetPresentationContext";
+import { useScheduleData, useScheduleLayout } from "../../context/ScheduleProvider";
 import themes from "../../config/themes";
 import { getIconComponent } from "../../config/subjectIcons";
 import { t, getLocale } from "../../utils/i18n";
@@ -52,6 +61,7 @@ import {
 } from "../../utils/scheduleRecordMerge";
 import {
   formatOccurrenceDayLabel,
+  createTaskDateRef,
   normalizeLessonRef,
   resolveOccurrenceFromLessonRef,
   uniqueIds,
@@ -66,19 +76,32 @@ import {
   APP_HEADER_CONTENT_GAP,
   getAppHeaderHeight,
   getAppHeaderTopInset,
+  getTabBarHeight,
+  isWindowAtLeast,
+  RAIL_WIDTH,
+  READING_MAX_WIDTH,
+  SIDEBAR_WIDTH,
 } from "../../config/layoutMetrics";
+import { CURVES, DURATION, EXIT_DURATION } from "../../config/motion";
+import { CONTROL_HEIGHT, RADIUS, SPACE } from "../../config/uiTokens";
 import TaskScheduleFilterSheet from "./components/TaskScheduleFilterSheet";
 import { triggerHaptic } from "../../utils/haptics";
 import useReducedMotionPreference from "../../hooks/useReducedMotionPreference";
+import useNavigationPlacement from "../../hooks/useNavigationPlacement";
+import useWindowClass from "../../hooks/useWindowClass";
+import useTaskActions from "../../hooks/useTaskActions";
+import { useTaskScheduleFilter } from "../../context/TaskScheduleFilterContext";
+import { generateId } from "../../utils/idGenerator";
 import {
   formatFileSize,
   isImageAttachment,
-  normalizeAttachmentDraftList,
   openAttachment,
   resolveAttachmentList,
 } from "../../services/attachmentService";
 
 const AnimatedTouchableOpacity = Animated.createAnimatedComponent(TouchableOpacity);
+// Beside a docked editor the list keeps at least this width; a narrower canvas gets a floating editor instead.
+const MIN_DOCKED_LIST_WIDTH = 480;
 const TASK_ICON_CELL_SIZE = 46;
 const TASK_ICON_SIZE = 22;
 const TASK_ICON_PATTERN_MIN_HEIGHT = 132;
@@ -86,6 +109,7 @@ const TASKS_TITLE_LINE_HEIGHT = 38;
 const TASKS_SUBTITLE_LINE_HEIGHT = 18;
 const TASKS_HEADER_TOP_PADDING = 14;
 const TASKS_HEADER_GAP = 12;
+const TASKS_CONTENT_PADDING = 16;
 const FILTER_BUTTON_MIN_EXPANDED_WIDTH = 112;
 const FILTER_BUTTON_MAX_WIDTH = 240;
 const FILTER_BUTTON_HEIGHT = 44;
@@ -97,6 +121,10 @@ const FILTER_CARET_SIZE = 15;
 const FILTER_BUTTON_CHROME_WIDTH = FILTER_BUTTON_PADDING_LEFT + FILTER_ICON_SIZE
   + FILTER_BUTTON_CONTENT_GAP * 2 + FILTER_CARET_SIZE + FILTER_BUTTON_PADDING_RIGHT + 2;
 const EMPTY_MEASUREMENT = { value: "", width: 0 };
+const focusTaskCard = (node) => {
+  node.focus({ preventScroll: true });
+  node.scrollIntoView({ block: "nearest" });
+};
 
 const getMeasuredWidth = (measurement, value) => (measurement.value === value ? measurement.width : 0);
 
@@ -155,10 +183,6 @@ const getTaskIconPatternPositions = (width, height) => {
   return positions;
 };
 
-const areSameIds = (left, right) => (
-  left.length === right.length && left.every((id, index) => id === right[index])
-);
-
 const parseTaskTimestamp = (value) => {
   if (typeof value === "number" && Number.isFinite(value)) return value;
   if (typeof value === "string" && value.trim()) {
@@ -171,17 +195,6 @@ const parseTaskTimestamp = (value) => {
 const sortTaskEntriesNewestFirst = (left, right) => (
   parseTaskTimestamp(right?.task?.createdAt) - parseTaskTimestamp(left?.task?.createdAt)
 );
-
-const normalizeSelectedScheduleIds = (value, schedules, fallbackScheduleId) => {
-  const validIds = new Set((Array.isArray(schedules) ? schedules : []).map((item) => item?.id).filter(Boolean));
-  const nextIds = uniqueIds(value).filter((id) => validIds.has(id));
-
-  if (nextIds.length > 0) return nextIds;
-  if (fallbackScheduleId && validIds.has(fallbackScheduleId)) return [fallbackScheduleId];
-
-  const firstSchedule = (Array.isArray(schedules) ? schedules : []).find((item) => item?.id);
-  return firstSchedule?.id ? [firstSchedule.id] : [];
-};
 
 const getDimmedCardColor = (color, opacity = COMPLETED_CARD_OVERLAY_OPACITY) => {
   const parsed = tinycolor(color);
@@ -334,12 +347,13 @@ const buildTaskListRows = (entries, lang, activeScheduleId) => {
   const today = parseTaskDayDate(new Date());
   const todaySortTime = today?.getTime?.() || Date.now();
   let todayMarkerInserted = false;
-  const pushTodayMarker = () => {
+  // The marker stays as the list's scroll anchor, but a group that is itself today already says "Today".
+  const pushTodayMarker = (beforeToday = false) => {
     if (todayMarkerInserted) return;
     rows.push({
       type: "todayMarker",
       key: TODAY_MARKER_KEY,
-      label: getTodayLabel(lang),
+      label: beforeToday ? null : getTodayLabel(lang),
       sortTime: todaySortTime,
     });
     todayMarkerInserted = true;
@@ -377,7 +391,7 @@ const buildTaskListRows = (entries, lang, activeScheduleId) => {
     ))
     .forEach((group) => {
       if (!todayMarkerInserted && group.meta.sortTime <= todaySortTime) {
-        pushTodayMarker();
+        pushTodayMarker(group.meta.sortTime === todaySortTime);
       }
 
       rows.push({
@@ -465,6 +479,7 @@ function TaskDaySeparator({ meta, themeColors }) {
 }
 
 function TaskTodayMarker({ label, themeColors }) {
+  if (!label) return <View style={styles.todayMarkerAnchor} />;
   return (
     <View style={styles.todayMarkerWrap}>
       <View style={[styles.todayMarkerLine, { backgroundColor: themeColors.borderColor }]} />
@@ -637,8 +652,14 @@ const TaskCard = React.memo(function TaskCard({
   onPress,
   onToggle,
   onLinkedLessonPress,
+  registerCard,
+  onCardKeyDown,
+  rowKey,
+  selected,
 }) {
   const { task, subject, links, attachments, scheduleId, scheduleColor, activeGradient } = entry;
+  const lessonAnchorRef = useRef(null);
+  const setCardRef = useCallback(node => registerCard?.(rowKey, node), [registerCard, rowKey]);
   const completed = task?.completed === true;
   const previousCompleted = useRef(completed);
   const { openImagePreview } = useAttachmentImagePreview();
@@ -822,7 +843,7 @@ const TaskCard = React.memo(function TaskCard({
   const handleLinkedLessonPress = (event) => {
     event?.stopPropagation?.();
     triggerHaptic("open");
-    onLinkedLessonPress?.(entry);
+    onLinkedLessonPress?.(entry, lessonAnchorRef);
   };
 
   const handleCardLayout = useCallback((event) => {
@@ -840,15 +861,25 @@ const TaskCard = React.memo(function TaskCard({
 
   return (
     <GradientBackground
+      ref={registerCard ? setCardRef : undefined}
       component={AnimatedTouchableOpacity}
       gradient={activeGradient}
       fallbackColor={cardColor}
       activeOpacity={0.86}
       onPress={handleCardPress}
+      accessibilityRole={onCardKeyDown ? "group" : undefined}
+      accessibilityLabel={onCardKeyDown ? taskText : undefined}
+      tabIndex={onCardKeyDown ? 0 : undefined}
+      dataSet={onCardKeyDown ? { planitTaskCard: "true" } : undefined}
+      aria-keyshortcuts={onCardKeyDown ? "Enter Space Delete ArrowUp ArrowDown" : undefined}
+      onKeyDown={onCardKeyDown ? (event) => {
+        if (event.currentTarget === event.target) onCardKeyDown(event, entry, rowKey);
+      } : undefined}
       onLayout={handleCardLayout}
       style={[
         styles.card,
         animatedCardStyle,
+        selected && { outlineColor: themeColors.accentColor, outlineWidth: 2, outlineStyle: "solid", outlineOffset: 2 },
       ]}
     >
       {renderPattern && (
@@ -914,6 +945,7 @@ const TaskCard = React.memo(function TaskCard({
 
           {!!lessonTimeLabel && (
             <TouchableOpacity
+              ref={lessonAnchorRef}
               activeOpacity={0.72}
               accessibilityRole="button"
               accessibilityLabel={lessonTimeLabel}
@@ -1006,15 +1038,25 @@ const TaskCard = React.memo(function TaskCard({
 
 export default function Tasks({ route, navigation }) {
   const { global, schedule, schedules, lang } = useScheduleData();
-  const { setScheduleDraft, setData } = useScheduleActions();
+  const { saveTask, toggleCompleted, deleteTask } = useTaskActions();
+  const dialog = useAppDialog();
   const { tabBarHeight } = useScheduleLayout();
   const insets = useSafeAreaInsets();
   const reduceMotion = useReducedMotionPreference();
 
   const [mode, accent] = global?.theme || ["light", "blue"];
   const themeColors = useMemo(() => themes.getColors(mode, accent), [mode, accent]);
-  const safeTabBarHeight = tabBarHeight || (110 + insets.bottom);
+  const safeTabBarHeight = getTabBarHeight(tabBarHeight, insets.bottom);
   const dynamicBottomOffset = safeTabBarHeight + 16;
+  const navigationPlacement = useNavigationPlacement();
+  const sideNavigation = navigationPlacement !== 'bottom';
+  const { width, windowClass, isShort } = useWindowClass();
+  const { hasPresentedSheets } = useBottomSheetPresentation();
+  const panelEditor = sideNavigation && windowClass !== "medium" && !isShort;
+  const canvasWidth = width - (insets.left || 0) - (insets.right || 0)
+    - (navigationPlacement === "sidebar" ? SIDEBAR_WIDTH : RAIL_WIDTH);
+  const dockedEditor = panelEditor && isWindowAtLeast(windowClass, "large")
+    && canvasWidth - getSidePanelWidth("editor", windowClass) >= MIN_DOCKED_LIST_WIDTH;
   const activeScheduleId = global?.currentScheduleId || schedule?.id || null;
   const fallbackScheduleId = activeScheduleId || schedules?.[0]?.id || null;
 
@@ -1024,17 +1066,26 @@ export default function Tasks({ route, navigation }) {
   const [draftScheduleId, setDraftScheduleId] = useState(null);
   const [linkedLessonPreview, setLinkedLessonPreview] = useState(null);
   const [filterVisible, setFilterVisible] = useState(false);
+  const filterButtonRef = useRef(null);
   const [headerRowWidth, setHeaderRowWidth] = useState(0);
   const [titleMeasurement, setTitleMeasurement] = useState(EMPTY_MEASUREMENT);
   const [summaryMeasurement, setSummaryMeasurement] = useState(EMPTY_MEASUREMENT);
   const [filterLabelMeasurement, setFilterLabelMeasurement] = useState(EMPTY_MEASUREMENT);
   const headerTopInset = getAppHeaderTopInset(insets.top);
   const headerHeight = getAppHeaderHeight(insets.top);
-  const [selectedScheduleIds, setSelectedScheduleIds] = useState([]);
+  const { selectedIds: normalizedSelectedScheduleIds, setSelectedIds: setSelectedSchedules } = useTaskScheduleFilter();
+  const [quickText, setQuickText] = useState("");
+  const editorOpener = useRef(null);
+  const shownLessonPreviewRef = useRef(null);
+  const cardNodes = useRef(new Map());
+  const pendingCardFocus = useRef(null);
   const handledCreateIntentRef = useRef(null);
   const listRef = useRef(null);
   const didInitialTodayScrollRef = useRef(false);
   const createTaskIntent = route?.params?.createTaskIntent;
+  useEffect(() => {
+    setSelectedSchedules(normalizedSelectedScheduleIds);
+  }, [normalizedSelectedScheduleIds, setSelectedSchedules]);
 
   const scheduleById = useMemo(() => {
     const map = new Map();
@@ -1048,17 +1099,6 @@ export default function Tasks({ route, navigation }) {
     return map;
   }, [global, schedule, schedules]);
 
-  const normalizedSelectedScheduleIds = useMemo(() => (
-    normalizeSelectedScheduleIds(selectedScheduleIds, schedules, fallbackScheduleId)
-  ), [fallbackScheduleId, schedules, selectedScheduleIds]);
-
-  useEffect(() => {
-    setSelectedScheduleIds((previous) => {
-      const next = normalizeSelectedScheduleIds(previous, schedules, fallbackScheduleId);
-      return areSameIds(previous, next) ? previous : next;
-    });
-  }, [fallbackScheduleId, schedules]);
-
   const selectedSchedules = useMemo(() => (
     normalizedSelectedScheduleIds
       .map((id) => scheduleById.get(id))
@@ -1069,7 +1109,8 @@ export default function Tasks({ route, navigation }) {
   const activeScheduleWithFallback = schedule?.id
     ? scheduleById.get(schedule.id) || withStartingWeekFallback(schedule, global)
     : null;
-  const newTaskSchedule = singleSelectedSchedule || activeScheduleWithFallback;
+  const newTaskSchedule = singleSelectedSchedule
+    || (sideNavigation && !normalizedSelectedScheduleIds.includes(activeScheduleId) ? selectedSchedules[0] : activeScheduleWithFallback);
   const draftSourceSchedule = draftScheduleId ? scheduleById.get(draftScheduleId) : null;
   const editorSourceSchedule = editingEntry
     ? scheduleById.get(editingEntry.scheduleId) || editingEntry.sourceSchedule
@@ -1114,6 +1155,22 @@ export default function Tasks({ route, navigation }) {
   const taskRows = useMemo(() => (
     buildTaskListRows(flatTasks, lang, activeScheduleId)
   ), [activeScheduleId, flatTasks, lang]);
+
+  // The wide list shows what changes in it: a new task fades in, a removed one fades out and the rest slide into place.
+  // A row fades in only when it was not in the list shown before, never because it scrolled into view.
+  const rowMotion = useMemo(() => (sideNavigation && !reduceMotion ? {
+    enter: FadeIn.duration(DURATION.base).easing(ReanimatedEasing.bezier(...CURVES.enter)),
+    exit: FadeOut.duration(EXIT_DURATION.base).easing(ReanimatedEasing.bezier(...CURVES.exit)),
+    layout: LinearTransition.duration(DURATION.base).easing(ReanimatedEasing.bezier(...CURVES.standard)),
+  } : null), [reduceMotion, sideNavigation]);
+  const shownRowKeys = useRef(null);
+  const freshRowKeys = useMemo(() => {
+    const shown = shownRowKeys.current;
+    return new Set(shown ? taskRows.filter((row) => !shown.has(row.key)).map((row) => row.key) : []);
+  }, [taskRows]);
+  useEffect(() => {
+    shownRowKeys.current = new Set(taskRows.map((row) => row.key));
+  }, [taskRows]);
 
   const todayMarkerIndex = useMemo(() => (
     taskRows.findIndex((row) => row.type === "todayMarker")
@@ -1186,59 +1243,77 @@ export default function Tasks({ route, navigation }) {
     navigation?.navigate("ScheduleTab", { lessonViewIntent });
   }, [navigation]);
 
-  const setSelectedSchedules = useCallback((nextIds) => {
-    setSelectedScheduleIds(normalizeSelectedScheduleIds(nextIds, schedules, fallbackScheduleId));
-  }, [fallbackScheduleId, schedules]);
-
-  const updateScheduleById = useCallback((scheduleId, updater) => {
-    if (!scheduleId) return;
-
-    if (scheduleId === activeScheduleId) {
-      setScheduleDraft((previousSchedule) => (
-        typeof updater === "function" ? updater(previousSchedule) : updater
-      ));
-      return;
-    }
-
-    setData((previousData) => {
-      if (!previousData) return previousData;
-
-      let changed = false;
-      const nextSchedules = (previousData.schedules || []).map((item) => {
-        if (item?.id !== scheduleId) return item;
-
-        const updatedSchedule = typeof updater === "function" ? updater(item) : updater;
-        if (!updatedSchedule || updatedSchedule === item) return item;
-
-        changed = true;
-        return { ...updatedSchedule, lastModified: Date.now() };
-      });
-
-      return changed ? { ...previousData, schedules: nextSchedules } : previousData;
-    });
-  }, [activeScheduleId, setData, setScheduleDraft]);
-
-  const openNewTask = useCallback(() => {
-    const sourceSchedule = newTaskSchedule;
+  const openNewTask = useCallback((text = "") => {
+    if (!newTaskSchedule) return;
+    if (sideNavigation && typeof document !== "undefined") editorOpener.current = document.activeElement;
     triggerHaptic("open");
     setEditingEntry(null);
-    setDraftTask(null);
-    setDraftScheduleId(sourceSchedule?.id || null);
+    setDraftTask(text ? { text } : null);
+    setDraftScheduleId(newTaskSchedule.id);
     setEditorVisible(true);
-  }, [newTaskSchedule]);
+  }, [newTaskSchedule, sideNavigation]);
+
+  const submitQuickTask = (openEditor = false) => {
+    const text = quickText.trim();
+    if (!text || !newTaskSchedule) return;
+    if (openEditor) {
+      openNewTask(text);
+    } else {
+      const now = Date.now();
+      const saved = saveTask({
+        scheduleId: newTaskSchedule.id,
+        task: { id: generateId(), text, lessonRef: createTaskDateRef(newTaskSchedule.id, new Date(now)),
+          completed: false, createdAt: now, updatedAt: now },
+      });
+      if (!saved) {
+        dialog.alert({ title: t("common.error", lang), message: t("tasks.errors.save_failed", lang) });
+        return;
+      }
+      triggerHaptic("success");
+    }
+    setQuickText("");
+  };
+
+  useEffect(() => {
+    if (!sideNavigation || !newTaskSchedule || editorVisible || typeof document === "undefined") return undefined;
+    const onKeyDown = event => {
+      if (event.defaultPrevented || event.code !== "KeyN" || event.repeat || event.isComposing
+        || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey
+        || navigation?.isFocused?.() === false
+        || event.target?.closest?.('input, textarea, select, [contenteditable="true"], [role="dialog"], [role="alertdialog"], [role="menu"]')) return;
+      event.preventDefault();
+      openNewTask();
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [editorVisible, navigation, newTaskSchedule, openNewTask, sideNavigation]);
 
   const openTask = useCallback((entry) => {
+    if (sideNavigation && typeof document !== "undefined") editorOpener.current = document.activeElement;
     setEditingEntry(entry);
     setDraftTask(null);
     setDraftScheduleId(null);
     setEditorVisible(true);
+  }, [sideNavigation]);
+
+  const clearEditor = useCallback(() => {
+    setEditingEntry(null);
+    setDraftTask(null);
+    setDraftScheduleId(null);
   }, []);
 
   const closeEditor = useCallback(() => {
     setEditorVisible(false);
-    setDraftTask(null);
-    setDraftScheduleId(null);
-  }, []);
+    // A floating panel keeps its task while it slides away and clears it once it has left (onExited).
+    if (!panelEditor || dockedEditor) clearEditor();
+    const opener = editorOpener.current;
+    editorOpener.current = null;
+    if (opener && typeof document !== "undefined") {
+      requestAnimationFrame(() => {
+        if (opener.isConnected && document.activeElement === document.body) opener.focus({ preventScroll: true });
+      });
+    }
+  }, [clearEditor, dockedEditor, panelEditor]);
 
   useEffect(() => {
     const requestId = createTaskIntent?.requestId;
@@ -1263,83 +1338,14 @@ export default function Tasks({ route, navigation }) {
       ...(lessonRef ? { lessonRef } : {}),
     };
 
-    setSelectedScheduleIds(normalizeSelectedScheduleIds([targetSchedule.id], schedules, fallbackScheduleId));
+    setSelectedSchedules([targetSchedule.id]);
     setDraftScheduleId(targetSchedule.id);
     setDraftTask(draft);
     setEditingEntry(null);
     setFilterVisible(false);
     setEditorVisible(true);
     navigation?.setParams?.({ createTaskIntent: undefined });
-  }, [createTaskIntent, fallbackScheduleId, navigation, scheduleById, schedules]);
-
-  const toggleCompleted = useCallback((entry) => {
-    const now = Date.now();
-    updateScheduleById(entry.scheduleId, (previousSchedule) => {
-      const previousTasks = Array.isArray(previousSchedule?.tasks) ? previousSchedule.tasks : [];
-      let changed = false;
-      const nextTasks = previousTasks.map((task) => {
-        if (task?.id !== entry.task?.id) return task;
-        changed = true;
-        return { ...task, completed: task.completed !== true, updatedAt: now };
-      });
-
-      return changed ? { ...previousSchedule, tasks: nextTasks } : previousSchedule;
-    });
-  }, [updateScheduleById]);
-
-  const saveTask = useCallback(({ scheduleId, task: savedTask, links: nextLinks }) => {
-    if (!scheduleId || !savedTask?.id) return;
-
-    const previousScheduleId = editingEntry?.scheduleId;
-    if (previousScheduleId && previousScheduleId !== scheduleId) {
-      updateScheduleById(previousScheduleId, (previousSchedule) => ({
-        ...previousSchedule,
-        tasks: (Array.isArray(previousSchedule?.tasks) ? previousSchedule.tasks : [])
-          .filter((item) => item?.id !== savedTask.id),
-      }));
-    }
-
-    updateScheduleById(scheduleId, (previousSchedule) => {
-      const previousTasks = Array.isArray(previousSchedule?.tasks) ? previousSchedule.tasks : [];
-      const sanitizedTask = {
-        ...savedTask,
-        links: uniqueIds(savedTask.links),
-        attachments: normalizeAttachmentDraftList(savedTask.attachments),
-        lessonRef: normalizeLessonRef(savedTask.lessonRef, scheduleId),
-      };
-      if (sanitizedTask.attachments.length === 0) delete sanitizedTask.attachments;
-      const existingIndex = previousTasks.findIndex((item) => item?.id === sanitizedTask.id);
-      const nextTasks = [...previousTasks];
-
-      if (existingIndex >= 0) {
-        const mergedTask = { ...nextTasks[existingIndex], ...sanitizedTask };
-        if (!normalizeLessonRef(sanitizedTask.lessonRef, scheduleId)) {
-          delete mergedTask.lessonRef;
-        }
-        nextTasks[existingIndex] = mergedTask;
-      } else {
-        if (!normalizeLessonRef(sanitizedTask.lessonRef, scheduleId)) {
-          delete sanitizedTask.lessonRef;
-        }
-        nextTasks.push(sanitizedTask);
-      }
-
-      return {
-        ...previousSchedule,
-        links: Array.isArray(nextLinks) ? nextLinks : previousSchedule?.links,
-        tasks: nextTasks,
-      };
-    });
-  }, [editingEntry?.scheduleId, updateScheduleById]);
-
-  const deleteTask = useCallback((scheduleId, taskId) => {
-    if (!scheduleId || !taskId) return;
-
-    updateScheduleById(scheduleId, (previousSchedule) => ({
-      ...previousSchedule,
-      tasks: (Array.isArray(previousSchedule?.tasks) ? previousSchedule.tasks : []).filter((item) => item?.id !== taskId),
-    }));
-  }, [updateScheduleById]);
+  }, [createTaskIntent, fallbackScheduleId, navigation, scheduleById, schedules, setSelectedSchedules]);
 
   const scrollToTodayMarker = useCallback((animated = false) => {
     if (todayMarkerIndex < 0 || !listRef.current) return;
@@ -1367,17 +1373,18 @@ export default function Tasks({ route, navigation }) {
   }, [flatTasks.length, scrollToTodayMarker, todayMarkerIndex]);
 
   const handleScrollToIndexFailed = useCallback((info) => {
-    if (info?.index !== todayMarkerIndex || !listRef.current) return;
+    if (!listRef.current || (info?.index !== todayMarkerIndex && !pendingCardFocus.current)) return;
 
     const estimatedOffset = Math.max(0, (info.averageItemLength || 74) * info.index);
     listRef.current.scrollToOffset({ offset: estimatedOffset, animated: false });
+    if (pendingCardFocus.current) return;
 
     setTimeout(() => {
       scrollToTodayMarker(false);
     }, 80);
   }, [scrollToTodayMarker, todayMarkerIndex]);
 
-  const openLinkedLesson = useCallback((entry) => {
+  const openLinkedLesson = useCallback((entry, anchorRef) => {
     const lessonRef = normalizeLessonRef(entry?.task?.lessonRef, entry?.scheduleId);
     if (!lessonRef?.date || lessonRef.lessonIndex === undefined || lessonRef.lessonIndex === null) return;
 
@@ -1393,6 +1400,7 @@ export default function Tasks({ route, navigation }) {
 
     setLinkedLessonPreview({
       entry,
+      anchorRef,
       lessonRef,
       scheduleId: targetScheduleId,
       sourceSchedule,
@@ -1415,7 +1423,52 @@ export default function Tasks({ route, navigation }) {
     navigateToScheduleLesson(preview.scheduleId, preview.lessonRef);
   }, [linkedLessonPreview, navigateToScheduleLesson]);
 
-  const renderTask = useCallback(({ item }) => {
+  const registerCard = useCallback((key, node) => {
+    if (!node) {
+      cardNodes.current.delete(key);
+      return;
+    }
+    cardNodes.current.set(key, node);
+    if (pendingCardFocus.current === key) {
+      pendingCardFocus.current = null;
+      requestAnimationFrame(() => { if (node.isConnected) focusTaskCard(node); });
+    }
+  }, []);
+
+  const handleCardKeyDown = useCallback(async (event, entry, rowKey) => {
+    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const { key } = event;
+    if (!["ArrowUp", "ArrowDown", "Enter", " ", "Delete"].includes(key)) return;
+    event.preventDefault();
+    if (key === "ArrowUp" || key === "ArrowDown") {
+      const step = key === "ArrowDown" ? 1 : -1;
+      const index = taskRows.findIndex(row => row.key === rowKey);
+      for (let next = index + step; next >= 0 && next < taskRows.length; next += step) {
+        if (taskRows[next].type !== "task") continue;
+        const nextKey = taskRows[next].key;
+        const node = cardNodes.current.get(nextKey);
+        if (node) focusTaskCard(node);
+        else {
+          pendingCardFocus.current = nextKey;
+          listRef.current?.scrollToIndex({ index: next, animated: false, viewPosition: 0.5 });
+        }
+        break;
+      }
+    } else if (!event.repeat && key === "Enter") {
+      openTask(entry);
+    } else if (!event.repeat && key === " ") {
+      toggleCompleted(entry);
+    } else if (!event.repeat && key === "Delete") {
+      const confirmed = await dialog.confirm({ title: t("common.warning", lang),
+        message: t("tasks.editor.delete_confirm", lang), confirmLabel: t("common.delete", lang), destructive: true });
+      if (confirmed) {
+        deleteTask(entry.scheduleId, entry.task);
+        if (editingEntry?.scheduleId === entry.scheduleId && editingEntry?.task?.id === entry.task.id) closeEditor();
+      }
+    }
+  }, [closeEditor, deleteTask, dialog, editingEntry, lang, openTask, taskRows, toggleCompleted]);
+
+  const renderRow = useCallback((item) => {
     if (item.type === "todayMarker") {
       return <TaskTodayMarker label={item.label} themeColors={themeColors} />;
     }
@@ -1435,9 +1488,20 @@ export default function Tasks({ route, navigation }) {
         onPress={openTask}
         onToggle={toggleCompleted}
         onLinkedLessonPress={openLinkedLesson}
+        rowKey={item.key}
+        selected={panelEditor && editorVisible && editingEntry?.scheduleId === entry.scheduleId && editingEntry?.task?.id === entry.task?.id}
+        registerCard={sideNavigation ? registerCard : undefined}
+        onCardKeyDown={sideNavigation ? handleCardKeyDown : undefined}
       />
     );
-  }, [lang, mode, openLinkedLesson, openTask, reduceMotion, themeColors, toggleCompleted]);
+  }, [editingEntry, editorVisible, handleCardKeyDown, lang, mode, openLinkedLesson, openTask, panelEditor,
+    reduceMotion, registerCard, sideNavigation, themeColors, toggleCompleted]);
+
+  const renderTask = useCallback(({ item }) => (rowMotion ? (
+    <Reanimated.View entering={freshRowKeys.has(item.key) ? rowMotion.enter : undefined} exiting={rowMotion.exit}>
+      {renderRow(item)}
+    </Reanimated.View>
+  ) : renderRow(item)), [freshRowKeys, renderRow, rowMotion]);
 
   const renderContent = () => {
     if (!schedules.length) {
@@ -1447,7 +1511,7 @@ export default function Tasks({ route, navigation }) {
           title={t("tasks.no_schedule_title", lang)}
           description={t("tasks.no_schedule_desc", lang)}
           themeColors={themeColors}
-          topInset={headerHeight}
+          topInset={sideNavigation ? 0 : headerHeight}
         />
       );
     }
@@ -1458,14 +1522,16 @@ export default function Tasks({ route, navigation }) {
           title={t("tasks.empty_title", lang)}
           description={t("tasks.empty_desc", lang)}
           themeColors={themeColors}
-          topInset={headerHeight}
+          topInset={sideNavigation ? 0 : headerHeight}
         />
       );
     }
 
+    const TaskList = rowMotion ? Reanimated.FlatList : FlatList;
     return (
-      <FlatList
+      <TaskList
         ref={listRef}
+        {...(rowMotion && { itemLayoutAnimation: rowMotion.layout })}
         data={taskRows}
         extraData={`${taskListVersion}:${normalizedSelectedScheduleIds.join(",")}:${mode}:${accent}`}
         renderItem={renderTask}
@@ -1478,34 +1544,115 @@ export default function Tasks({ route, navigation }) {
         contentContainerStyle={[
           styles.listContent,
           {
-            paddingTop: headerHeight + APP_HEADER_CONTENT_GAP,
-            paddingBottom: safeTabBarHeight + 96,
+            paddingTop: sideNavigation ? 4 : headerHeight + APP_HEADER_CONTENT_GAP,
+            paddingBottom: sideNavigation ? 24 : safeTabBarHeight + 96,
           },
         ]}
       />
     );
   };
 
-  const TaskEditor = editorVisible ? require('./components/TaskEditor').default : null;
+  // A floating editor stays mounted with its task until its exit ends.
+  const editorMounted = editorVisible || !!(editingEntry || draftTask || draftScheduleId);
+  const TaskEditor = editorMounted ? require('./components/TaskEditor').default : null;
   const tasksTitle = t("common.tasks", lang);
   const titleWidth = getMeasuredWidth(titleMeasurement, tasksTitle);
   const summaryWidth = getMeasuredWidth(summaryMeasurement, headerTaskSummary);
   const filterLabelWidth = getMeasuredWidth(filterLabelMeasurement, selectedCountLabel);
+  const filterRowWidth = headerRowWidth;
   const isFilterCompact = headerRowWidth > 0 && titleWidth > 0
-    && headerRowWidth - TASKS_HEADER_GAP - titleWidth < FILTER_BUTTON_MIN_EXPANDED_WIDTH;
+    && filterRowWidth - TASKS_HEADER_GAP - titleWidth < FILTER_BUTTON_MIN_EXPANDED_WIDTH;
   const expandedFilterWidth = Math.min(FILTER_BUTTON_MAX_WIDTH, FILTER_BUTTON_CHROME_WIDTH + filterLabelWidth);
   const isSummaryInline = !isFilterCompact && headerRowWidth > 0 && titleWidth > 0
     && summaryWidth > 0 && filterLabelWidth > 0
-    && headerRowWidth - TASKS_HEADER_GAP - Math.max(titleWidth, summaryWidth) >= expandedFilterWidth;
+    && filterRowWidth - TASKS_HEADER_GAP - Math.max(titleWidth, summaryWidth) >= expandedFilterWidth;
   const summaryText = (
     <Text style={[styles.subtitle, { color: themeColors.textColor2 }]} numberOfLines={1}>
       {headerTaskSummary}
     </Text>
   );
+  const quickScheduleName = newTaskSchedule ? getScheduleDisplayName(newTaskSchedule, lang) : "";
+  const quickScheduleColor = newTaskSchedule ? resolveScheduleColor(newTaskSchedule, themeColors.accentColor) : themeColors.accentColor;
+  const quickLabel = newTaskSchedule && t("tasks.desktop.quick_add", lang, { schedule: quickScheduleName });
+  const showEditor = !!TaskEditor && !!editorSourceSchedule;
+  // The popover keeps showing its class while it fades out.
+  if (linkedLessonPreview) shownLessonPreviewRef.current = linkedLessonPreview;
+  const preview = linkedLessonPreview || (sideNavigation ? shownLessonPreviewRef.current : null);
+  const lessonPreview = preview && (
+    <LessonViewer
+      visible
+      presentation={sideNavigation ? "panel" : "sheet"}
+      lesson={preview.lesson}
+      relatedTasks={preview.entry?.task ? [preview.entry.task] : []}
+      sourceSchedule={preview.sourceSchedule}
+      sourceDate={preview.sourceDate}
+      readOnly
+      onClose={() => setLinkedLessonPreview(null)}
+      onGoToLesson={goToLinkedLesson}
+    />
+  );
+  const openFilter = () => {
+    triggerHaptic("open");
+    setFilterVisible(true);
+  };
+  const filterAccessibilityLabel = `${t("tasks.filter.title", lang)}: ${selectedCountLabel}`;
+  const filterContent = (
+    <>
+      {singleSelectedSchedule ? (
+        <ScheduleIcon
+          icon={singleSelectedSchedule.icon}
+          name={selectedCountLabel}
+          size={FILTER_ICON_SIZE}
+          iconSize={18}
+          backgroundColor={scheduleColorWithAlpha(filterColor, 0.16)}
+          color={filterColor}
+        />
+      ) : (
+        <View style={[styles.filterIcon, { backgroundColor: scheduleColorWithAlpha(filterColor, 0.16) }]}>
+          <CalendarDots size={18} color={filterColor} weight="bold" />
+        </View>
+      )}
+      {!isFilterCompact && (
+        <Text style={[styles.filterLabel, { color: themeColors.textColor }]} numberOfLines={1}>
+          {selectedCountLabel}
+        </Text>
+      )}
+      <CaretDown size={FILTER_CARET_SIZE} color={themeColors.textColor2} weight="bold" />
+    </>
+  );
 
   return (
     <View style={[styles.container, { backgroundColor: themeColors.backgroundColor }, { paddingLeft: insets.left, paddingRight: insets.right }]}>
       <View style={{ flex: 1 }}>
+      {sideNavigation ? (
+        <AppToolbar
+          themeColors={themeColors}
+          topInset={insets.top}
+          title={tasksTitle}
+          meta={headerTaskSummary}
+          right={(
+            <Pressable
+              ref={filterButtonRef}
+              onPress={openFilter}
+              accessibilityRole="button"
+              accessibilityLabel={filterAccessibilityLabel}
+              style={({ hovered, pressed }) => [
+                styles.filterButton,
+                {
+                  height: CONTROL_HEIGHT.md,
+                  borderRadius: RADIUS.control,
+                  backgroundColor: themeColors.backgroundColor2,
+                  borderColor: themeColors.borderColor,
+                },
+                WEB_TRANSITION,
+                getInteractionStyle({ hovered, pressed, hoverColor: themeColors.hoverColor }),
+              ]}
+            >
+              {filterContent}
+            </Pressable>
+          )}
+        />
+      ) : (
       <View style={[styles.headerContainer, { height: headerHeight, borderBottomColor: themeColors.borderColor }]}>
         <AppBlur style={StyleSheet.absoluteFill} intensity={50} />
         <View style={[styles.header, { paddingTop: headerTopInset + TASKS_HEADER_TOP_PADDING }]}>
@@ -1524,11 +1671,9 @@ export default function Tasks({ route, navigation }) {
             </View>
 
             <TouchableOpacity
+              ref={filterButtonRef}
               activeOpacity={0.78}
-              onPress={() => {
-                triggerHaptic("open");
-                setFilterVisible(true);
-              }}
+              onPress={openFilter}
               style={[
                 styles.filterButton,
                 {
@@ -1537,28 +1682,9 @@ export default function Tasks({ route, navigation }) {
                 },
               ]}
               accessibilityRole="button"
-              accessibilityLabel={`${t("tasks.filter.title", lang)}: ${selectedCountLabel}`}
+              accessibilityLabel={filterAccessibilityLabel}
             >
-              {singleSelectedSchedule ? (
-                <ScheduleIcon
-                  icon={singleSelectedSchedule.icon}
-                  name={selectedCountLabel}
-                  size={FILTER_ICON_SIZE}
-                  iconSize={18}
-                  backgroundColor={scheduleColorWithAlpha(filterColor, 0.16)}
-                  color={filterColor}
-                />
-              ) : (
-                <View style={[styles.filterIcon, { backgroundColor: scheduleColorWithAlpha(filterColor, 0.16) }]}>
-                  <CalendarDots size={18} color={filterColor} weight="bold" />
-                </View>
-              )}
-              {!isFilterCompact && (
-                <Text style={[styles.filterLabel, { color: themeColors.textColor }]} numberOfLines={1}>
-                  {selectedCountLabel}
-                </Text>
-              )}
-              <CaretDown size={FILTER_CARET_SIZE} color={themeColors.textColor2} weight="bold" />
+              {filterContent}
             </TouchableOpacity>
           </View>
           {!isSummaryInline && summaryText}
@@ -1596,13 +1722,95 @@ export default function Tasks({ route, navigation }) {
           </Text>
         </View>
       </View>
+      )}
 
-      <View style={styles.content}>{renderContent()}</View>
+      <View style={styles.workspace}>
+        <View style={[styles.content, sideNavigation && styles.desktopList]}>
+          {sideNavigation && quickLabel && (
+            <View dataSet={{ planitField: "true" }} style={[styles.quickAdd, {
+              height: CONTROL_HEIGHT.md,
+              borderRadius: RADIUS.control,
+              borderColor: themeColors.borderColor,
+              backgroundColor: themeColors.backgroundColor2,
+            }]}>
+              <AppTextInput
+                value={quickText}
+                onChangeText={setQuickText}
+                placeholder={t("tasks.desktop.quick_add_placeholder", lang)}
+                accessibilityLabel={quickLabel}
+                accessibilityHint={t("tasks.desktop.quick_add_hint", lang)}
+                style={styles.quickInput}
+                onKeyPress={(event) => {
+                  const key = event.nativeEvent;
+                  if (key.key !== "Enter" || key.isComposing || event.isComposing || key.repeat) return;
+                  event.preventDefault();
+                  submitQuickTask(event.shiftKey || key.shiftKey);
+                }}
+              />
+              {/* Several selected schedules make the target less obvious, so the field names it. */}
+              {selectedSchedules.length > 1 && (
+                <View style={[styles.quickSchedule, { backgroundColor: scheduleColorWithAlpha(quickScheduleColor, 0.14) }]}>
+                  <ScheduleIcon icon={newTaskSchedule.icon} name={quickScheduleName} size={18} iconSize={11}
+                    backgroundColor="transparent" color={quickScheduleColor} />
+                  <Text numberOfLines={1} style={[styles.quickScheduleText, { color: themeColors.textColor2 }]}>
+                    {quickScheduleName}
+                  </Text>
+                </View>
+              )}
+              <IconButton icon={Plus} iconWeight="bold" themeColors={themeColors} iconColor={themeColors.accentTextColor}
+                size={CONTROL_HEIGHT.compact} style={{ marginRight: SPACE.xs, borderRadius: RADIUS.small }}
+                disabled={!quickText.trim()} onPress={() => submitQuickTask()}
+                accessibilityLabel={t("tasks.desktop.quick_add_action", lang)} />
+            </View>
+          )}
+          {renderContent()}
+        </View>
+        {panelEditor ? (
+          showEditor ? (
+            // Docked, the editor takes the empty panel's place and only its content fades in; floating, it slides in.
+            <TaskEditor
+              presentation="panel"
+              panelMode={dockedEditor ? "docked" : "floating"}
+              windowClass={windowClass}
+              visible={editorVisible}
+              appear={dockedEditor ? "content" : true}
+              onExited={clearEditor}
+              canFocus={!hasPresentedSheets}
+              task={editingEntry?.task || draftTask || null}
+              sourceSchedule={editorSourceSchedule}
+              selectedScheduleIds={normalizedSelectedScheduleIds}
+              onSave={(payload) => saveTask(payload, editingEntry?.scheduleId)}
+              onDelete={deleteTask}
+              onClose={closeEditor}
+            />
+          ) : dockedEditor && !!newTaskSchedule && flatTasks.length > 0 && (
+            // With no tasks there is nothing to select, so the list keeps the whole width.
+            <SidePanel kind="editor" mode="docked" windowClass={windowClass} themeColors={themeColors} appear="content" role="note">
+              <View style={styles.editorPlaceholder}>
+                <ClipboardText size={32} color={themeColors.textColor3} />
+                <Text style={[styles.editorHint, { color: themeColors.textColor2 }]}>{t("tasks.desktop.editor_empty", lang)}</Text>
+              </View>
+            </SidePanel>
+          )
+        ) : showEditor && (
+          <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { bottom: safeTabBarHeight }]}>
+            <TaskEditor
+              presentation="sheet"
+              task={editingEntry?.task || draftTask || null}
+              sourceSchedule={editorSourceSchedule}
+              selectedScheduleIds={normalizedSelectedScheduleIds}
+              onSave={(payload) => saveTask(payload, editingEntry?.scheduleId)}
+              onDelete={deleteTask}
+              onClose={closeEditor}
+            />
+          </View>
+        )}
+      </View>
 
-      {!!newTaskSchedule && (
+      {!!newTaskSchedule && !sideNavigation && (
         <TouchableOpacity
           style={[styles.fab, { backgroundColor: themeColors.accentColor, bottom: dynamicBottomOffset }]}
-          onPress={openNewTask}
+          onPress={() => openNewTask()}
           activeOpacity={0.8}
           accessibilityRole="button"
           accessibilityLabel={t("tasks.add_task", lang)}
@@ -1611,32 +1819,17 @@ export default function Tasks({ route, navigation }) {
         </TouchableOpacity>
       )}
 
-      {editorVisible && editorSourceSchedule && (
-        <View style={[StyleSheet.absoluteFill, { bottom: safeTabBarHeight }]} pointerEvents="box-none">
-          <TaskEditor
-            task={editingEntry?.task || draftTask || null}
-            sourceSchedule={editorSourceSchedule}
-            selectedScheduleIds={normalizedSelectedScheduleIds}
-            onSave={saveTask}
-            onDelete={deleteTask}
-            onClose={closeEditor}
-          />
-        </View>
-      )}
-
-      <LessonViewer
-        visible={!!linkedLessonPreview}
-        lesson={linkedLessonPreview?.lesson}
-        relatedTasks={linkedLessonPreview?.entry?.task ? [linkedLessonPreview.entry.task] : []}
-        sourceSchedule={linkedLessonPreview?.sourceSchedule}
-        sourceDate={linkedLessonPreview?.sourceDate}
-        readOnly
-        onClose={() => setLinkedLessonPreview(null)}
-        onGoToLesson={goToLinkedLesson}
-      />
+      {sideNavigation ? (
+        <Popover visible={!!linkedLessonPreview} anchorRef={preview?.anchorRef} width={Math.min(width - 24, 420)} height={500}
+          onClose={() => setLinkedLessonPreview(null)} themeColors={themeColors} accessibilityLabel={t("common.class", lang)}>
+          {lessonPreview}
+        </Popover>
+      ) : lessonPreview}
 
       <TaskScheduleFilterSheet
         visible={filterVisible}
+        presentation={sideNavigation ? "popover" : "sheet"}
+        anchorRef={filterButtonRef}
         onClose={() => setFilterVisible(false)}
         selectedIds={normalizedSelectedScheduleIds}
         onChange={setSelectedSchedules}
@@ -1648,6 +1841,18 @@ export default function Tasks({ route, navigation }) {
 }
 
 const styles = StyleSheet.create({
+  workspace: { flex: 1, minHeight: 0, flexDirection: "row" },
+  desktopList: { minWidth: 0, minHeight: 0, paddingTop: 8 },
+  quickAdd: { alignSelf: "center", width: "100%", maxWidth: READING_MAX_WIDTH, flexDirection: "row",
+    alignItems: "center", borderWidth: StyleSheet.hairlineWidth, marginBottom: 8 },
+  // The ring around the whole field comes from WebThemeStyles, so the bare input draws none.
+  quickInput: { flex: 1, minWidth: 0, alignSelf: "stretch", paddingHorizontal: 12, fontSize: 14,
+    ...Platform.select({ web: { outlineStyle: "none" } }) },
+  quickSchedule: { flexShrink: 1, maxWidth: "40%", alignSelf: "center", flexDirection: "row", alignItems: "center", gap: 4,
+    paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8 },
+  quickScheduleText: { flexShrink: 1, minWidth: 0, fontSize: 12, fontWeight: "600" },
+  editorPlaceholder: { flex: 1, alignItems: "center", justifyContent: "center", padding: 24, gap: 12 },
+  editorHint: { fontSize: 14, textAlign: "center" },
   container: {
     flex: 1,
   },
@@ -1661,6 +1866,10 @@ const styles = StyleSheet.create({
     overflow: "hidden",
   },
   header: {
+    width: "100%",
+    // The list sits inside the padded content area, so the header column adds that padding to stay aligned.
+    maxWidth: READING_MAX_WIDTH + TASKS_CONTENT_PADDING * 2,
+    alignSelf: "center",
     paddingHorizontal: 18,
     paddingBottom: TASKS_HEADER_BOTTOM_PADDING,
   },
@@ -1723,9 +1932,12 @@ const styles = StyleSheet.create({
   },
   content: {
     flex: 1,
-    paddingHorizontal: 16,
+    paddingHorizontal: TASKS_CONTENT_PADDING,
   },
   listContent: {
+    width: "100%",
+    maxWidth: READING_MAX_WIDTH,
+    alignSelf: "center",
     paddingTop: 4,
   },
   daySeparatorWrap: {
@@ -1789,6 +2001,9 @@ const styles = StyleSheet.create({
     fontWeight: "900",
     letterSpacing: 0,
     textTransform: "uppercase",
+  },
+  todayMarkerAnchor: {
+    height: 1,
   },
   todayMarkerWrap: {
     minHeight: 46,

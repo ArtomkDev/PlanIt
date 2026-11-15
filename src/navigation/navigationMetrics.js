@@ -26,7 +26,7 @@ const isExpoGo = () => (
 );
 
 export const isLiquidGlassNavigationSupported = () => (
-  Platform.OS === 'ios' && !isExpoGo() && getIOSMajorVersion() >= 26
+  Platform.OS === 'ios' && !Platform.isPad && !isExpoGo() && getIOSMajorVersion() >= 26
 );
 
 export const getDefaultNavigationStyle = () => (
@@ -49,6 +49,13 @@ export const resolveNavigationStyle = (style, fallback = getDefaultNavigationSty
   }
 
   return fallback;
+};
+
+export const getNavigationPlacement = (windowClass, supportsWideLayout, sidebarPreference = 'auto') => {
+  if (!supportsWideLayout || windowClass === 'compact') return 'bottom';
+  if (sidebarPreference === 'expanded') return 'sidebar';
+  if (sidebarPreference === 'collapsed') return 'rail';
+  return windowClass === 'large' || windowClass === 'xlarge' ? 'sidebar' : 'rail';
 };
 
 export const NAVIGATION_METRICS = Object.freeze({

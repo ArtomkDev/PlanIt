@@ -1,11 +1,12 @@
-import React from "react";
+import React, { forwardRef } from "react";
 import { TouchableOpacity, Text, StyleSheet, View, Platform } from "react-native";
 import { CaretRight } from "phosphor-react-native";
 import { triggerHaptic } from "../../../utils/haptics";
 
 const isAndroid = Platform.OS === "android";
 
-export default function SettingsRow({
+// The ref lets a popover open next to the row that triggered it.
+const SettingsRow = forwardRef(function SettingsRow({
   label,
   desc,
   value,
@@ -27,12 +28,12 @@ export default function SettingsRow({
   accessibilityState,
   rightContentPointerEvents = "auto",
   valuePosition = "trailing",
-}) {
+}, ref) {
   const Component = onPress ? TouchableOpacity : View;
 
-  const mainColor = danger ? '#FF3B30' : themeColors.textColor;
-  const calculatedIconColor = iconColor || (danger ? '#FF3B30' : themeColors.accentColor);
-  const calculatedIconBgColor = iconBgColor || (danger ? '#FF3B3015' : themeColors.accentColor + '15');
+  const mainColor = danger ? themeColors.dangerColor : themeColors.textColor;
+  const calculatedIconColor = iconColor || (danger ? themeColors.dangerColor : themeColors.accentColor);
+  const calculatedIconBgColor = iconBgColor || (danger ? themeColors.dangerSoft : themeColors.accentColor + '15');
   const resolvedAccessibilityLabel = accessibilityLabel || [label, typeof value === "string" ? value : null].filter(Boolean).join(", ");
   const resolvedAccessibilityRole = accessibilityRole || (onPress ? "button" : undefined);
   const resolvedAccessibilityState = onPress
@@ -53,6 +54,7 @@ export default function SettingsRow({
 
   return (
     <Component
+      ref={ref}
       accessibilityRole={resolvedAccessibilityRole}
       accessibilityLabel={onPress ? resolvedAccessibilityLabel : undefined}
       accessibilityHint={onPress ? accessibilityHint : undefined}
@@ -63,6 +65,7 @@ export default function SettingsRow({
         "aria-expanded": resolvedAccessibilityState?.expanded,
         "aria-disabled": resolvedAccessibilityState?.disabled,
         "aria-busy": resolvedAccessibilityState?.busy,
+        dataSet: onPress && !disabled ? { planitHover: "row" } : undefined,
       } : {})}
       style={[
         styles.row,
@@ -100,7 +103,9 @@ export default function SettingsRow({
       </View>
     </Component>
   );
-}
+});
+
+export default SettingsRow;
 
 const styles = StyleSheet.create({
   row: {

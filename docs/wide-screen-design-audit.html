@@ -1,0 +1,985 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PlanIt — аудит широкого макета</title>
+<style>
+  :root {
+    --bg: #f4f5f8;
+    --surface: #ffffff;
+    --surface-2: #f8f9fb;
+    --text: #18202c;
+    --text-2: #556173;
+    --text-3: #7a8494;
+    --border: #e1e5ec;
+    --accent: #0891b2;
+    --accent-soft: rgba(8, 145, 178, 0.10);
+    --p0: #c62828;
+    --p0-soft: rgba(198, 40, 40, 0.10);
+    --p1: #b45309;
+    --p1-soft: rgba(180, 83, 9, 0.12);
+    --p2: #4b5563;
+    --p2-soft: rgba(75, 85, 99, 0.12);
+    --ok: #15803d;
+    --ok-soft: rgba(21, 128, 61, 0.10);
+    --code-bg: #eef1f5;
+    --shadow: 0 1px 2px rgba(16, 24, 40, 0.06), 0 4px 16px rgba(16, 24, 40, 0.05);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #111214;
+      --surface: #1b1c20;
+      --surface-2: #222328;
+      --text: #f2f3f5;
+      --text-2: #a8adb7;
+      --text-3: #858b96;
+      --border: #2e3036;
+      --accent: #22c3e6;
+      --accent-soft: rgba(34, 195, 230, 0.12);
+      --p0: #ff7b7b;
+      --p0-soft: rgba(255, 123, 123, 0.13);
+      --p1: #f5b052;
+      --p1-soft: rgba(245, 176, 82, 0.13);
+      --p2: #b6bcc7;
+      --p2-soft: rgba(182, 188, 199, 0.12);
+      --ok: #5fd38a;
+      --ok-soft: rgba(95, 211, 138, 0.12);
+      --code-bg: #2a2c32;
+      --shadow: none;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #111214; --surface: #1b1c20; --surface-2: #222328; --text: #f2f3f5; --text-2: #a8adb7; --text-3: #858b96;
+    --border: #2e3036; --accent: #22c3e6; --accent-soft: rgba(34, 195, 230, 0.12); --p0: #ff7b7b; --p0-soft: rgba(255, 123, 123, 0.13);
+    --p1: #f5b052; --p1-soft: rgba(245, 176, 82, 0.13); --p2: #b6bcc7; --p2-soft: rgba(182, 188, 199, 0.12); --ok: #5fd38a;
+    --ok-soft: rgba(95, 211, 138, 0.12); --code-bg: #2a2c32; --shadow: none;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 15px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  code, .mono {
+    font-family: ui-monospace, "Cascadia Code", "SF Mono", Consolas, monospace;
+    font-size: 0.86em;
+    background: var(--code-bg);
+    padding: 1px 5px;
+    border-radius: 5px;
+    word-break: break-word;
+  }
+  .layout {
+    display: grid;
+    grid-template-columns: 250px minmax(0, 1fr);
+    gap: 40px;
+    max-width: 1320px;
+    margin: 0 auto;
+    padding: 32px 24px 80px;
+  }
+  nav.toc {
+    position: sticky;
+    top: 24px;
+    align-self: start;
+    max-height: calc(100vh - 48px);
+    overflow: auto;
+    font-size: 13.5px;
+  }
+  nav.toc p { margin: 0 0 8px; font-weight: 700; color: var(--text-2); font-size: 12px; text-transform: uppercase; letter-spacing: .05em; }
+  nav.toc ol { list-style: none; margin: 0; padding: 0; }
+  nav.toc li a { display: block; padding: 5px 10px; border-radius: 8px; color: var(--text-2); }
+  nav.toc li a:hover { background: var(--surface); color: var(--text); text-decoration: none; }
+  nav.toc li.sub a { padding-left: 22px; font-size: 13px; }
+  main { min-width: 0; }
+  header.hero h1 { font-size: 32px; line-height: 1.2; margin: 0 0 6px; letter-spacing: -0.01em; }
+  header.hero .lead { font-size: 17px; color: var(--text-2); margin: 0 0 14px; }
+  .meta { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 24px; }
+  .meta span { font-size: 12.5px; color: var(--text-2); background: var(--surface); border: 1px solid var(--border); padding: 3px 10px; border-radius: 999px; }
+  section { margin: 0 0 48px; scroll-margin-top: 16px; }
+  h2 { font-size: 24px; line-height: 1.25; margin: 0 0 6px; letter-spacing: -0.01em; }
+  h2 + .sub { color: var(--text-2); margin: 0 0 18px; }
+  h3 { font-size: 18px; margin: 28px 0 10px; scroll-margin-top: 16px; }
+  h4 { font-size: 15px; margin: 18px 0 6px; }
+  p { margin: 0 0 12px; }
+  ul, ol { margin: 0 0 12px; padding-left: 22px; }
+  li { margin: 3px 0; }
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 18px 20px;
+    box-shadow: var(--shadow);
+    margin: 0 0 14px;
+  }
+  .stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; margin: 0 0 18px; }
+  .stat { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 14px 16px; }
+  .stat b { display: block; font-size: 28px; line-height: 1.1; font-variant-numeric: tabular-nums; }
+  .stat span { display: block; color: var(--text-2); font-size: 13px; margin-top: 4px; }
+  .callout { border-left: 3px solid var(--accent); background: var(--accent-soft); padding: 12px 16px; border-radius: 0 10px 10px 0; margin: 0 0 14px; }
+  .callout.warn { border-color: var(--p1); background: var(--p1-soft); }
+  .callout.ok { border-color: var(--ok); background: var(--ok-soft); }
+  .tag { display: inline-block; font-size: 11.5px; font-weight: 700; padding: 1px 8px; border-radius: 999px; white-space: nowrap; vertical-align: 1px; }
+  .tag.p0 { color: var(--p0); background: var(--p0-soft); }
+  .tag.p1 { color: var(--p1); background: var(--p1-soft); }
+  .tag.p2 { color: var(--p2); background: var(--p2-soft); }
+  .tag.ok { color: var(--ok); background: var(--ok-soft); }
+  .tag.size { color: var(--accent); background: var(--accent-soft); }
+  .table-wrap { overflow-x: auto; margin: 0 0 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+  table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+  th, td { text-align: left; vertical-align: top; padding: 9px 12px; border-bottom: 1px solid var(--border); }
+  th { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--text-2); background: var(--surface-2); white-space: nowrap; }
+  tr:last-child td { border-bottom: 0; }
+  td.id { font-weight: 700; white-space: nowrap; }
+  td .files { display: block; margin-top: 4px; color: var(--text-3); font-size: 12.5px; }
+  .fix { color: var(--text); }
+  .fix::before { content: "→ "; color: var(--accent); font-weight: 700; }
+  .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; }
+  .token-row { display: flex; align-items: center; gap: 12px; padding: 7px 0; border-bottom: 1px dashed var(--border); }
+  .token-row:last-child { border-bottom: 0; }
+  .token-row .name { width: 132px; flex-shrink: 0; font-weight: 600; font-size: 13.5px; }
+  .token-row .val { width: 76px; flex-shrink: 0; font-variant-numeric: tabular-nums; color: var(--text-2); font-size: 13px; }
+  .token-row .use { flex: 1 1 160px; min-width: 0; color: var(--text-2); font-size: 13px; }
+  @media (max-width: 520px) {
+    .token-row { flex-wrap: wrap; row-gap: 2px; }
+    .token-row .name { width: auto; }
+    .token-row .use { flex-basis: 100%; }
+  }
+  .swatch-radius { width: 38px; height: 26px; border: 2px solid var(--accent); background: var(--accent-soft); flex-shrink: 0; }
+  .swatch-h { width: 38px; flex-shrink: 0; display: flex; align-items: center; }
+  .swatch-h i { display: block; width: 100%; background: var(--accent-soft); border: 1px solid var(--accent); border-radius: 6px; }
+  .anatomy { border: 1px dashed var(--text-3); border-radius: 12px; padding: 8px 16px; display: flex; align-items: center; gap: 8px; min-height: 60px; background: var(--surface-2); overflow-x: auto; }
+  .b { height: 44px; display: inline-flex; align-items: center; justify-content: center; padding: 0 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); font-size: 13px; white-space: nowrap; }
+  .b.sq { width: 44px; padding: 0; }
+  .b.primary { background: var(--accent); color: #fff; border-color: transparent; font-weight: 600; }
+  .b.title { border: 0; background: transparent; font-weight: 700; font-size: 16px; }
+  .anatomy .seg { display: inline-flex; height: 44px; padding: 4px; gap: 2px; border-radius: 14px; background: var(--surface); border: 1px solid var(--border); }
+  .anatomy .seg span { display: inline-flex; align-items: center; padding: 0 14px; border-radius: 10px; font-size: 13px; }
+  .anatomy .seg span.on { background: var(--accent); color: #fff; }
+  .anatomy .spacer { flex: 1; min-width: 12px; }
+  .dim { color: var(--text-3); font-size: 12.5px; }
+  .panel-demo { display: grid; grid-template-columns: 1fr 230px; border: 1px dashed var(--text-3); border-radius: 12px; overflow: hidden; min-height: 240px; background: var(--surface-2); }
+  .panel-demo .canvas { padding: 14px; color: var(--text-3); font-size: 13px; }
+  .panel-demo .side { border-left: 1px solid var(--border); background: var(--surface); display: grid; grid-template-rows: 60px 1fr 60px; }
+  .panel-demo .side > div { padding: 0 16px; display: flex; align-items: center; font-size: 13px; }
+  .panel-demo .side .hd { border-bottom: 1px solid var(--border); justify-content: space-between; font-weight: 700; }
+  .panel-demo .side .ft { border-top: 1px solid var(--border); gap: 8px; }
+  .panel-demo .side .bd { display: block; padding-top: 16px; color: var(--text-3); }
+  .phase { position: relative; }
+  .phase h3 { margin-top: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .phase .num { display: inline-flex; width: 28px; height: 28px; align-items: center; justify-content: center; border-radius: 8px; background: var(--accent); color: #fff; font-size: 14px; }
+  .phase dl { display: grid; grid-template-columns: 130px 1fr; gap: 6px 14px; margin: 10px 0 0; font-size: 14px; }
+  .phase dt { color: var(--text-2); font-weight: 600; }
+  .phase dd { margin: 0; }
+  .check-group { margin: 0 0 16px; }
+  .check-group h4 { margin-top: 0; }
+  label.check { display: flex; gap: 10px; align-items: flex-start; padding: 6px 4px; border-radius: 8px; cursor: pointer; }
+  label.check:hover { background: var(--surface-2); }
+  label.check input { margin-top: 4px; width: 16px; height: 16px; accent-color: var(--accent); flex-shrink: 0; }
+  label.check input:checked + span { color: var(--text-3); text-decoration: line-through; }
+  .progress { display: flex; align-items: center; gap: 12px; margin: 0 0 16px; }
+  .progress .bar { flex: 1; height: 8px; border-radius: 999px; background: var(--border); overflow: hidden; }
+  .progress .bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .24s cubic-bezier(.2,0,0,1); }
+  .progress span { font-size: 13px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+  details { margin: 0 0 12px; }
+  summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
+  .two-col-list { columns: 2 280px; column-gap: 28px; }
+  .two-col-list li { break-inside: avoid; }
+  .theme-toggle { position: fixed; right: 16px; bottom: 16px; z-index: 5; border: 1px solid var(--border); background: var(--surface); color: var(--text); border-radius: 999px; padding: 8px 14px; font: inherit; font-size: 13px; cursor: pointer; box-shadow: var(--shadow); }
+  @media (max-width: 960px) {
+    .layout { grid-template-columns: 1fr; gap: 16px; padding: 20px 16px 72px; }
+    nav.toc { position: static; max-height: none; }
+    header.hero h1 { font-size: 26px; }
+    .phase dl { grid-template-columns: 1fr; }
+    .panel-demo { grid-template-columns: 1fr; }
+    .panel-demo .side { border-left: 0; border-top: 1px solid var(--border); }
+  }
+  @media print {
+    nav.toc, .theme-toggle { display: none; }
+    .layout { grid-template-columns: 1fr; }
+    .card, .stat, .table-wrap { box-shadow: none; break-inside: avoid; }
+  }
+</style>
+</head>
+<body>
+<div class="layout">
+<nav class="toc" aria-label="Зміст">
+  <p>Зміст</p>
+  <ol>
+    <li><a href="#summary">1. Коротко</a></li>
+    <li><a href="#scope">2. Що й як перевірено</a></li>
+    <li><a href="#keep">3. Що вже добре</a></li>
+    <li><a href="#findings">4. Знахідки</a></li>
+    <li class="sub"><a href="#f-bugs">4.1 Баги</a></li>
+    <li class="sub"><a href="#f-layout">4.2 Каркас і відступи</a></li>
+    <li class="sub"><a href="#f-controls">4.3 Кнопки й керування</a></li>
+    <li class="sub"><a href="#f-surfaces">4.4 Діалоги, поповери, панелі</a></li>
+    <li class="sub"><a href="#f-type">4.5 Типографіка</a></li>
+    <li class="sub"><a href="#f-color">4.6 Кольори й стани</a></li>
+    <li class="sub"><a href="#f-motion">4.7 Анімації</a></li>
+    <li><a href="#system">5. Цільова система</a></li>
+    <li class="sub"><a href="#s-tokens">5.1 Токени</a></li>
+    <li class="sub"><a href="#s-motion">5.2 Специфікація руху</a></li>
+    <li class="sub"><a href="#s-anatomy">5.3 Анатомія тулбара й панелі</a></li>
+    <li><a href="#decisions">6. Рішення перед стартом</a></li>
+    <li><a href="#plan">7. План робіт</a></li>
+    <li><a href="#checklist">8. Чек-лист приймання</a></li>
+    <li><a href="#risks">9. Ризики й межі</a></li>
+    <li><a href="#appendix">Додаток: реєстр значень</a></li>
+  </ol>
+</nav>
+
+<main>
+<header class="hero">
+  <h1>PlanIt — аудит широкого макета</h1>
+  <p class="lead">Розміри, узгодженість елементів і анімації на вебі, iPad та Android-планшетах. Знахідки з цифрами і покроковий план, як привести все до однієї системи.</p>
+  <div class="meta">
+    <span>12 листопада 2026</span>
+    <span>гілка <b>main</b> + незакомічені зміни широкого макета</span>
+    <span>код: 247 файлів <code>src/</code></span>
+    <span>живо: вебзбірка dev, 1024 / 1440 / 1920 px, темна тема</span>
+  </div>
+</header>
+
+<!-- 1 -->
+<section id="summary">
+  <h2>1. Коротко</h2>
+  <p class="sub">Фундамент сильний: класи вікна, сайдбар і rail, налаштування-діалог, інспектор тижня, поповери біля елементів. Проблема не в архітектурі, а в тому, що кожен екран сам вирішує розміри, кольори й рух.</p>
+  <div class="stats">
+    <div class="stat"><b>27</b><span>різних радіусів кутів</span></div>
+    <div class="stat"><b>23</b><span>різні тривалості анімацій</span></div>
+    <div class="stat"><b>8</b><span>відтінків «небезпечного» червоного</span></div>
+    <div class="stat"><b>9</b><span>стилів заголовків секцій</span></div>
+    <div class="stat"><b>60 / 68 / 75</b><span>px — висоти тулбарів</span></div>
+    <div class="stat"><b>3</b><span>різні бічні панелі (340 px / 360 px / 41 %)</span></div>
+    <div class="stat"><b>2</b><span>окремі механізми поповерів</span></div>
+    <div class="stat"><b>2</b><span>елементи з CSS-transition на всю сторінку</span></div>
+  </div>
+  <div class="card">
+    <ol>
+      <li><b>Немає дизайн-токенів.</b> Радіуси, висоти кнопок, тіні, затемнення фону й тривалості анімацій записані числами прямо в стилях. Звідси 12 варіантів головної кнопки і 5 варіантів кнопки закриття.</li>
+      <li><b>Тулбари й панелі різні на кожному екрані.</b> Лінія під тулбаром стрибає на 7 px між «Розкладом» і «Завданнями»; тулбар розкладу змінює геометрію між видами «День» і «Тиждень»; три бічні панелі мають три різні ширини, фони й тіні.</li>
+      <li><b>У тулбарі розкладу поряд стоять кнопки 36, 44 і 52 px</b> з радіусами 10, 0, 12/8 і 14.</li>
+      <li><b>Широкий макет майже не анімований.</b> Згортання сайдбара, поява інспектора, огляду дня й редактора завдань, перемикання видів і тижнів, контекстне меню, hover — усе миттєве. Діалоги мають лише стандартний fade від React Native Web (250 мс), налаштування — ще й власну анімацію поверх нього.</li>
+      <li><b>Знайдено реальні баги:</b> порожній день після перемикання з тижня, зсунутий пейджер після зміни ширини вікна, неіснуючий <code>themeColors.dangerColor</code>, дві назви однієї дії («Перенести» / «Перемістити заняття»), подвійне затемнення у формах акаунта.</li>
+    </ol>
+  </div>
+  <div class="callout">
+    <b>Рекомендований порядок:</b> швидкі виправлення → токени → спільні примітиви (кнопка, тулбар, панель, поповер, діалог) → каркас екранів → анімації, вбудовані в примітиви → прохід по решті екранів → перевірка. Так кожен наступний крок спирається на попередній і нічого не доведеться переробляти двічі.
+  </div>
+</section>
+
+<!-- 2 -->
+<section id="scope">
+  <h2>2. Що й як перевірено</h2>
+  <div class="grid2">
+    <div class="card">
+      <h4>Код</h4>
+      <ul>
+        <li>Каркас: <code>layoutMetrics.js</code>, <code>navigationMetrics.js</code>, <code>useWindowClass</code>, <code>useNavigationPlacement</code>, <code>TabNavigator</code>, <code>PlanItSidebar</code>, <code>SidebarCalendar</code>, <code>MainLayout</code>.</li>
+        <li>Поверхні: <code>AppDialog</code>, <code>BottomSheet</code> (режими sheet / dialog / popover), <code>Popover</code>, <code>ContextMenu</code>, <code>DialogCard</code>, <code>SettingsLayer</code>, <code>SettingsScreenLayout</code>.</li>
+        <li>Екрани: розклад (тиждень, день, цикл, інспектор, огляд дня), завдання (список, редактор-панель), налаштування (усі розділи), вхід, онбординг, спільний розклад, конфлікт синхронізації.</li>
+        <li>Статистика по всьому <code>src/</code>: радіуси, висоти, кольори, тіні, затемнення, тривалості, hover.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h4>Живо у браузері</h4>
+      <ul>
+        <li>Expo web (dev) на 1024×768, 1440×900, 1920×1080; гість + тестовий DEV-розклад.</li>
+        <li>Розміри виміряно через <code>getBoundingClientRect</code> / <code>getComputedStyle</code>, а не на око.</li>
+        <li>Перевірено: тиждень, день, rail, інспектор, контекстне меню, «Завдання», діалог налаштувань (поточний розклад, мої розклади, оформлення).</li>
+      </ul>
+      <h4>Не перевірено</h4>
+      <ul>
+        <li>Світла й OLED-тема наживо, iPad і Android-планшет (сенсор), release-збірка.</li>
+        <li>Широкий діалог редактора заняття, форми акаунта, конфлікт синхронізації — лише з коду.</li>
+        <li>Затримки в dev-збірці (баги F1, F2) треба переміряти в release.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- 3 -->
+<section id="keep">
+  <h2>3. Що вже добре — зберігаємо</h2>
+  <div class="card">
+    <ul class="two-col-list">
+      <li>Класи вікна <code>compact → xlarge</code> і <code>isLargeScreenDevice</code>: телефон у ландшафті лишається телефоном.</li>
+      <li><code>getNavigationPlacement</code>: нижня панель / rail / сайдбар з ручним вибором користувача і поверненням до «авто».</li>
+      <li>Налаштування як діалог з меню і split-сторінками; меню й шапка сторінки вже однакові — 60 px.</li>
+      <li><code>UnsavedChangesBar</code>: поява 220 мс, зникнення 160 мс, «трясіння» при спробі піти — зразок для решти.</li>
+      <li>Тижнева сітка: клавіатура, контекстне меню, drag &amp; drop, інспектор, що докується або плаває залежно від місця.</li>
+      <li>Поповери прив’язані до елемента (<code>getPopoverFrame</code>) і стежать за ресайзом.</li>
+      <li><code>useReducedMotionPreference</code> використовується майже скрізь.</li>
+      <li>Шорткати (G S, G T, Ctrl+\, Ctrl+,, Esc) і повернення фокусу після закриття.</li>
+      <li>Шухляда сповіщень на телефоні: 285 / 240 мс з кривою <code>bezier(0.2, 0, 0, 1)</code> — цю криву беремо як стандартну.</li>
+      <li><code>TabSwitcher</code>: індикатор їде 180 мс — правильна тривалість для дрібних переходів.</li>
+    </ul>
+  </div>
+</section>
+
+<!-- 4 -->
+<section id="findings">
+  <h2>4. Знахідки</h2>
+  <p class="sub"><span class="tag p0">P0</span> зламано або видно кожному · <span class="tag p1">P1</span> помітна неузгодженість · <span class="tag p2">P2</span> шліфування. Числа — виміряні значення або значення з коду.</p>
+
+  <h3 id="f-bugs">4.1 Баги, знайдені під час перевірки</h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th>ID</th><th>Що не так</th><th>Що зробити</th></tr></thead>
+    <tbody>
+      <tr><td class="id">F1 <span class="tag p0">P0</span></td>
+        <td>Після перемикання «Тиждень» → «День» список занять порожній близько 2 с (dev, 1440 px), без заглушки. Поряд огляд дня вже показує «2 заняття».
+          <span class="files"><code>pages/Schedule/Schedule.jsx</code> · <code>components/DayPager.jsx</code> · <code>components/DaySchedule.jsx</code></span></td>
+        <td class="fix">Переміряти в release. Поточну сторінку рендерити одразу, сусідні — після кадру; поки день не готовий — скелетон карток і кросфейд 180 мс.</td></tr>
+      <tr><td class="id">F2 <span class="tag p0">P0</span></td>
+        <td>Зміна ширини вікна 1440 → 1920 у денному вигляді: пейджер показує дві зсунуті сторінки, підсвітка <code>WeekStrip</code> стоїть не під тим днем; вирівнюється приблизно через 3 с (dev).
+          <span class="files"><code>components/DayPager.jsx</code> · <code>components/WeekStrip.jsx</code></span></td>
+        <td class="fix">На зміну ширини скасовувати поточну анімацію і миттєво перераховувати ширину сторінки та зсув (без анімації). Те саме для індикатора <code>WeekStrip</code>.</td></tr>
+      <tr><td class="id">F3 <span class="tag p1">P1</span></td>
+        <td><code>themeColors.dangerColor</code> читається, але не визначений у <code>themes.js</code>, тож завжди спрацьовує запасний колір — і він різний: <code>#ff453a</code> у меню налаштувань і <code>#e5484d</code> у редакторі завдань.
+          <span class="files"><code>pages/Settings/SettingsLayer.jsx:207</code> · <code>pages/Tasks/components/TaskEditor.jsx:1749</code></span></td>
+        <td class="fix">Додати семантичні кольори в <code>themes.js</code> (див. 5.1) і прибрати запасні значення.</td></tr>
+      <tr><td class="id">F4 <span class="tag p1">P1</span></td>
+        <td>Одна дія — дві назви. Кнопка в панелі заняття: «Перенести» (<code>schedule.lesson_viewer.move</code>). Її aria-label і пункт контекстного меню: «Перемістити заняття» (<code>schedule.week_grid.move</code>).
+          <span class="files"><code>locales/uk.js:348, 372</code> · <code>locales/en.js</code> · <code>components/LessonViewer.jsx:645</code></span></td>
+        <td class="fix">Одна назва в обох мовах; оновити тести, що перевіряють текст; <code>npm.cmd run locales:check</code>.</td></tr>
+      <tr><td class="id">F5 <span class="tag p1">P1</span></td>
+        <td>Форми акаунта (ім’я, пошта, пароль, видалення) відкриваються другим <code>Modal</code> зі своїм затемненням 0.52 поверх діалогу налаштувань (0.55): фон темнішає вдвічі. Радіус 18 проти 16 у діалогу під ним, без рамки й тіні.
+          <span class="files"><code>layouts/SettingsScreenLayout.jsx:81–92</code> · <code>navigation/TabNavigator.jsx:62</code></span></td>
+        <td class="fix">Вкладений діалог без власного затемнення (або затемнення лише над карткою налаштувань), ті самі радіус, рамка й тінь, що в діалогу. Див. S1.</td></tr>
+      <tr><td class="id">F6 <span class="tag p1">P1</span></td>
+        <td>Міні-календар у сайдбарі: клітинки 30×28 px, стрілки 28×28 px. Широкий макет вмикається і на iPad / Android-планшетах, де палець потребує 44 px.
+          <span class="files"><code>navigation/SidebarCalendar.jsx:109–113</code></span></td>
+        <td class="fix">На сенсорних пристроях клітинки 40 px і стрілки 44 px; на вебі з мишею лишити компактно, але не менше 32 px.</td></tr>
+      <tr><td class="id">F7 <span class="tag p2">P2</span></td>
+        <td>Консоль вебу: React попереджає «non-boolean attribute accessible» (іконки Phosphor з <code>accessible={false}</code>); «useNativeDriver is not supported» (Animated у <code>Header</code>, <code>SettingsHeader</code>, <code>MainLayout</code>, <code>TabSwitcher</code>); «shadow* style props are deprecated».
+          <span class="files"><code>components/ui/SignedOutPreferenceButtons.jsx:30–31</code> та ін.</span></td>
+        <td class="fix">Прибрати <code>accessible</code> з SVG, <code>useNativeDriver: Platform.OS !== 'web'</code>, <code>boxShadow</code> замість <code>shadow*</code> на вебі.</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3 id="f-layout">4.2 Каркас, розміри і відступи</h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th>ID</th><th>Що не так</th><th>Що зробити</th></tr></thead>
+    <tbody>
+      <tr><td class="id">L1 <span class="tag p1">P1</span></td>
+        <td>Тулбари різної висоти: «Розклад» (тиждень) <b>68 px</b> — через перемикач висотою 52 px; «Завдання» <b>75 px</b> — заголовок 25 px і відступи 12/12; шапка сторінки налаштувань і меню <b>60 px</b>; діалог редактора заняття — 16 + 44 + 8 px. При переході «Розклад» ↔ «Завдання» лінія під тулбаром стрибає на 7 px.
+          <span class="files"><code>Schedule/components/Header.jsx</code> · <code>Tasks/Tasks.jsx:1745</code> · <code>ui/SettingsHeader.jsx</code> · <code>LessonEditor.jsx</code></span></td>
+        <td class="fix">Один тулбар 60 px для всіх екранів і панелей широкого макета (див. 5.3).</td></tr>
+      <tr><td class="id">L2 <span class="tag p1">P1</span></td>
+        <td>Різні бічні відступи: тулбар розкладу 16 px (12 + 4), заголовок «Завдання» 20 px, поле швидкого додавання під ним 16 px — заголовок і поле розходяться на 4 px; огляд дня 20 px; налаштування 16 px.</td>
+        <td class="fix">16 px для тулбарів, панелей і контенту в широкому макеті (від xlarge — 24 px, але однаково всюди).</td></tr>
+      <tr><td class="id">L3 <span class="tag p1">P1</span></td>
+        <td>Три різні бічні панелі. «Огляд дня» — 340 px (число прямо в стилі). Інспектор заняття — 360 / 400 px (<code>INSPECTOR_WIDTH</code>). Редактор завдання — 41 % (мін. 360, макс. 500; на 1440 px — 485 px) або плаваючий 50 % (мін. 340). Плаваючі: відступ від країв 12 і 8 px, радіус 18 і 16, тінь 0.24 і 0.22. Фон: інспектор і огляд дня — <code>backgroundColor</code>, редактор завдань — <code>backgroundColor2</code>.
+          <span class="files"><code>DaySummaryPanel.jsx:162</code> · <code>Schedule.jsx:944–957</code> · <code>Tasks.jsx:1755–1757</code></span></td>
+        <td class="fix">Один компонент <code>SidePanel</code> (docked / floating) з двома ширинами: «перегляд» 360 / 400 і «редактор» 440 / 480.</td></tr>
+      <tr><td class="id">L4 <span class="tag p1">P1</span></td>
+        <td>«Огляд дня» займає всю висоту поряд із тулбаром, а інспектор тижня починається під тулбаром. Між видами змінюється сама структура екрана.</td>
+        <td class="fix">Тулбар завжди на всю ширину робочої області; панелі — під ним.</td></tr>
+      <tr><td class="id">L5 <span class="tag p1">P1</span></td>
+        <td>Тулбар «стрибає» між видами. Тиждень: на всю ширину, притиснутий ліворуч. День: по центру колонки 720 / 880 px. «Нове заняття» в тижні з підписом, у дні — лише «+» при тій самій ширині вікна. Кнопка «Сьогодні» зсувається приблизно на 80 px (rail) або 150 px (сайдбар).
+          <span class="files"><code>Schedule.jsx:604, 712–816</code></span></td>
+        <td class="fix">Тулбар однаковий для дня, тижня й циклу; змінюються лише заголовок і крок стрілок.</td></tr>
+      <tr><td class="id">L6 <span class="tag p2">P2</span></td>
+        <td>Порожнеча на xlarge. 1920×1080, день: колонка 880 px по центру й панель 340 px — приблизно 40 % ширини порожні. Тиждень: висота рядка обмежена 140 px (<code>MAX_ROW_HEIGHT</code>), нижня третина екрана порожня.
+          <span class="files"><code>layoutMetrics.js:20</code> · <code>WeekGrid.jsx:15</code></span></td>
+        <td class="fix">Правила заповнення: панель дня 400 px; ліміт рядка рахувати від висоти вікна (напр. до 180 px на висоті ≥ 1000); на xlarge показувати в картці більше деталей (аудиторія, тип), а не лише розтягувати.</td></tr>
+      <tr><td class="id">L7 <span class="tag p2">P2</span></td>
+        <td>Логіка брейкпоінтів продубльована: <code>['expanded','large','xlarge'].includes(windowClass)</code> — у <code>AuthScreen.jsx:443</code>, <code>OnboardingWizard.jsx:59</code>, <code>SyncConflictScreen.jsx:75</code>, <code>SettingsPresentationContext.js:9</code>; <code>windowClass === 'large' || … 'xlarge'</code> — у <code>Schedule.jsx</code> (3×), <code>Tasks.jsx:1046</code>, <code>SettingsLayer.jsx:68</code>, <code>navigationMetrics.js:58</code>. <code>SharedScheduleScreen.jsx:42</code> і <code>SharedSchedulePreview.jsx:136</code> міряють <code>width &gt;= 840</code> напряму й не враховують <code>supportsWideLayout</code>.</td>
+        <td class="fix">Функція <code>isWindowAtLeast(windowClass, 'expanded')</code> у <code>layoutMetrics.js</code>; для публічної сторінки спільного розкладу явно вирішити, чи телефон у ландшафті отримує широкий вигляд.</td></tr>
+      <tr><td class="id">L8 <span class="tag p2">P2</span></td>
+        <td>Максимальні ширини розкидані: налаштування 720 / 1120 / 1440, спільний розклад 1280, вхід 1440, діалог налаштувань 1240, колонка онбордингу 560.</td>
+        <td class="fix">Зібрати в <code>layoutMetrics.js</code> з коротким поясненням, де яка.</td></tr>
+      <tr><td class="id">L9 <span class="tag p2">P2</span></td>
+        <td><code>ScheduleEditorScreen</code> будує власну шапку і ScrollView замість <code>SettingsScreenLayout</code>: відступ зверху «шапка + 10 px» проти «шапка + 20 px» на інших сторінках (повноекранний режим).</td>
+        <td class="fix">Перейти на <code>SettingsScreenLayout</code> або спільні константи відступів.</td></tr>
+      <tr><td class="id">L10 <span class="tag p2">P2</span></td>
+        <td>Проміжок між колонками split-сторінок налаштувань: «Поточний розклад» 20 px, «Оформлення» 12 px + правий відступ 16 px.
+          <span class="files"><code>ScheduleEditorScreen.jsx:209</code> · <code>ThemeSettings.jsx</code> (<code>split</code>)</span></td>
+        <td class="fix">Одна константа <code>SPLIT_GAP</code> (24 px).</td></tr>
+      <tr><td class="id">L11 <span class="tag p2">P2</span></td>
+        <td>Rail: пункти 48 px, у розгорнутому сайдбарі — 44 px; чіп розкладу в rail — 44 px.
+          <span class="files"><code>PlanItSidebar.jsx:415–428</code></span></td>
+        <td class="fix">44 px усюди (або 48 усюди — див. рішення в розділі 6).</td></tr>
+      <tr><td class="id">L12 <span class="tag p2">P2</span></td>
+        <td>«Мої розклади»: картка розкладу в сітці має <code>flexBasis 270</code>, <code>maxWidth 480</code> — один розклад займає половину ширини, права половина порожня; DEV-картки над ним — на всю ширину.
+          <span class="files"><code>ScheduleSwitcher.jsx:440–441, 522</code></span></td>
+        <td class="fix">Однакова сітка для всіх карток сторінки (колонки однакової ширини, а не «скільки влізе»).</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3 id="f-controls">4.3 Кнопки й елементи керування</h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th>ID</th><th>Що не так</th><th>Що зробити</th></tr></thead>
+    <tbody>
+      <tr><td class="id">C1 <span class="tag p1">P1</span></td>
+        <td>У тулбарі розкладу поряд п’ять різних кнопок (виміряно на 1440 px):
+          <ul>
+            <li>«Сьогодні» — 84×<b>36</b>, радіус 10, рамка;</li>
+            <li>‹ › — 44×<b>44</b>, радіус 0, без фону й hover;</li>
+            <li>перемикач «День / Тиждень» — контейнер <b>52</b> px, вкладки 44, радіуси 12 / 8;</li>
+            <li>«Нове заняття» — <b>44</b>, радіус 14;</li>
+            <li>«Згорнути бічну панель» — 36×<b>36</b>, радіус 10.</li>
+          </ul></td>
+        <td class="fix">Усі елементи тулбара — 44 px, радіус 10, однаковий hover; перемикач — контейнер 44 з вкладками 36.</td></tr>
+      <tr><td class="id">C2 <span class="tag p1">P1</span></td>
+        <td>Головна кнопка має 12 варіантів: вхід 56 / 16; онбординг 56 / 28 (пігулка); імпорт ≈52 / 16; поділитися 52 / 16; доступ до спільного 50 / 14; «Створити розклад» 50 / 14; деталі спільного 50 / 12; форми акаунта ≈52 / 12; список спільних 48 / 12; AppDialog 48 / 14; дії панелі заняття 48 / 12; редактор завдань (панель) 44 / 10; «Додати заняття» в дні 44 / 14; порожній тиждень 44 / 14; панель незбережених змін 36 / 8. Текст на акцентному тлі подекуди жорстко <code>#fff</code> замість <code>textOnAccent</code> (імпорт, онбординг, вхід).</td>
+        <td class="fix">Компонент <code>AppButton</code>: варіанти primary / secondary / ghost / danger, розміри md 44 і lg 52, радіус 12.</td></tr>
+      <tr><td class="id">C3 <span class="tag p1">P1</span></td>
+        <td>Кнопка закриття має 5 варіантів: кругла 38 px (перемикач розкладу, фільтр завдань, календар); кругла 44 px з напівпрозорим фоном (панель заняття); 44 px без фону (редактор завдань, імпорт, поділитися); 44 px, радіус 10, з підписом «Esc» (налаштування, редактор заняття).</td>
+        <td class="fix">Один <code>CloseButton</code>: 44 px, радіус 10, hover; «Esc» лише в діалогах на вебі; на кольоровій шапці — варіант «на кольорі».</td></tr>
+      <tr><td class="id">C4 <span class="tag p1">P1</span></td>
+        <td>Hover є лише в 11 файлах, <code>TouchableOpacity</code> — у 62. Без hover на вебі: тулбар розкладу, перемикач видів, усі кнопки «Завдань» (17) і редактора завдань (31), панель заняття (35), «Назад» у шапці налаштувань. Там, де hover є, колір різний: сайдбар — <code>backgroundColor</code>; меню налаштувань, контекстне меню, поповери — <code>backgroundColor3</code>; огляд дня — <code>backgroundColor3</code> і <code>backgroundColor2</code>; заголовок дня в тижні — <code>backgroundColor2</code>; рядки SettingsRow — 6 % кольору тексту через CSS.</td>
+        <td class="fix">Токени <code>hoverColor</code> / <code>pressedColor</code>; hover вбудований у <code>AppButton</code>, <code>IconButton</code>, <code>MenuItem</code>; для решти — атрибут <code>data-planit-hover</code>, який уже є у <code>WebThemeStyles</code>.</td></tr>
+      <tr><td class="id">C5 <span class="tag p2">P2</span></td>
+        <td>Натискання: opacity 0.7 / 0.72 / 0.75 / 0.78 / 0.8, а в тулбарі — пружне масштабування 0.96.</td>
+        <td class="fix">Одне значення: opacity 0.72 (або масштаб 0.97 лише для головних кнопок).</td></tr>
+      <tr><td class="id">C6 <span class="tag p2">P2</span></td>
+        <td>Пункти меню різні: сайдбар 44 px / радіус 12 / 15 px; меню налаштувань 40 / 9 / 14; контекстне меню 44 / 10 / 15; перемикач розкладу (поповер) 44 / 10 / 14, дії внизу 40 / 10; фільтр завдань 42. Коли відкриті налаштування, сайдбар 44/12 видно поряд з меню 40/9.</td>
+        <td class="fix"><code>MenuItem</code>: 44 px, радіус 10, 14 px / 600, іконка 20, проміжок 10.</td></tr>
+      <tr><td class="id">C7 <span class="tag p2">P2</span></td>
+        <td>Виділений стан: акцент + <code>1F</code> (сайдбар, тиждень у календарі), <code>22</code> (меню налаштувань), <code>20</code> (<code>accentColorLight</code>), <code>15</code> (іконки рядків), <code>0D</code> (стовпчик «сьогодні»). Іконка виділеного пункту: у сайдбарі <code>accentColor</code>, у меню налаштувань <code>accentTextColor</code>.</td>
+        <td class="fix">Два токени: <code>accentSoft</code> (12 %) для виділення, <code>accentSubtle</code> (6 %) для фонових підсвічувань.</td></tr>
+      <tr><td class="id">C8 <span class="tag p2">P2</span></td>
+        <td>В одній картці «Поточний розклад» три висоти: степер «Кількість тижнів» 40×40 / 10, поля часу 72×40 / 10, «Прибрати останнє / Додати заняття» 48 / 12.</td>
+        <td class="fix">Поля й степери — 44 px; кнопки дії — <code>AppButton</code> md 44.</td></tr>
+      <tr><td class="id">C9 <span class="tag p2">P2</span></td>
+        <td>Тултіпи в rail з’являються миттєво при наведенні й зникають так само — під час руху мишею вздовж rail вони мерехтять.
+          <span class="files"><code>PlanItSidebar.jsx:68–74</code></span></td>
+        <td class="fix">Затримка 400 мс, поява 120 мс; після першого показу сусідні тултіпи — без затримки (поки миша в rail).</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3 id="f-surfaces">4.4 Діалоги, поповери, панелі</h3>
+  <p>Усі «поверхні над контентом» і їхні параметри зараз:</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Поверхня</th><th>Радіус</th><th>Рамка</th><th>Тінь</th><th>Затемнення</th><th>Ширина</th><th>Рух</th></tr></thead>
+    <tbody>
+      <tr><td><code>AppDialog</code></td><td>24</td><td>hairline, тема</td><td>—</td><td>0.50</td><td>400</td><td>fade 250</td></tr>
+      <tr><td><code>BottomSheet</code> → діалог</td><td>24</td><td>—</td><td>0 24 72 / .30</td><td>0.36 (типово)</td><td>600–720 / 1240</td><td>fade 250</td></tr>
+      <tr><td>Діалог налаштувань</td><td>16</td><td>hairline, тема</td><td>0 24 64 / .45</td><td>0.55</td><td>1240 × 920</td><td>fade 250 + власні 160</td></tr>
+      <tr><td>Редактор заняття (широкий)</td><td>16</td><td>hairline, тема</td><td>0 24 72 / .30</td><td>0.55</td><td>600 / 1240</td><td>fade 250</td></tr>
+      <tr><td>Форми акаунта</td><td>18</td><td>—</td><td>—</td><td>0.52 поверх 0.55</td><td>640</td><td>fade 250</td></tr>
+      <tr><td><code>Popover</code></td><td>18</td><td>hairline, тема</td><td>0 18 48 / .24</td><td>—</td><td>232–420</td><td>fade 250 / без руху (меню)</td></tr>
+      <tr><td><code>BottomSheet</code> → поповер</td><td>18</td><td>hairline, rgba(127,127,127,.28)</td><td>0 24 72 / .30</td><td>—</td><td>380–420</td><td>fade 250</td></tr>
+      <tr><td>Інспектор (плаває)</td><td>18</td><td>hairline</td><td>0 18 48 / .24</td><td>—</td><td>360 / 400</td><td>—</td></tr>
+      <tr><td>Редактор завдань (плаває)</td><td>16</td><td>hairline</td><td>0 12 36 / .22</td><td>—</td><td>50 %</td><td>—</td></tr>
+      <tr><td><code>UnsavedChangesBar</code></td><td>12</td><td>1 px</td><td>0 10 30 / .35</td><td>—</td><td>720</td><td>220 / 160</td></tr>
+      <tr><td>Картка фатальної помилки</td><td>20</td><td>—</td><td>elevation 10</td><td>—</td><td>400</td><td>180</td></tr>
+    </tbody>
+  </table></div>
+  <div class="table-wrap"><table>
+    <thead><tr><th>ID</th><th>Що не так</th><th>Що зробити</th></tr></thead>
+    <tbody>
+      <tr><td class="id">S1 <span class="tag p1">P1</span></td>
+        <td>Чотири рівні затемнення (0.36 / 0.50 / 0.52 / 0.55) і три радіуси діалогів (16 / 18 / 24), хоча це один тип поверхні.</td>
+        <td class="fix">Діалог: радіус 18, hairline-рамка теми, тінь <code>dialog</code>, затемнення 0.5 — для всіх, від AppDialog до налаштувань.</td></tr>
+      <tr><td class="id">S2 <span class="tag p1">P1</span></td>
+        <td>Два механізми поповерів: <code>Popover.jsx</code> (контекстне меню, сповіщення, фільтр завдань, превʼю заняття) і режим поповера в <code>BottomSheet</code> (перемикач розкладу, календар, іконки). Різні рамка, тінь, логіка розміру (на вебі один стискається до вмісту, інший — ні).</td>
+        <td class="fix">Одна поверхня поповера: <code>BottomSheet</code> у режимі поповера рендерить через ту саму поверхню й анімацію, що <code>Popover</code>.</td></tr>
+      <tr><td class="id">S3 <span class="tag p2">P2</span></td>
+        <td>Ширини діалогів: 400, 600, 640, 680, 720, 880, 1240. Ширини поповерів: 232, 340, 380, 400, 420.</td>
+        <td class="fix">Шкала: діалог sm 400 / md 560 / lg 720 / xl 1240; поповер sm 240 / md 360 / lg 420.</td></tr>
+      <tr><td class="id">S4 <span class="tag p2">P2</span></td>
+        <td>16 різних рядків <code>boxShadow</code> в коді.</td>
+        <td class="fix">Чотири рівні: <code>raised</code>, <code>popover</code>, <code>dialog</code>, <code>sheet</code>.</td></tr>
+      <tr><td class="id">S5 <span class="tag p2">P2</span></td>
+        <td>Шапки поверхонь різні: діалог налаштувань — 60 px, панель заняття — кольорова шапка з круглим «×», редактор завдань — шапка з відступом знизу 15 px, редактор заняття — 16 + 44 + 8 px.</td>
+        <td class="fix">Шапка поверхні = тулбар 60 px (заголовок 18 / 700 + <code>CloseButton</code>); кольорова шапка заняття — окремий варіант, але з тими самими розмірами.</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3 id="f-type">4.5 Типографіка</h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th>ID</th><th>Що не так</th><th>Що зробити</th></tr></thead>
+    <tbody>
+      <tr><td class="id">T1 <span class="tag p1">P1</span></td>
+        <td>Заголовки екранів і поверхонь: «Завдання» 25 / 800 (на телефоні 32 / 800); сторінка налаштувань 20 / 700; меню налаштувань 18 / 700; редактор заняття 18 / 700; дата в тулбарі розкладу 17 / 800; огляд дня 20 / 700; тиждень у циклі 16 / 700; шапка листа перемикача 22 / 800.</td>
+        <td class="fix">Роль <code>title</code> 18 / 700 / 24 для всіх тулбарів і шапок поверхонь у широкому макеті.</td></tr>
+      <tr><td class="id">T2 <span class="tag p1">P1</span></td>
+        <td>Заголовки секцій — 9 стилів: 12 / 700 великими (огляд дня); 12 / 700, інтервал 0.7 (навігація); 12 / 700 звичайними (меню налаштувань); 13 / 400 великими (<code>SettingsGroup</code> на вебі й iOS); 14 / 700 акцентом (<code>SettingsGroup</code> на Android); 13 / 600 великими (панель заняття); 15 / 600 (пристрої); 16 / 600 (оформлення); 17–19 / 700–800 (видалення акаунта, мої розклади, юридичні документи). Наживо: «ЗАГАЛЬНІ» на одній сторінці і «Вигляд» на сусідній.</td>
+        <td class="fix">Компонент <code>SectionLabel</code>: 12 / 700, великі літери через <code>textTransform</code>, інтервал 0.4, <code>textColor2</code>. Для заголовків вищого рівня — <code>subtitle</code> 16 / 700.</td></tr>
+      <tr><td class="id">T3 <span class="tag p2">P2</span></td>
+        <td>Великі літери зроблено трьома способами: <code>toUpperCase()</code> у JS (<code>SettingsGroup</code>), великими прямо в перекладі (<code>schedule.lesson_viewer.related_tasks: "ЗАВДАННЯ"</code>) і через <code>textTransform</code>. Перші два змінюють текст для скрінрідерів.</td>
+        <td class="fix">Лише <code>textTransform: 'uppercase'</code>; переклади — звичайним регістром.</td></tr>
+      <tr><td class="id">T4 <span class="tag p2">P2</span></td>
+        <td>Пункти меню 14 і 15 px, кнопки 14–17 px, поле швидкого додавання 14 px.</td>
+        <td class="fix">Ролі <code>label</code> 14 / 600 (меню, кнопки md), <code>labelLarge</code> 16 / 600 (кнопки lg), <code>body</code> 15 / 400, <code>caption</code> 13 / 500, <code>micro</code> 11 / 600.</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3 id="f-color">4.6 Кольори й стани</h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th>ID</th><th>Що не так</th><th>Що зробити</th></tr></thead>
+    <tbody>
+      <tr><td class="id">K1 <span class="tag p1">P1</span></td>
+        <td>Червоний для небезпечних дій: <code>#FF3B30</code> (26 разів), <code>#DC2626</code> (20), <code>#EF4444</code> (14), <code>#FF4444</code> (4), <code>#FF453A</code> (3), <code>#e5484d</code>, <code>#FF6B6B</code>, <code>#B91C1C</code>; фон небезпечних кнопок — <code>#FF3B3015</code>, <code>#FF3B3012</code>, <code>rgba(255,68,68,.1)</code>. Розкидано по 30 файлах.</td>
+        <td class="fix"><code>dangerColor</code> і <code>dangerSoft</code> у <code>themes.js</code> для кожного режиму; тест, що забороняє ці hex поза <code>themes.js</code>.</td></tr>
+      <tr><td class="id">K2 <span class="tag p2">P2</span></td>
+        <td>Колір помилки поля — окремо в <code>ScheduleTimeEditor</code> (<code>#FF8A80</code> / <code>#B91C1C</code>); попередження в <code>UnsavedChangesBar</code> — свої <code>#5A1218</code> / <code>#FDECEC</code> / <code>#7F1D1D</code>.</td>
+        <td class="fix">Ті самі <code>dangerColor</code> / <code>dangerSoft</code> / <code>onDanger</code>.</td></tr>
+      <tr><td class="id">K3 <span class="tag p2">P2</span></td>
+        <td>Фони поверхонь: сайдбар і меню налаштувань — <code>backgroundColor2</code>; інспектор і огляд дня — <code>backgroundColor</code>; редактор завдань — <code>backgroundColor2</code>. Бічні колонки не читаються як одна система.</td>
+        <td class="fix">Правило: полотно — <code>backgroundColor</code>; «хром» (сайдбар, закріплені панелі, меню) — <code>backgroundColor2</code>; плаваючі поверхні — <code>backgroundColor2</code> + тінь.</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3 id="f-motion">4.7 Анімації: що є і чого бракує</h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Елемент</th><th>Зараз</th><th>Проблема</th></tr></thead>
+    <tbody>
+      <tr><td>Сайдбар ↔ rail</td><td>ширина 256 ↔ 72 px стрибком</td><td>контент поруч перестрибує, підписи зникають в одному кадрі</td></tr>
+      <tr><td>Тултіп rail</td><td>миттєво</td><td>мерехтить під час руху миші (C9)</td></tr>
+      <tr><td>Інспектор заняття, огляд дня, редактор завдань</td><td>монтуються й зникають миттєво</td><td>сітка тижня перебудовується стрибком; при закритті панель просто пропадає</td></tr>
+      <tr><td>Перемикання «День / Тиждень / Цикл»</td><td>миттєва заміна</td><td>плюс порожній день ~2 с (F1) і стрибок тулбара (L5)</td></tr>
+      <tr><td>Тижні ‹ › у тижневому вигляді</td><td>без переходу</td><td>на телефоні дні гортаються анімовано — поведінка різна</td></tr>
+      <tr><td>Вкладки «Розклад / Завдання / Налаштування»</td><td><code>animation: 'none'</code></td><td>різкий перехід</td></tr>
+      <tr><td>Розділи всередині діалогу налаштувань</td><td><code>animation: 'none'</code></td><td>контент міняється в одному кадрі</td></tr>
+      <tr><td>Діалог налаштувань</td><td>fade від <code>Modal</code> (250 мс) + власні 160 мс (opacity, scale 0.99)</td><td>дві анімації накладаються; закриття — лише fade</td></tr>
+      <tr><td>Діалоги й поповери</td><td>стандартний fade React Native Web (250 мс, свої криві)</td><td>немає масштабу чи зсуву від елемента-якоря; поповер виглядає як діалог</td></tr>
+      <tr><td>Контекстне меню</td><td><code>animated={false}</code></td><td>з’являється й зникає миттєво</td></tr>
+      <tr><td>Hover, focus, press на вебі</td><td>без <code>transition</code></td><td>у всьому DOM лише 2 елементи мають transition; кольори «клацають»</td></tr>
+      <tr><td>Панель «Виберіть комірку» (переміщення), підсвітка комірки при перетягуванні</td><td>миттєво</td><td>—</td></tr>
+      <tr><td>Списки (<code>SettingsGroup</code>)</td><td>entering / layout вимкнені на вебі</td><td>на вебі додавання й видалення рядків стрибком</td></tr>
+      <tr><td>Зміна ширини вікна</td><td>пейджер дня анімується до нового положення</td><td>зсунуті сторінки (F2) — тут анімації якраз не має бути</td></tr>
+    </tbody>
+  </table></div>
+  <p class="dim">Тривалості в коді зараз: 50, 55, 80, 100, 120, 140, 150, 160, 170, 180, 190, 200, 210, 220, 230, 240, 250, 260, 280, 300, 400, 640, 1450 мс — 23 значення, плюс 500 і 220 мс у навігаторах. Криві: <code>Easing.out(cubic)</code>, <code>Easing.in(cubic)</code>, <code>Easing.out(quad)</code>, <code>bezier(0.2, 0, 0, 1)</code>, пружини з різними параметрами.</p>
+</section>
+
+<!-- 5 -->
+<section id="system">
+  <h2>5. Цільова система</h2>
+  <p class="sub">Значення підібрано так, щоб змінити якомога менше: беру найчастіші числа з коду і зводжу решту до них.</p>
+
+  <h3 id="s-tokens">5.1 Токени</h3>
+  <p>Де жити: розміри, радіуси, відступи, типографіка, тіні й ширини поверхонь — новий <code>src/config/uiTokens.js</code> (поряд із <code>layoutMetrics.js</code>, який лишається власником брейкпоінтів і ширин колонок); рух — <code>src/config/motion.js</code>; семантичні кольори — у наявний <code>themes.js</code>. Жодного окремого «стору» чи провайдера.</p>
+  <div class="grid2">
+    <div class="card">
+      <h4>Радіуси (було 27 значень → 6)</h4>
+      <div class="token-row"><span class="swatch-radius" style="border-radius:8px"></span><span class="name">radius.small</span><span class="val">8</span><span class="use">комірки календаря, бейджі, теги</span></div>
+      <div class="token-row"><span class="swatch-radius" style="border-radius:10px"></span><span class="name">radius.control</span><span class="val">10</span><span class="use">кнопки-іконки, пункти меню, поля, вкладки перемикача</span></div>
+      <div class="token-row"><span class="swatch-radius" style="border-radius:12px"></span><span class="name">radius.button</span><span class="val">12</span><span class="use"><code>AppButton</code>, групи налаштувань</span></div>
+      <div class="token-row"><span class="swatch-radius" style="border-radius:14px"></span><span class="name">radius.card</span><span class="val">14</span><span class="use">картки занять і завдань, контейнер перемикача</span></div>
+      <div class="token-row"><span class="swatch-radius" style="border-radius:18px"></span><span class="name">radius.surface</span><span class="val">18</span><span class="use">поповери, діалоги, плаваючі панелі</span></div>
+      <div class="token-row"><span class="swatch-radius" style="border-radius:13px"></span><span class="name">radius.pill</span><span class="val">999</span><span class="use">FAB, аватари, лічильники</span></div>
+      <p class="dim">Правило вкладення: внутрішній радіус = зовнішній − внутрішній відступ (поповер 18 з відступом 8 → пункти 10).</p>
+    </div>
+    <div class="card">
+      <h4>Висоти елементів керування</h4>
+      <div class="token-row"><span class="swatch-h"><i style="height:16px"></i></span><span class="name">control.compact</span><span class="val">36</span><span class="use">лише всередині вже клікабельних рядків на вебі з мишею (вкладки перемикача, іконки в рядку)</span></div>
+      <div class="token-row"><span class="swatch-h"><i style="height:20px"></i></span><span class="name">control.md</span><span class="val">44</span><span class="use">усі кнопки тулбара, пункти меню, поля, кнопки панелей і діалогів</span></div>
+      <div class="token-row"><span class="swatch-h"><i style="height:24px"></i></span><span class="name">control.lg</span><span class="val">52</span><span class="use">головна дія на всю ширину: вхід, онбординг, форми, низ листа</span></div>
+      <div class="token-row"><span class="swatch-h"><i style="height:26px"></i></span><span class="name">bar.height</span><span class="val">60</span><span class="use">тулбари, шапки й низи поверхонь</span></div>
+    </div>
+    <div class="card">
+      <h4>Відступи</h4>
+      <div class="token-row"><span class="name">space.xs / sm</span><span class="val">4 / 8</span><span class="use">між іконкою й текстом, між кнопками в тулбарі (8)</span></div>
+      <div class="token-row"><span class="name">space.md</span><span class="val">12</span><span class="use">між рядками, між картками сітки</span></div>
+      <div class="token-row"><span class="name">space.lg</span><span class="val">16</span><span class="use">бічний відступ тулбарів, панелей і контенту</span></div>
+      <div class="token-row"><span class="name">space.xl</span><span class="val">24</span><span class="use">між секціями; проміжок split-колонок; відступ на xlarge</span></div>
+      <div class="token-row"><span class="name">space.xxl</span><span class="val">32</span><span class="use">великі паузи: вхід, онбординг, порожні стани</span></div>
+    </div>
+    <div class="card">
+      <h4>Типографіка (ролі)</h4>
+      <div class="token-row"><span class="name">display</span><span class="val">28 / 800</span><span class="use">лише вхід і онбординг</span></div>
+      <div class="token-row"><span class="name">title</span><span class="val">18 / 700</span><span class="use">тулбари, шапки діалогів і панелей</span></div>
+      <div class="token-row"><span class="name">subtitle</span><span class="val">16 / 700</span><span class="use">підзаголовки, назва заняття в картці фокусу</span></div>
+      <div class="token-row"><span class="name">body</span><span class="val">15 / 400</span><span class="use">текст</span></div>
+      <div class="token-row"><span class="name">label</span><span class="val">14 / 600</span><span class="use">пункти меню, кнопки md</span></div>
+      <div class="token-row"><span class="name">caption</span><span class="val">13 / 500</span><span class="use">описи, мета</span></div>
+      <div class="token-row"><span class="name">section</span><span class="val">12 / 700</span><span class="use">заголовки секцій, великі через textTransform, інтервал 0.4</span></div>
+    </div>
+    <div class="card">
+      <h4>Семантичні кольори (у <code>themes.js</code>)</h4>
+      <div class="token-row"><span class="name">dangerColor</span><span class="val">світла / темна</span><span class="use"><code>#DC2626</code> / <code>#FF6B6B</code> — текст і іконки небезпечних дій</span></div>
+      <div class="token-row"><span class="name">dangerSoft</span><span class="val">12 %</span><span class="use">фон небезпечних кнопок і попереджень</span></div>
+      <div class="token-row"><span class="name">hoverColor</span><span class="val">6 %</span><span class="use">колір тексту з прозорістю (як уже в <code>WebThemeStyles</code>)</span></div>
+      <div class="token-row"><span class="name">pressedColor</span><span class="val">10 %</span><span class="use">натиснутий стан</span></div>
+      <div class="token-row"><span class="name">accentSoft</span><span class="val">12 %</span><span class="use">виділений пункт, вибраний тиждень</span></div>
+      <div class="token-row"><span class="name">accentSubtle</span><span class="val">6 %</span><span class="use">підсвітка стовпчика «сьогодні»</span></div>
+      <div class="token-row"><span class="name">scrimColor</span><span class="val">0.5</span><span class="use">затемнення під усіма діалогами</span></div>
+      <p class="dim">Конкретні hex перевірити на контраст 4.5:1 у світлій, темній та OLED-темі.</p>
+    </div>
+    <div class="card">
+      <h4>Тіні й ширини поверхонь</h4>
+      <div class="token-row"><span class="name">shadow.raised</span><span class="val"></span><span class="use"><code>0 2px 8px rgba(0,0,0,.16)</code> — FAB, картки при перетягуванні</span></div>
+      <div class="token-row"><span class="name">shadow.popover</span><span class="val"></span><span class="use"><code>0 12px 32px rgba(0,0,0,.24)</code> — поповери, плаваючі панелі</span></div>
+      <div class="token-row"><span class="name">shadow.dialog</span><span class="val"></span><span class="use"><code>0 24px 64px rgba(0,0,0,.36)</code> — діалоги</span></div>
+      <div class="token-row"><span class="name">dialog</span><span class="val">sm–xl</span><span class="use">400 / 560 / 720 / 1240, висота до 920</span></div>
+      <div class="token-row"><span class="name">popover</span><span class="val">sm–lg</span><span class="use">240 / 360 / 420</span></div>
+      <div class="token-row"><span class="name">panel</span><span class="val">large / xlarge</span><span class="use">перегляд 360 / 400; редактор 440 / 480</span></div>
+    </div>
+  </div>
+
+  <h3 id="s-motion">5.2 Специфікація руху</h3>
+  <div class="grid2">
+    <div class="card">
+      <h4>Тривалості (було 23 → 4)</h4>
+      <div class="token-row"><span class="name">motion.fast</span><span class="val">120 мс</span><span class="use">hover, press, тултіпи, зникнення поповерів</span></div>
+      <div class="token-row"><span class="name">motion.base</span><span class="val">180 мс</span><span class="use">поповери, меню, кросфейди, індикатори</span></div>
+      <div class="token-row"><span class="name">motion.slow</span><span class="val">240 мс</span><span class="use">панелі, сайдбар, діалоги</span></div>
+      <div class="token-row"><span class="name">motion.page</span><span class="val">300 мс</span><span class="use">шухляда, сторінки на телефоні</span></div>
+      <p class="dim">Зникнення ≈ 70 % від появи. Усе — через <code>useReducedMotionPreference</code>: 0 мс або лише прозорість.</p>
+    </div>
+    <div class="card">
+      <h4>Криві</h4>
+      <div class="token-row"><span class="name">standard</span><span class="val"></span><span class="use"><code>bezier(0.2, 0, 0, 1)</code> — рух у межах екрана (сайдбар, панелі, індикатори)</span></div>
+      <div class="token-row"><span class="name">enter</span><span class="val"></span><span class="use"><code>bezier(0, 0, 0, 1)</code> — поява</span></div>
+      <div class="token-row"><span class="name">exit</span><span class="val"></span><span class="use"><code>bezier(0.3, 0, 1, 1)</code> — зникнення</span></div>
+      <p class="dim">У <code>motion.js</code> — і як <code>Easing.bezier</code> для Reanimated, і як CSS-рядок для вебу. Reanimated 4 підтримує CSS-переходи (<code>transitionProperty</code> / <code>transitionDuration</code>) і на вебі, і на native — зручно для ширини сайдбара й панелей.</p>
+    </div>
+  </div>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Елемент</th><th>Поява</th><th>Зникнення</th><th>Як</th><th>Де</th></tr></thead>
+    <tbody>
+      <tr><td>Hover / focus / press (веб)</td><td>фон 120 мс</td><td>120 мс</td><td>CSS <code>transition: background-color, opacity</code> для <code>[role=button]</code>, <code>[role=tab]</code>, <code>[data-planit-hover]</code></td><td><code>WebThemeStyles.web.jsx</code></td></tr>
+      <tr><td>Тултіп rail</td><td>затримка 400, fade + зсув 4 px, 120 мс</td><td>80 мс</td><td>після першого показу сусіднім — без затримки</td><td><code>PlanItSidebar.jsx</code></td></tr>
+      <tr><td>Поповер, контекстне меню, поповер листа</td><td>opacity 0→1, scale 0.96→1, зсув 4 px від якоря, 180 мс, enter</td><td>opacity, 120 мс, exit</td><td><code>transform-origin</code> з боку якоря; меню теж анімоване</td><td><code>Popover.jsx</code>, <code>ContextMenu.jsx</code>, <code>BottomSheet.jsx</code></td></tr>
+      <tr><td>Діалог (усі)</td><td>затемнення 180 мс; картка opacity + scale 0.97→1 + зсув 8 px, 240 мс, enter</td><td>160 мс, exit</td><td>одна анімація замість <code>Modal</code> fade + власної; <code>Modal</code> тримати видимим до кінця зникнення</td><td><code>AppDialog</code>, <code>DialogCard</code>, <code>SettingsLayer</code>, <code>BottomSheet</code></td></tr>
+      <tr><td>Сайдбар ↔ rail</td><td>ширина 240 мс, standard; підписи fade-in 120 мс із затримкою 80 мс</td><td>підписи fade-out 80 мс, потім ширина 240 мс</td><td>полотно поруч тягнеться за шириною, без стрибка</td><td><code>PlanItSidebar.jsx</code></td></tr>
+      <tr><td>Закріплена панель (інспектор, огляд дня, редактор завдань)</td><td>ширина 0→W 240 мс + вміст зсув 12 px і fade</td><td>160 мс</td><td>перемикання між заняттями у відкритій панелі — кросфейд вмісту 120 мс, без повторного виїзду</td><td>новий <code>SidePanel</code></td></tr>
+      <tr><td>Плаваюча панель</td><td>зсув 24 px справа + fade, 240 мс</td><td>160 мс</td><td>—</td><td><code>SidePanel</code></td></tr>
+      <tr><td>«День / Тиждень / Цикл»</td><td>кросфейд 180 мс</td><td>—</td><td>тулбар не рухається; день — зі скелетоном до готовності</td><td><code>Schedule.jsx</code></td></tr>
+      <tr><td>Тижні ‹ ›</td><td>зсув 24 px у напрямку кроку + fade, 180 мс</td><td>—</td><td>та сама логіка напрямку, що в пейджері дня</td><td><code>Schedule.jsx</code>, <code>WeekGrid.jsx</code></td></tr>
+      <tr><td>Вкладки застосунку</td><td>fade 150 мс</td><td>—</td><td>через <code>sceneStyle</code> / анімацію навігатора</td><td><code>TabNavigator.jsx</code></td></tr>
+      <tr><td>Розділи налаштувань у діалозі</td><td>кросфейд 120 мс</td><td>—</td><td>меню не рухається</td><td><code>TabNavigator.jsx</code> (SettingsStack)</td></tr>
+      <tr><td>Списки</td><td>fade 180 мс; layout 180 мс</td><td>fade 120 мс</td><td>увімкнути й на вебі</td><td><code>SettingsGroup.jsx</code>, <code>Tasks.jsx</code>, <code>ScheduleSwitcher.jsx</code></td></tr>
+      <tr><td>Панель переміщення заняття</td><td>зсув згори 8 px + fade, 180 мс</td><td>120 мс</td><td>—</td><td><code>Schedule.jsx</code></td></tr>
+      <tr><td>Перетягування</td><td>підсвітка комірки 120 мс</td><td>120 мс</td><td>картка, яку тягнуть, — opacity 0.5</td><td><code>WeekGrid.jsx</code></td></tr>
+      <tr><td>Зміна ширини вікна / брейкпоінта</td><td colspan="2">без анімації</td><td>миттєве перевирівнювання (F2)</td><td><code>DayPager.jsx</code>, <code>WeekStrip.jsx</code></td></tr>
+    </tbody>
+  </table></div>
+
+  <h3 id="s-anatomy">5.3 Анатомія тулбара й бічної панелі</h3>
+  <h4>Тулбар — однаковий для дня, тижня, циклу, «Завдань» і шапок налаштувань</h4>
+  <div class="anatomy" aria-label="Схема тулбара">
+    <span class="b">Сьогодні</span><span class="b sq">‹</span><span class="b sq">›</span><span class="b title">9–14 листопада · Тиждень 1 ▾</span>
+    <span class="spacer"></span>
+    <span class="seg"><span>День</span><span class="on">Тиждень</span><span>Цикл</span></span>
+    <span class="b primary">+ Нове заняття</span>
+  </div>
+  <p class="dim">Висота 60 · відступи 8 / 16 · усе 44 px, радіус 10 · проміжок 8 · заголовок 18 / 700 · перемикач: контейнер 44 (радіус 14), вкладки 36 (радіус 10) · «Нове заняття» з підписом від large, лише «+» на expanded — однаково для всіх видів. «Завдання»: заголовок 18 / 700, лічильник — <code>caption</code> поряд, праворуч фільтр розкладів 44 px.</p>
+  <h4>Бічна панель (інспектор, огляд дня, редактор завдань)</h4>
+  <div class="panel-demo">
+    <div class="canvas">Полотно (тиждень / день / список) — <code>backgroundColor</code></div>
+    <div class="side">
+      <div class="hd">Заголовок 18 / 700 <span class="b sq">×</span></div>
+      <div class="bd">Вміст, відступ 16, секції через <code>SectionLabel</code></div>
+      <div class="ft"><span class="b primary">Редагувати</span><span class="b">Перемістити</span></div>
+    </div>
+  </div>
+  <p class="dim">Ширина: перегляд 360 / 400, редактор 440 / 480 · фон <code>backgroundColor2</code>, hairline зліва · плаваюча: відступ 12 від країв, радіус 18, <code>shadow.popover</code> · шапка й низ по 60 px · завжди під тулбаром.</p>
+</section>
+
+<!-- 6 -->
+<section id="decisions">
+  <h2>6. Рішення перед стартом</h2>
+  <p class="sub">Кілька речей варто зафіксувати до роботи — від них залежать числа в токенах. Поряд — моя рекомендація.</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Питання</th><th>Варіанти</th><th>Рекомендація</th></tr></thead>
+    <tbody>
+      <tr><td>Висота пунктів меню (сайдбар, меню налаштувань, поповери)</td><td>40 (щільніше, як на desktop) або 44</td><td><b>44</b> — той самий макет працює на iPad і Android-планшетах</td></tr>
+      <tr><td>Висота тулбара</td><td>56 / 60 / 64</td><td><b>60</b> — вже так у налаштуваннях; 44 + 2 × 8</td></tr>
+      <tr><td>Заголовок «Завдань» на широкому екрані</td><td>лишити 25 / 800 або 18 / 700 як у решти</td><td><b>18 / 700</b>; великий заголовок лишається на телефоні</td></tr>
+      <tr><td>Фон закріплених панелей</td><td><code>backgroundColor</code> або <code>backgroundColor2</code></td><td><b><code>backgroundColor2</code></b> — як сайдбар і меню налаштувань</td></tr>
+      <tr><td>Радіус діалогів</td><td>16 / 18 / 24</td><td><b>18</b> — посередині, збігається з поповерами</td></tr>
+      <tr><td>Червоний для небезпечних дій</td><td>iOS-подібний <code>#FF3B30</code> або Tailwind <code>#DC2626</code></td><td><b><code>#DC2626</code></b> у світлій (контраст), світліший відтінок у темній</td></tr>
+      <tr><td>Чи міняємо телефон (compact)</td><td>токени застосовуються всюди або лише в широкому макеті</td><td><b>Токени всюди</b>, але візуальні зміни телефона — окремим переглядом знімків</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<!-- 7 -->
+<section id="plan">
+  <h2>7. План робіт</h2>
+  <p class="sub">Вісім етапів. Кожен закінчується робочим станом, тестами й оновленням графа (<code>npm.cmd run graphify:update-code</code>). Оцінки — для однієї людини.</p>
+
+  <div class="card phase">
+    <h3><span class="num">0</span> Базова лінія <span class="tag size">0,5 дня</span></h3>
+    <ol>
+      <li>Зняти еталонні знімки: 840, 1024, 1440, 1920, 2560 px × світла / темна / OLED × екрани з чек-листа (розділ 8). Зберігати в тимчасовій теці ОС, не в репозиторії.</li>
+      <li>Записати поточні проблеми на знімках (номери з розділу 4), щоб після кожного етапу порівнювати.</li>
+      <li>Зробити release-збірку вебу й переміряти F1 і F2 — від цього залежить, наскільки вони серйозні.</li>
+    </ol>
+    <dl><dt>Готово, коли</dt><dd>є набір знімків «до» і підтверджено або знято F1 / F2.</dd></dl>
+  </div>
+
+  <div class="card phase">
+    <h3><span class="num">1</span> Швидкі виправлення <span class="tag size">1–2 дні</span> <span class="tag p0">P0</span></h3>
+    <ol>
+      <li><b>F2</b> — у <code>DayPager.jsx</code> і <code>WeekStrip.jsx</code> на зміну ширини скасовувати анімацію і ставити позицію миттєво.</li>
+      <li><b>F1</b> — у <code>Schedule.jsx</code> / <code>DayPager.jsx</code> рендерити поточний день одразу; скелетон, доки дані дня не готові.</li>
+      <li><b>F4</b> — одна назва дії «перемістити» в <code>en.js</code> і <code>uk.js</code>; оновити тести, що перевіряють текст.</li>
+      <li><b>F6</b> — розміри комірок і стрілок у <code>SidebarCalendar.jsx</code> залежно від типу вказівника.</li>
+      <li><b>F7</b> — прибрати попередження з консолі вебу.</li>
+      <li><b>L11</b> — однакова висота пунктів rail і сайдбара.</li>
+    </ol>
+    <dl>
+      <dt>Файли</dt><dd><code>DayPager.jsx</code>, <code>WeekStrip.jsx</code>, <code>Schedule.jsx</code>, <code>SidebarCalendar.jsx</code>, <code>PlanItSidebar.jsx</code>, <code>SignedOutPreferenceButtons.jsx</code>, <code>locales/en.js</code>, <code>locales/uk.js</code></dd>
+      <dt>Перевірка</dt><dd><code>npm.cmd run locales:check</code>, <code>node --test tests/lessonViewer.test.cjs tests/tabNavigation.test.cjs tests/uiRegression.test.cjs</code>, ресайз 1024 ↔ 1920 у денному вигляді без зсувів.</dd>
+    </dl>
+  </div>
+
+  <div class="card phase">
+    <h3><span class="num">2</span> Токени <span class="tag size">1–2 дні</span></h3>
+    <ol>
+      <li><code>src/config/uiTokens.js</code>: радіуси, висоти, відступи, ролі типографіки, тіні, ширини діалогів, поповерів і панелей (розділ 5.1). Лише константи, без логіки.</li>
+      <li><code>src/config/motion.js</code>: тривалості, криві (Reanimated + CSS), невелика функція, що повертає 0 за reduce motion.</li>
+      <li><code>themes.js</code>: <code>dangerColor</code>, <code>dangerSoft</code>, <code>onDanger</code>, <code>hoverColor</code>, <code>pressedColor</code>, <code>accentSoft</code>, <code>accentSubtle</code>, <code>scrimColor</code> для light / dark / oled; <code>accentColorLight</code> лишити як псевдонім <code>accentSoft</code>, щоб не ламати наявні виклики.</li>
+      <li><code>layoutMetrics.js</code>: <code>isWindowAtLeast()</code>, <code>PANEL_WIDTH</code>, <code>SPLIT_GAP</code>, <code>BAR_HEIGHT</code>; <code>DaySummaryPanel</code> перестає мати власні 340 px.</li>
+      <li>Тест у <code>tests/uiRegression.test.cjs</code>: червоні hex з K1 не з’являються поза <code>themes.js</code> (спочатку як список відомих винятків, який скорочуємо на етапі 6).</li>
+    </ol>
+    <dl><dt>Готово, коли</dt><dd>токени є, наявний код ще не змінено, тести зелені; <code>themeColors.dangerColor</code> визначений (F3 закрито).</dd></dl>
+  </div>
+
+  <div class="card phase">
+    <h3><span class="num">3</span> Спільні примітиви <span class="tag size">3–4 дні</span></h3>
+    <p>Спочатку розширюємо наявне, нове створюємо лише там, де власника ще немає.</p>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Примітив</th><th>Наявний власник</th><th>Що зробити</th></tr></thead>
+      <tbody>
+        <tr><td><code>AppButton</code></td><td>немає</td><td>новий у <code>components/ui/</code>: primary / secondary / ghost / danger; md 44, lg 52; hover, press, disabled, loading (<code>MorphingLoader</code>)</td></tr>
+        <tr><td><code>IconButton</code>, <code>CloseButton</code></td><td>розкидано по екранах</td><td>новий: 44 px, радіус 10, hover, тултіп на вебі; <code>CloseButton</code> — варіант із підписом «Esc» і варіант «на кольорі»</td></tr>
+        <tr><td>Перемикач</td><td><code>TabSwitcher.jsx</code></td><td>додати <code>size="toolbar"</code> (44 / 36), hover вкладок, без зовнішнього <code>marginBottom</code> за замовчуванням</td></tr>
+        <tr><td><code>MenuItem</code></td><td>сайдбар, меню налаштувань, <code>ContextMenu</code>, поповери — кожен свій</td><td>один пункт меню; підключити в усіх чотирьох місцях</td></tr>
+        <tr><td><code>SectionLabel</code></td><td>заголовок у <code>SettingsGroup</code></td><td>винести заголовок <code>SettingsGroup</code> у компонент, використати в огляді дня, панелі заняття, меню налаштувань, «Оформленні», «Навігації», «Пристроях»</td></tr>
+        <tr><td>Поверхня поповера</td><td><code>Popover.jsx</code> + режим поповера в <code>BottomSheet.jsx</code></td><td>одна поверхня й одна анімація; <code>BottomSheet</code> у режимі поповера використовує її</td></tr>
+        <tr><td>Діалог</td><td><code>DialogCard.jsx</code> (лише ширина), <code>AppDialog</code>, <code>SettingsLayer</code>, <code>BottomSheet</code></td><td><code>DialogCard</code> бере на себе радіус, рамку, тінь, затемнення й анімацію появи / зникнення</td></tr>
+        <tr><td>Тулбар</td><td><code>Header.jsx</code> (розклад), шапка в <code>Tasks.jsx</code>, <code>SettingsHeader</code> (embedded)</td><td>новий <code>AppToolbar</code> із слотами «ліворуч / заголовок / праворуч»; телефонні шапки не чіпаємо</td></tr>
+        <tr><td><code>SidePanel</code></td><td>три окремі реалізації</td><td>новий: docked / floating, шапка й низ по 60 px, ширини з токенів, анімація</td></tr>
+        <tr><td>Присутність при зникненні</td><td>вручну в <code>UnsavedChangesBar</code> і <code>BottomSheet</code> (<code>dialogState: "closing"</code>)</td><td>хук <code>usePresence(visible, exitMs)</code> у <code>src/hooks/</code> — лише якщо ним справді скористаються ≥ 3 місця (поповер, діалог, панель)</td></tr>
+      </tbody>
+    </table></div>
+    <dl><dt>Готово, коли</dt><dd>примітиви є, кожен підключено хоча б в одному місці, тести <code>appDialog</code>, <code>bottomSheetPresentation</code>, <code>uiRegression</code> зелені.</dd></dl>
+  </div>
+
+  <div class="card phase">
+    <h3><span class="num">4</span> Каркас екранів <span class="tag size">3–4 дні</span> <span class="tag p1">P1</span></h3>
+    <ol>
+      <li><b>L1, L2, L5, C1</b> — <code>AppToolbar</code> у розкладі (тиждень, день, цикл — однаковий), у «Завданнях», у шапці сторінок налаштувань; лінія під тулбаром на тій самій висоті на всіх вкладках.</li>
+      <li><b>L3, L4, K3</b> — <code>SidePanel</code> для інспектора, огляду дня й редактора завдань; огляд дня під тулбаром; ширини з токенів.</li>
+      <li><b>S1, F5</b> — <code>DialogCard</code> у діалозі налаштувань, редакторі заняття, <code>AppDialog</code>, діалогах <code>BottomSheet</code>; форми акаунта — вкладений діалог без другого затемнення.</li>
+      <li><b>S2, S3</b> — одна поверхня поповера, шкала ширин.</li>
+      <li><b>L7, L8, L10</b> — <code>isWindowAtLeast</code> замість повторів; <code>SPLIT_GAP</code>.</li>
+      <li><b>L6</b> — правила заповнення для xlarge (ліміт рядка тижня від висоти вікна, ширша панель дня).</li>
+      <li><b>L9, L12</b> — <code>ScheduleEditorScreen</code> на спільних відступах; однакова сітка карток у «Моїх розкладах».</li>
+    </ol>
+    <dl>
+      <dt>Файли</dt><dd><code>Schedule.jsx</code>, <code>Header.jsx</code>, <code>DaySummaryPanel.jsx</code>, <code>LessonViewer.jsx</code>, <code>Tasks.jsx</code>, <code>TaskEditor.jsx</code>, <code>SettingsLayer.jsx</code>, <code>SettingsScreenLayout.jsx</code>, <code>SettingsHeader.jsx</code>, <code>ScheduleEditorScreen.jsx</code>, <code>ScheduleSwitcher.jsx</code>, <code>ThemeSettings.jsx</code>, <code>LessonEditor.jsx</code>, <code>AppDialog.jsx</code>, <code>BottomSheet.jsx</code>, <code>Popover.jsx</code>, <code>WeekGrid.jsx</code></dd>
+      <dt>Перевірка</dt><dd>знімки «після» на всіх ширинах; лінія тулбара однакова на трьох вкладках (виміряти); перехід день ↔ тиждень не зсуває «Сьогодні»; тести <code>tabNavigation</code>, <code>lessonViewer</code>, <code>lessonEditor</code>, <code>taskRendering</code>, <code>appDialog</code>, <code>bottomSheetPresentation</code>.</dd>
+    </dl>
+  </div>
+
+  <div class="card phase">
+    <h3><span class="num">5</span> Анімації <span class="tag size">3–5 днів</span> <span class="tag p1">P1</span></h3>
+    <ol>
+      <li>Hover / focus / press на вебі — CSS-переходи в <code>WebThemeStyles.web.jsx</code> (найдешевше і найпомітніше; робимо першим).</li>
+      <li>Поповери й контекстне меню — поява від якоря, зникнення fade.</li>
+      <li>Діалоги — одна анімація в <code>DialogCard</code>; прибрати подвійну в налаштуваннях.</li>
+      <li>Сайдбар ↔ rail, тултіпи rail.</li>
+      <li><code>SidePanel</code>: поява / зникнення, кросфейд вмісту при зміні заняття.</li>
+      <li>Перемикання видів, тижнів, вкладок застосунку й розділів налаштувань.</li>
+      <li>Списки на вебі, панель переміщення, перетягування.</li>
+      <li>Прибрати всі «сирі» тривалості й криві — лише <code>motion.js</code>.</li>
+    </ol>
+    <dl>
+      <dt>Перевірка</dt><dd>кожен перехід з увімкненим «зменшити рух» (Windows: «Ефекти анімації» вимкнено; iOS / Android — системне налаштування) — 0 мс або лише прозорість; release-збірка на слабкому Android-планшеті без пропусків кадрів; на вебі — Performance-запис перемикання сайдбара без «довгих задач».</dd>
+    </dl>
+  </div>
+
+  <div class="card phase">
+    <h3><span class="num">6</span> Прохід по екранах <span class="tag size">2–3 дні</span> <span class="tag p2">P2</span></h3>
+    <p>Замінити числа на токени й саморобні кнопки на примітиви. Порядок — від найпомітніших:</p>
+    <ol>
+      <li>Налаштування: «Поточний розклад» (C8), «Мої розклади», «Оформлення», «Загальні», «Файли», «Пристрої», «Спільні розклади», акаунт (T2, C2, K1).</li>
+      <li>Редактор заняття (форми посилань, викладача, градієнта, введення — червоні <code>#DC2626</code>, кнопки 48 / 14).</li>
+      <li>Листи-поповери: перемикач розкладу, фільтр завдань, календар, іконки (C3, C6).</li>
+      <li>Вхід, онбординг, імпорт, поділитися, доступ до спільного, сторінка спільного розкладу, конфлікт синхронізації, картка фатальної помилки (C2, текст <code>#fff</code> → <code>textOnAccent</code>).</li>
+      <li>Великі літери: прибрати з перекладів і <code>toUpperCase()</code> (T3).</li>
+      <li>Скоротити список винятків у тесті з етапу 2 до нуля.</li>
+    </ol>
+  </div>
+
+  <div class="card phase">
+    <h3><span class="num">7</span> Перевірка й фіксація <span class="tag size">1–2 дні</span></h3>
+    <ol>
+      <li>Пройти чек-лист (розділ 8) на вебі, iPad, Android-планшеті; порівняти зі знімками етапу 0.</li>
+      <li><code>npm.cmd test</code>, <code>npm.cmd run locales:check</code>, <code>npm.cmd run graphify:update-code</code>.</li>
+      <li>Телефон (compact): переглянути знімки — нічого не мало змінитися, крім свідомих рішень із розділу 6.</li>
+      <li>Коротко описати систему в <code>AGENTS.md</code> (де токени, які примітиви використовувати), щоб нові екрани не повертали старі числа.</li>
+    </ol>
+  </div>
+  <div class="callout ok"><b>Разом:</b> приблизно 15–23 робочі дні. Етапи 1 і 5.1 (hover-переходи) можна робити паралельно з будь-чим — вони незалежні.</div>
+</section>
+
+<!-- 8 -->
+<section id="checklist">
+  <h2>8. Чек-лист приймання</h2>
+  <p class="sub">Позначки зберігаються в цьому браузері.</p>
+  <div class="progress"><div class="bar"><i id="progress-bar"></i></div><span id="progress-text">0 / 0</span></div>
+
+  <div class="grid2">
+  <div class="card check-group">
+    <h4>Загальне</h4>
+    <label class="check"><input type="checkbox" data-key="g1"><span>Лінія під тулбаром на одній висоті в «Розкладі», «Завданнях» і шапці налаштувань</span></label>
+    <label class="check"><input type="checkbox" data-key="g2"><span>Усі кнопки тулбарів — 44 px, радіус 10, з hover</span></label>
+    <label class="check"><input type="checkbox" data-key="g3"><span>Немає червоних hex поза <code>themes.js</code></span></label>
+    <label class="check"><input type="checkbox" data-key="g4"><span>Усі заголовки секцій — <code>SectionLabel</code></span></label>
+    <label class="check"><input type="checkbox" data-key="g5"><span>Усі діалоги: радіус 18, затемнення 0.5, одна анімація</span></label>
+    <label class="check"><input type="checkbox" data-key="g6"><span>Усі поповери з’являються від якоря і мають одну поверхню</span></label>
+    <label class="check"><input type="checkbox" data-key="g7"><span>«Зменшити рух» вимикає переміщення всюди</span></label>
+    <label class="check"><input type="checkbox" data-key="g8"><span>Консоль вебу без попереджень із F7</span></label>
+  </div>
+  <div class="card check-group">
+    <h4>Ширини й пристрої</h4>
+    <label class="check"><input type="checkbox" data-key="w1"><span>840 px (expanded, rail)</span></label>
+    <label class="check"><input type="checkbox" data-key="w2"><span>1024 px</span></label>
+    <label class="check"><input type="checkbox" data-key="w3"><span>1440 px (large, сайдбар)</span></label>
+    <label class="check"><input type="checkbox" data-key="w4"><span>1920 px (xlarge)</span></label>
+    <label class="check"><input type="checkbox" data-key="w5"><span>2560 px (ultra-wide)</span></label>
+    <label class="check"><input type="checkbox" data-key="w6"><span>Висота &lt; 640 px (компактний календар) і &lt; 520 px (short)</span></label>
+    <label class="check"><input type="checkbox" data-key="w7"><span>iPad (сенсор, портрет і ландшафт)</span></label>
+    <label class="check"><input type="checkbox" data-key="w8"><span>Android-планшет, release-збірка</span></label>
+    <label class="check"><input type="checkbox" data-key="w9"><span>Світла, темна, OLED</span></label>
+  </div>
+  <div class="card check-group">
+    <h4>Розклад</h4>
+    <label class="check"><input type="checkbox" data-key="s1"><span>Тиждень: рядки заповнюють висоту, картки читабельні на xlarge</span></label>
+    <label class="check"><input type="checkbox" data-key="s2"><span>День: без порожнього кадру після перемикання</span></label>
+    <label class="check"><input type="checkbox" data-key="s3"><span>Цикл: тулбар той самий</span></label>
+    <label class="check"><input type="checkbox" data-key="s4"><span>Перемикання видів не зсуває «Сьогодні»</span></label>
+    <label class="check"><input type="checkbox" data-key="s5"><span>Інспектор: плавна поява, закриття, зміна заняття</span></label>
+    <label class="check"><input type="checkbox" data-key="s6"><span>Огляд дня — під тулбаром, ширина з токенів</span></label>
+    <label class="check"><input type="checkbox" data-key="s7"><span>Контекстне меню анімоване, пункти як у решті меню</span></label>
+    <label class="check"><input type="checkbox" data-key="s8"><span>Перетягування й панель переміщення анімовані</span></label>
+    <label class="check"><input type="checkbox" data-key="s9"><span>Ресайз вікна без зсунутого пейджера</span></label>
+    <label class="check"><input type="checkbox" data-key="s10"><span>Сайдбар ↔ rail плавно, тултіпи без мерехтіння</span></label>
+  </div>
+  <div class="card check-group">
+    <h4>Завдання</h4>
+    <label class="check"><input type="checkbox" data-key="t1"><span>Тулбар 60 px, заголовок 18 / 700, відступи збігаються з полем швидкого додавання</span></label>
+    <label class="check"><input type="checkbox" data-key="t2"><span>Редактор — <code>SidePanel</code>, кнопки <code>AppButton</code></span></label>
+    <label class="check"><input type="checkbox" data-key="t3"><span>Фільтр розкладів — спільна поверхня поповера</span></label>
+    <label class="check"><input type="checkbox" data-key="t4"><span>Додавання й виконання завдань анімовані на вебі</span></label>
+  </div>
+  <div class="card check-group">
+    <h4>Налаштування</h4>
+    <label class="check"><input type="checkbox" data-key="n1"><span>Пункти меню як у сайдбарі (висота, радіус, виділення)</span></label>
+    <label class="check"><input type="checkbox" data-key="n2"><span>Кросфейд між розділами</span></label>
+    <label class="check"><input type="checkbox" data-key="n3"><span>Однаковий проміжок між split-колонками</span></label>
+    <label class="check"><input type="checkbox" data-key="n4"><span>Форми акаунта без подвійного затемнення</span></label>
+    <label class="check"><input type="checkbox" data-key="n5"><span>«Мої розклади»: рівна сітка карток</span></label>
+    <label class="check"><input type="checkbox" data-key="n6"><span>Панель незбережених змін — кнопки <code>AppButton</code></span></label>
+  </div>
+  <div class="card check-group">
+    <h4>Інше</h4>
+    <label class="check"><input type="checkbox" data-key="o1"><span>Редактор заняття (широкий діалог)</span></label>
+    <label class="check"><input type="checkbox" data-key="o2"><span>Календар, перемикач розкладу, іконки — поповери</span></label>
+    <label class="check"><input type="checkbox" data-key="o3"><span>Сповіщення — поповер</span></label>
+    <label class="check"><input type="checkbox" data-key="o4"><span>AppDialog (підтвердження, вибір)</span></label>
+    <label class="check"><input type="checkbox" data-key="o5"><span>Вхід і онбординг: головні кнопки lg 52 / 12</span></label>
+    <label class="check"><input type="checkbox" data-key="o6"><span>Сторінка спільного розкладу</span></label>
+    <label class="check"><input type="checkbox" data-key="o7"><span>Конфлікт синхронізації</span></label>
+  </div>
+  </div>
+</section>
+
+<!-- 9 -->
+<section id="risks">
+  <h2>9. Ризики й межі</h2>
+  <div class="card">
+    <ul>
+      <li><b>Телефон.</b> Токени змінять і compact-макет. Кожну видиму зміну на телефоні перевіряти знімками; Android-стиль <code>SettingsGroup</code> (окремі картки, акцентні заголовки) лишити, якщо це свідомий вибір.</li>
+      <li><b>Варіанти платформ.</b> Зберегти <code>.web</code> / <code>.native</code> / <code>.android</code>; не чіпати <code>android/</code> та <code>ios/</code>; Liquid Glass на iOS не переводити на власні вкладки.</li>
+      <li><b><code>Modal</code> і анімація зникнення.</b> Щоб зникнення було видно, <code>Modal</code> має лишатися видимим до кінця анімації — так уже зроблено в <code>BottomSheet</code> (<code>closing</code>). Інакше фокус і <code>inert</code> повернуться раніше, ніж закінчиться рух.</li>
+      <li><b>Продуктивність.</b> Анімацію ширини сайдбара й панелей перевіряти на release-збірці слабкого Android-планшета; якщо ширина гальмує — анімувати <code>transform</code> із кліпом, а ширину міняти один раз.</li>
+      <li><b>Тексти.</b> Зміна назви дії (F4) і регістру (T3) зачіпає обидві мови й тести, що перевіряють текст: оновлювати, а не послаблювати.</li>
+      <li><b>Не будувати другу архітектуру.</b> Нові примітиви — лише там, де власника немає; <code>TabSwitcher</code>, <code>Popover</code>, <code>DialogCard</code>, <code>SettingsGroup</code> розширюємо.</li>
+    </ul>
+  </div>
+</section>
+
+<!-- Appendix -->
+<section id="appendix">
+  <h2>Додаток: реєстр значень</h2>
+  <details>
+    <summary>Радіуси (значення × кількість у <code>src/</code>)</summary>
+    <p class="mono">2×11 · 3×5 · 3.5×1 · 4×10 · 5×3 · 6×7 · 7×3 · 8×36 · 9×6 · 10×42 · 11×8 · 12×77 · 13×7 · 14×55 · 15×9 · 16×36 · 17×2 · 18×22 · 19×5 · 20×9 · 22×10 · 24×8 · 28×5 · 30×4 · 40×3 · 999×2</p>
+  </details>
+  <details>
+    <summary>Мінімальні висоти (minHeight)</summary>
+    <p class="mono">36×6 · 40×6 · 42×7 · 44×63 · 46×3 · 48×23 · 50×10 · 52×7 · 54×2 · 56×8 · 58×5 · 60×4 · 62×5 · 64×2 …</p>
+  </details>
+  <details>
+    <summary>Затемнення й напівпрозорі чорні</summary>
+    <p class="mono">0.36 (BottomSheet) · 0.5 (AppDialog) · 0.52 (форми акаунта) · 0.55 (налаштування, редактор заняття) · загалом 32 різні rgba(0,0,0,x)</p>
+  </details>
+  <details>
+    <summary>Тіні (boxShadow)</summary>
+    <p class="mono">0 -18 60 .22 · 0 12 36 .22 · 0 18 48 .24 (×2) · 0 24 72 .30 · 0 24 64 .45 · 0 10 30 .35 · 0 14 34 .18 · 0 8 20 .14 · 0 4 12 .10 · 0 4 12 .05 · 0 4 12 .15 (×2) · 0 3 10 .12 · 0 2 8 .24 · 0 2 8 .32 · 0 2 4 .10</p>
+  </details>
+  <details>
+    <summary>Червоні</summary>
+    <p class="mono">#FF3B30 ×26 · #DC2626 ×20 · #EF4444 ×14 · #FF4444 ×4 · #FF453A ×3 · #e5484d · #FF6B6B · #B91C1C · #7F1D1D · #FF3B3015 ×3 · #FF3B3012 ×3 · #FF3B3030 ×2 · #FF3B3014</p>
+  </details>
+  <details>
+    <summary>Виміряно наживо (1440×900, темна тема)</summary>
+    <ul>
+      <li>Тулбар розкладу (тиждень): висота 68; «Сьогодні» 84×36 / 10; ‹ › 44×44 / 0; перемикач 216×52 / 12, вкладки 104×44 / 8; «Нове заняття» 142×44 / 14; дата 17 / 800.</li>
+      <li>Сайдбар 256; «Згорнути» 36×36 / 10; чіп розкладу 231×48 / 14; пункти 231×44 / 12; клітинки календаря 30×28 / 8; стрілки 28×28 / 8.</li>
+      <li>«Завдання»: шапка до y = 75; заголовок 25 / 800 на x = 276; поле швидкого додавання на x = 272, 667×44 / 12; редактор закріплений 485 px, фон <code>rgb(30,30,34)</code>.</li>
+      <li>Діалог налаштувань 1240×852 / 16, тінь 0 24 64 / .45; пункти меню 243×40 / 9; заголовок меню 18 / 700; заголовок сторінки 20 / 700; заголовки груп 13 / 400 великими; степер 40×40 / 10; поля часу 72×40 / 10; кнопки «Прибрати / Додати» 223×48 / 12.</li>
+      <li>Інспектор 360 px від y = 68; «Закрити» 44×44 / 22; дії 126×48 / 12 і 52×48 / 12; заголовки секцій 13 / 600.</li>
+      <li>DOM: <code>transition-duration</code> ≠ 0 лише у 2 елементів.</li>
+    </ul>
+  </details>
+</section>
+</main>
+</div>
+
+<button class="theme-toggle" type="button" id="theme-toggle" aria-label="Перемкнути тему документа">Тема</button>
+
+<script>
+(function () {
+  var store = {
+    get: function (key) { try { return window.localStorage.getItem(key); } catch (e) { return null; } },
+    set: function (key, value) { try { window.localStorage.setItem(key, value); } catch (e) { /* storage unavailable */ } }
+  };
+  var PREFIX = 'planit-wide-audit:';
+  var boxes = Array.prototype.slice.call(document.querySelectorAll('input[type="checkbox"][data-key]'));
+  var bar = document.getElementById('progress-bar');
+  var text = document.getElementById('progress-text');
+  function update() {
+    var done = boxes.filter(function (box) { return box.checked; }).length;
+    bar.style.width = (boxes.length ? (done / boxes.length) * 100 : 0) + '%';
+    text.textContent = done + ' / ' + boxes.length;
+  }
+  boxes.forEach(function (box) {
+    box.checked = store.get(PREFIX + box.dataset.key) === '1';
+    box.addEventListener('change', function () {
+      store.set(PREFIX + box.dataset.key, box.checked ? '1' : '0');
+      update();
+    });
+  });
+  update();
+
+  var root = document.documentElement;
+  var saved = store.get(PREFIX + 'theme');
+  if (saved === 'light' || saved === 'dark') root.setAttribute('data-theme', saved);
+  document.getElementById('theme-toggle').addEventListener('click', function () {
+    var current = root.getAttribute('data-theme')
+      || (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+    var next = current === 'dark' ? 'light' : 'dark';
+    root.setAttribute('data-theme', next);
+    store.set(PREFIX + 'theme', next);
+  });
+})();
+</script>
+</body>
+</html>

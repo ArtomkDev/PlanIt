@@ -141,6 +141,8 @@ test('language selection reacts to device preference changes and ignores stale a
   await renderer.act(async () => { tree.unmount(); });
 });
 
+const LEGAL_LANGUAGE_NAMES = { en: 'English', uk: 'Українська' };
+
 async function mountLegalDocument(context, documentType = 'privacy') {
   const React = require('react');
   const { act, create } = require('react-test-renderer');
@@ -148,6 +150,7 @@ async function mountLegalDocument(context, documentType = 'privacy') {
   const state = {
     route: { params: { documentType, lang: 'uk-UA' } },
     focused: true,
+    split: false,
     data: { global: { language: 'uk', theme: ['light', 'blue'] }, lang: 'uk' },
     openedUrls: [], alerts: [], scrolls: [], failLink: false,
   };
@@ -172,11 +175,6 @@ async function mountLegalDocument(context, documentType = 'privacy') {
   const links = compile('src/utils/legalDocumentLinks.js', {
     '../config/legalDocuments.generated': documents, './i18n': { normalizeLanguage },
   });
-  const TabSwitcher = compile('src/components/ui/TabSwitcher.jsx', {
-    'react-native': native,
-    '../../utils/haptics': { triggerHaptic() {} },
-    '../../hooks/useReducedMotionPreference': () => true,
-  }).default;
   const Screen = compile('src/pages/Settings/components/LegalDocumentScreen.jsx', {
     'react-native': native,
     'expo-status-bar': { StatusBar: () => null },
@@ -191,42 +189,52 @@ async function mountLegalDocument(context, documentType = 'privacy') {
     '../../../config/themes': { getColors: () => ({}) },
     '../../../config/legalDocuments.generated': documents,
     '../../../components/ui/SettingsHeader': ({ rightButton, ...props }) => React.createElement('SettingsHeader', props, rightButton),
-    '../../../components/ui/TabSwitcher': TabSwitcher,
+    '../../../components/ui/AppButton': props => React.createElement('TouchableOpacity', { accessibilityRole: 'button', accessibilityLabel: props.label, ...props }),
     '../../../context/ScheduleProvider': { useScheduleData: () => state.data },
     '../../../context/AppDialogContext': { useAppDialog: () => ({ alert: async (options) => state.alerts.push(options) }) },
     '../../../utils/i18n': { t },
     '../../../utils/haptics': { triggerHaptic() {} },
     '../../../utils/legalDocumentLinks': links,
     '../../../config/layoutMetrics': { getSettingsHeaderHeight: () => 60 },
+    '../../../layouts/SettingsPresentationContext': { useSettingsPresentation: () => ({ embedded: true, split: state.split }) },
   }).default;
   let tree;
   await act(async () => { tree = create(React.createElement(Screen)); });
   context.after(async () => { await act(async () => tree.unmount()); });
+  const header = () => tree.root.findByType('SettingsHeader');
+  const browserLabels = ['en', 'uk'].map(language => t('settings.about_screen.open_in_browser', language));
   return {
     state,
     async render() { await act(async () => tree.update(React.createElement(Screen))); },
+    // The header offers only the other language, so picking the shown one is a no-op.
     async select(language) {
-      const label = language === 'uk' ? 'Українська' : 'English';
-      await act(async () => tree.root.findByProps({ accessibilityRole: 'tab', accessibilityLabel: label }).props.onPress());
+      const [button] = header().findAllByProps({ accessibilityRole: 'button', accessibilityLabel: LEGAL_LANGUAGE_NAMES[language] });
+      if (button) await act(async () => button.props.onPress());
     },
-    async openBrowser(index = 0) {
-      await act(async () => tree.root.findAllByProps({ accessibilityRole: 'button' })[index].props.onPress());
+    async openBrowser() {
+      const button = tree.root.findAllByProps({ accessibilityRole: 'button' })
+        .find(item => browserLabels.includes(item.props.accessibilityLabel));
+      await act(async () => button.props.onPress());
     },
     assertLanguage(type, language) {
       const document = documents.getLegalDocument(type, language);
       const text = tree.root.findAllByType('Text').flatMap(node => node.props.children);
-      assert.equal(tree.root.findByType('SettingsHeader').props.title, document.title);
+      assert.equal(header().props.title, document.title);
+      assert.equal(header().props.parentTitle, t('settings.sections.about', language));
       assert.ok(text.includes(document.title));
       assert.ok(text.includes(document.sections[0].title));
       assert.ok(text.includes(document.effectiveDateLine || document.effectiveDate));
       assert.equal(text.includes(t('settings.about_screen.document_language_notice', 'uk')), language === 'uk');
-      const tabs = tree.root.findAllByProps({ accessibilityRole: 'tab' });
-      assert.equal(tabs.filter(tab => tab.props.accessibilityState.selected).length, 1);
-      assert.equal(tabs.find(tab => tab.props.accessibilityState.selected).props.accessibilityLabel, language === 'uk' ? 'Українська' : 'English');
-      for (const button of tree.root.findAllByProps({ accessibilityRole: 'button' })) {
+      const switches = header().findAllByProps({ accessibilityRole: 'button' });
+      assert.deepEqual(switches.map(button => button.props.accessibilityLabel), [LEGAL_LANGUAGE_NAMES[language === 'uk' ? 'en' : 'uk']]);
+      const browserButtons = tree.root.findAllByProps({ accessibilityRole: 'button' })
+        .filter(item => browserLabels.includes(item.props.accessibilityLabel));
+      assert.ok(browserButtons.length > 0);
+      for (const button of browserButtons) {
         assert.equal(button.props.accessibilityLabel, t('settings.about_screen.open_in_browser', language));
       }
     },
+    contents: () => tree.root.findAllByProps({ accessibilityRole: 'navigation' }),
     browserUrl: (type, language) => links.getLegalDocumentBrowserUrl(type, language),
   };
 }
@@ -239,7 +247,7 @@ for (const type of ['privacy', 'terms', 'cookies', 'delete', 'licenses']) {
     assert.equal(ui.state.openedUrls.at(-1), ui.browserUrl(type, 'en'));
     await ui.select('uk');
     ui.assertLanguage(type, 'uk');
-    await ui.openBrowser(1);
+    await ui.openBrowser();
     assert.equal(ui.state.openedUrls.at(-1), ui.browserUrl(type, 'uk'));
     await ui.select('en');
     ui.assertLanguage(type, 'en');
@@ -267,11 +275,20 @@ test('legal language survives app language changes and resets on refocus or a di
   assert.deepEqual(ui.state.scrolls, Array(3).fill({ y: 0, animated: false }));
 });
 
+test('the side table of contents appears in split settings', async context => {
+  const ui = await mountLegalDocument(context);
+  assert.equal(ui.contents().length, 0);
+  ui.state.split = true;
+  await ui.render();
+  assert.ok(ui.contents()[0].findAllByProps({ accessibilityRole: 'button' }).length > 0);
+});
+
 test('browser failures use the explicitly selected legal language', async context => {
   const ui = await mountLegalDocument(context);
   ui.state.failLink = true;
   for (const language of ['en', 'uk']) {
     await ui.select(language);
+    ui.assertLanguage('privacy', language);
     await ui.openBrowser();
     assert.deepEqual(ui.state.alerts.at(-1), {
       title: t('common.error', language),

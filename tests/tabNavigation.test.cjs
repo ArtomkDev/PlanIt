@@ -5,6 +5,7 @@ const test = require('node:test');
 const babel = require('@babel/core');
 const React = require('react');
 const { act, create } = require('react-test-renderer');
+const layoutMetrics = require('../src/config/layoutMetrics.js');
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
 const filename = path.resolve(__dirname, '../src/navigation/PlanItTabBar.jsx');
@@ -170,7 +171,39 @@ for (const platform of ['ios', 'web']) {
   });
 }
 
-async function mountSchedule(t, initialData = {}, initialIntent) {
+// The schedule's own fades (view switch, move bar) finish as soon as they start.
+class ScheduleAnimatedValue {
+  constructor(value) { this.value = value; }
+  setValue(value) { this.value = value; }
+  interpolate(config) { return { from: this, ...config }; }
+}
+const scheduleNative = {
+  View: 'View', Text: 'Text', ScrollView: 'ScrollView', TouchableOpacity: 'Button', StyleSheet: { create: value => value },
+  Platform: { OS: 'ios', select: values => values.ios ?? values.default },
+  AppState: { currentState: 'active', addEventListener: () => ({ remove() {} }) },
+  Easing: { bezier: (...points) => points },
+  Animated: {
+    View: 'FadeView', Value: ScheduleAnimatedValue,
+    timing: (value, config) => ({ start: callback => { value.setValue(config.toValue); callback?.({ finished: true }); }, stop() {} }),
+  },
+};
+function compileStrict(relative, mocks) {
+  const filename = path.resolve(__dirname, '..', relative);
+  const loaded = new Module(filename, module);
+  loaded.filename = filename;
+  loaded.require = name => { assert.ok(name in mocks, name); return mocks[name]; };
+  loaded._compile(babel.transformFileSync(filename, {
+    configFile: false, babelrc: false,
+    plugins: ['@babel/plugin-transform-modules-commonjs', '@babel/plugin-transform-react-jsx'],
+  }).code, filename);
+  return loaded.exports;
+}
+const motion = require('../src/config/motion.js');
+const presence = compileStrict('src/hooks/usePresence.js', { react: React, 'react-native': scheduleNative, '../config/motion': motion });
+
+async function mountSchedule(t, initialData = {}, initialIntent, {
+  placement = 'bottom', windowClass = 'compact', width = 1366, preferredScheduleView = 'week', reduceMotion = false,
+} = {}) {
   let focused = true, headerRenders = 0, calendarRenders = 0;
   const listeners = new Set();
   const data = { schedule: { id: 'current' }, schedules: [], isLoading: false, isDevicePrefsReady: true,
@@ -186,11 +219,17 @@ async function mountSchedule(t, initialData = {}, initialIntent) {
   let route = { params: { lessonViewIntent: initialIntent } };
   const setGlobalDraft = update => selections.push(update({}));
   const shared = { value: 0 };
+  const deletions = [];
+  let shortcuts = null;
+  const scheduleDate = { visibleDate: null, request: null, setVisibleDate: date => { scheduleDate.visibleDate = date; } };
   const filename = path.resolve(__dirname, '../src/pages/Schedule/Schedule.jsx');
   const mocks = {
     react: React,
-    'react-native': { View: 'View', TouchableOpacity: 'Button', StyleSheet: { create: value => value },
-      AppState: { currentState: 'active', addEventListener: () => ({ remove() {} }) } },
+    'react-native': scheduleNative,
+    '../../hooks/usePresence': presence,
+    '../../hooks/useReducedMotionPreference': { __esModule: true, default: () => reduceMotion },
+    '../../config/motion': motion,
+    '../../config/uiTokens': require('../src/config/uiTokens.js'),
     '@react-navigation/native': { useIsFocused: () => React.useSyncExternalStore(
       listener => { listeners.add(listener); return () => listeners.delete(listener); }, () => focused,
     ) },
@@ -199,9 +238,18 @@ async function mountSchedule(t, initialData = {}, initialIntent) {
       useSharedValue: initial => React.useRef({ value: initial }).current,
       useAnimatedStyle: callback => callback(), interpolateColor: () => '#111',
     },
-    'phosphor-react-native': { Plus: 'Plus' },
+    'phosphor-react-native': { Plus: 'Plus', CheckSquare: 'CheckSquare', Info: 'Info', PencilSimple: 'PencilSimple', Trash: 'Trash' },
+    '../../utils/idGenerator': { generateId: () => 'moved-class' },
+    '../../utils/scheduleLessonMove': { moveScheduleLesson: () => {} },
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 24, bottom: 20, left: 0, right: 0 }) },
     'expo-linking': { getInitialURL: async () => null, addEventListener: () => ({ remove() {} }) },
+    './useScheduleShortcuts': { __esModule: true, default: options => { shortcuts = options; } },
+    '../../components/ui/ContextMenu': 'ContextMenu',
+    '../../context/BottomSheetPresentationContext': { useBottomSheetPresentation: () => ({ hasPresentedSheets: false }) },
+    '../../context/ScheduleDateContext': { useScheduleDate: () => scheduleDate },
+    '../../context/AppDialogContext': { useAppDialog: () => ({}) },
+    '../../hooks/useLessonDeletion': { __esModule: true, default: () => async (...args) => { deletions.push(args); return true; } },
+    '../../hooks/useTaskActions': { __esModule: true, default: () => ({}) },
     './components/Header': { __esModule: true, default: props => { headerRenders++; return React.createElement('Header', props); } },
     './components/WeekStrip': 'Weeks', './components/DayPager': React.forwardRef((props, ref) => {
       React.useImperativeHandle(ref, () => ({ navigateToDate: (...args) => moves.push(args) }));
@@ -212,18 +260,40 @@ async function mountSchedule(t, initialData = {}, initialIntent) {
     '../../context/DayScheduleProvider': { DayScheduleProvider: 'DayProvider' },
     '../../context/NotificationDrawerContext': { useNotificationDrawer: () => ({ drawerProgress: shared }) },
     '../../context/ScheduleProvider': {
-      useScheduleData: () => data, useScheduleActions: () => ({ setGlobalDraft }), useScheduleLayout: () => ({ tabBarHeight: 80 }),
+      useScheduleData: () => data, useScheduleActions: () => ({ setGlobalDraft }),
+      useScheduleLayout: () => {
+        const [view, setPreferredScheduleView] = React.useState(preferredScheduleView);
+        return { tabBarHeight: 80, preferredScheduleView: view, setPreferredScheduleView };
+      },
     },
     '../../hooks/useNowTick': { NowTickProvider: ({ enabled, children }) => React.createElement('Clock', { enabled }, children) },
+    '../../hooks/useNavigationPlacement': { __esModule: true, default: () => placement },
+    '../../hooks/useWindowClass': { __esModule: true, default: () => ({ width, windowClass, isShort: false }) },
+    './components/DaySummaryPanel': 'DaySummaryPanel',
+    './components/WeekGrid': {
+      __esModule: true, default: 'WeekGrid', getWeekGridDayWidth: (width, dayCount) => (width - 120) / dayCount,
+    },
+    '../../components/ui/TabSwitcher': 'TabSwitcher',
+    './components/LessonEditor': { __esModule: true, default: 'Editor' },
+    '../../utils/scheduleWeekGrid': { buildWeekGrid: (_schedule, weekStart) => ({
+      weekStart,
+      days: Array.from({ length: 6 }, (_, dayIndex) => ({
+        date: new Date(weekStart.getFullYear(), weekStart.getMonth(), weekStart.getDate() + dayIndex), dayIndex, lessons: [],
+      })),
+      rows: [], hasLessons: false,
+    }), getWeekGridDayIndexes: schedule => schedule?.weekDays || [0, 1, 2, 3, 4, 5] },
     '../../config/themes': { __esModule: true, default: { getColors: () => ({ backgroundColor: '#111', backgroundColor2: '#222' }) } },
-    '../../utils/scheduleTime': { prepareScheduleDays: () => () => ({}), getScheduleDayLessons: () => [],
-      getInitialScheduleDate: (_schedule, now) => now },
+    '../../utils/scheduleTime': { prepareScheduleDays: () => () => ({}), buildLessonTimes: () => [],
+      getScheduleDayLessons: (schedule, date) => schedule?.dayLessons?.[date.getDay()] || [],
+      getLastMondayDate: date => new Date(date.getFullYear(), date.getMonth(), date.getDate() - (date.getDay() + 6) % 7),
+      calculateScheduleWeek: () => 1, normalizeScheduleRepeat: () => 1,
+      getScheduleDayIndex: date => (date.getDay() + 6) % 7, getInitialScheduleDate: (_schedule, now) => now },
     '../../utils/taskLessonLinking': {
       normalizeLessonRef: ref => ref,
       resolveOccurrenceFromLessonRef: (schedule, ref) => schedule.occurrences?.[ref.lessonIndex],
-      createTaskDraftFromLesson: () => null,
+      createLessonRefForDate: () => null,
     }, '../../utils/haptics': {}, '../../utils/i18n': { t: key => key },
-    '../../config/layoutMetrics': { getScheduleHeaderHeight: () => 100 },
+    '../../config/layoutMetrics': { ...layoutMetrics, getScheduleHeaderHeight: () => 100 },
     './dayNavigation': { normalizeCalendarDate: date => new Date(date), getCalendarDayNumber: () => 1, getCalendarDayKey: date => date.toDateString() },
   };
   const loaded = new Module(filename, module);
@@ -242,7 +312,13 @@ async function mountSchedule(t, initialData = {}, initialIntent) {
     global.cancelAnimationFrame = originalCancelFrame;
   });
   return {
-    tree, data, selections, params, moves,
+    tree, data, selections, params, moves, deletions, scheduleDate,
+    resize: async layout => {
+      ({ width, placement, windowClass } = layout);
+      await act(async () => tree.update(element()));
+    },
+    shortcut: async name => { let handled; await act(async () => { handled = shortcuts.onShortcut(name); }); return handled; },
+    shortcutOptions: () => shortcuts,
     counts: () => ({ headerRenders, calendarRenders }),
     focus: async value => { await act(async () => { focused = value; listeners.forEach(listener => listener()); }); },
     update: async changes => { Object.assign(data, changes); await act(async () => tree.update(element())); },
@@ -302,6 +378,208 @@ test('a newer lesson request replaces an unpresented viewer and unmount cancels 
   assert.equal(screen.frames.size, 0);
 });
 
+test('wide windows show the week grid, move by weeks and add a class into the chosen day and slot', async t => {
+  const screen = await mountSchedule(t, {}, undefined, { placement: 'sidebar', windowClass: 'large' });
+  const grid = () => screen.tree.root.findByType('WeekGrid');
+  const header = () => screen.tree.root.findByType('Header');
+  assert.equal(screen.tree.root.findAllByType('Pager').length, 0, 'the day pager is replaced by the week');
+  assert.equal(screen.tree.root.findAllByType('Weeks').length, 0);
+  assert.ok(header().props.title);
+  assert.equal(header().props.viewSwitch.props.activeTab, 'week');
+
+  const start = grid().props.grid.weekStart.getTime();
+  await act(async () => header().props.onNext());
+  assert.equal(grid().props.grid.weekStart.getTime() - start, 7 * 24 * 60 * 60 * 1000);
+
+  const wednesday = new Date(2026, 10, 11);
+  await act(async () => grid().props.onAddLesson(wednesday, 4));
+  const editor = screen.tree.root.findByType('Editor');
+  assert.equal(editor.props.lesson.slotNumber, 4);
+  assert.equal(editor.parent.props.date.toDateString(), wednesday.toDateString());
+
+  await act(async () => grid().props.onDayPress(wednesday));
+  assert.equal(screen.tree.root.findAllByType('WeekGrid').length, 0);
+  assert.equal(screen.tree.root.findAllByType('Pager').length, 1);
+  assert.equal(header().props.viewSwitch.props.activeTab, 'day');
+});
+
+test('class details open in a panel beside the week, docked only while day columns stay wide enough', async t => {
+  const screen = await mountSchedule(t, {}, undefined, { placement: 'sidebar', windowClass: 'large' });
+  const grid = () => screen.tree.root.findByType('WeekGrid');
+  const viewers = () => screen.tree.root.findAllByType('Viewer');
+  const panel = () => viewers().find(viewer => viewer.props.presentation === 'panel');
+  // The panel slides away with its last class, then leaves the tree once its exit has ended.
+  const finishPanelExit = () => act(async () => panel().props.onPanelExited());
+  const wednesday = grid().props.grid.days[2].date;
+  assert.equal(panel(), undefined, 'no panel before a class is chosen');
+
+  await act(async () => grid().props.onLessonPress(wednesday, { index: 1, subjectId: 'math' }));
+  assert.equal(panel().props.lesson.index, 1);
+  assert.equal(panel().props.visible, true);
+  assert.equal(panel().props.windowClass, 'large');
+  assert.equal(viewers().find(viewer => !viewer.props.presentation).props.visible, false, 'no sheet covers the week');
+  assert.equal(grid().props.selectedLesson.index, 1);
+  assert.equal(grid().props.selectedLesson.date.toDateString(), wednesday.toDateString());
+
+  assert.equal(panel().props.panelMode, 'floating', 'at 1366 px the panel floats instead of collapsing the sidebar');
+  await screen.resize({ width: 1024, placement: 'rail', windowClass: 'expanded' });
+  assert.equal(panel().props.panelMode, 'floating');
+  await screen.resize({ width: 390, placement: 'bottom', windowClass: 'compact' });
+  assert.equal(panel(), undefined);
+  assert.equal(viewers().find(viewer => !viewer.props.presentation).props.visible, true);
+  assert.equal(viewers().find(viewer => !viewer.props.presentation).props.lesson.index, 1);
+  await screen.resize({ width: 1440, placement: 'sidebar', windowClass: 'large' });
+  assert.equal(panel().props.lesson.index, 1);
+  assert.equal(panel().props.panelMode, 'docked', 'the panel docks once the days stay wide enough');
+
+  assert.equal(await screen.shortcut('close'), true);
+  assert.deepEqual([panel().props.visible, panel().props.lesson.index], [false, 1], 'it leaves with the class it showed');
+  assert.equal(grid().props.selectedLesson, null);
+  await finishPanelExit();
+  assert.equal(panel(), undefined);
+  assert.equal(await screen.shortcut('close'), false, 'Escape is left alone without a panel');
+
+  await act(async () => grid().props.onLessonPress(wednesday, { index: 1, subjectId: 'math' }));
+  await act(async () => screen.tree.root.findByType('Header').props.onNext());
+  assert.equal(panel().props.visible, false, 'another week closes the details of this one');
+  await finishPanelExit();
+  assert.equal(panel(), undefined);
+});
+
+test('details closed by another day keep the class they showed while they leave', async t => {
+  // Each weekday has its own first class; the panel must not pick up the next day's one as it closes.
+  const schedule = { id: 'current', dayLessons: { 3: ['math'], 4: ['physics'] } };
+  const screen = await mountSchedule(t, { schedule }, undefined, { placement: 'sidebar', windowClass: 'large' });
+  const grid = () => screen.tree.root.findByType('WeekGrid');
+  const panel = () => screen.tree.root.findAllByType('Viewer').find(viewer => viewer.props.presentation === 'panel');
+  const wednesday = grid().props.grid.days[2].date;
+  await act(async () => grid().props.onLessonPress(wednesday, { index: 0, subjectId: 'math' }));
+  assert.equal(panel().props.lesson.subjectId, 'math');
+
+  screen.scheduleDate.request = { id: 1, date: new Date(wednesday.getFullYear(), wednesday.getMonth(), wednesday.getDate() + 1) };
+  await screen.update({});
+  assert.deepEqual([panel().props.visible, panel().props.lesson.subjectId], [false, 'math']);
+});
+
+test('choosing a class to move shows the move bar until the move is cancelled or done', async t => {
+  const screen = await mountSchedule(t, {}, undefined, { placement: 'sidebar', windowClass: 'large' });
+  const grid = () => screen.tree.root.findByType('WeekGrid');
+  const bar = () => screen.tree.root.findAll(node => node.type === 'Text' && node.props.children === 'schedule.week_grid.choose_slot')
+    .map(text => text.parent);
+  const wednesday = grid().props.grid.days[2].date;
+  const lesson = { index: 2, subjectId: 'math', subject: { name: 'Math' } };
+  assert.equal(bar().length, 0);
+
+  await act(async () => grid().props.onLessonPress(wednesday, lesson));
+  const panel = screen.tree.root.findAllByType('Viewer').find(viewer => viewer.props.presentation === 'panel');
+  await act(async () => panel.props.onMove());
+  assert.equal(bar().length, 1);
+  assert.equal(grid().props.movingLesson.lesson, lesson);
+  const style = Object.assign({}, ...bar()[0].props.style.flat());
+  assert.deepEqual(style.transform[0].translateY.outputRange, [-8, 0], 'it drops in 8 px from under the toolbar');
+  assert.equal(style.opacity.value, 1);
+
+  assert.equal(await screen.shortcut('close'), true, 'Escape cancels the move first');
+  assert.equal(bar().length, 0);
+  assert.equal(grid().props.movingLesson, null);
+});
+
+test('the week keyboard and context menu reach every class action', async t => {
+  const screen = await mountSchedule(t, {}, undefined, { placement: 'sidebar', windowClass: 'large' });
+  const grid = () => screen.tree.root.findByType('WeekGrid');
+  const menu = () => screen.tree.root.findByType('ContextMenu').props;
+  const wednesday = grid().props.grid.days[2].date;
+  const lesson = { index: 2, subjectId: 'math', subject: { name: 'Math' } };
+  assert.equal(screen.shortcutOptions().enabled, true);
+
+  const start = grid().props.grid.weekStart.getTime();
+  assert.equal(await screen.shortcut('next'), true);
+  assert.equal(grid().props.grid.weekStart.getTime() - start, 7 * 24 * 60 * 60 * 1000);
+  assert.equal(await screen.shortcut('today'), true);
+  assert.equal(await screen.shortcut('day'), true);
+  assert.equal(screen.tree.root.findAllByType('Pager').length, 1);
+  assert.equal(await screen.shortcut('week'), true);
+  assert.equal(screen.tree.root.findAllByType('WeekGrid').length, 1);
+  assert.equal(await screen.shortcut('edit'), false, 'nothing to edit without a selected class');
+
+  await act(async () => grid().props.onLessonMenu(wednesday, lesson, { x: 400, y: 200, width: 0, height: 0 }));
+  assert.equal(menu().visible, true);
+  assert.deepEqual(menu().anchor, { x: 400, y: 200, width: 0, height: 0 });
+  assert.equal(menu().accessibilityLabel, 'Math');
+  assert.deepEqual(menu().items.map(item => item.key), ['open', 'edit', 'move', 'task', 'delete']);
+  assert.equal(menu().items.find(item => item.key === 'delete').destructive, true);
+
+  const { items } = menu();
+  await act(async () => { menu().onClose(); items.find(item => item.key === 'open').onPress(); });
+  assert.equal(menu().visible, false);
+  const panel = () => screen.tree.root.findAllByType('Viewer').find(viewer => viewer.props.presentation === 'panel');
+  assert.equal(panel().props.lesson.index, 2);
+
+  await act(async () => items.find(item => item.key === 'delete').onPress());
+  assert.equal(screen.deletions.length, 1);
+  assert.equal(screen.deletions[0][0], lesson);
+  assert.deepEqual(screen.deletions[0].slice(1), [2, 1], 'Wednesday of week 1');
+  assert.equal(panel().props.visible, false, 'a deleted class closes its details');
+  await act(async () => panel().props.onPanelExited());
+  assert.equal(panel(), undefined);
+
+  await act(async () => grid().props.onLessonPress(wednesday, lesson));
+  assert.equal(await screen.shortcut('edit'), true);
+  await act(async () => new Promise(resolve => setTimeout(resolve, 120)));
+  assert.equal(screen.tree.root.findByType('Editor').props.lesson.index, 2);
+  assert.equal(panel().props.visible, false, 'the editor replaces the details');
+});
+
+test('the sidebar calendar follows the shown day and opens each requested day once', async t => {
+  const screen = await mountSchedule(t, {}, undefined, { placement: 'sidebar', windowClass: 'large' });
+  const header = () => screen.tree.root.findByType('Header');
+  assert.equal(screen.scheduleDate.visibleDate.toDateString(), header().props.currentDate.toDateString());
+
+  const target = new Date(2027, 0, 13);
+  screen.scheduleDate.request = { id: 1, date: target };
+  await screen.update({});
+  assert.equal(header().props.currentDate.toDateString(), target.toDateString());
+  assert.equal(screen.scheduleDate.visibleDate.toDateString(), target.toDateString());
+
+  await act(async () => header().props.onNext());
+  await screen.update({});
+  assert.equal(header().props.currentDate.toDateString(), new Date(2027, 0, 20).toDateString(), 'an old request is not replayed');
+});
+
+test('the day view on large windows gets a summary panel that opens the classes it lists', async t => {
+  const screen = await mountSchedule(t, {}, undefined, { placement: 'sidebar', windowClass: 'large' });
+  assert.equal(screen.tree.root.findAllByType('DaySummaryPanel').length, 0, 'the week has its own details panel');
+  assert.equal(await screen.shortcut('day'), true);
+  const panel = screen.tree.root.findByType('DaySummaryPanel');
+  assert.equal(panel.props.date.toDateString(), screen.tree.root.findByType('Header').props.currentDate.toDateString());
+  await act(async () => panel.props.onLessonPress({ index: 2, subjectId: 'math' }));
+  const sheet = screen.tree.root.findAllByType('Viewer').find(viewer => !viewer.props.presentation);
+  assert.equal(sheet.props.visible, true);
+  assert.equal(sheet.props.lesson.index, 2);
+
+  for (const layout of [{ placement: 'rail', windowClass: 'medium' }, {}]) {
+    const narrow = await mountSchedule(t, {}, undefined, layout);
+    assert.equal(narrow.tree.root.findAllByType('DaySummaryPanel').length, 0, JSON.stringify(layout));
+  }
+});
+
+test('medium windows and phones keep the day pager without a week switch', async t => {
+  for (const layout of [{ placement: 'rail', windowClass: 'medium', width: 834 }, {}]) {
+    const screen = await mountSchedule(t, {}, undefined, layout);
+    assert.equal(screen.tree.root.findAllByType('WeekGrid').length, 0, JSON.stringify(layout));
+    assert.equal(screen.tree.root.findAllByType('Pager').length, 1, JSON.stringify(layout));
+    // The phone header has no switch prop at all; the toolbar gets an empty one.
+    assert.equal(screen.tree.root.findByType('Header').props.viewSwitch ?? null, null, JSON.stringify(layout));
+  }
+});
+
+test('a medium window offers the week when a five-day schedule still fits beside the rail', async t => {
+  const screen = await mountSchedule(t, { schedule: { id: 'current', weekDays: [0, 1, 2, 3, 4] } }, undefined,
+    { placement: 'rail', windowClass: 'medium', width: 834 });
+  assert.equal(screen.tree.root.findAllByType('WeekGrid').length, 1);
+  assert.notEqual(screen.tree.root.findAllByType('Header')[0].props.viewSwitch, null);
+});
+
 test('lesson navigation safely ignores removed schedules and missing lesson slots', async t => {
   const schedule = { id: 'active' };
   const screen = await mountSchedule(t, { schedule, schedules: [schedule] });
@@ -312,13 +590,17 @@ test('lesson navigation safely ignores removed schedules and missing lesson slot
   assert.equal(screen.selections.length, 0);
 });
 
-async function mountNavigator(t, platform = 'android') {
+async function mountNavigator(t, platform = 'android', { placement = 'bottom' } = {}) {
   const filename = path.resolve(__dirname, '../src/navigation/TabNavigator.jsx');
   const data = { global: { theme: ['dark', 'cyan'] }, lang: 'uk', isLoading: false };
   const environment = {
     insets: { top: 24, bottom: 20, left: 0, right: 0 },
     colors: { backgroundColor: '#111', backgroundColorTabNavigator: '#222' },
+    placement,
+    windowClass: placement === 'bottom' ? 'compact' : 'large',
+    reduceMotion: false,
   };
+  const tabBarHeights = [];
   const visibilityChanges = [];
   const animations = [];
   let inboxImports = 0, inboxMounts = 0;
@@ -353,15 +635,24 @@ async function mountNavigator(t, platform = 'android') {
     },
     '../config/themes': { __esModule: true, default: { getColors: () => environment.colors } },
     '../context/ScheduleProvider': {
-      useScheduleData: () => data, useScheduleLayout: () => ({ tabBarHeight: 80, setTabBarHeight() {} }),
+      useScheduleData: () => data, useScheduleLayout: () => ({ tabBarHeight: 80, setTabBarHeight: height => tabBarHeights.push(height) }),
     },
     '../context/NotificationDrawerContext': { NotificationDrawerProvider: 'Drawer' },
-    '../components/ui/MorphingLoader': 'Loader', './PlanItTabBar': 'Bar',
+    '../context/TaskScheduleFilterContext': { TaskScheduleFilterProvider: ({ children }) => children },
+    '../context/ScheduleDateContext': { ScheduleDateProvider: ({ children }) => children },
+    '../components/ui/MorphingLoader': 'Loader', './PlanItTabBar': 'Bar', './PlanItSidebar': 'Sidebar',
+    '../components/ui/Popover': 'Popover',
+    '../hooks/useNavigationPlacement': { __esModule: true, default: () => environment.placement },
+    '../hooks/useWindowClass': { __esModule: true, default: () => ({ supportsWideLayout: environment.placement !== 'bottom', windowClass: environment.windowClass }) },
     './navigationMetrics': { resolveNavigationStyle: () => 'classic', LIQUID_GLASS_NAVIGATION_STYLE: 'liquid-glass' },
+    '../config/layoutMetrics': layoutMetrics,
     '../utils/i18n': { t: key => key }, '../utils/haptics': { triggerHaptic() {} },
     '../pages/Schedule/Schedule': 'Schedule',
+    '../pages/Settings/SettingsLayer': { default: 'SettingsLayer' },
+    '../hooks/useGuestSignIn': () => async () => {},
+    '../layouts/SettingsPresentationContext': require('../src/layouts/SettingsPresentationContext.js'),
     '../pages/Schedule/components/NotificationInboxPanel': { __esModule: true, default: Inbox },
-    '../hooks/useReducedMotionPreference': { __esModule: true, default: () => false },
+    '../hooks/useReducedMotionPreference': { __esModule: true, default: () => environment.reduceMotion },
   };
   const loaded = new Module(filename, module);
   loaded.filename = filename;
@@ -382,6 +673,7 @@ async function mountNavigator(t, platform = 'android') {
     tabs,
     visibilityChanges,
     animations,
+    tabBarHeights,
     inboxCounts: () => ({ imports: inboxImports, mounts: inboxMounts }),
     async update(next) {
       Object.assign(environment, next);
@@ -431,12 +723,18 @@ test('notification drawer hides banners until its closing animation finishes, in
   assert.equal(visibilityChanges.at(-1), false);
 });
 
+// Tab options depend on the navigation state (the settings dialog hides the tabs it does not sit on).
+const tabOptions = (navigator, name = 'ScheduleTab') => navigator.props.screenOptions({
+  route: { name },
+  navigation: { getState: () => ({ index: 0, routes: [{ key: 'schedule', name: 'ScheduleTab' }], history: [] }) },
+});
+
 test('hidden tabs detach without freezing while settings screens stay live under pushed pages', async t => {
   const { tabs } = await mountNavigator(t);
   const navigator = tabs.root.findByType('Tabs');
   assert.equal(navigator.props.detachInactiveScreens, true);
-  assert.equal(navigator.props.screenOptions.freezeOnBlur, false);
-  assert.equal(navigator.props.screenOptions.animation, 'none');
+  assert.equal(tabOptions(navigator).freezeOnBlur, false);
+  assert.equal(tabOptions(navigator).animation, 'none');
   const Settings = tabs.root.findAllByType('Tab').find(tab => tab.props.name === 'SettingsTab').props.component;
   let settings;
   await act(async () => { settings = create(React.createElement(Settings)); });
@@ -465,6 +763,104 @@ test('Android keeps system navigation covered outside the transformed shell as i
   assert.equal(flattenStyle(tabs.root.findByProps({ testID: 'system-navigation-background' }).props.style).backgroundColor, '#fff');
   await update({ colors: { backgroundColor: '#000', backgroundColorTabNavigator: '#000' } });
   assert.equal(flattenStyle(tabs.root.findByProps({ testID: 'system-navigation-background' }).props.style).backgroundColor, '#000');
+});
+
+test('large-screen devices get a rail from the medium class and a sidebar from large; phones keep the bottom bar', () => {
+  const filename = path.resolve(__dirname, '../src/navigation/navigationMetrics.js');
+  const loaded = new Module(filename, module);
+  loaded.filename = filename;
+  loaded.require = name => ({
+    'expo-constants': { __esModule: true, default: {}, ExecutionEnvironment: {} },
+    'react-native': { Platform: { OS: 'web' } },
+  })[name];
+  loaded._compile(babel.transformFileSync(filename, {
+    configFile: false, babelrc: false, plugins: ['@babel/plugin-transform-modules-commonjs'],
+  }).code, filename);
+  const { getNavigationPlacement } = loaded.exports;
+  const classes = ['compact', 'medium', 'expanded', 'large', 'xlarge'];
+  assert.deepEqual(classes.map(windowClass => getNavigationPlacement(windowClass, true)), ['bottom', 'rail', 'rail', 'sidebar', 'sidebar']);
+  assert.equal(getNavigationPlacement('large', true, 'collapsed'), 'rail');
+  assert.equal(getNavigationPlacement('medium', true, 'expanded'), 'sidebar');
+  assert.equal(getNavigationPlacement('compact', true, 'expanded'), 'bottom');
+  assert.equal(getNavigationPlacement('large', false, 'expanded'), 'bottom', 'a phone turned sideways keeps its bottom bar');
+  assert.deepEqual(classes.map(windowClass => getNavigationPlacement(windowClass, false)), classes.map(() => 'bottom'));
+});
+
+test('wide windows open settings as a dialog over the tab it was opened from', async t => {
+  const { tabs, update } = await mountNavigator(t, 'web', { placement: 'sidebar' });
+  const navigator = () => tabs.root.findByType('Tabs');
+  const routes = [{ key: 's', name: 'ScheduleTab' }, { key: 't', name: 'TasksTab' }, { key: 'x', name: 'SettingsTab' }];
+  const state = { index: 2, routes, history: ['s', 't', 'x'].map(key => ({ type: 'route', key })) };
+  const options = name => navigator().props.screenOptions({ route: { name }, navigation: { getState: () => state } });
+  const sidebar = () => navigator().props.tabBar({ state, descriptors: {}, navigation: {} });
+  assert.deepEqual(options('SettingsTab').sceneStyle, { backgroundColor: 'transparent' });
+  assert.equal(options('TasksTab').sceneStyle, undefined);
+  assert.equal(options('TasksTab').lazy, false, 'the tab behind renders even when a link opened settings first');
+  assert.deepEqual(options('ScheduleTab').sceneStyle, { display: 'none' });
+  assert.equal(sidebar().props.hidden, false);
+  assert.equal(sidebar().props.covered, true);
+
+  await update({ placement: 'rail', windowClass: 'medium' });
+  assert.equal(options('TasksTab').sceneStyle, undefined, 'narrower windows keep the full-screen settings');
+  assert.equal(options('TasksTab').lazy, true);
+  assert.equal(sidebar().props.hidden, true);
+});
+
+test('wide windows fade between tabs, except around the settings dialog that keeps a tab visible behind it', async t => {
+  const { tabs, update } = await mountNavigator(t, 'web', { placement: 'sidebar' });
+  const navigator = () => tabs.root.findByType('Tabs');
+  const routes = [{ key: 's', name: 'ScheduleTab' }, { key: 't', name: 'TasksTab' }, { key: 'x', name: 'SettingsTab' }];
+  const stateAt = index => ({ index, routes, history: [] });
+  const animation = (index, name = 'ScheduleTab') => navigator().props.screenOptions({ route: { name }, navigation: { getState: () => stateAt(index) } }).animation;
+  const focus = name => navigator().props.screenListeners({ route: { name } }).focus();
+  assert.equal(animation(0), 'fade');
+  assert.equal(animation(1, 'TasksTab'), 'fade');
+  assert.equal(animation(2, 'ScheduleTab'), 'none', 'the tab behind the open dialog is never faded out');
+  assert.equal(animation(2, 'SettingsTab'), 'none');
+  focus('SettingsTab');
+  assert.equal(animation(0), 'none', 'closing the dialog returns to that tab without a fade from blank');
+  focus('ScheduleTab');
+  assert.equal(animation(1, 'TasksTab'), 'fade');
+  await update({ reduceMotion: true });
+  assert.equal(animation(1, 'TasksTab'), 'none');
+  await update({ reduceMotion: false, placement: 'bottom', windowClass: 'compact' });
+  assert.equal(animation(1, 'TasksTab'), 'none', 'phones keep instant tab switches');
+});
+
+test('without a settings dialog, switching to and from the full-screen settings fades too', async t => {
+  const { tabs, update } = await mountNavigator(t, 'web', { placement: 'rail' });
+  await update({ windowClass: 'medium' });
+  const navigator = tabs.root.findByType('Tabs');
+  const routes = [{ key: 's', name: 'ScheduleTab' }, { key: 'x', name: 'SettingsTab' }];
+  const animation = (index, name) => navigator.props.screenOptions({ route: { name }, navigation: { getState: () => ({ index, routes, history: [] }) } }).animation;
+  navigator.props.screenListeners({ route: { name: 'SettingsTab' } }).focus();
+  assert.equal(animation(1, 'SettingsTab'), 'fade');
+  assert.equal(animation(0, 'ScheduleTab'), 'fade');
+});
+
+test('side navigation replaces the bottom bar and opens notifications beside it instead of moving the app', async t => {
+  const { tabs, update, tabBarHeights, visibilityChanges, inboxCounts } = await mountNavigator(t, 'web', { placement: 'sidebar' });
+  const navigator = () => tabs.root.findByType('Tabs');
+  const tabBar = () => navigator().props.tabBar({ state: { routes: [], index: 0 }, descriptors: {}, navigation: {} });
+  assert.equal(tabOptions(navigator()).tabBarPosition, 'left');
+  assert.equal(tabBar().type, 'Sidebar');
+  assert.equal(tabBar().props.variant, 'sidebar');
+  assert.equal(tabBarHeights.at(-1), 0, 'screens stop reserving space for a bottom bar');
+  assert.equal(inboxCounts().imports, 0);
+
+  await act(async () => tabBar().props.onOpenNotifications());
+  const popover = tabs.root.findByType('Popover');
+  assert.equal(popover.props.visible, true);
+  assert.equal(popover.props.anchorRef, tabBar().props.notificationsAnchorRef);
+  assert.equal(popover.findByType('Inbox').props.compact, true);
+  assert.equal(tabs.root.findByType('Drawer').props.value.isNotificationsOpen, false, 'the drawer that moves the app stays closed');
+  assert.deepEqual(visibilityChanges, [true]);
+
+  await update({ placement: 'bottom' });
+  assert.equal(tabOptions(navigator()).tabBarPosition, 'bottom');
+  assert.equal(tabBar().type, 'Bar');
+  assert.equal(tabs.root.findAllByType('Popover').length, 0);
+  assert.deepEqual(visibilityChanges, [true, false], 'a popover left open closes when the layout changes');
 });
 
 for (const platform of ['ios', 'web']) {
