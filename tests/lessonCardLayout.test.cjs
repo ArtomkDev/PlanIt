@@ -51,6 +51,7 @@ function loadLessonCard() {
     '../../../config/subjectIcons': { getIconComponent: () => 'PatternIcon' },
     '../../../utils/haptics': { triggerHaptic() {} },
     '../../../utils/i18n': { t: key => key },
+    '../../../utils/scheduleDisplay': { formatLessonLocation: (building, room) => [building, room].map(value => String(value ?? '').trim()).filter(Boolean).join(', ') },
     '../../../utils/scheduleColors': { getLessonColors: () => ({ subjectColor: '#999', activeGrad: null }) },
     '../../../utils/gradientColors': {
       colorWithAlpha: color => color, getGradientColor: (_, color) => color, getGradientColors: () => [],
@@ -144,4 +145,42 @@ test('a day card still follows its width, which its background pattern fills', a
   const settled = renders;
   await card.layout(320, 120);
   assert.equal(renders, settled + 1);
+});
+
+test('a week card being resized keeps its layout on every frame and takes its final size once the resize ends', async t => {
+  let tree;
+  const resizeGate = { active: false, listeners: new Set() };
+  await act(async () => { tree = create(React.createElement(LessonCardPure, { lesson, schedule: withTeacher, lang: 'en', compact: true, resizeGate })); });
+  t.after(async () => act(async () => tree.unmount()));
+  const layout = (width, height) => act(async () => tree.root.findByType('GradientBackground').props.onLayout({ nativeEvent: { layout: { width, height } } }));
+  const footer = () => {
+    const teacher = tree.root.findAll(node => node.type === 'Text' && node.props.children === 'Ada Lovelace');
+    return teacher.length ? flatten(teacher[0].parent.parent.props.style) : null;
+  };
+
+  await layout(180, 168);
+  assert.equal(footer().flexDirection, 'column');
+  const settled = renders;
+  resizeGate.active = true;
+  for (const height of [150, 130, 110, 90, 80]) await layout(180, height);
+  assert.equal(renders, settled, 'no render as the resize starts or on any of its frames');
+  assert.equal(footer().flexDirection, 'column', 'it keeps the layout it had');
+  resizeGate.active = false;
+  await act(async () => resizeGate.listeners.forEach(release => release()));
+  assert.equal(footer().flexDirection, 'row', 'then takes the final size at once');
+  const released = renders;
+  await act(async () => resizeGate.listeners.forEach(release => release()));
+  assert.equal(renders, released, 'a card with nothing held back does not render again');
+  await act(async () => tree.unmount());
+  assert.equal(resizeGate.listeners.size, 0, 'an unmounted card stops listening');
+});
+
+test('a week card that appears in the middle of a resize is measured at once', async t => {
+  let tree;
+  const resizeGate = { active: true, listeners: new Set() };
+  await act(async () => { tree = create(React.createElement(LessonCardPure, { lesson, schedule: withTeacher, lang: 'en', compact: true, resizeGate })); });
+  t.after(async () => act(async () => tree.unmount()));
+  await act(async () => tree.root.findByType('GradientBackground').props.onLayout({ nativeEvent: { layout: { width: 180, height: 80 } } }));
+  const teacher = tree.root.findAll(node => node.type === 'Text' && node.props.children === 'Ada Lovelace');
+  assert.equal(flatten(teacher[0].parent.parent.props.style).flexDirection, 'row');
 });

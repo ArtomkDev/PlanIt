@@ -47,6 +47,8 @@ function createRuntime({ coarse = false, reduced = false, deferJS = false } = {}
       return ref.current;
     },
     useSharedValue: (initial) => React.useRef({ value: initial }).current,
+    // A spring holds its target at once, like a timing the test has not run yet.
+    withSpring: (target) => target,
     withTiming: (target, config, callback) => {
       pending.push({ config, callback });
       return target;
@@ -67,7 +69,7 @@ function createRuntime({ coarse = false, reduced = false, deferJS = false } = {}
   const filename = path.resolve(__dirname, '../src/pages/Schedule/components/LessonDragLayer.jsx');
   const mocks = {
     react: React,
-    'react-native': { Platform: { OS: 'web' }, StyleSheet: { create: (value) => value, absoluteFill: {} }, View: 'View' },
+    'react-native': { Platform: { OS: 'web' }, StyleSheet: { create: (value) => value, absoluteFill: {} }, Text: 'Text', View: 'View' },
     'react-native-gesture-handler': gestureHandler,
     'react-native-reanimated': reanimated,
     'phosphor-react-native': { Prohibit: 'Prohibit', ArrowsLeftRight: 'ArrowsLeftRight' },
@@ -104,7 +106,7 @@ function createRuntime({ coarse = false, reduced = false, deferJS = false } = {}
 const monday = new Date(2026, 10, 9);
 const themeColors = { accentColor: '#0ac', accentSubtle: '#0ac1', dangerColor: '#c00', dangerSoft: '#c001', borderColor: '#333' };
 
-async function mountArea(t, runtime, { statuses = {}, rowHeights = [100, 100] } = {}) {
+async function mountArea(t, runtime, { statuses = {}, rowHeights = [100, 100], getTargetHint, onReachEnd } = {}) {
   const listeners = new Map();
   global.window = {
     addEventListener: (type, listener) => listeners.set(type, listener),
@@ -119,7 +121,7 @@ async function mountArea(t, runtime, { statuses = {}, rowHeights = [100, 100] } 
   const drops = [], changes = [], asked = [];
   const lesson = { index: 0, subjectId: 'math' };
   const props = {
-    rowHeights, dayCount: 2, themeColors,
+    rowHeights, dayCount: 2, themeColors, getTargetHint, onReachEnd,
     getTarget: (source, rowIndex, column) => {
       asked.push([rowIndex, column]);
       return statuses[`${rowIndex}:${column}`] ?? (rowIndex === 0 && column === 0 ? 'source' : 'available');
@@ -145,6 +147,10 @@ async function mountArea(t, runtime, { statuses = {}, rowHeights = [100, 100] } 
   const style = (node) => node.props.style.at(-1).readStyle();
   return {
     tree, drops, changes, asked, lesson, listeners, gesture, card, target, style,
+    async settle(value) {
+      props.settling = value;
+      await act(async () => tree.update(element()));
+    },
     start: (point = { x: 10, y: 10 }) => act(async () => gesture().callbacks.onStart(point)),
     move: (translationX, translationY = 0) => act(async () => gesture().callbacks.onUpdate({ translationX, translationY })),
     release: (event = {}) => act(async () => gesture().callbacks.onFinalize(event, true)),
@@ -158,7 +164,7 @@ test('a mouse lifts a card after a short move; a finger lifts it after a hold', 
   assert.deepEqual(touch.gesture().config, { longPress: 300 });
 });
 
-test('the lifted card follows the pointer, its cell keeps an outline, and a free cell gets the ghost', async (t) => {
+test('the lifted card follows the pointer, sticks into a free cell it is over, and that cell shows the time it would take', async (t) => {
   const runtime = createRuntime();
   const area = await mountArea(t, runtime);
   assert.equal(area.card(), undefined);
@@ -171,20 +177,74 @@ test('the lifted card follows the pointer, its cell keeps an outline, and a free
   const columns = { first: 12 + 84 + 6, dayWidth: (400 - 24 - 84 - 12) / 2 };
   assert.deepEqual(area.style(area.card()).transform.slice(0, 2), [{ translateX: columns.first }, { translateY: 58 }]);
   await area.move(150, 20);
-  assert.deepEqual(area.style(area.card()).transform.slice(0, 2), [{ translateX: columns.first + 150 }, { translateY: 78 }]);
+  const cell = { x: columns.first + columns.dayWidth + 6, y: 58 };
+  const drawnIn = (free, inCell) => free + (inCell - free) * 0.85;
+  const card = area.style(area.card());
+  assert.deepEqual(card.transform.slice(0, 2), [{ translateX: drawnIn(columns.first + 150, cell.x) }, { translateY: drawnIn(78, cell.y) }],
+    'drawn into the cell, leaning a little towards the pointer');
+  assert.deepEqual([card.width, card.height, card.opacity.toFixed(2)], [columns.dayWidth, 100, '0.92'], 'it takes the size of the cell and turns nearly solid');
+  assert.deepEqual(card.transform.slice(2), [{ scale: 1 }, { rotate: '0deg' }], 'it lies flat in the cell');
   assert.deepEqual(area.asked, [[0, 0], [0, 1]], 'the lift checks its own cell, then only a change of cell asks the grid');
-  assert.equal(area.target().props.style[1].left, columns.first + columns.dayWidth + 6);
-  assert.equal(area.target().findAllByType('Ghost').length, 1);
+  assert.deepEqual(area.style(area.target()).transform.slice(0, 2), [{ translateX: cell.x }, { translateY: cell.y }]);
+  const mark = () => area.tree.root.findAll((node) => node.props.testID === 'lesson-drop-target-mark')[0];
+  assert.equal(mark().findAllByType('Ghost').length, 1, 'the time it would take sits above the card');
   assert.equal(global.document.body.style.cursor, 'grabbing');
   await area.release();
   assert.equal(area.drops.length, 0, 'the class moves once the card has landed');
-  assert.ok(runtime.pending.some((item) => item.config.duration === 240), 'it lands over 240 ms');
+  assert.ok(runtime.pending.some((item) => item.config.duration === 180), 'it lands over 180 ms');
   await act(async () => runtime.finishAnimations());
   assert.deepEqual(area.drops, [[{ date: monday, lesson: area.lesson }, 0, 1]]);
   assert.deepEqual(area.changes.at(-1), [false, area.lesson]);
   assert.equal(area.card(), undefined);
   assert.equal(lessonView().props.style[1], false);
   assert.equal(global.document.body.style.cursor, '');
+});
+
+test('a card leaves a cell it stuck to for one that refuses it and leans into a fast move', async (t) => {
+  const runtime = createRuntime();
+  const area = await mountArea(t, runtime, { statuses: { '1:1': 'blocked' } });
+  const [frame] = runtime.frames;
+  await area.start();
+  await area.move(150, 20);
+  assert.equal(area.style(area.card()).opacity.toFixed(2), '0.92');
+  await area.move(150, 110);
+  const card = area.style(area.card());
+  assert.deepEqual(card.transform.slice(0, 2), [{ translateX: 12 + 84 + 6 + 150 }, { translateY: 58 + 110 }], 'free again, under the pointer');
+  assert.deepEqual([card.width, card.opacity], [(400 - 24 - 84 - 12) / 2, 0.5]);
+  await act(async () => frame.callback({ timestamp: 1 }));
+  assert.ok(parseFloat(area.style(area.card()).transform[3].rotate) > -1, 'moving right, it leans to the right');
+  await area.move(150, 110);
+  for (let step = 0; step < 60; step += 1) await act(async () => frame.callback({ timestamp: 2 + step }));
+  assert.ok(Math.abs(parseFloat(area.style(area.card()).transform[3].rotate) + 2) < 0.1, 'and straightens when it stops');
+  await area.release();
+  await act(async () => runtime.finishAnimations());
+});
+
+test('while the week reshapes no cell takes the card, and after it only a deliberate move aims again', async (t) => {
+  const runtime = createRuntime();
+  const area = await mountArea(t, runtime);
+  const [frame] = runtime.frames;
+  await area.start();
+  await area.settle(true);
+  await area.move(150, 20);
+  assert.equal(area.target(), undefined, 'the cells are still moving');
+  await area.settle(false);
+  await act(async () => frame.callback({ timestamp: 1 }));
+  assert.equal(area.target(), undefined, 'a card held still does not fall into the cell now under it');
+  await area.move(156, 24);
+  assert.equal(area.target(), undefined, 'a small tremor is not a move');
+  await area.release();
+  await act(async () => runtime.finishAnimations());
+  assert.deepEqual(area.drops, [], 'released there, it goes back');
+
+  await area.start();
+  await area.settle(true);
+  await area.settle(false);
+  await area.move(150, 20);
+  assert.ok(area.target(), 'a real move aims again');
+  await area.release();
+  await act(async () => runtime.finishAnimations());
+  assert.deepEqual(area.drops.map(([, rowIndex, column]) => [rowIndex, column]), [[0, 1]]);
 });
 
 test('a blocked cell is marked as such and a release there puts the card back', async (t) => {
@@ -197,11 +257,31 @@ test('a blocked cell is marked as such and a release there puts the card back', 
   assert.equal(area.target().findAllByType('Ghost').length, 0);
   assert.equal(global.document.body.style.cursor, 'not-allowed');
   await area.release();
-  assert.ok(runtime.pending.some((item) => item.config.duration === 180), 'it returns over 180 ms');
+  assert.ok(runtime.pending.some((item) => item.config.duration === 120), 'it returns over 120 ms');
   assert.deepEqual(area.style(area.card()).transform.slice(0, 2), [{ translateX: 12 + 84 + 6 }, { translateY: 58 }]);
   await act(async () => runtime.finishAnimations());
   assert.deepEqual(area.drops, []);
   assert.equal(area.card(), undefined);
+});
+
+test('a slot past the end of the day refuses the card like a blocked cell and explains why right above it', async (t) => {
+  const runtime = createRuntime();
+  const area = await mountArea(t, runtime, {
+    statuses: { '1:1': 'outside' },
+    getTargetHint: (target) => (target.status === 'outside' ? { title: 'Slot 3 does not fit', message: 'It would end at 00:20.' } : null),
+  });
+  const hint = () => area.tree.root.findAll((node) => node.props.testID === 'lesson-drop-hint')[0];
+  await area.start();
+  assert.equal(hint(), undefined);
+  await area.move(150, 110);
+  assert.deepEqual(hint().findAllByType('Text').map((node) => node.props.children), ['Slot 3 does not fit', 'It would end at 00:20.']);
+  assert.equal(hint().props.accessibilityRole, 'alert');
+  assert.equal(area.tree.root.findAll((node) => node.props.testID === 'lesson-drop-target-mark')[0].findAllByType('Prohibit').length, 1);
+  assert.equal(global.document.body.style.cursor, 'not-allowed');
+  await area.release();
+  await act(async () => runtime.finishAnimations());
+  assert.deepEqual(area.drops, []);
+  assert.equal(hint(), undefined);
 });
 
 test('Escape and a release over its own cell or outside the days return the card without moving the class', async (t) => {
@@ -237,7 +317,8 @@ test('with reduced motion the card lands and returns at once', async (t) => {
 
 test('near the bottom edge the week scrolls under the card, which stays under the pointer', async (t) => {
   const runtime = createRuntime();
-  const area = await mountArea(t, runtime, { rowHeights: [400, 400] });
+  // Over a cell that refuses it the card is not drawn in, so it stays under the pointer.
+  const area = await mountArea(t, runtime, { rowHeights: [400, 400], statuses: { '1:0': 'blocked' } });
   const [frame] = runtime.frames;
   assert.equal(frame.active, false, 'nothing runs every frame while no card is lifted');
   await area.start();
@@ -254,12 +335,33 @@ test('near the bottom edge the week scrolls under the card, which stays under th
   assert.equal(frame.active, false);
 });
 
+test('held at the bottom of the week or below it, even outside the window, the week keeps growing and its last row stays the target', async (t) => {
+  const runtime = createRuntime();
+  let reached = 0;
+  const area = await mountArea(t, runtime, { onReachEnd: () => { reached += 1; } });
+  const [frame] = runtime.frames;
+  await area.start();
+  await area.move(150, 30);
+  await act(async () => frame.callback({ timestamp: 1000 }));
+  assert.equal(reached, 0, 'the middle of the week does not grow');
+  await area.move(150, 900);
+  await act(async () => frame.callback({ timestamp: 2000 }));
+  await act(async () => frame.callback({ timestamp: 2100 }));
+  assert.equal(reached, 1, 'not more often than the interval');
+  await act(async () => frame.callback({ timestamp: 2300 }));
+  assert.equal(reached, 2, 'it keeps growing while the pointer rests there');
+  assert.ok(area.target(), 'below the week the last row is the target');
+  await area.release();
+  await act(async () => runtime.finishAnimations());
+  assert.deepEqual(area.drops.map(([, rowIndex, column]) => [rowIndex, column]), [[1, 1]], 'a release there lands in the last row');
+});
+
 test('a flick that activates and ends in one frame, with no update between, still lands where it was released', async (t) => {
   const runtime = createRuntime();
   const area = await mountArea(t, runtime);
   await area.start();
   await area.release({ translationX: 150, translationY: 20 });
-  assert.ok(runtime.pending.some((item) => item.config.duration === 240));
+  assert.ok(runtime.pending.some((item) => item.config.duration === 180));
   await act(async () => runtime.finishAnimations());
   assert.deepEqual(area.drops, [[{ date: monday, lesson: area.lesson }, 0, 1]]);
   assert.equal(area.card(), undefined);
@@ -322,7 +424,7 @@ test('a landing whose animation never reports back still ends once its time is u
   await area.move(150, 20);
   await area.release();
   assert.ok(area.card(), 'the card is on its way');
-  await act(async () => t.mock.timers.tick(240 + 120));
+  await act(async () => t.mock.timers.tick(180 + 120));
   assert.deepEqual(area.drops, [[{ date: monday, lesson: area.lesson }, 0, 1]]);
   assert.equal(area.card(), undefined);
   await act(async () => runtime.finishAnimations());

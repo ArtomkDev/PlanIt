@@ -47,6 +47,7 @@ async function renderTabs(t, overrides = {}, reduced = false) {
     'react-native': native,
     '../../utils/haptics': { triggerHaptic() {} },
     '../../hooks/useReducedMotionPreference': () => reduced,
+    './HoverTip': { useHoverTip: () => ({ hoverProps: {}, tip: null }) },
   }).default;
   let props = { tabs: [{ id: 0, label: 'Start', colorDot: 'red' }, { id: 1, label: 'End' }], activeTab: 1, themeColors: colors, onTabPress: id => calls.pressed = id, ...overrides };
   let tree;
@@ -150,6 +151,7 @@ async function renderScreen(t, options = {}) {
         }
       }, removeSchedule: async () => {},
     }) },
+    '../../../hooks/useGuestSignIn': () => null,
     '../../../context/AppDialogContext': { useAppDialog: () => ({ alert: async (options) => calls.alerts.push(options), confirm: async () => true }) },
     '../../../layouts/SettingsScreenLayout': 'Layout', '../../../components/ui/MorphingLoader': 'Loader',
     '../../../components/ui/AppButton': 'Button', '../../../components/ui/IconButton': 'Button',

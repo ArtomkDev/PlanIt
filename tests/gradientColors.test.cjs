@@ -212,10 +212,10 @@ test('softly attracts angle changes to cardinal values and snaps only near them'
   assert.equal(angles.clampGradientSliderAngle(360), 0);
 });
 
-test('keeps white as the card default and switches only for consistently light surfaces', () => {
+test('uses dark text when white fails and dark passes across the surface', () => {
   assert.equal(
     colors.getReadableForeground({ colors: ['#4facfe', '#00f2fe'] }),
-    '#ffffff',
+    '#111827',
   );
   assert.equal(
     colors.getReadableForeground({ colors: ['#25112e', '#4a1235'] }),
@@ -234,7 +234,8 @@ test('keeps white as the card default and switches only for consistently light s
     '#ffffff',
   );
   assert.equal(colors.getReadableForeground('#ffffff'), '#111827');
-  assert.equal(colors.getReadableForeground('#f97316'), '#ffffff');
+  assert.equal(colors.getReadableForeground('#f97316'), '#111827');
+  assert.equal(colors.getReadableForeground('#06b6d4'), '#111827');
   assert.equal(colors.getReadableForeground('#ffffff'), '#111827', 'cached results stay stable');
   assert.equal(colors.getReadableForeground('not-a-color', '#123456'), '#123456');
   assert.equal(colors.getReadableForeground('not-a-color', '#abcdef'), '#abcdef', 'the cache never keeps a caller fallback');

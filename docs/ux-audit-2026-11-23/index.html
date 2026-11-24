@@ -1,0 +1,450 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UX-аудит PlanIt</title>
+<style>
+:root{
+  --bg:#f6f7f9;--surface:#ffffff;--surface-2:#f0f2f5;--text:#16181d;--muted:#5b6270;--line:#e2e5ea;
+  --accent:#0891b2;--crit:#dc2626;--high:#ea580c;--mid:#ca8a04;--low:#64748b;--good:#16a34a;
+  --crit-bg:#fef2f2;--high-bg:#fff7ed;--mid-bg:#fefce8;--low-bg:#f1f5f9;--good-bg:#f0fdf4;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#111214;--surface:#1a1c20;--surface-2:#22252a;--text:#eceef2;--muted:#9aa1ad;--line:#2c3037;
+    --accent:#22d3ee;--crit:#f87171;--high:#fb923c;--mid:#facc15;--low:#94a3b8;--good:#4ade80;
+    --crit-bg:#2a1414;--high-bg:#2a1b10;--mid-bg:#26220e;--low-bg:#1c2129;--good-bg:#112018;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#111214;--surface:#1a1c20;--surface-2:#22252a;--text:#eceef2;--muted:#9aa1ad;--line:#2c3037;
+  --accent:#22d3ee;--crit:#f87171;--high:#fb923c;--mid:#facc15;--low:#94a3b8;--good:#4ade80;
+  --crit-bg:#2a1414;--high-bg:#2a1b10;--mid-bg:#26220e;--low-bg:#1c2129;--good-bg:#112018;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.wrap{max-width:980px;margin:0 auto;padding:32px 16px 80px}
+h1{font-size:28px;margin:0 0 6px}
+h2{font-size:20px;margin:40px 0 12px;display:flex;align-items:center;gap:10px}
+.sub{color:var(--muted);margin:0 0 20px}
+.meta{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0 8px}
+.chip{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;background:var(--surface-2);color:var(--muted);font-size:13px;border:1px solid var(--line)}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin:20px 0}
+.stat{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.stat b{display:block;font-size:24px}
+.stat span{color:var(--muted);font-size:13px}
+.toolbar{position:sticky;top:0;z-index:5;background:var(--bg);padding:10px 0;display:flex;flex-wrap:wrap;gap:6px;border-bottom:1px solid var(--line)}
+.toolbar button{font:inherit;font-size:13px;padding:6px 12px;border-radius:999px;border:1px solid var(--line);background:var(--surface);color:var(--text);cursor:pointer}
+.toolbar button[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:#fff}
+.toolbar .sep{width:1px;background:var(--line);margin:0 4px}
+.dot{width:10px;height:10px;border-radius:50%;display:inline-block}
+.d-crit{background:var(--crit)}.d-high{background:var(--high)}.d-mid{background:var(--mid)}.d-low{background:var(--low)}
+.item{background:var(--surface);border:1px solid var(--line);border-left:4px solid var(--low);border-radius:12px;padding:14px 16px;margin:10px 0}
+.item.crit{border-left-color:var(--crit)}.item.high{border-left-color:var(--high)}.item.mid{border-left-color:var(--mid)}.item.low{border-left-color:var(--low)}
+.item.done{opacity:.5}
+.item.done h3{text-decoration:line-through}
+.head{display:flex;gap:10px;align-items:flex-start}
+.head input{margin-top:4px;width:18px;height:18px;flex:none;accent-color:var(--accent)}
+.item h3{font-size:16px;margin:0;flex:1}
+.num{color:var(--muted);font-variant-numeric:tabular-nums;margin-right:4px}
+.tags{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 0 28px}
+.tag{font-size:12px;padding:2px 8px;border-radius:6px;background:var(--surface-2);color:var(--muted)}
+.body{margin:8px 0 0 28px}
+.body p{margin:6px 0}
+.body .lbl{font-weight:600}
+.fix{background:var(--good-bg);border-radius:8px;padding:8px 10px;margin-top:8px}
+.fix .lbl{color:var(--good)}
+code{font-family:ui-monospace,Consolas,monospace;font-size:13px;background:var(--surface-2);padding:1px 5px;border-radius:4px;word-break:break-word}
+figure{margin:10px 0 0 28px}
+figure img{max-width:100%;max-height:420px;border-radius:10px;border:1px solid var(--line);display:block}
+figcaption{color:var(--muted);font-size:12px;margin-top:4px}
+.good-list{background:var(--good-bg);border-radius:12px;padding:12px 16px 12px 34px}
+.good-list li{margin:4px 0}
+.note{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px 16px;color:var(--muted);font-size:14px}
+.hidden{display:none}
+@media (max-width:600px){
+  h1{font-size:23px}
+  .tags,.body,figure{margin-left:0}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>UX-аудит PlanIt — 23 листопада 2026</h1>
+<p class="sub">Пройшов застосунок як новий користувач: гість → згода з правилами → створення розкладу вручну → заняття, викладач, завдання → налаштування. Перевірено на ширині телефона (375×812), планшета (768×1024) і широкого екрана (1440×900), темна та світла теми.</p>
+<div class="meta">
+  <span class="chip">Збірка: Expo Web, dev, <code>0.2.6</code></span>
+  <span class="chip">Акаунт: гість</span>
+  <span class="chip">Розклад: 2 тижні, 5 комірок по 80 хв</span>
+</div>
+
+<div class="stats" id="stats"></div>
+
+<div class="toolbar" role="toolbar" aria-label="Фільтри">
+  <button data-f="all" aria-pressed="true">Усі</button>
+  <button data-f="crit"><span class="dot d-crit"></span> Критично</button>
+  <button data-f="high"><span class="dot d-high"></span> Високий</button>
+  <button data-f="mid"><span class="dot d-mid"></span> Середній</button>
+  <button data-f="low"><span class="dot d-low"></span> Дрібниці</button>
+  <span class="sep"></span>
+  <button data-p="phone">Телефон</button>
+  <button data-p="wide">Широкий</button>
+  <button data-p="tablet">Планшет</button>
+  <span class="sep"></span>
+  <button data-hide-done>Сховати виправлене</button>
+</div>
+
+<!-- ============ КРИТИЧНО ============ -->
+<h2><span class="dot d-crit"></span> Критично — ламає сценарій</h2>
+
+<div class="item crit" data-p="wide" id="i1">
+  <div class="head"><input type="checkbox" aria-label="Виправлено"><h3><span class="num">1.</span>Широкий екран: діалог «Зберегти зміни перед виходом?» відкривається під модалкою — форму заняття неможливо закрити</h3></div>
+  <div class="tags"><span class="tag">Широкий</span><span class="tag">Нове заняття</span><span class="tag">Відтворено 2 рази</span></div>
+  <div class="body">
+    <p><span class="lbl">Кроки:</span> «Нове заняття» в тулбарі → вибрати предмет → натиснути <code>Esc</code> або хрестик.</p>
+    <p><span class="lbl">Що відбувається:</span> нічого видимого. Діалог є в DOM (<code>alertdialog</code>), але <code>elementFromPoint</code> у його центрі повертає вміст модалки — він під нею. Хрестик і Esc «не працюють». Коли модалку закрити іншим шляхом (наприклад, натиснути «Додати заняття»), заняття зберігається, а <em>потім</em> вискакує застарілий «Зберегти зміни перед виходом?».</p>
+    <p><span class="lbl">Де шукати:</span> <code>src/pages/Schedule/components/LessonEditor.jsx</code> → <code>requestClose</code> → <code>dialog.choose</code> (<code>AppDialog</code> на RN <code>Modal</code>). На телефоні той самий діалог показується правильно. Варто перевірити й <code>TaskEditor.jsx</code> — там той самий виклик.</p>
+    <div class="fix"><span class="lbl">Виправити:</span> діалог має рендеритися над модалкою редактора на вебі (спільний шар/портал або z-index вище за модалку). Після збереження заняття відкладений діалог не повинен з’являтися.</div>
+  </div>
+  <figure><img src="01-wide-stale-unsaved-dialog.jpg" alt="Застарілий діалог після збереження заняття" loading="lazy"><figcaption>Заняття вже збережене (середа), а діалог про незбережені зміни щойно з’явився.</figcaption></figure>
+</div>
+
+<div class="item crit" data-p="tablet phone" id="i2">
+  <div class="head"><input type="checkbox" aria-label="Виправлено"><h3><span class="num">2.</span>Після зміни розміру вікна (поворот, складаний телефон) відкинута чернетка заняття відкривається знову</h3></div>
+  <div class="tags"><span class="tag">Телефон → планшет</span><span class="tag">Відтворено 1 раз</span></div>
+  <div class="body">
+    <p><span class="lbl">Кроки:</span> на телефоні «+» → вибрати «Вища математика» → хрестик → «Не зберігати» → перейти на ширину планшета.</p>
+    <p><span class="lbl">Що відбувається:</span> аркуш «Нове заняття» знову відкритий із вибраною «Вища математика». Користувач уже сказав «Не зберігати», а чернетка повертається.</p>
+    <div class="fix"><span class="lbl">Виправити:</span> «Не зберігати» має очищати стан чернетки, а перемикання телефон/планшет/широкий — не відновлювати закритий редактор.</div>
+  </div>
+  <figure><img src="02-tablet-draft-reopened.jpg" alt="Відкинута чернетка відкрилась на планшеті" loading="lazy"><figcaption>Після «Не зберігати» і переходу на ширину планшета.</figcaption></figure>
+</div>
+
+<!-- ============ ВИСОКИЙ ============ -->
+<h2><span class="dot d-high"></span> Високий — заважає основним діям</h2>
+
+<div class="item high" data-p="phone wide" id="i3">
+  <div class="head"><input type="checkbox" aria-label="Виправлено"><h3><span class="num">3.</span>Майстер обіцяє 5 кроків, а завершується на 2-му; тижні, час і нагадування сховані за текстовим посиланням</h3></div>
+  <div class="tags"><span class="tag">Онбординг</span></div>
+  <div class="body">
+    <p>На кроці «Створіть свій перший розклад» уже є головна кнопка «Створити розклад», хоча індикатор показує 5 точок. Кількість тижнів, дата старту, комірки й нагадування відкриваються лише через маленьке посилання «Налаштувати час і тижні». Студент із розкладом «чисельник/знаменник» легко його пропустить і отримає 1-тижневий розклад.</p>
+    <div class="fix"><span class="lbl">Виправити:</span> або прибрати точки для прихованих кроків, або зробити це явним вибором: «Створити зараз» / «Далі: тижні й час» (дві кнопки однакової ваги). Питання про кількість тижнів варто поставити на першому ж кроці — це найважливіше налаштування.</div>
+  </div>
+  <figure><img src="03-mobile-onboarding-step2.jpg" alt="Крок 2 онбордингу" loading="lazy"><figcaption>5 точок, але «Створити розклад» уже тут; ще й плейсхолдер виглядає як введене значення.</figcaption></figure>
+</div>
+
+<div class="item high" data-p="phone wide" id="i4">
+  <div class="head"><input type="checkbox" aria-label="Виправлено"><h3><span class="num">4.</span>Тривалість заняття питають двічі</h3></div>
+  <div class="tags"><span class="tag">Онбординг</span></div>
+  <div class="body">
+    <p>Крок 2 — перемикач 45/80/90 хв. Крок 4 «Час занять» — знову «Тривалість заняття» плюс окремий степпер у кожній комірці. Незрозуміло, що з цього головне і чи перезапише одне інше.</p>
+    <div class="fix"><span class="lbl">Виправити:</span> лишити тривалість в одному місці (на кроці «Час занять»), а на кроці 2 — тільки назва, колір, іконка.</div>
+  </div>
+</div>
+
+<div class="item high" data-p="phone wide" id="i5">
+  <div class="head"><input type="checkbox" aria-label="Виправлено"><h3><span class="num">5.</span>«+» відкриває не заняття, а екран предметів</h3></div>
+  <div class="tags"><span class="tag">Розклад</span><span class="tag">Нове заняття</span></div>
+  <div class="body">
+    <p>Перший раз «+» відкриває «Новий предмет» (з кнопкою «назад», якій нікуди вести), далі — список «Предмети». На широкому — модалка «Почніть із предмета», де ліворуч порожній рядок «Назва предмета · Не вибрано», а праворуч той самий вибір. Людина натискала «додати заняття», а потрапляє в довідник.</p>
+    <div class="fix"><span class="lbl">Виправити:</span> відкривати форму заняття одразу, з полем предмета нагорі у фокусі (пошук + «Створити “…”» прямо в списку). Прибрати стрілку «назад» на першому екрані.</div>
+  </div>
+  <figure><img src="10-mobile-task-subject-picker.jpg" alt="Вибір предмета" loading="lazy"><figcaption>Схожий окремий екран вибору є і в завданнях: кнопка «Вибрати предмет» відкриває «Вибір заняття».</figcaption></figure>
+</div>
+
+<div class="item high" data-p="phone" id="i6">
+  <div class="head"><input type="checkbox" aria-label="Виправлено"><h3><span class="num">6.</span>Плаваюча панель «Скинути / Додати заняття» перекриває вміст і вкладені екрани</h3></div>
+  <div class="tags"><span class="tag">Телефон</span><span class="tag">Нове заняття</span></div>
+  <div class="body">
+    <ul>
+      <li>Відкривши «Новий викладач», бачиш дві панелі дій одна над одною: «Скасувати / Створити» і «Скинути / Додати заняття». Незрозуміло, що натискати.</li>
+      <li>Панель виїжджає із затримкою після відкриття аркуша — двічі натискання «Додати заняття» не влучили, бо кнопка ще рухалась.</li>
+      <li>Коли відкритий діалог «Зберегти зміни…», панель лишається яскравою над затемненням.</li>
+      <li>«Скинути» видно навіть на незміненій формі.</li>
+    </ul>
+    <div class="fix"><span class="lbl">Виправити:</span> ховати панель, коли відкритий вкладений екран чи діалог; показувати її одразу, без анімації зсуву; «Скинути» — лише коли є зміни.</div>
+  </div>
+  <figure><img src="04-mobile-two-action-bars.jpg" alt="Дві панелі дій" loading="lazy"><figcaption>«Новий викладач» поверх форми заняття — дві групи кнопок.</figcaption></figure>
+</div>
+
+<div class="item high" data-p="phone wide tablet" id="i7">
+  <div class="head"><input type="checkbox" aria-label="Виправлено"><h3><span class="num">7.</span>Поточне заняття показує «⌛ 73:51» замість часу</h3></div>
+  <div class="tags"><span class="tag">Розклад</span></div>
+  <div class="body">
+    <p>Незрозуміло, що це: хвилини:секунди? години? до початку чи до кінця? Реальний час «10:00–11:20» з картки зникає. На широкому праворуч для того ж написано зрозуміло: «Залишилося 70 хв». Завершене заняття (08:30–09:50 о 10:06) виглядає так само, як майбутнє.</p>
+    <div class="fix"><span class="lbl">Виправити:</span> лишити на картці час заняття, а поряд — «ще 70 хв» (як у бічній панелі). Завершені заняття приглушувати.</div>
+  </div>
+  <figure><img src="05-mobile-timer-badge.jpg" alt="Таймер на картці" loading="lazy"><figcaption>«73:51» на «Програмуванні»; «Вища математика» вже минула, але не відрізняється.</figcaption></figure>
+</div>
+
+<div class="item high" data-p="phone wide" id="i8">
+  <div class="head"><input type="checkbox" aria-label="Виправлено"><h3><span class="num">8.</span>Повторення й перенесення написані мовою розробника</h3></div>
+  <div class="tags"><span class="tag">Нове заняття</span><span class="tag">Перенесення</span><span class="tag">Тексти</span></div>
+  <div class="body">
+    <ul>
+      <li>«Зміни застосовуються до всієї серії.» — показується на <em>новому</em> занятті, серії ще немає.</li>
+      <li>«Заняття у вибраному тижні замінює щотижневе, якщо їхній час перетинається.» — важко зрозуміти з першого разу.</li>
+      <li>Кнопки тижнів «1» і «2» без позначки, котрий зараз.</li>
+      <li>Підзаголовок форми «… · Тиждень 2 · Щотижня» — «тиждень 2» і «щотижня» суперечать одне одному.</li>
+      <li>«Перенести заняття в циклі», «День у циклі», «Зміни стосуються тижнів циклу й повторюються в кожному циклі.» — слово «цикл» ніде не пояснене.</li>
+      <li>Немає варіанта «перенести лише 23 листопада» — найчастішого випадку (викладач переніс одну пару).</li>
+      <li>Дні тижня вибираються і чипами, і рядком «День у циклі» — два способи для одного.</li>
+      <li>Закриття аркуша «Перенести» закриває й деталі заняття.</li>
+    </ul>
+    <div class="fix"><span class="lbl">Виправити:</span> «Кожного тижня» / «Лише в тиждень 1» / «Лише в тиждень 2 (поточний)»; для перенесення — спершу вибір «Лише цей день» або «Завжди». Слово «цикл» замінити на «тиждень 1 / тиждень 2».</div>
+  </div>
+  <figure><img src="06-mobile-move-in-cycle.jpg" alt="Перенесення в циклі" loading="lazy"><figcaption>«Перенести заняття в циклі»; кнопка «Перенести» спочатку нижче екрана.</figcaption></figure>
+</div>
+
+<div class="item high" data-p="phone wide" id="i9">
+  <div class="head"><input type="checkbox" aria-label="Виправлено"><h3><span class="num">9.</span>Нагадування налаштовуються в 4 місцях, а на вебі не працюють взагалі</h3></div>
+  <div class="tags"><span class="tag">Сповіщення</span><span class="tag">Веб</span></div>
+  <div class="body">
+    <p>Нагадування є в онбордингу, у «Поточний розклад», у «Сповіщення» і в редакторі заняття. На вебі онбординг пропонує вибрати «за 10 хв», а сторінка «Сповіщення» потім пише: «Нагадування й огляд дня надходять на телефон або планшет.» Рядок «Час нагадування» має підзаголовок «КН-21» — назву розкладу, що виглядає як помилка.</p>
+    <div class="fix"><span class="lbl">Виправити:</span> на вебі в онбордингу не пропонувати нагадування (або одразу сказати, що вони прийдуть на телефон). Одне головне місце — «Сповіщення»; в інших — лише посилання туди.</div>
+  </div>
+</div>
+
+<div class="item high" data-p="phone wide" id="i10">
+  <div class="head"><input type="checkbox" aria-label="Виправлено"><h3><span class="num">10.</span>Гість не розуміє ризику втрати даних і що буде після входу</h3></div>
+  <div class="tags"><span class="tag">Гість</span><span class="tag">Акаунт</span></div>
+  <div class="body">
+    <ul>
+      <li>«Мої розклади» пишуть «Зберігаються лише на цьому пристрої», але поруч немає кнопки «Увійти».</li>
+      <li>Вхід із розкладу: згоду з правилами просять ще двічі (екран вибору і форма входу), хоча гість уже погодився.</li>
+      <li>Форма входу вітає гостя «З поверненням», хоча акаунта ще не було.</li>
+      <li>Ніде не сказано, що станеться з локальним розкладом після входу (перенесеться? замінить хмарний?).</li>
+      <li>На екрані входу одночасно є «Повернутися до розкладу» і «Продовжити як гість» — дві кнопки для одного.</li>
+    </ul>
+    <div class="fix"><span class="lbl">Виправити:</span> у блоці «На пристрої» — «Увійти, щоб зберегти в хмарі»; не питати згоду повторно, якщо вже дана; для гостя заголовок «Увійти» і один рядок «Розклад “КН-21” перенесеться в акаунт».</div>
+  </div>
+</div>
+
+<!-- ============ СЕРЕДНІЙ ============ -->
+<h2><span class="dot d-mid"></span> Середній — незручно або непослідовно</h2>
+
+<div class="item mid" data-p="phone" id="i11">
+  <div class="head"><input type="checkbox" aria-label="Виправлено"><h3><span class="num">11.</span>Банер cookie закриває кнопки входу</h3></div>
+  <div class="tags"><span class="tag">Телефон</span><span class="tag">Вхід</span></div>
+  <div class="body">
+    <p>Банер займає нижню половину екрана; кнопки «Відхилити аналітику» / «Дозволити аналітику» переносяться на два рядки. Плашка «За згодою» біля «Аналітика» виглядає як перемикач, але не натискається.</p>
+    <div class="fix"><span class="lbl">Виправити:</span> компактніший банер (текст + дві кнопки в рядок, деталі за посиланням), короткі підписи «Відхилити» / «Дозволити».</div>
+  </div>
+  <figure><img src="07-mobile-cookie-banner.jpg" alt="Банер cookie" loading="lazy"></figure>
+</div>
+
+<div class="item mid" data-p="phone wide" id="i12">
+  <div class="head"><input type="checkbox" aria-label="Виправлено"><h3><span class="num">12.</span>Екран входу: низький контраст і не тримає світлу тему</h3></div>
+  <div class="tags"><span class="tag">Вхід</span><span class="tag">Тема</span></div>
+  <div class="body">
+    <p>Темний текст «Увійти» на синій кнопці читається погано. Після вибору світлої теми екран входу лишається темно-бордовим. На широкому екрані картка притиснута донизу, зверху порожньо.</p>
+    <div class="fix"><span class="lbl">Виправити:</span> білий текст на основній кнопці; застосовувати вибрану тему; на широкому — картку по центру.</div>
+  </div>
+</div>
+
+<div class="item mid" data-p="phone wide" id="i13">
+  <div class="head"><input type="checkbox" aria-label="Виправлено"><h3><span class="num">13.</span>Крок «Час занять»: забагато керувань на комірку</h3></div>
+  <div class="tags"><span class="tag">Онбординг</span><span class="tag">Налаштування розкладу</span></div>
+  <div class="body">
+    <ul>
+      <li>У кожній комірці початок, кінець <em>і</em> степпер тривалості — три керування для двох значень. 6 комірок — це 3 екрани прокрутки.</li>
+      <li>Підказки технічні: «Новий початок зсуває комірку й наступні за нею, новий кінець змінює її тривалість.», «Задайте одну тривалість для всіх занять або перерв.»</li>
+      <li>Видалити можна лише останню комірку, без «Скасувати».</li>
+    </ul>
+    <div class="fix"><span class="lbl">Виправити:</span> компактний рядок «1 · 08:30–09:50» з розгортанням для редагування; перерву показувати між рядками; підказку замінити на «Зміна часу зсуває наступні комірки».</div>
+  </div>
+</div>
+
+<div class="item mid" data-p="phone wide" id="i14">
+  <div class="head"><input type="checkbox" aria-label="Виправлено"><h3><span class="num">14.</span>Дрібниці онбордингу</h3></div>
+  <div class="tags"><span class="tag">Онбординг</span><span class="tag">Тексти</span></div>
+  <div class="body">
+    <ul>
+      <li>Плейсхолдер «Основний розклад» того ж кольору, що й введений текст, — здається, що поле вже заповнене.</li>
+      <li>Чипи нагадувань «5 / 10 / 15 / 30 / 60» без «хв».</li>
+      <li>Стрілка в рядку «Нагадування» не повертається, коли блок розгорнутий.</li>
+      <li>«Це можна змінити в налаштуваннях розкладу.» — заспокійлива фраза (суперечить правилам текстів у AGENTS.md) і ще й оформлена як повідомлення про успіх. Ключ <code>step4_finish_hint</code>.</li>
+      <li>«Автоприв’язка завдань» пропонується до того, як людина побачила завдання.</li>
+      <li>Заголовок «Структура календаря» повторюється одразу як підпис секції.</li>
+      <li>Після «Готово» ~5 с чорний екран без індикатора (dev-збірка; перевірити на релізі).</li>
+    </ul>
+  </div>
+</div>
+
+<div class="item mid" data-p="phone wide" id="i15">
+  <div class="head"><input type="checkbox" aria-label="Виправлено"><h3><span class="num">15.</span>Форма заняття: незрозумілі «скинути» і порожні поля</h3></div>
+  <div class="tags"><span class="tag">Нове заняття</span></div>
+  <div class="body">
+    <ul>
+      <li>Іконка-стрілка в кожній секції (aria «Скинути: Предмет») без підпису, плюс окрема «Скинути» в панелі — два поняття «скидання».</li>
+      <li>«Тип заняття» — порожнє поле без плейсхолдера над чипами; не видно, що туди можна писати.</li>
+      <li>«Корпус» і «Аудиторія» без підказок.</li>
+      <li>Після створення викладача форма прокручується на початок — треба шукати, де зупинився.</li>
+      <li>Другого разу поле «Назва предмета» не отримало фокус — набраний текст пропав.</li>
+      <li>Підказка про контакти викладача — три рядки юридичного тексту.</li>
+    </ul>
+  </div>
+</div>
+
+<div class="item mid" data-p="phone" id="i16">
+  <div class="head"><input type="checkbox" aria-label="Виправлено"><h3><span class="num">16.</span>Деталі заняття на телефоні: кнопки лише іконками</h3></div>
+  <div class="tags"><span class="tag">Телефон</span></div>
+  <div class="body">
+    <p>«Редагувати», «Перенести», «Видалити» — тільки іконки (на широкому — з підписами). Іконка перенесення (чотири стрілки) читається як «перетягнути». «Додати завдання» переноситься на два рядки. Два олівці: заняття і викладач. Аркуш відкривається ~2 с після натискання (dev-збірка).</p>
+    <div class="fix"><span class="lbl">Виправити:</span> підписи під іконками або «Додати завдання» + меню «⋯» з рештою.</div>
+  </div>
+</div>
+
+<div class="item mid" data-p="wide" id="i17">
+  <div class="head"><input type="checkbox" aria-label="Виправлено"><h3><span class="num">17.</span>Широкий екран: тижнева сітка й режим «Редагувати»</h3></div>
+  <div class="tags"><span class="tag">Широкий</span></div>
+  <div class="body">
+    <ul>
+      <li>Дві кнопки «Редагувати» з різним змістом: у тулбарі (режим сітки) і в бічній панелі заняття.</li>
+      <li>Режим редагування пише «Натисніть вільну комірку, щоб додати заняття», але «+» у вільних комірках працює й без нього — режим зайвий. У ньому сітка ще й вилазить за екран.</li>
+      <li>Порожній день: «Занять немає» лише в першому рядку, у решті — «+».</li>
+      <li>Коли відкрита бічна панель, колонки звужуються і слова ріжуться без дефіса: «Програмува / ння», викладач обрізаний.</li>
+      <li>У модалці заняття ліва колонка з великою дірою під «Предмет»; плаваюча панель перекриває «Люди» й «Матеріали».</li>
+      <li>«Нове заняття» в тулбарі бере останній вибраний день, а не сьогодні.</li>
+    </ul>
+  </div>
+  <figure><img src="08-wide-side-panel-word-break.jpg" alt="Розрив слів у сітці" loading="lazy"><figcaption>«Програмува / ння» і дві різні «Редагувати».</figcaption></figure>
+</div>
+
+<div class="item mid" data-p="phone wide" id="i18">
+  <div class="head"><input type="checkbox" aria-label="Виправлено"><h3><span class="num">18.</span>Редактор завдання відрізняється від усіх інших форм</h3></div>
+  <div class="tags"><span class="tag">Завдання</span></div>
+  <div class="body">
+    <ul>
+      <li>Шапка «Скасувати | Завдання | Зберегти» (iOS-стиль), тоді як заняття — хрестик + кнопка внизу, налаштування — «назад» + «Зберегти».</li>
+      <li>Найпомітніша кнопка — «Вибрати предмет», а головне поле «Що потрібно зробити?» нижче.</li>
+      <li>Кнопка «Вибрати предмет» відкриває екран «Вибір заняття».</li>
+      <li>Лічильники: «Програмування · 2 заняття», «Лекція - 1 заняття» — хоча обидва 1 раз на тиждень (рахується по двох тижнях); дефіс замість «·».</li>
+      <li>Після вибору — три кнопки «Змінити предмет / Інше заняття / Інший день»: різниця неочевидна.</li>
+      <li>«Прив’язано до дати / Без предмета» на старті плутає.</li>
+    </ul>
+    <div class="fix"><span class="lbl">Виправити:</span> текст завдання першим і у фокусі; один рядок «Коли: найближча Вища математика, 7 груд.» з натисканням для зміни.</div>
+  </div>
+</div>
+
+<div class="item mid" data-p="phone wide" id="i19">
+  <div class="head"><input type="checkbox" aria-label="Виправлено"><h3><span class="num">19.</span>Налаштування: різна структура на телефоні й широкому, різні способи збереження</h3></div>
+  <div class="tags"><span class="tag">Налаштування</span></div>
+  <div class="body">
+    <ul>
+      <li>Телефон: «Тема», «Нижня навігація», «Мова»; широкий: «Оформлення», «Загальні», «Клавіатура». Перемикач «Відкривати найближчий день» — у «Структурі розкладу» на телефоні і в «Загальних» на широкому.</li>
+      <li>«Файли» лежать у «Структурі розкладу».</li>
+      <li>Майже кожен рядок має підзаголовок у 1–2 рядки — список довгий і шумний.</li>
+      <li>«Поточний розклад»: на телефоні «Зберегти» в шапці, на широкому — плаваюча панель «Є незбережені зміни», що закриває часову шкалу; інші налаштування зберігаються одразу.</li>
+      <li>Діалоги відмови мають різні заголовки: «Не зберігати зміни?» і «Зберегти зміни перед виходом?»; червона «Не зберігати» помітніша за «Зберегти».</li>
+      <li>Заголовок вкладки при першому відкритті — просто «PlanIt».</li>
+    </ul>
+  </div>
+</div>
+
+<div class="item mid" data-p="phone tablet wide" id="i20">
+  <div class="head"><input type="checkbox" aria-label="Виправлено"><h3><span class="num">20.</span>Навігація по датах</h3></div>
+  <div class="tags"><span class="tag">Розклад</span></div>
+  <div class="body">
+    <ul>
+      <li>У місячному календарі (аркуш і бічна панель) не видно, в які дні є заняття.</li>
+      <li>Телефон: чип розкладу «КН-21 група» впритул до «Листопад 2026 р.» — з довшою назвою шапка зламається.</li>
+      <li>Планшет: бокова панель лише з іконками без підписів; на завданнях — крапка, а на широкому — число.</li>
+      <li>Порожні комірки між заняттями на телефоні не показані — не можна натиснути вільний час, щоб додати заняття (на широкому можна).</li>
+    </ul>
+  </div>
+  <figure><img src="09-mobile-header-crowded.jpg" alt="Шапка на телефоні" loading="lazy"><figcaption>Назва розкладу впирається в місяць.</figcaption></figure>
+</div>
+
+<!-- ============ ДРІБНИЦІ ============ -->
+<h2><span class="dot d-low"></span> Дрібниці — тексти й полірування</h2>
+
+<div class="item low" data-p="phone wide" id="i21">
+  <div class="head"><input type="checkbox" aria-label="Виправлено"><h3><span class="num">21.</span>Прямий апостроф у <code>uk.js</code> (12 рядків)</h3></div>
+  <div class="tags"><span class="tag">Локалізація</span></div>
+  <div class="body">
+    <p>Правила вимагають ’. Знайдено: <code>link_with</code> «Прив'язати до», <code>name</code> «Ваше ім'я», <code>name_required</code>, <code>network_failed</code> «з'єднання», <code>teacher_name_label</code> «Ім'я викладача», файли «з'являться», <code>link_btn</code>, <code>unlink_btn</code>, <code>req_empty</code>, <code>email_failed</code>, <code>forgot_password</code> «пам'ятаю», <code>attach_links</code> «Прив'язані посилання». Після правки — <code>npm.cmd run locales:check</code>.</p>
+  </div>
+</div>
+
+<div class="item low" data-p="phone wide" id="i22">
+  <div class="head"><input type="checkbox" aria-label="Виправлено"><h3><span class="num">22.</span>Різні тире в часі</h3></div>
+  <div class="tags"><span class="tag">Завдання</span></div>
+  <div class="body"><p>Розклад: «08:30 – 09:50», завдання: «08:30 - 09:50», вибір заняття: «Лекція - 1 заняття». Використовувати «–» для діапазонів і «·» як роздільник.</p></div>
+</div>
+
+<div class="item low" data-p="phone wide" id="i23">
+  <div class="head"><input type="checkbox" aria-label="Виправлено"><h3><span class="num">23.</span>Візуальні дрібниці</h3></div>
+  <div class="body">
+    <ul>
+      <li>Вибір часу: «Готово» тоншим шрифтом, ніж «Скасувати».</li>
+      <li>Картка завдання без предмета має порожній верхній рядок.</li>
+      <li>Мітка «СЬОГОДНІ» в списку завдань схожа на кнопку.</li>
+      <li>«Оформлення»: немає варіанта «Як у системі»; вибраний колір і «Власний колір #06B6D4» виглядають вибраними одночасно.</li>
+      <li>Широкі «Завдання»: при наведенні з’являються «G T» без пояснення.</li>
+      <li>Кнопка «Сьогодні», коли вже вибрано сьогодні, виглядає вимкненою — краще просто ховати.</li>
+      <li>«Мої розклади»: «Створити розклад» на два рядки, «Імпортувати» — в один.</li>
+    </ul>
+  </div>
+</div>
+
+<h2>Що вже добре</h2>
+<ul class="good-list">
+  <li>Помилка згоди на екрані входу зрозуміла й підсвічує чекбокс.</li>
+  <li>Вибір наявного предмета підставляє тип, аудиторію і викладача з минулого заняття.</li>
+  <li>Нове заняття саме бере наступну вільну комірку.</li>
+  <li>Номери тижнів у календарі вибору дати.</li>
+  <li>Швидке додавання завдання на широкому екрані (Enter).</li>
+  <li>Бічна панель «Зараз · Залишилося 69 хв» — саме так варто показувати і на картці.</li>
+</ul>
+
+<h2>Примітки</h2>
+<div class="note">
+  Перевірено у веб-збірці на Metro (dev). Затримки відкриття аркушів (1–2 с) і чорний екран після онбордингу можуть бути властиві dev-режиму — перевірити на релізній збірці. Нативні Android/iOS не запускались. Пункт 2 відтворено один раз; пункт 1 — двічі з перевіркою DOM.
+</div>
+</div>
+
+<script>
+(function(){
+  var KEY='planit-ux-audit-2026-11-23';
+  var saved={};
+  try{saved=JSON.parse(localStorage.getItem(KEY)||'{}')}catch(e){}
+  var items=[].slice.call(document.querySelectorAll('.item'));
+  items.forEach(function(it){
+    var cb=it.querySelector('input[type=checkbox]');
+    if(saved[it.id]){cb.checked=true;it.classList.add('done')}
+    cb.addEventListener('change',function(){
+      it.classList.toggle('done',cb.checked);
+      saved[it.id]=cb.checked;
+      try{localStorage.setItem(KEY,JSON.stringify(saved))}catch(e){}
+      renderStats();
+    });
+  });
+  function count(sel){return document.querySelectorAll(sel).length}
+  function renderStats(){
+    var done=count('.item.done');
+    document.getElementById('stats').innerHTML=
+      '<div class="stat"><b>'+items.length+'</b><span>пунктів</span></div>'+
+      '<div class="stat"><b style="color:var(--crit)">'+count('.item.crit')+'</b><span>критично</span></div>'+
+      '<div class="stat"><b style="color:var(--high)">'+count('.item.high')+'</b><span>високий</span></div>'+
+      '<div class="stat"><b style="color:var(--mid)">'+count('.item.mid')+'</b><span>середній</span></div>'+
+      '<div class="stat"><b>'+done+'</b><span>виправлено</span></div>';
+  }
+  renderStats();
+  var state={f:'all',p:null,hide:false};
+  var bar=document.querySelector('.toolbar');
+  bar.addEventListener('click',function(e){
+    var b=e.target.closest('button'); if(!b) return;
+    if(b.dataset.f){state.f=b.dataset.f;[].forEach.call(bar.querySelectorAll('[data-f]'),function(x){x.setAttribute('aria-pressed',x===b)})}
+    else if(b.dataset.p){state.p=state.p===b.dataset.p?null:b.dataset.p;[].forEach.call(bar.querySelectorAll('[data-p]'),function(x){x.setAttribute('aria-pressed',x.dataset.p===state.p)})}
+    else if(b.hasAttribute('data-hide-done')){state.hide=!state.hide;b.setAttribute('aria-pressed',state.hide)}
+    items.forEach(function(it){
+      var ok=(state.f==='all'||it.classList.contains(state.f))&&(!state.p||(' '+it.dataset.p+' ').indexOf(' '+state.p+' ')>-1)&&!(state.hide&&it.classList.contains('done'));
+      it.classList.toggle('hidden',!ok);
+    });
+  });
+})();
+</script>
+</body>
+</html>

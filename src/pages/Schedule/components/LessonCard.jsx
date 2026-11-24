@@ -12,6 +12,7 @@ import SubjectPattern from "../../../components/SubjectPattern";
 import { getIconComponent } from "../../../config/subjectIcons";
 import { triggerHaptic } from "../../../utils/haptics";
 import { t } from "../../../utils/i18n";
+import { formatLessonLocation } from "../../../utils/scheduleDisplay";
 import { getLessonColors } from "../../../utils/scheduleColors";
 import useActivityTransition from "./useActivityTransition";
 import CardIcon from "./CardIcon";
@@ -69,9 +70,7 @@ const getPatternPositions = (width, height) => {
 };
 
 function getTimerState(startStr, endStr, targetDate, nowValue) {
-  if (!startStr || !endStr || !targetDate) return { isActive: false, timeLeft: null };
-  
-  if (!nowValue) return { isActive: false, timeLeft: null };
+  if (!startStr || !endStr || !targetDate || !nowValue) return { isActive: false };
   const now = new Date(nowValue);
   const target = new Date(targetDate);
   target.setHours(0, 0, 0, 0);
@@ -80,7 +79,7 @@ function getTimerState(startStr, endStr, targetDate, nowValue) {
   
   const diffDays = Math.round((today.getTime() - target.getTime()) / (1000 * 60 * 60 * 24));
   
-  if (diffDays !== 0 && diffDays !== 1) return { isActive: false, timeLeft: null };
+  if (diffDays !== 0 && diffDays !== 1) return { isActive: false, isPast: diffDays > 0 };
   
   const [sH, sM] = startStr.split(":").map(Number);
   const [eH, eM] = endStr.split(":").map(Number);
@@ -95,17 +94,14 @@ function getTimerState(startStr, endStr, targetDate, nowValue) {
      if (startMins >= 12 * 60 && currentMins < 12 * 60) {
          currentMins += 24 * 60;
      } else {
-         return { isActive: false, timeLeft: null };
+         return { isActive: false, isPast: true };
      }
   }
   
   if (currentMins >= startMins && currentMins < endMins) {
-     const diff = endMins - currentMins;
-     const m = Math.floor(diff);
-     const s = Math.floor((diff - m) * 60);
-     return { isActive: true, timeLeft: `${m}:${s < 10 ? '0' : ''}${s}` };
+     return { isActive: true, minutesLeft: Math.ceil(endMins - currentMins) };
   }
-  return { isActive: false, timeLeft: null };
+  return { isActive: false, isPast: diffDays === 0 && currentMins >= endMins };
 }
 
 function useLessonData(lesson, schedule, isDark) {
@@ -240,21 +236,24 @@ const BackgroundPattern = React.memo(({ MainIcon, color, width, height, order, m
   );
 });
 
+// Whole minutes match the day panel and cannot be misread as the class time.
 const LessonCountdown = React.memo(({ timeInfo, targetDate, enabled, lang, color, fixedTimeLeft }) => {
-  const now = useNowTick(targetDate, enabled && !fixedTimeLeft);
-  const { timeLeft } = getTimerState(timeInfo?.start, timeInfo?.end, targetDate, now);
-  const label = fixedTimeLeft || timeLeft || '0:00';
+  const now = useNowTick(targetDate, enabled && !fixedTimeLeft, 60000);
+  const { minutesLeft = 0 } = getTimerState(timeInfo?.start, timeInfo?.end, targetDate, now);
+  const time = `${fixedTimeLeft ?? minutesLeft} ${t("schedule.main_screen.minutes", lang)}`;
   return (
-    <Text accessibilityLabel={t("common.remaining_time", lang, { time: label })} style={[styles.timeText, { color }]} numberOfLines={1}>
-      {label}
+    <Text accessibilityLabel={t("common.remaining_time", lang, { time })} style={[styles.timeText, { color }]} numberOfLines={1}>
+      {t("common.time_left_short", lang, { time })}
     </Text>
   );
 });
 
 // compact fills a week grid cell: the row already shows the slot number and time.
+// While its `resizeGate` (see WeekGrid) is active the card is being animated to a new size: it keeps its measured
+// size, so neither its text nor its pattern renders again on every frame, and takes the final size once the gate opens.
 export const LessonCardPure = React.memo(({
   lesson, schedule, lang, targetDate, isDark, onPress, onLongPress, decorationsReady = true, moving,
-  firstOfDay = false, compact = false, taskCount = 0,
+  firstOfDay = false, compact = false, taskCount = 0, resizeGate,
 }) => {
   const {
     subject, teacher, displayType, displayRoom, displayBuilding, MainIcon, activeGrad,
@@ -267,7 +266,7 @@ export const LessonCardPure = React.memo(({
   const [cardSize, setCardSize] = useState({ width: 0, height: 0 });
   const [contentScale, setContentScale] = useState(1);
   const pressOrigin = useRef(null);
-  const { isActive: isActiveNow } = useMemo(
+  const { isActive: isActiveNow, isPast } = useMemo(
     () => getTimerState(lesson?.timeInfo?.start, lesson?.timeInfo?.end, targetDate, timerNow),
     [lesson?.timeInfo?.start, lesson?.timeInfo?.end, targetDate, timerNow]
   );
@@ -330,10 +329,10 @@ export const LessonCardPure = React.memo(({
 
   // A week card's pattern is centred in its frame and only grows, so a column narrowing beside a panel renders no card
   // again; its lines and footer follow its height. A day card's pattern is laid out for its exact width.
-  const handleCardLayout = useCallback((event) => {
-    const { width, height } = event.nativeEvent.layout;
-    if (width <= 0 || height <= 0) return;
-
+  const pendingLayout = useRef(null);
+  const measured = useRef(false);
+  const applyCardLayout = useCallback(({ width, height }) => {
+    measured.current = true;
     if (compact) {
       const next = Math.min(MAX_CONTENT_SCALE, Math.max(1, Math.min(width / SCALE_BASE_WIDTH, height / SCALE_BASE_HEIGHT)));
       setContentScale(Math.round(next * 10) / 10);
@@ -345,6 +344,27 @@ export const LessonCardPure = React.memo(({
       return previous.width === next.width && previous.height === next.height ? previous : next;
     });
   }, [compact]);
+  const handleCardLayout = useCallback((event) => {
+    const { width, height } = event.nativeEvent.layout;
+    if (width <= 0 || height <= 0) return;
+    // A card that appears mid-resize takes its first size at once, so it is not left without its pattern.
+    if (resizeGate?.active && measured.current) {
+      pendingLayout.current = { width, height };
+      return;
+    }
+    pendingLayout.current = null;
+    applyCardLayout({ width, height });
+  }, [applyCardLayout, resizeGate]);
+  useEffect(() => {
+    if (!resizeGate) return undefined;
+    const release = () => {
+      if (!pendingLayout.current) return;
+      applyCardLayout(pendingLayout.current);
+      pendingLayout.current = null;
+    };
+    resizeGate.listeners.add(release);
+    return () => resizeGate.listeners.delete(release);
+  }, [applyCardLayout, resizeGate]);
 
   // Week cards are day cards made smaller: the same gradient, pattern, chips and readable text.
   const activePillBg = '#ffffff';
@@ -369,7 +389,7 @@ export const LessonCardPure = React.memo(({
       accessibilityRole={onPress ? "button" : undefined}
       gradient={activeGrad}
       fallbackColor={subjectColor}
-      style={[styles.cardContainer, compact && styles.compactCard]}
+      style={[styles.cardContainer, compact && styles.compactCard, isPast && !isActive && styles.pastCard]}
       activeOpacity={0.85}
       onPress={onPress ? handlePress : undefined}
       onPressIn={onPress ? handlePressIn : undefined}
@@ -459,7 +479,7 @@ export const LessonCardPure = React.memo(({
                   <CardIcon name="map-pin" size={iconSize} color={mutedContentColor} />
               </View>
               <Text style={[styles.footerText, compact && styles.compactFooterText, footerTextStyle, { color: mutedContentColor }]} numberOfLines={1}>
-                  {displayBuilding ? `${displayBuilding} ` : ''}{displayRoom}
+                  {formatLessonLocation(displayBuilding, displayRoom, lang)}
               </Text>
             </View>
           )}
@@ -478,6 +498,7 @@ export default function LessonCard(props) {
 }
 
 const styles = StyleSheet.create({
+  pastCard: { opacity: 0.6 },
   activeOutline: { position: 'absolute', top: 1, right: 1, bottom: 1, left: 1, borderWidth: 2, zIndex: 10 },
   timePill: { marginLeft: 'auto', flexShrink: 0, justifyContent: 'center', overflow: 'hidden' },
   timeRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 3 },

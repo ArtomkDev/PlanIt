@@ -77,7 +77,7 @@ export function AppDialogProvider({ children }) {
       ...options.map((option, index) => ({
         key: `option-${index}`,
         label: option.label,
-        style: option.destructive ? "destructive" : "secondary",
+        style: option.destructive ? "destructive" : option.primary ? "default" : "secondary",
         value: option.value,
       })),
     ],

@@ -35,7 +35,7 @@ export default function ContactAppearancePicker({
           activeOpacity={0.72}
           accessibilityRole="button"
           accessibilityLabel={t("schedule.lesson_editor.contact_icon_label", lang)}
-          accessibilityState={{ expanded: activePanel === "icon" }}
+          accessibilityState={{ expanded: activePanel === "icon" }} aria-expanded={activePanel === "icon"}
         >
           <View style={[styles.iconPreview, { backgroundColor: color + "18", borderColor: themeColors.borderColor }]}>
             <CurrentIcon size={19} color={color} weight="bold" />
@@ -57,7 +57,7 @@ export default function ContactAppearancePicker({
           activeOpacity={0.72}
           accessibilityRole="button"
           accessibilityLabel={t("schedule.lesson_editor.color_tab", lang)}
-          accessibilityState={{ expanded: activePanel === "color" }}
+          accessibilityState={{ expanded: activePanel === "color" }} aria-expanded={activePanel === "color"}
         >
           <View style={[styles.colorPreview, { backgroundColor: color, borderColor: themeColors.borderColor }]} />
           <Text style={[styles.actionText, { color: themeColors.textColor }]} numberOfLines={1}>
@@ -93,7 +93,7 @@ export default function ContactAppearancePicker({
                 onPress={() => onIconChange(option.id)}
                 accessibilityRole="radio"
                 accessibilityLabel={t(option.labelKey, lang)}
-                accessibilityState={{ selected, checked: selected }}
+                accessibilityState={{ selected, checked: selected }} aria-selected={selected} aria-checked={selected}
                 activeOpacity={0.72}
               >
                 <Icon size={21} color={selected ? color : themeColors.textColor2} weight={selected ? "fill" : "regular"} />
@@ -119,7 +119,7 @@ export default function ContactAppearancePicker({
                 onPress={() => onColorChange(option.color)}
                 accessibilityRole="radio"
                 accessibilityLabel={t(option.labelKey, lang)}
-                accessibilityState={{ selected, checked: selected }}
+                accessibilityState={{ selected, checked: selected }} aria-selected={selected} aria-checked={selected}
                 activeOpacity={0.72}
               >
                 {selected ? <View style={styles.selectedColorMark} /> : null}

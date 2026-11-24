@@ -180,7 +180,8 @@ export default function CookieConsentBanner({ lang = 'en', isDark = false }) {
         {t('cookie_consent.description', lang)}
       </Text>
 
-      <View style={[styles.categories, { backgroundColor: palette.surfaceMuted, borderColor: palette.border }]}>
+      {/* The first-visit banner stays short; the categories are listed when the choice is reviewed from Settings. */}
+      {preferences.mounted && <View style={[styles.categories, { backgroundColor: palette.surfaceMuted, borderColor: palette.border }]}>
         <ConsentCategory
           title={t('cookie_consent.necessary_title', lang)}
           description={t('cookie_consent.necessary_desc', lang)}
@@ -196,7 +197,7 @@ export default function CookieConsentBanner({ lang = 'en', isDark = false }) {
           palette={palette}
           isLast
         />
-      </View>
+      </View>}
 
       <View style={styles.actions}>
         {[
@@ -370,7 +371,7 @@ const styles = StyleSheet.create({
   // The border keeps the muted fill readable on the white card of the website palette.
   choiceButton: {
     flexGrow: 1,
-    flexBasis: 140,
+    flexBasis: 180,
     borderWidth: 1,
   },
   policyLink: {

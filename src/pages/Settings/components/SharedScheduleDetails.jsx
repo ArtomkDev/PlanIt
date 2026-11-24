@@ -88,16 +88,16 @@ export default function SharedScheduleDetails({ navigation, route }) {
             {active && <TouchableOpacity accessibilityRole="link" accessibilityLabel={t('share.manager_open_public', lang)} disabled={!!actions.pending}
               {...(Platform.OS === 'web' ? { href: createSharedSchedulePath(item.id), hrefAttrs: { target: '_blank', rel: 'noopener noreferrer' } }
                 : { onPress: () => navigation.navigate('SharedSchedule', { code: item.id }) })} style={styles.publicLink}>
-              <ArrowSquareOut size={18} color={colors.accentTextColor} accessible={false} />
+              <ArrowSquareOut size={18} color={colors.accentTextColor} />
               <Text style={{ color: colors.accentTextColor }}>{t('share.manager_open_public', lang)}</Text>
             </TouchableOpacity>}
           </View>
           {actions.error?.code === item.id && <Text accessibilityRole="alert" style={[styles.message, { color: colors.textColor }]}>{t(actions.error.key, lang)}</Text>}
           <SettingsGroup themeColors={colors}>
             <SettingsRow label={t('share.code_label', lang)} value={item.id} valuePosition="below" themeColors={colors}
-              accessibilityLabel={t('share.manager_copy_code', lang)} accessibilityState={{ disabled: !active || !!actions.pending }}
+              accessibilityLabel={t('share.manager_copy_code', lang)} accessibilityState={{ disabled: !active || !!actions.pending }} aria-disabled={!active || !!actions.pending}
               disabled={!active || !!actions.pending} onPress={() => actions.copyCode(item)} showCaret={false}
-              rightContent={copiedCode ? <Check size={20} color={colors.accentTextColor} accessible={false} /> : <Copy size={20} color={colors.textColor2} accessible={false} />} />
+              rightContent={copiedCode ? <Check size={20} color={colors.accentTextColor} /> : <Copy size={20} color={colors.textColor2} />} />
             <SettingsRow label={t('share.manager_created', lang)} value={dateLabel(item.createdAt)} valuePosition="below" themeColors={colors} showCaret={false} />
             <SettingsRow label={t('share.manager_expires', lang)} value={dateLabel(item.expiresAt)} valuePosition="below" themeColors={colors} showCaret={false} />
           </SettingsGroup>
@@ -109,7 +109,7 @@ export default function SharedScheduleDetails({ navigation, route }) {
             : <SharedSchedulePreview key={item.id} schedule={item.scheduleData} lang={lang} themeColors={colors} />}
           <SettingsGroup themeColors={colors} title={t('share.manager_access', lang)}>
             <SettingsRow label={t(active ? 'share.deactivate_btn' : 'share.manager_remove', lang)} desc={t(active ? 'share.deactivate_desc' : 'share.manager_remove_desc', lang)}
-              danger icon={Trash} themeColors={colors} disabled={!!actions.pending} accessibilityState={{ busy: actions.pending?.action === 'delete' }}
+              danger icon={Trash} themeColors={colors} disabled={!!actions.pending} accessibilityState={{ busy: actions.pending?.action === 'delete' }} aria-busy={actions.pending?.action === 'delete'}
               onPress={() => actions.remove(item)} showCaret={false} />
           </SettingsGroup>
         </>}

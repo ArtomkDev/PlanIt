@@ -1,8 +1,8 @@
 import React, { useCallback, useState } from 'react';
 import { Platform } from 'react-native';
 import {
-  Table, Palette, Translate, SignIn, UserCircle, Cpu, SlidersHorizontal,
-  SignOut, Trash, Info, ShareNetwork, SquaresFour, Bell, Vibrate, Files, Cookie, ShieldCheck,
+  Table, Stack, CalendarCheck, Palette, Translate, SignIn, UserCircle, Cpu, SlidersHorizontal,
+  SignOut, Trash, Info, ShareNetwork, SquaresFour, Bell, Vibrate, Files, Cookie, ShieldCheck, Keyboard,
 } from 'phosphor-react-native';
 import { useScheduleActions, useScheduleData } from '../../context/ScheduleProvider';
 import themes from '../../config/themes';
@@ -35,7 +35,7 @@ function useGeneralPreferences(global, lang, themeColors) {
     label: t('settings.menu.auto_lesson_day.title', lang),
     desc: t('settings.menu.auto_lesson_day.desc', lang),
     action: handleToggleLessonDay,
-    icon: Table,
+    icon: CalendarCheck,
     showCaret: false,
     skipHaptic: true,
     accessibilityRole: "switch",
@@ -149,10 +149,12 @@ export default function useSettingsSections({ guest, onExitGuest, embedded = fal
         {
           label: t(embedded ? 'settings.layer.schedules' : 'settings.menu.global_schedule.title', lang),
           screen: 'ScheduleSwitcher',
-          icon: Table,
+          icon: Stack,
           desc: t('settings.menu.global_schedule.desc', lang)
         },
         ...(!embedded ? [autoLessonDay] : []),
+        // Reminders work without an account, so guests reach this page too.
+        { label: t('settings.menu.notifications.title', lang), screen: 'NotificationsScreen', icon: Bell, desc: t('settings.menu.notifications.desc', lang) },
         { label: t('settings.menu.files.title', lang), screen: 'FileLibrary', icon: Files, desc: t('settings.menu.files.desc', lang) },
         ...(user ? [{
           label: t('settings.menu.shared_schedules.title', lang),
@@ -168,6 +170,7 @@ export default function useSettingsSections({ guest, onExitGuest, embedded = fal
       data: embedded ? [
         { label: t('settings.layer.appearance', lang), screen: 'Theme', icon: Palette },
         { label: t('settings.layer.general', lang), screen: 'General', icon: SlidersHorizontal },
+        ...(Platform.OS === 'web' ? [{ label: t('settings.layer.keyboard', lang), screen: 'KeyboardShortcuts', icon: Keyboard }] : []),
       ] : [
         { label: t('settings.menu.themes.title', lang), screen: 'Theme', icon: Palette, desc: t('settings.menu.themes.desc', lang) },
         { label: t('settings.menu.navigation.title', lang), screen: 'Navigation', icon: SquaresFour, desc: t('settings.menu.navigation.desc', lang) },
@@ -176,7 +179,7 @@ export default function useSettingsSections({ guest, onExitGuest, embedded = fal
           label: t('settings.menu.language.title', lang),
           screen: 'Language',
           icon: Translate,
-          meta: lang.toUpperCase(),
+          meta: t(`languages.${lang}`, lang),
           desc: t('settings.menu.language.desc', lang)
         },
       ],
@@ -188,7 +191,6 @@ export default function useSettingsSections({ guest, onExitGuest, embedded = fal
       ] : [
         { label: t('settings.menu.account_settings.title', lang), screen: 'AccountSettings', icon: UserCircle, desc: t('settings.menu.account_settings.desc', lang) },
         { label: t('settings.menu.devices.title', lang), screen: 'DeviceManagement', icon: Cpu, desc: t('settings.menu.devices.desc', lang) },
-        { label: t('settings.menu.notifications.title', lang), screen: 'NotificationsScreen', icon: Bell, desc: t('settings.menu.notifications.desc', lang) },
         ...(!embedded ? [signOut] : []),
       ],
     },

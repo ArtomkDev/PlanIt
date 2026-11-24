@@ -1578,6 +1578,7 @@ test('card patterns reuse one icon and keep every rotated instance inside safe m
     '../../../config/subjectIcons': { getIconComponent: () => 'PatternIcon' },
     '../../../utils/haptics': { triggerHaptic() {} },
     '../../../utils/i18n': { t: (key) => key },
+    '../../../utils/scheduleDisplay': { formatLessonLocation: (building, room) => [building, room].filter(Boolean).join(', ') },
     '../../../utils/scheduleColors': { getLessonColors: () => ({ subjectColor: '#999', activeGrad: null }) },
     '../../../utils/gradientColors': {
       colorWithAlpha: (color) => color, getGradientColor: (_, color) => color, getGradientColors: () => [],

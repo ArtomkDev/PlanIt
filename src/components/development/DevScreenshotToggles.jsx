@@ -46,7 +46,7 @@ export default function DevScreenshotToggles({ themeColors }) {
             showCaret={false}
             skipHaptic
             accessibilityRole="switch"
-            accessibilityState={{ checked }}
+            accessibilityState={{ checked }} aria-checked={checked}
             rightContentPointerEvents="none"
             rightContent={<AppSwitch value={checked} onValueChange={toggle} themeColors={themeColors} interactive={false} />}
             themeColors={themeColors}

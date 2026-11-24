@@ -3,49 +3,111 @@ const Module = require('node:module');
 const path = require('node:path');
 const test = require('node:test');
 const babel = require('@babel/core');
+const React = require('react');
+const { act, create } = require('react-test-renderer');
 
-function loadShortcuts() {
-  const filename = path.resolve(__dirname, '../src/pages/Schedule/useScheduleShortcuts.js');
+global.IS_REACT_ACT_ENVIRONMENT = true;
+
+function load(relative, mocks) {
+  const filename = path.resolve(__dirname, '..', relative);
   const mod = new Module(filename, module);
   mod.filename = filename;
-  const mocks = { react: require('react'), 'react-native': { Platform: { OS: 'web' } } };
   mod.require = name => {
     assert.ok(name in mocks, name);
     return mocks[name];
   };
   mod._compile(babel.transformFileSync(filename, {
-    configFile: false, babelrc: false, plugins: ['@babel/plugin-transform-modules-commonjs'],
+    configFile: false, babelrc: false,
+    plugins: ['@babel/plugin-transform-modules-commonjs', '@babel/plugin-transform-react-jsx'],
   }).code, filename);
   return mod.exports;
 }
 
-const { getScheduleShortcut } = loadShortcuts();
-const key = (fields) => ({ key: '', code: '', defaultPrevented: false, altKey: false, ctrlKey: false, metaKey: false, shiftKey: false, ...fields });
-
-test('letters follow the physical key, so the Ukrainian layout triggers the same shortcuts', () => {
-  assert.equal(getScheduleShortcut(key({ key: 't', code: 'KeyT' })), 'today');
-  assert.equal(getScheduleShortcut(key({ key: 'е', code: 'KeyT' })), 'today');
-  assert.equal(getScheduleShortcut(key({ key: 'в', code: 'KeyD' })), 'day');
-  assert.equal(getScheduleShortcut(key({ key: 'ц', code: 'KeyW' })), 'week');
-  assert.equal(getScheduleShortcut(key({ key: 'т', code: 'KeyN' })), 'new');
-  assert.equal(getScheduleShortcut(key({ key: 'у', code: 'KeyE' })), 'edit');
-  assert.equal(getScheduleShortcut(key({ key: 'x', code: 'KeyX' })), null);
+const keyBindings = load('src/config/keyBindings.js', {});
+const keyShortcuts = load('src/utils/keyShortcuts.js', { '../config/keyBindings': keyBindings });
+const context = load('src/context/KeyBindingsContext.jsx', {
+  react: React, 'react-native': { Platform: { OS: 'web' } }, '../utils/keyShortcuts': keyShortcuts,
+});
+const { default: useScheduleShortcuts, SCHEDULE_SHORTCUTS } = load('src/pages/Schedule/useScheduleShortcuts.js', {
+  react: React, '../../context/KeyBindingsContext': context,
 });
 
-test('arrows move by period and Escape closes the details panel', () => {
-  assert.equal(getScheduleShortcut(key({ key: 'ArrowLeft', code: 'ArrowLeft' })), 'previous');
-  assert.equal(getScheduleShortcut(key({ key: 'ArrowRight', code: 'ArrowRight' })), 'next');
-  assert.equal(getScheduleShortcut(key({ key: 'ArrowUp', code: 'ArrowUp' })), null);
-  assert.equal(getScheduleShortcut(key({ key: 'Escape', code: 'Escape' })), 'close');
-  assert.equal(getScheduleShortcut(key({ key: '?', shiftKey: true })), 'help');
-});
+// One document for the provider's listener; every press reports whether the app took it.
+function setUpDocument() {
+  const listeners = new Set();
+  global.document = {
+    addEventListener: (type, listener) => type === 'keydown' && listeners.add(listener),
+    removeEventListener: (type, listener) => listeners.delete(listener),
+  };
+  return (code, fields = {}) => {
+    const event = {
+      code, key: '', ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, repeat: false, isComposing: false,
+      defaultPrevented: false, target: { tagName: 'BODY', closest: () => null }, ...fields,
+      preventDefault() { event.defaultPrevented = true; },
+    };
+    listeners.forEach(listener => listener(event));
+    return event.defaultPrevented;
+  };
+}
 
-test('browser and system combinations and keys already handled elsewhere are left alone', () => {
-  for (const modifier of ['altKey', 'ctrlKey', 'metaKey']) {
-    assert.equal(getScheduleShortcut(key({ key: 't', code: 'KeyT', [modifier]: true })), null, modifier);
-    assert.equal(getScheduleShortcut(key({ key: 'ArrowLeft', code: 'ArrowLeft', [modifier]: true })), null, modifier);
+async function mount(t, { overrides, focused = true } = {}) {
+  const press = setUpDocument();
+  const seen = [];
+  const navigation = { isFocused: () => focused };
+  function Screen() {
+    useScheduleShortcuts({ navigation, enabled: true, onShortcut: name => { seen.push(name); return name !== 'edit'; } });
+    return null;
   }
-  assert.equal(getScheduleShortcut(key({ key: 'T', code: 'KeyT', shiftKey: true })), null);
-  assert.equal(getScheduleShortcut(key({ key: 'ArrowRight', code: 'ArrowRight', shiftKey: true })), null);
-  assert.equal(getScheduleShortcut(key({ key: 'Escape', code: 'Escape', defaultPrevented: true })), null);
+  let tree;
+  await act(async () => {
+    tree = create(React.createElement(context.KeyBindingsProvider, { overrides }, React.createElement(Screen)));
+  });
+  t.after(() => act(async () => tree.unmount()));
+  return { press, seen };
+}
+
+test('every schedule action the user can bind reaches the schedule under its own name', () => {
+  const scheduleActions = keyBindings.KEY_BINDING_ACTIONS.filter(action => action.scope === 'schedule').map(action => action.id);
+  assert.deepEqual(Object.keys(SCHEDULE_SHORTCUTS).sort(), scheduleActions.sort());
+});
+
+test('letters follow the physical key, so the Ukrainian layout triggers the same shortcuts', async (t) => {
+  const { press, seen } = await mount(t);
+  for (const [code, key] of [['KeyT', 'е'], ['KeyD', 'в'], ['KeyW', 'ц'], ['KeyC', 'с'], ['KeyN', 'т']]) press(code, { key });
+  assert.deepEqual(seen, ['today', 'day', 'week', 'cycle', 'new']);
+  assert.equal(press('KeyX', { key: 'ч' }), false);
+});
+
+test('arrows move by period, Escape closes the details panel and Shift+/ shows the shortcuts', async (t) => {
+  const { press, seen } = await mount(t);
+  press('ArrowLeft');
+  press('ArrowRight', { repeat: true });
+  press('Escape');
+  press('Slash', { key: '?', shiftKey: true });
+  assert.equal(press('ArrowUp'), false);
+  assert.deepEqual(seen, ['previous', 'next', 'close', 'help']);
+});
+
+test('browser combinations, keys already handled, typing and a hidden tab are left alone', async (t) => {
+  const { press, seen } = await mount(t);
+  for (const modifier of ['altKey', 'ctrlKey', 'metaKey', 'shiftKey']) assert.equal(press('KeyT', { [modifier]: true }), false, modifier);
+  assert.equal(press('KeyT', { defaultPrevented: true }), true);
+  assert.equal(press('KeyT', { target: { tagName: 'INPUT', closest: () => null } }), false);
+  assert.equal(press('KeyT', { repeat: true }), false, 'holding a key runs it once');
+  assert.equal(press('KeyE'), false, 'a shortcut the schedule could not use lets the key go');
+  assert.deepEqual(seen, ['edit']);
+  const hidden = await mount(t, { focused: false });
+  assert.equal(hidden.press('KeyT'), false);
+  assert.deepEqual(hidden.seen, []);
+});
+
+test('the keys come from the saved bindings, and an action without keys never runs', async (t) => {
+  const { press, seen } = await mount(t, { overrides: { today: 'Ctrl+Alt+T', newClass: null, viewWeek: 'X W' } });
+  assert.equal(press('KeyT'), false);
+  assert.equal(press('KeyN'), false);
+  press('KeyT', { ctrlKey: true, altKey: true });
+  assert.equal(press('KeyW'), false);
+  assert.equal(press('KeyX'), true, 'the first step of a sequence waits');
+  press('KeyW');
+  assert.deepEqual(seen, ['today', 'week']);
 });

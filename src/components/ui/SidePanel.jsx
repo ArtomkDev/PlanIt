@@ -33,10 +33,10 @@ export const getSidePanelWidth = (kind = 'view', windowClass) => (
 // `appear="content"` keeps the frame in place and only fades the content in, for a panel that takes another's place.
 // A colored header passes `headerBackground` and `headerForeground`; `focusKey` moves focus into the panel
 // whenever it changes (on the web) and the opener gets it back when the panel closes. Focus lands on the panel
-// itself, so its shortcuts go to `onKeyDown`.
+// itself, so its shortcuts go to `onKeyDown`; `closeShortcut` names the key that closes it, for the close button's tooltip.
 export default function SidePanel({
   visible = true, appear = false, onExited, mode = 'docked', kind = 'view', windowClass, themeColors, title, subtitle,
-  headerLeft, headerBackground, headerForeground, onClose, closeAccessibilityLabel, footer, bottomInset = 0, contentKey,
+  headerLeft, headerBackground, headerForeground, onClose, closeAccessibilityLabel, closeShortcut, footer, bottomInset = 0, contentKey,
   focusKey, canFocus = true, onKeyDown, role = 'region', accessibilityLabel, testID, children,
 }) {
   const reduceMotion = useReducedMotionPreference();
@@ -151,6 +151,7 @@ export default function SidePanel({
               <CloseButton
                 themeColors={themeColors}
                 accessibilityLabel={closeAccessibilityLabel}
+                shortcut={closeShortcut}
                 onPress={onClose}
                 {...(colored ? { variant: 'onColor', iconColor: foreground } : null)}
               />

@@ -52,6 +52,7 @@ function baseMocks(os = 'ios') {
       Animated: { Value: class { stopAnimation() {} setValue() {} }, View: 'AnimatedView' },
       StyleSheet: { create: styles => styles, hairlineWidth: 1, absoluteFill: {} },
     },
+    '../../LessonScopeSelector': 'ScopeSelector',
     'phosphor-react-native': new Proxy({}, { get: (_, key) => key }),
     'react-native-svg': { __esModule: true, default: 'Svg', Circle: 'Circle', Defs: 'Defs', LinearGradient: 'LinearGradient', Path: 'Path', Stop: 'Stop' },
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ bottom: 24 }) },
@@ -76,7 +77,7 @@ function loadMain(dialog) {
     '../../../../../components/ui/GradientBackground': 'Gradient',
     '../../../../../components/attachments/AttachmentManager': 'Attachments',
     '../../../../../config/subjectIcons': { getIconComponent: () => 'SubjectIcon' },
-    '../../../../../services/notificationService': { NOTIFICATION_TYPES: {}, ensureNotificationPushPermissionsForType: async () => true },
+    '../../../../../hooks/useNotificationAccess': () => ({ enableNotifications: async () => true }),
   }).default;
 }
 
@@ -84,7 +85,7 @@ const mainProps = (overrides = {}) => ({
   themeColors: colors, selectedSubjectId: 'math', currentSubject: { id: 'math', name: 'Math' }, gradients: [],
   scopes: { type: 'global', location: 'global', people: 'local', materials: 'global', attachments: 'local' },
   instanceData: { timeMode: 'slot', slotNumber: 1 }, defaultTime: { start: '09:00', end: '10:00' }, recurrenceSelection: { mode: 'all', weeks: [1] },
-  scheduleRepeat: 1, currentWeekNumber: 1, getValueLabel: () => 'Value', getLabel: (_, id) => id, getArrayData: () => ({ array: [] }),
+  scheduleRepeat: 1, currentWeekNumber: 1, getScopedValue: () => 'Value', onScopedFieldChange() {}, getLabel: (_, id) => id, getArrayData: () => ({ array: [] }),
   setActivePicker: noop, onDirectEdit: noop, attachments: [], timeSlots: [{ number: 2, start: '10:00', end: '11:20', occupied: true }], onSlotChange: noop, ...overrides,
 });
 
@@ -156,7 +157,7 @@ function editorMocks({ os, windowClass, supportsWideLayout, schedule }) {
   const date = new Date(2026, 10, 2);
   return {
     ...baseMocks(os),
-    '@react-navigation/native': { usePreventRemove: noop },
+    '@react-navigation/native': { useNavigation: () => ({ dispatch: noop }), usePreventRemove: noop },
     '../../../context/ScheduleProvider': {
       useScheduleData: () => ({ lang: 'uk', global: {}, schedule }),
       useScheduleActions: () => ({ setScheduleDraft: noop }),

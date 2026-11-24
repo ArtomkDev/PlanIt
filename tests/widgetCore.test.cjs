@@ -687,6 +687,10 @@ test('widget lesson links restore nested navigation for cold and warm launches, 
   assert.equal(getStateFromPath('auth', config).routes[0].name, 'Auth');
   assert.equal(getStateFromPath('password-reset?oobCode=example', config).routes[0].name, 'PasswordReset');
   assert.equal(getStateFromPath('legal/privacy', config).routes[0].name, 'LegalDocument');
+  // Sign-in alerts open the device list above the settings overview.
+  const settings = getStateFromPath('settings/devices', config).routes[0].state.routes[0].state.routes[0];
+  assert.equal(settings.name, 'SettingsTab');
+  assert.deepEqual(settings.state.routes.map((item) => item.name), ['SettingsOverview', 'DeviceManagement']);
 });
 
 test('widget lesson links reject malformed data and resolve the intended day and slot', () => {

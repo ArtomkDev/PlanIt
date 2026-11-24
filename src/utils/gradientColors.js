@@ -2,7 +2,7 @@ import tinycolor from "tinycolor2";
 
 const DARK_FOREGROUND = "#111827";
 const LIGHT_FOREGROUND = "#ffffff";
-const WHITE_FOREGROUND_SWITCH_CONTRAST = 2.2;
+const WHITE_FOREGROUND_SWITCH_CONTRAST = 4.5;
 const MIN_DARK_FOREGROUND_CONTRAST = 4.5;
 const GRADIENT_CONTRAST_SAMPLE_COUNT = 11;
 const PERCEPTUAL_GRADIENT_SUBDIVISIONS = 6;
@@ -108,17 +108,14 @@ const computeReadableForeground = (background) => {
   const whiteContrasts = samples.map((color) => tinycolor.readability(LIGHT_FOREGROUND, color));
   const darkContrasts = samples.map((color) => tinycolor.readability(DARK_FOREGROUND, color));
 
-  // Cards are designed around white content. Switch to dark only when white is
-  // severely weak everywhere and dark remains readable over the entire surface.
-  // This prevents one bright stop from flipping otherwise vivid gradients.
-  const whiteIsSeverelyWeakEverywhere = whiteContrasts.every(
+  const whiteNeedsContrast = whiteContrasts.some(
     (contrast) => contrast < WHITE_FOREGROUND_SWITCH_CONTRAST,
   );
   const darkIsReadableEverywhere = darkContrasts.every(
     (contrast) => contrast >= MIN_DARK_FOREGROUND_CONTRAST,
   );
 
-  return whiteIsSeverelyWeakEverywhere && darkIsReadableEverywhere
+  return whiteNeedsContrast && darkIsReadableEverywhere
     ? DARK_FOREGROUND
     : LIGHT_FOREGROUND;
 };

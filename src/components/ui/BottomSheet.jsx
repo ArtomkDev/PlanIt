@@ -99,6 +99,9 @@ const BottomSheet = forwardRef(function BottomSheet(
   const { colors } = useAppTheme();
   const reduceMotion = useReducedMotionPreference();
   const visibleRef = useRef(visible);
+  const mountedRef = useRef(true);
+  const dismissFrameRef = useRef(null);
+  const pendingPresentRef = useRef(false);
   const phaseRef = useRef("idle");
   const dismissReasonRef = useRef(null);
   const headerRef = useRef(null);
@@ -132,7 +135,34 @@ const BottomSheet = forwardRef(function BottomSheet(
     restSpeedThreshold: 0.5,
   });
 
+  const attachModal = useCallback(node => {
+    modalRef.current = node;
+    if (node && pendingPresentRef.current && mountedRef.current && phaseRef.current === 'presented'
+      && presentationRef.current === 'sheet') {
+      pendingPresentRef.current = false;
+      node.present();
+    }
+  }, []);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      if (dismissFrameRef.current !== null) cancelAnimationFrame(dismissFrameRef.current);
+      mountedRef.current = false;
+      pendingPresentRef.current = false;
+      visibleRef.current = false;
+      phaseRef.current = 'idle';
+      unregisterSheet(sheetId);
+    };
+  }, [sheetId, unregisterSheet]);
+
   const present = useCallback(() => {
+    if (!mountedRef.current) return;
+    if (Platform.OS === 'web') {
+      [headerRef.current, contentRef.current].forEach(node => {
+        if (node?.inert) node.inert = false;
+      });
+    }
     phaseRef.current = "presented";
     dismissReasonRef.current = null;
     presentationRef.current = usesDialogs ? "dialog" : "sheet";
@@ -142,9 +172,11 @@ const BottomSheet = forwardRef(function BottomSheet(
     }
     registerSheet(sheetId, animatedIndex);
     if (presentationRef.current !== "dialog") {
+      pendingPresentRef.current = !modalRef.current;
       modalRef.current?.present();
       return;
     }
+    pendingPresentRef.current = false;
     const anchor = anchorRef?.current;
     setPopoverAnchor(null);
     setMeasuringAnchor(!!anchor?.measureInWindow);
@@ -192,9 +224,18 @@ const BottomSheet = forwardRef(function BottomSheet(
         setDialogState("closing");
       } else {
         modalRef.current?.dismiss();
+        // Gorhom can receive dismiss before its opening frame has mounted the sheet. A second call
+        // after that frame finishes the dismissal instead of leaving the page registered as inert.
+        if (Platform.OS === 'web' && animatedIndex.value < 0) {
+          dismissFrameRef.current = requestAnimationFrame(() => {
+            dismissFrameRef.current = null;
+            if (mountedRef.current && phaseRef.current === 'dismissing' && presentationRef.current === 'sheet'
+              && animatedIndex.value < 0) modalRef.current?.dismiss();
+          });
+        }
       }
     },
-    [sheetId, unregisterSheet]
+    [animatedIndex, sheetId, unregisterSheet]
   );
 
   const handleCloseRequest = useCallback(() => {
@@ -209,14 +250,15 @@ const BottomSheet = forwardRef(function BottomSheet(
     if (!visible) requestDismiss("controlled");
   }, [present, requestDismiss, visible]);
 
-  // Crossing the dialog breakpoint while open reopens the sheet in the other presentation.
+  // Resize switches presentation without waiting for an animation in the old viewport.
   useEffect(() => {
     if (phaseRef.current === "presented" && presentationRef.current !== (usesDialogs ? "dialog" : "sheet")) {
-      requestDismiss("controlled");
+      const oldModal = modalRef.current;
+      if (!usesDialogs) setDialogState('closed');
+      present();
+      if (usesDialogs) oldModal?.dismiss({ duration: 0 });
     }
-  }, [requestDismiss, usesDialogs]);
-
-  useEffect(() => () => unregisterSheet(sheetId), [sheetId, unregisterSheet]);
+  }, [present, usesDialogs]);
 
   useImperativeHandle(
     ref,
@@ -255,6 +297,9 @@ const BottomSheet = forwardRef(function BottomSheet(
   }, [handleCloseRequest, isTopSheet, sheetId, visible]);
 
   const handleDismiss = useCallback(() => {
+    if (!mountedRef.current || phaseRef.current === 'idle') return;
+    if (dismissFrameRef.current !== null) cancelAnimationFrame(dismissFrameRef.current);
+    dismissFrameRef.current = null;
     phaseRef.current = "idle";
     unregisterSheet(sheetId);
     const reason = dismissReasonRef.current;
@@ -280,6 +325,22 @@ const BottomSheet = forwardRef(function BottomSheet(
     if (opener?.isConnected && opener.focus) opener.focus({ preventScroll: true });
     handleDismiss();
   }, [handleDismiss]);
+
+  const handleSheetDismiss = useCallback(() => {
+    if (presentationRef.current === 'sheet') handleDismiss();
+  }, [handleDismiss]);
+
+  // Gorhom finishes a forced close at the closed position of the old window size and never reports it, which leaves
+  // the sheet's top visible in a taller window. A resize while closing drops that modal and completes the close here.
+  const [sheetModalKey, setSheetModalKey] = useState(0);
+  const windowSizeRef = useRef({ width, height });
+  useEffect(() => {
+    const resized = windowSizeRef.current.width !== width || windowSizeRef.current.height !== height;
+    windowSizeRef.current = { width, height };
+    if (!resized || phaseRef.current !== "dismissing" || presentationRef.current !== "sheet") return;
+    setSheetModalKey(key => key + 1);
+    handleDismiss();
+  }, [handleDismiss, height, width]);
 
   // The card enters once its anchor is measured, and the modal stays up until the card has left.
   const dialogPresence = usePresence(dialogState === "open" && !measuringAnchor, {
@@ -427,9 +488,10 @@ const BottomSheet = forwardRef(function BottomSheet(
   return (
     <>
       {dialog}
-      <BottomSheetModal
-        ref={modalRef}
-        name={testID}
+      {dialogState === 'closed' && <BottomSheetModal
+        key={sheetModalKey}
+        ref={attachModal}
+        name={sheetId}
         index={openIndex}
         animatedIndex={animatedIndex}
         snapPoints={resolvedSnapPoints}
@@ -460,7 +522,7 @@ const BottomSheet = forwardRef(function BottomSheet(
         accessibilityRole={null}
         accessibilityViewIsModal
         onChange={onChange}
-        onDismiss={handleDismiss}
+        onDismiss={handleSheetDismiss}
       >
         <View
           role={Platform.OS === 'web' ? 'dialog' : undefined}
@@ -473,7 +535,7 @@ const BottomSheet = forwardRef(function BottomSheet(
         >
           {children}
         </View>
-      </BottomSheetModal>
+      </BottomSheetModal>}
     </>
   );
 });

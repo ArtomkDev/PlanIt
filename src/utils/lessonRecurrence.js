@@ -1,4 +1,5 @@
 import {
+  buildScheduleSlots,
   buildLessonTimes,
   materializeScheduleLessons,
   getScheduleWeekNumbers,
@@ -138,6 +139,102 @@ export const getLessonRecurrenceSelection = (
     mode: weeks.length === getRepeatCount(schedule) ? "all" : "selected",
     weeks,
   };
+};
+
+export const getLessonSeriesContext = (schedule, dayIndex, weekNumber, lessonIndex) => {
+  const day = schedule?.schedule?.[dayIndex] || {};
+  const source = day[`week${weekNumber}`]?.[lessonIndex];
+  if (!source) return { selection: { mode: 'selected', weeks: [weekNumber] }, members: [] };
+  const selection = getLessonRecurrenceSelection(schedule, dayIndex, weekNumber, { index: lessonIndex, data: source });
+  const signature = getLessonSignature(source);
+  const members = getAllWeeks(schedule).flatMap(week => {
+    const lessons = day[`week${week}`] || [];
+    const index = selection.id
+      ? lessons.findIndex(item => getLessonSeriesId(item) === selection.id)
+      : findLegacySeriesMemberIndex(lessons, signature, lessonIndex);
+    return index < 0 ? [] : [{ week, index, lesson: lessons[index] }];
+  });
+  return { selection, members };
+};
+
+const tagLegacySeries = (schedule, dayIndex, context) => {
+  if (context.selection.id) return schedule;
+  const recurrence = { ...context.selection, id: createId() };
+  const day = { ...schedule.schedule[dayIndex] };
+  for (const member of context.members) {
+    const key = `week${member.week}`;
+    day[key] = [...day[key]];
+    const lesson = materializeScheduleLessons(schedule, day[key])[member.index];
+    day[key][member.index] = { ...lesson, recurrence };
+  }
+  const grid = [...schedule.schedule];
+  grid[dayIndex] = day;
+  return { ...schedule, schedule: grid };
+};
+
+export const applyLessonEdit = (schedule, options) => {
+  let source = schedule;
+  let placement = options;
+  const context = Number.isInteger(options.lessonIndex)
+    ? getLessonSeriesContext(schedule, options.dayIndex, options.weekNumber, options.lessonIndex) : null;
+  if (options.editScope === 'week' && Number.isInteger(options.lessonIndex)) {
+    if (!context.members.length) return options.preview ? { conflicts: [], canSwap: false } : schedule;
+    source = tagLegacySeries(schedule, options.dayIndex, context);
+    const day = { ...source.schedule[options.dayIndex] };
+    const sourceKey = `week${options.weekNumber}`;
+    const original = day[sourceKey]?.[options.lessonIndex];
+    if (!original) return options.preview ? { conflicts: [], canSwap: false } : schedule;
+    const originalRecurrence = original.recurrence;
+    const weeks = context.selection.weeks.filter(week => week !== options.weekNumber);
+    const recurrence = { ...originalRecurrence, id: options.editId || createId(), mode: 'selected', weeks: [options.weekNumber] };
+    for (const member of context.members) {
+      const key = `week${member.week}`;
+      day[key] = day[key].map((item, index) => index !== member.index ? item : {
+        ...item, recurrence: key === sourceKey ? recurrence : { ...item.recurrence, mode: 'selected', weeks },
+      });
+    }
+    const grid = [...source.schedule];
+    grid[options.dayIndex] = day;
+    source = { ...source, schedule: grid };
+    placement = { ...options, selection: recurrence, previousSelection: recurrence };
+  }
+  const replacesOwnOverride = conflict => context?.members.find(member => member.week === conflict.week)
+    ?.lesson?.recurrence?.overrides?.includes(getLessonSeriesId(conflict.lesson));
+  if (options.preview) {
+    const result = applyLessonRecurrence(source, placement);
+    return { ...result, conflicts: result.conflicts.filter(conflict => !replacesOwnOverride(conflict)) };
+  }
+  const conflictActions = { ...options.conflictActions };
+  if (options.lesson?.timeMode === 'slot') {
+    for (const slotNumber of options.slotNumbers || [options.lesson.slotNumber]) {
+      const preview = applyLessonRecurrence(source, { ...placement, lesson: { ...options.lesson, slotNumber }, preview: true });
+      if (preview.conflicts.length && preview.conflicts.every(replacesOwnOverride)) conflictActions[slotNumber] = 'replace';
+    }
+  }
+  const result = applyLessonSlotSelection(source, { ...placement, conflictActions });
+  if (result === source) return schedule;
+  if (options.editScope !== 'series' || !options.unchangedFields?.length || !context?.members.length) return result;
+  const editedIds = new Set((result.schedule[options.dayIndex]?.[`week${options.weekNumber}`] || []).filter(item => (
+    item.subjectId === options.lesson.subjectId && (options.lesson.timeMode === 'slot'
+      ? (options.slotNumbers || [options.lesson.slotNumber]).includes(item.slotNumber)
+      : item.startTime === options.lesson.startTime && item.endTime === options.lesson.endTime)
+  )).map(getLessonSeriesId));
+  const day = { ...result.schedule[options.dayIndex] };
+  for (const member of context.members) {
+    const key = `week${member.week}`;
+    day[key] = day[key].map(item => {
+      if (!editedIds.has(getLessonSeriesId(item))) return item;
+      const next = { ...item };
+      for (const field of options.unchangedFields) {
+        if (member.lesson[field] === undefined) delete next[field];
+        else next[field] = member.lesson[field];
+      }
+      return next;
+    });
+  }
+  const grid = [...result.schedule];
+  grid[options.dayIndex] = day;
+  return { ...result, schedule: grid };
 };
 
 const getLessonRange = (schedule, lessons, index) => {
@@ -421,6 +518,7 @@ export const applyLessonRecurrence = (schedule, options) => {
       if (!weekLessons[index]) continue;
       const conflictRange = getLessonRange(schedule, weekLessons, index);
       if (!rangesOverlap(candidateRange, conflictRange)) continue;
+      if (options.conflictAction === 'overlap') continue;
 
       if (options.conflictAction === 'replace') {
         const replacedSeries = normalizeLessonRecurrence(weekLessons[index].recurrence, schedule);
@@ -509,6 +607,32 @@ export const applyLessonRecurrence = (schedule, options) => {
     );
   }
   return nextSchedule;
+};
+
+export const applyLessonSlotSelection = (schedule, options) => {
+  if (options.lesson?.timeMode !== 'slot') return applyLessonRecurrence(schedule, options);
+  const slotNumbers = [...new Set(options.slotNumbers || [options.lesson.slotNumber])];
+  const slots = buildScheduleSlots(schedule?.start_time, schedule?.duration, schedule?.breaks, schedule?.slotDurations);
+  if (!slotNumbers.length || slotNumbers.some(number => !slots.some(slot => slot.number === number))) return schedule;
+
+  for (const slotNumber of slotNumbers) {
+    const preview = applyLessonRecurrence(schedule, {
+      ...options, lesson: { ...options.lesson, slotNumber }, preview: true,
+    });
+    const action = options.conflictActions?.[slotNumber];
+    if (preview.conflicts.length && action !== 'replace'
+      && !(action === 'swap' && slotNumbers.length === 1 && preview.canSwap)) return schedule;
+  }
+
+  // Keep task links on the edited series; each additional slot gets its own series.
+  return slotNumbers.reduce((current, slotNumber, index) => applyLessonRecurrence(current, {
+    ...options,
+    lesson: { ...options.lesson, slotNumber, ...(index > 0 ? { recurrence: undefined } : {}) },
+    lessonIndex: index === 0 ? options.lessonIndex : null,
+    selection: index === 0 ? options.selection : { ...options.selection, id: createId() },
+    previousSelection: index === 0 ? options.previousSelection : undefined,
+    conflictAction: options.conflictActions?.[slotNumber],
+  }), schedule);
 };
 
 const restoreOverridesForWeek = (schedule, day, weekNumber, overrideIds) => {
@@ -634,7 +758,11 @@ export const deleteLessonRecurrence = (schedule, options) => {
   if (!target) return schedule;
 
   const recurrence = normalizeLessonRecurrence(target.recurrence, schedule);
-  if (!recurrence) return null;
+  if (!recurrence) {
+    if (scope !== 'series') return null;
+    const context = getLessonSeriesContext(schedule, dayIndex, weekNumber, lessonIndex);
+    return deleteLessonRecurrence(tagLegacySeries(schedule, dayIndex, context), options);
+  }
 
   let nextDay = { ...beforeDay };
   const sourceByLesson = new Map();

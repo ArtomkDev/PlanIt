@@ -26,6 +26,7 @@ export default {
             Navigation: 'navigation',
             Language: 'language',
             General: 'general',
+            KeyboardShortcuts: 'keyboard',
             ResetDB: 'reset',
             AboutApp: 'about',
             LegalDocument: 'legal/:documentType',

@@ -1418,12 +1418,14 @@ export const captureAttachmentPhoto = async ({ currentCount = 0 } = {}) => {
   }
 };
 
-export const formatFileSize = (size) => {
+// Sizes read in the interface language ("20 МБ"); an empty size is blank unless zero is asked for.
+export const formatFileSize = (size, lang, showZero = false) => {
   const bytes = Number(size) || 0;
-  if (bytes <= 0) return "";
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(bytes < 10 * 1024 ? 1 : 0)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(bytes < 10 * 1024 * 1024 ? 1 : 0)} MB`;
+  const unit = (key) => t(`common.file_units.${key}`, lang);
+  if (bytes <= 0) return showZero ? `0 ${unit("b")}` : "";
+  if (bytes < 1024) return `${bytes} ${unit("b")}`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(bytes < 10 * 1024 ? 1 : 0)} ${unit("kb")}`;
+  return `${(bytes / (1024 * 1024)).toFixed(bytes < 10 * 1024 * 1024 ? 1 : 0)} ${unit("mb")}`;
 };
 
 export const formatAttachmentError = (error, lang) => {
@@ -1436,7 +1438,7 @@ export const formatAttachmentError = (error, lang) => {
   return interpolate(resolvedTemplate, {
     name: params.name || t("attachments.file", lang),
     max: params.max || "",
-    limit: formatFileSize(MAX_ATTACHMENT_SIZE_BYTES),
+    limit: formatFileSize(MAX_ATTACHMENT_SIZE_BYTES, lang),
   });
 };
 

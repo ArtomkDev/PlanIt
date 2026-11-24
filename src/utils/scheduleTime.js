@@ -1,4 +1,5 @@
 const DAY_MS = 24 * 60 * 60 * 1000;
+const DAY_MINUTES = 24 * 60;
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 export const MAX_SCHEDULE_WEEKS = 12;
@@ -47,6 +48,33 @@ export const getBreakDuration = (breaksArray, index) => {
   return Number(breaksArray[index % breaksArray.length]) || 0;
 };
 
+const isMinutesInRange = (value, minimum) => !(typeof value === "string" && !value.trim())
+  && Number.isInteger(Number(value)) && Number(value) >= minimum && Number(value) <= 600;
+
+// Lays out an explicit slot list, including slots that end after 23:59, so an editor can point at what does not fit.
+// Times stop after the first length or break that is out of range.
+export const describeScheduleSlots = (startTime, breaks = [], slotDurations = []) => {
+  let cursor = parseTimeToMinutes(startTime);
+  return slotDurations.map((duration, index) => {
+    const gap = breaks?.[index] ?? 0;
+    const durationValid = isMinutesInRange(duration, 1);
+    const breakValid = isMinutesInRange(gap, 0);
+    if (cursor === null || !durationValid) {
+      cursor = null;
+      return { number: index + 1, start: null, end: null, overflow: false, durationValid, breakValid };
+    }
+    const startMinutes = cursor;
+    const endMinutes = cursor + Number(duration);
+    cursor = breakValid ? endMinutes + Number(gap) : null;
+    return {
+      number: index + 1, start: formatMinutesToTime(startMinutes), end: formatMinutesToTime(endMinutes),
+      startMinutes, endMinutes, overflow: endMinutes >= DAY_MINUTES, durationValid, breakValid,
+    };
+  });
+};
+
+const countOverflow = (layout) => layout.filter((slot) => slot.overflow).length;
+
 export const buildScheduleSlots = (startTime, duration, breaks = [], slotDurations) => {
   let start = parseTimeToMinutes(startTime);
   const length = Number(duration);
@@ -54,17 +82,9 @@ export const buildScheduleSlots = (startTime, duration, breaks = [], slotDuratio
   const slots = [];
   if (Array.isArray(slotDurations)) {
     if (!slotDurations.length || slotDurations.length > MAX_LESSON_SLOTS) return [];
-    for (let index = 0; index < slotDurations.length; index += 1) {
-      const slotLength = Number(slotDurations[index]);
-      const gapValue = breaks[index] ?? 0;
-      const gap = Number(gapValue);
-      if (!Number.isInteger(slotLength) || slotLength < 1 || slotLength > 600
-        || (typeof gapValue === "string" && !gapValue.trim())
-        || !Number.isInteger(gap) || gap < 0 || gap > 600 || start + slotLength >= 24 * 60) return [];
-      slots.push({ number: index + 1, start: formatMinutesToTime(start), end: formatMinutesToTime(start + slotLength) });
-      start += slotLength + gap;
-    }
-    return slots;
+    const layout = describeScheduleSlots(startTime, breaks, slotDurations);
+    return layout.every((slot) => slot.start && slot.breakValid && !slot.overflow)
+      ? layout.map((slot) => ({ number: slot.number, start: slot.start, end: slot.end })) : [];
   }
   if (!Number.isFinite(length) || length <= 0) return [];
   while (slots.length < MAX_LESSON_SLOTS && start + length < 24 * 60) {
@@ -80,24 +100,54 @@ const DEFAULT_SLOT_BREAK = 10;
 
 // A schedule with an explicit slot list grows by slots like its last one, after the same break, until it has `total`.
 // A schedule that derives its slots from one duration already has them, and one that cannot grow is returned as is.
+const getGrowthBreak = (breaks) => {
+  const gap = Number(breaks[breaks.length - 1]);
+  return Number.isInteger(gap) && gap >= 0 ? gap : DEFAULT_SLOT_BREAK;
+};
+
+// One more slot like the last one, after `gap`; earlier missing breaks take that gap too.
+const growSlotList = (slotDurations, breaks, gap) => {
+  const last = slotDurations.length - 1;
+  const nextBreaks = [...breaks];
+  nextBreaks[last] = nextBreaks[last] ?? gap;
+  for (let index = 0; index < last; index += 1) nextBreaks[index] = nextBreaks[index] ?? nextBreaks[last];
+  return { slotDurations: [...slotDurations, slotDurations[last]], breaks: nextBreaks };
+};
+
 export const extendScheduleSlots = (schedule, total) => {
   const wanted = Math.min(Number(total) || 0, MAX_LESSON_SLOTS);
   if (!Array.isArray(schedule?.slotDurations) || schedule.slotDurations.length >= wanted) return schedule;
-  const slotDurations = [...schedule.slotDurations];
-  const breaks = [...(schedule.breaks || [])];
-  const gap = Number(breaks[breaks.length - 1]);
+  const gap = getGrowthBreak(schedule.breaks || []);
+  let slotDurations = schedule.slotDurations;
+  let breaks = schedule.breaks || [];
   while (slotDurations.length < wanted) {
-    const last = slotDurations.length - 1;
-    breaks[last] = breaks[last] ?? (Number.isInteger(gap) && gap >= 0 ? gap : DEFAULT_SLOT_BREAK);
-    for (let index = 0; index < last; index += 1) breaks[index] = breaks[index] ?? breaks[last];
-    slotDurations.push(slotDurations[last]);
-    const grown = buildScheduleSlots(schedule.start_time, schedule.duration, breaks, slotDurations);
-    if (grown.length < slotDurations.length) {
-      slotDurations.pop();
-      break;
-    }
+    const grown = growSlotList(slotDurations, breaks, gap);
+    breaks = grown.breaks;
+    if (buildScheduleSlots(schedule.start_time, schedule.duration, grown.breaks, grown.slotDurations).length < grown.slotDurations.length) break;
+    slotDurations = grown.slotDurations;
   }
-  return slotDurations.length === schedule.slotDurations.length ? schedule : { ...schedule, slotDurations, breaks };
+  return slotDurations === schedule.slotDurations ? schedule : { ...schedule, slotDurations, breaks };
+};
+
+// The slot that would come next when it no longer fits the day, so a grid can show why the schedule cannot grow.
+// A schedule without its own slot list repeats one duration with its breaks until the day ends.
+export const getSlotPastDayEnd = (schedule) => {
+  const breaks = schedule?.breaks || [];
+  if (!Array.isArray(schedule?.slotDurations)) {
+    const duration = Number(schedule?.duration) || 45;
+    const slots = buildScheduleSlots(schedule?.start_time || "08:30", duration, breaks);
+    if (!slots.length || slots.length >= MAX_LESSON_SLOTS) return null;
+    const startMinutes = parseTimeToMinutes(slots.at(-1).end) + Math.max(0, getBreakDuration(breaks, slots.length - 1));
+    const endMinutes = startMinutes + duration;
+    return endMinutes < DAY_MINUTES ? null : {
+      number: slots.length + 1, start: formatMinutesToTime(startMinutes), end: formatMinutesToTime(endMinutes),
+      startMinutes, endMinutes, overflow: true,
+    };
+  }
+  if (!schedule.slotDurations.length || schedule.slotDurations.length >= MAX_LESSON_SLOTS) return null;
+  const grown = growSlotList(schedule.slotDurations, breaks, getGrowthBreak(breaks));
+  const slot = describeScheduleSlots(schedule.start_time, grown.breaks, grown.slotDurations).at(-1);
+  return slot?.overflow ? slot : null;
 };
 
 export const buildLessonTimes = (startTime, duration, breaks, daySchedule, slotDurations) => {
@@ -160,20 +210,23 @@ export const appendScheduleSlot = (schedule) => {
   return buildScheduleSlots(next.start_time, next.duration, next.breaks, next.slotDurations).length ? next : null;
 };
 
+// An edit is kept when every slot stays in range and no more slots end after 23:59 than before,
+// so a draft that already runs past midnight can be repaired one step at a time.
 export const updateScheduleSlotTime = (timing, index, field, time) => {
-  const slots = buildScheduleSlots(timing.start_time, timing.duration, timing.breaks, timing.slotDurations);
+  const before = describeScheduleSlots(timing.start_time, timing.breaks, timing.slotDurations);
   const minutes = parseTimeToMinutes(time);
   if (minutes === null || !timing.slotDurations?.[index]) return null;
   const next = { ...timing, breaks: [...timing.breaks], slotDurations: [...timing.slotDurations] };
   if (index === 0 && field === "start") next.start_time = time;
-  else if (!slots[index]) return null;
+  else if (!before[index]?.start) return null;
   else if (field === "start") {
-    next.breaks[index - 1] = minutes - parseTimeToMinutes(slots[index - 1].end);
+    next.breaks[index - 1] = minutes - before[index - 1].endMinutes;
   } else if (field === "end") {
-    next.slotDurations[index] = minutes - parseTimeToMinutes(slots[index].start);
+    next.slotDurations[index] = minutes - before[index].startMinutes;
     if (index === 0) next.duration = next.slotDurations[0];
   } else return null;
-  return buildScheduleSlots(next.start_time, next.duration, next.breaks, next.slotDurations).length ? next : null;
+  const after = describeScheduleSlots(next.start_time, next.breaks, next.slotDurations);
+  return after.every((slot) => slot.start && slot.breakValid) && countOverflow(after) <= countOverflow(before) ? next : null;
 };
 
 // Resolve legacy positions before filtering or reordering so other lessons never move in time.

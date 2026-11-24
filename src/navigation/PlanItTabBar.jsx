@@ -225,6 +225,7 @@ function TabItem({
     <Pressable
       accessibilityRole="tab"
       accessibilityState={focused ? { selected: true } : {}}
+      aria-selected={focused}
       accessibilityLabel={options.tabBarAccessibilityLabel || label}
       hitSlop={6}
       onPressIn={() => animatePress(true)}

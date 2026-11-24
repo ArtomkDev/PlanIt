@@ -30,8 +30,8 @@ import {
 } from "../widgets/widgetService";
 import { getScheduleDataFingerprint, hasScheduleDataChanged } from "../utils/scheduleDataFingerprint";
 import {
-  cancelLessonRemindersForSchedule,
-  reconcileLessonRemindersForSchedule,
+  cancelScheduleNotifications,
+  reconcileScheduleNotifications,
 } from "../services/notificationService";
 import { setHapticsEnabled } from "../utils/haptics";
 import { deleteCloudAttachmentObject, getScheduleAttachmentFiles } from '../services/attachmentService';
@@ -753,7 +753,7 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
 
   useEffect(() => () => {
     const scheduleId = reminderScheduleIdRef.current;
-    if (scheduleId) cancelLessonRemindersForSchedule(scheduleId).catch(() => {});
+    if (scheduleId) cancelScheduleNotifications(scheduleId).catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -764,7 +764,7 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
     reminderScheduleIdRef.current = nextScheduleId;
 
     if (previousScheduleId && previousScheduleId !== nextScheduleId) {
-      cancelLessonRemindersForSchedule(previousScheduleId).catch(() => {});
+      cancelScheduleNotifications(previousScheduleId).catch(() => {});
     }
 
     const syncSeq = reminderSyncSeqRef.current + 1;
@@ -773,7 +773,7 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
 
     const timeoutId = setTimeout(() => {
       if (reminderSyncSeqRef.current !== syncSeq || !scheduleSnapshot) return;
-      reconcileLessonRemindersForSchedule(scheduleSnapshot, {
+      reconcileScheduleNotifications(scheduleSnapshot, {
         lang,
         notificationPreferences: mergedGlobal?.notificationPreferences,
       }).catch(() => {});
@@ -1421,7 +1421,7 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
     const activeSchedule = getActiveScheduleFromData(dataRef.current, devicePrefsRef.current);
     if (!activeSchedule) return;
 
-    reconcileLessonRemindersForSchedule(activeSchedule, {
+    reconcileScheduleNotifications(activeSchedule, {
       lang: devicePrefsRef.current.language || dataRef.current?.global?.language || lang,
       notificationPreferences: dataRef.current?.global?.notificationPreferences,
     }).catch(() => {});

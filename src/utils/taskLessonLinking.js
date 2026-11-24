@@ -121,9 +121,10 @@ export const formatLessonRefDate = (lessonRef, lang = "en") => {
   const parsed = new Date(`${ref.date}T00:00:00`);
   if (Number.isNaN(parsed.getTime())) return ref.date;
 
+  // "22 листопада" reads naturally; the short form gives "22 лист.".
   return parsed.toLocaleDateString(getLocale(lang), {
     day: "numeric",
-    month: "short",
+    month: "long",
   });
 };
 
@@ -137,10 +138,10 @@ export const formatLessonRefLabel = (lessonRef, lang = "en") => {
   else if (ref.weekKey) parts.push(ref.weekKey);
 
   if (ref.start || ref.end) {
-    parts.push([ref.start, ref.end].filter(Boolean).join(" - "));
+    parts.push([ref.start, ref.end].filter(Boolean).join(" – "));
   }
 
-  return parts.filter(Boolean).join(" - ");
+  return parts.filter(Boolean).join(" · ");
 };
 
 export const formatOccurrenceDayLabel = (dateInput, lang = "en") => {
@@ -164,7 +165,7 @@ export const formatOccurrenceDayLabel = (dateInput, lang = "en") => {
 };
 
 export const formatOccurrenceTimeLabel = (occurrence) => (
-  [occurrence?.timeInfo?.start, occurrence?.timeInfo?.end].filter(Boolean).join(" - ")
+  [occurrence?.timeInfo?.start, occurrence?.timeInfo?.end].filter(Boolean).join(" – ")
 );
 
 export const createTaskDateRef = (scheduleId, date, subjectId = null) => normalizeLessonRef({
@@ -276,7 +277,7 @@ export const buildTaskLessonOptions = (schedule, options = {}) => {
 
 export const resolveOccurrenceFromLessonRef = (schedule, lessonRef) => {
   const ref = normalizeLessonRef(lessonRef, schedule?.id);
-  if (!schedule?.id || !ref?.date) return null;
+  if (!schedule?.id || !ref?.date || ref.scheduleId !== schedule.id) return null;
 
   const date = parseLocalDate(ref.date);
   if (!date) return null;
@@ -289,13 +290,28 @@ export const resolveOccurrenceFromLessonRef = (schedule, lessonRef) => {
   });
 
   return occurrences.find((occurrence) => (
-    (!ref.weekKey || occurrence.weekKey === ref.weekKey)
+    (!ref.subjectId || occurrence.subjectId === ref.subjectId)
+    && (!ref.weekKey || occurrence.weekKey === ref.weekKey)
     && (ref.dayIndex === undefined || Number(occurrence.dayIndex) === Number(ref.dayIndex))
     && (
       (ref.seriesId && occurrence.seriesId === ref.seriesId)
       || (!ref.seriesId && Number(occurrence.lessonIndex) === Number(ref.lessonIndex))
     )
   )) || null;
+};
+
+export const refreshTaskLessonRef = (schedule, task) => {
+  const occurrence = resolveOccurrenceFromLessonRef(schedule, task?.lessonRef);
+  if (!occurrence) return task;
+  const lessonRef = { ...task.lessonRef, ...createLessonRefFromOccurrence(schedule, occurrence) };
+  return Object.keys(lessonRef).every(key => lessonRef[key] === task.lessonRef[key])
+    ? task : { ...task, lessonRef };
+};
+
+export const refreshScheduleTaskRefs = (schedule) => {
+  if (!Array.isArray(schedule?.tasks)) return schedule;
+  const tasks = schedule.tasks.map(task => refreshTaskLessonRef(schedule, task));
+  return tasks.every((task, index) => task === schedule.tasks[index]) ? schedule : { ...schedule, tasks };
 };
 
 export const resolveOccurrenceFromLessonContext = (schedule, lesson, dateInput = new Date()) => {

@@ -13,15 +13,25 @@ export const MIN_ROW_HEIGHT = 64;
 // Taller windows raise it, so a 1080 px screen does not leave its lower third empty.
 const MIN_ROW_CAP = 140;
 const ROW_CAP_SHARE = 5;
+// While the pointer stays this close to the bottom of the week, or below it, even outside the window, the week
+// asks for another row this often, so it keeps growing without the pointer having to move.
+export const GROW_EDGE = 40;
+export const GROW_INTERVAL = 220;
 const AUTO_SCROLL_EDGE = 56;
 const AUTO_SCROLL_MAX_STEP = 14;
+
+const getRowCap = (viewportHeight) => Math.max(MIN_ROW_CAP, Math.floor(viewportHeight / ROW_CAP_SHARE));
+
+// Enough rows to fill the window without stretching any card past its cap.
+export const getWeekGridFillRowCount = (viewportHeight) => Math.max(1, Math.ceil(
+  (viewportHeight - DAY_HEADER_HEIGHT - GRID_PADDING * 2) / (getRowCap(viewportHeight) + GRID_GAP),
+));
 
 // A slot and a class at its own time are rows alike, so they share the height by the same rule.
 export const getWeekGridRowHeights = (viewportHeight, rows) => {
   const available = viewportHeight - DAY_HEADER_HEIGHT - GRID_PADDING * 2 - GRID_GAP * rows.length;
-  const rowCap = Math.max(MIN_ROW_CAP, Math.floor(viewportHeight / ROW_CAP_SHARE));
   const height = viewportHeight && rows.length
-    ? Math.max(MIN_ROW_HEIGHT, Math.min(rowCap, Math.floor(available / rows.length)))
+    ? Math.max(MIN_ROW_HEIGHT, Math.min(getRowCap(viewportHeight), Math.floor(available / rows.length)))
     : MIN_ROW_HEIGHT;
   return rows.map(() => height);
 };

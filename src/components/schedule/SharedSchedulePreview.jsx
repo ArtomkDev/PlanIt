@@ -34,7 +34,7 @@ function Lesson({ lesson, themeColors, lang, showTime = true, fill = false, live
   return <View style={[styles.lesson, fill && styles.gridLesson, { backgroundColor: themeColors.backgroundColor2,
     borderColor: current ? themeColors.accentColor : themeColors.borderColor }]}>
     <TouchableOpacity accessibilityRole="button" accessibilityLabel={(live ? live.label + ', ' : '') + numberLabel + ', ' + lesson.time + ', ' + lesson.title}
-      accessibilityState={{ expanded }} onPress={() => setExpanded(value => !value)} disabled={!hasDetails} style={styles.lessonHead}>
+      accessibilityState={{ expanded }} aria-expanded={expanded} onPress={() => setExpanded(value => !value)} disabled={!hasDetails} style={styles.lessonHead}>
       <View style={styles.lessonText}>
         {!!live && <View style={[styles.liveBadge, current ? { backgroundColor: themeColors.accentColor }
           : { borderWidth: 1, borderColor: themeColors.borderColor }]}>
@@ -49,7 +49,7 @@ function Lesson({ lesson, themeColors, lang, showTime = true, fill = false, live
         <Text style={[styles.subject, { color: themeColors.textColor }]}>{lesson.title}</Text>
         {!!(lesson.type || lesson.location) && <Text style={[styles.meta, { color: themeColors.textColor2 }]}>{[lesson.type, lesson.location].filter(Boolean).join(' · ')}</Text>}
       </View>
-      {hasDetails && <Caret size={18} color={themeColors.textColor2} accessible={false} />}
+      {hasDetails && <Caret size={18} color={themeColors.textColor2} />}
     </TouchableOpacity>
     {expanded && <View style={[styles.details, { borderColor: themeColors.borderColor }]}>
       {!!lesson.teacher && <Text selectable style={[styles.meta, { color: themeColors.textColor2 }]}>{lesson.teacher}</Text>}
@@ -88,10 +88,10 @@ function LiveStatus({ live, now, multiWeek, shown, onOpen, themeColors, lang }) 
     style={[styles.liveStatus, { borderColor: themeColors.borderColor }]}>
     {/* One subject icon, as in the lesson viewer; the dot in the corner marks a class in progress. */}
     <View style={[styles.liveIcon, { backgroundColor: current ? themeColors.accentColor + '26' : themeColors.backgroundColor }]}>
-      {SubjectIcon ? <SubjectIcon size={22} weight="regular" color={themeColors.accentTextColor} accessible={false} />
+      {SubjectIcon ? <SubjectIcon size={22} weight="regular" color={themeColors.accentTextColor} />
         : current ? <View style={[styles.liveIconDot, { backgroundColor: themeColors.accentColor }]} />
-          : today ? <Clock size={18} weight="bold" color={themeColors.accentTextColor} accessible={false} />
-            : <CalendarCheck size={18} weight="bold" color={themeColors.accentTextColor} accessible={false} />}
+          : today ? <Clock size={18} weight="bold" color={themeColors.accentTextColor} />
+            : <CalendarCheck size={18} weight="bold" color={themeColors.accentTextColor} />}
       {current && !!SubjectIcon && <View style={[styles.liveCornerDot, { backgroundColor: themeColors.accentColor, borderColor: themeColors.backgroundColor2 }]} />}
     </View>
     <View style={styles.liveText}>
@@ -103,7 +103,7 @@ function LiveStatus({ live, now, multiWeek, shown, onOpen, themeColors, lang }) 
       </View>}
       {!!then && <Text style={[styles.liveMeta, { color: themeColors.textColor2 }]}>{then}</Text>}
     </View>
-    {!shown && <ArrowRight size={18} weight="bold" color={themeColors.accentTextColor} accessible={false} />}
+    {!shown && <ArrowRight size={18} weight="bold" color={themeColors.accentTextColor} />}
   </Container>;
 }
 
@@ -112,7 +112,7 @@ function WeekNumber({ week, selected, empty, onPress, themeColors, lang }) {
   const [hovered, setHovered] = useState(false);
   const emptyLabel = t('share.preview_week_empty', lang);
   return <Pressable accessibilityRole="button" accessibilityLabel={empty ? week.title + ', ' + emptyLabel : week.title}
-    accessibilityState={{ selected }} onPress={onPress} onHoverIn={() => setHovered(true)} onHoverOut={() => setHovered(false)}
+    accessibilityState={{ selected }} aria-selected={selected} onPress={onPress} onHoverIn={() => setHovered(true)} onHoverOut={() => setHovered(false)}
     style={({ pressed }) => [styles.weekNumber, { zIndex: hovered ? 1 : 0, opacity: pressed ? 0.7 : 1,
       borderStyle: empty && !selected ? 'dashed' : 'solid', borderColor: selected ? themeColors.accentColor : themeColors.borderColor,
       backgroundColor: selected ? themeColors.accentColor : 'transparent' }]}>
@@ -200,16 +200,16 @@ export default function SharedSchedulePreview({ schedule, lang, themeColors }) {
     setAutomatic(false);
     setSelection({ week: liveTarget.week, day: liveTarget.day, date: liveTarget.date });
   };
-  const autoButton = <TouchableOpacity accessibilityRole="button" accessibilityLabel={t('share.preview_auto', lang)} accessibilityState={{ selected: automatic }}
+  const autoButton = <TouchableOpacity accessibilityRole="button" accessibilityLabel={t('share.preview_auto', lang)} accessibilityState={{ selected: automatic }} aria-selected={automatic}
     onPress={() => { setSelection(getSharedSchedulePreviewSelection(schedule)); setAutomatic(true); }}
     style={[styles.autoButton, { borderColor: automatic ? themeColors.accentColor : themeColors.borderColor, backgroundColor: automatic ? themeColors.backgroundColor : 'transparent' }]}>
-    <ArrowClockwise size={16} weight="bold" color={themeColors.accentTextColor} accessible={false} />
+    <ArrowClockwise size={16} weight="bold" color={themeColors.accentTextColor} />
     <Text style={[styles.autoButtonText, { color: themeColors.accentTextColor }]}>{t('share.preview_auto', lang)}</Text>
   </TouchableOpacity>;
   const multiWeek = document.weeks.length > 1;
   // An empty week or schedule replaces the grid with one message, so day headers with zero classes never stand alone.
   const emptyState = (weekEmpty || !hasLessons) && <View style={[styles.emptyState, { borderColor: themeColors.borderColor }]}>
-    <CalendarBlank size={28} color={themeColors.textColor3 || themeColors.textColor2} accessible={false} />
+    <CalendarBlank size={28} color={themeColors.textColor3 || themeColors.textColor2} />
     <Text accessibilityRole="header" style={[styles.emptyTitle, { color: themeColors.textColor }]}>
       {hasLessons && multiWeek ? t('share.preview_week_no_lessons', lang, { week: week.number }) : document.empty}</Text>
     {hasLessons && multiWeek && <Text style={[styles.emptyHint, { color: themeColors.textColor2 }]}>{t('share.preview_week_empty_hint', lang)}</Text>}
@@ -235,7 +235,7 @@ export default function SharedSchedulePreview({ schedule, lang, themeColors }) {
     {!emptyState && !wide && <ScrollView ref={dayScroll} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.dayTabs}>
       {week.days.map(item => {
         const selected = item.index === day.index;
-        return <TouchableOpacity key={item.index} accessibilityRole="button" accessibilityState={{ selected }}
+        return <TouchableOpacity key={item.index} accessibilityRole="button" accessibilityState={{ selected }} aria-selected={selected}
           accessibilityLabel={isToday(item) ? item.title + ', ' + t('share.live_today', lang) : item.title}
           onLayout={event => {
             dayPositions.current[item.index] = event.nativeEvent.layout.x;

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import { Platform, View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import TextInput from './ui/AppTextInput';
 import { Bell, CheckSquare } from 'phosphor-react-native';
 import SettingsGroup from './ui/SettingsKit/SettingsGroup';
@@ -9,11 +9,11 @@ import { t } from '../utils/i18n';
 import { triggerHaptic } from '../utils/haptics';
 import { CUSTOM_REMINDER_FALLBACK_MINUTES, REMINDER_PRESET_MINUTES, clampReminderMinutes, getScheduleReminderSelectionId, normalizeScheduleReminder } from '../utils/reminderSettings';
 import { TASK_AUTO_LINK_MODES, getTaskAutoLinkMode } from '../utils/taskLessonLinking';
-import { NOTIFICATION_TYPES, ensureNotificationPushPermissionsForType } from '../services/notificationService';
-import { useAppDialog } from '../context/AppDialogContext';
+import { NOTIFICATION_TYPES } from '../config/notificationTypes';
+import useNotificationAccess from '../hooks/useNotificationAccess';
 
-export default function SchedulePreferencesEditor({ value, onChange, themeColors, lang, notificationPreferences, active = true }) {
-  const dialog = useAppDialog();
+export default function SchedulePreferencesEditor({ value, onChange, themeColors, lang, active = true }) {
+  const { enableNotifications } = useNotificationAccess();
   const [expanded, setExpanded] = useState(false);
   const [pending, setPending] = useState(false);
   const requestId = useRef(0);
@@ -36,20 +36,12 @@ export default function SchedulePreferencesEditor({ value, onChange, themeColors
     }
     setPending(true);
     try {
-      const permission = await ensureNotificationPushPermissionsForType(NOTIFICATION_TYPES.LESSON_REMINDER, {
-        request: true, notificationPreferences,
-      });
-      if (request !== requestId.current) return;
-      if (!permission.disabledByPreference && !permission.granted && permission.status !== 'unsupported') {
-        dialog.alert({ title: t('common.warning', lang), message: t('schedule.reminders.permission_denied', lang) });
-        return;
-      }
+      const allowed = await enableNotifications(NOTIFICATION_TYPES.LESSON_REMINDER);
+      if (request !== requestId.current || !allowed) return;
       const minutesBefore = clampReminderMinutes(id === 'custom' ? customMinutes : id, CUSTOM_REMINDER_FALLBACK_MINUTES);
       if (id === 'custom') setCustomMinutes(String(minutesBefore));
       triggerHaptic('toggleOn');
       onChange(prev => ({ ...prev, reminder: { enabled: true, minutesBefore } }));
-    } catch (_error) {
-      if (request === requestId.current) dialog.alert({ title: t('common.error', lang), message: t('common.action_failed', lang) });
     } finally {
       if (request === requestId.current) setPending(false);
     }
@@ -62,17 +54,18 @@ export default function SchedulePreferencesEditor({ value, onChange, themeColors
     <SettingsGroup themeColors={themeColors}>
       <SettingsRow label={t('schedule.reminders.title', lang)}
         value={reminder.enabled ? t('schedule.reminders.before_minutes', lang, { minutes: reminder.minutesBefore }) : t('schedule.reminders.off', lang)}
-        icon={Bell} themeColors={themeColors} onPress={() => setExpanded(!expanded)} accessibilityState={{ expanded }} />
+        desc={Platform.OS === 'web' ? t('schedule.reminders.web_hint', lang) : undefined}
+        icon={Bell} themeColors={themeColors} onPress={() => setExpanded(!expanded)} accessibilityState={{ expanded }} aria-expanded={expanded} />
       {expanded && <View style={styles.options}>
         <View style={styles.choices}>
           {[{ id: 'off', label: t('schedule.reminders.off', lang) },
-            ...REMINDER_PRESET_MINUTES.map(minutes => ({ id: String(minutes), label: String(minutes) })),
+            ...REMINDER_PRESET_MINUTES.map(minutes => ({ id: String(minutes), label: `${minutes} ${t('schedule.main_screen.minutes', lang)}` })),
             { id: 'custom', label: t('common.custom', lang) }].map(option => {
             const selected = selection === option.id;
             const disabled = pending && option.id !== 'off';
             return <TouchableOpacity key={option.id} accessibilityRole="radio" disabled={disabled}
-              accessibilityState={{ checked: selected, disabled, busy: pending }}
-              accessibilityLabel={option.id === 'off' || option.id === 'custom' ? option.label : t('schedule.reminders.before_minutes', lang, { minutes: option.label })}
+              accessibilityState={{ checked: selected, disabled, busy: pending }} aria-checked={selected} aria-disabled={disabled} aria-busy={pending}
+              accessibilityLabel={option.id === 'off' || option.id === 'custom' ? option.label : t('schedule.reminders.before_minutes', lang, { minutes: option.id })}
               onPress={() => changeReminder(option.id)} activeOpacity={0.7}
               style={[styles.choice, { opacity: disabled ? 0.5 : 1, backgroundColor: selected ? themeColors.accentColor : themeColors.backgroundColor, borderColor: selected ? themeColors.accentColor : themeColors.borderColor }]}>
               <Text style={[styles.choiceText, { color: selected ? themeColors.textOnAccent : themeColors.textColor }]}>{option.label}</Text>
@@ -94,7 +87,7 @@ export default function SchedulePreferencesEditor({ value, onChange, themeColors
       </View>}
       <SettingsRow label={t('settings.schedule_editor.task_auto_link', lang)} desc={t('settings.schedule_editor.task_auto_link_hint', lang)}
         icon={CheckSquare} themeColors={themeColors} showCaret={false} skipHaptic accessibilityRole="switch"
-        accessibilityState={{ checked: nextLesson }} rightContentPointerEvents="none" onPress={() => changeAutoLink(!nextLesson)}
+        accessibilityState={{ checked: nextLesson }} aria-checked={nextLesson} rightContentPointerEvents="none" onPress={() => changeAutoLink(!nextLesson)}
         rightContent={<AppSwitch accessibilityLabel={t('settings.schedule_editor.task_auto_link', lang)} value={nextLesson}
           onValueChange={changeAutoLink} themeColors={themeColors} interactive={false} />} />
     </SettingsGroup>

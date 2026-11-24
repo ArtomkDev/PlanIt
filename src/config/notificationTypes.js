@@ -1,14 +1,51 @@
-import { NOTIFICATION_TYPES } from "../services/notificationService";
+export const NOTIFICATION_TYPES = Object.freeze({
+  ACCOUNT_LOGIN: "account_login",
+  LESSON_REMINDER: "lesson_reminder",
+  DAILY_SUMMARY: "daily_summary",
+});
 
-export const NOTIFICATION_TYPE_CONFIG = [
-  {
-    type: NOTIFICATION_TYPES.ACCOUNT_LOGIN,
-    titleKey: "settings.notifications.types.account_login.title",
-    descKey: "settings.notifications.types.account_login.desc",
+// Every notification PlanIt shows: whether it is on by default, and the Android channel it uses.
+// Local types are scheduled on the device from the active schedule; the rest arrive as pushes.
+export const NOTIFICATION_TYPE_CONFIG = Object.freeze({
+  [NOTIFICATION_TYPES.LESSON_REMINDER]: {
+    defaultEnabled: true,
+    local: true,
+    channel: {
+      id: "lesson-reminders",
+      nameKey: "settings.notifications.types.lesson_reminder.title",
+      importance: "HIGH",
+    },
   },
-  {
-    type: NOTIFICATION_TYPES.LESSON_REMINDER,
-    titleKey: "settings.notifications.types.lesson_reminder.title",
-    descKey: "settings.notifications.types.lesson_reminder.desc",
+  [NOTIFICATION_TYPES.DAILY_SUMMARY]: {
+    defaultEnabled: false,
+    local: true,
+    channel: {
+      id: "daily-summary",
+      nameKey: "settings.notifications.types.daily_summary.title",
+      importance: "DEFAULT",
+    },
   },
-];
+  [NOTIFICATION_TYPES.ACCOUNT_LOGIN]: {
+    defaultEnabled: true,
+    local: false,
+    channel: {
+      id: "account-security",
+      nameKey: "settings.notifications.account_channel",
+      importance: "HIGH",
+    },
+  },
+});
+
+export const LOCAL_NOTIFICATION_TYPES = Object.freeze(
+  Object.keys(NOTIFICATION_TYPE_CONFIG).filter((type) => NOTIFICATION_TYPE_CONFIG[type].local)
+);
+
+export const DAILY_SUMMARY_DAYS = Object.freeze({
+  TODAY: "today",
+  TOMORROW: "tomorrow",
+});
+
+export const DEFAULT_DAILY_SUMMARY = Object.freeze({
+  time: "20:00",
+  day: DAILY_SUMMARY_DAYS.TOMORROW,
+});

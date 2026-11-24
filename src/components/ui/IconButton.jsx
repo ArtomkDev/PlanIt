@@ -1,9 +1,11 @@
 import React from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import MorphingLoader from './MorphingLoader';
+import { useHoverTip } from './HoverTip';
 import { getInteractionStyle, TINT_BORDER_ALPHA, TINT_FILL_ALPHA, WEB_TRANSITION } from './AppButton';
 import { CONTROL_HEIGHT, RADIUS } from '../../config/uiTokens';
 import { colorWithAlpha } from '../../utils/gradientColors';
+import { toAriaKeyShortcuts } from '../../utils/keyShortcuts';
 import { triggerHaptic } from '../../utils/haptics';
 
 const LOADER_SIZE = 22;
@@ -25,11 +27,16 @@ export const getIconButtonColors = (variant, colors, color) => {
 };
 
 // Extra props such as `aria-*` or `dataSet` go to the pressable; `children` render under the icon.
+// `shortcut` names the keys that do the same; on the web a hover shows them with the label (or `tooltip`).
 const IconButton = React.forwardRef(function IconButton({
   icon: Icon, onPress, accessibilityLabel, themeColors, variant = 'plain', color, size = CONTROL_HEIGHT.md, iconSize = 20,
-  iconWeight = 'regular', iconColor, disabled = false, loading = false, accessibilityState, haptic, style, children, ...rest
+  iconWeight = 'regular', iconColor, disabled = false, loading = false, accessibilityState, haptic, tooltip, shortcut, style,
+  children, ...rest
 }, ref) {
   const colors = getIconButtonColors(variant, themeColors, color);
+  const hoverTip = useHoverTip({
+    label: tooltip || (shortcut ? accessibilityLabel : undefined), shortcut, themeColors, disabled: disabled || loading,
+  });
   const press = () => {
     if (haptic) triggerHaptic(haptic);
     onPress?.();
@@ -38,10 +45,12 @@ const IconButton = React.forwardRef(function IconButton({
   return (
     <Pressable
       {...rest}
+      {...hoverTip.hoverProps}
+      {...(shortcut && { 'aria-keyshortcuts': toAriaKeyShortcuts(shortcut) })}
       ref={ref}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
-      accessibilityState={{ ...accessibilityState, disabled: disabled || loading, busy: loading }}
+      accessibilityState={{ ...accessibilityState, disabled: disabled || loading, busy: loading }} aria-disabled={disabled || loading} aria-busy={loading}
       disabled={disabled || loading}
       onPress={press}
       style={({ hovered, pressed }) => [
@@ -57,6 +66,7 @@ const IconButton = React.forwardRef(function IconButton({
         ? <View pointerEvents="none"><MorphingLoader size={LOADER_SIZE} /></View>
         : <Icon size={iconSize} color={iconColor || colors.icon} weight={iconWeight} />}
       {!loading && children}
+      {hoverTip.tip}
     </Pressable>
   );
 });

@@ -21,7 +21,7 @@ const TermsCheckbox = ({ acceptedTerms, onToggle, error, colors, lang, onOpenDoc
       <View style={styles.checkboxContainer}>
         <TouchableOpacity
           accessibilityRole="checkbox"
-          accessibilityState={{ checked: acceptedTerms, disabled }}
+          accessibilityState={{ checked: acceptedTerms, disabled }} aria-checked={acceptedTerms} aria-disabled={disabled}
           disabled={disabled}
           accessibilityLabel={t('auth.terms.accept_label', lang)}
           accessibilityHint={error}

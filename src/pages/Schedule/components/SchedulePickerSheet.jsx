@@ -160,7 +160,7 @@ export default function SchedulePickerSheet({
                   <View key={item.id} style={styles.popoverRow}>
                     <MenuItem
                       accessibilityRole="radio"
-                      accessibilityState={{ checked: isActive, selected: isActive }}
+                      accessibilityState={{ checked: isActive, selected: isActive }} aria-checked={isActive} aria-selected={isActive}
                       label={name}
                       themeColors={themeColors}
                       onPress={() => selectSchedule(item.id)}
@@ -196,7 +196,7 @@ export default function SchedulePickerSheet({
                   key={item.id}
                   accessibilityRole="radio"
                   accessibilityLabel={name}
-                  accessibilityState={{ checked: isActive, selected: isActive }}
+                  accessibilityState={{ checked: isActive, selected: isActive }} aria-checked={isActive} aria-selected={isActive}
                   onPress={() => selectSchedule(item.id)}
                   onLongPress={onEditSchedule ? () => handleEditSchedule(item.id) : undefined}
                   delayLongPress={450}

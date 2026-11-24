@@ -40,6 +40,7 @@ const SETTINGS_ROUTE_TITLE_KEYS = Object.freeze({
   Navigation: ['settings.menu.navigation.title', 'settings.layer.sidebar'],
   Language: 'settings.menu.language.title',
   General: 'settings.layer.general',
+  KeyboardShortcuts: 'settings.layer.keyboard',
   ResetDB: 'settings.menu.reset_db.title',
   DeviceManagement: 'settings.menu.devices.title',
   FileLibrary: 'settings.menu.files.title',

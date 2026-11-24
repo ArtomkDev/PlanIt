@@ -202,13 +202,13 @@ const motion = require('../src/config/motion.js');
 const presence = compileStrict('src/hooks/usePresence.js', { react: React, 'react-native': scheduleNative, '../config/motion': motion });
 
 async function mountSchedule(t, initialData = {}, initialIntent, {
-  placement = 'bottom', windowClass = 'compact', width = 1366, preferredScheduleView = 'week', reduceMotion = false,
+  placement = 'bottom', windowClass = 'compact', width = 1366, preferredScheduleView = 'week', reduceMotion = false, movePlan,
 } = {}) {
   let focused = true, headerRenders = 0, calendarRenders = 0;
   const listeners = new Set();
   const data = { schedule: { id: 'current' }, schedules: [], isLoading: false, isDevicePrefsReady: true,
     global: { theme: ['dark', 'cyan'] }, lang: 'uk', ...initialData };
-  const selections = [], params = [], moves = [];
+  const selections = [], params = [], moves = [], lessonMoves = [];
   const frames = new Map();
   let frameId = 0;
   const originalRequestFrame = global.requestAnimationFrame;
@@ -219,7 +219,7 @@ async function mountSchedule(t, initialData = {}, initialIntent, {
   let route = { params: { lessonViewIntent: initialIntent } };
   const setGlobalDraft = update => selections.push(update({}));
   const shared = { value: 0 };
-  const deletions = [];
+  const deletions = [], confirmations = [];
   let shortcuts = null;
   const scheduleDate = { visibleDate: null, request: null, setVisibleDate: date => { scheduleDate.visibleDate = date; } };
   const filename = path.resolve(__dirname, '../src/pages/Schedule/Schedule.jsx');
@@ -240,14 +240,19 @@ async function mountSchedule(t, initialData = {}, initialIntent, {
     },
     'phosphor-react-native': { Plus: 'Plus', CheckSquare: 'CheckSquare', Info: 'Info', PencilSimple: 'PencilSimple', Trash: 'Trash' },
     '../../utils/idGenerator': { generateId: () => 'moved-class' },
-    '../../utils/scheduleLessonMove': { moveScheduleLesson: () => {} },
+    '../../utils/scheduleLessonMove': { moveScheduleLesson: (schedule, ...args) => { lessonMoves.push(args); return { ...schedule, moved: true }; },
+      planLessonMove: () => movePlan || { status: 'available', context: { selection: { weeks: [1, 2] } } } },
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 24, bottom: 20, left: 0, right: 0 }) },
     'expo-linking': { getInitialURL: async () => null, addEventListener: () => ({ remove() {} }) },
     './useScheduleShortcuts': { __esModule: true, default: options => { shortcuts = options; } },
+    '../../context/KeyBindingsContext': { useKeyBindings: () => ({ viewDay: 'D', viewWeek: 'W', viewCycle: 'C' }) },
+    '../../config/keyBindings': { KEY_BINDING_ACTIONS: [] },
+    './useWeekEditMode': { __esModule: true, default: () => ({ editing: false, locked: false, toggle() {} }) },
+    './components/WeekEditButton': { __esModule: true, default: 'WeekEditButton', WeekEditHint: 'WeekEditHint' },
     '../../components/ui/ContextMenu': 'ContextMenu',
     '../../context/BottomSheetPresentationContext': { useBottomSheetPresentation: () => ({ hasPresentedSheets: false }) },
     '../../context/ScheduleDateContext': { useScheduleDate: () => scheduleDate },
-    '../../context/AppDialogContext': { useAppDialog: () => ({}) },
+    '../../context/AppDialogContext': { useAppDialog: () => ({ confirm: async options => { confirmations.push(options); return false; } }) },
     '../../hooks/useLessonDeletion': { __esModule: true, default: () => async (...args) => { deletions.push(args); return true; } },
     '../../hooks/useTaskActions': { __esModule: true, default: () => ({}) },
     './components/Header': { __esModule: true, default: props => { headerRenders++; return React.createElement('Header', props); } },
@@ -260,7 +265,7 @@ async function mountSchedule(t, initialData = {}, initialIntent, {
     '../../context/DayScheduleProvider': { DayScheduleProvider: 'DayProvider' },
     '../../context/NotificationDrawerContext': { useNotificationDrawer: () => ({ drawerProgress: shared }) },
     '../../context/ScheduleProvider': {
-      useScheduleData: () => data, useScheduleActions: () => ({ setGlobalDraft }),
+      useScheduleData: () => data, useScheduleActions: () => ({ setGlobalDraft, setScheduleDraft: update => { data.schedule = update(data.schedule); } }),
       useScheduleLayout: () => {
         const [view, setPreferredScheduleView] = React.useState(preferredScheduleView);
         return { tabBarHeight: 80, preferredScheduleView: view, setPreferredScheduleView };
@@ -275,6 +280,7 @@ async function mountSchedule(t, initialData = {}, initialIntent, {
     },
     '../../components/ui/TabSwitcher': 'TabSwitcher',
     './components/LessonEditor': { __esModule: true, default: 'Editor' },
+    './components/LessonMoveSheet': { __esModule: true, default: 'MoveSheet' },
     '../../utils/scheduleWeekGrid': { buildWeekGrid: (_schedule, weekStart) => ({
       weekStart,
       days: Array.from({ length: 6 }, (_, dayIndex) => ({
@@ -292,7 +298,7 @@ async function mountSchedule(t, initialData = {}, initialIntent, {
       normalizeLessonRef: ref => ref,
       resolveOccurrenceFromLessonRef: (schedule, ref) => schedule.occurrences?.[ref.lessonIndex],
       createLessonRefForDate: () => null,
-    }, '../../utils/haptics': {}, '../../utils/i18n': { t: key => key },
+    }, '../../utils/haptics': { triggerHaptic() {} }, '../../utils/i18n': { t: key => key },
     '../../config/layoutMetrics': { ...layoutMetrics, getScheduleHeaderHeight: () => 100 },
     './dayNavigation': { normalizeCalendarDate: date => new Date(date), getCalendarDayNumber: () => 1, getCalendarDayKey: date => date.toDateString() },
   };
@@ -312,7 +318,7 @@ async function mountSchedule(t, initialData = {}, initialIntent, {
     global.cancelAnimationFrame = originalCancelFrame;
   });
   return {
-    tree, data, selections, params, moves, deletions, scheduleDate,
+    tree, data, selections, params, moves, lessonMoves, deletions, confirmations, scheduleDate,
     resize: async layout => {
       ({ width, placement, windowClass } = layout);
       await act(async () => tree.update(element()));
@@ -461,27 +467,53 @@ test('details closed by another day keep the class they showed while they leave'
   assert.deepEqual([panel().props.visible, panel().props.lesson.subjectId], [false, 'math']);
 });
 
-test('choosing a class to move shows the move bar until the move is cancelled or done', async t => {
+test('choosing a class to move opens the destination and scope form, and Escape cancels it', async t => {
   const screen = await mountSchedule(t, {}, undefined, { placement: 'sidebar', windowClass: 'large' });
   const grid = () => screen.tree.root.findByType('WeekGrid');
-  const bar = () => screen.tree.root.findAll(node => node.type === 'Text' && node.props.children === 'schedule.week_grid.choose_slot')
-    .map(text => text.parent);
+  const sheets = () => screen.tree.root.findAllByType('MoveSheet');
   const wednesday = grid().props.grid.days[2].date;
   const lesson = { index: 2, subjectId: 'math', subject: { name: 'Math' } };
-  assert.equal(bar().length, 0);
+  assert.equal(sheets().length, 0);
 
   await act(async () => grid().props.onLessonPress(wednesday, lesson));
   const panel = screen.tree.root.findAllByType('Viewer').find(viewer => viewer.props.presentation === 'panel');
   await act(async () => panel.props.onMove());
-  assert.equal(bar().length, 1);
-  assert.equal(grid().props.movingLesson.lesson, lesson);
-  const style = Object.assign({}, ...bar()[0].props.style.flat());
-  assert.deepEqual(style.transform[0].translateY.outputRange, [-8, 0], 'it drops in 8 px from under the toolbar');
-  assert.equal(style.opacity.value, 1);
+  assert.equal(sheets().length, 1);
+  assert.equal(sheets()[0].props.draft.source.lesson, lesson);
+  assert.equal(typeof sheets()[0].props.onMove, 'function');
 
   assert.equal(await screen.shortcut('close'), true, 'Escape cancels the move first');
-  assert.equal(bar().length, 0);
-  assert.equal(grid().props.movingLesson, null);
+  assert.equal(sheets().length, 0);
+});
+
+for (const movePlan of [
+  { status: 'available', context: { selection: { weeks: [1] } } },
+  { status: 'available', context: { selection: { weeks: [1, 2] } } },
+  { status: 'blocked', canOverlap: true },
+]) {
+test(`a dropped class ${movePlan.status === 'available' && movePlan.context.selection.weeks.length === 1 ? 'moves directly when no choice is needed' : 'asks for the scope or conflict decision'}`, async t => {
+  const screen = await mountSchedule(t, {}, undefined, { placement: 'sidebar', windowClass: 'large', movePlan });
+  const grid = screen.tree.root.findByType('WeekGrid');
+  const source = { date: grid.props.grid.days[0].date, lesson: { index: 0, subjectId: 'math' } };
+  const targetDate = grid.props.grid.days[1].date, target = { slotNumber: 2 };
+  await act(async () => grid.props.onLessonDrop(source, targetDate, target));
+  const immediate = movePlan.status === 'available' && movePlan.context.selection.weeks.length === 1;
+  assert.equal(screen.tree.root.findAllByType('MoveSheet').length, immediate ? 0 : 1);
+  assert.equal(screen.lessonMoves.length, immediate ? 1 : 0);
+  if (immediate) assert.deepEqual(screen.lessonMoves[0], [source, targetDate, target, 'moved-class', 'week', undefined]);
+});
+}
+
+test('swapping classes confirms the affected cycle weeks before changing the schedule', async t => {
+  const screen = await mountSchedule(t, {}, undefined, { placement: 'sidebar', windowClass: 'large' });
+  const grid = screen.tree.root.findByType('WeekGrid');
+  const first = { date: grid.props.grid.days[0].date, lesson: { subjectId: 'math', timeInfo: { start: '08:30', end: '09:15' } } };
+  const second = { date: grid.props.grid.days[1].date, lesson: { subjectId: 'physics', timeInfo: { start: '09:25', end: '10:10' } } };
+  await act(async () => grid.props.onLessonSwap(first, second));
+  assert.equal(screen.confirmations.length, 1);
+  assert.equal(screen.confirmations[0].title, 'schedule.scope.swap_title');
+  assert.ok(screen.confirmations[0].message.includes('schedule.scope.swap_hint'));
+  assert.deepEqual(screen.data.schedule, { id: 'current' });
 });
 
 test('the week keyboard and context menu reach every class action', async t => {

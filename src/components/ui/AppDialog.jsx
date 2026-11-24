@@ -38,7 +38,9 @@ export default function AppDialog({ dialog, visible, themeColors, reduceMotion, 
     return () => document.removeEventListener("keydown", onKeyDown, true);
   }, [onDismiss, visible]);
 
-  if (!dialog) return null;
+  // react-native-web appends a modal's layer to the page when the Modal mounts and keeps it there, so a
+  // dialog that stayed mounted after its first use would paint under any sheet opened later.
+  if (!dialog || (Platform.OS === "web" && !mounted)) return null;
 
   const initialFocusAction = actions.find((action) => action.style === "cancel") || actions[0];
 

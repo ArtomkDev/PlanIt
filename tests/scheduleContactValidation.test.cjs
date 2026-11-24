@@ -25,7 +25,7 @@ Module._extensions['.js'] = (targetModule, filename) => {
   targetModule._compile(transformed, filename);
 };
 
-const { sanitizeSharedSchedule, sanitizeImportedSchedule, sanitizeSharedScheduleForPreview } = require('../src/utils/scheduleValidation.js');
+const { createScheduleBackup, sanitizeSharedSchedule, sanitizeImportedSchedule, sanitizeSharedScheduleForPreview } = require('../src/utils/scheduleValidation.js');
 Module._extensions['.js'] = originalLoader;
 Module._load = originalModuleLoad;
 
@@ -219,4 +219,63 @@ test('sharing and reimporting sparse schedules preserves slot numbers and custom
   assert.equal(result.schedule[0].week1[1].startTime, '15:10');
   assert.equal(result.schedule[0].week1[1].timeMode, 'custom');
   assert.deepEqual(sanitizeSharedSchedule(result).schedule, result.schedule);
+});
+
+
+test('backup round trip preserves cycle timing, task dates and links without file attachments', () => {
+  const input = { ...baseSchedule, id: 'original', repeat: 2, taskAutoLinkMode: 'selected', slotDurations: [50, 80], breaks: [0],
+    subjects: [{ id: 'math', name: 'Математика', fullName: 'Вища математика', room: '203', attachments: [{ id: 'private-file' }] }],
+    links: [{ id: 'course', name: 'Курс', url: 'https://example.org' }],
+    schedule: [{ week1: [{ subjectId: 'math', timeMode: 'slot', slotNumber: 2, recurrence: { id: 'series', mode: 'all', weeks: [1, 2] } }],
+      week2: [{ subjectId: 'math', timeMode: 'slot', slotNumber: 2, recurrence: { id: 'series', mode: 'all', weeks: [1, 2] } }] }],
+    tasks: [{ id: 'task', text: 'Підготувати звіт', subjectId: 'math', completed: true, createdAt: 100, updatedAt: 120, links: ['course'],
+      attachments: [{ id: 'private-task-file' }], lessonRef: { scheduleId: 'original', subjectId: 'math', date: '2026-08-24', weekKey: 'week1', dayIndex: 0,
+        lessonIndex: 0, seriesId: 'series', start: '08:30', end: '09:15' } }],
+  };
+  const before = JSON.stringify(input);
+  const backup = createScheduleBackup(input, 200);
+  const restored = sanitizeImportedSchedule(JSON.parse(JSON.stringify(backup)), 200);
+  assert.equal(JSON.stringify(input), before);
+  assert.notEqual(restored.id, input.id);
+  assert.deepEqual(restored.schedule, backup.schedule);
+  assert.deepEqual(restored.slotDurations, [50, 80]);
+  assert.deepEqual(restored.breaks, [0]);
+  assert.equal(restored.repeat, 2);
+  assert.equal(restored.subjects[0].fullName, 'Вища математика');
+  assert.equal(restored.taskAutoLinkMode, 'selected');
+  assert.notEqual(restored.tasks[0].id, 'task');
+  assert.equal(restored.tasks[0].text, 'Підготувати звіт');
+  assert.equal(restored.tasks[0].completed, true);
+  assert.deepEqual(restored.tasks[0].links, ['course']);
+  assert.equal(restored.tasks[0].lessonRef.scheduleId, restored.id);
+  assert.equal(restored.tasks[0].lessonRef.date, '2026-08-24');
+  assert.equal(restored.tasks[0].lessonRef.start, '09:20');
+  assert.equal(restored.tasks[0].lessonRef.end, '10:40');
+  assert.doesNotMatch(JSON.stringify(backup), /private-file|private-task-file|attachments/);
+});
+
+test('empty backups restore and unknown versions are rejected', () => {
+  const backup = createScheduleBackup({ id: 'empty', name: 'Порожній', repeat: 1 }, 200);
+  const restored = sanitizeImportedSchedule(backup, 200);
+  assert.deepEqual(restored.tasks, []);
+  assert.deepEqual(restored.schedule, []);
+  assert.throws(() => sanitizeImportedSchedule({ ...backup, planitBackupVersion: 2 }), /invalid_shared_schedule/);
+});
+
+test('backup sanitization remaps compacted lesson indices and never links foreign or missing classes', () => {
+  const input = { ...baseSchedule, id: 'source', subjects: [{ id: 'math', name: 'Math' }], schedule: [{ week1: [null, 'math'] }],
+    tasks: [
+      { id: 'valid', text: 'Valid', subjectId: 'math', lessonRef: { scheduleId: 'source', date: '2026-08-24', weekKey: 'week1', dayIndex: 0, lessonIndex: 1 } },
+      { id: 'missing', text: 'Missing', lessonRef: { scheduleId: 'source', date: '2026-08-24', lessonIndex: 4 } },
+      { id: 'foreign', text: 'Foreign', lessonRef: { scheduleId: 'other', date: '2026-08-24', lessonIndex: 1 } },
+      { id: 'invalid', text: 'Invalid date', lessonRef: { scheduleId: 'source', date: '2026-02-31', lessonIndex: 1 } },
+    ],
+  };
+  const restored = sanitizeImportedSchedule(createScheduleBackup(input));
+  assert.equal(restored.tasks[0].lessonRef.lessonIndex, 0);
+  assert.equal(restored.tasks[0].lessonRef.start, '09:15');
+  assert.equal(restored.tasks[1].lessonRef.date, '2026-08-24');
+  assert.equal(restored.tasks[1].lessonRef.lessonIndex, undefined);
+  assert.equal(restored.tasks[2].lessonRef, undefined);
+  assert.equal(restored.tasks[3].lessonRef, undefined);
 });

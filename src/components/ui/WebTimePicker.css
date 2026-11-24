@@ -1,0 +1,324 @@
+.planit-time-trigger, .planit-time-dialog button, .planit-time-option span {
+  box-sizing: border-box;
+  min-height: var(--time-control-height);
+  border: 1px solid var(--time-border);
+  border-radius: var(--time-radius);
+  background: var(--time-control);
+  color: var(--time-text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.planit-time-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 10px;
+  font-family: system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.planit-time-trigger svg {
+  flex: none;
+  color: var(--time-muted);
+}
+.planit-time-dialog {
+  --time-viewport-height: 100vh;
+  --time-max-height: calc(var(--time-viewport-height) - 24px);
+  box-sizing: border-box;
+  width: min(536px, calc(100% - 32px));
+  max-width: none;
+  max-height: var(--time-max-height);
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--time-border);
+  border-radius: var(--time-surface-radius);
+  background: var(--time-surface);
+  color: var(--time-text);
+  box-shadow: var(--time-shadow);
+  font-family: system-ui, sans-serif;
+}
+@supports (height: 100dvh) {
+  .planit-time-dialog {
+    --time-viewport-height: 100dvh;
+  }
+}
+.planit-time-dialog::backdrop {
+  background: var(--time-scrim);
+}
+.planit-time-dialog form {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(var(--time-max-height) - 2px);
+  margin: 0;
+}
+.planit-time-body {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 0 16px 16px;
+}
+.planit-time-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px;
+}
+.planit-time-heading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.planit-time-heading svg {
+  flex: none;
+  box-sizing: content-box;
+  padding: 8px;
+  border-radius: var(--time-radius);
+  background: var(--time-selected);
+  color: var(--time-accent-text);
+}
+.planit-time-heading h2 {
+  min-width: 0;
+  margin: 0;
+  font-size: 20px;
+  line-height: 1.25;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+.planit-time-entry {
+  display: grid;
+  flex: 0 0 min(44%, 138px);
+  min-width: 0;
+  gap: 4px;
+  color: var(--time-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+.planit-time-entry-control {
+  position: relative;
+}
+.planit-time-entry-control svg {
+  pointer-events: none;
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-end: 10px;
+  transform: translateY(-50%);
+}
+.planit-time-input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: var(--time-control-height);
+  padding-block: 0;
+  padding-inline: 10px 32px;
+  border: 1px solid var(--time-border);
+  border-radius: var(--time-radius);
+  background: var(--time-control);
+  color: var(--time-text);
+  font: 700 24px/1 system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.planit-time-input[aria-invalid="true"] {
+  border-color: var(--time-danger);
+}
+.planit-time-part-buttons {
+  display: none;
+}
+.planit-time-groups {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: 12px;
+}
+.planit-time-group {
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+}
+.planit-time-group legend {
+  padding: 0;
+  margin-bottom: 8px;
+  color: var(--time-muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+.planit-time-options {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 3px;
+  padding: 4px;
+  border: 1px solid var(--time-border);
+  border-radius: var(--time-radius);
+  background: var(--time-control);
+}
+.planit-time-group + .planit-time-group .planit-time-options {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.planit-time-option {
+  position: relative;
+}
+.planit-time-option input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: 0;
+  clip-path: inset(50%);
+}
+.planit-time-option span {
+  display: grid;
+  place-items: center;
+  border-color: transparent;
+  background: transparent;
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+.planit-time-option input:checked + span {
+  background: var(--time-accent);
+  border-color: var(--time-accent);
+  color: var(--time-on-accent);
+  font-weight: 750;
+}
+.planit-time-footer {
+  display: grid;
+  gap: 8px;
+  padding: 10px 16px 16px;
+  border-top: 1px solid var(--time-border);
+}
+.planit-time-footer p {
+  margin: 0;
+  color: var(--time-danger);
+  font-size: 13px;
+  line-height: 1.35;
+}
+.planit-time-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.planit-time-actions button {
+  min-width: 100px;
+  padding: 0 14px;
+  font-size: 14px;
+}
+.planit-time-actions button[type="submit"] {
+  border-color: var(--time-accent);
+  background: var(--time-accent);
+  color: var(--time-on-accent);
+}
+@media (hover: hover) and (pointer: fine) {
+  .planit-time-trigger:hover, .planit-time-actions button[type="button"]:hover,
+  .planit-time-part-buttons button[aria-pressed="false"]:hover,
+  .planit-time-option:hover input:not(:checked) + span {
+    background: var(--time-hover);
+  }
+  .planit-time-actions button[type="submit"]:hover {
+    filter: brightness(0.92);
+  }
+}
+.planit-time-trigger:active, .planit-time-dialog button:active, .planit-time-option:active span {
+  opacity: 0.75;
+}
+.planit-time-trigger:focus-visible, .planit-time-dialog :is(input, button):focus-visible,
+.planit-time-option input:focus-visible + span {
+  outline: 2px solid var(--planit-focus-ring, currentColor);
+  outline-offset: 1px;
+}
+@media (max-width: 599px) {
+  .planit-time-dialog {
+    --time-safe-bottom: max(8px, env(safe-area-inset-bottom));
+    --time-max-height: calc(var(--time-visible-height, var(--time-viewport-height)) - 8px - var(--time-safe-bottom));
+    inset: auto 8px calc(var(--time-visible-bottom, 0px) + var(--time-safe-bottom)) 8px;
+    width: auto;
+    margin: 0;
+  }
+  .planit-time-header {
+    gap: 12px;
+    padding: 12px 12px 10px;
+  }
+  .planit-time-heading h2 {
+    font-size: 18px;
+  }
+  .planit-time-heading svg {
+    display: none;
+  }
+  .planit-time-part-buttons {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+    padding: 0 10px 8px;
+  }
+  .planit-time-part-buttons button {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+    padding: 5px 10px;
+    font-size: 13px;
+    overflow-wrap: anywhere;
+  }
+  .planit-time-part-buttons strong {
+    font-size: 16px;
+    font-variant-numeric: tabular-nums;
+  }
+  .planit-time-part-buttons button[aria-pressed="true"] {
+    border-color: var(--time-accent);
+    background: var(--time-selected);
+    color: var(--time-accent-text);
+  }
+  .planit-time-body {
+    padding: 3px 10px 10px;
+  }
+  .planit-time-groups {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .planit-time-groups[data-part="hours"] .planit-time-group[data-part="minutes"],
+  .planit-time-groups[data-part="minutes"] .planit-time-group[data-part="hours"] {
+    display: none;
+  }
+  .planit-time-group legend {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    clip-path: inset(50%);
+  }
+  .planit-time-options {
+    padding: 0;
+    border: 0;
+    background: none;
+  }
+  .planit-time-option input:not(:checked) + span {
+    background: var(--time-control);
+  }
+  .planit-time-footer {
+    padding: 10px 10px 12px;
+  }
+  .planit-time-actions button {
+    flex: 1;
+    min-width: 0;
+  }
+}
+@media (max-width: 599px) and (max-height: 440px) {
+  .planit-time-group[data-part="minutes"] .planit-time-options {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+@media (max-width: 319px) {
+  .planit-time-input {
+    padding-inline: 8px 26px;
+    font-size: 22px;
+  }
+  .planit-time-group[data-part="hours"] .planit-time-options {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+}
+@media (forced-colors: active) {
+  .planit-time-option input:checked + span, .planit-time-part-buttons button[aria-pressed="true"] {
+    border: 2px solid Highlight;
+    color: Highlight;
+  }
+}

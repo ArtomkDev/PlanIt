@@ -5,14 +5,29 @@ import {
   calculateScheduleWeek,
   getScheduleDayIndex,
   getScheduleDayLessons,
+  parseTimeToMinutes,
   prepareScheduleDays,
 } from "./scheduleTime";
-import { applyLessonRecurrence, getLessonSeriesId } from "./lessonRecurrence";
+import { applyLessonRecurrence, getLessonSeriesContext, getLessonSeriesId } from "./lessonRecurrence";
 import { deleteScheduleLesson } from "./scheduleDeletion";
 import { hasScheduleDataChanged } from "./scheduleDataFingerprint";
 import { createLessonRefForDate } from "./taskLessonLinking";
 
 const DAY_MS = 86400000;
+const MOVE_FIELDS = ['schedule', 'tasks', 'slotDurations', 'breaks'];
+
+export const canUndoLessonMove = (schedule, change) => Boolean(change && schedule?.id === change.after.id
+  && MOVE_FIELDS.every(field => !hasScheduleDataChanged(schedule[field], change.after[field])));
+
+export const undoLessonMove = (schedule, change) => {
+  if (!canUndoLessonMove(schedule, change)) return schedule;
+  const restored = { ...schedule };
+  for (const field of MOVE_FIELDS) {
+    if (change.before[field] === undefined) delete restored[field];
+    else restored[field] = change.before[field];
+  }
+  return restored;
+};
 
 // A target is one of the schedule's slots ({ slotNumber }) or an own time ({ startTime, endTime }).
 const resolveTargetTime = (schedule, target) => {
@@ -22,7 +37,8 @@ const resolveTargetTime = (schedule, target) => {
     return slot && { fields: { timeMode: "slot", slotNumber: slot.number }, timeInfo: slot };
   }
   const { startTime, endTime } = target || {};
-  return startTime && endTime
+  const start = parseTimeToMinutes(startTime), end = parseTimeToMinutes(endTime);
+  return start !== null && end !== null && end > start
     ? { fields: { timeMode: "custom", startTime, endTime }, timeInfo: { start: startTime, end: endTime } }
     : null;
 };
@@ -43,7 +59,7 @@ const prepareMove = (schedule, { date, lesson }) => {
   return { schedule, dayIndex, weekNumber, sourceCard, withoutSource, data };
 };
 
-const planPlacement = (move, targetDate, target, id) => {
+const planPlacement = (move, targetDate, target, id, conflictAction) => {
   const time = resolveTargetTime(move.schedule, target);
   if (!time) return { status: "blocked" };
   const dayIndex = getScheduleDayIndex(targetDate);
@@ -56,8 +72,9 @@ const planPlacement = (move, targetDate, target, id) => {
     weekNumber,
     lesson: { ...move.data, ...(move.sourceCard.subjectId && { subjectId: move.sourceCard.subjectId }), ...time.fields },
     selection: { id, mode: "selected", weeks: [weekNumber] },
+    conflictAction,
   };
-  return applyLessonRecurrence(move.withoutSource, { ...placement, preview: true }).conflicts.length
+  return conflictAction !== 'overlap' && applyLessonRecurrence(move.withoutSource, { ...placement, preview: true }).conflicts.length
     ? { status: "blocked" }
     : { status: "available", placement, time };
 };
@@ -94,12 +111,13 @@ const getPlacedDestination = (schedule, move, targetDate, time, id) => {
   };
 };
 
-export function moveScheduleLesson(original, source, targetDate, target, id) {
+export function moveScheduleLesson(original, source, targetDate, target, id, scope = 'week', conflictAction) {
+  if (scope === 'series') return moveLessonSeries(original, source, targetDate, target, id, conflictAction);
   // A slot below the last one is added to the schedule when a class lands in it.
   const schedule = extendScheduleSlots(original, target?.slotNumber);
   const move = prepareMove(schedule, source);
   if (!move) return original;
-  const plan = planPlacement(move, targetDate, target, id);
+  const plan = planPlacement(move, targetDate, target, id, conflictAction);
   if (plan.status !== "available") return original;
 
   const moved = applyLessonRecurrence(move.withoutSource, plan.placement);
@@ -107,6 +125,69 @@ export function moveScheduleLesson(original, source, targetDate, target, id) {
   if (!destination) return original;
   return relinkMovedTasks(moved, schedule, move.withoutSource, { source, targetDate, destination });
 }
+
+export const planLessonMove = (original, source, targetDate, target, scope = 'week') => {
+  const schedule = extendScheduleSlots(original, target?.slotNumber);
+  const move = prepareMove(schedule, source);
+  if (!move) return { status: 'blocked', entries: [] };
+  const time = resolveTargetTime(schedule, target);
+  if (!time) return { status: 'blocked', entries: [], reason: 'time' };
+  const context = getLessonSeriesContext(schedule, move.dayIndex, move.weekNumber, source.lesson.index);
+  const weeks = scope === 'series' ? context.selection.weeks : [move.weekNumber];
+  const dayOffset = Math.round((targetDate - source.date) / DAY_MS);
+  if (dayOffset % (7 * Number(schedule.repeat || 1)) === 0 && isSamePlace(move.sourceCard, time)) {
+    return { status: 'source', entries: [] };
+  }
+  const withoutSource = scope === 'series'
+    ? deleteScheduleLesson(schedule, move.dayIndex, `week${move.weekNumber}`, source.lesson.index, 'series')
+    : move.withoutSource;
+  const entries = weeks.map(week => {
+    const date = new Date(source.date);
+    date.setDate(date.getDate() + (week - move.weekNumber) * 7);
+    const destinationDate = new Date(date);
+    destinationDate.setDate(destinationDate.getDate() + dayOffset);
+    const member = context.members.find(item => item.week === week);
+    const card = member ? prepareScheduleDays(schedule)(date).cards[member.index] : move.sourceCard;
+    const { recurrence, startTime, endTime, timeMode, slotNumber, ...data } = card.data;
+    const placement = {
+      dayIndex: getScheduleDayIndex(destinationDate), weekNumber: calculateScheduleWeek(schedule, destinationDate),
+      lesson: { ...data, ...(card.subjectId && { subjectId: card.subjectId }), ...time.fields },
+      selection: { mode: 'selected', weeks: [calculateScheduleWeek(schedule, destinationDate)] },
+    };
+    const blocked = applyLessonRecurrence(withoutSource, { ...placement, preview: true }).conflicts.length > 0;
+    return { week, date, targetDate: destinationDate, card, placement, blocked };
+  });
+  const canOverlap = entries.some(entry => entry.blocked);
+  return { status: canOverlap ? 'blocked' : 'available', canOverlap, entries, withoutSource, schedule, time, context };
+};
+
+const moveLessonSeries = (original, source, targetDate, target, id, conflictAction) => {
+  const plan = planLessonMove(original, source, targetDate, target, 'series');
+  if (plan.status !== 'available' && !(plan.canOverlap && conflictAction === 'overlap')) return original;
+  const ids = plan.entries.map(entry => `${id}-${entry.week}`);
+  let moved = plan.entries.reduce((current, entry, index) => applyLessonRecurrence(current, {
+    ...entry.placement, selection: { ...entry.placement.selection, id: ids[index] }, conflictAction,
+  }), plan.withoutSource);
+  const weeks = plan.entries.map(entry => entry.placement.weekNumber).sort((a, b) => a - b);
+  const recurrence = { id, mode: plan.context.selection.mode, weeks };
+  moved = { ...moved, schedule: moved.schedule.map(day => Object.fromEntries(Object.entries(day || {}).map(([key, lessons]) => [
+    key, Array.isArray(lessons) ? lessons.map(lesson => ids.includes(getLessonSeriesId(lesson)) ? { ...lesson, recurrence } : lesson) : lessons,
+  ]))) };
+  if (!Array.isArray(original.tasks)) return moved;
+  const dayOffset = Math.round((targetDate - source.date) / DAY_MS);
+  return { ...moved, tasks: moved.tasks.map((task, index) => {
+    const ref = original.tasks[index]?.lessonRef;
+    if (!ref || plan.withoutSource.tasks[index]?.lessonRef) return task;
+    const entry = plan.entries.find(item => `week${item.week}` === ref.weekKey);
+    if (!entry) return task;
+    const destination = getPlacedDestination(moved, { sourceCard: entry.card }, entry.targetDate, plan.time, id);
+    if (!destination) return task;
+    const date = new Date(`${String(ref.date).slice(0, 10)}T00:00:00`);
+    if (Number.isNaN(+date)) return task;
+    date.setDate(date.getDate() + dayOffset);
+    return { ...task, lessonRef: createLessonRefForDate(moved, destination, date) };
+  }) };
+};
 
 const getCardTime = (card) => (card.slotNumber != null
   ? { slotNumber: card.slotNumber }

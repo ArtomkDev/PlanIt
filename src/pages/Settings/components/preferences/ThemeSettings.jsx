@@ -100,7 +100,7 @@ export default function ThemeSettings() {
               return (
                 <Pressable key={key} accessibilityRole="radio"
                   accessibilityLabel={t(`settings.theme_screen.modes.${key}`, lang)}
-                  accessibilityState={{ checked: selected, selected }} onPress={() => selectMode(key)}
+                  accessibilityState={{ checked: selected, selected }} aria-checked={selected} aria-selected={selected} onPress={() => selectMode(key)}
                   style={({ pressed, focused }) => [styles.modeOption, {
                     borderColor: selected ? colors.accentColor : colors.borderColor,
                     opacity: pressed ? 0.7 : 1,
@@ -146,7 +146,7 @@ export default function ThemeSettings() {
                 return (
                   <Pressable key={key} accessibilityRole="radio"
                     accessibilityLabel={t(`settings.theme_screen.colors.${key}`, lang)}
-                    accessibilityState={{ checked: selected, selected }} onPress={() => selectColor(key)}
+                    accessibilityState={{ checked: selected, selected }} aria-checked={selected} aria-selected={selected} onPress={() => selectColor(key)}
                     style={({ pressed, focused }) => [styles.colorOption, { opacity: pressed ? 0.6 : 1 },
                       Platform.OS === 'web' && focused && [styles.focusOutline, { outlineColor: colors.textColor }]]}>
                     <View style={[styles.swatchRing, { borderColor: selected ? colors.accentColor : 'transparent' }]}>
@@ -164,7 +164,7 @@ export default function ThemeSettings() {
             <SettingsRow ref={customColorRef} label={t('settings.theme_screen.custom_color', lang)} value={accentValue.toUpperCase()}
               valuePosition="below" icon={PencilSimple} themeColors={colors}
               accessibilityLabel={`${t('settings.theme_screen.custom_color', lang)}: ${accentValue.toUpperCase()}`}
-              accessibilityState={{ expanded: pickerVisible }}
+              accessibilityState={{ expanded: pickerVisible }} aria-expanded={pickerVisible}
               rightContent={<View style={[styles.customSwatch, { backgroundColor: accentValue, borderColor: colors.borderColor }]} />}
               onPress={() => setPickerVisible(true)} />
           </View>
@@ -174,7 +174,7 @@ export default function ThemeSettings() {
           <SettingsRow label={t('settings.theme_screen.blur_title', lang)}
             desc={t(`settings.theme_screen.${mode === 'oled' ? 'blur_desc_oled' : 'blur_desc_normal'}`, lang)}
             themeColors={colors} showCaret={false} skipHaptic accessibilityRole="switch"
-            accessibilityState={{ checked: blurEnabled }} rightContentPointerEvents="none" onPress={() => toggleBlur(!blurEnabled)}
+            accessibilityState={{ checked: blurEnabled }} aria-checked={blurEnabled} rightContentPointerEvents="none" onPress={() => toggleBlur(!blurEnabled)}
             rightContent={<AppSwitch accessibilityLabel={t('settings.theme_screen.blur_title', lang)} value={blurEnabled}
               onValueChange={toggleBlur} themeColors={colors} interactive={false} />} />
         </SettingsGroup>}

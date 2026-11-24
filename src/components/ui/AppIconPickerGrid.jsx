@@ -56,7 +56,7 @@ export default function AppIconPickerGrid({
         key={iconKey || "none"}
         accessibilityRole="radio"
         accessibilityLabel={itemLabel}
-        accessibilityState={{ checked: isSelected, selected: isSelected }}
+        accessibilityState={{ checked: isSelected, selected: isSelected }} aria-checked={isSelected} aria-selected={isSelected}
         activeOpacity={0.6}
         onPress={() => handleSelect(iconKey)}
         style={[

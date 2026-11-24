@@ -4,9 +4,13 @@ import {
   calculateScheduleWeek,
   getLastMondayDate,
   extendScheduleSlots,
+  formatMinutesToTime,
+  getDurationMinutes,
   getLessonSlotNumber,
+  parseTimeToMinutes,
   SPARE_SLOT_LIMIT,
   getScheduleWeekNumbers,
+  getSlotPastDayEnd,
   prepareScheduleDays,
 } from "./scheduleTime";
 
@@ -42,11 +46,10 @@ const getLastUsedSlotNumber = (schedule, slots) => {
   return last;
 };
 
-export const getWeekGridDayIndexes = (schedule) => {
-  const showSunday = hasLessonsOnDay(schedule, SUNDAY_INDEX);
-  const showSaturday = hasLessonsOnDay(schedule, SATURDAY_INDEX);
-  return [0, 1, 2, 3, 4, ...(showSaturday ? [SATURDAY_INDEX] : []), ...(showSunday ? [SUNDAY_INDEX] : [])];
-};
+// Saturday always has a column, as many schedules use it; Sunday only once it has classes.
+export const getWeekGridDayIndexes = (schedule) => [
+  0, 1, 2, 3, 4, SATURDAY_INDEX, ...(hasLessonsOnDay(schedule, SUNDAY_INDEX) ? [SUNDAY_INDEX] : []),
+];
 
 const rowKey = (start, end) => `${start}/${end}`;
 
@@ -95,7 +98,8 @@ export const buildWeekGrid = (
 
   const sortedRows = [...rows.values()].sort((left, right) => left.start.localeCompare(right.start) || left.end.localeCompare(right.end));
   // The slots after the last one in use: a grid offers them while a class is dragged, so it can grow downwards.
-  const spareRows = getSlots(extendScheduleSlots(schedule, slots.length + SPARE_SLOT_LIMIT))
+  const extended = extendScheduleSlots(schedule, slots.length + SPARE_SLOT_LIMIT);
+  const spareRows = getSlots(extended)
     .filter((slot) => slot.number > lastSlotNumber && !rows.has(`slot:${slot.number}`)).map((slot) => ({
     key: `slot:${slot.number}`, number: slot.number, start: slot.start, end: slot.end, spare: true, cells: days.map(() => []),
   }));
@@ -104,12 +108,52 @@ export const buildWeekGrid = (
     row.blocked = days.map((day, column) => !row.cells[column].length
       && day.lessons.some((lesson) => overlaps(lesson.timeInfo, row)));
   }
+  // The first slot that would end after 23:59: a drag shows it as a row no class can enter, to explain why.
+  const pastDayEnd = getSlotPastDayEnd(extended);
   return {
     weekStart,
     days,
     rows: sortedRows,
     spareRows,
+    pastDayEndRow: pastDayEnd && {
+      key: `past:${pastDayEnd.number}`, number: pastDayEnd.number, start: pastDayEnd.start, end: pastDayEnd.end,
+      pastDayEnd: true, cells: days.map(() => []),
+    },
     hasLessons: days.some((day) => day.lessons.length > 0),
   };
 };
 
+
+// Every day of the week, those without classes as empty columns, so a class can be added to or dropped on any of them.
+export const showAllWeekGridDays = (grid) => {
+  if (!grid || grid.days.length >= 7) return grid;
+  const columnOf = new Map(grid.days.map((day, column) => [day.dayIndex, column]));
+  const days = Array.from({ length: 7 }, (_, dayIndex) => {
+    if (columnOf.has(dayIndex)) return grid.days[columnOf.get(dayIndex)];
+    const date = new Date(grid.weekStart);
+    date.setDate(grid.weekStart.getDate() + dayIndex);
+    return { date, dayIndex, lessons: [], added: true };
+  });
+  const widen = (row) => row && {
+    ...row,
+    cells: days.map((day) => (columnOf.has(day.dayIndex) ? row.cells[columnOf.get(day.dayIndex)] : [])),
+    ...(row.blocked && { blocked: days.map((day) => columnOf.has(day.dayIndex) && row.blocked[columnOf.get(day.dayIndex)]) }),
+  };
+  return {
+    ...grid, days, rows: grid.rows.map(widen), spareRows: (grid.spareRows || []).map(widen), pastDayEndRow: widen(grid.pastDayEndRow),
+  };
+};
+
+const OWN_TIME_GAP = 10;
+const DEFAULT_OWN_TIME_LENGTH = 45;
+
+// A first guess for a class at a time of its own on the day in `column`: as long as the schedule's first slot,
+// a short break after the day's last class, or at the first slot on a free day, and never past 23:59.
+export const suggestWeekGridOwnTime = (grid, column) => {
+  const slot = [...grid.rows, ...(grid.spareRows || [])].find((row) => row.number != null);
+  const length = (slot && getDurationMinutes(slot.start, slot.end)) || DEFAULT_OWN_TIME_LENGTH;
+  const lastEnd = Math.max(-1, ...(grid.days[column].lessons || []).map((lesson) => parseTimeToMinutes(lesson.timeInfo?.end) ?? -1));
+  const wanted = lastEnd >= 0 ? lastEnd + OWN_TIME_GAP : parseTimeToMinutes(slot?.start) ?? 8 * 60;
+  const start = Math.max(0, Math.min(wanted, 24 * 60 - 1 - length));
+  return { start: formatMinutesToTime(start), end: formatMinutesToTime(start + length) };
+};

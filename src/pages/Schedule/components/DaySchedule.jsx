@@ -48,7 +48,10 @@ export default function DaySchedule({
   const now =useNowTick(targetDate, timeline.some((entry) => entry.type !== "lesson"), 60000);
   const reduceMotion = useReducedMotionPreference() || isLowEndDevice;
   const nowTime = now?.getTime() ?? Date.now();
-  const visibleGapIndex = timeline.findIndex((entry) => entry.type !== "lesson"
+  // Before the first class only today's countdown matters; another day simply starts with its first class.
+  const isTargetToday = targetDate.toDateString() === new Date(nowTime).toDateString();
+  const showsGap = (index) => index > firstLessonIndex || isTargetToday;
+  const visibleGapIndex = timeline.findIndex((entry, index) => entry.type !== "lesson" && showsGap(index)
     && createDateAtTime(targetDate, entry.end)?.getTime() > nowTime);
   const lastLessonEnd = timeline.reduce((latest, entry) => {
     if (entry.type !== "lesson") return latest;
@@ -60,7 +63,7 @@ export default function DaySchedule({
   }, 0);
   const dayCompleted = lastLessonEnd > 0 && nowTime >= lastLessonEnd;
   const collapsedGapIndex = visibleGapIndex >= 0 ? visibleGapIndex : dayCompleted
-    ? timeline.findIndex((entry) => entry.type !== "lesson")
+    ? timeline.findIndex((entry, index) => entry.type !== "lesson" && index > firstLessonIndex)
     : -1;
   const [previewGaps, setPreviewGaps] = useState(false);
   const previewTimeout = useRef(null);

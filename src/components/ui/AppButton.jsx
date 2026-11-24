@@ -2,10 +2,12 @@ import React from 'react';
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import tinycolor from 'tinycolor2';
 import MorphingLoader from './MorphingLoader';
+import { useHoverTip } from './HoverTip';
 import { CONTROL_HEIGHT, PRESSED_OPACITY, RADIUS, SPACE, TYPE } from '../../config/uiTokens';
 import { cssTransition } from '../../config/motion';
 import { colorWithAlpha } from '../../utils/gradientColors';
 import { triggerHaptic } from '../../utils/haptics';
+import { toAriaKeyShortcuts } from '../../utils/keyShortcuts';
 
 const LOADER_SIZE = 22;
 const DISABLED_OPACITY = 0.45;
@@ -58,11 +60,13 @@ export const getButtonColors = (variant, colors, color) => {
   }
 };
 
+// `shortcut` names the keys that do the same; on the web a hover shows them, with `tooltip` before them when given.
 export default function AppButton({
   label, onPress, themeColors, variant = 'primary', color, size = 'md', icon: Icon, iconPosition = 'start', disabled = false,
-  loading = false, fullWidth = false, accessibilityLabel, haptic, style, testID, ...rest
+  loading = false, fullWidth = false, accessibilityLabel, haptic, tooltip, shortcut, style, testID, ...rest
 }) {
   const metrics = BUTTON_SIZES[size] || BUTTON_SIZES.md;
+  const hoverTip = useHoverTip({ label: tooltip, shortcut, themeColors, disabled: disabled || loading });
   const colors = getButtonColors(variant, themeColors, color);
   const icon = Icon && <Icon size={metrics.iconSize} color={colors.icon || colors.text} weight="bold" />;
   const press = () => {
@@ -73,9 +77,11 @@ export default function AppButton({
   return (
     <Pressable
       {...rest}
+      {...hoverTip.hoverProps}
+      {...(shortcut && { 'aria-keyshortcuts': toAriaKeyShortcuts(shortcut) })}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel || label}
-      accessibilityState={{ disabled: disabled || loading, busy: loading }}
+      accessibilityState={{ disabled: disabled || loading, busy: loading }} aria-disabled={disabled || loading} aria-busy={loading}
       disabled={disabled || loading}
       onPress={press}
       testID={testID}
@@ -99,6 +105,7 @@ export default function AppButton({
           <MorphingLoader size={LOADER_SIZE} />
         </View>
       )}
+      {hoverTip.tip}
     </Pressable>
   );
 }

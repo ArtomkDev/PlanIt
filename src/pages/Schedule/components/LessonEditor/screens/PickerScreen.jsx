@@ -27,16 +27,20 @@ export default function LessonEditorPickerScreen({ options, selectedValues = EMP
   };
   const search = query.trim().toLocaleLowerCase();
   const filtered = options.filter(item => item.key !== 'none' && `${item.label} ${item.hint || ''}`.toLocaleLowerCase().includes(search));
+  // A search without an exact match offers to create what was typed.
+  const canCreateFromQuery = !!search && !options.some(item => String(item.label || '').trim().toLocaleLowerCase() === search);
   const renderAction = (label, icon, onPress) => <AppButton variant="ghost" icon={icon} label={label} onPress={onPress} themeColors={themeColors} fullWidth />;
   return <View style={styles.container}>
     {!isGrid && <View style={styles.toolbar}>
-      <View style={[styles.search, { backgroundColor: themeColors.backgroundColor2 }]}>
+      <View dataSet={{ planitField: "true" }} style={[styles.search, { backgroundColor: themeColors.backgroundColor2 }]}>
         <MagnifyingGlass size={20} color={themeColors.textColor2} />
         <TextInput style={[styles.searchInput, { color: themeColors.textColor }]} value={query} onChangeText={setQuery}
           accessibilityLabel={t('schedule.lesson_editor.search', lang)} placeholder={t('schedule.lesson_editor.search', lang)} placeholderTextColor={themeColors.textColor2} autoCorrect={false} />
         {!!query && <IconButton icon={X} iconSize={18} iconColor={themeColors.textColor2} themeColors={themeColors} onPress={() => setQuery('')} accessibilityLabel={t('common.clear', lang)} />}
       </View>
-      {onAdd && renderAction(t('schedule.picker_screen.add_new', lang), Plus, onAdd)}
+      {onAdd && (canCreateFromQuery
+        ? renderAction(t('schedule.picker_screen.create_named', lang, { name: query.trim() }), Plus, () => onAdd(query.trim()))
+        : renderAction(t('schedule.picker_screen.add_new', lang), Plus, () => onAdd()))}
     </View>}
     {isGrid ? <SheetScrollView contentContainerStyle={styles.grid} keyboardShouldPersistTaps="handled">
       <AppIconPickerGrid iconKeys={options.map(item => item.key).filter(key => key !== 'none')}
@@ -51,7 +55,7 @@ export default function LessonEditorPickerScreen({ options, selectedValues = EMP
         const Icon = item.iconComponent;
         return <View style={[styles.option, { backgroundColor: themeColors.backgroundColor2, borderColor: checked ? themeColors.accentColor : themeColors.borderColor }]}>
           <Pressable accessibilityRole={multiSelect ? 'checkbox' : 'radio'} accessibilityLabel={item.label}
-            accessibilityState={{ checked, disabled: unavailable }} disabled={unavailable}
+            accessibilityState={{ checked, disabled: unavailable }} aria-checked={checked} aria-disabled={unavailable} disabled={unavailable}
             onPress={() => select(item.key)} onLongPress={onEdit ? () => onEdit(item.key) : undefined}
             style={({ pressed }) => [styles.optionMain, { opacity: unavailable ? 0.45 : pressed ? 0.65 : 1 }]}>
             {Icon && <Icon size={22} color={item.iconColor || themeColors.accentTextColor} />}

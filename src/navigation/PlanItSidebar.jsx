@@ -1,15 +1,17 @@
-import React, { forwardRef, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { forwardRef, useEffect, useMemo, useRef, useState } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withDelay, withTiming } from 'react-native-reanimated';
 import { Bell, CaretUpDown, SidebarSimple, SignIn, UserCircle } from 'phosphor-react-native';
 import { useScheduleData, useScheduleLayout } from '../context/ScheduleProvider';
 import { useBottomSheetPresentation } from '../context/BottomSheetPresentationContext';
+import { useKeyBindings, useShortcutHandlers } from '../context/KeyBindingsContext';
 import { useScheduleDate } from '../context/ScheduleDateContext';
 import themes from '../config/themes';
 import { RAIL_WIDTH, SIDEBAR_WIDTH } from '../config/layoutMetrics';
 import { CURVES, motionDuration } from '../config/motion';
 import { CONTROL_HEIGHT, RADIUS, SPACE } from '../config/uiTokens';
 import ScheduleIcon from '../components/ScheduleIcon';
+import { KeyCaps } from '../components/ui/HoverTip';
 import IconButton from '../components/ui/IconButton';
 import MenuItem from '../components/ui/MenuItem';
 import PlanItWordmark from '../components/ui/PlanItWordmark';
@@ -48,12 +50,9 @@ const itemStackHeight = (count) => count * ITEM_HEIGHT + (count - 1) * ITEM_GAP;
 // view keeps only the shown week, so those items stay on screen.
 const SIDEBAR_CHROME_HEIGHT = PADDING_TOP + PADDING_BOTTOM + ITEM_HEIGHT + SCHEDULE_CHIP_HEIGHT
   + itemStackHeight(2) + itemStackHeight(3) + 4 * SECTION_GAP;
-const ROUTE_SHORTCUTS = { ScheduleTab: 'G S', TasksTab: 'G T', SettingsTab: 'Ctrl+,' };
-const GO_TO_ROUTES = { KeyS: 'ScheduleTab', KeyT: 'TasksTab' };
-const GO_TO_TIMEOUT = 1500;
 
 // Rail buttons name themselves in a tooltip; it fades in after a short wait and shifts 4 px toward the canvas.
-function RailTooltip({ visible, text, themeColors, reduceMotion }) {
+function RailTooltip({ visible, text, shortcut, themeColors, reduceMotion }) {
   const progress = useSharedValue(0);
   useEffect(() => {
     const { duration, curve } = getTooltipTransition(visible);
@@ -70,6 +69,7 @@ function RailTooltip({ visible, text, themeColors, reduceMotion }) {
   return (
     <Animated.View aria-hidden pointerEvents="none" style={[styles.tooltip, { backgroundColor: themeColors.textColor }, animatedStyle]}>
       <Text numberOfLines={1} style={[styles.tooltipText, { color: themeColors.backgroundColor }]}>{text}</Text>
+      <KeyCaps shortcut={shortcut} themeColors={themeColors} inverted />
     </Animated.View>
   );
 }
@@ -93,7 +93,8 @@ const SidebarItem = forwardRef(function SidebarItem({
       {!expanded && (
         <RailTooltip
           visible={tooltips.activeId === id}
-          text={shortcut ? `${label}  ${shortcut}` : label}
+          text={label}
+          shortcut={shortcut}
           themeColors={themeColors}
           reduceMotion={reduceMotion}
         />
@@ -116,6 +117,7 @@ export default function PlanItSidebar({
   const { user, guest, global: globalSettings, schedule, schedules, lang } = useScheduleData();
   const { setSidebarPreference } = useScheduleLayout();
   const { hasPresentedSheets } = useBottomSheetPresentation();
+  const keyBindings = useKeyBindings();
   const { windowClass, supportsWideLayout, height } = useWindowClass();
   const scheduleDate = useScheduleDate();
   const coarsePointer = useCoarsePointer();
@@ -133,8 +135,7 @@ export default function PlanItSidebar({
   const [tooltipId, setTooltipId] = useState(null);
   const [tooltipController] = useState(() => createTooltipController({ onChange: setTooltipId }));
   const tooltips = useMemo(() => ({ controller: tooltipController, activeId: tooltipId }), [tooltipController, tooltipId]);
-  const notificationsEnabled = !!user?.uid && !guest;
-  const { unreadCount } = useNotifications({ userId: user?.uid, enabled: notificationsEnabled });
+  const { unreadCount } = useNotifications();
   const [schedulePickerVisible, setSchedulePickerVisible] = useState(false);
   const [importVisible, setImportVisible] = useState(false);
   const scheduleChipRef = useRef(null);
@@ -224,48 +225,19 @@ export default function PlanItSidebar({
     else setSidebarPreference(automatic === 'sidebar' ? 'auto' : 'expanded');
   };
 
-  const shortcutActions = useRef(null);
-  useLayoutEffect(() => {
-    shortcutActions.current = {
-      toggleSidebar,
-      openRouteByName: (name) => {
-        const route = state.routes.find((item) => item.name === name);
-        if (route) openRoute(route);
-      },
-    };
-  });
-  const shortcutsEnabled = Platform.OS === 'web' && !hidden && !covered && !hasPresentedSheets;
-  // Captured before the screens' own shortcuts, so "G T" does not also jump the schedule to today.
-  useEffect(() => {
-    if (!shortcutsEnabled || typeof document === 'undefined') return undefined;
-    let goToPressedAt = 0;
-    const onKeyDown = (event) => {
-      if (event.defaultPrevented || event.isComposing || event.altKey) return;
-      if (event.target?.closest?.('[role="dialog"], [role="alertdialog"], [role="menu"]')) return;
-      if ((event.ctrlKey || event.metaKey) && !event.shiftKey) {
-        if (event.code === 'Backslash' || event.key === '\\') shortcutActions.current.toggleSidebar();
-        else if (event.code === 'Comma' || event.key === ',') shortcutActions.current.openRouteByName(SECONDARY_ROUTE);
-        else return;
-        event.preventDefault();
-        return;
-      }
-      if (event.ctrlKey || event.metaKey || event.shiftKey || event.repeat
-        || event.target?.closest?.('input, textarea, select, [contenteditable="true"]')) return;
-      const pendingGoTo = Date.now() - goToPressedAt < GO_TO_TIMEOUT;
-      goToPressedAt = 0;
-      if (pendingGoTo && GO_TO_ROUTES[event.code]) {
-        shortcutActions.current.openRouteByName(GO_TO_ROUTES[event.code]);
-      } else if (event.code === 'KeyG') {
-        goToPressedAt = Date.now();
-      } else {
-        return;
-      }
-      event.preventDefault();
-      event.stopPropagation();
-    };
-    document.addEventListener('keydown', onKeyDown, true);
-    return () => document.removeEventListener('keydown', onKeyDown, true);
-  }, [shortcutsEnabled]);
+  const openRouteByName = (name) => {
+    const route = state.routes.find((item) => item.name === name);
+    if (route) openRoute(route);
+  };
+  useShortcutHandlers({
+    toggleSidebar,
+    goSchedule: () => openRouteByName('ScheduleTab'),
+    goTasks: () => openRouteByName('TasksTab'),
+    openSettings: () => openRouteByName(SECONDARY_ROUTE),
+  }, !hidden && !covered && !hasPresentedSheets);
+  const routeShortcuts = {
+    ScheduleTab: keyBindings.goSchedule, TasksTab: keyBindings.goTasks, SettingsTab: keyBindings.openSettings,
+  };
 
   const itemProps = { expanded: layoutExpanded, tooltips, reduceMotion, themeColors, labelStyle };
   const renderRoute = (route) => {
@@ -278,7 +250,7 @@ export default function PlanItSidebar({
         key={route.key}
         id={route.key}
         label={label}
-        shortcut={Platform.OS === 'web' ? ROUTE_SHORTCUTS[route.name] : undefined}
+        shortcut={Platform.OS === 'web' ? routeShortcuts[route.name] : undefined}
         badge={route.name === 'TasksTab' ? pendingTaskCount : 0}
         focused={route.key === focusedKey}
         onPress={() => openRoute(route)}
@@ -326,7 +298,7 @@ export default function PlanItSidebar({
               iconColor={themeColors.textColor2}
               themeColors={themeColors}
               accessibilityLabel={t('main_layout.collapse_sidebar', lang)}
-              aria-keyshortcuts={Platform.OS === 'web' ? 'Control+\\' : undefined}
+              shortcut={Platform.OS === 'web' ? keyBindings.toggleSidebar : undefined}
               onPress={toggleSidebar}
             />
           </View>
@@ -390,23 +362,21 @@ export default function PlanItSidebar({
             id="expand"
             accessibilityRole="button"
             label={t('main_layout.expand_sidebar', lang)}
-            shortcut={Platform.OS === 'web' ? 'Ctrl+\\' : undefined}
+            shortcut={Platform.OS === 'web' ? keyBindings.toggleSidebar : undefined}
             onPress={toggleSidebar}
             renderIcon={({ color, size }) => <SidebarSimple size={size} color={color} />}
           />
         )}
-        {notificationsEnabled && (
-          <SidebarItem
-            {...itemProps}
-            ref={notificationsAnchorRef}
-            id="notifications"
-            accessibilityRole="button"
-            label={t('settings.menu.notifications.title', lang)}
-            badge={unreadCount}
-            onPress={onOpenNotifications}
-            renderIcon={({ color, size }) => <Bell size={size} color={color} weight={unreadCount > 0 ? 'fill' : 'regular'} />}
-          />
-        )}
+        <SidebarItem
+          {...itemProps}
+          ref={notificationsAnchorRef}
+          id="notifications"
+          accessibilityRole="button"
+          label={t('settings.menu.notifications.title', lang)}
+          badge={unreadCount}
+          onPress={onOpenNotifications}
+          renderIcon={({ color, size }) => <Bell size={size} color={color} weight={unreadCount > 0 ? 'fill' : 'regular'} />}
+        />
         {!!user?.uid && !guest && (
           <SidebarItem
             {...itemProps}
@@ -506,7 +476,9 @@ const styles = StyleSheet.create({
     // Clears the rail's edge by 4 px.
     marginLeft: NAV_PADDING + SPACE.xs,
     paddingHorizontal: 10,
-    justifyContent: 'center',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACE.sm,
     borderRadius: RADIUS.small,
   },
   tooltipText: {

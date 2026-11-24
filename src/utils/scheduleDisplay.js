@@ -14,6 +14,24 @@ export const isDefaultScheduleName = (name) => (
   typeof name === "string" && DEFAULT_SCHEDULE_NAMES.has(name.trim())
 );
 
+// "45 хв" below an hour, "4 год 30 хв" from an hour on.
+export const formatDurationLabel = (minutes, lang) => {
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  const minuteLabel = `${rest} ${t("schedule.main_screen.minutes", lang)}`;
+  if (!hours) return minuteLabel;
+  const hourLabel = `${hours} ${t("schedule.main_screen.hours", lang)}`;
+  return rest ? `${hourLabel} ${minuteLabel}` : hourLabel;
+};
+
+// A bare number is labelled, so building 1 and room 204 do not read as 1204; typed words stay as they are.
+export const formatLessonLocation = (building, room, lang) => [
+  [building, "common.building_short"], [room, "common.room_short"],
+].map(([value, key]) => {
+  const text = String(value ?? "").trim();
+  return text && /^d/.test(text) ? t(key, lang, { value: text }) : text;
+}).filter(Boolean).join(", ");
+
 export const getScheduleDisplayName = (
   schedule,
   lang,

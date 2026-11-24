@@ -4,6 +4,8 @@ import {
   Keyboard, Platform
 } from "react-native";
 import { BottomSheetTextInput } from "@gorhom/bottom-sheet";
+import * as DocumentPicker from 'expo-document-picker';
+import * as FileSystem from 'expo-file-system/legacy';
 import { DownloadSimple, FileArrowUp } from "phosphor-react-native";
 import { useScheduleActions, useScheduleData } from "../../context/ScheduleProvider";
 import { fetchSharedSchedule, getSharedScheduleErrorKey } from "../../services/shareService";
@@ -22,15 +24,14 @@ import ScheduleCodeReveal from "../schedule/ScheduleCodeReveal";
 const MAX_IMPORT_FILE_BYTES = 8 * 1024 * 1024;
 // Shared schedules get codes of at least eight characters.
 const MIN_CODE_LENGTH = 8;
-// A dialog holds the code form at its own height and grows only for the preview; the web adds the file row.
-const FORM_DIALOG_HEIGHT = Platform.OS === "web" ? 470 : 390;
+const FORM_DIALOG_HEIGHT = 470;
 
 export default function ImportScheduleModal({ visible, onClose, initialCode = "" }) {
   const { global, lang } = useScheduleData();
   const { addSchedule, setGlobalDraft } = useScheduleActions();
   const { usesDialogs } = useBottomSheetPresentation();
   // Dialogs render outside the bottom-sheet context, which BottomSheetTextInput requires.
-  const CodeInput = usesDialogs ? AppTextInput : BottomSheetTextInput;
+  const CodeInput = Platform.OS === 'web' || usesDialogs ? AppTextInput : BottomSheetTextInput;
   const [mode, accent] = global?.theme || ["light", "blue"];
   const themeColors = themes.getColors(mode, accent);
 
@@ -122,9 +123,10 @@ export default function ImportScheduleModal({ visible, onClose, initialCode = ""
     setFileError(null);
     try {
       if (file.size > MAX_IMPORT_FILE_BYTES) throw new Error("file_size");
-      const scheduleData = sanitizeImportedSchedule(JSON.parse(await file.text()));
+      const input = JSON.parse(await file.text());
+      const scheduleData = sanitizeImportedSchedule(input);
       if (requestId !== requestIdRef.current) return;
-      setPreviewData({ scheduleName: scheduleData.name, scheduleData, fromFile: true });
+      setPreviewData({ scheduleName: scheduleData.name, scheduleData, fromFile: true, isBackup: input.planitBackupVersion === 1 });
       triggerHaptic("success");
     } catch (err) {
       if (requestId !== requestIdRef.current) return;
@@ -151,6 +153,19 @@ export default function ImportScheduleModal({ visible, onClose, initialCode = ""
       } else {
         setError(t("common.error", lang));
       }
+    }
+  };
+
+  const pickFile = async () => {
+    const requestId = requestIdRef.current;
+    try {
+      const result = await DocumentPicker.getDocumentAsync({ type: ['application/json', 'text/plain'], copyToCacheDirectory: true });
+      if (requestId !== requestIdRef.current || result.canceled || !result.assets?.[0]) return;
+      const file = result.assets[0];
+      await readFile({ size: file.size ?? (await FileSystem.getInfoAsync(file.uri)).size,
+        text: () => FileSystem.readAsStringAsync(file.uri, { encoding: FileSystem.EncodingType.UTF8 }) });
+    } catch {
+      if (requestId === requestIdRef.current) setFileError(t('share.import_file_invalid', lang));
     }
   };
 
@@ -273,6 +288,12 @@ export default function ImportScheduleModal({ visible, onClose, initialCode = ""
                     </View>
                     <Text style={[styles.fileText, { color: themeColors.textColor }]}>{t("share.import_file", lang)}</Text>
                   </TouchableOpacity>)}
+                  {Platform.OS !== 'web' && !initialCode && <TouchableOpacity accessibilityRole="button" onPress={pickFile} style={styles.fileButton}>
+                    <View style={[styles.fileIcon, { backgroundColor: themeColors.accentSoft }]}>
+                      <FileArrowUp size={20} color={themeColors.accentTextColor} weight="bold" />
+                    </View>
+                    <Text style={[styles.fileText, { color: themeColors.textColor }]}>{t('share.import_file', lang)}</Text>
+                  </TouchableOpacity>}
                   {errorText(fileError)}
                 </>
               ) : (
@@ -287,7 +308,10 @@ export default function ImportScheduleModal({ visible, onClose, initialCode = ""
                     </>}
                   </View>
 
-                  <Text style={[styles.previewHint, { color: themeColors.textColor2 }]}>{t("share.preview_hint", lang)}</Text>
+                  <Text style={[styles.previewHint, { color: themeColors.textColor2 }]}>
+                    {t(previewData.isBackup ? 'share.format_json_desc' : 'share.preview_hint', lang)}
+                    {previewData.isBackup ? ` · ${t('tasks.count', lang, { count: previewData.scheduleData.tasks.length })}` : ''}
+                  </Text>
                   <SharedSchedulePreview key={previewData.id || code} schedule={previewData.scheduleData} lang={lang} themeColors={themeColors} />
                   <AppButton
                     variant="primary" size="lg" fullWidth themeColors={themeColors}

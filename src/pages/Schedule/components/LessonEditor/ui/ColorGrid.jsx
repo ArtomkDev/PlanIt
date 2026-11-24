@@ -13,7 +13,7 @@ export default function ColorPicker({ selected, onSelect, themeColors }) {
     contentContainerStyle={styles.list} renderItem={({ item: [key, color] }) => {
       const checked = selected === key || selected?.toLowerCase() === color.toLowerCase();
       return <Pressable style={({ pressed }) => [styles.tile, { opacity: pressed ? 0.7 : 1 }]} accessibilityRole="radio"
-        accessibilityLabel={t(`schedule.lesson_editor.colors.${key}`, lang)} accessibilityState={{ checked }}
+        accessibilityLabel={t(`schedule.lesson_editor.colors.${key}`, lang)} accessibilityState={{ checked }} aria-checked={checked}
         onPress={() => { triggerHaptic('selection'); onSelect(key); }}>
         <View style={[styles.swatch, { backgroundColor: color }]}>
           {checked && <View style={styles.mark}><Check size={18} color="#111827" weight="bold" /></View>}

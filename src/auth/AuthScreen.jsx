@@ -354,31 +354,31 @@ const AuthMorphingLoader = ({ compact }) => {
 const PendingImportNotice = ({ colors, lang, onBack, onSkip, disabled }) => (
   <View style={[styles.importNotice, { backgroundColor: colors.accentColorLight, borderColor: colors.accentColor + '33' }]}>
     <View style={[styles.importNoticeIcon, { backgroundColor: colors.accentColor }]}>
-      <DownloadSimple size={16} weight="bold" color={colors.textOnAccent} accessible={false} />
+      <DownloadSimple size={16} weight="bold" color={colors.textOnAccent} />
     </View>
     <View style={styles.importNoticeBody}>
       <Text style={[styles.importNoticeText, { color: colors.textColor }]}>{t('share.auth_continue_hint', lang)}</Text>
       <View style={styles.importNoticeActions}>
         <TouchableOpacity
           accessibilityRole="button"
-          accessibilityState={{ disabled }}
+          accessibilityState={{ disabled }} aria-disabled={disabled}
           disabled={disabled}
           hitSlop={8}
           onPress={onBack}
           style={styles.importNoticeAction}
         >
-          <ArrowLeft size={16} weight="bold" color={colors.accentTextColor} style={styles.importNoticeActionIcon} accessible={false} />
+          <ArrowLeft size={16} weight="bold" color={colors.accentTextColor} style={styles.importNoticeActionIcon} />
           <Text style={[styles.importNoticeActionText, { color: colors.accentTextColor }]}>{t('share.back_to_preview', lang)}</Text>
         </TouchableOpacity>
         <TouchableOpacity
           accessibilityRole="button"
-          accessibilityState={{ disabled }}
+          accessibilityState={{ disabled }} aria-disabled={disabled}
           disabled={disabled}
           hitSlop={8}
           onPress={onSkip}
           style={styles.importNoticeAction}
         >
-          <X size={16} weight="bold" color={colors.dangerColor} style={styles.importNoticeActionIcon} accessible={false} />
+          <X size={16} weight="bold" color={colors.dangerColor} style={styles.importNoticeActionIcon} />
           <Text style={[styles.importNoticeActionText, { color: colors.dangerColor }]}>{t('share.skip_copy', lang)}</Text>
         </TouchableOpacity>
       </View>
@@ -476,6 +476,13 @@ const AuthScreen = ({ onGuestLogin, onReturnToGuest, navigation, route }) => {
   const [name, setName] = useState('');
   const [isPasswordVisible, setIsPasswordVisible] = useState(false);
   const [acceptedTerms, setAcceptedTerms] = useState(false);
+  // A guest already accepted these document versions on this device, so signing in starts with them accepted.
+  useEffect(() => {
+    if (!onReturnToGuest) return undefined;
+    let active = true;
+    hasLegalAcceptance('guest').then(accepted => { if (active && accepted) setAcceptedTerms(true); }).catch(() => {});
+    return () => { active = false; };
+  }, [onReturnToGuest]);
   const [pendingImport, setPendingImport] = useState(null);
   const [entryBusy, setEntryBusy] = useState(false);
   const entryBusyRef = useRef(false);
@@ -928,10 +935,11 @@ const AuthScreen = ({ onGuestLogin, onReturnToGuest, navigation, route }) => {
             style={[styles.backBtn, { backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.04)' }]}
           />
           <Text style={[styles.formTitle, { color: colors.textColor }]}>
-            {currentView === 'signin' ? t('auth.signin.title', lang) : t('auth.signup.title', lang)}
+            {currentView === 'signup' ? t('auth.signup.title', lang) : t(onReturnToGuest ? 'auth.signin.guest_title' : 'auth.signin.title', lang)}
           </Text>
           <Text style={[styles.formSubtitle, { color: colors.textColor2 }]}>
-            {currentView === 'signin' ? t('auth.signin.subtitle', lang) : t('auth.signup.subtitle', lang)}
+            {onReturnToGuest ? t('auth.guest_move_hint', lang)
+              : currentView === 'signin' ? t('auth.signin.subtitle', lang) : t('auth.signup.subtitle', lang)}
           </Text>
         </View>
       );
@@ -1004,7 +1012,7 @@ const AuthScreen = ({ onGuestLogin, onReturnToGuest, navigation, route }) => {
               style={styles.forgotPassword}
               accessibilityRole="button"
               accessibilityLabel={t('auth.signin.forgot_password', lang)}
-              accessibilityState={{ disabled: isLoading || passwordResetCooldown > 0 }}
+              accessibilityState={{ disabled: isLoading || passwordResetCooldown > 0 }} aria-disabled={isLoading || passwordResetCooldown > 0}
               hitSlop={8}
               onPress={handleForgotPassword}
               disabled={isLoading || passwordResetCooldown > 0}
@@ -1098,7 +1106,7 @@ const AuthScreen = ({ onGuestLogin, onReturnToGuest, navigation, route }) => {
             {currentView !== 'welcome' ? <PlanItWordmark fontSize={24} color={colors.textColor} isDark={isDark} /> : onReturnToGuest && (
               <TouchableOpacity accessibilityRole="button" onPress={onReturnToGuest}
                 style={[styles.returnToGuest, { backgroundColor: colors.backgroundColor2, borderColor: colors.borderColor }]}>
-                <ArrowLeft size={18} color={colors.textColor} weight="bold" accessible={false} />
+                <ArrowLeft size={18} color={colors.textColor} weight="bold" />
                 <Text numberOfLines={1} style={[styles.returnToGuestText, { color: colors.textColor }]}>
                   {t('auth.welcome.back_to_guest', lang)}
                 </Text>
@@ -1122,7 +1130,7 @@ const AuthScreen = ({ onGuestLogin, onReturnToGuest, navigation, route }) => {
                 onNavigate={handleNavigate} 
                 colors={colors} 
                 lang={lang} 
-                onGuestLogin={enterGuest}
+                onGuestLogin={onReturnToGuest ? undefined : enterGuest}
                 busy={entryBusy}
                 acceptedTerms={acceptedTerms}
                 onToggleTerms={handleToggleTerms}

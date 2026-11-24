@@ -26,7 +26,6 @@ export default function SettingsHeader({
 
   const CONTENT_HEIGHT = SETTINGS_HEADER_BODY_HEIGHT;
   const HEADER_HEIGHT = getSettingsHeaderHeight(insets.top);
-  const [rightActionWidth, setRightActionWidth] = useState(44);
 
   const bgOpacity = scrollY ? scrollY.interpolate({
     inputRange: [0, 25],
@@ -141,7 +140,7 @@ export default function SettingsHeader({
           )}
         </View>
 
-        <View style={[styles.titleContainer, { paddingHorizontal: Math.max(60, rightActionWidth + 16) }, !subTitle && { paddingBottom: 0, paddingTop: 0 }]}>
+        <View style={[styles.titleContainer, !subTitle && { paddingBottom: 0, paddingTop: 0 }]}>
           <Text accessibilityRole="header" style={[styles.mainTitle, { color: themeColors.textColor, marginBottom: subTitle ? 2 : 0 }]} numberOfLines={1}>
             {title}
           </Text>
@@ -151,7 +150,7 @@ export default function SettingsHeader({
               style={[
                 styles.subTitle,
                 { 
-                  color: themeColors.accentColor,
+                  color: themeColors.accentTextColor,
                   opacity: combinedOpacity,
                   transform: [{ translateY: combinedTranslateY }]
                 }
@@ -163,7 +162,7 @@ export default function SettingsHeader({
           )}
         </View>
 
-        <View style={styles.rightContainer} onLayout={event => setRightActionWidth(event.nativeEvent.layout.width)}>
+        <View style={styles.rightContainer}>
           {rightButton}
         </View>
         
@@ -194,15 +193,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
   },
   leftContainer: { 
-    position: 'absolute',
-    left: 8,
+    flexShrink: 0,
     height: '100%',
     justifyContent: 'center',
     zIndex: 2 
   },
   rightContainer: { 
-    position: 'absolute',
-    right: 8,
+    flexShrink: 0,
     height: '100%',
     justifyContent: 'center',
     zIndex: 2 
@@ -210,7 +207,7 @@ const styles = StyleSheet.create({
   titleContainer: {
     flex: 1,
     minWidth: 0,
-    paddingHorizontal: 60,
+    paddingHorizontal: 8,
     alignItems: 'center',
     justifyContent: 'center',
     flexDirection: 'column', 

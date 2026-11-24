@@ -1,11 +1,22 @@
 import tinycolor from 'tinycolor2';
 
-export const getTextOnAccent = (accentColor, mode = 'light') => {
-  // Dark themes keep white on vivid accents; pale accents still need dark text.
-  if ((mode === 'dark' || mode === 'oled') && tinycolor.readability(accentColor, '#FFFFFF') >= 1.8) {
-    return '#ffffff';
-  }
+export const getTextOnAccent = (accentColor) => {
   return tinycolor.mostReadable(accentColor, ['#FFFFFF', '#111827'], { includeFallbackColors: true }).toHexString();
+};
+
+const getAccentTextColor = (accentColor, theme) => {
+  const backgrounds = [theme.backgroundColor, theme.backgroundColor2, theme.backgroundColor3, theme.backgroundColor4];
+  const readable = color => backgrounds.every(background => tinycolor.readability(color, background) >= 4.5);
+  if (readable(accentColor)) return accentColor;
+  const adjust = tinycolor(theme.textColor).isLight() ? 'lighten' : 'darken';
+  let lower = 0;
+  let upper = 100;
+  for (let step = 0; step < 8; step += 1) {
+    const amount = (lower + upper) / 2;
+    if (readable(tinycolor(accentColor)[adjust](amount).toHexString())) upper = amount;
+    else lower = amount;
+  }
+  return tinycolor(accentColor)[adjust](upper).toHexString();
 };
 
 const themes = {
@@ -101,12 +112,12 @@ const themes = {
         : this.accentColors.blue;
     }
 
-    const textOnAccent = getTextOnAccent(accentColor, mode);
+    const textOnAccent = getTextOnAccent(accentColor);
 
     return {
       ...baseTheme,
       accentColor,
-      accentTextColor: accentColor,
+      accentTextColor: getAccentTextColor(accentColor, baseTheme),
       textOnAccent,
       accentColorLight: accentColor + '20',
       accentSoft: accentColor + '1F',

@@ -23,7 +23,7 @@ export default function ExpandableCard({
       <TouchableOpacity
         accessibilityRole="button"
         accessibilityLabel={value ? `${title}, ${value}` : title}
-        accessibilityState={{ expanded: isExpanded }}
+        accessibilityState={{ expanded: isExpanded }} aria-expanded={isExpanded}
         style={styles.header}
         onPress={onToggle}
         activeOpacity={0.7}

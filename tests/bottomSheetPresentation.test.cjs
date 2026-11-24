@@ -29,7 +29,7 @@ function load(relative, mocks) {
 const THEME = { borderColor: '#2D2D33', scrimColor: 'rgba(0,0,0,0.5)' };
 
 function runtime({
-  reduceMotion = false, platform = 'web', isPad = false, width = 390, height = 844, screen, manualAnimations = false,
+  reduceMotion = false, platform = 'web', isPad = false, width = 390, height = 844, screen, manualAnimations = false, openingSheet = false,
 } = {}) {
   const modals = new Map();
   const nodes = new Map();
@@ -55,6 +55,11 @@ function runtime({
     }),
   };
   const originalDocument = global.document;
+  const originalFrame = global.requestAnimationFrame, originalCancelFrame = global.cancelAnimationFrame;
+  const frames = new Map();
+  let frameId = 0;
+  global.requestAnimationFrame = callback => { frames.set(++frameId, callback); return frameId; };
+  global.cancelAnimationFrame = id => frames.delete(id);
   global.document = {
     addEventListener: (_, fn) => keys.add(fn),
     removeEventListener: (_, fn) => keys.delete(fn),
@@ -101,12 +106,12 @@ function runtime({
         instance.current = {
           presents: 0, dismisses: 0,
           present() { this.presents++; },
-          dismiss() { this.dismisses++; },
+          dismiss() { this.dismisses++; if (openingSheet && this.dismisses === 2) this.props.onDismiss(); },
         };
       }
       instance.current.props = props;
-      modals.set(props.name, instance.current);
-      React.useImperativeHandle(ref, () => instance.current, []);
+      modals.set(props.children.props.testID || props.name, instance.current);
+      React.useImperativeHandle(ref, () => instance.current);
       return React.createElement('Modal', props, props.children);
     }),
   };
@@ -138,6 +143,7 @@ function runtime({
   }
   return {
     modals,
+    modalNames: () => renderer.root.findAllByType('Modal').map(node => node.props.name),
     nodes,
     animations,
     dialogs: () => renderer.root.findAllByType('DialogModal'),
@@ -165,6 +171,10 @@ function runtime({
     },
     scene: () => renderer.root.findByType('AnimatedScene').props,
     presentation: () => presentation,
+    async frame() {
+      const pending = [...frames.values()]; frames.clear();
+      await act(async () => pending.forEach(callback => callback()));
+    },
     style: () => renderer.root.findByType('AnimatedScene').props.style[1].read(),
     async dismiss(name) {
       const modal = modals.get(name);
@@ -185,6 +195,8 @@ function runtime({
     async cleanup() {
       await act(async () => renderer?.unmount());
       global.document = originalDocument;
+      global.requestAnimationFrame = originalFrame;
+      global.cancelAnimationFrame = originalCancelFrame;
       assert.equal(keys.size, 0);
       assert.equal(backHandlers.size, 0);
     },
@@ -597,7 +609,8 @@ test('an open sheet reopens as a dialog when the window grows, and back when it 
 
   await app.resize({ width: 390 });
   assert.equal(app.dialogs().length, 0);
-  assert.equal(modal.presents, 2);
+  assert.notEqual(app.modals.get('calendar'), modal, 'the old sheet portal is removed when the dialog opens');
+  assert.equal(app.modals.get('calendar').presents, 1);
   assert.equal(closes, 0, 'switching presentation never closes the sheet for its owner');
 });
 
@@ -634,3 +647,115 @@ test(platform + ' sheet exposes form controls instead of grouping the entire for
   assert.equal(props.children.props.accessibilityLabel, 'Lesson editor');
 });
 }
+
+
+test('a phone sheet reopens with focus enabled and leaves no inert page after resizing', async t => {
+  const app = runtime();
+  t.after(() => app.cleanup());
+  let closes = 0;
+  const props = { testID: 'viewer', onClose: () => closes++ };
+  await app.render([props]);
+  await app.render([{ ...props, visible: false }]);
+  assert.equal(app.nodes.get('viewer').inert, true);
+  await app.dismiss('viewer');
+  await app.render([props]);
+  assert.equal(app.nodes.get('viewer').inert, false);
+  await app.resize({ width: 1200 });
+  await app.dismiss('viewer');
+  await app.render([{ ...props, visible: false }]);
+  assert.equal(app.scene().inert, false);
+  assert.equal(app.presentation().hasPresentedSheets, false);
+  assert.equal(closes, 0, 'controlled changes never notify a second close');
+});
+
+
+test('a dismissed sheet cannot register itself again after its owner unmounts during a resize', async t => {
+  const app = runtime();
+  t.after(() => app.cleanup());
+  await app.render([{ testID: 'task-preview' }]);
+  await app.resize({ width: 768 });
+  assert.equal(app.modals.get('task-preview').dismisses, 1);
+  await app.render([]);
+  assert.equal(app.scene().inert, false);
+  await app.dismiss('task-preview');
+  assert.equal(app.presentation().hasPresentedSheets, false);
+  assert.equal(app.scene().inert, false);
+  assert.equal(app.dialogs().length, 0);
+});
+
+
+test('resizing before the opening sheet mounts replaces it without waiting for its dismissal callback', async t => {
+  const app = runtime({ openingSheet: true });
+  t.after(() => app.cleanup());
+  await app.render([{ testID: 'viewer' }]);
+  await app.resize({ width: 768 });
+  assert.equal(app.modals.get('viewer').dismisses, 1);
+  assert.equal(app.dialogs().length, 1);
+  await app.frame();
+  assert.equal(app.modals.get('viewer').dismisses, 1);
+  assert.equal(app.dialogs().length, 1, 'the visible class reopens as a dialog');
+  await app.render([{ testID: 'viewer', visible: false }]);
+  assert.equal(app.presentation().hasPresentedSheets, false);
+  assert.equal(app.scene().inert, false);
+});
+
+
+test('a sheet that is closing when the window resizes finishes closing instead of staying on screen', async t => {
+  const app = runtime();
+  t.after(() => app.cleanup());
+  let closes = 0;
+  await app.render([{ testID: 'editor', onClose: () => closes++ }]);
+  const closingModal = app.modals.get('editor');
+  await app.escape();
+  assert.equal(closingModal.dismisses, 1);
+  await app.resize({ height: 1024 });
+  assert.equal(closes, 1);
+  assert.equal(app.presentation().hasPresentedSheets, false);
+  assert.notEqual(app.modals.get('editor'), closingModal, 'the stalled Gorhom modal is replaced');
+  assert.equal(app.modals.get('editor').presents, 0);
+  assert.equal(app.scene().inert, false);
+});
+
+test('two viewers with the same test ID own different Gorhom portals', async t => {
+  const app = runtime();
+  t.after(() => app.cleanup());
+  await app.render([{ key: 'task-preview', testID: 'viewer' }, { key: 'schedule-viewer', testID: 'viewer' }]);
+  assert.equal(app.modalNames().length, 2);
+  assert.equal(new Set(app.modalNames()).size, 2);
+});
+
+
+test('updating an open sheet does not present it again when Gorhom renews its imperative handle', async t => {
+  const app = runtime();
+  t.after(() => app.cleanup());
+  await app.render([{ testID: 'editor' }]);
+  await app.render([{ testID: 'editor', header: React.createElement('Text', null, 'Updated') }]);
+  assert.equal(app.modals.get('editor').presents, 1);
+});
+
+
+test('a late dismissal from the old phone portal cannot close its new dialog', async t => {
+  const app = runtime();
+  t.after(() => app.cleanup());
+  let closed = 0;
+  await app.render([{ testID: 'editor', onClose: () => closed++ }]);
+  await app.resize({ width: 768 });
+  await app.dismiss('editor');
+  assert.equal(app.dialogs().length, 1);
+  await app.dismiss('editor');
+  assert.equal(closed, 0);
+  assert.equal(app.presentation().hasPresentedSheets, true);
+  assert.equal(app.scene().inert, true);
+  assert.equal(app.dialogs().length, 1);
+});
+
+
+test('closing before a phone sheet has mounted restores the page after the pending frame', async t => {
+  const app = runtime({ openingSheet: true });
+  t.after(() => app.cleanup());
+  await app.render([{ testID: 'viewer' }]);
+  await app.render([{ testID: 'viewer', visible: false }]);
+  await app.frame();
+  assert.equal(app.presentation().hasPresentedSheets, false);
+  assert.equal(app.scene().inert, false);
+});

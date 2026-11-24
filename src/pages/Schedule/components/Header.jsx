@@ -9,16 +9,18 @@ import {
   View,
 } from "react-native";
 import Reanimated, { interpolateColor, useAnimatedStyle } from "react-native-reanimated";
-import { ArrowCounterClockwise, Bell, CalendarBlank, CaretLeft, CaretRight, Plus } from "phosphor-react-native";
+import { Bell, CaretDown, CaretLeft, CaretRight, Plus } from "phosphor-react-native";
 import { useNavigation } from "@react-navigation/native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import themes from "../../../config/themes";
 import { useScheduleData } from "../../../context/ScheduleProvider";
+import { useKeyBindings } from "../../../context/KeyBindingsContext";
 import { useNotificationDrawer } from "../../../context/NotificationDrawerContext";
 import { t } from "../../../utils/i18n";
 import { triggerHaptic } from "../../../utils/haptics";
 import { getScheduleDisplayName } from "../../../utils/scheduleDisplay";
+import { calculateScheduleWeek, normalizeScheduleRepeat } from "../../../utils/scheduleTime";
 import {
   resolveScheduleColor,
   scheduleColorWithAlpha,
@@ -39,6 +41,7 @@ const SCHEDULE_BUTTON_HORIZONTAL_PADDING = 10;
 const SCHEDULE_BUTTON_BORDER_WIDTH = 1;
 const DATE_ACTION_BUTTON_SIZE = 44;
 const DATE_ACTION_GAP = 6;
+const DATE_CARET_WIDTH = 18;
 const DATE_ACTIONS_MARGIN = 12;
 const MIN_READABLE_DATE_TEXT_WIDTH = 96;
 const MIN_DATE_FONT_SCALE = 0.8;
@@ -97,15 +100,15 @@ const STEP_LABELS = {
 // the sidebar does not already show one (the caller then passes onTitlePress).
 export default function Header({
   currentDate, onTodayPress, onTitlePress, sideNavigation = false, onAddLesson, addLessonLabel = false,
-  title, onPrevious, onNext, stepUnit = "week", showsToday, viewSwitch, calendarAnchorRef,
+  title, onPrevious, onNext, stepUnit = "week", showsToday, viewSwitch, editToggle, calendarAnchorRef,
 }) {
-  const { user, guest, global: globalSettings, schedule, lang } = useScheduleData();
+  const { global: globalSettings, schedule, lang } = useScheduleData();
+  const keyBindings = useKeyBindings();
   const { openNotifications, drawerProgress } = useNotificationDrawer();
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
   const [schedulePickerVisible, setSchedulePickerVisible] = useState(false);
   const reduceMotion = useReducedMotionPreference();
-  const resetIconPress = useRef(new Animated.Value(0)).current;
   const bellPulse = useRef(new Animated.Value(0)).current;
   const seenUnreadIdsRef = useRef(new Set());
   const didLoadNotificationsRef = useRef(false);
@@ -132,15 +135,13 @@ export default function Header({
   const locale = t("locale", lang);
   const isToday = showsToday ?? isSameDay(currentDate, new Date());
   const [previousLabelKey, nextLabelKey] = STEP_LABELS[stepUnit] || STEP_LABELS.week;
-  const notificationsEnabled = !!user?.uid && !guest && !sideNavigation;
+  // Schedule reminders reach the notification center without an account, so guests get the bell too.
+  const notificationsEnabled = !sideNavigation;
   const {
     notifications,
     unreadCount,
     loading: notificationsLoading,
-  } = useNotifications({
-    userId: user?.uid,
-    enabled: notificationsEnabled,
-  });
+  } = useNotifications({ enabled: notificationsEnabled });
 
   const formattedDate = useMemo(() => {
     if (title) return title;
@@ -160,20 +161,17 @@ export default function Header({
   const measuredDateTextWidth = dateTextMeasurement.value === formattedDate
     ? dateTextMeasurement.width
     : 0;
-  const dateActionCount = notificationsEnabled ? 3 : 2;
+  // The bell is one button; "Today" is a labelled chip that takes about two and shows only away from today.
+  const dateActionCount = (notificationsEnabled ? 1 : 0) + (isToday ? 0 : 2);
   const fixedDateActionsWidth = (
     dateActionCount * DATE_ACTION_BUTTON_SIZE
     + dateActionCount * DATE_ACTION_GAP
+    + DATE_CARET_WIDTH
   );
-  const reservedDateTextWidth = measuredDateTextWidth > 0
-    ? Math.min(
-      measuredDateTextWidth,
-      Math.max(
-        MIN_READABLE_DATE_TEXT_WIDTH,
-        measuredDateTextWidth * MIN_DATE_FONT_SCALE,
-      ),
-    )
-    : MIN_READABLE_DATE_TEXT_WIDTH;
+  // The web cannot shrink the date to fit, so there it keeps its full width.
+  const reservedDateTextWidth = measuredDateTextWidth === 0 ? MIN_READABLE_DATE_TEXT_WIDTH
+    : Platform.OS === "web" ? measuredDateTextWidth
+    : Math.min(measuredDateTextWidth, Math.max(MIN_READABLE_DATE_TEXT_WIDTH, measuredDateTextWidth * MIN_DATE_FONT_SCALE));
   const availableScheduleWidth = Math.max(
     COMPACT_SCHEDULE_BUTTON_SIZE,
     topRowWidth
@@ -194,29 +192,6 @@ export default function Header({
     || expandedScheduleWidth > availableScheduleWidth
   );
 
-  const animateResetIcon = (pressed) => {
-    if (isToday) return;
-    if (reduceMotion) {
-      resetIconPress.setValue(0);
-      return;
-    }
-    resetIconPress.stopAnimation();
-    Animated.spring(resetIconPress, {
-      toValue: pressed ? 1 : 0,
-      speed: 32,
-      bounciness: pressed ? 0 : 4,
-      useNativeDriver: Platform.OS !== "web",
-    }).start();
-  };
-
-  const resetIconRotate = resetIconPress.interpolate({
-    inputRange: [0, 1],
-    outputRange: ["0deg", "-32deg"],
-  });
-  const resetIconScale = resetIconPress.interpolate({
-    inputRange: [0, 1],
-    outputRange: [1, 0.82],
-  });
   const bellIconScale = bellPulse.interpolate({
     inputRange: [0, 0.25, 0.5, 0.75, 1],
     outputRange: [1, 1.18, 1, 1.12, 1],
@@ -276,6 +251,7 @@ export default function Header({
     setSchedulePickerVisible(false);
     navigation.navigate("SettingsTab", {
       screen: "ScheduleEditorScreen",
+      initial: false,
       params: { scheduleId },
     });
   };
@@ -285,6 +261,7 @@ export default function Header({
     setSchedulePickerVisible(false);
     navigation.navigate("SettingsTab", {
       screen: "ScheduleEditorScreen",
+      initial: false,
       params: { isNew: true },
     });
   };
@@ -318,16 +295,17 @@ export default function Header({
               themeColors={themeColors}
               disabled={isToday}
               haptic="success"
+              shortcut={keyBindings.today}
               onPress={onTodayPress}
               style={styles.toolbarControl}
             />
             {!!onPrevious && (
               <IconButton icon={CaretLeft} iconSize={18} iconWeight="bold" themeColors={themeColors}
-                accessibilityLabel={t(previousLabelKey, lang)} onPress={onPrevious} />
+                accessibilityLabel={t(previousLabelKey, lang)} shortcut={keyBindings.previous} onPress={onPrevious} />
             )}
             {!!onNext && (
               <IconButton icon={CaretRight} iconSize={18} iconWeight="bold" themeColors={themeColors}
-                accessibilityLabel={t(nextLabelKey, lang)} onPress={onNext} />
+                accessibilityLabel={t(nextLabelKey, lang)} shortcut={keyBindings.next} onPress={onNext} />
             )}
           </>
         )}
@@ -337,13 +315,14 @@ export default function Header({
         titleAccessibilityLabel={`${formattedDate}. ${t("schedule.header.open_calendar", lang)}`}
         right={(!!viewSwitch || !!onAddLesson) && (
           <>
+            {editToggle}
             {viewSwitch}
             {!!onAddLesson && (addLessonLabel ? (
-              <AppButton label={newLessonLabel} icon={Plus} themeColors={themeColors} onPress={onAddLesson}
+              <AppButton label={newLessonLabel} icon={Plus} themeColors={themeColors} shortcut={keyBindings.newClass} onPress={onAddLesson}
                 style={styles.toolbarControl} />
             ) : (
               <IconButton icon={Plus} iconWeight="bold" themeColors={themeColors} accessibilityLabel={newLessonLabel}
-                onPress={onAddLesson} iconColor={themeColors.textOnAccent}
+                shortcut={keyBindings.newClass} onPress={onAddLesson} iconColor={themeColors.textOnAccent}
                 style={{ backgroundColor: themeColors.accentColor }} />
             ))}
           </>
@@ -422,28 +401,18 @@ export default function Header({
                 activeOpacity={0.68}
                 style={styles.dateButton}
               >
-                <Text
-                  numberOfLines={1}
-                  adjustsFontSizeToFit
-                  minimumFontScale={MIN_DATE_FONT_SCALE}
-                  style={[styles.dateText, { color: themeColors.textColor }]}
-                >
-                  {formattedDate}
-                </Text>
+                <View style={styles.dateTitle}>
+                  <Text
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={MIN_DATE_FONT_SCALE}
+                    style={[styles.dateText, { color: themeColors.textColor }]}
+                  >
+                    {formattedDate}
+                  </Text>
+                  <CaretDown size={14} color={themeColors.accentTextColor} weight="bold" />
+                </View>
               </TouchableOpacity>
-
-              <ScaleTouchable
-                accessibilityRole="button"
-                accessibilityLabel={t("schedule.header.open_calendar", lang)}
-                onPress={openCalendar}
-                style={styles.iconButton}
-              >
-                <CalendarBlank
-                  size={17}
-                  color={themeColors.accentTextColor}
-                  weight="bold"
-                />
-              </ScaleTouchable>
 
               {notificationsEnabled && (
                 <ScaleTouchable
@@ -484,40 +453,21 @@ export default function Header({
                 </ScaleTouchable>
               )}
 
-              <ScaleTouchable
-                accessibilityRole="button"
-                accessibilityLabel={t("common.today", lang)}
-                accessibilityState={{ disabled: isToday }}
-                disabled={isToday}
-                onPressIn={() => animateResetIcon(true)}
-                onPressOut={() => animateResetIcon(false)}
-                onPress={() => {
-                  animateResetIcon(false);
-                  triggerHaptic("success");
-                  onTodayPress?.();
-                }}
-                style={[
-                  styles.iconButton,
-                  { opacity: isToday ? 0.52 : 1 },
-                ]}
-              >
-                <Animated.View
-                  style={{
-                    transform: [
-                      { rotate: resetIconRotate },
-                      { scale: resetIconScale },
-                    ],
+              {!isToday && (
+                <ScaleTouchable
+                  accessibilityRole="button"
+                  accessibilityLabel={t("common.today", lang)}
+                  onPress={() => {
+                    triggerHaptic("success");
+                    onTodayPress?.();
                   }}
+                  style={[styles.todayChip, { backgroundColor: themeColors.accentColor + "1F" }]}
                 >
-                  <ArrowCounterClockwise
-                    size={17}
-                    color={
-                      isToday ? themeColors.textColor2 : themeColors.accentTextColor
-                    }
-                    weight="bold"
-                  />
-                </Animated.View>
-              </ScaleTouchable>
+                  <Text numberOfLines={1} style={[styles.todayText, { color: themeColors.accentTextColor }]}>
+                    {t("common.today", lang)}
+                  </Text>
+                </ScaleTouchable>
+              )}
           </View>
 
           <View
@@ -561,6 +511,15 @@ export default function Header({
             </Text>
           </View>
         </View>
+        <View style={styles.scheduleContext}>
+          {/* The name shows here only when the schedule button above has room for its icon alone. */}
+          <Text numberOfLines={1} style={[styles.scheduleContextName, { color: themeColors.textColor2 }]}>{isScheduleCompact ? scheduleName : ''}</Text>
+          {normalizeScheduleRepeat(schedule?.repeat) > 1 && (
+            <Text style={{ color: themeColors.textColor2, fontSize: 12 }}>{t('schedule.header.cycle_week', lang, {
+              week: calculateScheduleWeek(schedule, currentDate), total: normalizeScheduleRepeat(schedule?.repeat),
+            })}</Text>
+          )}
+        </View>
       </View>
 
       <SchedulePickerSheet
@@ -574,6 +533,8 @@ export default function Header({
 }
 
 const styles = StyleSheet.create({
+  scheduleContext: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingTop: 2, minHeight: 20 },
+  scheduleContextName: { flex: 1, minWidth: 0, fontSize: 12 },
   header: {
     paddingHorizontal: 12,
     paddingBottom: 5,
@@ -637,6 +598,22 @@ const styles = StyleSheet.create({
     fontWeight: "800",
     letterSpacing: 0,
     textAlign: "right",
+  },
+  dateTitle: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+  },
+  todayChip: {
+    minHeight: 36,
+    paddingHorizontal: 12,
+    borderRadius: 18,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  todayText: {
+    fontSize: 13,
+    fontWeight: "700",
   },
   iconButton: {
     width: 44,

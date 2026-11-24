@@ -99,7 +99,8 @@ const SettingsRow = forwardRef(function SettingsRow({
 
       <View style={styles.right} pointerEvents={rightContentPointerEvents}>
         {rightContent || (valuePosition === "trailing" && !!value && <Text style={[styles.value, { color: themeColors.textColor2 }]}>{value}</Text>)}
-        {showCaret && !!onPress && <CaretRight size={18} color={themeColors.textColor3 || "#aaa"} weight="bold" style={styles.caret} />}
+        {showCaret && !!onPress && <CaretRight size={18} color={themeColors.textColor3 || "#aaa"} weight="bold"
+          style={[styles.caret, resolvedAccessibilityState?.expanded && styles.caretExpanded]} />}
       </View>
     </Component>
   );
@@ -125,5 +126,6 @@ const styles = StyleSheet.create({
   detail: { fontSize: 14, lineHeight: 20, marginTop: 2 },
   value: { flexShrink: 1, fontSize: 16, textAlign: 'right' },
   caret: { marginLeft: 6 },
+  caretExpanded: { transform: [{ rotate: "90deg" }] },
   disabled: { opacity: 0.5 }
 });

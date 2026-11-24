@@ -8,7 +8,7 @@ import CalendarSheet from './CalendarSheet/CalendarSheet';
 import { MAX_SCHEDULE_WEEKS, normalizeScheduleRepeat } from '../utils/scheduleTime';
 import { t } from '../utils/i18n';
 
-export default function ScheduleCycleEditor({ value, onChange, themeColors, lang, active = true }) {
+export default function ScheduleCycleEditor({ value, onChange, themeColors, lang, active = true, title = t('onboarding.step2_title', lang) }) {
   const [calendarVisible, setCalendarVisible] = useState(false);
   useEffect(() => { if (!active) setCalendarVisible(false); }, [active]);
   const date = new Date(value.starting_week);
@@ -24,7 +24,7 @@ export default function ScheduleCycleEditor({ value, onChange, themeColors, lang
   };
 
   return (
-    <SettingsGroup title={t('onboarding.step2_title', lang)} themeColors={themeColors}>
+    <SettingsGroup title={title} themeColors={themeColors}>
       <SettingsRow label={t('settings.menu.weeks.title', lang)} desc={t('onboarding.weeks_count_desc', lang)}
         icon={Stack} themeColors={themeColors} showCaret={false}
         rightContent={(

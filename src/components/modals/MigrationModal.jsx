@@ -219,7 +219,7 @@ export default function MigrationModal({ userId, onComplete = () => {} }) {
                   <TouchableOpacity 
                     accessibilityRole="checkbox"
                     accessibilityLabel={scheduleName}
-                    accessibilityState={{ checked: isSelected, disabled: isMigrating }}
+                    accessibilityState={{ checked: isSelected, disabled: isMigrating }} aria-checked={isSelected} aria-disabled={isMigrating}
                     disabled={isMigrating}
                     style={[
                       styles.scheduleItem, 

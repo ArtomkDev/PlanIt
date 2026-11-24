@@ -47,6 +47,10 @@ const Stack = createNativeStackNavigator();
 const DRAWER_OPEN_DURATION = 285;
 const DRAWER_CLOSE_DURATION = 240;
 const DRAWER_MOTION_EASING = Easing.bezier(0.2, 0, 0, 1);
+// Beside the sidebar the inbox is a tall panel with room for its filters and two-line cards.
+const NOTIFICATION_POPOVER_WIDTH = 460;
+const NOTIFICATION_POPOVER_MAX_HEIGHT = 760;
+const NOTIFICATION_POPOVER_MARGIN = 24;
 const getNativeTabIcon = (name, selectedName = name) => ({ focused }) => ({
   type: 'sfSymbol',
   name: focused ? selectedName : name,
@@ -84,6 +88,7 @@ function SettingsStack({ screenProps, navigation, route }) {
         <Stack.Screen name="Navigation" getComponent={() => require('../pages/Settings/components/preferences/NavigationSettings').default} />
         <Stack.Screen name="Language" getComponent={() => require('../pages/Settings/components/preferences/LanguageSettings').default} />
         {supportsWideLayout && <Stack.Screen name="General" getComponent={() => require('../pages/Settings/components/preferences/GeneralSettings').default} />}
+        {supportsWideLayout && Platform.OS === 'web' && <Stack.Screen name="KeyboardShortcuts" getComponent={() => require('../pages/Settings/components/preferences/KeyboardShortcutsSettings').default} />}
         <Stack.Screen name="ResetDB" getComponent={() => require('../pages/Settings/components/ResetDB').default} />
         <Stack.Screen name="AboutApp" getComponent={() => require('../pages/Settings/components/AboutApp').default} />
         <Stack.Screen name="LegalDocument" getComponent={() => require('../pages/Settings/components/LegalDocumentScreen').default} />
@@ -108,7 +113,7 @@ export default function TabNavigator({ screenProps, onNotificationsVisibilityCha
   const guestSignIn = useGuestSignIn(screenProps?.onExitGuest);
   const { windowClass } = useWindowClass();
   const reduceMotion = useReducedMotionPreference();
-  const { width: screenWidth } = useWindowDimensions();
+  const { width: screenWidth, height: screenHeight } = useWindowDimensions();
   const navigationPlacement = useNavigationPlacement();
   const usesSideNavigation = navigationPlacement !== 'bottom';
   const settingsDialog = isSettingsDialog(usesSideNavigation, windowClass);
@@ -296,7 +301,7 @@ export default function TabNavigator({ screenProps, onNotificationsVisibilityCha
           pointerEvents={notificationsOpen ? 'auto' : 'none'}
           style={[styles.notificationLayer, { width: drawerWidth, bottom: insets.bottom }]}
         >
-          {notificationsMounted && <NotificationInboxPanel backgroundColor="transparent" />}
+          {notificationsMounted && <NotificationInboxPanel backgroundColor="transparent" onClose={closeNotifications} />}
         </View>
 
         <Reanimated.View
@@ -466,12 +471,12 @@ export default function TabNavigator({ screenProps, onNotificationsVisibilityCha
             visible={notificationsPopoverOpen}
             onClose={() => setNotificationsPopover(false)}
             anchorRef={notificationsAnchorRef}
-            width={380}
-            height={560}
+            width={NOTIFICATION_POPOVER_WIDTH}
+            height={Math.min(NOTIFICATION_POPOVER_MAX_HEIGHT, screenHeight - 2 * NOTIFICATION_POPOVER_MARGIN)}
             themeColors={themeColors}
             accessibilityLabel={t('settings.menu.notifications.title', lang)}
           >
-            {NotificationInboxPanel && <NotificationInboxPanel compact />}
+            {NotificationInboxPanel && <NotificationInboxPanel compact onClose={() => setNotificationsPopover(false)} />}
           </Popover>
         )}
 

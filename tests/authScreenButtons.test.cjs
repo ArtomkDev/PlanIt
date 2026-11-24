@@ -262,10 +262,10 @@ test('onboarding navigation uses the shared buttons at the large control height'
   assert.equal(back.size, '{CONTROL_HEIGHT.lg}', 'matches the 52px "Next" button');
   assert.equal(back.accessibilityLabel, "{t('common.back', lang)}");
   const buttons = elements(file, 'AppButton');
-  const next = buttons.find(button => button.size === '"lg"');
+  const next = buttons.find(button => button.size === '"lg"' && button.disabled === '{isFinishing}');
   assert.equal(next.fullWidth, 'true');
   assert.equal(next.disabled, '{isFinishing}');
-  assert.equal(buttons.find(button => button.variant === '"secondary"').accessibilityLabel, "{t('onboarding.navigation', lang)}");
+  assert.equal(buttons.some(button => button.variant === '"secondary"'), false, 'the Back/Next bar cannot be hidden');
 });
 
 test('entry screens keep text on accent colors and danger colors in the theme', () => {

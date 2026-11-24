@@ -122,7 +122,7 @@ export default function LinkEditor({
           <Text style={[styles.label, { color: themeColors.textColor2 }]}>
             {t("schedule.lesson_editor.link_name_label", lang)}
           </Text>
-          <View style={[styles.inputContainer, { backgroundColor: themeColors.backgroundColor2 }]}>
+          <View dataSet={{ planitField: "true" }} style={[styles.inputContainer, { backgroundColor: themeColors.backgroundColor2 }]}>
             <TextT size={20} color={themeColors.textColor2} weight="bold" style={styles.inputIcon} />
             <TextInput
               style={[styles.input, { color: themeColors.textColor }]}
@@ -160,7 +160,7 @@ export default function LinkEditor({
                   }}
                   accessibilityRole="radio"
                   accessibilityLabel={t(item.labelKey, lang)}
-                  accessibilityState={{ selected, checked: selected }}
+                  accessibilityState={{ selected, checked: selected }} aria-selected={selected} aria-checked={selected}
                   activeOpacity={0.75}
                 >
                   <Icon size={16} color={selected ? "#fff" : item.color} weight={selected ? "fill" : "bold"} />

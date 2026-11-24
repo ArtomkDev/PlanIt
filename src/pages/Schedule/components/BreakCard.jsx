@@ -4,6 +4,7 @@ import { BlurView } from "expo-blur";
 import tinycolor from "tinycolor2";
 import GradientBackground from "../../../components/ui/GradientBackground";
 import { t } from "../../../utils/i18n";
+import { formatDurationLabel } from "../../../utils/scheduleDisplay";
 import { useNowTick } from "../../../hooks/useNowTick";
 import { createDateAtTime } from "../../../utils/scheduleTime";
 import { getLessonColors } from "../../../utils/scheduleColors";
@@ -30,7 +31,7 @@ export default function BreakCard({ interval, previousLesson, schedule, targetDa
   const { activeOpacity, inactiveOpacity } = useActivityTransition(active);
   const seconds = active ? Math.max(0, Math.ceil((end - now) / 1000)) : 0;
   const countdown = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
-  const duration = interval.duration + ' ' + t('schedule.main_screen.minutes', lang);
+  const duration = formatDurationLabel(interval.duration, lang);
   const renderContent = (highlighted) => {
     const foreground = highlighted ? '#FFFFFF' : themeColors.textColor;
     const muted = highlighted ? 'rgba(255,255,255,0.78)' : themeColors.textColor2;
@@ -50,7 +51,7 @@ export default function BreakCard({ interval, previousLesson, schedule, targetDa
   return (
     <TouchableOpacity style={[styles.outline, { backgroundColor: themeColors.backgroundColor2 }]} testID="schedule-gap"
       onPress={onPress} activeOpacity={0.8} accessibilityRole="button"
-      hitSlop={{ top: 4, bottom: 4 }} accessibilityState={{ expanded }}
+      hitSlop={{ top: 4, bottom: 4 }} accessibilityState={{ expanded }} aria-expanded={expanded}
       accessibilityLabel={`${t(interval.type === 'free' ? 'schedule.day_schedule.free_time' : 'schedule.day_schedule.break', lang)}, ${interval.start} – ${interval.end}, ${duration}`}
       accessibilityHint={t(expanded ? 'schedule.day_schedule.hide_other_breaks' : 'schedule.day_schedule.show_all_breaks', lang)}>
       <Animated.View style={{ opacity: inactiveOpacity }}
@@ -86,6 +87,6 @@ const styles = StyleSheet.create({
   row: { minHeight: 36, paddingHorizontal: 12, paddingVertical: 7, borderRadius: 13, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 10, rowGap: 4 },
   label: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1 },
   title: { fontSize: 12, lineHeight: 18, fontWeight: '600', flexShrink: 1 },
-  duration: { fontSize: 12, lineHeight: 18, width: 48, fontVariant: ['tabular-nums'] },
+  duration: { fontSize: 12, lineHeight: 18, minWidth: 48, fontVariant: ['tabular-nums'] },
   time: { fontSize: 15, lineHeight: 20, marginLeft: 'auto', fontVariant: ['tabular-nums'] },
 });

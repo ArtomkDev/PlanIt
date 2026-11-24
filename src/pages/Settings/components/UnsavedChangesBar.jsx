@@ -10,14 +10,15 @@ import { t } from '../../../utils/i18n';
 const SHAKE_OFFSETS = [-12, 10, -8, 6, -3, 0];
 const WARNING_HOLD_MS = 1800;
 
-export default function UnsavedChangesBar({ changes, alertCount, themeColors, reduceMotion, inline, bottomOffset }) {
+export default function UnsavedChangesBar({ changes, alertCount, themeColors, reduceMotion, inline, bottomOffset, compact, summary, saveLabel, saveShortcut }) {
   const { global: globalSettings, lang } = useScheduleData();
   const dark = (globalSettings?.theme?.[0] || 'light') !== 'light';
   const [mounted, setMounted] = useState(!!changes);
   const [warning, setWarning] = useState(false);
   const actions = useRef(changes);
   if (changes) actions.current = changes;
-  const presence = useSharedValue(0);
+  // A bar that is needed as soon as its screen opens is already in place instead of sliding under the first tap.
+  const presence = useSharedValue(changes ? 1 : 0);
   const shake = useSharedValue(0);
   const danger = useSharedValue(0);
   const warningTimer = useRef(null);
@@ -70,15 +71,18 @@ export default function UnsavedChangesBar({ changes, alertCount, themeColors, re
   if (!mounted) return null;
   const textColor = warning ? (dark ? '#FFFFFF' : '#7F1D1D') : themeColors.textColor;
   return (
-    <View style={[styles.dock, inline ? { marginBottom: bottomOffset } : styles.overlay,
+    <View style={[styles.dock, inline ? { marginBottom: bottomOffset } : styles.overlay, compact && styles.compactDock,
       { pointerEvents: changes ? 'box-none' : 'none' }]}>
-      <Animated.View accessibilityLiveRegion="polite" role="status" style={[styles.bar, inline && styles.inlineBar, barStyle]}>
-        <Text numberOfLines={2} style={[styles.message, { color: textColor }]}>
-          {t(warning ? 'settings.layer.unsaved_changes_blocked' : 'settings.layer.unsaved_changes', lang)}
+      <Animated.View accessibilityLiveRegion="polite" role="status" style={[styles.bar, inline && styles.inlineBar, compact && styles.compactBar, barStyle]}>
+        <Text numberOfLines={compact ? 1 : 3} style={[styles.message, { color: textColor }]}>
+          {warning ? t('settings.layer.unsaved_changes_blocked', lang) : summary || t('settings.layer.unsaved_changes', lang)}
         </Text>
         <View style={styles.actions}>
-          <AppButton variant="ghost" label={t('common.reset', lang)} themeColors={themeColors} onPress={() => actions.current?.reset()} />
-          <AppButton label={t('settings.layer.save_changes', lang)} themeColors={themeColors} onPress={() => actions.current?.save()} />
+          {!!actions.current?.reset && (
+            <AppButton variant="ghost" label={t('common.reset', lang)} themeColors={themeColors} onPress={() => actions.current.reset()} />
+          )}
+          <AppButton label={saveLabel || t('settings.layer.save_changes', lang)} themeColors={themeColors} shortcut={saveShortcut}
+            onPress={() => actions.current?.save()} />
         </View>
       </Animated.View>
     </View>
@@ -94,6 +98,8 @@ const styles = StyleSheet.create({
     boxShadow: '0 10px 30px rgba(0,0,0,0.35)',
   },
   inlineBar: { flexDirection: 'column', alignItems: 'stretch' },
+  compactDock: { paddingHorizontal: 12, paddingBottom: 8 },
+  compactBar: { flexDirection: 'row', alignItems: 'center', paddingVertical: 4, minHeight: 52, gap: 8 },
   message: { flexGrow: 1, flexShrink: 1, minWidth: 0, fontSize: 14, fontWeight: '600' },
   actions: { flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', flexWrap: 'wrap', gap: 6 },
 });

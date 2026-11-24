@@ -11,6 +11,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import AutoSaveManager from '../services/AutoSaveManager';
 import { useScheduleActions, useScheduleData, useScheduleSync } from '../context/ScheduleProvider';
 import useAppTheme from '../hooks/useAppTheme';
+import useGuestSignIn, { GuestSignInContext } from '../hooks/useGuestSignIn';
 import { t } from '../utils/i18n';
 import MigrationModal from '../components/modals/MigrationModal';
 import ImportScheduleModal from '../components/modals/ImportScheduleModal';
@@ -20,6 +21,7 @@ import MorphingLoader from '../components/ui/MorphingLoader';
 import AdBanner from '../components/AdBanner/AdBanner';
 import { useBottomSheetPresentation } from '../context/BottomSheetPresentationContext';
 import { useAttachmentImagePreview } from '../context/AttachmentImagePreviewContext';
+import { KeyBindingsProvider } from '../context/KeyBindingsContext';
 
 import SyncConflictScreen from '../pages/SyncConflict/SyncConflictScreen';
 import SchedulePickerSheet from '../pages/Schedule/components/SchedulePickerSheet';
@@ -41,7 +43,9 @@ const updateAndroidSystemBars = async (backgroundColor, style) => {
   }
 };
 
-export default function MainLayout({ guest, onExitGuest }) {
+export default function MainLayout({ guest, onExitGuest, pendingShareSchedule, onClosePendingShare }) {
+  const requestGuestSignIn = useGuestSignIn(onExitGuest);
+  const ShareScheduleModal = pendingShareSchedule ? require('../components/modals/ShareScheduleModal').default : null;
   const reduceMotion = useReducedMotionPreference();
   const {
     user,
@@ -51,6 +55,7 @@ export default function MainLayout({ guest, onExitGuest }) {
     error,
     lang,
     widgetScheduleId,
+    global: globalSettings,
   } = useScheduleData();
   const {
     cloudSyncState,
@@ -191,6 +196,7 @@ export default function MainLayout({ guest, onExitGuest }) {
       screen: "SettingsTab",
       params: {
         screen: "ScheduleEditorScreen",
+        initial: false,
         params: { isNew: true },
       },
     });
@@ -222,6 +228,8 @@ export default function MainLayout({ guest, onExitGuest }) {
   }, []);
 
   return (
+    <GuestSignInContext.Provider value={requestGuestSignIn}>
+    <KeyBindingsProvider overrides={globalSettings?.keyBindings}>
     <View style={{ flex: 1, backgroundColor: themeColors.backgroundColor }}>
       <StatusBar style={isLightMode ? 'dark' : 'light'} />
 
@@ -317,7 +325,11 @@ export default function MainLayout({ guest, onExitGuest }) {
         visible={importModalVisible}
         onClose={() => setImportModalVisible(false)}
       />
+      {ShareScheduleModal && <ShareScheduleModal visible={!showOverlay && !isBlocking}
+        scheduleToShare={pendingShareSchedule} initialMethod="code" onClose={onClosePendingShare} />}
     </View>
+    </KeyBindingsProvider>
+    </GuestSignInContext.Provider>
   );
 }
 

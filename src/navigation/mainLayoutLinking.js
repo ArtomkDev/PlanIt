@@ -11,6 +11,15 @@ export default {
           path: 'widget/lesson',
           parse: { lessonViewIntent: parseWidgetLessonIntent },
         },
+        // Sign-in alerts open the device list, where an unknown session can be signed out.
+        SettingsTab: {
+          path: 'settings',
+          initialRouteName: 'SettingsOverview',
+          screens: {
+            SettingsOverview: '',
+            DeviceManagement: 'devices',
+          },
+        },
       },
     },
   },

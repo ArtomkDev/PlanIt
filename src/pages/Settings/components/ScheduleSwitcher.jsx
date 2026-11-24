@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useCallback, useState, useEffect, useRef } from "react";
 import {
   View,
   Text,
@@ -18,13 +18,15 @@ import {
   DotsThree,
   CalendarBlank,
   ShareNetwork,
-  DownloadSimple
+  DownloadSimple,
+  SignIn
 } from "phosphor-react-native";
 import { useNavigation } from "@react-navigation/native";
 import useReducedMotionPreference from "../../../hooks/useReducedMotionPreference";
 
 import { useScheduleActions, useScheduleData } from "../../../context/ScheduleProvider";
 import { useAppDialog } from "../../../context/AppDialogContext";
+import useGuestSignIn from "../../../hooks/useGuestSignIn";
 import SettingsScreenLayout from "../../../layouts/SettingsScreenLayout";
 import { useSettingsPresentation } from "../../../layouts/SettingsPresentationContext";
 import AppButton from "../../../components/ui/AppButton";
@@ -64,6 +66,7 @@ let storageOperationQueue = Promise.resolve();
 
 const ScheduleSwitcher = () => {
   const { embedded } = useSettingsPresentation();
+  const guestSignIn = useGuestSignIn();
   const {
     user,
     guest,
@@ -86,6 +89,10 @@ const ScheduleSwitcher = () => {
   const [guestSchedulesList, setGuestSchedulesList] = useState([]);
   const [processingIds, setProcessingIds] = useState(new Set());
   const [expandedId, setExpandedId] = useState(null);
+  // A schedule's actions open below its card, so on the web the page brings them into view.
+  const revealActions = useCallback((node) => {
+    node?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+  }, []);
   const [localLoading, setLocalLoading] = useState(!guest);
   const [localError, setLocalError] = useState(false);
   const [operationError, setOperationError] = useState(false);
@@ -434,6 +441,10 @@ const ScheduleSwitcher = () => {
           <Text style={[styles.description, { color: themeColors.textColor2 }]}>
             {guest ? label('description_guest') : isAccountTab ? label('description_account') : label('local_hint')}
           </Text>
+          {guest && guestSignIn && (
+            <AppButton variant="tinted" icon={SignIn} label={t('settings.menu.login.title', lang)} themeColors={themeColors}
+              style={styles.guestSignIn} onPress={() => guestSignIn()} />
+          )}
           {operationError && <Text accessibilityRole="alert" style={[styles.description, { color: themeColors.textColor }]}>{label('operation_error')}</Text>}
           <Animated.View style={[{ opacity: listOpacity }, embedded && displaySchedules.length > 0 && styles.cardGrid]}>
             {!isAccountTab && localLoading ? (
@@ -460,7 +471,7 @@ const ScheduleSwitcher = () => {
               const subjectCount = (schedule.subjects || []).filter(subject => !subject.isDeleted).length;
               const Selection = isAccountTab ? Pressable : View;
               return (
-                <View key={schedule.id} dataSet={embedded ? { planitScheduleCard: 'true' } : undefined}
+                <View key={schedule.id}
                   style={[styles.card, gridCardStyle, {
                   backgroundColor: themeColors.backgroundColor2,
                   borderColor: selected ? color : themeColors.borderColor,
@@ -471,6 +482,7 @@ const ScheduleSwitcher = () => {
                         accessibilityRole: 'radio',
                         accessibilityLabel: name,
                         accessibilityState: { checked: selected, disabled: busy },
+                        'aria-checked': selected,
                         disabled: busy,
                         onPress: () => {
                           if (!selected) {
@@ -496,14 +508,13 @@ const ScheduleSwitcher = () => {
                     {embedded && <IconButton icon={ShareNetwork} iconSize={20} iconColor={themeColors.textColor2} themeColors={themeColors}
                       accessibilityLabel={t('common.share', lang) + ': ' + name} disabled={busy} onPress={() => runAction(() => handleShare(schedule))} />}
                     <IconButton
-                      dataSet={embedded ? { planitScheduleActions: expanded ? 'open' : 'closed' } : undefined}
                       icon={DotsThree}
                       iconSize={26}
                       iconWeight="bold"
                       iconColor={themeColors.textColor2}
                       themeColors={themeColors}
                       accessibilityLabel={label('manage_schedule', { name })}
-                      accessibilityState={{ expanded }}
+                      accessibilityState={{ expanded }} aria-expanded={expanded}
                       disabled={busy}
                       loading={processing}
                       haptic="selection"
@@ -512,7 +523,7 @@ const ScheduleSwitcher = () => {
                     />
                   </View>
                   {expanded && (
-                    <View style={[styles.actionPanel, { borderTopColor: themeColors.borderColor }]}>
+                    <View ref={revealActions} style={[styles.actionPanel, { borderTopColor: themeColors.borderColor }]}>
                       <SettingsRow
                         icon={Copy}
                         label={label('create_copy')}
@@ -562,6 +573,7 @@ const styles = StyleSheet.create({
   sectionTitle: { ...TYPE.subtitle, flexShrink: 1 },
   count: { fontSize: 13, fontWeight: '600', paddingHorizontal: 9, paddingVertical: 3, borderRadius: 8, overflow: 'hidden' },
   description: { fontSize: 13, lineHeight: 20, marginBottom: 18 },
+  guestSignIn: { alignSelf: "flex-start", marginTop: -8, marginBottom: 18 },
   card: { borderWidth: 1.5, borderRadius: 18, marginBottom: 12, overflow: 'hidden' },
   cardTop: { flexDirection: 'row', alignItems: 'center', paddingRight: 8, gap: 2 },
   selection: { flex: 1, minWidth: 0, minHeight: 100, flexDirection: 'row', alignItems: 'center', padding: 16, gap: 14 },

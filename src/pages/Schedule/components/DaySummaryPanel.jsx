@@ -8,6 +8,7 @@ import { useNowTick } from "../../../hooks/useNowTick";
 import { createDateAtTime } from "../../../utils/scheduleTime";
 import { getLessonColors } from "../../../utils/scheduleColors";
 import { t } from "../../../utils/i18n";
+import { formatDurationLabel, formatLessonLocation } from "../../../utils/scheduleDisplay";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 // Further away, the start time on the card says enough.
@@ -44,8 +45,10 @@ export default function DaySummaryPanel({
 }) {
   const timeline = dayData?.timeline || [];
   const lessons = timeline.filter((entry) => entry.type === "lesson").map((entry) => entry.lesson);
-  const freeTime = timeline.filter((entry) => entry.type === "free");
   const isToday = date.toDateString() === new Date().toDateString();
+  // As in the day itself, time before the first class counts only today.
+  const firstLessonIndex = timeline.findIndex((entry) => entry.type === "lesson");
+  const freeTime = timeline.filter((entry, index) => entry.type === "free" && (isToday || index > firstLessonIndex));
   const now = useNowTick(date, isToday && lessons.length > 0, 60000);
   const focus = getDayFocus(date, lessons, (now ?? new Date()).getTime());
   const subjects = useMemo(
@@ -61,8 +64,7 @@ export default function DaySummaryPanel({
     const { lesson, state, minutes } = focus;
     const subject = subjects.get(lesson.subjectId) || {};
     const { subjectColor } = getLessonColors(lesson, schedule, themeColors.accentColor);
-    const room = [lesson.data?.building ?? subject.building, lesson.data?.room ?? subject.room]
-      .map((value) => String(value ?? "").trim()).filter(Boolean).join(", ");
+    const room = formatLessonLocation(lesson.data?.building ?? subject.building, lesson.data?.room ?? subject.room, lang);
     const time = `${minutes} ${minutesLabel}`;
     const detail = state === "now" ? t("common.remaining_time", lang, { time })
       : state === "next" && minutes <= COUNTDOWN_LIMIT_MINUTES ? t("schedule.day_panel.starts_in", lang, { time })
@@ -108,7 +110,7 @@ export default function DaySummaryPanel({
           {freeTime.map((interval) => (
             <View key={`${interval.start}-${interval.end}`} style={styles.row}>
               <Text style={[styles.rowText, { color: themeColors.textColor }]}>{interval.start} – {interval.end}</Text>
-              <Text style={[styles.rowMeta, { color: themeColors.textColor2 }]}>{interval.duration} {minutesLabel}</Text>
+              <Text style={[styles.rowMeta, { color: themeColors.textColor2 }]}>{formatDurationLabel(interval.duration, lang)}</Text>
             </View>
           ))}
         </View>

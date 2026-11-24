@@ -12,7 +12,16 @@ export const getLessonColors = (lesson, schedule, fallback = themes.accentColors
   return { activeGrad, subjectColor: getGradientColor(activeGrad, color) };
 };
 
-export const resolveScheduleColor = (schedule, fallback = themes.accentColors.blue) => {
+// New subjects take the first of these that no subject uses yet, so classes differ at a glance.
+const SUBJECT_COLOR_ORDER = ["blue", "green", "orange", "violet", "pink", "teal", "amber", "red", "indigo", "lime", "sky", "fuchsia"];
+
+export const getNextSubjectColor = (subjects = []) => {
+  const used = new Set(subjects.map((subject) => subject?.color));
+  return SUBJECT_COLOR_ORDER.find((key) => !used.has(key))
+    || SUBJECT_COLOR_ORDER[subjects.length % SUBJECT_COLOR_ORDER.length];
+};
+
+export const resolveScheduleColor =(schedule, fallback = themes.accentColors.blue) => {
   const rawColor = themes.accentColors[schedule?.color] || schedule?.color;
   const parsed = tinycolor(rawColor);
   return parsed.isValid() ? parsed.toHexString() : fallback;

@@ -46,6 +46,9 @@ function createMocks(haptics = []) {
       KeyboardAvoidingView: 'Keyboard', Platform: { OS: 'ios' }, PanResponder: { create: () => ({ panHandlers: {} }) },
       StyleSheet: { create: styles => styles, hairlineWidth: 1 },
     },
+    '../../LessonScopeSelector': 'ScopeSelector',
+    '../../WeekdayChoice': 'WeekdayChoice',
+    '../../../../../components/ui/AppSwitch': 'Switch',
     'phosphor-react-native': new Proxy({}, { get: (_, key) => key }),
     'react-native-svg': { __esModule: true, default: 'Svg', Circle: 'Circle', Defs: 'Defs', LinearGradient: 'LinearGradient', Path: 'Path', Stop: 'Stop' },
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ bottom: 24 }) },
@@ -66,7 +69,7 @@ function createMocks(haptics = []) {
     '../../../../../components/ui/SettingsKit/SettingsGroup': props => React.createElement('Group', {}, props.headerRight, props.children),
     '../../../../../components/attachments/AttachmentManager': 'Attachments',
     '../../../../../config/subjectIcons': { getIconComponent: () => 'SubjectIcon' },
-    '../../../../../services/notificationService': { NOTIFICATION_TYPES: {}, ensureNotificationPushPermissionsForType: async () => true },
+    '../../../../../hooks/useNotificationAccess': () => ({ enableNotifications: async () => true }),
   };
 }
 
@@ -298,7 +301,7 @@ test('contact appearance picker: custom color is a tinted button in the contact 
 const mainProps = (overrides = {}) => ({
   selectedSubjectId: 'math', currentSubject: { id: 'math', name: 'Math' }, gradients: [], scopes: { type: 'global', location: 'global', people: 'local', materials: 'global', attachments: 'local' },
   instanceData: { timeMode: 'slot', slotNumber: 1 }, defaultTime: { start: '09:00', end: '10:00' }, recurrenceSelection: { mode: 'all', weeks: [1] }, scheduleRepeat: 1, currentWeekNumber: 1,
-  getValueLabel: () => 'Value', getLabel: (_, id) => id, getArrayData: () => ({ array: [] }), setActivePicker() {}, onDirectEdit() {}, attachments: [], ...overrides,
+  getScopedValue: () => 'Value', onScopedFieldChange() {}, getLabel: (_, id) => id, getArrayData: () => ({ array: [] }), setActivePicker() {}, onDirectEdit() {}, attachments: [], ...overrides,
 });
 
 test('empty people and materials groups offer ghost add buttons with the open haptic; slot pencil is an icon button', async t => {
@@ -307,6 +310,7 @@ test('empty people and materials groups offer ghost add buttons with the open ha
     setActivePicker: (...args) => opened.push(args), timeSlots: [{ number: 1, start: '09:00', end: '10:20' }],
     onSlotChange() {}, onEditSlot() {},
   }), haptics);
+  haptics.length = 0;
   const addTeacher = byLabel(root, tr('schedule.lesson_editor.add_teacher'));
   const addLink = byLabel(root, tr('schedule.lesson_editor.add_link'));
   assertButton(addTeacher, { variant: 'ghost' });
@@ -314,6 +318,7 @@ test('empty people and materials groups offer ghost add buttons with the open ha
   await press(addTeacher); await press(addLink);
   assert.deepEqual(opened, [['teacher', 0], ['link', 0]]);
   assert.deepEqual(haptics, ['open', 'open']);
+  await press(byLabel(root, tr('schedule.lesson_editor.choose_time', { number: 1, start: '09:00', end: '10:00' })));
   assertIconButton(byLabel(root, tr('schedule.lesson_editor.slot_edit', { number: 1 })), { icon: 'PencilSimple' });
 });
 

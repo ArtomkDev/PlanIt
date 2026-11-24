@@ -1,7 +1,7 @@
 import React from 'react';
-import { View, StyleSheet, Linking, Share, Platform } from 'react-native';
+import { View, Text, StyleSheet, Linking, Share, Platform } from 'react-native';
 import { 
-  Certificate, Cookie, EnvelopeSimple, FileText, Globe, ShareNetwork,
+  Certificate, Cookie, EnvelopeSimple, FileText, Globe, Heart, ShareNetwork,
   ShieldCheck, Trash,
 } from 'phosphor-react-native';
 import Constants from 'expo-constants';
@@ -13,6 +13,7 @@ import { useScheduleData } from '../../../context/ScheduleProvider';
 import { useAppDialog } from '../../../context/AppDialogContext';
 import themes from '../../../config/themes';
 import { WEBSITE_URL } from '../../../config/website.cjs';
+import { DONATION_OPTIONS } from '../../../config/donation';
 import { t } from '../../../utils/i18n';
 
 import SettingsGroup from '../../../components/ui/SettingsKit/SettingsGroup';
@@ -43,6 +44,11 @@ export default function AboutApp() {
   const openLink = (url) => Linking.openURL(url).catch(() => {
     dialog.alert({ title: t('common.error', lang), message: t('settings.about_screen.link_open_failed', lang) });
   });
+
+  // Linking.openURL on web sends the app origin as Referer, which Monobank's payment page rejects; the website opens it without one.
+  const openDonation = (url) => {
+    window.open(url, '_blank', 'noopener,noreferrer');
+  };
 
   const openLegalDocument = (documentType) => {
     navigation.navigate('LegalDocument', { documentType });
@@ -100,11 +106,32 @@ export default function AboutApp() {
           <SettingsRow 
             label={t('settings.about_screen.share_app', lang)} 
             icon={ShareNetwork} 
-            onPress={handleShare} 
+            onPress={handleShare}
             showCaret={false}
-            themeColors={themeColors} 
+            themeColors={themeColors}
           />
         </SettingsGroup>
+
+        {/* Store policies require their own billing for payments inside native apps, so donation links are web-only. */}
+        {Platform.OS === 'web' && DONATION_OPTIONS.length > 0 ? (
+          <SettingsGroup title={t('settings.about_screen.donate', lang)} themeColors={themeColors}>
+            {DONATION_OPTIONS.map((option) => (
+              <SettingsRow
+                key={option.id}
+                label={option.name}
+                icon={Heart}
+                iconWeight="fill"
+                onPress={() => openDonation(option.url)}
+                themeColors={themeColors}
+              />
+            ))}
+          </SettingsGroup>
+        ) : null}
+        {Platform.OS === 'web' && DONATION_OPTIONS.length > 0 ? (
+          <Text style={[styles.donationNote, { color: themeColors.textColor2 }]}>
+            {t('settings.about_screen.donate_note', lang)}
+          </Text>
+        ) : null}
 
         <SettingsGroup 
           title={t('settings.about_screen.legal_section', lang)} 
@@ -161,6 +188,13 @@ const styles = StyleSheet.create({
     alignItems: 'center', 
     marginBottom: 32, 
     marginTop: 10 
+  },
+  donationNote: {
+    fontSize: 13,
+    lineHeight: 18,
+    paddingHorizontal: 4,
+    marginTop: -12,
+    marginBottom: 24,
   },
   embeddedHeader: {
     alignItems: 'flex-start',

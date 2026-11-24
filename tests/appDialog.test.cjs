@@ -88,6 +88,7 @@ async function mountDialogs(t, {
   const buttons = () => tree.root.findAll(node => node.type === 'Pressable' && node.props.accessibilityRole === 'button');
   return {
     state, focused, modal, buttons, running,
+    modals: () => tree.root.findAllByType('Modal'),
     labels: () => buttons().map(node => node.props.accessibilityLabel),
     press: label => act(async () => buttons().find(node => node.props.accessibilityLabel === label).props.onPress()),
     dismiss: () => act(async () => modal().props.onRequestClose()),
@@ -208,6 +209,19 @@ test('on web the safe action receives initial focus', async t => {
   await act(async () => { ui.state.dialog.confirm({ title: 'Sign out?', confirmLabel: 'Sign out', destructive: true }); });
   frames.forEach(callback => callback());
   assert.deepEqual(ui.focused, [i18n.t('common.cancel', 'uk')]);
+});
+
+test('on web the dialog mounts a new modal layer each time it opens', async t => {
+  global.requestAnimationFrame = () => 0;
+  global.cancelAnimationFrame = () => {};
+  const ui = await mountDialogs(t, { platform: 'web' });
+  t.after(() => { delete global.requestAnimationFrame; delete global.cancelAnimationFrame; });
+  await act(async () => { ui.state.dialog.confirm({ title: 'Не зберігати?', confirmLabel: 'Не зберігати', destructive: true }); });
+  assert.equal(ui.modal().props.visible, true);
+  await ui.press('Не зберігати');
+  assert.equal(ui.modals().length, 0, 'a closed dialog leaves no layer behind that later sheets would cover');
+  await act(async () => { ui.state.dialog.alert({ title: 'Готово' }); });
+  assert.equal(ui.modal().props.visible, true);
 });
 
 test('on web Escape closes the dialog before a sheet underneath can take the same key', async t => {

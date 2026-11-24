@@ -41,7 +41,7 @@ export default function SettingsSelectionRow({
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityHint={hint}
-      accessibilityState={{ selected: isSelected, disabled: isAlreadySelected }}
+      accessibilityState={{ selected: isSelected, disabled: isAlreadySelected }} aria-selected={isSelected} aria-disabled={isAlreadySelected}
       style={[
         styles.container, 
         { 

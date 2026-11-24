@@ -35,9 +35,10 @@ const motionBuilder = (name, config = {}) => ({
   easing: easing => motionBuilder(name, { ...config, easing }),
 });
 const PANEL_WIDTHS = { view: { large: 360, xlarge: 400 }, editor: { large: 440, xlarge: 480 } };
+const i18n = load(path.join(root, 'src/utils/i18n.js'), {});
 
 async function mountTasks(t, platform = 'android', {
-  placement = 'bottom', otherSchedules = [], width = 1440, windowClass = 'large', reduceMotion = false, taskCount = 3,
+  placement = 'bottom', otherSchedules = [], width = 1440, windowClass = 'large', reduceMotion = false, taskCount = 3, taskList,
 } = {}) {
   let patternRenders = 0, savedData, updateCount = 0;
   const animations = [];
@@ -45,7 +46,7 @@ async function mountTasks(t, platform = 'android', {
   const schedule = {
     id: 'schedule', name: 'Study', repeat: 1, schedule: [],
     subjects: [{ id: 'math', name: 'Math', color: '#3456ab', icon: 'math' }],
-    tasks: Array.from({ length: taskCount }, (_, index) => ({ id: `task-${index}`, text: `Task ${index}`, subjectId: 'math', createdAt: 3 - index })),
+    tasks: taskList || Array.from({ length: taskCount }, (_, index) => ({ id: `task-${index}`, text: `Task ${index}`, subjectId: 'math', createdAt: 3 - index })),
   };
   const data = { schedule, schedules: [schedule, ...otherSchedules], global: { currentScheduleId: schedule.id, theme: ['light', 'blue'] }, lang: 'uk' };
   const actions = { setData: update => { updateCount++; savedData = update(data); } };
@@ -68,7 +69,7 @@ async function mountTasks(t, platform = 'android', {
     },
     '../../context/BottomSheetPresentationContext': { useBottomSheetPresentation: () => ({ hasPresentedSheets: false }) },
     '../../components/ui/AppToolbar': { __esModule: true, default: props => React.createElement('Toolbar', props, props.right) },
-    '../../components/ui/AppButton': { getInteractionStyle: ({ hovered }) => (hovered ? { hovered: true } : null), WEB_TRANSITION: null },
+    '../../components/ui/AppButton': { __esModule: true, default: props => React.createElement('AppButton', props), getInteractionStyle: ({ hovered }) => (hovered ? { hovered: true } : null), WEB_TRANSITION: null },
     '../../components/ui/IconButton': { __esModule: true, default: props => React.createElement('Button', props) },
     '../../components/ui/SidePanel': {
       __esModule: true,
@@ -85,6 +86,7 @@ async function mountTasks(t, platform = 'android', {
       Easing: { out: fn => fn, cubic: value => value ** 3 },
     },
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 24, bottom: 20, left: 0, right: 0 }) },
+    '@react-navigation/native': { useIsFocused: () => true },
     'react-native-svg': { __esModule: true, default: 'Svg', Defs: 'Defs', G: 'G', Use: 'Use' },
     'phosphor-react-native': new Proxy({}, { get: (_, name) => name }),
     '../../context/ScheduleProvider': { useScheduleData: () => data, useScheduleActions: () => actions, useScheduleLayout: () => ({ tabBarHeight: 80 }) },
@@ -145,6 +147,27 @@ test('task decorations reuse one icon per card and opening the editor preserves 
   assert.equal(tasks.patternRenders(), renders);
 });
 
+test('switching tasks or opening a new one respects the current editor leave decision', async t => {
+  const tasks = await mountTasks(t, 'web', { placement: 'sidebar' });
+  const cards = () => tasks.tree.root.findAllByType('Gradient');
+  const editor = () => tasks.tree.root.findByType('Editor');
+  await act(async () => cards()[0].props.onPress());
+  editor().props.onLeaveGuardChange(async () => false);
+  await act(async () => cards()[1].props.onPress());
+  assert.equal(editor().props.task.id, 'task-0');
+  const input = tasks.tree.root.findByType('QuickInput');
+  await act(async () => input.props.onChangeText('New draft'));
+  const details = () => tasks.tree.root.findAllByType('AppButton').find(node => node.props.label === i18n.t('tasks.desktop.quick_add_details', 'uk'));
+  await act(async () => details().props.onPress());
+  assert.equal(editor().props.task.id, 'task-0');
+  assert.equal(tasks.tree.root.findByType('QuickInput').props.value, 'New draft');
+  editor().props.onLeaveGuardChange(async () => true);
+  await act(async () => details().props.onPress());
+  assert.equal(editor().props.task.text, 'New draft');
+  assert.equal(tasks.tree.root.findByType('QuickInput').props.value, '');
+  assert.ok(tasks.tree.root.findAllByType('Text').some(node => node.props.children === i18n.t('tasks.desktop.quick_add_context', 'uk')));
+});
+
 test('beside the sidebar task cards look as on a phone: the subject colour and its icon pattern', async t => {
   const tasks = await mountTasks(t, 'web', { placement: 'sidebar' });
   const cards = tasks.tree.root.findAllByType('Gradient');
@@ -191,7 +214,10 @@ test('side navigation replaces the corner add button with the quick-add field an
   assert.equal(flatten(addButtons(phone.tree)[0].props.style).position, 'absolute');
   assert.equal(phone.tree.root.findByType('Filter').props.presentation, 'sheet');
 
-  const desktop = await mountTasks(t, 'web', { placement: 'sidebar' });
+  const single = await mountTasks(t, 'web', { placement: 'sidebar' });
+  assert.equal(single.tree.root.findByType('Toolbar').findAllByType('Pressable').length, 0, 'one schedule needs no schedule filter');
+
+  const desktop = await mountTasks(t, 'web', { placement: 'sidebar', otherSchedules: [{ id: 'other', tasks: [] }] });
   assert.equal(addButtons(desktop.tree).length, 0, 'the quick-add field is the only way in, so no second plus');
   assert.equal(desktop.tree.root.findAllByType('QuickInput').length, 1);
   const filter = desktop.tree.root.findByType('Filter');
@@ -357,4 +383,31 @@ test('the linked class preview keeps its popover mounted so it can fade out', as
   assert.equal(popover.props.children, null);
   const phone = await mountTasks(t, 'web');
   assert.equal(phone.tree.root.findAllByType('Popover').length, 0);
+});
+
+
+test('date groups run from past to future with Today between them', async t => {
+  const day = offset => {
+    const date = new Date(); date.setDate(date.getDate() + offset);
+    return [date.getFullYear(), String(date.getMonth() + 1).padStart(2, '0'), String(date.getDate()).padStart(2, '0')].join('-');
+  };
+  const tasks = await mountTasks(t, 'web', { taskList: [2, -1, 1].map(offset => ({
+    id: String(offset), text: 'Task ' + offset, subjectId: 'math', lessonRef: { scheduleId: 'schedule', date: day(offset) },
+  })) });
+  const rows = tasks.tree.root.findByType('List').props.data;
+  assert.deepEqual(rows.filter(row => row.type === 'task').map(row => row.entry.task.id), ['-1', '1', '2']);
+  assert.ok(rows.findIndex(row => row.type === 'task' && row.entry.task.id === '-1') < rows.findIndex(row => row.type === 'todayMarker'));
+  assert.ok(rows.findIndex(row => row.type === 'todayMarker') < rows.findIndex(row => row.type === 'task' && row.entry.task.id === '1'));
+});
+
+test('the desktop date and subject action opens a blank draft without entering text', async t => {
+  const tasks = await mountTasks(t, 'web', { placement: 'sidebar' });
+  const choose = tasks.tree.root.findAllByType('AppButton').find(node => node.props.label === 'Вибрати дату або предмет');
+  assert.notEqual(choose.props.disabled, true);
+  await act(async () => choose.props.onPress());
+  const editor = tasks.tree.root.findByType('Editor');
+  assert.equal(editor.props.task, null);
+  assert.equal(editor.props.visible, true);
+  assert.equal(editor.props.presentation, 'panel');
+  assert.equal(tasks.updateCount(), 0);
 });

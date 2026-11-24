@@ -335,7 +335,7 @@ export default function DeleteAccountScreen() {
             editable={!busy}
             textContentType="password"
             autoComplete="current-password"
-            accessibilityState={{ disabled: busy }}
+            accessibilityState={{ disabled: busy }} aria-disabled={busy}
           />
         </>
       ) : null}

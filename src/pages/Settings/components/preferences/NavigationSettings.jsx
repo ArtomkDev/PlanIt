@@ -220,7 +220,7 @@ export function SidebarOptions() {
     <SettingsGroup title={t('settings.layer.sidebar', lang)} themeColors={themeColors}>
       {['auto', 'expanded', 'collapsed'].map(value => (
         <SettingsRow key={value} label={t(`settings.layer.sidebar_${value}`, lang)} themeColors={themeColors}
-          accessibilityRole="radio" accessibilityState={{ checked: sidebarPreference === value }}
+          accessibilityRole="radio" accessibilityState={{ checked: sidebarPreference === value }} aria-checked={sidebarPreference === value}
           showCaret={false} onPress={() => setSidebarPreference(value)}
           rightContent={sidebarPreference === value ? <Check size={20} color={themeColors.accentTextColor} weight="bold" /> : null} />
       ))}
@@ -267,7 +267,7 @@ function BottomBarPreferences() {
                 key={variant}
                 testID={`navigation-style-${variant}`}
                 accessibilityRole="radio"
-                accessibilityState={{ checked: selected }}
+                accessibilityState={{ checked: selected }} aria-checked={selected}
                 accessibilityLabel={t(`settings.navigation_screen.styles.${variant}.title`, lang)}
                 activeOpacity={0.78}
                 onPress={() => updatePreference({ navigationStyle: variant }, selected ? "selection" : "success")}

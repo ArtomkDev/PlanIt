@@ -40,6 +40,7 @@ import {
   getTeacherContactTypeMeta,
 } from "../../../config/contactTypes";
 import { t } from "../../../utils/i18n";
+import { formatLessonLocation } from "../../../utils/scheduleDisplay";
 import {
   getLinkOpenUrl,
   getTeacherAppearance,
@@ -123,7 +124,7 @@ export default function LessonViewer({
 
   const displayRoom = String(instanceData.room ?? fullSubject.room ?? "").trim();
   const displayBuilding = String(instanceData.building ?? fullSubject.building ?? "").trim();
-  const location = [displayBuilding, displayRoom].filter(Boolean).join(", ");
+  const location = formatLessonLocation(displayBuilding, displayRoom, lang);
   const slotNumber = getLessonSlotNumber(instanceData, lesson.timeInfo, buildScheduleSlots(viewerSchedule?.start_time || "08:30", Number(viewerSchedule?.duration) || 45, viewerSchedule?.breaks || [], viewerSchedule?.slotDurations));
   const time = [slotNumber ? t('schedule.lesson_editor.slot_number', lang, { number: slotNumber }) : null,
     [lesson.timeInfo?.start, lesson.timeInfo?.end].filter(Boolean).join(" – "),
@@ -283,10 +284,12 @@ export default function LessonViewer({
       headerForeground,
       onClose: handleClose,
       closeAccessibilityLabel: t('common.close', lang),
+      closeShortcut: readOnly ? undefined : 'Esc',
       footer: !readOnly && (
         <>
           {!!onEdit && (
-            <AppButton label={t('common.edit', lang)} themeColors={themeColors} onPress={editLesson} style={styles.panelAction} />
+            <AppButton label={t('common.edit', lang)} themeColors={themeColors} shortcut="E" onPress={editLesson}
+              style={styles.panelAction} />
           )}
           {!!onMove && (
             <AppButton label={t('schedule.lesson_viewer.move', lang)} accessibilityLabel={t('schedule.week_grid.move', lang)}
@@ -518,7 +521,7 @@ export default function LessonViewer({
                   <TouchableOpacity
                     key={attachment.id}
                     accessibilityRole="button"
-                    accessibilityLabel={`${attachment.name || t('attachments.file', lang)} ${formatFileSize(attachment.size)}`}
+                    accessibilityLabel={`${attachment.name || t('attachments.file', lang)} ${formatFileSize(attachment.size, lang)}`}
                     style={[styles.rowCard, { backgroundColor: themeColors.backgroundColor2 }]}
                     onPress={() => handleAttachmentPress(attachment)}
                     activeOpacity={0.76}
@@ -531,7 +534,7 @@ export default function LessonViewer({
                         {attachment.name || t('attachments.file', lang)}
                       </Text>
                       <Text style={[styles.rowSubtitle, { color: themeColors.textColor2 }]} numberOfLines={1}>
-                        {formatFileSize(attachment.size)}
+                        {formatFileSize(attachment.size, lang)}
                       </Text>
                     </View>
                     <TouchableOpacity
@@ -664,24 +667,6 @@ export default function LessonViewer({
               </TouchableOpacity>
             )}
 
-            {!readOnly && (
-            <TouchableOpacity
-                style={[
-                  styles.actionButton,
-                  hasPrimaryAction ? styles.secondaryActionButton : null,
-                  { backgroundColor: 'rgba(255, 68, 68, 0.1)' },
-                ]}
-                onPress={handleDelete}
-                accessibilityRole="button"
-                accessibilityLabel={t('common.delete', lang)}
-            >
-                <Trash size={20} color="#ff4444" style={hasPrimaryAction ? null : {marginRight: 8}} weight="bold" />
-                {!hasPrimaryAction && (
-                  <Text style={[styles.actionButtonText, { color: '#ff4444' }]}>{t('common.delete', lang)}</Text>
-                )}
-            </TouchableOpacity>
-            )}
-
             {!readOnly && !!onEdit && (
             <TouchableOpacity
                 style={[
@@ -699,12 +684,12 @@ export default function LessonViewer({
                 <PencilSimple
                   size={20}
                   color={hasPrimaryAction ? themeColors.accentTextColor : actionForeground}
-                  style={hasPrimaryAction ? null : {marginRight: 8}}
+                  style={hasPrimaryAction ? null : { marginRight: 8 }}
                   weight="bold"
                 />
-                {!hasPrimaryAction && (
-                  <Text style={[styles.actionButtonText, { color: actionForeground }]}>{t('common.edit', lang)}</Text>
-                )}
+                <Text numberOfLines={1} style={[styles.actionButtonText, hasPrimaryAction && styles.secondaryActionText, { color: hasPrimaryAction ? themeColors.textColor : actionForeground }]}>
+                  {t('common.edit', lang)}
+                </Text>
             </TouchableOpacity>
             )}
             {!readOnly && onMove && (
@@ -712,7 +697,26 @@ export default function LessonViewer({
                 onPress={onMove} style={[styles.actionButton, styles.secondaryActionButton,
                   { backgroundColor: themeColors.backgroundColor2 }]}>
                 <ArrowsOutCardinal size={20} color={themeColors.accentTextColor} weight="bold" />
+                <Text numberOfLines={1} style={[styles.actionButtonText, styles.secondaryActionText, { color: themeColors.textColor }]}>
+                  {t('schedule.lesson_viewer.move', lang)}
+                </Text>
               </TouchableOpacity>
+            )}
+            {/* Delete comes last, away from the main action. */}
+            {!readOnly && (
+            <TouchableOpacity
+                style={[
+                  styles.actionButton,
+                  hasPrimaryAction ? styles.secondaryActionButton : null,
+                  { backgroundColor: 'rgba(255, 68, 68, 0.1)' },
+                ]}
+                onPress={handleDelete}
+                accessibilityRole="button"
+                accessibilityLabel={t('common.delete', lang)}
+            >
+                <Trash size={20} color="#ff4444" style={hasPrimaryAction ? null : { marginRight: 8 }} weight="bold" />
+                <Text numberOfLines={1} style={[styles.actionButtonText, hasPrimaryAction && styles.secondaryActionText, { color: '#ff4444' }]}>{t('common.delete', lang)}</Text>
+            </TouchableOpacity>
             )}
           </View>
           )}
@@ -847,20 +851,22 @@ const styles = StyleSheet.create({
     borderStyle: 'dashed',
     backgroundColor: 'transparent',
   },
+  // The main action takes its own row so the actions under it keep their names.
   addTaskButton: {
-    flex: 1.65,
-    minWidth: 0,
+    flexBasis: '100%',
   },
   goToLessonButton: {
-    flex: 1.65,
-    minWidth: 0,
+    flexBasis: '100%',
   },
   secondaryActionButton: {
-    flex: 0,
-    flexBasis: 'auto',
-    flexShrink: 0,
-    width: 52,
-    paddingHorizontal: 0,
+    minWidth: 0,
+    flexDirection: 'column',
+    gap: 2,
+    paddingVertical: 8,
+    paddingHorizontal: 4,
+  },
+  secondaryActionText: {
+    fontSize: 13,
   },
   actionButtonText: {
     flexShrink: 1,

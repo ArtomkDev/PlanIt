@@ -19,8 +19,8 @@ function load(relative) {
   }).code, filename);
   return mod.exports;
 }
-const { buildWeekGrid, getWeekGridDayIndexes, getWeekGridRowTime } = load('src/utils/scheduleWeekGrid.js');
-const { createLessonMoveCheck, createLessonSwapCheck, moveScheduleLesson, swapScheduleLessons } = load('src/utils/scheduleLessonMove.js');
+const { buildWeekGrid, getWeekGridDayIndexes, getWeekGridRowTime, showAllWeekGridDays, suggestWeekGridOwnTime } = load('src/utils/scheduleWeekGrid.js');
+const { canUndoLessonMove, undoLessonMove, createLessonMoveCheck, createLessonSwapCheck, moveScheduleLesson, planLessonMove, swapScheduleLessons } = load('src/utils/scheduleLessonMove.js');
 
 const slot = (subjectId, slotNumber) => ({ subjectId, timeMode: 'slot', slotNumber });
 const custom = (subjectId, startTime, endTime) => ({ subjectId, timeMode: 'custom', startTime, endTime });
@@ -31,33 +31,153 @@ const makeSchedule = (days) => ({
 });
 const cellSubjects = (grid) => grid.rows.map(row => [row.number ?? `${row.start}-${row.end}`, ...row.cells.map(cell => cell.map(lesson => lesson.subjectId).join('+') || '-')]);
 
-test('a week shows Monday to Friday and the cycle week that the dates fall into', () => {
+const recurringMoveSchedule = () => {
+  const recurrence = { id: 'math-series', mode: 'all', weeks: [1, 2] };
+  const schedule = makeSchedule({ 0: week(
+    [{ ...slot('math', 1), room: '203', recurrence }], [{ ...slot('math', 1), room: '305', recurrence }],
+  ) });
+  schedule.id = 'main';
+  schedule.tasks = [1, 2].map((week, index) => ({ id: `task-${week}`, text: 'Read', lessonRef: {
+    scheduleId: 'main', dayIndex: 0, weekKey: `week${week}`, lessonIndex: 0, subjectId: 'math', seriesId: recurrence.id,
+    date: `2026-11-${index === 0 ? '02' : '09'}`,
+  } }));
+  return schedule;
+};
+
+test('moving a series preserves each week’s local data and moves all linked tasks', () => {
+  const schedule = recurringMoveSchedule();
+  const date = new Date(2026, 10, 2), targetDate = new Date(2026, 10, 3);
+  const source = { date, lesson: buildWeekGrid(schedule, date).days[0].lessons[0] };
+  const before = JSON.stringify(schedule);
+  const plan = planLessonMove(schedule, source, targetDate, { slotNumber: 2 }, 'series');
+  assert.equal(plan.status, 'available');
+  assert.deepEqual(plan.entries.map(entry => entry.placement.weekNumber), [1, 2]);
+  const moved = moveScheduleLesson(schedule, source, targetDate, { slotNumber: 2 }, 'moved-series', 'series');
+  assert.deepEqual(moved.schedule[0].week1, []);
+  assert.deepEqual(moved.schedule[0].week2, []);
+  assert.equal(moved.schedule[1].week1[0].room, '203');
+  assert.equal(moved.schedule[1].week2[0].room, '305');
+  assert.equal(moved.schedule[1].week1[0].recurrence.id, moved.schedule[1].week2[0].recurrence.id);
+  assert.deepEqual(moved.tasks.map(task => task.lessonRef.date), ['2026-11-03', '2026-11-10']);
+  assert.ok(moved.tasks.every(task => task.lessonRef.seriesId === 'moved-series' && task.lessonRef.dayIndex === 1));
+  assert.equal(JSON.stringify(schedule), before);
+});
+
+test('a conflict in another cycle week blocks the entire series move', () => {
+  const schedule = recurringMoveSchedule();
+  schedule.schedule[1].week2 = [slot('physics', 2)];
+  const date = new Date(2026, 10, 2), targetDate = new Date(2026, 10, 3);
+  const source = { date, lesson: buildWeekGrid(schedule, date).days[0].lessons[0] };
+  assert.equal(planLessonMove(schedule, source, targetDate, { slotNumber: 2 }, 'week').status, 'available');
+  const plan = planLessonMove(schedule, source, targetDate, { slotNumber: 2 }, 'series');
+  assert.deepEqual(plan.entries.filter(entry => entry.blocked).map(entry => entry.week), [2]);
+  assert.equal(moveScheduleLesson(schedule, source, targetDate, { slotNumber: 2 }, 'moved', 'series'), schedule);
+});
+
+test('a move across the cycle boundary rotates weeks without treating source members as conflicts', () => {
+  const schedule = recurringMoveSchedule();
+  const date = new Date(2026, 10, 2);
+  const source = { date, lesson: buildWeekGrid(schedule, date).days[0].lessons[0] };
+  const moved = moveScheduleLesson(schedule, source, new Date(2026, 10, 9), { slotNumber: 1 }, 'rotated', 'series');
+  assert.notEqual(moved, schedule);
+  assert.equal(moved.schedule[0].week1[0].room, '305');
+  assert.equal(moved.schedule[0].week2[0].room, '203');
+  assert.deepEqual(moved.tasks.map(task => task.lessonRef.weekKey), ['week2', 'week1']);
+  assert.deepEqual(moved.tasks.map(task => task.lessonRef.date), ['2026-11-09', '2026-11-16']);
+});
+
+for (const scope of ['week', 'series']) {
+test(`moving ${scope} with explicit overlap keeps occupied classes, their series and all task links`, () => {
+  const schedule = recurringMoveSchedule();
+  const recurrence = { id: 'physics-series', mode: 'all', weeks: [1, 2] };
+  for (const week of [1, 2]) {
+    schedule.schedule[1][`week${week}`] = [{ ...slot('physics', 2), room: `P${week}`, recurrence }];
+    schedule.tasks.push({ id: `physics-${week}`, lessonRef: {
+      scheduleId: 'main', dayIndex: 1, weekKey: `week${week}`, lessonIndex: 0, subjectId: 'physics', seriesId: recurrence.id,
+      date: week === 1 ? '2026-11-03' : '2026-11-10',
+    } });
+  }
+  const date = new Date(2026, 10, 2), targetDate = new Date(2026, 10, 3);
+  const source = { date, lesson: buildWeekGrid(schedule, date).days[0].lessons[0] };
+  const before = JSON.stringify(schedule);
+  const plan = planLessonMove(schedule, source, targetDate, { slotNumber: 2 }, scope);
+  assert.equal(plan.status, 'blocked');
+  assert.equal(plan.canOverlap, true);
+  assert.equal(moveScheduleLesson(schedule, source, targetDate, { slotNumber: 2 }, 'moved', scope), schedule);
+  const moved = moveScheduleLesson(schedule, source, targetDate, { slotNumber: 2 }, 'moved', scope, 'overlap');
+  for (const week of [1, 2]) {
+    const classes = moved.schedule[1][`week${week}`];
+    const physics = classes.find(item => item.subjectId === 'physics');
+    assert.equal(physics.room, `P${week}`);
+    assert.deepEqual(physics.recurrence, recurrence);
+    assert.equal(classes.length, scope === 'series' || week === 1 ? 2 : 1);
+    const mathTask = moved.tasks.find(task => task.id === `task-${week}`);
+    assert.equal(mathTask.lessonRef.dayIndex, scope === 'series' || week === 1 ? 1 : 0);
+    const physicsTask = moved.tasks.find(task => task.id === `physics-${week}`);
+    assert.equal(classes[physicsTask.lessonRef.lessonIndex].subjectId, 'physics');
+    assert.equal(physicsTask.lessonRef.seriesId, 'physics-series');
+  }
+  assert.deepEqual(moved.tasks.slice(0, 2).map(task => task.lessonRef.date), scope === 'series' ? ['2026-11-03', '2026-11-10'] : ['2026-11-03', '2026-11-09']);
+  assert.equal(JSON.stringify(schedule), before);
+});
+}
+
+test('explicit overlap preserves selected classes at partly overlapping custom times', () => {
+  const schedule = recurringMoveSchedule();
+  const recurrence = { id: 'lab', mode: 'selected', weeks: [2] };
+  schedule.schedule[1].week2 = [{ ...custom('lab', '10:30', '11:00'), recurrence }];
+  const date = new Date(2026, 10, 2), targetDate = new Date(2026, 10, 3);
+  const source = { date, lesson: buildWeekGrid(schedule, date).days[0].lessons[0] };
+  const moved = moveScheduleLesson(schedule, source, targetDate, { slotNumber: 2 }, 'moved', 'series', 'overlap');
+  assert.equal(moved.schedule[1].week1.length, 1);
+  assert.equal(moved.schedule[1].week2.length, 2);
+  assert.deepEqual(moved.schedule[1].week2.find(item => item.subjectId === 'lab'), schedule.schedule[1].week2[0]);
+  assert.equal(moved.schedule[1].week2.find(item => item.subjectId === 'math').room, '305');
+});
+
+test('move anyway cannot bypass stale sources, missing slots or the original place', () => {
+  const schedule = recurringMoveSchedule(), date = new Date(2026, 10, 2);
+  const source = { date, lesson: buildWeekGrid(schedule, date).days[0].lessons[0] };
+  for (const scope of ['week', 'series']) {
+    assert.equal(moveScheduleLesson(schedule, source, date, { slotNumber: 1 }, 'moved', scope, 'overlap'), schedule);
+    assert.equal(moveScheduleLesson(schedule, source, date, { slotNumber: 99 }, 'moved', scope, 'overlap'), schedule);
+    for (const target of [{ startTime: '25:00', endTime: '26:00' }, { startTime: '12:00', endTime: '12:00' }, { startTime: '13:00', endTime: '12:00' }]) {
+      assert.equal(moveScheduleLesson(schedule, source, date, target, 'moved', scope, 'overlap'), schedule);
+      assert.equal(planLessonMove(schedule, source, date, target, scope).reason, 'time');
+    }
+    const stale = { ...source, lesson: { ...source.lesson, data: { ...source.lesson.data, room: 'old' } } };
+    assert.equal(moveScheduleLesson(schedule, stale, date, { slotNumber: 2 }, 'moved', scope, 'overlap'), schedule);
+    assert.equal(planLessonMove(schedule, stale, date, { slotNumber: 2 }, scope).canOverlap, undefined);
+  }
+});
+
+test('a week shows Monday to Saturday and the cycle week that the dates fall into', () => {
   const schedule = makeSchedule({
     0: week([slot('math', 1)], [slot('physics', 1), slot('code', 2)]),
     2: week([slot('db', 3)], [slot('db', 3)]),
   });
   const secondWeek = buildWeekGrid(schedule, new Date(2026, 10, 12));
   assert.equal(secondWeek.weekStart.getDate(), 9);
-  assert.deepEqual(secondWeek.days.map(day => day.date.getDate()), [9, 10, 11, 12, 13]);
+  assert.deepEqual(secondWeek.days.map(day => day.date.getDate()), [9, 10, 11, 12, 13, 14]);
   assert.deepEqual(cellSubjects(secondWeek), [
-    [1, 'physics', '-', '-', '-', '-'],
-    [2, 'code', '-', '-', '-', '-'],
-    [3, '-', '-', 'db', '-', '-'],
+    [1, 'physics', '-', '-', '-', '-', '-'],
+    [2, 'code', '-', '-', '-', '-', '-'],
+    [3, '-', '-', 'db', '-', '-', '-'],
   ]);
   assert.deepEqual(secondWeek.rows.map(row => [row.start, row.end]), [['08:30', '09:50'], ['10:05', '11:25'], ['11:40', '13:00']]);
 
   const firstWeek = buildWeekGrid(schedule, new Date(2026, 10, 2));
   assert.deepEqual(cellSubjects(firstWeek), [
-    [1, 'math', '-', '-', '-', '-'],
-    [2, '-', '-', '-', '-', '-'],
-    [3, '-', '-', 'db', '-', '-'],
+    [1, 'math', '-', '-', '-', '-', '-'],
+    [2, '-', '-', '-', '-', '-', '-'],
+    [3, '-', '-', 'db', '-', '-', '-'],
   ], 'rows used by any week of the cycle stay so the grid does not jump between weeks');
 });
 
-test('weekends appear only when the cycle has classes on them', () => {
-  assert.deepEqual(getWeekGridDayIndexes(makeSchedule({ 0: week([slot('math', 1)]) })), [0, 1, 2, 3, 4]);
+test('Saturday always has a column and Sunday appears once it has classes', () => {
+  assert.deepEqual(getWeekGridDayIndexes(makeSchedule({ 0: week([slot('math', 1)]) })), [0, 1, 2, 3, 4, 5]);
   assert.deepEqual(getWeekGridDayIndexes(makeSchedule({ 5: week([], [slot('math', 1)]) })), [0, 1, 2, 3, 4, 5]);
-  assert.deepEqual(getWeekGridDayIndexes(makeSchedule({ 6: week([slot('math', 1)]) })), [0, 1, 2, 3, 4, 6]);
+  assert.deepEqual(getWeekGridDayIndexes(makeSchedule({ 6: week([slot('math', 1)]) })), [0, 1, 2, 3, 4, 5, 6]);
 });
 
 test('custom times get their own row in time order, even when they match a numbered slot', () => {
@@ -67,10 +187,10 @@ test('custom times get their own row in time order, even when they match a numbe
   });
   const grid = buildWeekGrid(schedule, new Date(2026, 10, 2));
   assert.deepEqual(cellSubjects(grid), [
-    [1, 'math', '-', '-', '-', '-'],
-    [2, '-', 'code', '-', '-', '-'],
-    ['10:05-11:25', '-', 'english', '-', '-', '-'],
-    ['12:00-13:30', 'lab', '-', '-', '-', '-'],
+    [1, 'math', '-', '-', '-', '-', '-'],
+    [2, '-', 'code', '-', '-', '-', '-'],
+    ['10:05-11:25', '-', 'english', '-', '-', '-', '-'],
+    ['12:00-13:30', 'lab', '-', '-', '-', '-', '-'],
   ]);
   assert.equal(grid.rows[3].key, 'time:12:00/13:30');
 });
@@ -79,7 +199,7 @@ test('a week without classes reports it so the screen can show one message', () 
   const grid = buildWeekGrid(makeSchedule({}), new Date(2026, 10, 9));
   assert.equal(grid.hasLessons, false);
   assert.deepEqual(grid.rows, []);
-  assert.equal(grid.days.length, 5);
+  assert.equal(grid.days.length, 6);
 });
 
 test('moving a class between cycle weeks preserves the other occurrence and moves linked tasks', () => {
@@ -205,6 +325,23 @@ test('two classes trade places and times, on one day or two, and their tasks fol
   assert.equal(createLessonSwapCheck(schedule, math)({ ...db, lesson: { ...db.lesson, subjectId: 'gone' } }), false);
 });
 
+test('the slot after the last that fits is offered past 23:59 only when the day runs out', () => {
+  const late = { ...makeSchedule({ 0: week([slot('math', 1)]) }), start_time: '20:00', slotDurations: [80, 80], breaks: [10] };
+  const grid = buildWeekGrid(late, new Date(2026, 10, 2));
+  assert.deepEqual(grid.spareRows.map(row => row.number), [2]);
+  assert.deepEqual([grid.pastDayEndRow.number, grid.pastDayEndRow.start, grid.pastDayEndRow.end, grid.pastDayEndRow.pastDayEnd], [3, '23:00', '00:20', true]);
+  const evening = { ...late, start_time: '17:00' };
+  const roomy = buildWeekGrid(evening, new Date(2026, 10, 2));
+  assert.deepEqual(roomy.spareRows.map(row => row.number), [2, 3, 4]);
+  assert.equal(roomy.pastDayEndRow.number, 5, 'after the spare slots that still fit');
+  assert.equal(buildWeekGrid({ ...late, start_time: '08:30' }, new Date(2026, 10, 2)).pastDayEndRow, null, 'a day with room left has none');
+  const source = { date: grid.days[0].date, lesson: grid.days[0].lessons[0] };
+  assert.equal(createLessonMoveCheck(late, source)(grid.days[1].date, { slotNumber: 3 }), 'blocked');
+  const legacy = buildWeekGrid(makeSchedule({ 0: week([slot('math', 1)]) }), new Date(2026, 10, 2));
+  assert.deepEqual([legacy.spareRows.at(-1).number, legacy.spareRows.at(-1).end], [9, '22:30'], 'a schedule without its own slot list');
+  assert.deepEqual([legacy.pastDayEndRow.number, legacy.pastDayEndRow.start, legacy.pastDayEndRow.end], [10, '22:45', '00:05']);
+});
+
 test('a schedule with its own slot list offers slots below the last and grows when a class lands in one', () => {
   const schedule = {
     ...makeSchedule({ 0: week([slot('math', 1), slot('code', 2)]) }),
@@ -222,4 +359,52 @@ test('a schedule with its own slot list offers slots below the last and grows wh
   const after = buildWeekGrid(moved, date);
   assert.deepEqual(cellSubjects(after).map(row => row.slice(0, 3)), [[1, '-', '-'], [2, 'code', '-'], [3, '-', '-'], [4, '-', 'math']]);
   assert.equal(moveScheduleLesson(schedule, source, grid.days[1].date, { slotNumber: 2 }, 'in').slotDurations.length, 2);
+});
+
+test('opening the week up adds the days without classes in their place, with empty cells, and keeps every class', () => {
+  const schedule = makeSchedule({ 0: week([slot('math', 1)]), 6: week([custom('art', '10:00', '11:00')]) });
+  const grid = buildWeekGrid(schedule, new Date(2026, 10, 2), undefined, { dayIndexes: [0, 1, 2, 3, 4, 6] });
+  assert.deepEqual(grid.days.map(day => day.dayIndex), [0, 1, 2, 3, 4, 6]);
+  const all = showAllWeekGridDays(grid);
+  assert.deepEqual(all.days.map(day => day.dayIndex), [0, 1, 2, 3, 4, 5, 6]);
+  assert.deepEqual(all.days.map(day => !!day.added), [false, false, false, false, false, true, false]);
+  assert.equal(all.days[5].date.getDate(), 7, 'Saturday of that week');
+  const art = all.rows.find(row => row.start === '10:00');
+  assert.deepEqual(art.cells.map(cell => cell.length), [0, 0, 0, 0, 0, 0, 1], 'Sunday keeps its class after the new Saturday');
+  assert.equal(art.blocked[5], false);
+  assert.equal(all.spareRows.every(row => row.cells.length === 7), true);
+  assert.equal(showAllWeekGridDays(all), all, 'a full week stays as it is');
+});
+
+test('a class at a time of its own is first offered after the last class of the day, as long as the first slot', () => {
+  const schedule = makeSchedule({ 0: week([slot('math', 1), custom('lab', '12:00', '13:30')]) });
+  const grid = buildWeekGrid(schedule, new Date(2026, 10, 2));
+  assert.deepEqual(suggestWeekGridOwnTime(grid, 0), { start: '13:40', end: '15:00' });
+  assert.deepEqual(suggestWeekGridOwnTime(grid, 1), { start: '08:30', end: '09:50' }, 'a free day starts at the first slot');
+  const late = { ...grid, days: [{ ...grid.days[0], lessons: [{ timeInfo: { start: '22:00', end: '23:30' } }] }] };
+  assert.deepEqual(suggestWeekGridOwnTime(late, 0), { start: '22:39', end: '23:59' }, 'never past 23:59');
+});
+
+
+test('undo restores a moved series and linked task dates while preserving unrelated edits', () => {
+  const before = recurringMoveSchedule();
+  const date = new Date(2026, 10, 2);
+  const source = { date, lesson: buildWeekGrid(before, date).days[0].lessons[0] };
+  const after = moveScheduleLesson(before, source, new Date(2026, 10, 3), { slotNumber: 2 }, 'move', 'series');
+  const change = { before, after };
+  assert.notEqual(after, before);
+  const current = JSON.parse(JSON.stringify({ ...after, name: 'Renamed', lastModified: 123 }));
+  assert.equal(canUndoLessonMove(current, change), true);
+  const restored = undoLessonMove(current, change);
+  assert.deepEqual(restored.schedule, before.schedule);
+  assert.deepEqual(restored.tasks, before.tasks);
+  assert.deepEqual(restored.slotDurations, before.slotDurations);
+  assert.deepEqual(restored.breaks, before.breaks);
+  assert.equal(restored.name, 'Renamed');
+  assert.equal(restored.lastModified, 123);
+  for (const edited of [{ ...current, id: 'other' }, { ...current, tasks: [...current.tasks, { id: 'new', text: 'New task' }] },
+    { ...current, breaks: [20] }, { ...current, schedule: [] }]) {
+    assert.equal(canUndoLessonMove(edited, change), false);
+    assert.equal(undoLessonMove(edited, change), edited);
+  }
 });

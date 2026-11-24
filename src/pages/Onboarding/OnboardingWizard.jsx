@@ -1,14 +1,14 @@
 import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import {
   View, Text, TouchableOpacity, StyleSheet, ScrollView,
-  Animated, KeyboardAvoidingView, Platform,
+  Animated, Easing, KeyboardAvoidingView, Platform,
   PanResponder, useColorScheme, BackHandler, Keyboard
 } from 'react-native';
 import GradientBackground from '../../components/ui/GradientBackground';
 import {
   CalendarDots, Clock,
   HandWaving, PencilSimple, CaretLeft,
-  CaretRight, Check, Eye, EyeSlash, Bell, DownloadSimple
+  CaretRight, Check, Bell, DownloadSimple
 } from 'phosphor-react-native';
 
 import { useScheduleActions, useScheduleData } from '../../context/ScheduleProvider';
@@ -19,6 +19,7 @@ import themes from '../../config/themes';
 import defaultSchedule from '../../config/defaultSchedule';
 import AppBlur from '../../components/ui/AppBlur';
 import AppButton from '../../components/ui/AppButton';
+import TabSwitcher from '../../components/ui/TabSwitcher';
 import IconButton from '../../components/ui/IconButton';
 import { CONTROL_HEIGHT, RADIUS, SPACE, TYPE } from '../../config/uiTokens';
 import ScheduleIdentityEditor from '../../components/ScheduleIdentityEditor';
@@ -73,8 +74,11 @@ export default function OnboardingWizard({ onImportSchedule, onLayout }) {
 
   const [step, setStep] = useState(0);
   const [stepHeights, setStepHeights] = useState(INITIAL_STEP_HEIGHTS);
-  const [showNavButtons, setShowNavButtons] = useState(true);
   const [isFinishing, setIsFinishing] = useState(false);
+  // The quick path ends on the identity step, so the dots count the optional steps only once they are opened.
+  const [optionalStepsOpened, setOptionalStepsOpened] = useState(false);
+  useEffect(() => { if (step >= 2) setOptionalStepsOpened(true); }, [step]);
+  const dotCount = optionalStepsOpened ? TOTAL_STEPS : 2;
   const finishStartedRef = useRef(false);
 
   const scrollY = useRef(new Animated.Value(0)).current;
@@ -103,8 +107,10 @@ export default function OnboardingWizard({ onImportSchedule, onLayout }) {
     extrapolate: 'clamp'
   });
 
-  const navAnim = useRef(new Animated.Value(1)).current;
-  const toggleBtnScale = useRef(new Animated.Value(1)).current;
+  // The first step offers its own choices, so the Back/Next bar comes in from the second.
+  const showNavButtons = step > 0;
+  const nextLabelKey = step === 1 ? 'onboarding.create_schedule' : step === TOTAL_STEPS - 1 ? 'common.done' : 'onboarding.next';
+  const navAnim = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
     if (reduceMotion) {
@@ -112,27 +118,17 @@ export default function OnboardingWizard({ onImportSchedule, onLayout }) {
       navAnim.setValue(showNavButtons ? 1 : 0);
       return;
     }
-    Animated.spring(navAnim, {
+    // Short and without overshoot: the bar must be in place by the time a finger reaches it.
+    Animated.timing(navAnim, {
       toValue: showNavButtons ? 1 : 0,
+      duration: 200,
+      easing: Easing.out(Easing.cubic),
       useNativeDriver: true,
-      bounciness: 5,
-      speed: 12
     }).start();
   }, [showNavButtons, navAnim, reduceMotion]);
 
   const navTranslateY = navAnim.interpolate({ inputRange: [0, 1], outputRange: [150, 0] });
   const navOpacity = navAnim.interpolate({ inputRange: [0, 0.6, 1], outputRange: [0, 0, 1] });
-
-  const handleToggleNav = () => {
-    triggerHaptic(showNavButtons ? "toggleOff" : "toggleOn");
-    if (!reduceMotion) {
-      Animated.sequence([
-        Animated.timing(toggleBtnScale, { toValue: 0.85, duration: 100, useNativeDriver: true }),
-        Animated.timing(toggleBtnScale, { toValue: 1, duration: 150, useNativeDriver: true })
-      ]).start();
-    }
-    setShowNavButtons(prev => !prev);
-  };
 
   useEffect(() => {
     const id = position.addListener(({ value }) => {
@@ -207,19 +203,22 @@ export default function OnboardingWizard({ onImportSchedule, onLayout }) {
         handleFinishRef.current();
         return;
       }
-      Animated.parallel([
+      const exit = Animated.timing(exitAnim, {
+        toValue: 0,
+        duration: 200,
+        useNativeDriver: true
+      });
+      // Finishing early skips the optional steps instead of sliding through them.
+      const onLastStep = Math.round(currentPosRef.current) === TOTAL_STEPS - 1;
+      Animated.parallel(onLastStep ? [
         Animated.spring(position, {
           toValue: TOTAL_STEPS,
           useNativeDriver: false,
           bounciness: 0,
           speed: 16
         }),
-        Animated.timing(exitAnim, {
-          toValue: 0,
-          duration: 200,
-          useNativeDriver: true
-        })
-      ]).start(({ finished }) => {
+        exit,
+      ] : [exit]).start(({ finished }) => {
         if (finished) handleFinishRef.current();
       });
       return;
@@ -313,16 +312,14 @@ export default function OnboardingWizard({ onImportSchedule, onLayout }) {
   const iconScale = position.interpolate({ inputRange: STEP_INDICES, outputRange: expandFirstOutputRange(1, 0.5), extrapolate: 'clamp' });
 
   const dotsTop = position.interpolate({ inputRange: STEP_INDICES, outputRange: expandFirstOutputRange(124 + insets.top, compactDotsTop), extrapolate: 'clamp' });
-  const dotsLeft = position.interpolate({ inputRange: STEP_INDICES, outputRange: expandFirstOutputRange(width / 2 - 40, contentEdge + 68), extrapolate: 'clamp' });
+  const dotsLeft = position.interpolate({ inputRange: STEP_INDICES, outputRange: expandFirstOutputRange(width / 2 - (optionalStepsOpened ? 40 : 24), contentEdge + 68), extrapolate: 'clamp' });
 
   const renderStep0 = () => (
     <View style={styles.stepContent}>
-      <View style={[styles.welcomeBadge, { backgroundColor: themeColors.accentColor + '15', borderColor: themeColors.accentColor + '35' }]}>
-        <CalendarDots size={18} color={themeColors.accentTextColor} weight="fill" />
-        <Text style={[styles.welcomeBadgeText, { color: themeColors.accentTextColor }]}>{t('onboarding.welcome_badge', lang)}</Text>
-      </View>
       <Text style={[styles.title, styles.welcomeTitle, { color: themeColors.textColor }]}>{t('onboarding.welcome_main_title', lang)}</Text>
       <Text style={[styles.subtitle, styles.welcomeSubtitle, { color: themeColors.textColor2 }]}>{t('onboarding.welcome_main_desc', lang)}</Text>
+      <AppButton label={t('onboarding.create_manually', lang)} onPress={() => navigateToStep(1)}
+        themeColors={themeColors} fullWidth size="lg" style={{ marginTop: 20 }} />
       <TouchableOpacity
         style={[
           styles.importScheduleCard,
@@ -355,8 +352,6 @@ export default function OnboardingWizard({ onImportSchedule, onLayout }) {
           {React.createElement(require('../../components/development/CreateTestScheduleButton').default, { themeColors })}
         </View>
       )}
-      <Text style={[styles.swipeHint, { color: themeColors.textColor2 }]}>{t('onboarding.swipe_to_continue', lang)} -&gt;</Text>
-      <Text style={[styles.swipeHintSub, { color: themeColors.textColor2 }]}>{t('onboarding.swipe_hint_sub', lang)}</Text>
     </View>
   );
 
@@ -365,6 +360,15 @@ export default function OnboardingWizard({ onImportSchedule, onLayout }) {
       <Text style={[styles.title, { color: themeColors.textColor, textAlign: 'center' }]}>{t('onboarding.welcome_title', lang)}</Text>
       <Text style={[styles.subtitle, { color: themeColors.textColor2, textAlign: 'center', marginBottom: 30 }]}>{t('onboarding.welcome_subtitle', lang)}</Text>
       <ScheduleIdentityEditor value={draft} onChange={setDraft} themeColors={themeColors} lang={lang} active={step === 1} />
+      <View style={{ width: '100%', marginTop: 20 }}>
+        <Text style={{ color: themeColors.textColor2, marginBottom: 8 }}>{t('settings.menu.duration.title', lang)}</Text>
+        <TabSwitcher tabs={[45, 80, 90].map(minutes => ({ id: String(minutes), label: `${minutes} ${t('schedule.main_screen.minutes', lang)}` }))}
+          activeTab={String(draft.duration)} onTabPress={value => setDraft(previous => ({ ...previous,
+            duration: Number(value), slotDurations: previous.slotDurations.map(() => Number(value)),
+          }))} themeColors={themeColors} />
+        <AppButton variant="tinted" icon={CalendarDots} label={t('onboarding.customize_schedule', lang)} themeColors={themeColors}
+          fullWidth onPress={() => navigateToStep(2)} style={{ marginTop: 16 }} />
+      </View>
     </View>
   );
 
@@ -372,7 +376,7 @@ export default function OnboardingWizard({ onImportSchedule, onLayout }) {
     <View style={styles.stepContent}>
       <Text style={[styles.title, { color: themeColors.textColor }]}>{t('onboarding.step2_title', lang)}</Text>
       <Text style={[styles.subtitle, { color: themeColors.textColor2, marginBottom: 20 }]}>{t('onboarding.step2_desc', lang)}</Text>
-      <ScheduleCycleEditor value={draft} onChange={setDraft} themeColors={themeColors} lang={lang} active={step === 2} />
+      <ScheduleCycleEditor value={draft} onChange={setDraft} themeColors={themeColors} lang={lang} active={step === 2} title={null} />
     </View>
   );
 
@@ -392,13 +396,9 @@ export default function OnboardingWizard({ onImportSchedule, onLayout }) {
 
       <View style={{ width: '100%' }}>
         <SchedulePreferencesEditor value={draft} onChange={setDraft} themeColors={themeColors} lang={lang}
-          notificationPreferences={global?.notificationPreferences} active={step === 4} />
+          active={step === 4} />
       </View>
 
-      <View style={[styles.finishSummary, { backgroundColor: themeColors.accentColor + '12', borderColor: themeColors.accentColor + '30' }]}>
-        <Check size={18} color={themeColors.accentTextColor} weight="bold" />
-        <Text style={[styles.finishSummaryText, { color: themeColors.textColor }]}>{t('onboarding.step4_finish_hint', lang)}</Text>
-      </View>
     </View>
   );
 
@@ -430,7 +430,7 @@ export default function OnboardingWizard({ onImportSchedule, onLayout }) {
           {wide && (
             <View style={styles.stepList}>
               {stepLabels.map((key, index) => (
-                <TouchableOpacity key={key} accessibilityRole="button" accessibilityState={{ selected: step === index }}
+                <TouchableOpacity key={key} accessibilityRole="button" accessibilityState={{ selected: step === index }} aria-selected={step === index}
                   disabled={isFinishing} onPress={() => navigateToStep(index)}
                   style={[styles.stepLink, { backgroundColor: step === index ? themeColors.accentColorLight : 'transparent' }]}>
                   <Text style={{ color: step === index ? themeColors.accentTextColor : themeColors.textColor2, fontWeight: '600' }}>{t(key, lang)}</Text>
@@ -487,21 +487,10 @@ export default function OnboardingWizard({ onImportSchedule, onLayout }) {
         </Animated.ScrollView>
 
         <Animated.View style={[styles.header, { height: headerHeight, backgroundColor: themeColors.backgroundColor, borderBottomColor: dynamicBorderColor }]}>
-          <Animated.View style={[styles.toggleNav, { top: insets.top + 10, right: contentEdge + 8, transform: [{ scale: toggleBtnScale }] }]}>
-            <AppButton
-              label={t('onboarding.navigation', lang)}
-              accessibilityLabel={t('onboarding.navigation', lang)}
-              icon={showNavButtons ? Eye : EyeSlash}
-              variant="secondary"
-              themeColors={themeColors}
-              onPress={handleToggleNav}
-            />
-          </Animated.View>
-
           {/* Wide windows list the steps by name, so the progress dots would repeat them. */}
           {!wide && (
             <Animated.View style={[styles.dotsWrapper, { top: dotsTop, left: dotsLeft }]}>
-              {Array.from({ length: TOTAL_STEPS }).map((_, idx) => {
+              {Array.from({ length: dotCount }).map((_, idx) => {
                 const dotWidth = position.interpolate({ inputRange: [idx - 1, idx, idx + 1], outputRange: [8, 24, 8], extrapolate: 'clamp' });
                 const dotColor = position.interpolate({ inputRange: [idx - 1, idx], outputRange: [themeColors.borderColor, themeColors.accentColor], extrapolate: 'clamp' });
                 return <Animated.View key={idx} style={[styles.dot, { width: dotWidth, backgroundColor: dotColor }]} />;
@@ -558,15 +547,15 @@ export default function OnboardingWizard({ onImportSchedule, onLayout }) {
             />
 
             <AppButton
-              label={step === TOTAL_STEPS - 1 ? t('common.done', lang) : t('onboarding.next', lang)}
-              accessibilityLabel={step === TOTAL_STEPS - 1 ? t('common.done', lang) : t('onboarding.next', lang)}
+              label={t(nextLabelKey, lang)}
+              accessibilityLabel={t(nextLabelKey, lang)}
               icon={step === TOTAL_STEPS - 1 ? Check : undefined}
               themeColors={themeColors}
               size="lg"
               fullWidth
               disabled={isFinishing}
               style={styles.navNext}
-              onPress={() => navigateToStep(step + 1)}
+              onPress={() => navigateToStep(step === 1 ? TOTAL_STEPS : step + 1)}
             />
           </View>
         </Animated.View>
@@ -580,7 +569,7 @@ export default function OnboardingWizard({ onImportSchedule, onLayout }) {
           {previewWeeks.length > 1 && (
             <View style={styles.previewWeeks}>
               {previewWeeks.map(week => (
-                <TouchableOpacity key={week} accessibilityRole="button" accessibilityState={{ selected: activePreviewWeek === week }}
+                <TouchableOpacity key={week} accessibilityRole="button" accessibilityState={{ selected: activePreviewWeek === week }} aria-selected={activePreviewWeek === week}
                   onPress={() => setPreviewWeek(week)} style={[styles.stepLink, { backgroundColor: activePreviewWeek === week ? themeColors.accentColorLight : themeColors.backgroundColor2 }]}>
                   <Text style={{ color: themeColors.textColor }}>{t('common.week', lang, { week })}</Text>
                 </TouchableOpacity>
@@ -607,7 +596,6 @@ const styles = StyleSheet.create({
   previewTitle: { fontSize: 24, fontWeight: '700' },
   previewWeeks: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   header: { position: 'absolute', top: 0, left: 0, right: 0, borderBottomWidth: StyleSheet.hairlineWidth, overflow: 'hidden', backgroundColor: 'transparent', zIndex: 30 },
-  toggleNav: { position: 'absolute', zIndex: 50 },
   dotsWrapper: { position: 'absolute', flexDirection: 'row', alignItems: 'center' },
   dot: { height: 8, borderRadius: 4, marginHorizontal: 4 },
   iconCircle: { position: 'absolute', width: 80, height: 80, borderRadius: 40, alignItems: 'center', justifyContent: 'center' },
@@ -617,8 +605,6 @@ const styles = StyleSheet.create({
   stepContent: { alignItems: 'center', alignSelf: 'center', width: '100%', maxWidth: CONTENT_MAX_WIDTH, paddingBottom: 20 },
   title: { ...TYPE.display, textAlign: 'center', marginBottom: 12 },
   subtitle: { fontSize: 16, textAlign: 'center', marginBottom: 40, lineHeight: 24, paddingHorizontal: 10 },
-  welcomeBadge: { flexDirection: 'row', alignItems: 'center', alignSelf: 'center', gap: 8, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 16, borderWidth: StyleSheet.hairlineWidth, marginBottom: 18 },
-  welcomeBadgeText: { fontSize: 13, fontWeight: '700' },
   welcomeTitle: { marginBottom: 10 },
   welcomeSubtitle: { marginBottom: 8 },
   importScheduleCard: { width: '100%', minHeight: 80, borderRadius: 20, borderWidth: 1, padding: 14, marginTop: 20, flexDirection: 'row', alignItems: 'center' },
@@ -627,10 +613,6 @@ const styles = StyleSheet.create({
   importScheduleTitle: { fontSize: 16, fontWeight: '800', marginBottom: 4 },
   importScheduleDesc: { fontSize: 13, lineHeight: 18 },
   devTools: { width: '100%', marginTop: 16 },
-  swipeHint: { fontSize: 15, fontWeight: '600', marginTop: 24, opacity: 0.6 },
-  swipeHintSub: { fontSize: 13, marginTop: 8, opacity: 0.5, textAlign: 'center', paddingHorizontal: 20 },
-  finishSummary: { width: '100%', minHeight: 54, borderRadius: 14, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 14, paddingVertical: 12, marginTop: 18, flexDirection: 'row', alignItems: 'center' },
-  finishSummaryText: { flex: 1, fontSize: 14, lineHeight: 19, fontWeight: '600', marginLeft: 10 },
   bottomNavContainer: { alignItems: 'center', paddingHorizontal: CONTENT_GUTTER, paddingTop: 16, paddingBottom: Platform.OS === 'ios' ? 36 : 20, borderTopWidth: StyleSheet.hairlineWidth, position: 'absolute', bottom: 0, left: 0, right: 0, backgroundColor: 'transparent', overflow: 'hidden' },
   navRow: { flexDirection: 'row', alignItems: 'center', width: '100%', maxWidth: CONTENT_MAX_WIDTH },
   // Same height and corner radius as the 52px "Next" button beside it.

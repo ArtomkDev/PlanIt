@@ -198,7 +198,7 @@ export default function TeacherEditor({
         activeOpacity={0.75}
         accessibilityRole="radio"
         accessibilityLabel={t(type.labelKey, lang)}
-        accessibilityState={{ selected, checked: selected }}
+        accessibilityState={{ selected, checked: selected }} aria-selected={selected} aria-checked={selected}
       >
         <Icon size={16} color={selected ? "#fff" : type.color} weight={selected ? "fill" : "bold"} />
         <Text style={[styles.typeButtonText, { color: selected ? "#fff" : themeColors.textColor }]}>
@@ -236,7 +236,7 @@ export default function TeacherEditor({
             accessibilityRole="button"
             accessibilityLabel={`${t("schedule.lesson_editor.teacher_contact_item", lang)} ${index + 1}: ${summary}`}
             accessibilityHint={t("schedule.lesson_editor.teacher_contact_edit_hint", lang)}
-            accessibilityState={{ expanded }}
+            accessibilityState={{ expanded }} aria-expanded={expanded}
           >
             <View style={[styles.contactIcon, { backgroundColor: contactColor + "18" }]}>
               <Icon size={20} color={contactColor} weight="bold" />
@@ -245,9 +245,12 @@ export default function TeacherEditor({
               <Text style={[styles.contactTitle, { color: themeColors.textColor }]} numberOfLines={1}>
                 {summary}
               </Text>
-              <Text style={[styles.contactSubtitle, { color: errorKey ? themeColors.dangerColor : themeColors.textColor2 }]} numberOfLines={1}>
-                {errorKey ? t(errorKey, lang) : t(meta.labelKey, lang)}
-              </Text>
+              {/* An empty contact is already titled by its type, so the type is not repeated under it. */}
+              {(errorKey || contact.label || contact.value) && (
+                <Text style={[styles.contactSubtitle, { color: errorKey ? themeColors.dangerColor : themeColors.textColor2 }]} numberOfLines={1}>
+                  {errorKey ? t(errorKey, lang) : t(meta.labelKey, lang)}
+                </Text>
+              )}
             </View>
             <CaretDown
               size={16}
@@ -268,6 +271,7 @@ export default function TeacherEditor({
               {t(meta.labelKey, lang)}
             </Text>
             <View
+              dataSet={{ planitField: "true" }} 
               style={[
                 styles.inputContainer,
                 styles.compactInput,
@@ -300,7 +304,7 @@ export default function TeacherEditor({
             <Text style={[styles.fieldLabel, styles.fieldSpacing, { color: themeColors.textColor2 }]}>
               {t("schedule.lesson_editor.teacher_contact_label", lang)}
             </Text>
-            <View style={[styles.inputContainer, styles.compactInput, { backgroundColor: themeColors.backgroundColor }]}>
+            <View dataSet={{ planitField: "true" }} style={[styles.inputContainer, styles.compactInput, { backgroundColor: themeColors.backgroundColor }]}>
               <TextInput
                 style={[styles.input, { color: themeColors.textColor }]}
                 accessibilityLabel={t("schedule.lesson_editor.teacher_contact_label", lang)}
@@ -356,7 +360,7 @@ export default function TeacherEditor({
           <Text style={[styles.label, { color: themeColors.textColor2 }]}>
             {t("schedule.lesson_editor.teacher_name_label", lang)}
           </Text>
-          <View style={[styles.inputContainer, { backgroundColor: themeColors.backgroundColor2 }]}>
+          <View dataSet={{ planitField: "true" }} style={[styles.inputContainer, { backgroundColor: themeColors.backgroundColor2 }]}>
             <User size={20} color={themeColors.textColor2} weight="bold" style={styles.inputIcon} />
             <TextInput
               style={[styles.input, { color: themeColors.textColor }]}

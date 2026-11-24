@@ -12,6 +12,7 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useIsFocused } from "@react-navigation/native";
 import {
   ArrowUpRight,
   BookOpen,
@@ -30,7 +31,7 @@ import Svg, { Defs, G, Use } from "react-native-svg";
 import Reanimated, { Easing as ReanimatedEasing, FadeIn, FadeOut, LinearTransition } from "react-native-reanimated";
 
 import AppBlur from "../../components/ui/AppBlur";
-import { getInteractionStyle, WEB_TRANSITION } from "../../components/ui/AppButton";
+import AppButton, { getInteractionStyle, WEB_TRANSITION } from "../../components/ui/AppButton";
 import AppTextInput from "../../components/ui/AppTextInput";
 import AppToolbar from "../../components/ui/AppToolbar";
 import GradientBackground from "../../components/ui/GradientBackground";
@@ -43,6 +44,7 @@ import LessonViewer from "../Schedule/components/LessonViewer";
 import { useAttachmentImagePreview } from "../../context/AttachmentImagePreviewContext";
 import { useAppDialog } from "../../context/AppDialogContext";
 import { useBottomSheetPresentation } from "../../context/BottomSheetPresentationContext";
+import { useShortcutHandlers } from "../../context/KeyBindingsContext";
 import { useScheduleData, useScheduleLayout } from "../../context/ScheduleProvider";
 import themes from "../../config/themes";
 import { getIconComponent } from "../../config/subjectIcons";
@@ -64,6 +66,7 @@ import {
   createTaskDateRef,
   normalizeLessonRef,
   resolveOccurrenceFromLessonRef,
+  refreshTaskLessonRef,
   uniqueIds,
 } from "../../utils/taskLessonLinking";
 import {
@@ -382,7 +385,7 @@ const buildTaskListRows = (entries, lang, activeScheduleId) => {
 
   groups
     .sort((left, right) => (
-      right.meta.sortTime - left.meta.sortTime
+      left.meta.sortTime - right.meta.sortTime
       || getActiveScheduleSortRank(left.meta.scheduleId, activeScheduleId)
         - getActiveScheduleSortRank(right.meta.scheduleId, activeScheduleId)
       || compareTaskScheduleNames(left.meta.scheduleName, right.meta.scheduleName, lang)
@@ -390,7 +393,7 @@ const buildTaskListRows = (entries, lang, activeScheduleId) => {
       || left.firstIndex - right.firstIndex
     ))
     .forEach((group) => {
-      if (!todayMarkerInserted && group.meta.sortTime <= todaySortTime) {
+      if (!todayMarkerInserted && group.meta.sortTime >= todaySortTime) {
         pushTodayMarker(group.meta.sortTime === todaySortTime);
       }
 
@@ -694,7 +697,8 @@ const TaskCard = React.memo(function TaskCard({
   const CompletedSubjectIcon = SubjectIcon || ClipboardText;
   const [renderPattern, setRenderPattern] = useState(Boolean(SubjectIcon && !completed));
   const [renderCompletedIcon, setRenderCompletedIcon] = useState(completed);
-  const titleLabel = renderCompletedIcon ? taskText : subjectLabel;
+  // Without a subject the task text itself leads, instead of a bold "No subject".
+  const titleLabel = renderCompletedIcon ? taskText : subject ? subjectLabel : null;
   const iconPatternOpacity = usesLightText ? 0.18 : 0.07;
   const textShadowStyle = usesLightText
     ? null
@@ -908,7 +912,7 @@ const TaskCard = React.memo(function TaskCard({
         style={styles.checkboxButton}
         accessibilityRole="checkbox"
         accessibilityLabel={`${subjectLabel}: ${taskText}`}
-        accessibilityState={{ checked: completed }}
+        accessibilityState={{ checked: completed }} aria-checked={completed}
       >
         <TaskCheckboxIcon
           checked={completed}
@@ -919,7 +923,7 @@ const TaskCard = React.memo(function TaskCard({
       </TouchableOpacity>
 
       <View style={styles.cardBody}>
-        <View style={styles.metaRow}>
+        <View style={[styles.metaRow, renderCompletedIcon && styles.completedMetaRow]}>
           <View style={styles.subjectTitleRow}>
             {renderCompletedIcon && (
               <Animated.View
@@ -929,18 +933,20 @@ const TaskCard = React.memo(function TaskCard({
                 <CompletedSubjectIcon size={22} color={textOnCard} weight="bold" />
               </Animated.View>
             )}
-            <Text
-              style={[
-                styles.subjectName,
-                { color: textOnCard },
-                styles.subjectNameSingle,
-                renderCompletedIcon && styles.completedTitle,
-                textShadowStyle,
-              ]}
-              numberOfLines={1}
-            >
-              {titleLabel}
-            </Text>
+            {!!titleLabel && (
+              <Text
+                style={[
+                  styles.subjectName,
+                  { color: textOnCard },
+                  styles.subjectNameSingle,
+                  renderCompletedIcon && styles.completedTitle,
+                  textShadowStyle,
+                ]}
+                numberOfLines={renderCompletedIcon ? 2 : 1}
+              >
+                {titleLabel}
+              </Text>
+            )}
           </View>
 
           {!!lessonTimeLabel && (
@@ -949,7 +955,7 @@ const TaskCard = React.memo(function TaskCard({
               activeOpacity={0.72}
               accessibilityRole="button"
               accessibilityLabel={lessonTimeLabel}
-              accessibilityState={{ disabled: !canOpenLinkedLesson }}
+              accessibilityState={{ disabled: !canOpenLinkedLesson }} aria-disabled={!canOpenLinkedLesson}
               disabled={!canOpenLinkedLesson}
               onPress={(event) => {
                 handleLinkedLessonPress(event);
@@ -1023,7 +1029,7 @@ const TaskCard = React.memo(function TaskCard({
                 >
                   <Paperclip size={14} color={textOnCard} weight="bold" />
                   <Text style={[styles.linkText, { color: textOnCard }]} numberOfLines={1}>
-                    {[attachment.name, formatFileSize(attachment.size)].filter(Boolean).join(" - ")}
+                    {[attachment.name, formatFileSize(attachment.size, lang)].filter(Boolean).join(" - ")}
                   </Text>
                   <ArrowUpRight size={13} color={mutedTextOnCard} weight="bold" />
                 </TouchableOpacity>
@@ -1043,6 +1049,7 @@ export default function Tasks({ route, navigation }) {
   const { tabBarHeight } = useScheduleLayout();
   const insets = useSafeAreaInsets();
   const reduceMotion = useReducedMotionPreference();
+  const isFocused = useIsFocused();
 
   const [mode, accent] = global?.theme || ["light", "blue"];
   const themeColors = useMemo(() => themes.getColors(mode, accent), [mode, accent]);
@@ -1063,6 +1070,7 @@ export default function Tasks({ route, navigation }) {
   const [editorVisible, setEditorVisible] = useState(false);
   const [editingEntry, setEditingEntry] = useState(null);
   const [draftTask, setDraftTask] = useState(null);
+  const [draftSession, setDraftSession] = useState(0);
   const [draftScheduleId, setDraftScheduleId] = useState(null);
   const [linkedLessonPreview, setLinkedLessonPreview] = useState(null);
   const [filterVisible, setFilterVisible] = useState(false);
@@ -1130,7 +1138,8 @@ export default function Tasks({ route, navigation }) {
         const scheduleColor = resolveScheduleColor(sourceSchedule, themeColors.accentColor);
         const scheduleName = getScheduleDisplayName(sourceSchedule, lang, untitledSchedule);
 
-        return tasks.map((task) => {
+        return tasks.map((storedTask) => {
+          const task = refreshTaskLessonRef(sourceSchedule, storedTask);
           const subject = task?.subjectId ? subjectById.get(task.subjectId) : null;
           const activeGradient = subject?.typeColor === "gradient" && subject?.colorGradient
             ? gradients.find((gradient) => gradient?.id === subject.colorGradient) || null
@@ -1208,11 +1217,13 @@ export default function Tasks({ route, navigation }) {
       .join("|")
   ), [flatTasks, global?.fileLibrary]);
 
+  // With one schedule there is nothing to choose between, so the header neither offers it nor mentions it.
+  const showScheduleFilter = schedules.length > 1;
   const headerTaskSummary = useMemo(() => (
     flatTasks.length > 0
       ? formatTasksHeaderSummary(flatTasks.length, pendingTaskCount, lang)
-      : t("tasks.subtitle", lang)
-  ), [flatTasks.length, lang, pendingTaskCount]);
+      : showScheduleFilter ? t("tasks.subtitle", lang) : ""
+  ), [flatTasks.length, lang, pendingTaskCount, showScheduleFilter]);
 
   const selectedCountLabel = useMemo(() => {
     if (singleSelectedSchedule) {
@@ -1243,21 +1254,26 @@ export default function Tasks({ route, navigation }) {
     navigation?.navigate("ScheduleTab", { lessonViewIntent });
   }, [navigation]);
 
-  const openNewTask = useCallback((text = "") => {
+  const taskLeaveGuard = useRef(null);
+  const registerTaskLeaveGuard = useCallback(guard => { taskLeaveGuard.current = guard; }, []);
+  const openNewTask = useCallback(async (text = "") => {
     if (!newTaskSchedule) return;
+    if (editorVisible && taskLeaveGuard.current && !(await taskLeaveGuard.current())) return;
     if (sideNavigation && typeof document !== "undefined") editorOpener.current = document.activeElement;
     triggerHaptic("open");
     setEditingEntry(null);
     setDraftTask(text ? { text } : null);
+    setDraftSession(previous => previous + 1);
     setDraftScheduleId(newTaskSchedule.id);
     setEditorVisible(true);
-  }, [newTaskSchedule, sideNavigation]);
+    return true;
+  }, [editorVisible, newTaskSchedule, sideNavigation]);
 
-  const submitQuickTask = (openEditor = false) => {
+  const submitQuickTask = async (openEditor = false) => {
     const text = quickText.trim();
-    if (!text || !newTaskSchedule) return;
+    if ((!text && !openEditor) || !newTaskSchedule) return;
     if (openEditor) {
-      openNewTask(text);
+      if (!(await openNewTask(text))) return;
     } else {
       const now = Date.now();
       const saved = saveTask({
@@ -1274,27 +1290,23 @@ export default function Tasks({ route, navigation }) {
     setQuickText("");
   };
 
-  useEffect(() => {
-    if (!sideNavigation || !newTaskSchedule || editorVisible || typeof document === "undefined") return undefined;
-    const onKeyDown = event => {
-      if (event.defaultPrevented || event.code !== "KeyN" || event.repeat || event.isComposing
-        || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey
-        || navigation?.isFocused?.() === false
-        || event.target?.closest?.('input, textarea, select, [contenteditable="true"], [role="dialog"], [role="alertdialog"], [role="menu"]')) return;
-      event.preventDefault();
+  useShortcutHandlers({
+    newTask: () => {
+      if (navigation?.isFocused?.() === false) return false;
       openNewTask();
-    };
-    document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
-  }, [editorVisible, navigation, newTaskSchedule, openNewTask, sideNavigation]);
+      return true;
+    },
+  }, sideNavigation && !!newTaskSchedule && !editorVisible);
 
-  const openTask = useCallback((entry) => {
+  const openTask = useCallback(async (entry) => {
+    if (editorVisible && editingEntry?.task?.id !== entry.task.id
+      && taskLeaveGuard.current && !(await taskLeaveGuard.current())) return;
     if (sideNavigation && typeof document !== "undefined") editorOpener.current = document.activeElement;
     setEditingEntry(entry);
     setDraftTask(null);
     setDraftScheduleId(null);
     setEditorVisible(true);
-  }, [sideNavigation]);
+  }, [editingEntry?.task?.id, editorVisible, sideNavigation]);
 
   const clearEditor = useCallback(() => {
     setEditingEntry(null);
@@ -1330,22 +1342,27 @@ export default function Tasks({ route, navigation }) {
       return;
     }
 
-    const lessonRef = normalizeLessonRef(createTaskIntent.lessonRef, targetSchedule.id);
-    const draft = {
-      subjectId: createTaskIntent.subjectId || null,
-      text: "",
-      links: uniqueIds(createTaskIntent.linkIds),
-      ...(lessonRef ? { lessonRef } : {}),
-    };
-
-    setSelectedSchedules([targetSchedule.id]);
-    setDraftScheduleId(targetSchedule.id);
-    setDraftTask(draft);
-    setEditingEntry(null);
-    setFilterVisible(false);
-    setEditorVisible(true);
-    navigation?.setParams?.({ createTaskIntent: undefined });
-  }, [createTaskIntent, fallbackScheduleId, navigation, scheduleById, schedules, setSelectedSchedules]);
+    (async () => {
+      if (editorVisible && taskLeaveGuard.current && !(await taskLeaveGuard.current())) {
+        navigation?.setParams?.({ createTaskIntent: undefined });
+        return;
+      }
+      const lessonRef = normalizeLessonRef(createTaskIntent.lessonRef, targetSchedule.id);
+      setSelectedSchedules([targetSchedule.id]);
+      setDraftScheduleId(targetSchedule.id);
+      setDraftTask({
+        subjectId: createTaskIntent.subjectId || null,
+        text: "",
+        links: uniqueIds(createTaskIntent.linkIds),
+        ...(lessonRef ? { lessonRef } : {}),
+      });
+      setDraftSession(previous => previous + 1);
+      setEditingEntry(null);
+      setFilterVisible(false);
+      setEditorVisible(true);
+      navigation?.setParams?.({ createTaskIntent: undefined });
+    })();
+  }, [createTaskIntent, editorVisible, fallbackScheduleId, navigation, scheduleById, schedules, setSelectedSchedules]);
 
   const scrollToTodayMarker = useCallback((animated = false) => {
     if (todayMarkerIndex < 0 || !listRef.current) return;
@@ -1630,7 +1647,7 @@ export default function Tasks({ route, navigation }) {
           topInset={insets.top}
           title={tasksTitle}
           meta={headerTaskSummary}
-          right={(
+          right={showScheduleFilter && (
             <Pressable
               ref={filterButtonRef}
               onPress={openFilter}
@@ -1670,7 +1687,7 @@ export default function Tasks({ route, navigation }) {
               {isSummaryInline && summaryText}
             </View>
 
-            <TouchableOpacity
+            {showScheduleFilter && <TouchableOpacity
               ref={filterButtonRef}
               activeOpacity={0.78}
               onPress={openFilter}
@@ -1685,7 +1702,7 @@ export default function Tasks({ route, navigation }) {
               accessibilityLabel={filterAccessibilityLabel}
             >
               {filterContent}
-            </TouchableOpacity>
+            </TouchableOpacity>}
           </View>
           {!isSummaryInline && summaryText}
         </View>
@@ -1727,6 +1744,7 @@ export default function Tasks({ route, navigation }) {
       <View style={styles.workspace}>
         <View style={[styles.content, sideNavigation && styles.desktopList]}>
           {sideNavigation && quickLabel && (
+            <>
             <View dataSet={{ planitField: "true" }} style={[styles.quickAdd, {
               height: CONTROL_HEIGHT.md,
               borderRadius: RADIUS.control,
@@ -1759,9 +1777,15 @@ export default function Tasks({ route, navigation }) {
               )}
               <IconButton icon={Plus} iconWeight="bold" themeColors={themeColors} iconColor={themeColors.accentTextColor}
                 size={CONTROL_HEIGHT.compact} style={{ marginRight: SPACE.xs, borderRadius: RADIUS.small }}
-                disabled={!quickText.trim()} onPress={() => submitQuickTask()}
+                disabled={!quickText.trim()} onPress={() => submitQuickTask()} shortcut="Enter"
                 accessibilityLabel={t("tasks.desktop.quick_add_action", lang)} />
             </View>
+            <View style={styles.quickContext}>
+              <Text style={{ color: themeColors.textColor2, fontSize: 13 }}>{t('tasks.desktop.quick_add_context', lang)}</Text>
+              <AppButton variant="ghost" label={t('tasks.desktop.quick_add_details', lang)} themeColors={themeColors}
+                shortcut="Shift+Enter" onPress={() => submitQuickTask(true)} />
+            </View>
+            </>
           )}
           {renderContent()}
         </View>
@@ -1769,6 +1793,8 @@ export default function Tasks({ route, navigation }) {
           showEditor ? (
             // Docked, the editor takes the empty panel's place and only its content fades in; floating, it slides in.
             <TaskEditor
+              key={draftSession}
+              onLeaveGuardChange={registerTaskLeaveGuard}
               presentation="panel"
               panelMode={dockedEditor ? "docked" : "floating"}
               windowClass={windowClass}
@@ -1794,8 +1820,12 @@ export default function Tasks({ route, navigation }) {
           )
         ) : showEditor && (
           <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { bottom: safeTabBarHeight }]}>
+            {/* The sheet sits in an app-wide portal, so it hides with its draft while another tab is shown. */}
             <TaskEditor
+              key={draftSession}
+              onLeaveGuardChange={registerTaskLeaveGuard}
               presentation="sheet"
+              visible={isFocused}
               task={editingEntry?.task || draftTask || null}
               sourceSchedule={editorSourceSchedule}
               selectedScheduleIds={normalizedSelectedScheduleIds}
@@ -1841,6 +1871,7 @@ export default function Tasks({ route, navigation }) {
 }
 
 const styles = StyleSheet.create({
+  quickContext: { width: '100%', maxWidth: READING_MAX_WIDTH, alignSelf: 'center', flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 12 },
   workspace: { flex: 1, minHeight: 0, flexDirection: "row" },
   desktopList: { minWidth: 0, minHeight: 0, paddingTop: 8 },
   quickAdd: { alignSelf: "center", width: "100%", maxWidth: READING_MAX_WIDTH, flexDirection: "row",
@@ -2095,6 +2126,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     columnGap: 8,
   },
+  completedMetaRow: { flexDirection: 'column', alignItems: 'stretch', rowGap: 6 },
   subjectTitleRow: {
     flex: 1,
     minWidth: 0,
@@ -2130,7 +2162,7 @@ const styles = StyleSheet.create({
   },
   lessonTimeButton: {
     marginLeft: "auto",
-    minHeight: 28,
+    minHeight: 44,
     maxWidth: 126,
     borderRadius: 9,
     borderWidth: StyleSheet.hairlineWidth,

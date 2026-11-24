@@ -12,6 +12,19 @@ mod._compile(babel.transformFileSync(filename, {
 }).code, filename);
 const layout = mod.exports;
 
+test('the initial edit rows fill short and tall windows while keeping every row in view', () => {
+  assert.equal(layout.getWeekGridFillRowCount(0), 1, 'before the viewport is measured');
+  for (const height of [360, 600, 900, 1080, 1440]) {
+    const count = layout.getWeekGridFillRowCount(height);
+    const rows = Array.from({ length: count }, () => ({}));
+    const heights = layout.getWeekGridRowHeights(height, rows);
+    const used = layout.DAY_HEADER_HEIGHT + layout.GRID_PADDING * 2
+      + heights.reduce((sum, rowHeight) => sum + rowHeight + layout.GRID_GAP, 0);
+    assert.ok(used <= height, `${height}px: all rows fit`);
+    assert.ok(height - used < count, `${height}px: only rounding space remains`);
+  }
+});
+
 test('cells sit where the grid lays them out: after the time column, under the day headers', () => {
   const geometry = layout.getWeekGridGeometry(828, [100, 120], 6);
   assert.equal(geometry.dayWidth, (828 - 24 - 84 - 36) / 6);

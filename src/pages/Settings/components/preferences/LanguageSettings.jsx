@@ -49,7 +49,7 @@ export function LanguageOptions() {
         const translatedName = t(`languages.${item.code}`, currentAppLang);
         return (
           <SettingsRow key={item.code} label={item.label} desc={translatedName !== item.label ? translatedName : undefined}
-            themeColors={themeColors} accessibilityRole="radio" accessibilityState={{ checked: isSelected }}
+            themeColors={themeColors} accessibilityRole="radio" accessibilityState={{ checked: isSelected }} aria-checked={isSelected}
             showCaret={false} onPress={() => handleSelect(item.code)}
             rightContent={isSelected ? <Check size={20} color={themeColors.accentTextColor} weight="bold" /> : null} />
         );

@@ -86,6 +86,7 @@ async function mountRoot(t, options = {}) {
     './context/AdsContext': { AdsProvider: wrapper },
     './auth/accountEmailService': { createPasswordResetNavigationUrl: value => value },
     './navigation/mainLayoutLinking': {},
+    './services/notificationService': { getLaunchNotificationUrl: () => null, subscribeToNotificationUrls: () => () => {} },
     './services/shareService': { readSharedScheduleImport: async () => options.pending || null,
       clearSharedScheduleImport: async () => {}, resolveSharedScheduleImportUrl: options.resolveImportUrl || (url => url) },
     './services/legalAcceptanceService': { claimEntryLegalAcceptance: async () => {}, hasLegalAcceptance: options.readAcceptance || (async () => true) },
@@ -146,6 +147,7 @@ test('main layout renders a loaded schedule and retains the manual onboarding im
       useScheduleActions: () => ({}),
     },
     '../hooks/useAppTheme': () => ({ colors: {}, colorScheme: 'light' }),
+    '../hooks/useGuestSignIn': { __esModule: true, default: () => noop, GuestSignInContext: React.createContext(null) },
     '../hooks/useReducedMotionPreference': () => true,
     '../utils/i18n': { t: key => key },
     '../components/modals/MigrationModal': 'Migration',
@@ -155,6 +157,7 @@ test('main layout renders a loaded schedule and retains the manual onboarding im
     '../components/AdBanner/AdBanner': 'Banner',
     '../context/BottomSheetPresentationContext': { useBottomSheetPresentation: () => ({ hasPresentedSheets: false }) },
     '../context/AttachmentImagePreviewContext': { useAttachmentImagePreview: () => ({ isImagePreviewOpen: false }) },
+    '../context/KeyBindingsContext': { KeyBindingsProvider: ({ children }) => children },
     '../pages/SyncConflict/SyncConflictScreen': 'Conflicts',
     '../pages/Schedule/components/SchedulePickerSheet': 'Picker',
     '../pages/Onboarding/OnboardingWizard': { default: 'Wizard' },
@@ -243,6 +246,18 @@ test('leaving guest mode after joining from a shared link opens sign-in instead 
   const navigation = env.tree.root.findByType('navigation');
   assert.equal(navigation.props.initialState, undefined);
   assert.equal(await navigation.props.linking.getInitialURL(), null);
+});
+
+test('a guest share intent keeps its schedule through sign-in and clears when sharing closes', async t => {
+  const env = await mountRoot(t, { renderMainLayout: true, readGuest: async () => ({ schedules: [{ id: 'guest-schedule' }] }) });
+  await act(async () => env.emit(null));
+  const sharedSchedule = { id: 'guest-schedule', name: 'Guest draft', subjects: [], schedule: [] };
+  await act(async () => env.tree.root.findByType('private-layout').props.onExitGuest({ shareSchedule: sharedSchedule }));
+  assert.equal(env.tree.root.findAllByType('private-layout').length, 0);
+  await act(async () => env.emit(env.user('signed-in')));
+  assert.equal(env.tree.root.findByType('private-layout').props.pendingShareSchedule, sharedSchedule);
+  await act(async () => env.tree.root.findByType('private-layout').props.onClosePendingShare());
+  assert.equal(env.tree.root.findByType('private-layout').props.pendingShareSchedule, null);
 });
 
 test('startup keeps the splash until session restoration, navigation and the themed layout are ready', async t => {
@@ -427,7 +442,7 @@ test('an in-flight email check cannot end a new session and transient offline er
     '@react-native-async-storage/async-storage': { getItem: async () => 'installation-12345678' },
     'expo-device': {}, 'react-native': { Platform: { OS: 'ios' } }, 'expo-crypto': {},
     'firebase/auth': { signOut: async () => { signouts++; } },
-    '../services/notificationService': {}, './i18n': {}, './storage': {},
+    '../services/notificationService': {}, './notificationPreferences': {}, './i18n': {}, './storage': {},
   });
   const unsubscribe = await service.listenForDeviceRemoval('old', () => { signouts++; });
   callbacks[1]({ exists: () => true, data: () => ({ pendingEmail: 'target@example.com' }) });

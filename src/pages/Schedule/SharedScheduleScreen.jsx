@@ -229,7 +229,7 @@ export default function SharedScheduleScreen({ route, navigation, fallbackRoute,
       <SignedOutHeader style={pageWidth && { maxWidth: pageWidth }} actions={desktop && saveButton}>
         <TouchableOpacity accessibilityRole="button" accessibilityLabel={t('share.back_to_planit', lang)}
           disabled={saving} onPress={closePreview} style={styles.backButton}>
-          {Platform.OS !== 'web' && <ArrowLeft size={20} color={colors.textColor2} accessible={false} />}
+          {Platform.OS !== 'web' && <ArrowLeft size={20} color={colors.textColor2} />}
           <PlanItWordmark fontSize={24} color={colors.textColor} isDark={isDark} />
         </TouchableOpacity>
       </SignedOutHeader>
@@ -258,9 +258,9 @@ export default function SharedScheduleScreen({ route, navigation, fallbackRoute,
       </View> : !shared ? <View accessibilityRole="progressbar" accessibilityLabel={t('schedule.loading', lang)} style={styles.state}>
         <MorphingLoader size={58} />
       </View> : <>
-        <TouchableOpacity accessibilityRole="button" accessibilityState={{ expanded: detailsVisible }} onPress={() => setDetailsVisible(value => !value)} style={styles.aboutButton}>
+        <TouchableOpacity accessibilityRole="button" accessibilityState={{ expanded: detailsVisible }} aria-expanded={detailsVisible} onPress={() => setDetailsVisible(value => !value)} style={styles.aboutButton}>
           <Text style={[styles.meta, { color: colors.textColor2 }]}>{t('share.about_schedule', lang)}</Text>
-          <DetailCaret size={16} color={colors.textColor2} accessible={false} />
+          <DetailCaret size={16} color={colors.textColor2} />
         </TouchableOpacity>
         {detailsVisible && <View style={[styles.info, { backgroundColor: colors.backgroundColor2, borderColor: colors.borderColor }]}>
           <Text style={[styles.meta, { color: colors.textColor2 }]}>{t('share.author', lang)}: {shared.ownerName}</Text>

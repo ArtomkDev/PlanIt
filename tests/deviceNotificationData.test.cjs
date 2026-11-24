@@ -47,13 +47,12 @@ test('installation id is random, persistent, and independent of the account id',
     }],
     ['firebase/auth', { signOut: async () => {} }],
     ['../services/notificationService', {
-      NOTIFICATION_TYPES: { ACCOUNT_LOGIN: 'account_login', LESSON_REMINDER: 'lesson_reminder' },
       createLoginNotification: async () => {},
       getCurrentDevicePushRegistration: async () => null,
       getUserNotificationContext: async () => ({ notificationPreferences: {}, language: 'en' }),
-      isNotificationPushEnabled: () => false,
       syncDevicePushRegistration: async () => null,
     }],
+    ['./notificationPreferences', { hasEnabledNotificationType: () => false }],
   ]));
 
   const first = await deviceService.getDeviceId('account-a');
@@ -88,6 +87,23 @@ const i18n = compileWithMocks(path.resolve(__dirname, '../src/utils/i18n.js'), n
   ['../locales/uk.js', compileWithMocks(path.resolve(__dirname, '../src/locales/uk.js'), new Map()).exports],
 ])).exports;
 
+const notificationTypes = compileWithMocks(path.resolve(__dirname, '../src/config/notificationTypes.js'), new Map()).exports;
+const notificationPreferences = compileWithMocks(path.resolve(__dirname, '../src/utils/notificationPreferences.js'), new Map([
+  ['../config/notificationTypes', notificationTypes],
+])).exports;
+const scheduleDisplay = compileWithMocks(path.resolve(__dirname, '../src/utils/scheduleDisplay.js'), new Map([
+  ['./i18n', i18n],
+])).exports;
+const widgetLinking = compileWithMocks(path.resolve(__dirname, '../src/widgets/widgetLinking.js'), new Map([
+  ['../utils/taskLessonLinking', { getLocalISODate: (date) => date.toISOString().slice(0, 10) }],
+])).exports;
+const serviceModules = [
+  ['../config/notificationTypes', notificationTypes],
+  ['../utils/notificationPreferences', notificationPreferences],
+  ['../utils/scheduleDisplay', scheduleDisplay],
+  ['../widgets/widgetLinking', widgetLinking],
+];
+
 test('device language updates normalize tags without creating or reviving sessions', async () => {
   let device = null;
   const updates = [];
@@ -106,6 +122,7 @@ test('device language updates normalize tags without creating or reviving sessio
     ['expo-crypto', {}],
     ['firebase/auth', {}],
     ['../services/notificationService', {}],
+    ['./notificationPreferences', {}],
   ]));
   await service.syncCurrentDeviceLanguage(null, 'uk');
   await service.syncCurrentDeviceLanguage('user', 'uk');
@@ -141,6 +158,7 @@ test('widget push registration updates only an active current installation and d
     ['@react-native-async-storage/async-storage', { getItem: async () => 'installation-12345678' }],
     ['expo-device', {}], ['react-native', { Platform: { OS: 'android' } }],
     ['expo-crypto', {}], ['firebase/auth', {}], ['../services/notificationService', {}],
+    ['./notificationPreferences', {}],
   ]));
   assert.equal(await service.syncWidgetPushRegistration('owner', 'schedule', 'token'), true);
   await service.syncWidgetPushRegistration('owner', 'schedule', 'token');
@@ -215,6 +233,7 @@ const loadNotificationService = () => {
       normalizeScheduleReminder: () => ({ enabled: false }),
       normalizeSubjectReminder: () => null,
     }],
+    ...serviceModules,
   ]));
 
   return { service, source, committedBatches, addedDocuments, subscriptions, getDocsHandlers };
@@ -272,6 +291,9 @@ function reminderEnvironment(options = {}) {
   const scheduled = new Map();
   let cancelFailure = false;
   let permissionChecks = 0;
+  const dispatches = [];
+  const responseListeners = [];
+  const firstStart = Math.ceil(Date.now() / 3600000) * 3600000 + 3600000;
   const { exports: service } = compileWithMocks(path.resolve(__dirname, '../src/services/notificationService.js'), new Map([
     ['react-native', { Platform: { OS: 'ios' } }],
     ['@react-native-async-storage/async-storage', {
@@ -287,9 +309,16 @@ function reminderEnvironment(options = {}) {
     ['expo', { isRunningInExpoGo: () => false }],
     ['expo-constants', {}], ['firebase/firestore', {}], ['../config/firebase', {}],
     ['../utils/i18n', i18n],
-    ['../utils/reminderSettings', { normalizeScheduleReminder: () => ({ enabled: true, minutesBefore: 5 }), normalizeSubjectReminder: () => null }],
-    ['../utils/scheduleTime', { buildLessonOccurrences: () => Array.from({ length: options.count || 1 }, (_, index) => ({ startAt: new Date(Date.now() + 3600000 * (index + 1)), timeInfo: { start: '10:00' }, subjectId: 'subject', subject: { name: 'Lesson' }, dayIndex: 0, lessonIndex: index })) }],
+    ['../utils/reminderSettings', { normalizeScheduleReminder: () => ({ enabled: true, minutesBefore: options.minutesBefore ?? 5 }), normalizeSubjectReminder: () => null }],
+    ['../utils/scheduleTime', { buildLessonOccurrences: () => options.occurrences || Array.from({ length: options.count || 1 }, (_, index) => {
+      const startAt = new Date(firstStart + 3600000 * index);
+      const date = new Date(startAt);
+      date.setHours(0, 0, 0, 0);
+      return { date, startAt, timeInfo: { start: '10:00' }, subjectId: 'subject', subject: { name: 'Lesson' }, dayIndex: 0, lessonIndex: index };
+    }) }],
+    ...serviceModules,
     ['expo-notifications', {
+      DEFAULT_ACTION_IDENTIFIER: 'default',
       setNotificationHandler() {}, getPermissionsAsync: async () => {
         permissionChecks++;
         if (options.permissionError) throw new Error('Permission service unavailable');
@@ -298,8 +327,14 @@ function reminderEnvironment(options = {}) {
       getAllScheduledNotificationsAsync: async () => [...scheduled.values()],
       scheduleNotificationAsync: async request => {
         await new Promise(resolve => setImmediate(resolve));
+        dispatches.push(request);
         scheduled.set(request.identifier, request);
         return request.identifier;
+      },
+      getLastNotificationResponse: () => options.lastResponse || null,
+      addNotificationResponseReceivedListener: (listener) => {
+        responseListeners.push(listener);
+        return { remove() {} };
       },
       cancelScheduledNotificationAsync: async id => {
         if (cancelFailure) throw new Error('Cancel failed');
@@ -309,12 +344,138 @@ function reminderEnvironment(options = {}) {
       dismissAllNotificationsAsync: async () => {},
     }],
   ]));
-  return { service, values, scheduled, permissionChecks: () => permissionChecks, failCancellation: value => { cancelFailure = value; } };
+  return {
+    service, values, scheduled, dispatches, responseListeners,
+    permissionChecks: () => permissionChecks,
+    failCancellation: value => { cancelFailure = value; },
+  };
 }
+
+const dayAt = (offsetDays, time) => {
+  const date = new Date();
+  date.setDate(date.getDate() + offsetDays);
+  const [hours, minutes] = time.split(':').map(Number);
+  date.setHours(hours, minutes, 0, 0);
+  return date;
+};
+
+const occurrenceAt = (offsetDays, start, end, name, lessonIndex = 0) => {
+  const date = dayAt(offsetDays, '00:00');
+  return {
+    date, startAt: dayAt(offsetDays, start), endAt: dayAt(offsetDays, end),
+    timeInfo: { start, end }, subjectId: name.toLowerCase(), subject: { name, room: '204' },
+    dayIndex: 0, lessonIndex,
+  };
+};
+
+test('a repeated reconciliation keeps unchanged reminders and replaces only edited ones', async () => {
+  const options = { count: 3 };
+  const env = reminderEnvironment(options);
+  await env.service.reconcileScheduleNotifications({ id: 'one' }, { lang: 'en' });
+  assert.equal(env.dispatches.length, 3);
+
+  await env.service.reconcileScheduleNotifications({ id: 'one' }, { lang: 'en' });
+  assert.equal(env.dispatches.length, 3);
+
+  options.minutesBefore = 15;
+  await env.service.reconcileScheduleNotifications({ id: 'one' }, { lang: 'en' });
+  assert.equal(env.dispatches.length, 6);
+  assert.equal(env.scheduled.size, 3);
+  assert.ok([...env.scheduled.values()].every((request) => request.identifier.endsWith('-15')));
+});
+
+test('class reminders name the lead time, the time range and the room, and open the class when tapped', async () => {
+  const env = reminderEnvironment({
+    minutesBefore: 90,
+    occurrences: [occurrenceAt(1, '10:00', '11:30', 'Physics', 2)],
+  });
+  await env.service.reconcileScheduleNotifications({ id: 'one' }, { lang: 'uk' });
+  const [request] = env.dispatches;
+  assert.equal(request.content.title, 'Physics через 1 год 30 хв');
+  assert.match(request.content.body, /^10:00–11:30 · /);
+  assert.match(request.content.body, /204/);
+  const intent = widgetLinking.parseWidgetLessonIntent(
+    decodeURIComponent(request.content.data.url.split('lessonViewIntent=')[1])
+  );
+  assert.equal(intent.lessonRef.lessonIndex, 2);
+  assert.equal(intent.scheduleId, 'one');
+});
+
+test('the daily overview fires once per day with classes at the chosen time', async () => {
+  const env = reminderEnvironment({
+    occurrences: [
+      occurrenceAt(2, '08:30', '10:00', 'Algebra', 0),
+      occurrenceAt(2, '10:15', '11:45', 'History', 1),
+      occurrenceAt(4, '12:00', '13:30', 'Art', 0),
+    ],
+  });
+  const notificationPreferences = {
+    pushByType: { lesson_reminder: false, daily_summary: true },
+    dailySummary: { time: '19:30', day: 'tomorrow' },
+  };
+  await env.service.reconcileScheduleNotifications({ id: 'one' }, { lang: 'en', notificationPreferences });
+
+  assert.equal(env.dispatches.length, 2);
+  const [first, second] = env.dispatches;
+  assert.equal(first.content.title, 'Tomorrow: 2 classes');
+  assert.equal(first.content.body, '08:30–11:45, first: Algebra');
+  assert.equal(first.trigger.date.getTime(), dayAt(1, '19:30').getTime());
+  assert.equal(second.content.title, 'Tomorrow: 1 class');
+  assert.equal(second.content.data.type, 'daily_summary');
+});
+
+test('local notifications stay under the iOS pending limit, earliest first', async () => {
+  const env = reminderEnvironment({ count: 90 });
+  await env.service.reconcileScheduleNotifications({ id: 'one' }, {
+    notificationPreferences: { pushByType: { daily_summary: true } },
+  });
+  const fireTimes = env.dispatches.map((request) => request.trigger.date.getTime());
+  assert.equal(env.scheduled.size, 60);
+  assert.deepEqual(fireTimes, [...fireTimes].sort((left, right) => left - right));
+});
+
+test('turning a type off cancels its pending notifications', async () => {
+  const env = reminderEnvironment({ count: 2 });
+  await env.service.reconcileScheduleNotifications({ id: 'one' });
+  assert.equal(env.scheduled.size, 2);
+  await env.service.reconcileScheduleNotifications({ id: 'one' }, {
+    notificationPreferences: { pushByType: { lesson_reminder: false } },
+  });
+  assert.equal(env.scheduled.size, 0);
+});
+
+test('a tap opens the notification link once, including after a cold start', () => {
+  const response = (identifier, url) => ({
+    actionIdentifier: 'default',
+    notification: { date: 1, request: { identifier, content: { data: { url } } } },
+  });
+  const launch = response('launch', 'planit://widget/lesson?x=1');
+  const env = reminderEnvironment({ lastResponse: launch });
+  const opened = [];
+  assert.equal(env.service.getLaunchNotificationUrl(), 'planit://widget/lesson?x=1');
+  assert.equal(env.service.getLaunchNotificationUrl(), 'planit://widget/lesson?x=1', 'later reads of the same launch agree');
+  env.service.subscribeToNotificationUrls((url) => opened.push(url));
+  const [listener] = env.responseListeners;
+  listener(launch);
+  listener(response('other', 'https://example.com'));
+  listener({ ...response('dismissed', 'planit://settings/devices'), actionIdentifier: 'dismiss' });
+  listener(response('later', 'planit://settings/devices'));
+  assert.deepEqual(opened, ['planit://settings/devices']);
+});
+
+test('notification preferences fall back to type defaults and keep the overview time valid', () => {
+  const preferences = notificationPreferences;
+  assert.equal(preferences.isNotificationTypeEnabled({}, 'lesson_reminder'), true);
+  assert.equal(preferences.isNotificationTypeEnabled({}, 'daily_summary'), false);
+  assert.equal(preferences.hasEnabledNotificationType({ pushByType: { lesson_reminder: false, account_login: false } }), false);
+  assert.deepEqual(preferences.getDailySummarySettings({ dailySummary: { time: '25:00', day: 'never' } }), { time: '20:00', day: 'tomorrow' });
+  const next = preferences.setDailySummarySettings({ pushByType: { daily_summary: true } }, { time: '07:15', day: 'today' });
+  assert.deepEqual(next, { pushByType: { daily_summary: true }, dailySummary: { time: '07:15', day: 'today' } });
+});
 
 test('a reminder batch checks native permission once instead of once per lesson', async () => {
   const env = reminderEnvironment({ count: 60 });
-  await env.service.reconcileLessonRemindersForSchedule({ id: 'one' });
+  await env.service.reconcileScheduleNotifications({ id: 'one' });
   assert.equal(env.scheduled.size, 60);
   assert.equal(env.permissionChecks(), 1);
 });
@@ -322,24 +483,24 @@ test('a reminder batch checks native permission once instead of once per lesson'
 test('a transient permission check failure preserves previously scheduled reminders', async () => {
   const options = {};
   const env = reminderEnvironment(options);
-  await env.service.reconcileLessonRemindersForSchedule({ id: 'one' });
+  await env.service.reconcileScheduleNotifications({ id: 'one' });
   const previous = [...env.scheduled.keys()];
   options.permissionError = true;
-  await assert.rejects(env.service.reconcileLessonRemindersForSchedule({ id: 'one' }), /Permission service unavailable/);
+  await assert.rejects(env.service.reconcileScheduleNotifications({ id: 'one' }), /Permission service unavailable/);
   assert.deepEqual([...env.scheduled.keys()], previous);
 });
 
 test('overlapping reminder reconciliations retain both schedules in the durable index', async () => {
   const { service, values, scheduled } = reminderEnvironment();
   await Promise.all([
-    service.reconcileLessonRemindersForSchedule({ id: 'one' }),
-    service.reconcileLessonRemindersForSchedule({ id: 'two' }),
+    service.reconcileScheduleNotifications({ id: 'one' }),
+    service.reconcileScheduleNotifications({ id: 'two' }),
   ]);
   assert.deepEqual(Object.keys(JSON.parse(values.get('planit_local_notifications_v1')).schedules).sort(), ['one', 'two']);
   assert.equal(scheduled.size, 2);
   await Promise.all([
-    service.cancelLessonRemindersForSchedule('one'),
-    service.reconcileLessonRemindersForSchedule({ id: 'two' }),
+    service.cancelScheduleNotifications('one'),
+    service.reconcileScheduleNotifications({ id: 'two' }),
   ]);
   assert.deepEqual(Object.keys(JSON.parse(values.get('planit_local_notifications_v1')).schedules), ['two']);
   assert.equal(scheduled.size, 1);
@@ -348,7 +509,7 @@ test('overlapping reminder reconciliations retain both schedules in the durable 
 test('account cleanup waits for reminder scheduling and leaves no later notifications', async () => {
   const { service, values, scheduled } = reminderEnvironment();
   await Promise.all([
-    service.reconcileLessonRemindersForSchedule({ id: 'one' }),
+    service.reconcileScheduleNotifications({ id: 'one' }),
     service.clearAllLocalNotifications(),
   ]);
   assert.equal(scheduled.size, 0);
@@ -358,25 +519,25 @@ test('account cleanup waits for reminder scheduling and leaves no later notifica
 test('OS reminders without a saved index are recovered and canceled after an interrupted write', async () => {
   const { service, scheduled } = reminderEnvironment();
   scheduled.set('orphan', { identifier: 'orphan', content: { data: { type: 'lesson_reminder', scheduleId: 'one' } } });
-  await service.reconcileLessonRemindersForSchedule({ id: 'one' });
+  await service.reconcileScheduleNotifications({ id: 'one' });
   assert.equal(scheduled.has('orphan'), false);
   assert.equal(scheduled.size, 1);
 });
 
 test('a failed reminder index write rolls back newly scheduled OS notifications', async () => {
   const { service, scheduled } = reminderEnvironment({ failRecords: true });
-  await assert.rejects(service.reconcileLessonRemindersForSchedule({ id: 'one' }), /Disk full/);
+  await assert.rejects(service.reconcileScheduleNotifications({ id: 'one' }), /Disk full/);
   assert.equal(scheduled.size, 0);
 });
 
 test('failed cancellation preserves reminder tracking and can be retried', async () => {
   const env = reminderEnvironment();
-  await env.service.reconcileLessonRemindersForSchedule({ id: 'one' });
+  await env.service.reconcileScheduleNotifications({ id: 'one' });
   env.failCancellation(true);
-  await assert.rejects(env.service.cancelLessonRemindersForSchedule('one'), /Cancel failed/);
+  await assert.rejects(env.service.cancelScheduleNotifications('one'), /Cancel failed/);
   assert.ok(JSON.parse(env.values.get('planit_local_notifications_v1')).schedules.one.length);
   env.failCancellation(false);
-  await env.service.cancelLessonRemindersForSchedule('one');
+  await env.service.cancelScheduleNotifications('one');
   assert.equal(env.scheduled.size, 0);
 });
 
@@ -436,4 +597,48 @@ test('login pushes use each recipient language, not the sender language', async 
   assert.equal(requests[1].title, i18n.t('settings.notifications.types.account_login.title', 'en'));
   assert.equal(requests[2].title, requests[1].title);
   assert.match(requests[0].body, /Phone \$&/);
+  assert.ok(requests.every((request) => request.channelId === 'account-security'));
+  assert.ok(requests.every((request) => request.data.url === 'planit://settings/devices'));
+});
+
+test('the notification center records reminders when they come due and never invents past ones', async () => {
+  const options = {
+    minutesBefore: 10,
+    occurrences: [
+      occurrenceAt(-1, '09:00', '10:30', 'Chemistry', 0),
+      occurrenceAt(1, '09:00', '10:30', 'Biology', 0),
+    ],
+  };
+  const env = reminderEnvironment(options);
+  const feeds = [];
+  env.service.subscribeToNotificationFeed((feed) => feeds.push(feed));
+
+  await env.service.reconcileScheduleNotifications({ id: 'one' }, { lang: 'en', now: dayAt(0, '12:00') });
+  assert.deepEqual(feeds.at(-1).delivered, [], 'a class that already passed is not reported after the fact');
+  assert.equal(feeds.at(-1).upcoming.length, 1);
+
+  await env.service.refreshNotificationFeed({ now: dayAt(1, '08:55') });
+  const [delivered] = feeds.at(-1).delivered;
+  assert.equal(delivered.createdAt, dayAt(1, '08:50').getTime());
+  assert.deepEqual([delivered.data.subject, delivered.data.start, delivered.data.end], ['Biology', '09:00', '10:30']);
+  assert.equal(delivered.readAt, null);
+
+  // Moving the reminder earlier after it fired changes nothing already delivered and adds no backdated entry.
+  options.minutesBefore = 30;
+  await env.service.reconcileScheduleNotifications({ id: 'one' }, { lang: 'en', now: dayAt(1, '08:56') });
+  assert.deepEqual(feeds.at(-1).delivered.map((item) => item.id), [delivered.id]);
+
+  await env.service.markLocalNotificationsRead([delivered.id]);
+  assert.ok(feeds.at(-1).delivered[0].readAt > 0);
+  assert.ok(JSON.parse(env.values.get('planit_notification_feed_v1')).delivered[0].readAt > 0);
+
+  await env.service.cancelScheduleNotifications('one');
+  assert.deepEqual(feeds.at(-1).upcoming, [], 'switching schedules drops what the old one would announce');
+  assert.equal(feeds.at(-1).delivered.length, 1);
+});
+
+test('notification preferences compare by meaning, not by stored shape', () => {
+  assert.equal(notificationPreferences.areNotificationPreferencesEqual({}, { pushByType: { lesson_reminder: true, daily_summary: false } }), true);
+  assert.equal(notificationPreferences.areNotificationPreferencesEqual({}, { dailySummary: { time: '20:00', day: 'tomorrow' } }), true);
+  assert.equal(notificationPreferences.areNotificationPreferencesEqual({}, { dailySummary: { time: '07:00' } }), false);
 });

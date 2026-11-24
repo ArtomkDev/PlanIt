@@ -5,33 +5,38 @@ import { deleteLocalAttachmentCaches } from "../services/attachmentService";
 import { triggerHaptic } from "../utils/haptics";
 import { t } from "../utils/i18n";
 import { deleteScheduleLesson } from "../utils/scheduleDeletion";
+import { getLessonSeriesContext } from '../utils/lessonRecurrence';
 
 // Confirms and deletes one class. A repeating class asks whether to remove this week only or the whole series.
 export default function useLessonDeletion() {
-  const { lang } = useScheduleData();
+  const { lang, schedule } = useScheduleData();
   const { setScheduleDraft } = useScheduleActions();
   const dialog = useAppDialog();
 
   return useCallback(async (lesson, dayIndex, weekNumber) => {
     const data = lesson?.data || {};
-    const recurrenceWeeks = Array.isArray(data.recurrence?.weeks) ? data.recurrence.weeks : [];
-    const isRepeating = !!data.recurrence?.id && recurrenceWeeks.length > 1;
+    const { selection } = getLessonSeriesContext(schedule, dayIndex, weekNumber, lesson.index);
+    const recurrenceWeeks = selection.weeks;
+    const isRepeating = recurrenceWeeks.length > 1;
+    const name = schedule?.subjects?.find(subject => subject.id === lesson.subjectId)?.name || lesson.subjectName || '';
+    const title = t('schedule.scope.delete_title', lang, { name });
+    const message = `${t('schedule.scope.cycle_hint', lang)}\n\n${t('schedule.scope.delete_hint', lang)}`;
 
     triggerHaptic("warning");
     let scope = null;
     if (isRepeating) {
       scope = await dialog.choose({
-        title: t('common.warning', lang),
-        message: t('schedule.lesson_editor.delete_series_confirm', lang),
+        title,
+        message,
         options: [
-          { value: "occurrence", label: t('schedule.lesson_editor.delete_occurrence', lang) },
-          { value: "series", label: t('schedule.lesson_editor.delete_series', lang), destructive: true },
+          { value: "occurrence", label: t('schedule.scope.delete_week', lang, { week: weekNumber }), destructive: true },
+          { value: "series", label: t('schedule.scope.delete_series', lang, { weeks: recurrenceWeeks.join(', ') }), destructive: true },
         ],
       });
     } else if (await dialog.confirm({
-      title: t('common.warning', lang),
-      message: t('schedule.lesson_editor.delete_lesson_confirm', lang),
-      confirmLabel: t('common.delete', lang),
+      title,
+      message,
+      confirmLabel: t('schedule.scope.delete_week', lang, { week: weekNumber }),
       destructive: true,
     })) {
       scope = "occurrence";
@@ -45,5 +50,5 @@ export default function useLessonDeletion() {
       deleteLocalAttachmentCaches(data.attachments).catch(() => {});
     }
     return true;
-  }, [dialog, lang, setScheduleDraft]);
+  }, [dialog, lang, schedule, setScheduleDraft]);
 }

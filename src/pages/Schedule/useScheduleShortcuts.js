@@ -1,42 +1,22 @@
-import { useEffect, useLayoutEffect, useRef } from "react";
-import { Platform } from "react-native";
+import { useLayoutEffect, useMemo, useRef } from "react";
+import { useShortcutHandlers } from "../../context/KeyBindingsContext";
 
-// Physical keys, so the shortcuts also work with the Ukrainian layout.
-const LETTER_SHORTCUTS = { KeyT: "today", KeyD: "day", KeyW: "week", KeyN: "new", KeyE: "edit" };
+// Key binding actions by the name the schedule handles them under.
+export const SCHEDULE_SHORTCUTS = Object.freeze({
+  today: "today", previous: "previous", next: "next", viewDay: "day", viewWeek: "week", viewCycle: "cycle",
+  newClass: "new", editClass: "edit", scheduleHelp: "help", closePanel: "close",
+});
 
-export const getScheduleShortcut = (event) => {
-  if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return null;
-  if (event.key === "Escape") return "close";
-  if (event.key === "?") return "help";
-  if (event.shiftKey) return null;
-  if (event.key === "ArrowLeft") return "previous";
-  if (event.key === "ArrowRight") return "next";
-  return LETTER_SHORTCUTS[event.code] || null;
-};
-
-const isTextEntry = (element) => (
-  !!element && (element.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(element.tagName))
-);
-
-// Web shortcuts while the schedule tab is shown and focus is on the screen itself, not in a dialog or a field.
+// Web shortcuts while the schedule tab is shown; the keys come from the user's bindings.
 // `onShortcut` returns true when it handled the key.
-export default function useScheduleShortcuts({ containerRef, navigation, enabled, onShortcut }) {
+export default function useScheduleShortcuts({ navigation, enabled, onShortcut }) {
   const handlerRef = useRef(onShortcut);
   useLayoutEffect(() => {
     handlerRef.current = onShortcut;
   });
-
-  useEffect(() => {
-    if (!enabled || Platform.OS !== "web") return undefined;
-    const onKeyDown = (event) => {
-      if (navigation?.isFocused?.() === false) return;
-      const active = document.activeElement;
-      if (active && active !== document.body && !containerRef.current?.contains(active)) return;
-      if (isTextEntry(active)) return;
-      const shortcut = getScheduleShortcut(event);
-      if (shortcut && handlerRef.current(shortcut)) event.preventDefault();
-    };
-    document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
-  }, [containerRef, enabled, navigation]);
+  const handlers = useMemo(() => Object.fromEntries(Object.entries(SCHEDULE_SHORTCUTS).map(([action, shortcut]) => [
+    action,
+    () => navigation?.isFocused?.() !== false && handlerRef.current(shortcut) === true,
+  ])), [navigation]);
+  useShortcutHandlers(handlers, enabled);
 }

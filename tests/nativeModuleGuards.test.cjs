@@ -135,6 +135,15 @@ const loadNotificationService = ({ isExpoGo = true } = {}) => {
       normalizeScheduleReminder: () => ({ enabled: false }),
       normalizeSubjectReminder: () => null,
     }],
+    ['../config/notificationTypes', {
+      NOTIFICATION_TYPES: { LESSON_REMINDER: 'lesson_reminder', DAILY_SUMMARY: 'daily_summary', ACCOUNT_LOGIN: 'account_login' },
+      NOTIFICATION_TYPE_CONFIG: {},
+      LOCAL_NOTIFICATION_TYPES: ['lesson_reminder', 'daily_summary'],
+      DAILY_SUMMARY_DAYS: { TODAY: 'today', TOMORROW: 'tomorrow' },
+    }],
+    ['../utils/notificationPreferences', { isNotificationTypeEnabled: () => true, getDailySummarySettings: () => ({ time: '20:00', day: 'tomorrow' }) }],
+    ['../utils/scheduleDisplay', {}],
+    ['../widgets/widgetLinking', {}],
   ]);
 
   const originalRequire = testModule.require.bind(testModule);
@@ -199,13 +208,9 @@ test('does not evaluate expo-notifications while running in Expo Go', async () =
   assert.equal(getNotificationsModuleLoads(), 0);
   assert.equal(await service.getCurrentDevicePushRegistration(), null);
 
-  const permission = await service.ensureNotificationPushPermissionsForType(
-    service.NOTIFICATION_TYPES.LESSON_REMINDER,
-  );
-  assert.deepEqual(permission, {
-    granted: false,
-    status: 'unsupported_expo_go',
-  });
+  assert.deepEqual(await service.getNotificationPermission(), { status: 'unsupported', canAskAgain: false });
+  assert.equal((await service.reconcileScheduleNotifications({ id: 'schedule' })).status, 'unsupported_expo_go');
+  assert.equal(service.getLaunchNotificationUrl(), null);
   assert.equal(getNotificationsModuleLoads(), 0);
 });
 

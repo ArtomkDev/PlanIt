@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { View, Text, TouchableOpacity, StyleSheet, Share, Platform, Linking } from "react-native";
 import { ShareNetwork, Copy, CheckCircle, FilePdf, FileDoc, Table, ChatText, Check, CalendarBlank,
-  Stack, SquaresFour, ListBullets, ListChecks, Translate, SlidersHorizontal, CaretDown, CaretUp } from "phosphor-react-native";
+  Stack, SquaresFour, ListBullets, ListChecks, Translate, SlidersHorizontal, CaretDown, CaretUp, FileArrowDown } from "phosphor-react-native";
 import * as Clipboard from "expo-clipboard";
 import { useScheduleData } from "../../context/ScheduleProvider";
 import { createSharedSchedule, createSharedScheduleLink, createSharedSchedulePath } from "../../services/shareService";
@@ -22,8 +22,9 @@ import ScheduleCodeReveal from "../schedule/ScheduleCodeReveal";
 import CloseButton from "../ui/CloseButton";
 import { triggerHaptic } from "../../utils/haptics";
 import { logCrashlyticsError } from "../../utils/analytics/crashlytics";
+import useGuestSignIn from "../../hooks/useGuestSignIn";
 
-const FORMATS = [{ id: "pdf", icon: FilePdf }, { id: "docx", icon: FileDoc }, { id: "xlsx", icon: Table }, { id: "csv", icon: Table }, { id: "text", icon: ChatText }];
+const FORMATS = [{ id: "pdf", icon: FilePdf }, { id: "docx", icon: FileDoc }, { id: "xlsx", icon: Table }, { id: "csv", icon: Table }, { id: "text", icon: ChatText }, { id: 'json', icon: FileArrowDown }];
 
 function ExportChoice({ label, choices, value, onChange, disabled, themeColors, tiles = false }) {
   return <View style={styles.choiceGroup}>
@@ -36,7 +37,7 @@ function ExportChoice({ label, choices, value, onChange, disabled, themeColors, 
         activeOpacity={0.7}
         style={[styles.choice, tiles && styles.choiceTile, { backgroundColor: value === choice.id ? themeColors.accentColor : themeColors.backgroundColor2,
           borderColor: value === choice.id ? themeColors.accentColor : themeColors.borderColor, opacity: disabled ? 0.5 : 1 }]}>
-        {Icon && <Icon size={28} color={value === choice.id ? themeColors.textOnAccent : themeColors.textColor2} accessible={false} />}
+        {Icon && <Icon size={28} color={value === choice.id ? themeColors.textOnAccent : themeColors.textColor2} />}
         <Text style={[styles.choiceText, tiles && styles.tileText, { color: value === choice.id ? themeColors.textOnAccent : themeColors.textColor }]}>{choice.label}</Text>
       </TouchableOpacity>)}
     </View>
@@ -47,17 +48,18 @@ function ExportSection({ title, icon, value, desc, expanded, onPress, disabled, 
   const Caret = expanded ? CaretUp : CaretDown;
   return <SettingsGroup themeColors={themeColors}>
     <SettingsRow icon={icon} label={title} value={value} valuePosition="below" desc={desc}
-      accessibilityState={{ expanded, disabled }} disabled={disabled} onPress={onPress} themeColors={themeColors} showCaret={false}
-      rightContent={<Caret size={18} color={themeColors.textColor2} accessible={false} />} />
+      accessibilityState={{ expanded, disabled }} aria-expanded={expanded} aria-disabled={disabled} disabled={disabled} onPress={onPress} themeColors={themeColors} showCaret={false}
+      rightContent={<Caret size={18} color={themeColors.textColor2} />} />
     {expanded && <View style={styles.sectionContent}>{children}</View>}
   </SettingsGroup>;
 }
 
-export default function ShareScheduleModal({ visible, onClose, scheduleToShare }) {
+export default function ShareScheduleModal({ visible, onClose, scheduleToShare, initialMethod = 'document' }) {
+  const signIn = useGuestSignIn();
   const { user, global, lang } = useScheduleData();
   const [mode, accent] = global?.theme || ["light", "blue"];
   const themeColors = themes.getColors(mode, accent);
-  const [method, setMethod] = useState("document");
+  const [method, setMethod] = useState(initialMethod);
   const [format, setFormat] = useState("pdf");
   const [duration, setDuration] = useState("7");
   const [loading, setLoading] = useState(false);
@@ -86,7 +88,7 @@ export default function ShareScheduleModal({ visible, onClose, scheduleToShare }
     setCopied(false);
     setErrorMessage("");
     setSuccessMessage("");
-    setMethod("document");
+    setMethod(initialMethod);
     setFormat("pdf");
     setDuration("7");
     setShareTeachers(true);
@@ -95,13 +97,15 @@ export default function ShareScheduleModal({ visible, onClose, scheduleToShare }
     setShareNotes(false);
     setShareAuthorName(false);
     setExportLanguage("auto");
+    const shareCycle = getScheduleWeekNumbers(scheduleToShare?.repeat).length > 1;
     setDocumentOptions({ ...SCHEDULE_EXPORT_DEFAULTS, ...getScheduleExportCalendarRange(scheduleToShare),
-      includeWeekCalendar: getScheduleWeekNumbers(scheduleToShare?.repeat).length > 1 });
+      includeWeekCalendar: shareCycle,
+      ...(!shareCycle && SCHEDULE_EXPORT_DEFAULTS.layout === "combined" ? { layout: "grid" } : {}) });
     setSelectedWeeks(null);
     setExpandedSection(null);
     setCalendarPreset("16");
     setCalendarField(null);
-  }, [visible, scheduleToShare?.id]);
+  }, [visible, scheduleToShare?.id, initialMethod]);
   useEffect(() => () => clearTimeout(copyTimer.current), []);
 
   const close = () => {
@@ -156,7 +160,7 @@ export default function ShareScheduleModal({ visible, onClose, scheduleToShare }
 
   const optionRow = (label, value, setter, details = {}) => (
     <SettingsRow key={label} label={t(label, lang)} {...details} themeColors={themeColors} showCaret={false}
-      disabled={loading} accessibilityRole="switch" accessibilityState={{ checked: value, disabled: loading }} skipHaptic
+      disabled={loading} accessibilityRole="switch" accessibilityState={{ checked: value, disabled: loading }} aria-checked={value} aria-disabled={loading} skipHaptic
       onPress={() => { setter(!value); triggerHaptic(value ? "toggleOff" : "toggleOn"); }} rightContentPointerEvents="none"
       rightContent={<AppSwitch interactive={false} value={value} disabled={loading} themeColors={themeColors} />}
     />
@@ -167,10 +171,16 @@ export default function ShareScheduleModal({ visible, onClose, scheduleToShare }
   const choice = (key, ids) => <ExportChoice label={t("share." + key, lang)} choices={ids.map((id) => ({ id, label: t("share." + key + "_" + id, lang) }))}
     value={documentOptions[key]} onChange={(value) => updateDocumentOption(key, value)} disabled={loading} themeColors={themeColors} />;
   const weeks = getScheduleWeekNumbers(scheduleToShare?.repeat);
+  // One week has nothing to combine and no week dates to chart.
+  const cycle = weeks.length > 1;
   const activeWeeks = selectedWeeks || weeks;
   const styledDocument = format === "pdf" || format === "docx";
   const spreadsheet = format === "xlsx" || format === "csv";
-  const calendarAvailable = method === "document" && (styledDocument || format === "xlsx");
+  const backup = method === 'document' && format === 'json';
+  const textAction = Platform.OS === 'web' ? 'share.save_text' : 'share.send_text';
+  const fileAction = backup ? 'share.save_backup' : format === 'text' ? textAction : 'share.create_file';
+  const actionLabel = t(loading ? 'share.preparing' : method === 'code' ? 'share.generate_btn' : fileAction, lang, { format: format.toUpperCase() });
+  const calendarAvailable = cycle && method === "document" && (styledDocument || format === "xlsx");
   let calendarPreview = null;
   let calendarError = "";
   if (calendarAvailable && documentOptions.includeWeekCalendar) {
@@ -207,7 +217,7 @@ export default function ShareScheduleModal({ visible, onClose, scheduleToShare }
           <TabSwitcher tabs={[{ id: "document", label: t("share.document_tab", lang) }, { id: "code", label: t("share.code_tab", lang) }]}
             activeTab={method} onTabPress={(value) => { if (!loading) { setMethod(value); setErrorMessage(""); setSuccessMessage(""); } }} themeColors={themeColors} />
           <Text style={[styles.description, { color: themeColors.textColor2 }]}>
-            {t(method === "document" ? "share.document_hint" : "share.code_hint", lang)}
+            {t(backup ? 'share.format_json_desc' : method === "document" ? "share.document_hint" : "share.code_hint", lang)}
           </Text>
           {method === "document" ? <>
             <ExportSection title={t("share.file_format", lang)} icon={selectedFormat.icon} value={t("share.format_" + format, lang)}
@@ -217,13 +227,13 @@ export default function ShareScheduleModal({ visible, onClose, scheduleToShare }
                   desc={t("share.format_" + id + "_desc", lang)}
                   onPress={() => { setFormat(id); setExpandedSection(null); setErrorMessage(""); setSuccessMessage(""); }}
                   themeColors={themeColors} disabled={loading} showCaret={false}
-                  accessibilityRole="radio" accessibilityState={{ checked: format === id, disabled: loading }}
+                  accessibilityRole="radio" accessibilityState={{ checked: format === id, disabled: loading }} aria-checked={format === id} aria-disabled={loading}
                   rightContent={format === id ? <Check size={22} color={themeColors.accentTextColor} weight="bold" /> : null} />)}
               </View>
             </ExportSection>
             {styledDocument && <>
               <ExportChoice label={t("share.layout", lang)} tiles choices={[
-                { id: "combined", icon: Stack }, { id: "grid", icon: SquaresFour }, { id: "agenda", icon: ListBullets },
+                ...(cycle ? [{ id: "combined", icon: Stack }] : []), { id: "grid", icon: SquaresFour }, { id: "agenda", icon: ListBullets },
               ].map(item => ({ ...item, label: t("share.layout_" + item.id, lang), hint: t("share.layout_" + item.id + "_hint", lang) }))}
                 value={documentOptions.layout} onChange={value => updateDocumentOption("layout", value)} disabled={loading} themeColors={themeColors} />
               <Text style={[styles.fieldHint, { color: themeColors.textColor2 }]}>{t("share.layout_" + documentOptions.layout + "_hint", lang)}</Text>
@@ -235,8 +245,8 @@ export default function ShareScheduleModal({ visible, onClose, scheduleToShare }
                 {documentOptions.includeWeekCalendar && <View style={styles.calendarDetails}>
                   <SettingsRow label={t("share.week_calendar_length", lang)} value={calendarRangeLabel}
                     valuePosition="below" themeColors={themeColors} showCaret={false} disabled={loading} onPress={sectionProps("calendar").onPress}
-                    accessibilityState={{ expanded: expandedSection === "calendar", disabled: loading }}
-                    rightContent={expandedSection === "calendar" ? <CaretUp size={18} color={themeColors.textColor2} accessible={false} /> : <CaretDown size={18} color={themeColors.textColor2} accessible={false} />} />
+                    accessibilityState={{ expanded: expandedSection === "calendar", disabled: loading }} aria-expanded={expandedSection === "calendar"} aria-disabled={loading}
+                    rightContent={expandedSection === "calendar" ? <CaretUp size={18} color={themeColors.textColor2} /> : <CaretDown size={18} color={themeColors.textColor2} />} />
                   {expandedSection === "calendar" && <View style={styles.sectionContent}>
                     <ExportChoice label={t("share.week_calendar_length", lang)} choices={[
                       ...[4, 8, 16, 26].map(count => ({ id: String(count), label: t("share.week_calendar_weeks", lang, { count }) })),
@@ -255,13 +265,13 @@ export default function ShareScheduleModal({ visible, onClose, scheduleToShare }
                 </View>}
               </SettingsGroup>
             </>}
-            <Text accessibilityRole="header" style={[styles.label, styles.customizeTitle, { color: themeColors.textColor2 }]}>{t("share.customize_optional", lang)}</Text>
-            {weeks.length > 1 && <ExportSection title={t("share.export_weeks", lang)} icon={Stack}
+            {!backup && <Text accessibilityRole="header" style={[styles.label, styles.customizeTitle, { color: themeColors.textColor2 }]}>{t("share.customize_optional", lang)}</Text>}
+            {!backup && weeks.length > 1 && <ExportSection title={t("share.export_weeks", lang)} icon={Stack}
               value={activeWeeks.length === weeks.length ? t("share.weeks_all_summary", lang, { count: weeks.length }) : activeWeeks.map(week => t("common.week", lang, { week })).join(", ")}
               {...sectionProps("weeks")}>
               <Text style={[styles.fieldHint, { color: themeColors.textColor2 }]}>{t("share.weeks_hint", lang)}</Text>
               <View style={styles.choices}>
-                <TouchableOpacity accessibilityRole="button" accessibilityState={{ disabled: loading }} disabled={loading}
+                <TouchableOpacity accessibilityRole="button" accessibilityState={{ disabled: loading }} aria-disabled={loading} disabled={loading}
                   onPress={() => { setSelectedWeeks(null); triggerHaptic("selection"); }} style={[styles.choice, { backgroundColor: themeColors.backgroundColor2, borderColor: themeColors.borderColor }]}>
                   <Text style={[styles.choiceText, { color: themeColors.textColor }]}>{t("share.all_weeks", lang)}</Text>
                 </TouchableOpacity>
@@ -274,7 +284,7 @@ export default function ShareScheduleModal({ visible, onClose, scheduleToShare }
                   }}
                   style={[styles.choice, styles.weekChoice, { backgroundColor: activeWeeks.includes(week) ? themeColors.accentColor : themeColors.backgroundColor2,
                     borderColor: activeWeeks.includes(week) ? themeColors.accentColor : themeColors.borderColor }]}>
-                  {activeWeeks.includes(week) && <Check size={16} color={themeColors.textOnAccent} weight="bold" accessible={false} />}
+                  {activeWeeks.includes(week) && <Check size={16} color={themeColors.textOnAccent} weight="bold" />}
                   <Text style={[styles.choiceText, { color: activeWeeks.includes(week) ? themeColors.textOnAccent : themeColors.textColor }]}>{t("common.week", lang, { week })}</Text>
                 </TouchableOpacity>)}
               </View>
@@ -283,9 +293,15 @@ export default function ShareScheduleModal({ visible, onClose, scheduleToShare }
             <Text style={[styles.label, { color: themeColors.textColor2 }]}>{t("share.select_duration", lang)}</Text>
             <TabSwitcher tabs={["1", "3", "7", "30"].map((id) => ({ id, label: t("share.duration_" + id + "d", lang) }))}
               activeTab={duration} onTabPress={(value) => { if (!loading) setDuration(value); }} themeColors={themeColors} />
-          </> : <Text style={[styles.description, { color: themeColors.textColor2 }]}>{t("share.code_auth_hint", lang)}</Text>}
+          </> : <View style={{ gap: 12 }}>
+            <Text style={[styles.description, { color: themeColors.textColor2 }]}>{t("share.code_auth_hint", lang)}</Text>
+            <AppButton label={t('settings.layer.sign_in', lang)} themeColors={themeColors} fullWidth disabled={!signIn}
+              onPress={() => signIn?.({ shareSchedule: scheduleToShare })} />
+            <AppButton variant="ghost" label={t('share.document_tab', lang)} themeColors={themeColors}
+              fullWidth onPress={() => setMethod('document')} />
+          </View>}
 
-          {(method === "document" || user?.uid) && <>
+          {!backup && (method === "document" || user?.uid) && <>
             <ExportSection title={t(method === "document" ? "share.document_content" : "share.privacy_settings", lang)} icon={ListChecks}
               value={t("share.content_summary", lang)} {...sectionProps("content")}>
               <Text style={[styles.fieldHint, { color: themeColors.textColor2 }]}>{t("share.content_hint", lang)}</Text>
@@ -303,7 +319,7 @@ export default function ShareScheduleModal({ visible, onClose, scheduleToShare }
               {!!user?.displayName && (method === "code" || format !== "csv") && optionRow("share.include_author", shareAuthorName, setShareAuthorName)}
             </ExportSection>
           </>}
-          {method === "document" && <>
+          {method === "document" && !backup && <>
             {styledDocument && <ExportSection title={t("share.appearance", lang)} icon={SlidersHorizontal}
               value={[t("share.paper_" + documentOptions.paper, lang), t("share.orientation_" + documentOptions.orientation, lang), t("share.color_" + documentOptions.color, lang)].join(" · ")}
               {...sectionProps("appearance")}>
@@ -358,8 +374,7 @@ export default function ShareScheduleModal({ visible, onClose, scheduleToShare }
         {!!successMessage && <Text accessibilityLiveRegion="polite" style={[styles.fieldHint, { color: themeColors.textColor2 }]}>{successMessage}</Text>}
         {!generatedCode && (method === "document" || user?.uid) && <AppButton variant="primary" size="lg" fullWidth themeColors={themeColors}
           icon={ShareNetwork} loading={loading} disabled={loading || !!calendarError} onPress={handleCreate}
-          label={t(loading ? "share.preparing" : method === "code" ? "share.generate_btn" : format === "text" ? "share.send_text" : "share.create_file", lang,
-            { format: format.toUpperCase() })} />}
+          label={actionLabel} />}
       </View>}
     </BottomSheet>
     {calendarField && calendarAvailable && <CalendarSheet visible={visible} onClose={() => setCalendarField(null)}

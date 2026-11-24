@@ -57,6 +57,8 @@ const getAttachmentKindIcon = (attachment) => (
   String(attachment?.mimeType || "").startsWith("image/") ? ImageIcon : File
 );
 
+const hasFinePointer = () => typeof window !== "undefined" && !!window.matchMedia?.("(pointer: fine)").matches;
+
 export default function AttachmentManager({
   attachments,
   onChange,
@@ -347,7 +349,7 @@ export default function AttachmentManager({
     <TouchableOpacity
       accessibilityRole="button"
       accessibilityLabel={label}
-      accessibilityState={{ disabled: disabled || activeUploadState?.uploading, busy: !!activeUploadState?.uploading }}
+      accessibilityState={{ disabled: disabled || activeUploadState?.uploading, busy: !!activeUploadState?.uploading }} aria-disabled={disabled || activeUploadState?.uploading} aria-busy={!!activeUploadState?.uploading}
       activeOpacity={0.75}
       disabled={disabled || activeUploadState?.uploading}
       onPress={onPress}
@@ -388,7 +390,7 @@ export default function AttachmentManager({
       ? `${t("attachments.uploading", lang)} ${progress}%`
       : [
         attachment?.status === "pending" ? t("attachments.pending", lang) : null,
-        formatFileSize(attachment?.size),
+        formatFileSize(attachment?.size, lang),
         cacheDetail,
       ].filter(Boolean).join(" - ");
 
@@ -440,7 +442,7 @@ export default function AttachmentManager({
             accessibilityRole="button"
             accessibilityLabel={`${attachment.name || t("attachments.file", lang)}${details ? `. ${details}` : ""}`}
             accessibilityHint={getAttachmentOpenHint(attachment, lang)}
-            accessibilityState={{ disabled: isUploading, busy: isUploading }}
+            accessibilityState={{ disabled: isUploading, busy: isUploading }} aria-disabled={isUploading} aria-busy={isUploading}
             activeOpacity={0.72}
             style={styles.attachmentBody}
             onPress={() => handleOpen(attachment)}
@@ -470,7 +472,7 @@ export default function AttachmentManager({
                 style={styles.iconButton}
                 accessibilityRole="button"
                 accessibilityLabel={t("attachments.rename_save", lang)}
-                accessibilityState={{ disabled: isUploading || disabled }}
+                accessibilityState={{ disabled: isUploading || disabled }} aria-disabled={isUploading || disabled}
               >
                 <Check size={18} color={themeColors.accentTextColor} weight="bold" />
               </TouchableOpacity>
@@ -484,7 +486,7 @@ export default function AttachmentManager({
                 style={styles.iconButton}
                 accessibilityRole="button"
                 accessibilityLabel={t("attachments.rename_cancel", lang)}
-                accessibilityState={{ disabled: isUploading || disabled }}
+                accessibilityState={{ disabled: isUploading || disabled }} aria-disabled={isUploading || disabled}
               >
                 <X size={18} color={themeColors.textColor2} weight="bold" />
               </TouchableOpacity>
@@ -501,7 +503,7 @@ export default function AttachmentManager({
                 style={styles.iconButton}
                 accessibilityRole="button"
                 accessibilityLabel={t("attachments.rename", lang)}
-                accessibilityState={{ disabled: isUploading || disabled }}
+                accessibilityState={{ disabled: isUploading || disabled }} aria-disabled={isUploading || disabled}
               >
                 <PencilSimple size={18} color={themeColors.textColor2} weight="bold" />
               </TouchableOpacity>
@@ -515,7 +517,7 @@ export default function AttachmentManager({
                 style={styles.iconButton}
                 accessibilityRole="button"
                 accessibilityLabel={t("attachments.open", lang)}
-                accessibilityState={{ disabled: isUploading }}
+                accessibilityState={{ disabled: isUploading }} aria-disabled={isUploading}
               >
                 <ArrowUpRight size={18} color={themeColors.textColor2} weight="bold" />
               </TouchableOpacity>
@@ -529,7 +531,7 @@ export default function AttachmentManager({
                 style={styles.iconButton}
                 accessibilityRole="button"
                 accessibilityLabel={t("attachments.download", lang)}
-                accessibilityState={{ disabled: isUploading }}
+                accessibilityState={{ disabled: isUploading }} aria-disabled={isUploading}
               >
                 <DownloadSimple size={18} color={themeColors.textColor2} weight="bold" />
               </TouchableOpacity>
@@ -544,7 +546,7 @@ export default function AttachmentManager({
                   style={styles.iconButton}
                   accessibilityRole="button"
                   accessibilityLabel={getAttachmentShareLabel(lang)}
-                  accessibilityState={{ disabled: isUploading }}
+                  accessibilityState={{ disabled: isUploading }} aria-disabled={isUploading}
                 >
                   <ShareNetwork size={18} color={themeColors.textColor2} weight="bold" />
                 </TouchableOpacity>
@@ -559,7 +561,7 @@ export default function AttachmentManager({
                 style={styles.iconButton}
                 accessibilityRole="button"
                 accessibilityLabel={t("attachments.delete", lang)}
-                accessibilityState={{ disabled: isUploading || disabled }}
+                accessibilityState={{ disabled: isUploading || disabled }} aria-disabled={isUploading || disabled}
               >
                 <Trash size={18} color={themeColors.dangerColor} weight="bold" />
               </TouchableOpacity>
@@ -609,7 +611,8 @@ export default function AttachmentManager({
           onPress: () => setLibraryOpen((value) => !value),
         })}
       </View>
-      {Platform.OS === "web" && enableFileDrop && React.createElement("div", {
+      {/* Files can only be dragged with a mouse, so a touch screen gets no drop area. */}
+      {Platform.OS === "web" && enableFileDrop && hasFinePointer() && React.createElement("div", {
         onDragOver: event => {
           event.preventDefault();
           event.dataTransfer.dropEffect = disabled || activeUploadState.uploading ? "none" : "copy";
@@ -651,7 +654,7 @@ export default function AttachmentManager({
                 <TouchableOpacity
                   key={file.id}
                   accessibilityRole="button"
-                  accessibilityLabel={`${file.name || t("attachments.file", lang)}${formatFileSize(file.size) ? `. ${formatFileSize(file.size)}` : ""}`}
+                  accessibilityLabel={`${file.name || t("attachments.file", lang)}${formatFileSize(file.size, lang) ? `. ${formatFileSize(file.size, lang)}` : ""}`}
                   activeOpacity={0.72}
                   style={styles.libraryFileRow}
                   onPress={() => attachLibraryFile(file)}
@@ -662,7 +665,7 @@ export default function AttachmentManager({
                       {file.name || t("attachments.file", lang)}
                     </Text>
                     <Text style={[styles.libraryFileMeta, { color: themeColors.textColor2 }]} numberOfLines={1}>
-                      {[formatFileSize(file.size), file.storageMode === "local" ? t("attachments.local_only", lang) : t("attachments.cloud_ready", lang)].filter(Boolean).join(" - ")}
+                      {[formatFileSize(file.size, lang), file.storageMode === "local" ? t("attachments.local_only", lang) : t("attachments.cloud_ready", lang)].filter(Boolean).join(" - ")}
                     </Text>
                   </View>
                 </TouchableOpacity>
@@ -680,11 +683,11 @@ export default function AttachmentManager({
           <Text style={[styles.hintText, { color: themeColors.textColor3 || themeColors.textColor2 }]}>
             {onFileLibraryChange && userId && storageMode === "cloud"
               ? interpolate(t("attachments.storage_hint", lang), {
-                used: formatFileSize(cloudStorageUsed),
-                limit: formatFileSize(storageLimitBytes),
+                used: formatFileSize(cloudStorageUsed, lang),
+                limit: formatFileSize(storageLimitBytes, lang),
               })
               : interpolate(t("attachments.size_hint", lang), {
-                limit: formatFileSize(MAX_ATTACHMENT_SIZE_BYTES),
+                limit: formatFileSize(MAX_ATTACHMENT_SIZE_BYTES, lang),
               })}
           </Text>
         </View>

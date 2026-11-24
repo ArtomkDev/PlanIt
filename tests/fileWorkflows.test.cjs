@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
 const Module = require('node:module');
 const path = require('node:path');
 const test = require('node:test');
@@ -21,6 +22,11 @@ function load(relative, mocks = {}) {
   loaded.require = name => {
     if (Object.hasOwn(mocks, name)) return mocks[name];
     if (name.endsWith('/ui/AppTextInput')) return 'Input';
+    if (name.startsWith('.')) {
+      const target = path.resolve(path.dirname(filename), name);
+      const resolved = [target, target + '.js', target + '.jsx'].find(file => fs.existsSync(file) && fs.statSync(file).isFile());
+      if (resolved && /\.jsx?$/.test(resolved)) return load(path.relative(path.resolve(__dirname, '..'), resolved), mocks);
+    }
     return original(name);
   };
   loaded._compile(compiled.get(filename), filename);
@@ -69,6 +75,7 @@ function environment(platform = 'android') {
       removeItem: async key => settings.delete(key),
     },
     'expo-document-picker': {}, 'expo-image-picker': {}, 'expo-image-manipulator': {},
+    'expo-crypto': { randomUUID },
     'expo-file-system/legacy': fs,
     'expo-intent-launcher': { startActivityAsync: async (...args) => shared.push(args) },
     'expo-sharing': { isAvailableAsync: async () => true, shareAsync: async (uri, options) => shared.push({ uri, options, bytes: files.get(uri) }) },
@@ -650,12 +657,15 @@ test('browser text export downloads a file when system sharing is denied', async
   assert.match(await downloads[0].blob.text(), /Математика/);
 });
 
-test('cancelling browser system sharing does not start an unwanted download', async t => {
+test('browser text export never waits for an unavailable system share dialog', async t => {
+  let shares = 0;
   const { service, downloads } = webExportEnvironment(t, {
-    share: async () => { throw new DOMException('Cancelled', 'AbortError'); },
+    share: () => { shares++; return new Promise(() => {}); },
   });
   await service.exportSchedule(schedule(), 'text', 'uk');
-  assert.equal(downloads.length, 0);
+  assert.equal(shares, 0);
+  assert.equal(downloads.length, 1);
+  assert.match(downloads[0].name, /\.txt$/);
 });
 
 test('export privacy excludes attachments, tasks, teacher contacts, and disabled details', () => {
@@ -1223,7 +1233,8 @@ test('transferring a schedule copies local bytes so deleting the source cannot e
 
 const theme = { backgroundColor: '#ffffff', backgroundColor2: '#f2f5fa', backgroundColor3: '#e8edf3', borderColor: '#dde4ef', textColor: '#17283c', textColor2: '#576879', textColor3: '#768797', accentColor: '#3674ba', accentTextColor: '#2362a0', textOnAccent: '#ffffff' };
 const uiMocks = {
-  'react-native': { View: 'View', Text: 'Text', TouchableOpacity: 'Button', TextInput: 'Input', Platform: { OS: 'android' }, StyleSheet: { create: value => value, hairlineWidth: 1 } },
+  'react-native': { View: 'View', Text: 'Text', TouchableOpacity: 'Button', TextInput: 'Input', Platform: { OS: 'android' }, StyleSheet: { create: value => value, hairlineWidth: 1 },
+    useWindowDimensions: () => ({ width: 390, height: 844 }), Dimensions: { get: () => ({ width: 390, height: 844 }) } },
   'phosphor-react-native': new Proxy({}, { get: (_, name) => name === '__esModule' ? false : name }),
   '../../../components/ui/AppButton': 'Button', '../../../components/ui/IconButton': 'Button',
 };
@@ -1248,9 +1259,12 @@ test('web settings rows expose radio and expanded states to assistive technology
 function shareUIEnvironment({ user = null, lang = 'uk', platform = 'android' } = {}) {
   const exported = [];
   const shared = [];
+  const signIns = [];
   const { default: Modal } = load('src/components/modals/ShareScheduleModal.jsx', {
     '../ui/AppButton': 'Button',
     '../ui/CloseButton': 'Button',
+    '../schedule/ScheduleCodeReveal': props => React.createElement('Text', {}, props.code),
+    '../../hooks/useGuestSignIn': { __esModule: true, default: () => intent => signIns.push(intent) },
     ...uiMocks,
     'react-native': { ...uiMocks['react-native'], Platform: { OS: platform } },
     '../../context/ScheduleProvider': { useScheduleData: () => ({ global: {}, lang, user }) },
@@ -1271,7 +1285,7 @@ function shareUIEnvironment({ user = null, lang = 'uk', platform = 'android' } =
     '../ui/MorphingLoader': 'Loader', '../ui/BottomSheet': { __esModule: true, default: 'Sheet', SheetScrollView: 'Scroll' },
     'expo-clipboard': {},
   });
-  return { Modal, exported, shared };
+  return { Modal, exported, shared, signIns };
 }
 
 test('guest share UI exports Word without creating a public schedule and explains code sign-in', async t => {
@@ -1340,6 +1354,23 @@ test('guest share UI exports Word without creating a public schedule and explain
   assert.equal(tree.root.findAllByType('Button').some(button => button.findAllByType('Text').some(text => text.props.children === 'Згенерувати код')), false);
 });
 
+test('guest code sharing offers sign-in with the selected schedule and can return to document export', async t => {
+  const { Modal, shared, signIns } = shareUIEnvironment();
+  const input = { ...schedule(), id: 'guest-share' };
+  let tree;
+  await act(async () => { tree = create(React.createElement(Modal, { visible: true, scheduleToShare: input, initialMethod: 'code', onClose() {} })); });
+  t.after(async () => { await act(async () => tree.unmount()); });
+  assert.equal(tree.root.findByType('TabSwitcher').props.activeTab, 'code');
+  const signIn = tree.root.findAllByType('Button').find(node => node.props.label === i18n.t('settings.layer.sign_in', 'uk'));
+  assert.equal(signIn.props.disabled, false);
+  await act(async () => signIn.props.onPress());
+  assert.deepEqual(signIns, [{ shareSchedule: input }]);
+  assert.deepEqual(shared, [], 'the auth handoff must not publish a schedule');
+  const document = tree.root.findAllByType('Button').find(node => node.props.label === i18n.t('share.document_tab', 'uk'));
+  await act(async () => document.props.onPress());
+  assert.equal(tree.root.findByType('TabSwitcher').props.activeTab, 'document');
+});
+
 test('share defaults follow the cycle, retain at least one week, and recover from a missing calendar anchor', async t => {
   const { Modal, exported } = shareUIEnvironment();
   let tree;
@@ -1349,7 +1380,7 @@ test('share defaults follow the cycle, retain at least one week, and recover fro
   const row = label => tree.root.findAllByType('Row').find(item => item.props.label === label);
   const button = label => tree.root.findAllByType('Button').find(item => item.props.accessibilityLabel === label);
   const submit = () => tree.root.findAllByType('Button').find(item => item.props.loading !== undefined);
-  assert.equal(row('Графік тижнів').props.accessibilityState.checked, false);
+  assert.equal(row('Графік тижнів'), undefined, 'one week has no week dates to chart');
   assert.equal(row('Які тижні додати'), undefined);
   assert.equal(submit().props.disabled, false);
   await act(async () => submit().props.onPress());
@@ -1538,4 +1569,20 @@ test('simultaneous attachment uploads retain separate progress and block opening
   assert.match(fileButtons[0].props.accessibilityLabel, /25%/);
   assert.match(fileButtons[1].props.accessibilityLabel, /75%/);
   await act(async () => { finish([]); await picking; });
+});
+
+
+test('browser backup download restores the schedule and tasks through the normal importer', async t => {
+  const { service, downloads } = webExportEnvironment(t);
+  const input = { ...schedule(), id: 'backup-test' };
+  const validation = load('src/utils/scheduleValidation.js', environment('web').mocks);
+  await service.exportSchedule(input, 'json', 'uk');
+  assert.equal(downloads.length, 1);
+  assert.match(downloads[0].name, /[.]json$/);
+  assert.equal(downloads[0].blob.type, 'application/json');
+  const restored = validation.sanitizeImportedSchedule(JSON.parse(await downloads[0].blob.text()));
+  assert.equal(restored.name, input.name);
+  assert.equal(restored.repeat, input.repeat);
+  assert.equal(restored.tasks.filter(task => !task.completed).length, input.tasks.filter(task => !task.completed && !task.isDeleted && task.text.trim()).length);
+  assert.notEqual(restored.id, input.id);
 });

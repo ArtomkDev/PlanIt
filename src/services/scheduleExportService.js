@@ -8,6 +8,7 @@ import { generateId } from "../utils/idGenerator";
 import { downloadWebFile, shareLocalFile, SHARED_FILE_CACHE_DIR } from "./fileSharingService";
 import { exportSchedulePdf } from "./schedulePdfService";
 import { DOCUMENT_BRAND_NAME, getDocumentBranding } from "../config/documentBranding";
+import { createScheduleBackup } from '../utils/scheduleValidation';
 
 const DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 const XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
@@ -146,21 +147,37 @@ export const createScheduleWordDocument = async (document) => {
   return Packer.toBase64String(file);
 };
 
+const shareScheduleFile = async (content, name, mimeType, uti, binary = false) => {
+  if (!(await Sharing.isAvailableAsync())) throw new Error('sharing_unavailable');
+  if (!SHARED_FILE_CACHE_DIR) throw new Error('cache_unavailable');
+  const directory = `${SHARED_FILE_CACHE_DIR}${Date.now()}-${generateId()}/`;
+  try {
+    await FileSystem.makeDirectoryAsync(directory, { intermediates: true });
+    const uri = directory + name;
+    await FileSystem.writeAsStringAsync(uri, content, { encoding: binary ? FileSystem.EncodingType.Base64 : FileSystem.EncodingType.UTF8 });
+    await shareLocalFile({ uri, name, mimeType, uti });
+  } finally {
+    await FileSystem.deleteAsync(directory, { idempotent: true });
+  }
+};
+
 export const exportSchedule = async (schedule, format, lang, options = {}) => {
-  if (!["pdf", "docx", "xlsx", "csv", "text"].includes(format)) throw new Error("unsupported_export_format");
+  if (!["pdf", "docx", "xlsx", "csv", "text", "json"].includes(format)) throw new Error("unsupported_export_format");
+  if (format === 'json') {
+    const backup = createScheduleBackup(schedule);
+    const content = JSON.stringify(backup, null, 2);
+    const name = `PlanIt-${backup.name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').slice(0, 80)}.json`;
+    if (Platform.OS === 'web') {
+      downloadWebFile(content, name, 'application/json');
+      return;
+    }
+    await shareScheduleFile(content, name, 'application/json', 'public.json');
+    return;
+  }
   const document = buildScheduleExport(schedule, lang, options);
   if (format === "text") {
     const message = scheduleExportToText(document);
     if (Platform.OS === "web") {
-      if (typeof navigator.share === "function") {
-        try {
-          await navigator.share({ title: document.title, text: message });
-          return;
-        } catch (error) {
-          if (error?.name === "AbortError") return;
-          if (!["NotAllowedError", "NotSupportedError", "SecurityError", "InvalidStateError"].includes(error?.name)) throw error;
-        }
-      }
       downloadWebFile(message, `PlanIt-${document.title.replace(/[<>:"/\\|?*\u0000-\u001f]/g, "_").slice(0, 80)}.txt`, "text/plain;charset=utf-8");
     } else await Share.share({ message, title: document.title });
     return;
@@ -180,20 +197,6 @@ export const exportSchedule = async (schedule, format, lang, options = {}) => {
     downloadWebFile(bytes, fileName, mimeType);
     return;
   }
-  if (!SHARED_FILE_CACHE_DIR) throw new Error("cache_unavailable");
-  const directory = `${SHARED_FILE_CACHE_DIR}${Date.now()}-${generateId()}/`;
-  try {
-    await FileSystem.makeDirectoryAsync(directory, { intermediates: true });
-    const uri = directory + fileName;
-    await FileSystem.writeAsStringAsync(uri, content, { encoding: binaryFormat ? FileSystem.EncodingType.Base64 : FileSystem.EncodingType.UTF8 });
-    await shareLocalFile({
-      uri,
-      name: fileName,
-      mimeType,
-      uti: format === "docx" ? "org.openxmlformats.wordprocessingml.document"
-        : format === "xlsx" ? "org.openxmlformats.spreadsheetml.sheet" : "public.comma-separated-values-text",
-    });
-  } finally {
-    await FileSystem.deleteAsync(directory, { idempotent: true });
-  }
+  await shareScheduleFile(content, fileName, mimeType, format === 'docx' ? 'org.openxmlformats.wordprocessingml.document'
+    : format === 'xlsx' ? 'org.openxmlformats.spreadsheetml.sheet' : 'public.comma-separated-values-text', binaryFormat);
 };

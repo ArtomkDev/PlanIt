@@ -98,6 +98,8 @@ export default function AppSwitch({
       accessibilityLabel={interactive ? accessibilityLabel : undefined}
       accessibilityRole={interactive ? "switch" : undefined}
       accessibilityState={interactive ? { checked: isOn, disabled } : undefined}
+      aria-checked={interactive ? isOn : undefined}
+      aria-disabled={interactive ? disabled : undefined}
       disabled={disabled || !interactive}
       importantForAccessibility={interactive ? "auto" : "no-hide-descendants"}
       hitSlop={hitSlop}

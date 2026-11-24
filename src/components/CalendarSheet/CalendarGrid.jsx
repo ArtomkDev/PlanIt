@@ -34,7 +34,7 @@ const DayCell = React.memo(({ day, today, currentSelectedDate, themeColors, onSe
       <TouchableOpacity
         accessibilityRole="button"
         accessibilityLabel={dateLabel}
-        accessibilityState={{ selected: isSelected }}
+        accessibilityState={{ selected: isSelected }} aria-selected={isSelected}
         onPress={() => onSelectDate(day.date)}
         activeOpacity={0.68}
         style={[

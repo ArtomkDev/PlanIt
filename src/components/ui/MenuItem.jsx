@@ -2,6 +2,8 @@ import React, { forwardRef } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { CONTROL_HEIGHT, PRESSED_OPACITY, RADIUS, SPACE, TYPE } from '../../config/uiTokens';
+import { toAriaKeyShortcuts } from '../../utils/keyShortcuts';
+import { KeyCaps } from './HoverTip';
 
 export const MENU_ITEM_ICON_SIZE = 20;
 const ICON_GAP = 10;
@@ -31,6 +33,7 @@ export const getMenuItemColors = (
 // `iconOnly` drops the label for the rail: the row keeps its layout and a 44 px minimum, and the caller
 // names it with a tooltip passed as children; otherwise children end the row, such as a check mark.
 // `labelStyle` lets a sidebar fade the label in and out; other props, such as `accessibilityState`, reach the pressable.
+// `shortcut` keys show at the end of a labeled row while it is hovered or focused.
 const MenuItem = forwardRef(function MenuItem({
   label, renderIcon, themeColors, selected = false, current, accent = false, danger = false, iconOnly = false,
   badge = 0, dot = false, shortcut, accessibilityRole = 'button', disabled = false,
@@ -44,9 +47,11 @@ const MenuItem = forwardRef(function MenuItem({
       {...rest}
       ref={ref}
       accessibilityRole={accessibilityRole}
-      aria-selected={accessibilityRole === 'tab' ? selected : undefined}
+      aria-selected={accessibilityRole === 'tab' ? selected : rest.accessibilityState?.selected}
+      aria-checked={rest.accessibilityState?.checked}
+      aria-expanded={rest.accessibilityState?.expanded}
       aria-current={current}
-      aria-keyshortcuts={shortcut}
+      aria-keyshortcuts={toAriaKeyShortcuts(shortcut)}
       accessibilityLabel={badge > 0 ? `${label}, ${badgeLabel}` : label}
       disabled={disabled}
       onPress={onPress}
@@ -81,6 +86,7 @@ const MenuItem = forwardRef(function MenuItem({
                     <Text style={[styles.badgeText, { color: themeColors.textOnAccent }]}>{badgeLabel}</Text>
                   </View>
                 )}
+                {!!shortcut && (hovered || focused) && <KeyCaps shortcut={shortcut} themeColors={themeColors} />}
               </Animated.View>
             )}
             {children}

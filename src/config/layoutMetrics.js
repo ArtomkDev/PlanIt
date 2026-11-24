@@ -1,6 +1,6 @@
 export const APP_HEADER_SAFE_TOP_MIN = 8;
 export const APP_HEADER_BODY_HEIGHT = 92;
-export const SCHEDULE_HEADER_BODY_HEIGHT = 104;
+export const SCHEDULE_HEADER_BODY_HEIGHT = 124;
 // The schedule header without its week strip, used when the sidebar calendar picks the day instead.
 export const SCHEDULE_TOOLBAR_BODY_HEIGHT = 56;
 export const APP_HEADER_CONTENT_GAP = 10;

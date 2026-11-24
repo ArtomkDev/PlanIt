@@ -1657,7 +1657,7 @@ export default function AttachmentImagePreview({
         activeOpacity={0.78}
         onPress={() => handleThumbnailPress(index)}
         accessibilityLabel={`${t('attachments.open', lang)}: ${item.name || index + 1}`}
-        accessibilityState={{ selected: isActive }}
+        accessibilityState={{ selected: isActive }} aria-selected={isActive}
         style={[
           styles.thumbnailButton,
           isActive ? styles.thumbnailButtonActive : null,

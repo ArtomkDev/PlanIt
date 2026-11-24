@@ -19,13 +19,12 @@ import { Platform } from "react-native";
 import * as Crypto from "expo-crypto";
 import { signOut } from "firebase/auth";
 import {
-  NOTIFICATION_TYPES,
   createLoginNotification,
   getCurrentDevicePushRegistration,
   getUserNotificationContext,
-  isNotificationPushEnabled,
   syncDevicePushRegistration,
 } from "../services/notificationService";
+import { hasEnabledNotificationType } from "./notificationPreferences";
 
 import { normalizeLanguage } from "./i18n";
 import { getDevicePrefs } from "./storage";
@@ -241,10 +240,7 @@ export async function registerDevice(userId, options = {}) {
     || (
       options.requestNotificationPermissions !== false
       && Platform.OS !== "web"
-      && (
-        isNotificationPushEnabled(notificationPreferences, NOTIFICATION_TYPES.ACCOUNT_LOGIN)
-        || isNotificationPushEnabled(notificationPreferences, NOTIFICATION_TYPES.LESSON_REMINDER)
-      )
+      && hasEnabledNotificationType(notificationPreferences)
     );
   let loginNotificationAt = null;
   const pushRegistration = await getCurrentDevicePushRegistration({

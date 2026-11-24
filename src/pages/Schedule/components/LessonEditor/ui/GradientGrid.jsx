@@ -19,7 +19,7 @@ export default function GradientGrid({ gradients, selected, onSelect, onEdit, on
       return <View style={styles.cell}>
         <View style={[styles.card, { backgroundColor: themeColors.backgroundColor2, borderColor: selected === item.id ? themeColors.accentColor : themeColors.borderColor }]}>
           <Pressable onPress={() => { triggerHaptic('selection'); onSelect(item.id); }} onLongPress={onEdit ? () => onEdit(item) : undefined}
-            accessibilityRole="radio" accessibilityLabel={name} accessibilityState={{ checked: selected === item.id }}>
+            accessibilityRole="radio" accessibilityLabel={name} accessibilityState={{ checked: selected === item.id }} aria-checked={selected === item.id}>
             <GradientBackground gradient={item} fallbackColor={themeColors.backgroundColor3} style={styles.preview}>
               {selected === item.id && <View style={styles.check}><Check size={18} color="#111827" weight="bold" /></View>}
             </GradientBackground>

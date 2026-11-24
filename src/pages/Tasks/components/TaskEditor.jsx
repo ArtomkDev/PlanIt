@@ -21,6 +21,7 @@ import {
   XCircle,
 } from "phosphor-react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useNavigation, usePreventRemove } from '@react-navigation/native';
 import tinycolor from "tinycolor2";
 
 import CalendarSheet from "../../../components/CalendarSheet/CalendarSheet";
@@ -92,7 +93,7 @@ const getGroupTitle = (lessonGroup, lang) => (
 );
 
 const getGroupSubtitle = (lessonGroup) => (
-  [lessonGroup?.fullName, lessonGroup?.lessonType].filter(Boolean).join(" - ")
+  [lessonGroup?.fullName, lessonGroup?.lessonType].filter(Boolean).join(" · ")
 );
 
 const formatOccurrenceCount = (count, lang) => (
@@ -196,7 +197,7 @@ const groupOccurrencesByDay = (schedule, occurrences, lang) => {
       const weekLabel = formatOccurrenceWeekLabel(schedule, occurrence, lang);
       const group = {
         key,
-        label: [dayLabel, weekLabel].filter(Boolean).join(" - "),
+        label: [dayLabel, weekLabel].filter(Boolean).join(" · "),
         items: [],
       };
       groupByKey.set(key, group);
@@ -286,8 +287,8 @@ function LessonCatalogueScreen({
         key={lessonGroup.key}
         activeOpacity={0.76}
         accessibilityRole="button"
-        accessibilityLabel={[getGroupTitle(lessonGroup, lang), subtitle, formatOccurrenceCount(lessonGroup.occurrenceCount, lang)].filter(Boolean).join(" - ")}
-        accessibilityState={{ selected }}
+        accessibilityLabel={[getGroupTitle(lessonGroup, lang), subtitle, formatOccurrenceCount(lessonGroup.occurrenceCount, lang)].filter(Boolean).join(" · ")}
+        accessibilityState={{ selected }} aria-selected={selected}
         onPress={() => {
           triggerHaptic(selected ? "selection" : "open");
           onOpenLessonGroup(record, lessonGroup);
@@ -308,7 +309,7 @@ function LessonCatalogueScreen({
             {getGroupTitle(lessonGroup, lang)}
           </Text>
           <Text style={[styles.lessonGroupSubtitle, { color: themeColors.textColor2 }]} numberOfLines={1}>
-            {[subtitle, formatOccurrenceCount(lessonGroup.occurrenceCount, lang)].filter(Boolean).join(" - ")}
+            {[subtitle, formatOccurrenceCount(lessonGroup.occurrenceCount, lang)].filter(Boolean).join(" · ")}
           </Text>
         </View>
         {selected && <CheckCircle size={21} color={lessonPalette.accentColor} weight="fill" />}
@@ -457,7 +458,7 @@ function LessonOccurrenceScreen({
     const subtitle = [
       occurrence.lessonData?.type || occurrence.subject?.type,
       roomLabel,
-    ].filter(Boolean).join(" - ");
+    ].filter(Boolean).join(" · ");
     const occurrencePalette = getSubjectPalette(occurrence.subject || lessonGroup?.subject, schedule, themeColors);
 
     return (
@@ -465,8 +466,8 @@ function LessonOccurrenceScreen({
         key={`${draft.lessonRef.date}:${draft.lessonRef.weekKey}:${draft.lessonRef.lessonIndex}`}
         activeOpacity={0.76}
         accessibilityRole="button"
-        accessibilityLabel={[timeLabel || "--:--", subtitle].filter(Boolean).join(" - ")}
-        accessibilityState={{ selected }}
+        accessibilityLabel={[timeLabel || "--:--", subtitle].filter(Boolean).join(" · ")}
+        accessibilityState={{ selected }} aria-selected={selected}
         onPress={() => {
           triggerHaptic(selected ? "selection" : "success");
           onSelectOccurrence(schedule, occurrence);
@@ -532,7 +533,7 @@ function LessonOccurrenceScreen({
       formatOccurrenceTimeLabel(nextOccurrence),
     ]
       .filter(Boolean)
-      .join(" - ")
+      .join(" · ")
     : t("tasks.editor.no_upcoming_occurrence", lang);
 
   return (
@@ -548,7 +549,7 @@ function LessonOccurrenceScreen({
             disabled={!nextOccurrence}
             accessibilityRole="button"
             accessibilityLabel={t("tasks.editor.bind_next_same_lesson", lang)}
-            accessibilityState={{ disabled: !nextOccurrence }}
+            accessibilityState={{ disabled: !nextOccurrence }} aria-disabled={!nextOccurrence}
             onPress={() => {
               if (!nextOccurrence) return;
               triggerHaptic("success");
@@ -649,6 +650,7 @@ export default function TaskEditor({
   onSave,
   onDelete,
   onClose,
+  onLeaveGuardChange,
   presentation = "sheet",
   allowMinimize = true,
   panelMode = "docked",
@@ -661,6 +663,7 @@ export default function TaskEditor({
   const { global, schedule, schedules, lang, user } = useScheduleData();
   const { setGlobalDraft } = useScheduleActions();
   const dialog = useAppDialog();
+  const navigation = useNavigation();
   const insets = useSafeAreaInsets();
   const sheetRef = useRef(null);
   const textRef = useRef(null);
@@ -723,6 +726,7 @@ export default function TaskEditor({
   );
   const [selectedLessonRef, setSelectedLessonRef] = useState(() => (
     getInitialTaskLessonRef(task, targetSchedule?.id, initialSubjectId)
+      || buildDateOnlyLessonRef(targetSchedule?.id, new Date(), initialSubjectId)
   ));
   const [localLinks, setLocalLinks] = useState(() => deepCloneArray(targetSchedule?.links));
   const [editingLinkId, setEditingLinkId] = useState(null);
@@ -735,6 +739,27 @@ export default function TaskEditor({
   const [lessonCalendarPurpose, setLessonCalendarPurpose] = useState(null);
   const [removedStoredAttachments, setRemovedStoredAttachments] = useState([]);
   const [attachmentUploadState, setAttachmentUploadState] = useState({ uploading: false });
+  const draftSnapshot = JSON.stringify([targetScheduleId, selectedSubjectId, text, selectedLinks, attachments, selectedLessonRef, localLinks]);
+  const initialDraft = useRef(draftSnapshot);
+  const leaveConfirmed = useRef(false);
+  const leaveGuard = useRef(null);
+  const hasUnsavedChanges = draftSnapshot !== initialDraft.current || (!task?.id && !!text.trim());
+  usePreventRemove((hasUnsavedChanges || attachmentUploadState.uploading) && !leaveConfirmed.current, async ({ data }) => {
+    if (await leaveGuard.current?.()) navigation.dispatch(data.action);
+  });
+  useEffect(() => {
+    onLeaveGuardChange?.(() => leaveGuard.current?.());
+    return () => onLeaveGuardChange?.(null);
+  }, [onLeaveGuardChange]);
+  useEffect(() => {
+    if (Platform.OS !== 'web' || !hasUnsavedChanges || typeof window === 'undefined') return undefined;
+    const beforeUnload = event => {
+      event.preventDefault();
+      event.returnValue = true;
+    };
+    window.addEventListener('beforeunload', beforeUnload);
+    return () => window.removeEventListener('beforeunload', beforeUnload);
+  }, [hasUnsavedChanges]);
   const [isMinimized, setIsMinimized] = useState(false);
   const minimizeAnim = useRef(new Animated.Value(0)).current;
   const editorSessionKey = useMemo(
@@ -767,7 +792,8 @@ export default function TaskEditor({
     onClose?.();
   };
 
-  const handleCloseMinimized = () => {
+  const handleCloseMinimized = async () => {
+    if (!(await leaveGuard.current?.())) return;
     triggerHaptic("sheetClose");
     if (reduceMotion) {
       minimizeAnim.setValue(0);
@@ -796,6 +822,9 @@ export default function TaskEditor({
     const nextSubjectId = task?.subjectId || normalizedTaskLessonRef?.subjectId || null;
     const nextLessonRef = normalizedTaskLessonRef
       || buildDateOnlyLessonRef(nextSchedule?.id, new Date(), nextSubjectId);
+    initialDraft.current = JSON.stringify([nextSchedule?.id || null, nextSubjectId, task?.text || '',
+      sanitizeIdArray(task?.links), normalizeAttachmentDraftList(task?.attachments), nextLessonRef, deepCloneArray(nextSchedule?.links)]);
+    leaveConfirmed.current = false;
 
     setCurrentScreen(getInitialTaskEditorScreen(task));
     setTargetScheduleId(nextSchedule?.id || null);
@@ -885,7 +914,7 @@ export default function TaskEditor({
       subjectLabel,
       scheduleLabel,
       lessonLabel,
-      fullLabel: [scheduleLabel, subjectLabel, lessonLabel].filter(Boolean).join(" - "),
+      fullLabel: [scheduleLabel, subjectLabel, lessonLabel].filter(Boolean).join(" · "),
     };
   })();
   const linkedLessonLabel = linkedLessonInfo?.fullLabel || "";
@@ -949,7 +978,8 @@ export default function TaskEditor({
     else sheetRef.current?.close();
   };
 
-  const handleCancel = () => {
+  const handleCancel = async () => {
+    if (!(await leaveGuard.current?.())) return;
     triggerHaptic("sheetClose");
     closeSheet();
   };
@@ -984,7 +1014,7 @@ export default function TaskEditor({
     }));
   };
 
-  const handleSave = async () => {
+  const handleSave = async (closeAfterSave = true) => {
     const trimmedText = text.trim();
     if (!trimmedText) return;
 
@@ -1035,6 +1065,7 @@ export default function TaskEditor({
       dialog.alert({ title: t("common.error", lang), message: t("tasks.errors.save_failed", lang) });
       return;
     }
+    leaveConfirmed.current = true;
 
     if (removedStoredAttachments.length > 0) {
       deleteLocalAttachmentCaches(removedStoredAttachments).catch(() => {});
@@ -1043,11 +1074,34 @@ export default function TaskEditor({
     setAttachmentUploadState({ uploading: false });
 
     triggerHaptic("success");
-    dismissEditor();
+    if (closeAfterSave) dismissEditor();
+    return true;
+  };
+
+  leaveGuard.current = async () => {
+    if (leaveConfirmed.current || (!hasUnsavedChanges && !attachmentUploadState.uploading)) return true;
+    if (attachmentUploadState.uploading) {
+      dialog.alert({ title: t('attachments.uploading', lang), message: t('attachments.errors.upload_incomplete', lang) });
+      return false;
+    }
+    const action = await dialog.choose({
+      title: t('common.unsaved_prompt', lang),
+      message: t('common.discard_desc', lang),
+      options: [
+        ...(canSave && currentScreen === 'main' ? [{ label: t('common.save', lang), value: 'save', primary: true }] : []),
+        { label: t('common.discard', lang), value: 'discard', destructive: true },
+      ],
+      cancelLabel: t('common.cancel', lang),
+    });
+    if (action === 'save') return (await handleSave(false)) === true;
+    if (action !== 'discard') return false;
+    leaveConfirmed.current = true;
+    return true;
   };
 
   const deleteTask = () => {
     if (!task?.id) return;
+    leaveConfirmed.current = true;
 
     triggerHaptic("success");
     onDelete?.(sourceSchedule?.id || targetSchedule.id, task);
@@ -1329,13 +1383,13 @@ export default function TaskEditor({
         </TouchableOpacity>
       )}
 
-      <Text style={[styles.headerTitle, { color: themeColors.textColor }]} numberOfLines={1}>
-        {getScreenTitle()}
+      <Text accessibilityRole="header" accessibilityLabel={getScreenTitle()} style={[styles.headerTitle, { color: themeColors.textColor }]} numberOfLines={1}>
+        {currentScreen === 'main' ? t('tasks.editor.short_title', lang) : getScreenTitle()}
       </Text>
 
       <View style={styles.headerRight}>
         {currentScreen === "main" && (
-          <TouchableOpacity onPress={handleSave} disabled={!canSave} hitSlop={15} accessibilityRole="button" accessibilityLabel={attachmentUploadState.uploading ? t("attachments.uploading", lang) : t("common.save", lang)} accessibilityState={{ disabled: !canSave, busy: attachmentUploadState.uploading }}>
+          <TouchableOpacity onPress={handleSave} disabled={!canSave} hitSlop={15} accessibilityRole="button" accessibilityLabel={attachmentUploadState.uploading ? t("attachments.uploading", lang) : t("common.save", lang)} accessibilityState={{ disabled: !canSave, busy: attachmentUploadState.uploading }} aria-disabled={!canSave} aria-busy={attachmentUploadState.uploading}>
             <Text style={{ color: canSave ? themeColors.accentTextColor : themeColors.textColor2, fontSize: 17, fontWeight: "600" }}>
               {attachmentUploadState.uploading ? t("attachments.uploading", lang) : t("common.save", lang)}
             </Text>
@@ -1515,14 +1569,6 @@ export default function TaskEditor({
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        <SettingsGroup
-          themeColors={themeColors}
-          title={t("common.class", lang)}
-          contentStyle={styles.lessonLinkGroupContent}
-        >
-          {renderLessonLinkControl()}
-        </SettingsGroup>
-
         <SettingsGroup themeColors={themeColors} title={t("tasks.editor.task_text", lang)}>
           <View style={[styles.textAreaWrap, { backgroundColor: themeColors.backgroundColor2 }]}>
             <NotePencil size={22} color={themeColors.textColor2} weight="bold" style={styles.textAreaIcon} />
@@ -1538,6 +1584,14 @@ export default function TaskEditor({
               textAlignVertical="top"
             />
           </View>
+        </SettingsGroup>
+
+        <SettingsGroup
+          themeColors={themeColors}
+          title={t("common.class", lang)}
+          contentStyle={styles.lessonLinkGroupContent}
+        >
+          {renderLessonLinkControl()}
         </SettingsGroup>
 
         <SettingsGroup themeColors={themeColors} title={t("attachments.title", lang)}>
@@ -1688,7 +1742,7 @@ export default function TaskEditor({
   const calendar = (
     <CalendarSheet
       embedded={panel}
-      visible={lessonCalendarVisible}
+      visible={visible && lessonCalendarVisible}
       onClose={closeCalendar}
       onSkip={lessonCalendarPurpose ? handleCalendarSkip : undefined}
       skipLabel={t("common.skip", lang)}
@@ -1727,6 +1781,7 @@ export default function TaskEditor({
           />
         ) : undefined}
         onClose={showPanelHeader && showCancel ? handleCancel : undefined}
+        closeShortcut="Esc"
         footer={currentScreen === "main" && !lessonCalendarVisible && (
           <>
             {!!task?.id && (
@@ -1744,6 +1799,7 @@ export default function TaskEditor({
               label={t(uploading ? "attachments.uploading" : "common.save", lang)}
               disabled={!canSave}
               loading={uploading}
+              shortcut="Ctrl+Enter"
               onPress={handleSave}
             />
           </>
@@ -1827,8 +1883,9 @@ export default function TaskEditor({
 
       <BottomSheet
         ref={sheetRef}
-        visible={!isMinimized}
+        visible={visible && !isMinimized}
         onClose={closeEditor}
+        onRequestClose={handleCancel}
         onKeyDown={handleEditorKeyDown}
         onMinimize={allowMinimize ? () => {
           triggerHaptic("minimize");
@@ -1855,6 +1912,7 @@ export default function TaskEditor({
 const styles = StyleSheet.create({
   panelFooterSpacer: { flex: 1 },
   header: {
+    gap: 12,
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",

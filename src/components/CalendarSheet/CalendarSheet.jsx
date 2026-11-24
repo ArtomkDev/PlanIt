@@ -281,7 +281,7 @@ export default function CalendarSheet({
         <TouchableOpacity
           accessibilityRole="button"
           accessibilityLabel={monthNames[viewDate.getMonth()] + " " + viewDate.getFullYear()}
-          accessibilityState={{ expanded: isMonthPickerOpen }}
+          accessibilityState={{ expanded: isMonthPickerOpen }} aria-expanded={isMonthPickerOpen}
           onPress={() => {
             triggerHaptic(isMonthPickerOpen ? "sheetClose" : "open");
             setIsMonthPickerOpen((value) => !value);
@@ -363,7 +363,7 @@ export default function CalendarSheet({
                   <TouchableOpacity
                     key={name}
                     accessibilityRole="button"
-                    accessibilityState={{ selected: isSelected }}
+                    accessibilityState={{ selected: isSelected }} aria-selected={isSelected}
                     accessibilityLabel={`${name} ${viewDate.getFullYear()}`}
                     onPress={() => {
                       triggerHaptic(isSelected ? "selection" : "success");

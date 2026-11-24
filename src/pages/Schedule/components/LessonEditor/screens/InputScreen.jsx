@@ -57,22 +57,21 @@ export default function LessonEditorInputScreen({
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
       <SheetScrollView style={{ flex: 1 }} contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
+      {/* The sheet header already names the screen, so the field is labelled by what it holds. */}
       <Text style={[styles.label, { color: themeColors.textColor2 }]}>
-        {title}
+        {placeholder || title}
       </Text>
 
-      <View style={[styles.inputWrapper, { backgroundColor: themeColors.backgroundColor2 }]}>
+      <View dataSet={{ planitField: "true" }} style={[styles.inputWrapper, { backgroundColor: themeColors.backgroundColor2 }]}>
         <TextInput
           ref={inputRef}
           style={[styles.input, { color: themeColors.textColor }]}
           value={value}
           onChangeText={setValue}
-          placeholder={placeholder}
-          placeholderTextColor={themeColors.textColor2}
           autoFocus={!autoFocusDelayMs}
           returnKeyType="done"
           onSubmitEditing={handleSave}
-          accessibilityLabel={title}
+          accessibilityLabel={placeholder || title}
         />
         {value.length > 0 && (
           <IconButton

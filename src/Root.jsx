@@ -39,6 +39,7 @@ import { clearWidgetScheduleData, syncWidgetPushSubscription } from './widgets/w
 import { readSharedScheduleImport, clearSharedScheduleImport, resolveSharedScheduleImportUrl } from './services/shareService';
 import { claimEntryLegalAcceptance, hasLegalAcceptance } from './services/legalAcceptanceService';
 import { clearRestoreCredential, restoreSignIn, syncRestoreCredential } from './services/restoreCredentialService';
+import { getLaunchNotificationUrl, subscribeToNotificationUrls } from './services/notificationService';
 
 initGlobalErrorHandling();
 SplashScreen.preventAutoHideAsync().catch(() => {});
@@ -48,6 +49,8 @@ const Stack = createNativeStackNavigator();
 const linking = {
   prefixes: [LinkingExpo.createURL('/'), 'planit://', WEBSITE_URL, WEB_APP_URL],
   getInitialURL: async () => {
+    const notificationUrl = getLaunchNotificationUrl();
+    if (notificationUrl) return notificationUrl;
     const url = await LinkingExpo.getInitialURL();
     return createPasswordResetNavigationUrl(url);
   },
@@ -55,8 +58,12 @@ const linking = {
     const subscription = LinkingExpo.addEventListener('url', ({ url }) => {
       listener(createPasswordResetNavigationUrl(url));
     });
+    const unsubscribeNotifications = subscribeToNotificationUrls(listener);
 
-    return () => subscription.remove();
+    return () => {
+      subscription.remove();
+      unsubscribeNotifications();
+    };
   },
   config: {
     screens: {
@@ -73,6 +80,7 @@ const APP_TITLE = 'PlanIt';
 const SECTION_TITLE_KEYS = {
   ScheduleTab: 'common.schedule',
   TasksTab: 'common.tasks',
+  SettingsTab: 'common.settings',
   SettingsOverview: 'common.settings',
   ScheduleEditorScreen: 'settings.layer.current_schedule',
   AboutApp: 'settings.sections.about',
@@ -147,6 +155,7 @@ export default function RootApp() {
   const [guest, setGuest] = useState(false);
   // A guest who opened sign-in from the app can go back to the same guest session until an account signs in.
   const [guestExited, setGuestExited] = useState(false);
+  const [pendingShareSchedule, setPendingShareSchedule] = useState(null);
   const [authResolved, setAuthResolved] = useState(false);
   const [hasInitialLayout, setHasInitialLayout] = useState(false);
   const { lang, isLangLoading } = useAppLanguage();
@@ -303,7 +312,8 @@ export default function RootApp() {
     return <StartupScreen colors={systemColors} lang={lang} />;
   }
 
-  const handleExitGuest = () => {
+  const handleExitGuest = (intent) => {
+    if (intent?.shareSchedule?.id) setPendingShareSchedule(intent.shareSchedule);
     setGuest(false);
     setGuestExited(true);
   };
@@ -367,6 +377,8 @@ export default function RootApp() {
                               {...props}
                               guest={guest}
                               onExitGuest={handleExitGuest}
+                              pendingShareSchedule={pendingShareSchedule}
+                              onClosePendingShare={() => setPendingShareSchedule(null)}
                             />
                           </EditorProvider>
                         );

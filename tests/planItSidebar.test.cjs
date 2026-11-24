@@ -63,6 +63,7 @@ const mocks = {
     default: ({ accessibilityLabel, onPress }) => React.createElement('Pressable', { accessibilityLabel, onPress }),
   },
   '../components/ui/PlanItWordmark': { __esModule: true, default: 'Wordmark' },
+  '../components/modals/ImportScheduleModal': { __esModule: true, default: 'ImportScheduleModal' },
   '../pages/Schedule/components/SchedulePickerSheet': { __esModule: true, default: 'Picker' },
   '../hooks/useCoarsePointer': { __esModule: true, default: () => false },
   '../hooks/useNotifications': { __esModule: true, default: () => ({ unreadCount: 2 }) },
@@ -136,7 +137,11 @@ async function mount(t, variant) {
     update: variant => act(async () => tree.update(React.createElement(PlanItSidebar, { ...props, variant }))),
     tick: ms => act(async () => t.mock.timers.tick(ms)),
     root: () => tree.root.findAll(node => node.type === 'AnimatedView' && flatten(node.props.style).paddingTop !== undefined)[0],
-    labels: () => tree.root.findAllByType('Text').map(node => node.props.children),
+    // Visible labels only: rail tooltips name the buttons too.
+    labels: () => {
+      const tooltipTexts = new Set(view.tooltips().flatMap(tooltip => tooltip.findAllByType('Text')));
+      return tree.root.findAllByType('Text').filter(node => !tooltipTexts.has(node)).map(node => node.props.children);
+    },
     wordmarks: () => tree.root.findAllByType('Wordmark').length,
     button: label => tree.root.findAll(node => node.type === 'Pressable' && node.props.accessibilityLabel === label)[0],
     tooltips: () => tree.root.findAll(node => node.type === 'AnimatedView' && node.props['aria-hidden'] === true),
@@ -159,6 +164,8 @@ test('the sidebar and the rail share one layout, so icons stay where they are', 
   }
   assert.equal(rail.labels().includes('ScheduleTab'), false, 'the rail names its buttons in tooltips');
   assert.equal(rail.tooltips().length, 6, 'three tabs, notifications, account, and the expand button');
+  const scheduleTip = rail.tooltips().find(tooltip => tooltip.findByType('Text').props.children === 'ScheduleTab');
+  assert.equal(scheduleTip.findAll(node => node.props.shortcut === 'G S').length, 1, 'the tooltip draws the keys apart from the name');
   assert.equal(sidebar.tooltips().length, 0);
   const tooltipTop = flatten(rail.tooltips()[0].props.style);
   assert.equal(tooltipTop.top + tooltipTop.height / 2, 22, 'the tooltip is centered on its 44 px item');

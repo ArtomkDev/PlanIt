@@ -27,6 +27,7 @@ import {
 
 import SettingsScreenLayout from "../../../layouts/SettingsScreenLayout";
 import { useSettingsPresentation } from "../../../layouts/SettingsPresentationContext";
+import useWindowClass from "../../../hooks/useWindowClass";
 import SettingsGroup from "../../../components/ui/SettingsKit/SettingsGroup";
 import StagedAttachmentImage from "../../../components/attachments/StagedAttachmentImage";
 import TabSwitcher from "../../../components/ui/TabSwitcher";
@@ -180,6 +181,7 @@ const removeFileReferencesFromSchedule = (schedule, fileId, now) => {
 export default function FileLibraryScreen() {
   const { global, lang, user, schedules } = useScheduleData();
   const { split } = useSettingsPresentation();
+  const { isCompact } = useWindowClass();
   const dialog = useAppDialog();
   const { setData } = useScheduleActions();
   const [mode, accent] = global?.theme || ["light", "blue"];
@@ -770,7 +772,7 @@ export default function FileLibraryScreen() {
       ? t("attachments.local_only", lang)
       : t("attachments.cloud_ready", lang);
     const details = [
-      formatFileSize(file.size),
+      formatFileSize(file.size, lang),
       modeLabel,
     ].filter(Boolean).join(" - ");
 
@@ -822,7 +824,7 @@ export default function FileLibraryScreen() {
             accessibilityRole="button"
             accessibilityLabel={`${file.name || t("attachments.file", lang)}${details ? `. ${details}` : ""}`}
             accessibilityHint={getAttachmentOpenHint(file, lang)}
-            accessibilityState={{ disabled: isBusy, busy: isBusy }}
+            accessibilityState={{ disabled: isBusy, busy: isBusy }} aria-disabled={isBusy} aria-busy={isBusy}
             activeOpacity={0.72}
             style={styles.fileBody}
             disabled={isBusy}
@@ -911,7 +913,7 @@ export default function FileLibraryScreen() {
       ? t("attachments.local_only", lang)
       : t("attachments.cloud_ready", lang);
     const details = [
-      formatFileSize(file.size),
+      formatFileSize(file.size, lang),
       modeLabel,
     ].filter(Boolean).join(" - ");
 
@@ -929,7 +931,7 @@ export default function FileLibraryScreen() {
         <TouchableOpacity
           accessibilityRole="button"
           accessibilityLabel={`${file.name || t("attachments.file", lang)} ${t("attachments.open", lang)}`}
-          accessibilityState={{ disabled: isBusy, busy: isBusy }}
+          accessibilityState={{ disabled: isBusy, busy: isBusy }} aria-disabled={isBusy} aria-busy={isBusy}
           activeOpacity={0.74}
           disabled={isBusy}
           onPress={() => handleOpen(file)}
@@ -979,7 +981,7 @@ export default function FileLibraryScreen() {
             <TouchableOpacity
               accessibilityRole="button"
               accessibilityLabel={`${file.name || t("attachments.file", lang)}${details ? `. ${details}` : ""}`}
-              accessibilityState={{ disabled: isBusy, busy: isBusy }}
+              accessibilityState={{ disabled: isBusy, busy: isBusy }} aria-disabled={isBusy} aria-busy={isBusy}
               activeOpacity={0.72}
               disabled={isBusy}
               onPress={() => handleOpen(file)}
@@ -1096,7 +1098,7 @@ export default function FileLibraryScreen() {
       placeholder={t("settings.files.search", lang)}
       placeholderTextColor={themeColors.textColor2}
       autoCorrect={false}
-      style={[styles.renameInput, split && styles.toolbarSearch,
+      style={[styles.renameInput, styles.searchInput, split && styles.toolbarSearch,
         { color: themeColors.textColor, backgroundColor: themeColors.backgroundColor2, borderColor: themeColors.borderColor, minHeight: 44 }]}
     />
   );
@@ -1115,9 +1117,9 @@ export default function FileLibraryScreen() {
             <View style={styles.storageTextBlock}>
               <Text style={[styles.storageValue, { color: themeColors.textColor }]}>
                 {showCloudUsage ? interpolate(t("settings.files.storage_used", lang), {
-                  used: formatFileSize(cloudUsage) || "0 B",
-                  limit: formatFileSize(MAX_ACCOUNT_ATTACHMENT_STORAGE_BYTES),
-                }) : t("settings.files.local_usage", lang, { used: formatFileSize(localUsage) || "0 B" })}
+                  used: formatFileSize(cloudUsage, lang) || formatFileSize(0, lang, true),
+                  limit: formatFileSize(MAX_ACCOUNT_ATTACHMENT_STORAGE_BYTES, lang),
+                }) : t("settings.files.local_usage", lang, { used: formatFileSize(localUsage, lang) || formatFileSize(0, lang, true) })}
               </Text>
               <Text style={[styles.storageMeta, { color: themeColors.textColor2 }]}>
                 {interpolate(t("settings.files.storage_counts", lang), {
@@ -1169,6 +1171,7 @@ export default function FileLibraryScreen() {
           ref={webDropZoneRef}
           style={[
             styles.webUploadPanel,
+            isCompact && styles.webUploadPanelCompact,
             {
               backgroundColor: webDropActive ? themeColors.accentColor + "14" : themeColors.backgroundColor2,
               borderColor: webDropActive ? themeColors.accentColor : themeColors.borderColor,
@@ -1186,7 +1189,7 @@ export default function FileLibraryScreen() {
           >
             <CloudArrowUp size={24} color={webDropActive ? themeColors.textOnAccent : themeColors.accentColor} weight="bold" />
           </View>
-          <View style={styles.webUploadTextBlock}>
+          <View style={[styles.webUploadTextBlock, isCompact && styles.webUploadTextBlockCompact]}>
             <Text style={[styles.webUploadTitle, { color: themeColors.textColor }]} numberOfLines={1}>
               {addingSource === "drop"
                 ? t("settings.files.adding_file", lang)
@@ -1198,7 +1201,7 @@ export default function FileLibraryScreen() {
               {t("settings.files.web_drop_desc", lang)}
             </Text>
           </View>
-          <View style={styles.webUploadButtonWrap}>
+          <View style={[styles.webUploadButtonWrap, isCompact && styles.webUploadButtonWrapCompact]}>
             {renderAddLibraryButton({
               id: "files",
               icon: Paperclip,
@@ -1245,13 +1248,13 @@ export default function FileLibraryScreen() {
             containerBorderColor={themeColors.borderColor}
             activeTabBackgroundColor={themeColors.accentColor}
             withShadow
+            style={styles.libraryTabSwitcher}
           />
         </View>
-        {split && searchInput}
+        {searchInput}
       </View>
 
-      {!split && searchInput}
-      {activeFileTab === "files" && <Text style={[styles.emptyText, { color: themeColors.textColor2 }]}>
+      {activeFileTab === "files" && <Text style={[styles.emptyText, styles.libraryHint, { color: themeColors.textColor2 }]}>
         {t(Platform.OS === "web" ? "attachments.documents_web_hint" : "attachments.documents_native_hint", lang)}
       </Text>}
 
@@ -1293,7 +1296,7 @@ export default function FileLibraryScreen() {
                   </View>
                   {[
                     file.mimeType?.split("/")[1],
-                    formatFileSize(file.size),
+                    formatFileSize(file.size, lang),
                     [...(fileUsage.get(file.id) || [])].join(", "),
                     file.createdAt && new Date(file.createdAt).toLocaleDateString(getLocale(lang)),
                   ].map((value, index) => (
@@ -1409,7 +1412,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     borderWidth: 1,
     borderStyle: "dashed",
-    borderRadius: 10,
+    borderRadius: 12,
     paddingHorizontal: 14,
     paddingVertical: 14,
     marginBottom: 12,
@@ -1442,23 +1445,44 @@ const styles = StyleSheet.create({
     width: 184,
     maxWidth: "34%",
   },
+  // A phone-width window has no room for the button beside the text, so it moves to its own line.
+  webUploadPanelCompact: {
+    flexWrap: "wrap",
+  },
+  webUploadTextBlockCompact: {
+    marginRight: 0,
+  },
+  webUploadButtonWrapCompact: {
+    width: "100%",
+    maxWidth: "100%",
+    marginTop: 12,
+  },
   libraryTabs: {
-    marginBottom: 8,
+    gap: 12,
+    marginBottom: 16,
   },
   libraryToolbar: {
     flexDirection: "row",
     alignItems: "stretch",
-    gap: 12,
   },
   toolbarTabs: {
     width: 360,
     maxWidth: "50%",
   },
+  libraryHint: {
+    marginTop: 0,
+    marginBottom: 16,
+  },
+  libraryTabSwitcher: {
+    marginBottom: 0,
+  },
+  searchInput: {
+    borderRadius: 12,
+  },
+  // Stretches to the switcher's height.
   toolbarSearch: {
     flex: 1,
     minWidth: 0,
-    marginTop: 0,
-    marginBottom: 0,
   },
   errorBox: {
     flexDirection: "row",

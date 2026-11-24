@@ -2,6 +2,7 @@ import React from "react";
 import { View, Text, StyleSheet, Platform } from "react-native";
 import Animated, { FadeIn, LinearTransition, Easing } from "react-native-reanimated";
 import useReducedMotionPreference from "../../../hooks/useReducedMotionPreference";
+import SettingsRow from "./SettingsRow";
 
 const isAndroid = Platform.OS === "android";
 const isWeb = Platform.OS === "web";
@@ -49,7 +50,9 @@ export default function SettingsGroup({
       >
         {validChildren.map((child, index) => {
           const isLast = index === validChildren.length - 1;
-          
+          // A row without an icon starts its text at the edge padding, so its separator does too.
+          const textOnlyRow = child.type === SettingsRow && !child.props.icon;
+
           return (
             <Animated.View 
               key={child.key || `sg-item-${index}`} 
@@ -57,7 +60,7 @@ export default function SettingsGroup({
             >
               {child}
               {!isLast && !isAndroid && (
-                <View style={[styles.separator, { backgroundColor: themeColors.borderColor }]} />
+                <View style={[styles.separator, textOnlyRow && styles.textOnlySeparator, { backgroundColor: themeColors.borderColor }]} />
               )}
             </Animated.View>
           );
@@ -100,6 +103,9 @@ const styles = StyleSheet.create({
   },
   separator: {
     height: StyleSheet.hairlineWidth,
-    marginLeft: 56, 
+    marginLeft: 56,
+  },
+  textOnlySeparator: {
+    marginLeft: 16,
   },
 });

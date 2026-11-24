@@ -35,6 +35,7 @@ test('application URLs use short public paths and restore the requested screen',
     '/settings/theme': ['SettingsTab', 'Theme'],
     '/settings/files': ['SettingsTab', 'FileLibrary'],
     '/settings/general': ['SettingsTab', 'General'],
+    '/settings/keyboard': ['SettingsTab', 'KeyboardShortcuts'],
     '/settings/schedule/web-test': ['SettingsTab', 'ScheduleEditorScreen'],
     '/settings/legal/privacy': ['SettingsTab', 'LegalDocument'],
   };

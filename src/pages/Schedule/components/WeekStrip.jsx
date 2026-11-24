@@ -12,6 +12,7 @@ import { useScheduleData } from "../../../context/ScheduleProvider";
 import { triggerHaptic } from "../../../utils/haptics";
 import useReducedMotionPreference from "../../../hooks/useReducedMotionPreference";
 import { t } from "../../../utils/i18n";
+import { getScheduleDayLessons } from "../../../utils/scheduleTime";
 import { dateFromCalendarDayNumber, getCalendarDayNumber } from "../dayNavigation";
 
 const selectionAmount = (number, progress, transition, amount) => {
@@ -31,7 +32,7 @@ const selectionColor = (amount, color, selectedColor) => {
   return interpolateColor(amount, [0, 1], [color, selectedColor]);
 };
 
-const DayButton = React.memo(({ number, name, locale, today, selected, progress, weekTransition, weekProgress, colors, onSelect }) => {
+const DayButton = React.memo(({ number, name, locale, today, selected, hasClasses, progress, weekTransition, weekProgress, colors, onSelect }) => {
   const date = useMemo(() => dateFromCalendarDayNumber(number), [number]);
   const nameColor = today === number ? colors.accentColor : colors.textColor2;
   const numberColor = today === number ? colors.accentColor : colors.textColor;
@@ -46,19 +47,19 @@ const DayButton = React.memo(({ number, name, locale, today, selected, progress,
     <TouchableOpacity
       accessibilityRole="button"
       accessibilityLabel={date.toLocaleDateString(locale, { weekday: "long", day: "numeric", month: "long" })}
-      accessibilityState={{ selected }}
+      accessibilityState={{ selected }} aria-selected={selected}
       activeOpacity={0.65}
       style={styles.day}
       onPress={() => onSelect(number)}
     >
       <Reanimated.Text numberOfLines={1} maxFontSizeMultiplier={1.2} style={[styles.name, nameStyle]}>{name}</Reanimated.Text>
       <Reanimated.Text numberOfLines={1} maxFontSizeMultiplier={1.2} style={[styles.number, numberStyle]}>{date.getDate()}</Reanimated.Text>
-      {today === number && <View style={[styles.dot, { backgroundColor: colors.accentColor }]} />}
+      {hasClasses && <View style={[styles.dot, { backgroundColor: selected ? colors.textOnAccent : colors.accentColor }]} />}
     </TouchableOpacity>
   );
 });
 
-const WeekRow = React.memo(({ week, offset, camera, width, progress, weekTransition, weekProgress, names, locale, today, selected, colors, onSelect, active }) => {
+const WeekRow = React.memo(({ week, offset, camera, width, progress, weekTransition, weekProgress, names, locale, today, selected, hasClassesOn, colors, onSelect, active }) => {
   const firstDay = week * 7 + offset;
   // Days and the accent share the measured width, so a resize cannot put the accent under another day.
   // Resting buffer weeks stay hidden while that width catches up with the layout.
@@ -82,15 +83,19 @@ const WeekRow = React.memo(({ week, offset, camera, width, progress, weekTransit
     <Reanimated.View collapsable={false} style={[styles.row, active ? styles.currentRow : styles.bufferRow, rowStyle]} pointerEvents={active ? "auto" : "none"} accessibilityElementsHidden={!active} importantForAccessibility={active ? "auto" : "no-hide-descendants"} aria-hidden={!active}>
       <Reanimated.View pointerEvents="none" style={[styles.accent, { backgroundColor: colors.accentColor }, accentStyle]} />
       {names.map((name, index) => (
-        <DayButton key={index} number={firstDay + index} name={name} locale={locale} today={today} selected={selected === firstDay + index} progress={progress} weekTransition={weekTransition} weekProgress={weekProgress} colors={colors} onSelect={onSelect} />
+        <DayButton key={index} number={firstDay + index} name={name} locale={locale} today={today} selected={selected === firstDay + index} hasClasses={hasClassesOn(firstDay + index)} progress={progress} weekTransition={weekTransition} weekProgress={weekProgress} colors={colors} onSelect={onSelect} />
       ))}
     </Reanimated.View>
   );
 });
 
 const WeekStrip = React.memo(({ currentDate, onSelectDate, dayProgress, weekTransition, weekProgress }) => {
-  const { global: globalSettings, lang } = useScheduleData();
+  const { global: globalSettings, lang, schedule } = useScheduleData();
   const { drawerProgress } = useNotificationDrawer();
+  // A dot under a day says it has classes; today is told apart by its colour.
+  const hasClassesOn = useCallback((number) => (
+    getScheduleDayLessons(schedule, dateFromCalendarDayNumber(number)).some(Boolean)
+  ), [schedule]);
   const [mode, accent] = globalSettings?.theme || ["light", "blue"];
   const themeColors = useMemo(() => themes.getColors(mode, accent), [mode, accent]);
   const reduceMotion = useReducedMotionPreference();
@@ -316,7 +321,7 @@ const WeekStrip = React.memo(({ currentDate, onSelectDate, dayProgress, weekTran
         <Reanimated.View collapsable={false} style={[styles.surface, { borderColor: themeColors.borderColor }, surfaceStyle]}>
           <View collapsable={false} style={styles.viewport} onLayout={handleLayout}>
             {[-1, 0, 1].map((relative) => (
-              <WeekRow key={renderedWeek + relative} week={renderedWeek + relative} offset={offset} camera={camera} width={width} progress={progress} weekTransition={weekTransition} weekProgress={weekProgress} names={names} locale={locale} today={today} selected={selected} colors={themeColors} onSelect={selectDay} active={relative === 0} />
+              <WeekRow key={renderedWeek + relative} week={renderedWeek + relative} offset={offset} camera={camera} width={width} progress={progress} weekTransition={weekTransition} weekProgress={weekProgress} names={names} locale={locale} today={today} selected={selected} hasClassesOn={hasClassesOn} colors={themeColors} onSelect={selectDay} active={relative === 0} />
             ))}
           </View>
         </Reanimated.View>

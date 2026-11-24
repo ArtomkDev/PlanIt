@@ -18,11 +18,14 @@ import useSettingsScreenEnter from '../../../hooks/useSettingsScreenEnter';
 import { generateId } from '../../../utils/idGenerator';
 import { resolveScheduleColor } from '../../../utils/scheduleColors';
 import { normalizeScheduleReminder } from '../../../utils/reminderSettings';
-import { getTaskAutoLinkMode } from '../../../utils/taskLessonLinking';
+import { getTaskAutoLinkMode, refreshScheduleTaskRefs } from '../../../utils/taskLessonLinking';
 import { getLastMondayISODate, normalizeScheduleRepeat, normalizeScheduleTiming, buildScheduleSlots, createScheduleTimingDraft, findScheduleTimingConflict } from '../../../utils/scheduleTime';
 import { reconcileScheduleRepeat } from '../../../utils/lessonRecurrence';
+import { deleteLessonsAfterSlot } from '../../../utils/scheduleDeletion';
 import { getSettingsColumnStyle, getSettingsHeaderHeight, getTabBarHeight, SPLIT_GAP } from '../../../config/layoutMetrics';
 import { useSettingsPresentation } from '../../../layouts/SettingsPresentationContext';
+
+const STICKY_GAP = 12;
 
 export default function ScheduleEditorScreen({ route: propsRoute, onFinish }) {
   const navigation = useNavigation();
@@ -63,18 +66,25 @@ export default function ScheduleEditorScreen({ route: propsRoute, onFinish }) {
   const usesChangesBar = !!settingsDialog && !isNew && !isInitialSetup;
   const changeActions = useRef(null);
   if (!hasUnsavedChanges) discardConfirmed.current = false;
-  const confirmDiscard = useCallback(() => dialog.confirm({
-    title: t('common.discard_title', lang),
+  // Leaving with edits offers to save them, not only to drop them.
+  const finalSaveRef = useRef(null);
+  const askToLeave = useCallback(() => dialog.choose({
+    title: t('common.unsaved_prompt', lang),
     message: t('common.discard_desc', lang),
-    confirmLabel: t('common.discard', lang),
-    destructive: true,
+    options: [
+      { label: t('common.save', lang), value: 'save', primary: true },
+      { label: t('common.discard', lang), value: 'discard', destructive: true },
+    ],
+    cancelLabel: t('common.cancel', lang),
   }), [dialog, lang]);
   usePreventRemove(hasUnsavedChanges && !isSaved, async ({ data }) => {
     if (usesChangesBar) {
       warnUnsavedChanges();
       return;
     }
-    if (discardConfirmed.current || await confirmDiscard()) navigation.dispatch(data.action);
+    const choice = discardConfirmed.current ? 'discard' : await askToLeave();
+    if (choice === 'discard') navigation.dispatch(data.action);
+    else if (choice === 'save') finalSaveRef.current?.();
   });
   useFocusEffect(useCallback(() => {
     if (!embedded || !hasUnsavedChanges || isSaved) return undefined;
@@ -82,12 +92,17 @@ export default function ScheduleEditorScreen({ route: propsRoute, onFinish }) {
       return registerUnsavedChanges({ save: () => changeActions.current.save(), reset: () => changeActions.current.reset() });
     }
     return registerLeaveGuard(async () => {
-      if (!(await confirmDiscard())) return false;
+      const choice = await askToLeave();
+      if (choice === 'save') {
+        finalSaveRef.current?.();
+        return saveStarted.current;
+      }
+      if (choice !== 'discard') return false;
       discardConfirmed.current = true;
       setLocalData(JSON.parse(initialDraft.current));
       return true;
     });
-  }, [confirmDiscard, embedded, hasUnsavedChanges, isSaved, registerLeaveGuard, registerUnsavedChanges, usesChangesBar]));
+  }, [askToLeave, embedded, hasUnsavedChanges, isSaved, registerLeaveGuard, registerUnsavedChanges, usesChangesBar]));
   useEffect(() => {
     if (!isSaved) return;
     if (usesChangesBar || (embedded && route.name === 'SettingsOverview')) {
@@ -107,8 +122,10 @@ export default function ScheduleEditorScreen({ route: propsRoute, onFinish }) {
     const finalRepeat = normalizeScheduleRepeat(localData.repeat);
     const finalBreaks = localData.breaks.map(Number);
 
+    // Classes in removed slots go with them: the time editor asks before removing a slot that holds any.
+    const placedSchedule = deleteLessonsAfterSlot(normalizeScheduleTiming(targetSchedule), localData.slotDurations.length);
     const scheduleData = { 
-      ...normalizeScheduleTiming(targetSchedule),
+      ...placedSchedule,
       ...localData, 
       name: finalName, 
       repeat: finalRepeat,
@@ -122,22 +139,16 @@ export default function ScheduleEditorScreen({ route: propsRoute, onFinish }) {
       dialog.alert({ title: t('schedule.main_screen.time', lang), message: t('settings.schedule_editor.timing.invalid', lang) });
       return;
     }
-    const exceedsDay = (scheduleData.schedule || []).some((day) => Object.values(day || {}).some((lessons) =>
-      Array.isArray(lessons) && lessons.some((lesson) => lesson?.timeMode === 'slot' && !slots.some((slot) => slot.number === lesson.slotNumber))));
-    if (exceedsDay) {
-      dialog.alert({ title: t('schedule.main_screen.time', lang), message: t('schedule.lesson_editor.slots_outside_day', lang) });
-      return;
-    }
-    const conflict = findScheduleTimingConflict(targetSchedule, scheduleData);
+    const conflict = findScheduleTimingConflict(placedSchedule, scheduleData);
     if (conflict) {
       const day = new Date(2024, 0, 1 + conflict.dayIndex).toLocaleDateString(lang, { weekday: 'long' });
       dialog.alert({ title: t('schedule.main_screen.time', lang), message: t('settings.schedule_editor.timing.conflict', lang, { ...conflict, day }) });
       return;
     }
-    const reconciledSchedule = reconcileScheduleRepeat(
+    const reconciledSchedule = refreshScheduleTaskRefs(reconcileScheduleRepeat(
       scheduleData,
       targetSchedule?.repeat ?? finalRepeat,
-    );
+    ));
 
     saveStarted.current = true;
     if (isNew) {
@@ -158,16 +169,52 @@ export default function ScheduleEditorScreen({ route: propsRoute, onFinish }) {
     
     setIsSaved(true);
   };
+  finalSaveRef.current = handleFinalSave;
   changeActions.current = { save: handleFinalSave, reset: () => setLocalData(JSON.parse(initialDraft.current)) };
 
-  const minimumSlots = useMemo(() => Math.max(1, ...(normalizeScheduleTiming(targetSchedule)?.schedule || []).flatMap(day =>
-    Object.values(day || {}).flatMap(lessons => Array.isArray(lessons) ? lessons.map(lesson => lesson?.timeMode === 'slot' ? lesson.slotNumber : 0) : []))), [targetSchedule]);
+  const slotLessons = useMemo(() => {
+    const counts = {};
+    for (const day of normalizeScheduleTiming(targetSchedule)?.schedule || []) {
+      for (const [key, lessons] of Object.entries(day || {})) {
+        if (!/^week\d+$/.test(key) || !Array.isArray(lessons)) continue;
+        for (const lesson of lessons) {
+          if (lesson?.timeMode === 'slot') counts[lesson.slotNumber] = (counts[lesson.slotNumber] || 0) + 1;
+        }
+      }
+    }
+    return counts;
+  }, [targetSchedule]);
+
+  // The day overview stays in view while the slot list scrolls: beside it in two columns, above it in one.
+  const [stickyLayout, setStickyLayout] = useState({});
+  const measureSticky = (key) => (event) => {
+    const { y, height } = event.nativeEvent.layout;
+    setStickyLayout((prev) => prev[key]?.y === y && prev[key]?.height === height ? prev : { ...prev, [key]: { y, height } });
+  };
+  const overviewShift = useMemo(() => {
+    const { first, second, overview, slots } = stickyLayout;
+    const column = split ? first : second;
+    if (!column || !second || !overview || !slots) return 0;
+    const top = column.y + overview.y;
+    const travel = second.y + slots.y + slots.height - top - overview.height;
+    if (travel <= 0) return 0;
+    // The band reaches STICKY_GAP above the card, so its own top meets the header.
+    const start = top - (embedded ? 0 : headerHeight);
+    return scrollY.interpolate({ inputRange: [start, start + travel], outputRange: [0, travel], extrapolate: 'clamp' });
+  }, [embedded, headerHeight, scrollY, split, stickyLayout]);
 
   const displayTitle = isNew ? t('settings.schedule_switcher.add_new', lang)
     : embedded && route.name === 'SettingsOverview' ? t('settings.layer.current_schedule', lang)
     : getScheduleDisplayName(targetSchedule, lang, t('settings.schedule_editor.edit_schedule', lang));
   const nestedSchedule = route.name === 'ScheduleEditorScreen' && (isNew || scheduleId);
   const editorProps = { value: localData, onChange: setLocalData, themeColors, lang };
+  const timeProps = { ...editorProps, mode, slotLessons, confirm: dialog.confirm };
+  const dayOverview = (
+    // The page colour behind it hides the rows passing underneath while it stays in view.
+    <Animated.View onLayout={measureSticky('overview')} style={[styles.overview, { backgroundColor: themeColors.backgroundColor, transform: [{ translateY: overviewShift }] }]}>
+      <ScheduleTimeEditor {...timeProps} section="overview" />
+    </Animated.View>
+  );
   const saveButton = (
     <TouchableOpacity accessibilityRole="button" accessibilityLabel={isInitialSetup ? t('common.done', lang) : t('common.save', lang)}
       onPress={handleFinalSave} style={styles.saveButton}>
@@ -205,15 +252,18 @@ export default function ScheduleEditorScreen({ route: propsRoute, onFinish }) {
           }]}
           onScroll={Animated.event([{ nativeEvent: { contentOffset: { y: scrollY } } }], { useNativeDriver: Platform.OS !== 'web' })}
           scrollEventThrottle={16} keyboardShouldPersistTaps="handled" keyboardDismissMode={Platform.OS === 'web' ? 'none' : 'on-drag'}>
-          <View style={split && styles.column}>
+          <View style={split && styles.column} onLayout={measureSticky('first')}>
             <ScheduleIdentityEditor {...editorProps} />
             <ScheduleCycleEditor {...editorProps} />
-            {split && <SchedulePreferencesEditor {...editorProps} notificationPreferences={global?.notificationPreferences} />}
+            {split && <SchedulePreferencesEditor {...editorProps} />}
+            {split && dayOverview}
           </View>
-          <View style={split && styles.column}>
-            <ScheduleTimeEditor {...editorProps} mode={mode} minimumSlots={minimumSlots} dense={split}
-              title={t('settings.sections.time_management', lang)} />
-            {!split && <SchedulePreferencesEditor {...editorProps} notificationPreferences={global?.notificationPreferences} />}
+          <View style={split && styles.column} onLayout={measureSticky('second')}>
+            {!split && dayOverview}
+            <View onLayout={measureSticky('slots')}>
+              <ScheduleTimeEditor {...timeProps} section="slots" title={t('settings.sections.time_management', lang)} />
+            </View>
+            {!split && <SchedulePreferencesEditor {...editorProps} />}
           </View>
         </Animated.ScrollView>
       </KeyboardAvoidingView>
@@ -227,6 +277,7 @@ const styles = StyleSheet.create({
   content: { paddingHorizontal: 16 },
   split: { flexDirection: 'row', alignItems: 'flex-start', gap: SPLIT_GAP },
   column: { flex: 1, minWidth: 0 },
+  overview: { zIndex: 1, elevation: 1, paddingTop: STICKY_GAP, marginTop: -STICKY_GAP, paddingBottom: 8, marginBottom: -4 },
   headerButtons: { flexDirection: 'row', alignItems: 'center' },
   saveButton: { minHeight: 44, paddingHorizontal: 12, paddingVertical: 6, justifyContent: 'center' },
   saveLabel: { fontSize: 17, fontWeight: '600' },

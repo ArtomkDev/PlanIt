@@ -50,6 +50,7 @@ async function renderViewer(t, {
     '../../../config/subjectIcons': { getIconComponent: () => null },
     '../../../config/contactTypes': { getLinkTypeMeta: () => ({ color: '#2458ad', labelKey: 'common.link' }), getLinkIconComponent: () => null },
     '../../../utils/i18n': { t: (key) => key },
+    '../../../utils/scheduleDisplay': { formatLessonLocation: (building, room) => [building, room].map(value => String(value ?? '').trim()).filter(Boolean).join(', ') },
     '../../../utils/contactData': { getLinkOpenUrl: link => link.url },
     '../../../utils/scheduleTime': load('src/utils/scheduleTime.js'),
     '../../../components/ui/BottomSheet': {

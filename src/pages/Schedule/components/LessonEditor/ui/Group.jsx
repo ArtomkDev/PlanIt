@@ -17,7 +17,7 @@ export default function Group({ title, children, onAdd, onReset, themeColors, sh
           {showScopeToggle && <Pressable
             accessibilityRole="button"
             accessibilityLabel={`${title}: ${t(scope === 'local' ? 'schedule.lesson_editor.scope_local' : 'schedule.lesson_editor.scope_global', lang)}`}
-            accessibilityState={{ expanded: scopeOpen }}
+            accessibilityState={{ expanded: scopeOpen }} aria-expanded={scopeOpen}
             onPress={() => setScopeOpen(value => !value)}
             style={({ pressed }) => [styles.scopeButton, { backgroundColor: pressed || scopeOpen ? themeColors.backgroundColor2 : 'transparent' }]}
           >

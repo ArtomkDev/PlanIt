@@ -16,7 +16,8 @@ export default function ScheduleIdentityEditor({ value, onChange, themeColors, l
   const colorRowRef = useRef(null);
   const iconRowRef = useRef(null);
   useEffect(() => { if (!active) setPicker(null); }, [active]);
-  const previewName = value.name?.trim() || t(DEFAULT_SCHEDULE_NAME_KEY, lang);
+  const defaultName = t(DEFAULT_SCHEDULE_NAME_KEY, lang);
+  const previewName = value.name?.trim() || defaultName;
   return (
     <>
       <SettingsGroup title={t('settings.sections.general', lang)} themeColors={themeColors}>
@@ -24,14 +25,14 @@ export default function ScheduleIdentityEditor({ value, onChange, themeColors, l
           <Text style={[styles.label, { color: themeColors.textColor2 }]}>{t('common.schedule_name', lang)}</Text>
           <TextInput accessibilityLabel={t('settings.schedule_editor.enter_name', lang)} value={value.name}
             onChangeText={name => onChange({ ...value, name })} maxLength={40} returnKeyType="done"
-            autoComplete="off" textContentType="none" placeholder={t('settings.schedule_editor.enter_name', lang)}
+            autoComplete="off" textContentType="none" placeholder={defaultName}
             placeholderTextColor={themeColors.textColor2}
             style={[styles.input, { color: themeColors.textColor, backgroundColor: themeColors.backgroundColor, borderColor: themeColors.borderColor }]} />
         </View>
         <SettingsRow ref={colorRowRef} label={t('settings.schedule_editor.color', lang)}
           icon={Palette} themeColors={themeColors} onPress={() => setPicker('color')}
           rightContent={<View style={[styles.swatch, { backgroundColor: value.color, borderColor: themeColors.borderColor }]} />} />
-        <SettingsRow ref={iconRowRef} label={t('settings.schedule_editor.icon', lang)} desc={t('settings.schedule_editor.icon_hint', lang)}
+        <SettingsRow ref={iconRowRef} label={t('settings.schedule_editor.icon', lang)}
           icon={Shapes} themeColors={themeColors} onPress={() => setPicker('icon')}
           rightContent={<ScheduleIcon icon={value.icon} name={previewName}
             size={36} iconSize={20} backgroundColor={scheduleColorWithAlpha(value.color, 0.16)} color={value.color} />} />

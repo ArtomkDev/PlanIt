@@ -37,6 +37,7 @@ const panelModule = load('src/pages/Schedule/components/DaySummaryPanel.jsx', {
   '../../../hooks/useNowTick': { useNowTick: () => now },
   '../../../utils/scheduleTime': scheduleTime,
   '../../../utils/scheduleColors': { getLessonColors: () => ({ subjectColor: '#2458ad' }) },
+  '../../../utils/scheduleDisplay': { formatDurationLabel: (minutes) => `${minutes} schedule.main_screen.minutes`, formatLessonLocation: (...parts) => parts.slice(0, 2).filter(Boolean).join(', ') },
   '../../../utils/i18n': {
     t: (key, _lang, params) => (key === 'locale' ? 'uk-UA' : params ? `${key}${JSON.stringify(params)}` : key),
   },

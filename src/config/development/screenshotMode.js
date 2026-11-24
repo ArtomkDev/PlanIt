@@ -3,8 +3,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 
 // Development builds only: callers load this module behind `__DEV__`, so release bundles never include it.
 const STORAGE_KEY = 'planit.dev.screenshotMode';
-// The countdown the first lesson of every day shows while the demo is on.
-const DEMO_TIME_LEFT = '28:09';
+// The minutes left the first lesson of every day shows while the demo is on.
+const DEMO_TIME_LEFT = 28;
 const listeners = new Set();
 let flags = { adsHidden: false, activeLesson: false };
 

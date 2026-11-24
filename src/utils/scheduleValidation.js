@@ -1,4 +1,5 @@
 import { generateId } from "./idGenerator";
+import { buildTaskLessonOptions, createLessonRefFromOccurrence, createTaskDateRef, getLocalISODate, getTaskAutoLinkMode, normalizeLessonRef, resolveOccurrenceFromLessonRef } from './taskLessonLinking';
 import {
   normalizeScheduleReminder,
   normalizeSubjectReminder,
@@ -321,6 +322,7 @@ const sanitizeSubject = (subject, options) => {
   };
 
   pushIfDefined(result, "shortName", cleanOptionalString(subject.shortName, LIMITS.shortName));
+  pushIfDefined(result, "fullName", cleanOptionalString(subject.fullName, LIMITS.name));
   pushIfDefined(result, "type", cleanOptionalString(subject.type, LIMITS.name));
   pushIfDefined(result, "room", cleanOptionalString(subject.room, LIMITS.room));
   pushIfDefined(result, "building", cleanOptionalString(subject.building, LIMITS.building));
@@ -596,6 +598,7 @@ export const sanitizeSharedScheduleForPreview = (input) => {
 
 export const sanitizeImportedSchedule = (input, now = Date.now()) => {
   assertImportShape(input);
+  if (input.planitBackupVersion !== undefined && input.planitBackupVersion !== 1) throw new Error('invalid_shared_schedule');
 
   const metadata = { lessonRefsBeforeCompact: 0 };
   const sanitized = sanitizeScheduleCore(input, {
@@ -607,13 +610,13 @@ export const sanitizeImportedSchedule = (input, now = Date.now()) => {
 
   const lessonCount = countLessons(sanitized.schedule);
   if (
-    (sanitized.subjects.length === 0 && lessonCount === 0)
+    (input.planitBackupVersion !== 1 && sanitized.subjects.length === 0 && lessonCount === 0)
     || (metadata.lessonRefsBeforeCompact > 0 && lessonCount === 0)
   ) {
     throw new Error("invalid_shared_schedule");
   }
 
-  return {
+  const imported = {
     ...sanitized,
     id: generateId(),
     isDeleted: false,
@@ -622,4 +625,52 @@ export const sanitizeImportedSchedule = (input, now = Date.now()) => {
     lastModified: now,
     lastSynced: 0,
   };
+  if (input.planitBackupVersion === 1) {
+    imported.taskAutoLinkMode = getTaskAutoLinkMode(input);
+    imported.tasks = sanitizeBackupTasks(input.tasks, imported, now, input)
+      .map(task => ({ ...task, id: generateId() }));
+  }
+  return imported;
+};
+
+const sanitizeBackupTasks = (tasks, schedule, now, source) => {
+  const subjectIds = new Set(schedule.subjects.map(subject => subject.id));
+  const linkIds = new Set(schedule.links.map(link => link.id));
+  return (Array.isArray(tasks) ? tasks : []).slice(0, 5000).flatMap(task => {
+    if (!isPlainObject(task) || task.isDeleted || typeof task.text !== 'string') return [];
+    const text = task.text.slice(0, 10000).replace(/\u0000/g, '').trim();
+    if (!text) return [];
+    const subjectId = subjectIds.has(task.subjectId) ? task.subjectId : null;
+    const rawRef = normalizeLessonRef(task.lessonRef, source.id);
+    const date = rawRef?.date && new Date(`${rawRef.date}T00:00:00`);
+    let lessonRef = null;
+    if (rawRef && rawRef.scheduleId === source.id && /^\d{4}-\d{2}-\d{2}$/.test(rawRef.date || '')
+      && !Number.isNaN(date.getTime()) && getLocalISODate(date) === rawRef.date) {
+      lessonRef = createTaskDateRef(schedule.id, date, subjectId);
+      const occurrence = resolveOccurrenceFromLessonRef(source, rawRef);
+      if (occurrence) {
+        const matches = buildTaskLessonOptions(schedule, { from: date, horizonDays: 1, includePast: true })
+          .filter(candidate => candidate.subjectId === occurrence.subjectId
+            && (occurrence.seriesId ? candidate.seriesId === occurrence.seriesId
+              : candidate.timeInfo.start === occurrence.timeInfo.start && candidate.timeInfo.end === occurrence.timeInfo.end));
+        if (matches.length === 1) lessonRef = createLessonRefFromOccurrence(schedule, matches[0]);
+      }
+    }
+    return [{
+      id: cleanId(task.id) || generateId(), text, subjectId,
+      completed: task.completed === true,
+      createdAt: clampNumber(task.createdAt, 0, now, now),
+      updatedAt: clampNumber(task.updatedAt, 0, now, now),
+      links: (cleanIdArray(task.links, 20) || []).filter(id => linkIds.has(id)),
+      ...(lessonRef ? { lessonRef } : {}),
+    }];
+  });
+};
+
+export const createScheduleBackup = (input, now = Date.now()) => {
+  if (!isPlainObject(input) || !cleanId(input.id)) throw new Error('invalid_shared_schedule');
+  const source = { ...input, schedule: input.schedule ?? [], subjects: input.subjects ?? [] };
+  assertImportShape(source);
+  const schedule = { ...sanitizeScheduleCore(source), id: source.id, taskAutoLinkMode: getTaskAutoLinkMode(source) };
+  return { ...schedule, planitBackupVersion: 1, tasks: sanitizeBackupTasks(source.tasks, schedule, now, source) };
 };

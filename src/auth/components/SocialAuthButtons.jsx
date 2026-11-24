@@ -193,7 +193,7 @@ const SocialAuthButtons = ({ onAuthSuccess, onAuthError, onBeforeAuth, disabled 
           disabled={disabled || !!loadingProvider}
           accessibilityRole="button"
           accessibilityLabel={googleAccessibilityLabel}
-          accessibilityState={{ disabled: disabled || !!loadingProvider, busy: loadingProvider === 'google' }}
+          accessibilityState={{ disabled: disabled || !!loadingProvider, busy: loadingProvider === 'google' }} aria-disabled={disabled || !!loadingProvider} aria-busy={loadingProvider === 'google'}
           activeOpacity={isNativeDisabled ? 1 : 0.7}
         >
           {loadingProvider === 'google' ? (
@@ -221,7 +221,7 @@ const SocialAuthButtons = ({ onAuthSuccess, onAuthError, onBeforeAuth, disabled 
               <View
                 accessibilityRole="button"
                 accessibilityLabel={appleAccessibilityLabel}
-                accessibilityState={{ disabled: true, busy: true }}
+                accessibilityState={{ disabled: true, busy: true }} aria-disabled={true} aria-busy={true}
                 style={[
                 styles.nativeAppleLoading,
                 { backgroundColor: isDark ? '#fff' : '#000' },
@@ -256,7 +256,7 @@ const SocialAuthButtons = ({ onAuthSuccess, onAuthError, onBeforeAuth, disabled 
             disabled={disabled || !!loadingProvider}
             accessibilityRole="button"
             accessibilityLabel={appleAccessibilityLabel}
-            accessibilityState={{ disabled: disabled || !!loadingProvider, busy: loadingProvider === 'apple' }}
+            accessibilityState={{ disabled: disabled || !!loadingProvider, busy: loadingProvider === 'apple' }} aria-disabled={disabled || !!loadingProvider} aria-busy={loadingProvider === 'apple'}
             activeOpacity={isNativeDisabled ? 1 : 0.7}
           >
             {loadingProvider === 'apple' ? (

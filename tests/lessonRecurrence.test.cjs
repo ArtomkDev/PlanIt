@@ -45,6 +45,164 @@ const lesson = (subjectId, startTime = "08:30", endTime = "09:50") => ({
   defaultEndTime: endTime,
 });
 
+const slotSchedule = () => ({ ...createSchedule(), duration: 45, slotDurations: [45, 45, 45, 45], breaks: [10, 10, 10] });
+const batchOptions = overrides => ({
+  dayIndex: 0, weekNumber: 1, lessonIndex: null,
+  lesson: { subjectId: 'math', timeMode: 'slot', slotNumber: 3, room: '203' },
+  slotNumbers: [3, 1, 3], selection: { mode: 'all' }, ...overrides,
+});
+
+test('editing only one cycle week forks its series, leaves other weeks and keeps task links', () => {
+  const schedule = recurrence.applyLessonSlotSelection(slotSchedule(), batchOptions({ slotNumbers: [3] }));
+  const selection = schedule.schedule[0].week1[0].recurrence;
+  schedule.tasks = [1, 2].map(week => ({ id: `task-${week}`, lessonRef: {
+    scheduleId: schedule.id, dayIndex: 0, weekKey: `week${week}`, lessonIndex: 0, seriesId: selection.id, subjectId: 'math',
+  } }));
+  const before = JSON.stringify(schedule);
+  const result = recurrence.applyLessonEdit(schedule, batchOptions({ lessonIndex: 0, slotNumbers: [3],
+    editScope: 'week', editId: 'week-one', selection, previousSelection: selection,
+    lesson: { subjectId: 'math', timeMode: 'slot', slotNumber: 3, room: '305' },
+  }));
+  assert.equal(result.schedule[0].week1[0].room, '305');
+  assert.equal(result.schedule[0].week1[0].recurrence.id, 'week-one');
+  assert.equal(result.schedule[0].week2[0].room, '203');
+  assert.equal(result.schedule[0].week2[0].recurrence.id, selection.id);
+  assert.deepEqual(result.schedule[0].week2[0].recurrence.weeks, [2]);
+  assert.equal(result.tasks[0].lessonRef.seriesId, 'week-one');
+  assert.equal(result.tasks[1].lessonRef.seriesId, selection.id);
+  assert.equal(JSON.stringify(schedule), before);
+});
+
+test('changing a series time preserves the other weeks’ untouched details', () => {
+  const schedule = slotSchedule();
+  const selection = { id: 'math-series', mode: 'all', weeks: [1, 2] };
+  schedule.schedule[0] = { week1: [{ subjectId: 'math', timeMode: 'slot', slotNumber: 1, room: '203', recurrence: selection }],
+    week2: [{ subjectId: 'math', timeMode: 'slot', slotNumber: 1, room: '305', recurrence: selection }] };
+  const result = recurrence.applyLessonEdit(schedule, batchOptions({ lessonIndex: 0, slotNumbers: [3], editScope: 'series',
+    lesson: { subjectId: 'math', timeMode: 'slot', slotNumber: 3, room: '203' }, selection, previousSelection: selection, unchangedFields: ['room'] }));
+  assert.deepEqual([result.schedule[0].week1[0].slotNumber, result.schedule[0].week2[0].slotNumber], [3, 3]);
+  assert.deepEqual([result.schedule[0].week1[0].room, result.schedule[0].week2[0].room], ['203', '305']);
+});
+
+test('editing the whole series changes its selected weeks without adding classes in other weeks', () => {
+  const schedule = recurrence.applyLessonSlotSelection({ ...slotSchedule(), repeat: 4 }, batchOptions({ slotNumbers: [3], selection: { mode: 'selected', weeks: [1, 3] } }));
+  const selection = schedule.schedule[0].week1[0].recurrence;
+  const result = recurrence.applyLessonEdit(schedule, batchOptions({ lessonIndex: 0, slotNumbers: [3],
+    editScope: 'series', selection, previousSelection: selection,
+    lesson: { subjectId: 'math', timeMode: 'slot', slotNumber: 3, room: '305' },
+  }));
+  assert.equal(result.schedule[0].week1[0].room, '305');
+  assert.equal(result.schedule[0].week3[0].room, '305');
+  assert.deepEqual(result.schedule[0].week2, []);
+  assert.deepEqual(result.schedule[0].week4, []);
+});
+
+test('legacy weekly copies can be edited for one week or deleted as a series without deleting another period', () => {
+  const schedule = slotSchedule();
+  for (const week of ['week1', 'week2']) schedule.schedule[0][week] = [
+    { subjectId: 'math', timeMode: 'slot', slotNumber: 1, room: '203' },
+    { subjectId: 'math', timeMode: 'slot', slotNumber: 2, room: '203' },
+  ];
+  const context = recurrence.getLessonSeriesContext(schedule, 0, 1, 0);
+  assert.deepEqual(context.selection.weeks, [1, 2]);
+  const edited = recurrence.applyLessonEdit(schedule, batchOptions({ lessonIndex: 0, slotNumbers: [1], editScope: 'week', editId: 'edited',
+    selection: context.selection, previousSelection: context.selection,
+    lesson: { subjectId: 'math', timeMode: 'slot', slotNumber: 1, room: '305' },
+  }));
+  assert.equal(edited.schedule[0].week1[0].room, '305');
+  assert.equal(edited.schedule[0].week2[0].room, '203');
+  const deleted = recurrence.deleteLessonRecurrence(schedule, { dayIndex: 0, weekNumber: 1, lessonIndex: 0, scope: 'series' });
+  assert.deepEqual(deleted.schedule[0].week1.map(item => item.slotNumber), [2]);
+  assert.deepEqual(deleted.schedule[0].week2.map(item => item.slotNumber), [2]);
+});
+
+test('an unapproved conflict cannot leave behind a split series', () => {
+  const schedule = recurrence.applyLessonSlotSelection(slotSchedule(), batchOptions({ slotNumbers: [1] }));
+  schedule.schedule[0].week1.push({ subjectId: 'physics', timeMode: 'slot', slotNumber: 2 });
+  const selection = schedule.schedule[0].week1[0].recurrence;
+  assert.equal(recurrence.applyLessonEdit(schedule, batchOptions({ lessonIndex: 0, slotNumbers: [2], editScope: 'week', editId: 'split',
+    selection, previousSelection: selection, lesson: { subjectId: 'math', timeMode: 'slot', slotNumber: 2 },
+  })), schedule);
+});
+
+test('editing an existing override keeps the covered weekly class without another replacement prompt', () => {
+  const weekly = recurrence.applyLessonSlotSelection(slotSchedule(), batchOptions({ slotNumbers: [1] }));
+  const schedule = recurrence.applyLessonRecurrence(weekly, {
+    dayIndex: 0, weekNumber: 1, lessonIndex: null,
+    lesson: { subjectId: 'physics', timeMode: 'slot', slotNumber: 1 },
+    selection: { mode: 'selected', weeks: [1] },
+  });
+  const selection = schedule.schedule[0].week1[0].recurrence;
+  const options = batchOptions({ lessonIndex: 0, slotNumbers: [1], editScope: 'week', editId: 'split', selection, previousSelection: selection,
+    lesson: { subjectId: 'physics', timeMode: 'slot', slotNumber: 1, room: '305' },
+  });
+  assert.deepEqual(recurrence.applyLessonEdit(schedule, { ...options, preview: true }).conflicts, []);
+  const edited = recurrence.applyLessonEdit(schedule, options);
+  assert.equal(edited.schedule[0].week1[0].room, '305');
+  assert.equal(edited.schedule[0].week2[0].subjectId, 'math');
+  const restored = recurrence.deleteLessonRecurrence(edited, { dayIndex: 0, weekNumber: 1, lessonIndex: 0, scope: 'occurrence' });
+  assert.equal(restored.schedule[0].week1[0].subjectId, 'math');
+});
+
+test('multiple slots create separate weekly series without changing the lesson data format', () => {
+  const schedule = slotSchedule();
+  const before = JSON.stringify(schedule);
+  const result = recurrence.applyLessonSlotSelection(schedule, batchOptions());
+  for (const week of ['week1', 'week2']) {
+    assert.deepEqual(result.schedule[0][week].map(item => item.slotNumber), [1, 3]);
+    assert.ok(result.schedule[0][week].every(item => item.room === '203' && !('slotNumbers' in item)));
+  }
+  const [first, third] = result.schedule[0].week1;
+  assert.notEqual(first.recurrence.id, third.recurrence.id);
+  assert.equal(first.recurrence.id, result.schedule[0].week2[0].recurrence.id);
+  assert.equal(third.recurrence.id, result.schedule[0].week2[1].recurrence.id);
+  assert.equal(JSON.stringify(schedule), before);
+});
+
+test('editing a class and adding another slot retains the original series and task link', () => {
+  const schedule = recurrence.applyLessonSlotSelection(slotSchedule(), batchOptions({ slotNumbers: [3] }));
+  const original = schedule.schedule[0].week1[0];
+  schedule.tasks = [{ id: 'task', lessonRef: { scheduleId: schedule.id, date: '2026-11-23', dayIndex: 0, weekKey: 'week1', lessonIndex: 0, subjectId: 'math', seriesId: original.recurrence.id } }];
+  const result = recurrence.applyLessonSlotSelection(schedule, batchOptions({
+    lessonIndex: 0, slotNumbers: [3, 1],
+    selection: original.recurrence, previousSelection: original.recurrence,
+  }));
+  assert.equal(result.schedule[0].week1[1].recurrence.id, original.recurrence.id);
+  assert.equal(result.tasks[0].lessonRef.seriesId, original.recurrence.id);
+  assert.equal(result.tasks[0].lessonRef.lessonIndex, 1);
+  const edited = recurrence.applyLessonRecurrence(result, {
+    dayIndex: 0, weekNumber: 1, lessonIndex: 1,
+    lesson: { ...result.schedule[0].week1[1], room: '305' },
+    selection: original.recurrence, previousSelection: original.recurrence,
+  });
+  assert.deepEqual(edited.schedule[0].week1.map(item => item.room), ['203', '305']);
+});
+
+test('an unconfirmed occupied slot blocks the entire selection and replacement affects only selected weeks', () => {
+  const schedule = recurrence.applyLessonSlotSelection(slotSchedule(), batchOptions({ slotNumbers: [2] }));
+  const options = batchOptions({ slotNumbers: [1, 2], lesson: { subjectId: 'physics', timeMode: 'slot' }, selection: { mode: 'selected', weeks: [2] } });
+  assert.equal(recurrence.applyLessonSlotSelection(schedule, options), schedule);
+  const result = recurrence.applyLessonSlotSelection(schedule, { ...options, conflictActions: { 2: 'replace' } });
+  assert.deepEqual(result.schedule[0].week1.map(item => item.subjectId), ['math']);
+  assert.deepEqual(result.schedule[0].week2.map(item => [item.subjectId, item.slotNumber]), [['physics', 1], ['physics', 2]]);
+});
+
+test('empty, missing and invalid slots cannot partially save a batch', () => {
+  const schedule = slotSchedule();
+  for (const slotNumbers of [[], [1, 0], [1, 5], [1, NaN]]) {
+    assert.equal(recurrence.applyLessonSlotSelection(schedule, batchOptions({ slotNumbers })), schedule);
+  }
+});
+
+test('swapping is available for one selected slot and cannot move a conflict into another selected slot', () => {
+  const schedule = recurrence.applyLessonSlotSelection(slotSchedule(), batchOptions({ slotNumbers: [2] }));
+  const options = batchOptions({ slotNumbers: [2], lesson: { subjectId: 'physics', timeMode: 'slot' },
+    conflictActions: { 2: 'swap' }, swapTiming: { timeMode: 'slot', slotNumber: 1 } });
+  assert.equal(recurrence.applyLessonSlotSelection(schedule, { ...options, slotNumbers: [2, 1] }), schedule);
+  const result = recurrence.applyLessonSlotSelection(schedule, options);
+  assert.deepEqual(result.schedule[0].week1.map(item => [item.subjectId, item.slotNumber]), [['math', 1], ['physics', 2]]);
+});
+
 test("new lessons repeat every week by default", () => {
   const schedule = createSchedule();
   const selection = recurrence.getLessonRecurrenceSelection(
@@ -491,4 +649,25 @@ test("different series at the same occurrence index are not the same task refere
     base,
     { ...base, seriesId: "series-a" },
   ), true);
+});
+
+
+test('task lesson times follow slot changes after persistence without changing the task content', () => {
+  const schedule = { ...slotSchedule(), starting_week: '2026-11-02T00:00:00',
+    schedule: [{ week1: [{ subjectId: 'math', timeMode: 'slot', slotNumber: 1 }], week2: [] }],
+    tasks: [{ id: 'task', text: 'Зробити вправу', completed: false, lessonRef: { scheduleId: 'schedule-1', subjectId: 'math',
+      date: '2026-11-02', weekKey: 'week1', dayIndex: 0, lessonIndex: 0, start: '08:30', end: '09:15' } }],
+  };
+  const original = JSON.stringify(schedule);
+  const changed = JSON.parse(JSON.stringify({ ...schedule, start_time: '09:01', slotDurations: [90, 45] }));
+  const result = taskLessonLinking.refreshScheduleTaskRefs(changed);
+  assert.equal(result.tasks[0].lessonRef.start, '09:01');
+  assert.equal(result.tasks[0].lessonRef.end, '10:31');
+  assert.equal(result.tasks[0].text, 'Зробити вправу');
+  assert.equal(result.tasks[0].completed, false);
+  assert.equal(JSON.stringify(schedule), original);
+  assert.equal(taskLessonLinking.refreshScheduleTaskRefs(result), result);
+  assert.equal(taskLessonLinking.refreshTaskLessonRef(changed, { text: 'Date only', lessonRef: { scheduleId: changed.id, date: '2026-11-02' } }).text, 'Date only');
+  const foreign = { ...schedule.tasks[0], lessonRef: { ...schedule.tasks[0].lessonRef, scheduleId: 'other' } };
+  assert.equal(taskLessonLinking.refreshTaskLessonRef(changed, foreign), foreign);
 });

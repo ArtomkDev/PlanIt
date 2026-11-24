@@ -20,7 +20,7 @@ function load(relative) {
   return mod.exports;
 }
 const time = load('src/utils/scheduleTime.js');
-const { deleteScheduleLesson } = load('src/utils/scheduleDeletion.js');
+const { deleteScheduleLesson, deleteLessonsAfterSlot } = load('src/utils/scheduleDeletion.js');
 const { applyLessonRecurrence } = load('src/utils/lessonRecurrence.js');
 const { parseRealSchedule } = load('src/widgets/scheduleCore.js');
 const slot = number => ({ subjectId: 'math', timeMode: 'slot', slotNumber: number });
@@ -268,6 +268,39 @@ test('an overflowing timetable can be repaired by moving the first start earlier
   const repaired = time.updateScheduleSlotTime(s, 0, 'start', '20:00');
   assert.equal(slotsFor(repaired).at(-1).end, '23:25');
   assert.deepEqual(repaired.slotDurations, [45, 60, 80]);
+});
+
+test('a timetable past midnight keeps its real times, marks what does not fit and can be repaired slot by slot', () => {
+  const s = { ...flexibleSchedule([]), start_time: '22:00' };
+  const layout = time.describeScheduleSlots(s.start_time, s.breaks, s.slotDurations);
+  assert.deepEqual(layout.map(item => [item.start, item.end, item.overflow]),
+    [['22:00', '22:45', false], ['22:45', '23:45', false], ['00:05', '01:25', true]]);
+  assert.deepEqual(slotsFor(s), []);
+  assert.equal(time.updateScheduleSlotTime(s, 0, 'start', '22:30'), null, 'an edit cannot push another slot past midnight');
+  const shorter = time.updateScheduleSlotTime(s, 1, 'end', '23:00');
+  assert.deepEqual(shorter.slotDurations, [45, 15, 80]);
+  assert.deepEqual(slotsFor(shorter), [], 'the third slot still ends after midnight');
+  const repaired = time.updateScheduleSlotTime(shorter, 2, 'end', '23:59');
+  assert.equal(slotsFor(repaired).at(-1).end, '23:59');
+  const invalid = time.describeScheduleSlots('08:30', [0, ''], [45, 60, 80]);
+  assert.deepEqual(invalid.map(item => item.start), ['08:30', '09:15', null]);
+  assert.equal(invalid[1].breakValid, false);
+});
+
+test('removing slots deletes their classes in every week and keeps task links on the classes that stay', () => {
+  const series = { ...slot(3), recurrence: { id: 'r', mode: 'all' } };
+  const s = {
+    ...flexibleSchedule([]), schedule: [{ week1: [series, slot(1)], week2: [series, slot(2)] }],
+    tasks: [{ id: 'kept', lessonRef: { scheduleId: 's', dayIndex: 0, weekKey: 'week1', lessonIndex: 1 } },
+      { id: 'gone', lessonRef: { scheduleId: 's', dayIndex: 0, weekKey: 'week2', lessonIndex: 0 } }],
+  };
+  const next = deleteLessonsAfterSlot(s, 2);
+  assert.deepEqual(next.schedule[0].week1.map(lesson => lesson.slotNumber), [1]);
+  assert.deepEqual(next.schedule[0].week2.map(lesson => lesson.slotNumber), [2]);
+  assert.equal(next.tasks[0].lessonRef.lessonIndex, 0);
+  assert.equal(next.tasks[1].lessonRef, undefined);
+  assert.equal(deleteLessonsAfterSlot(s, 3), s);
+  assert.equal(deleteLessonsAfterSlot(null, 1), null);
 });
 
 test('notifications, widgets, prepared days and recurrence conflicts use the same flexible times', () => {

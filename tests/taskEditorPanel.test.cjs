@@ -38,10 +38,10 @@ const schedule = {
   links: [{ id: 'docs', name: 'Docs', url: 'https://example.com' }],
 };
 
-async function mount(t, { presentation = 'panel', task = { id: 't1', text: 'Read chapter', subjectId: 'math' }, platform = 'web', subjects, ...props } = {}) {
+async function mount(t, { presentation = 'panel', task = { id: 't1', text: 'Read chapter', subjectId: 'math' }, platform = 'web', subjects, leaveDecisions = [], ...props } = {}) {
   const haptics = [];
   const source = subjects ? { ...schedule, subjects } : schedule;
-  const calls = { saved: [], deleted: [], closed: [], confirms: [] };
+  const calls = { saved: [], deleted: [], closed: [], confirms: [], choices: [], navigation: [] };
   class Value {
     constructor(value) { this.value = value; }
     setValue(value) { this.value = value; }
@@ -59,6 +59,7 @@ async function mount(t, { presentation = 'panel', task = { id: 't1', text: 'Read
     },
     'phosphor-react-native': new Proxy({}, { get: (_target, name) => name === '__esModule' ? false : name }),
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ bottom: 20 }) },
+    '@react-navigation/native': { useNavigation: () => ({ dispatch: action => calls.navigation.push(action) }), usePreventRemove() {} },
     'expo-crypto': { randomUUID: () => 'generated' },
     '../../../components/ui/AppTextInput': 'Input',
     '../../../components/CalendarSheet/CalendarSheet': 'Calendar',
@@ -76,7 +77,7 @@ async function mount(t, { presentation = 'panel', task = { id: 't1', text: 'Read
       useScheduleData: () => ({ global: { theme: ['light', 'blue'], fileLibrary: [] }, schedule: source, schedules: [source], lang: 'en', user: null }),
       useScheduleActions: () => ({ setGlobalDraft() {} }),
     },
-    '../../../context/AppDialogContext': { useAppDialog: () => ({ confirm: async options => { calls.confirms.push(options); return true; }, alert() {} }) },
+    '../../../context/AppDialogContext': { useAppDialog: () => ({ confirm: async options => { calls.confirms.push(options); return true; }, choose: async options => { calls.choices.push(options); return leaveDecisions.shift() ?? null; }, alert() {} }) },
     '../../../config/subjectIcons': { getIconComponent: () => null },
     '../../../utils/haptics': { triggerHaptic: name => haptics.push(name) },
     '../../../hooks/useReducedMotionPreference': () => false,
@@ -169,6 +170,40 @@ test('a new task has no delete button and cannot be saved without text', async t
   assert.deepEqual(buttons.map(element => element.props.label), [tr('common.save')]);
   assert.equal(buttons[0].props.disabled, true);
   assert.equal(ui.panel().props.focusKey, null, 'a new task starts in its text field instead of focusing the panel');
+});
+
+test('closing a changed task keeps the draft on cancel and discards only after an explicit choice', async t => {
+  let guard;
+  const ui = await mount(t, { leaveDecisions: [null, 'discard'], onLeaveGuardChange: value => { guard = value; } });
+  const input = () => ui.tree.root.findAllByType('Input').find(node => node.props.multiline);
+  await act(async () => input().props.onChangeText('Updated chapter'));
+  await act(async () => ui.panel().props.onClose());
+  assert.deepEqual(ui.calls.closed, []);
+  assert.equal(input().props.value, 'Updated chapter');
+  assert.deepEqual(ui.calls.choices[0].options.map(option => option.value), ['save', 'discard']);
+  let allowed;
+  await act(async () => { allowed = await guard(); });
+  assert.equal(allowed, true, 'switching to another task uses the same discard decision');
+  assert.deepEqual(ui.calls.saved, []);
+});
+
+test('the close confirmation saves the current task before closing', async t => {
+  const ui = await mount(t, { leaveDecisions: ['save'] });
+  const input = ui.tree.root.findAllByType('Input').find(node => node.props.multiline);
+  await act(async () => input.props.onChangeText('Changed task'));
+  await act(async () => ui.panel().props.onClose());
+  assert.equal(ui.calls.saved.length, 1);
+  assert.equal(ui.calls.saved[0].task.text, 'Changed task');
+  assert.equal(ui.calls.saved[0].task.subjectId, 'math');
+  assert.deepEqual(ui.calls.closed, ['close']);
+});
+
+test('a quick-add draft is unsaved even before editing its prefilled text', async t => {
+  const ui = await mount(t, { task: { text: 'Quick draft' }, leaveDecisions: [null] });
+  await act(async () => ui.panel().props.onClose());
+  assert.equal(ui.calls.choices.length, 1);
+  assert.deepEqual(ui.calls.closed, []);
+  assert.equal(ui.tree.root.findAllByType('Input').find(node => node.props.multiline).props.value, 'Quick draft');
 });
 
 test('the panel takes focus for an existing task and each screen it moves to', async t => {

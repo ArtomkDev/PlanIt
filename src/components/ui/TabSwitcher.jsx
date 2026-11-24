@@ -1,8 +1,30 @@
 import React, { useLayoutEffect, useRef, useState } from "react";
 import { View, Text, TouchableOpacity, StyleSheet, Animated, Easing, Platform } from "react-native";
 import { triggerHaptic } from "../../utils/haptics";
+import { toAriaKeyShortcuts } from "../../utils/keyShortcuts";
+import { useHoverTip } from "./HoverTip";
 import useReducedMotionPreference from "../../hooks/useReducedMotionPreference";
 import { CONTROL_HEIGHT, RADIUS } from "../../config/uiTokens";
+
+// A tab's `shortcut` names the key that picks it; on the web a hover shows it.
+function SwitcherTab({ tab, isActive, themeColors, children, ...props }) {
+  const hoverTip = useHoverTip({ shortcut: tab.shortcut, themeColors });
+  return (
+    <TouchableOpacity
+      accessibilityRole="tab"
+      accessibilityLabel={tab.label}
+      accessibilityState={{ selected: isActive }}
+      aria-selected={isActive}
+      aria-keyshortcuts={toAriaKeyShortcuts(tab.shortcut)}
+      {...(Platform.OS === "web" && !isActive ? { dataSet: { planitHover: "row" } } : {})}
+      {...hoverTip.hoverProps}
+      {...props}
+    >
+      {children}
+      {hoverTip.tip}
+    </TouchableOpacity>
+  );
+}
 
 export default function TabSwitcher({
   tabs,
@@ -105,12 +127,10 @@ export default function TabSwitcher({
       {tabs.map((tab) => {
         const isActive = activeTab === tab.id;
         return (
-          <TouchableOpacity
-            accessibilityRole="tab"
-            accessibilityLabel={tab.label}
-            accessibilityState={{ selected: isActive }}
-            aria-selected={isActive}
-            {...(Platform.OS === "web" && !isActive ? { dataSet: { planitHover: "row" } } : {})}
+          <SwitcherTab
+            tab={tab}
+            isActive={isActive}
+            themeColors={themeColors}
             key={`${tabsKey}:${tab.id}`}
             onLayout={(event) => handleTabLayout(tab.id, event)}
             style={[styles.tab, toolbar && styles.toolbarTab, isActive && !activeLayout && { backgroundColor: bgColorActive }]}
@@ -130,7 +150,7 @@ export default function TabSwitcher({
                 {tab.label}
               </Text>
             </View>
-          </TouchableOpacity>
+          </SwitcherTab>
         );
       })}
     </View>

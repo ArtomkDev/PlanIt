@@ -181,6 +181,33 @@ const updateTaskAfterLessonDeletion = (task, scheduleId, dayIndex, weekKey, less
   return task;
 };
 
+const findLessonAfterSlot = (schedule, slotCount) => {
+  for (const [dayIndex, day] of schedule.schedule.entries()) {
+    for (const [weekKey, lessons] of Object.entries(day || {})) {
+      if (!/^week\d+$/.test(weekKey) || !Array.isArray(lessons)) continue;
+      const lessonIndex = lessons.findIndex((lesson) => lesson?.timeMode === "slot" && lesson.slotNumber > slotCount);
+      if (lessonIndex >= 0) return { dayIndex, weekKey, lessonIndex };
+    }
+  }
+  return null;
+};
+
+// Deletes every class placed after slot `slotCount`, one occurrence at a time so series, overrides and task links stay consistent.
+// Pass the schedule with the timing those classes were placed in, before its slots are removed.
+export const deleteLessonsAfterSlot = (schedule, slotCount) => {
+  if (!Array.isArray(schedule?.schedule)) return schedule;
+  const countLessons = (source) => source.schedule.reduce((total, day) => total + Object.entries(day || {})
+    .reduce((sum, [key, lessons]) => sum + (/^week\d+$/.test(key) && Array.isArray(lessons) ? lessons.length : 0), 0), 0);
+  let next = schedule;
+  // Restoring an override can bring back a class that was hidden behind the deleted one, so allow a second pass per class.
+  for (let remaining = countLessons(schedule) * 2; remaining > 0; remaining -= 1) {
+    const target = findLessonAfterSlot(next, slotCount);
+    if (!target) return next;
+    next = deleteScheduleLesson(next, target.dayIndex, target.weekKey, target.lessonIndex, "occurrence");
+  }
+  return next;
+};
+
 export const deleteScheduleLesson = (schedule, dayIndex, weekKey, lessonIndex, scope = "occurrence") => {
   const weekMatch = String(weekKey || "").match(/^week(\d+)$/);
   const recurringResult = weekMatch
