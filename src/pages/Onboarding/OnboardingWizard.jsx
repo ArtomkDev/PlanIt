@@ -8,19 +8,20 @@ import GradientBackground from '../../components/ui/GradientBackground';
 import {
   CalendarDots, Clock,
   HandWaving, PencilSimple, CaretLeft,
-  CaretRight, Check, Bell, DownloadSimple
+  CaretRight, Check, Bell, DownloadSimple, ArrowCounterClockwise
 } from 'phosphor-react-native';
 
 import { useScheduleActions, useScheduleData } from '../../context/ScheduleProvider';
 import { useAppDialog } from '../../context/AppDialogContext';
 import { t } from '../../utils/i18n';
-import { DEFAULT_SCHEDULE_NAME_KEY } from '../../utils/scheduleDisplay';
+import { DEFAULT_SCHEDULE_NAME_KEY, getScheduleDisplayName } from '../../utils/scheduleDisplay';
 import themes from '../../config/themes';
 import defaultSchedule from '../../config/defaultSchedule';
 import AppBlur from '../../components/ui/AppBlur';
 import AppButton from '../../components/ui/AppButton';
 import TabSwitcher from '../../components/ui/TabSwitcher';
 import IconButton from '../../components/ui/IconButton';
+import SettingsRow from '../../components/ui/SettingsKit/SettingsRow';
 import { CONTROL_HEIGHT, RADIUS, SPACE, TYPE } from '../../config/uiTokens';
 import ScheduleIdentityEditor from '../../components/ScheduleIdentityEditor';
 import ScheduleCycleEditor from '../../components/ScheduleCycleEditor';
@@ -62,9 +63,13 @@ export default function OnboardingWizard({ onImportSchedule, onLayout }) {
   const width = wide ? Math.min(560, Math.round(availableWidth * 0.44)) : availableWidth;
   const reduceMotion = useReducedMotionPreference();
   const colorScheme = useColorScheme();
-  const { lang, global } = useScheduleData();
+  const { lang, global, deletedSchedules = [] } = useScheduleData();
   const dialog = useAppDialog();
-  const { addSchedule, setGlobalDraft } = useScheduleActions();
+  const { addSchedule, setGlobalDraft, restoreSchedule } = useScheduleActions();
+  const [restoringId, setRestoringId] = useState(null);
+  const restoringRef = useRef(false);
+  const restorable = useMemo(() => [...deletedSchedules]
+    .sort((a, b) => (b.deletedAt || 0) - (a.deletedAt || 0)), [deletedSchedules]);
 
   const rawTheme = global?.theme?.[0];
   const defaultMode = colorScheme === 'dark' ? 'dark' : 'light';
@@ -161,6 +166,22 @@ export default function OnboardingWizard({ onImportSchedule, onLayout }) {
     triggerHaptic('open');
     onImportSchedule?.();
   }, [onImportSchedule]);
+
+  const handleRestore = async (scheduleId) => {
+    if (restoringRef.current) return;
+    restoringRef.current = true;
+    setRestoringId(scheduleId);
+    try {
+      await restoreSchedule(scheduleId);
+      triggerHaptic('success');
+    } catch {
+      triggerHaptic('error');
+      dialog.alert({ title: t('common.error', lang), message: t('common.action_failed', lang) });
+    } finally {
+      restoringRef.current = false;
+      setRestoringId(null);
+    }
+  };
 
   const handleFinishRef = useRef();
   const navigateToStepRef = useRef();
@@ -347,6 +368,24 @@ export default function OnboardingWizard({ onImportSchedule, onLayout }) {
         </View>
         <CaretRight size={20} color={themeColors.accentTextColor} weight="bold" />
       </TouchableOpacity>
+      {restorable.length > 0 && (
+        <View style={styles.restoreSection} testID="onboarding-deleted-schedules">
+          <Text accessibilityRole="header" style={[styles.restoreTitle, { color: themeColors.textColor2 }]}>
+            {t('settings.schedule_switcher.deleted_schedules', lang)}
+          </Text>
+          {restorable.map(item => (
+            <SettingsRow
+              key={item.id}
+              icon={ArrowCounterClockwise}
+              label={t('settings.schedule_switcher.restore_schedule', lang, { name: getScheduleDisplayName(item, lang) })}
+              onPress={() => handleRestore(item.id)}
+              themeColors={themeColors}
+              showCaret={false}
+              disabled={!!restoringId}
+            />
+          ))}
+        </View>
+      )}
       {__DEV__ && (
         <View style={styles.devTools}>
           {React.createElement(require('../../components/development/CreateTestScheduleButton').default, { themeColors })}
@@ -530,6 +569,8 @@ export default function OnboardingWizard({ onImportSchedule, onLayout }) {
           pointerEvents={showNavButtons ? 'auto' : 'none'}
           accessibilityElementsHidden={!showNavButtons}
           importantForAccessibility={showNavButtons ? 'auto' : 'no-hide-descendants'}
+          aria-hidden={!showNavButtons}
+          {...(Platform.OS === 'web' ? { inert: !showNavButtons } : {})}
         >
           <View style={StyleSheet.absoluteFill}>
             <AppBlur style={StyleSheet.absoluteFill} />
@@ -612,6 +653,8 @@ const styles = StyleSheet.create({
   importScheduleText: { flex: 1, paddingRight: 10 },
   importScheduleTitle: { fontSize: 16, fontWeight: '800', marginBottom: 4 },
   importScheduleDesc: { fontSize: 13, lineHeight: 18 },
+  restoreSection: { width: '100%', marginTop: 24, gap: 8 },
+  restoreTitle: { fontSize: 13, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.5 },
   devTools: { width: '100%', marginTop: 16 },
   bottomNavContainer: { alignItems: 'center', paddingHorizontal: CONTENT_GUTTER, paddingTop: 16, paddingBottom: Platform.OS === 'ios' ? 36 : 20, borderTopWidth: StyleSheet.hairlineWidth, position: 'absolute', bottom: 0, left: 0, right: 0, backgroundColor: 'transparent', overflow: 'hidden' },
   navRow: { flexDirection: 'row', alignItems: 'center', width: '100%', maxWidth: CONTENT_MAX_WIDTH },

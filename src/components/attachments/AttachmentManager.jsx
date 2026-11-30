@@ -132,7 +132,7 @@ export default function AttachmentManager({
           try {
             return [attachment.id, await getAttachmentCacheState(attachment)];
           } catch (error) {
-            return [attachment.id, { status: "remote", uri: attachment.downloadURL || attachment.url || null }];
+            return [attachment.id, { status: "remote", uri: attachment.storagePath ? null : attachment.downloadURL || attachment.url || null }];
           }
         })
       );

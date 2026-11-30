@@ -94,6 +94,26 @@ test('an animation finishing after autosave UI unmount cannot leave a timer', as
   assert.equal(ui.timers.size, 0);
 });
 
+test('a schedule colour on its own tint stays readable as text in every theme', () => {
+  const { getReadableTextColor } = load('src/config/themes.js');
+  for (const mode of ['light', 'dark', 'oled']) {
+    const colors = themes.getColors(mode, 'blue');
+    for (const color of [...Object.values(themes.accentColors), '#FFFFFF', '#000000']) {
+      const tint = tinycolor.mix(tinycolor.mix(colors.backgroundColor, color, 10), color, 16).toHexString();
+      const text = getReadableTextColor(color, [tint], colors.textColor);
+      assert.ok(tinycolor.readability(text, tint) >= 4.5, `${mode} ${color} on ${tint}`);
+    }
+  }
+});
+
+test('a schedule without an icon shows the first letter or digit of its name', () => {
+  const { getFallbackLetter } = load('src/components/ScheduleIcon.jsx', { 'react-native': { StyleSheet: { create: x => x } }, '../config/subjectIcons': { getIconComponent: () => null } });
+  assert.equal(getFallbackLetter('[DEV] ІПЗ-23'), 'D');
+  assert.equal(getFallbackLetter('«основи» права'), 'О');
+  assert.equal(getFallbackLetter('📚 11-Б'), '1');
+  assert.equal(getFallbackLetter('  '), '•');
+});
+
 for (const mode of ['light', 'dark', 'oled']) {
   test(`${mode} themes preserve the exact chosen accent and readable button labels, including custom colors`, () => {
     for (const accent of [...Object.keys(themes.accentColors), '#FFFFFF', '#000000', '#808080', '#ffcc00', '#C00060']) {
@@ -122,7 +142,7 @@ async function mountProvider(t, options = {}) {
   const writes = [], prefsWrites = [];
   let appStateListener;
   const mocks = {
-    'react-native': { Platform: { OS: 'ios' }, useColorScheme: () => 'light', AppState: { addEventListener: (_event, listener) => { appStateListener = listener; return { remove() {} }; } } },
+    'react-native': { Platform: { OS: options.platform || 'ios' }, useColorScheme: () => 'light', AppState: { addEventListener: (_event, listener) => { appStateListener = listener; return { remove() {} }; } } },
     '@react-native-community/netinfo': { addEventListener(callback) { callback({ isConnected: options.online === true }); return () => {}; } },
     'firebase/auth': { signOut: async () => {} },
     '@react-native-async-storage/async-storage': { removeItem: async () => {} },
@@ -131,7 +151,8 @@ async function mountProvider(t, options = {}) {
     '../config/firestore': {
       getScheduleFromServer: (...args) => options.readCloud?.(...args) ?? Promise.resolve(null),
       subscribeToSchedule: (...args) => options.subscribe?.(...args) ?? (() => {}),
-      saveSchedule: (...args) => options.saveCloud?.(...args) ?? Promise.resolve(), resetUserSchedules: async () => {}, updateDeviceSyncTimeAndCleanUp: async () => {},
+      saveSchedule: (...args) => options.saveCloud?.(...args) ?? Promise.resolve(), resetUserSchedules: async () => {},
+      updateDeviceSyncTimeAndCleanUp: async (...args) => options.confirmSync?.(...args),
     },
     '../utils/storage': {
       getDevicePrefs: options.readPrefs || (async () => ({ language: 'uk', theme: ['light', 'blue'], blur: true, navigationStyle: 'classic', navigationLabels: true, navigationAnimations: true, hapticsEnabled: true, currentScheduleId: 'existing' })),
@@ -147,7 +168,10 @@ async function mountProvider(t, options = {}) {
     '../hooks/useAppLanguage': () => ({ lang: 'uk', isLangLoading: false }),
     '../utils/deviceService': { syncCurrentDeviceLanguage: async () => {} },
     '../utils/haptics': { setHapticsEnabled() {} },
-    '../services/attachmentService': { deleteCloudAttachmentObject: (...args) => options.deleteCloudFile?.(...args), getScheduleAttachmentFiles: () => [] },
+    '../services/attachmentService': {
+      deleteCloudAttachmentObject: (...args) => options.deleteCloudFile?.(...args),
+      isCloudAttachmentReferenced: (data, file) => data?.global?.fileLibrary?.some(item => item.storagePath === file.storagePath),
+    },
     '../utils/analytics/crashlytics': { logCrashlyticsError() {} },
     '../widgets/widgetService': { getWidgetSelectedScheduleId: async () => null, setWidgetSelectedScheduleId: async () => {}, syncScheduleToWidget: async () => {} },
     '../services/notificationService': { cancelScheduleNotifications: async () => {}, reconcileScheduleNotifications: async () => {} },
@@ -170,6 +194,33 @@ const gate = () => {
   const promise = new Promise(done => { resolve = done; });
   return { promise, resolve };
 };
+
+test('guest web edits start saving on commit and protect reload until the local write finishes', async t => {
+  const previousWindow = globalThis.window;
+  const browser = new EventTarget();
+  globalThis.window = browser;
+  t.after(() => {
+    if (previousWindow === undefined) delete globalThis.window;
+    else globalThis.window = previousWindow;
+  });
+  const write = gate();
+  const provider = await mountProvider(t, {
+    guest: true, platform: 'web', readLocal: async () => fixture(),
+    writeLocal: data => data.schedules[0]?.name === 'Saved from the web' ? write.promise : undefined,
+  });
+  const reload = () => browser.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+  assert.equal(reload(), true, 'an untouched schedule does not block reload');
+
+  await act(async () => provider.state().setData(previous => ({
+    ...previous, schedules: previous.schedules.map(schedule => ({ ...schedule, name: 'Saved from the web' })),
+  })));
+  assert.equal(provider.writes.at(-1).scope, null);
+  assert.equal(provider.writes.at(-1).data.schedules[0].name, 'Saved from the web');
+  assert.equal(reload(), false, 'an in-flight write protects the edited schedule');
+
+  await act(async () => write.resolve());
+  assert.equal(reload(), true, 'the protection ends once the write completes');
+});
 
 test('automatic lesson-day preference survives unrelated edits and is saved on the device', async t => {
   const provider = await mountProvider(t, {
@@ -339,6 +390,47 @@ test('refreshing the same account does not reload or replace an unsaved draft', 
   assert.equal(provider.state().schedule.name, 'Still editing');
 });
 
+test('a rejected attachment reference preserves the exact draft on the device', async t => {
+  const provider = await mountProvider(t, {
+    online: true,
+    readLocal: async () => fixture(),
+    saveCloud: async () => {
+      throw Object.assign(new Error('Attachment unavailable'), { code: 'sync/attachment-unavailable' });
+    },
+  });
+  const tasks = [{ id: 'task', text: 'Keep this change', attachments: [{ fileId: 'removed-file' }] }];
+  await act(async () => provider.state().setScheduleDraft(prev => ({ ...prev, tasks })));
+  await act(async () => assert.equal(await provider.state().saveNow(true), false));
+  assert.deepEqual(provider.writes.at(-1).data.schedules[0].tasks, tasks);
+  assert.deepEqual(provider.state().schedule.tasks, tasks);
+  assert.match(provider.state().error, /^Вкладення недоступне\./);
+  assert.equal(provider.state().isDirty, true);
+});
+
+test('a server snapshot advances the device watermark only after the local copy is durable', async t => {
+  const options = {
+    online: true,
+    readLocal: async () => fixture(),
+    failWrite: true,
+  };
+  let deliver;
+  let confirmed = 0;
+  options.subscribe = (_uid, callback) => { deliver = callback; return () => {}; };
+  options.confirmSync = () => { confirmed++; };
+  const provider = await mountProvider(t, options);
+  const cloud = fixture();
+  cloud.schedules[0] = { ...cloud.schedules[0], name: 'Server change', version: 2, baseVersion: 2, lastModified: 2, lastSynced: 2 };
+
+  await act(async () => deliver(cloud, false));
+  assert.equal(provider.state().error, 'Disk unavailable');
+  assert.equal(confirmed, 0);
+
+  options.failWrite = false;
+  await act(async () => deliver(cloud, false));
+  assert.equal(provider.writes.at(-1).data.schedules[0].name, 'Server change');
+  assert.equal(confirmed, 1);
+});
+
 function captureAttachmentCleanup(t) {
   const callbacks = [];
   const originalSet = global.setTimeout;
@@ -362,6 +454,7 @@ test('attachment cloud deletion waits for a server-confirmed clean draft', async
   const removed = [];
   const provider = await mountProvider(t, {
     online: true, readLocal: async () => initial,
+    readCloud: async () => initial,
     subscribe: (_uid, callback) => { deliver = callback; return () => {}; },
     deleteCloudFile: async file => removed.push(file.storagePath),
   });
@@ -399,6 +492,7 @@ test('a failed cloud cleanup keeps its durable intent and retries with backoff',
   let deliver;
   const provider = await mountProvider(t, {
     online: true, readLocal: async () => initial,
+    readCloud: async () => initial,
     subscribe: (_uid, callback) => { deliver = callback; return () => {}; },
     deleteCloudFile: async () => { throw new Error('Offline'); },
   });
@@ -406,6 +500,24 @@ test('a failed cloud cleanup keeps its durable intent and retries with backoff',
   await act(async () => timers.at(-1).callback());
   assert.equal(provider.state().global.attachmentDeletionQueue.length, 1);
   assert.equal(timers.at(-1).delay, 30000);
+});
+
+test('attachment cleanup retains bytes referenced by a newer cloud snapshot', async t => {
+  const timers = captureAttachmentCleanup(t);
+  const initial = fixture();
+  const storagePath = 'users/user-1/attachments/file/old/document.pdf';
+  initial.global.attachmentDeletionQueue = [{ storagePath }];
+  const cloud = { ...initial, global: { ...initial.global, fileLibrary: [{ id: 'restored', storagePath }] } };
+  let deliver;
+  let removed = 0;
+  await mountProvider(t, {
+    online: true, readLocal: async () => initial, readCloud: async () => cloud,
+    subscribe: (_uid, callback) => { deliver = callback; return () => {}; },
+    deleteCloudFile: async () => { removed++; },
+  });
+  await act(async () => deliver(initial, false));
+  await act(async () => timers.at(-1).callback());
+  assert.equal(removed, 0);
 });
 
 test('a queued attachment path from another account is never deleted', async t => {
@@ -717,10 +829,15 @@ async function mountImport(t, fetchSharedSchedule, initialCode = '', platform = 
     'expo-file-system/legacy': fileMocks.files || {},
     'phosphor-react-native': { DownloadSimple: 'Download', FileArrowUp: 'FileArrowUp', X: 'Close' },
     '../../context/ScheduleProvider': {
-      useScheduleData: () => ({ global: {}, lang: 'uk' }),
-      useScheduleActions: () => ({ addSchedule: value => added.push(value), setGlobalDraft: updater => active.push(updater({}).currentScheduleId) }),
+      useScheduleData: () => ({ global: {}, lang: 'uk', schedules: fileMocks.schedules }),
+      useScheduleActions: () => ({ addSchedule: async (value, options) => {
+        assert.deepEqual(options, { persistLocally: true, select: true });
+        added.push(value);
+        await fileMocks.save?.(value);
+        active.push(value.id);
+      } }),
     },
-    '../../services/shareService': { fetchSharedSchedule, getSharedScheduleErrorKey: () => 'common.action_failed' },
+    '../../services/shareService': { MIN_SHARE_CODE_LENGTH: 5, fetchSharedSchedule, getSharedScheduleErrorKey: () => 'common.action_failed' },
     '../schedule/SharedSchedulePreview': 'SharedSchedulePreview',
     '../../utils/scheduleValidation': { sanitizeImportedSchedule: data => ({ ...data, id: 'imported' }) },
     '../../utils/haptics': { triggerHaptic() {} },
@@ -770,22 +887,24 @@ test('import ignores a late response after closing and reopening the sheet', asy
   assert.deepEqual(modal.added, []);
 });
 
-test('a code shorter than eight characters is not searched and says why; letters turn capital as typed', async t => {
+test('short access codes use the service minimum and the field describes validation errors', async t => {
   const requests = [];
   const modal = await mountImport(t, async code => { requests.push(code); return { scheduleName: 'Shared', scheduleData: {} }; });
   const input = () => modal.root().findByType('Input');
-  await act(async () => input().props.onChangeText('abc12'));
-  assert.equal(input().props.value, 'ABC12');
+  await act(async () => input().props.onChangeText('abc1'));
+  assert.equal(input().props.value, 'ABC1');
   assert.equal(button(modal.root(), 'share.find_btn').props.disabled, false, 'the button can be pressed to learn what is missing');
   await act(async () => button(modal.root(), 'share.find_btn').props.onPress());
   assert.deepEqual(requests, []);
-  const message = i18n.t('share.code_too_short', 'uk', { count: 8 });
-  assert.equal(message, 'Код має містити щонайменше 8 символів.');
-  assert.ok(modal.root().findAllByType('Text').some(node => node.props.children === message));
-  await act(async () => input().props.onChangeText('abc12xyz'));
+  const message = i18n.t('share.code_too_short', 'uk', { count: 5 });
+  assert.equal(message, 'Код має містити щонайменше 5 символів.');
+  const alert = modal.root().findAllByType('Text').find(node => node.props.children === message);
+  assert.equal(input().props['aria-invalid'], true);
+  assert.equal(input().props['aria-describedby'], alert.props.nativeID);
+  await act(async () => input().props.onChangeText('abc12'));
   assert.ok(!modal.root().findAllByType('Text').some(node => node.props.children === message), 'typing clears the message');
   await act(async () => button(modal.root(), 'share.find_btn').props.onPress());
-  assert.deepEqual(requests, ['ABC12XYZ']);
+  assert.deepEqual(requests, ['ABC12']);
 });
 
 test('after a failed search the code field keeps focus, so typing goes on without another click', async t => {
@@ -827,6 +946,41 @@ test('import errors retain the code and restore the search action', async t => {
   assert.ok(modal.root().findAllByType('Text').some(node => node.props.children === tr('common.action_failed')));
 });
 
+test('import waits for local persistence and retries the same copy after a write failure', async t => {
+  const write = gate();
+  let attempts = 0;
+  const modal = await mountImport(t, async () => ({ scheduleName: 'Shared', scheduleData: {} }), 'ABCDE', 'android', false, {
+    save: () => ++attempts === 1 ? write.promise.then(() => { throw new Error('Disk unavailable'); }) : undefined,
+  });
+  const add = () => button(modal.root(), 'share.add_to_account_btn');
+  await act(async () => { void add().props.onPress(); });
+  assert.equal(add().props.loading, true);
+  assert.equal(modal.closed(), 0);
+  await act(async () => write.resolve());
+  assert.equal(modal.closed(), 0);
+  assert.equal(add().props.loading, false);
+  assert.ok(modal.root().findAllByType('Text').some(node => node.props.children === tr('share.import_save_failed')));
+  await act(async () => add().props.onPress());
+  assert.equal(modal.added[0], modal.added[1]);
+  assert.equal(modal.closed(), 1);
+});
+
+test('an imported schedule is distinguishable from existing schedules with the same name', async t => {
+  const modal = await mountImport(t, async () => ({ scheduleName: 'Курс', scheduleData: {} }), 'ABCDE', 'android', false, {
+    schedules: [{ name: 'Курс' }, { name: 'Курс — копія' }],
+  });
+  assert.ok(modal.root().findAllByType('Text').some(node => node.props.children === 'Курс — копія (2)'));
+  await act(async () => button(modal.root(), 'share.add_to_account_btn').props.onPress());
+  assert.equal(modal.added[0].name, 'Курс — копія (2)');
+});
+
+test('numeric buildings and rooms are distinguishable in both locales', () => {
+  const { formatLessonLocation } = load('src/utils/scheduleDisplay.js');
+  assert.equal(formatLessonLocation('3', '204', 'uk'), 'корп. 3, ауд. 204');
+  assert.equal(formatLessonLocation('3', '204A', 'en'), 'Bldg 3, Room 204A');
+  assert.equal(formatLessonLocation('', 'Dance studio', 'en'), 'Dance studio');
+});
+
 class AnimatedValue {
   constructor(value) { this.value = value; this.listeners = new Map(); }
   setValue(value) { this.value = value; for (const callback of this.listeners.values()) callback({ value }); }
@@ -861,8 +1015,8 @@ test('segmented controls use readable labels for both default and explicitly sup
   t.after(async () => act(async () => tree.unmount()));
 });
 
-async function mountOnboarding(t, platform = 'android') {
-  const added = [], alerts = [], scrolls = [];
+async function mountOnboarding(t, platform = 'android', options = {}) {
+  const added = [], alerts = [], scrolls = [], restored = [];
   let gestures, back, tree;
   const Component = load('src/pages/Onboarding/OnboardingWizard.jsx', {
     '../Schedule/components/WeekGrid': 'WeekGrid',
@@ -880,8 +1034,11 @@ async function mountOnboarding(t, platform = 'android') {
     'phosphor-react-native': new Proxy({}, { get: (_, key) => key }),
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 24, bottom: 20, left: 0, right: 0 }) },
     '../../context/ScheduleProvider': {
-      useScheduleData: () => ({ lang: 'uk', global: {} }),
-      useScheduleActions: () => ({ addSchedule: data => added.push(data), setGlobalDraft() {} }),
+      useScheduleData: () => ({ lang: 'uk', global: {}, deletedSchedules: options.deleted || [] }),
+      useScheduleActions: () => ({ addSchedule: data => added.push(data), setGlobalDraft() {}, restoreSchedule: async id => {
+        restored.push(id);
+        if (options.failRestore) throw new Error('Disk full');
+      } }),
     },
     '../../context/AppDialogContext': { useAppDialog: () => ({ alert: async (options) => alerts.push(options) }) },
     '../context/AppDialogContext': { useAppDialog: () => ({ alert: async (options) => alerts.push(options) }) },
@@ -899,8 +1056,26 @@ async function mountOnboarding(t, platform = 'android') {
   }).default;
   await act(async () => { tree = create(React.createElement(Component), { createNodeMock: node => node.type === 'Scroll' ? { scrollTo: options => scrolls.push(options) } : null }); });
   t.after(async () => act(async () => tree.unmount()));
-  return { root: () => tree.root, gestures: () => gestures, back: () => back(), added, alerts, scrolls };
+  return { root: () => tree.root, gestures: () => gestures, back: () => back(), added, alerts, scrolls, restored };
 }
+
+test('after every schedule was deleted, onboarding offers the deleted ones back, newest first', async t => {
+  const deleted = [{ id: 'old', name: 'Старий', deletedAt: 1, schedule: [] }, { id: 'new', name: 'Новий', deletedAt: 2, schedule: [] }];
+  const wizard = await mountOnboarding(t, 'android', { deleted });
+  const rows = () => wizard.root().findByProps({ testID: 'onboarding-deleted-schedules' }).findAllByType('Row');
+  assert.deepEqual(rows().map(row => row.props.label), ['Відновити «Новий»', 'Відновити «Старий»']);
+  await act(async () => { rows()[0].props.onPress(); rows()[1].props.onPress(); });
+  assert.deepEqual(wizard.restored, ['new'], 'a second press waits for the first restore');
+  assert.equal(rows()[1].props.disabled, false);
+});
+
+test('a failed restore from onboarding says so and can be retried', async t => {
+  const wizard = await mountOnboarding(t, 'android', { deleted: [{ id: 'one', name: 'Курс', schedule: [] }], failRestore: true });
+  const row = () => wizard.root().findByProps({ testID: 'onboarding-deleted-schedules' }).findAllByType('Row')[0];
+  await act(async () => row().props.onPress());
+  assert.equal(wizard.alerts[0].message, i18n.t('common.action_failed', 'uk'));
+  assert.equal(row().props.disabled, false);
+});
 
 function advanceOnboarding(wizard) {
   const action = wizard.root().findAllByType('Button').filter(node => [
@@ -1288,6 +1463,27 @@ function loadScheduleEditor({ navigation, route, dialog, schedules = [], actions
   }).default;
 }
 
+test('a link to the reminders scrolls to them once, opens them and clears the link', async t => {
+  const scrolls = [], params = [];
+  const navigation = { setParams: value => params.push(value), canGoBack: () => true, goBack() {}, dispatch() {} };
+  const Component = loadScheduleEditor({
+    navigation, dialog: {}, route: { params: { scheduleId: 's', section: 'reminders' } },
+    schedules: [{ id: 's', name: 'Курс', reminder: { enabled: false } }],
+    actions: { setData() {}, setGlobalDraft() {}, addSchedule() {} }, onPreventRemove() {},
+  });
+  let tree;
+  await act(async () => { tree = create(React.createElement(Component), { createNodeMock: node => node.type === 'Scroll' ? { scrollTo: options => scrolls.push(options) } : null }); });
+  t.after(async () => act(async () => tree.unmount()));
+  const layout = y => ({ nativeEvent: { layout: { y, height: 50 } } });
+  for (let pass = 0; pass < 2; pass += 1) {
+    await act(async () => tree.root.findAll(node => node.type === 'View' && node.props.onLayout).forEach(node => node.props.onLayout(layout(400))));
+  }
+  assert.deepEqual(scrolls, [{ y: 784, animated: false }]);
+  assert.deepEqual(params, [{ section: undefined }]);
+  const reminder = tree.root.findAllByType('Row').find(node => node.props.label === tr('schedule.reminders.title'));
+  assert.equal(reminder.props['aria-expanded'], true);
+});
+
 test('the schedule editor protects an unsaved draft and allows leaving after a successful save', async t => {
   let guard, tree, wentBack = 0;
   const alerts = [], confirms = [], dispatched = [], added = [];
@@ -1305,7 +1501,7 @@ test('the schedule editor protects an unsaved draft and allows leaving after a s
   await act(async () => { tree = create(React.createElement(Component)); });
   t.after(async () => act(async () => tree.unmount()));
   assert.equal(guard.enabled, false);
-  const name = tree.root.findAllByType('Input').find(node => node.props.accessibilityLabel === tr('settings.schedule_editor.enter_name'));
+  const name = tree.root.findAllByType('Input').find(node => node.props.accessibilityLabel === tr('common.schedule_name'));
   await act(async () => name.props.onChangeText('Changed draft'));
   assert.equal(guard.enabled, true);
   const action = { type: 'GO_BACK' };
@@ -1352,7 +1548,7 @@ test('the settings dialog keeps schedule edits in the changes bar instead of a s
   });
   await act(async () => { tree = create(React.createElement(Component)); });
   t.after(async () => act(async () => tree.unmount()));
-  const name = () => tree.root.findAllByType('Input').find(node => node.props.accessibilityLabel === tr('settings.schedule_editor.enter_name'));
+  const name = () => tree.root.findAllByType('Input').find(node => node.props.accessibilityLabel === tr('common.schedule_name'));
   assert.equal(button(tree.root, 'common.save'), undefined);
   assert.equal(changes, null);
 
@@ -1420,7 +1616,20 @@ async function mountTimeEditor(t, platform = 'android', options = {}) {
   const render = () => React.createElement(Component, {
     value, onChange(next) { value = next; tree.update(render()); }, themeColors: themes.getColors('dark', 'pastelYellow'), lang: 'uk', mode: 'dark', active, ...props,
   });
-  await act(async () => { tree = create(render()); });
+  if (platform === 'web') {
+    const previousWindow = global.window;
+    global.window = { matchMedia: () => ({ matches: true }) };
+    t.after(() => { global.window = previousWindow; });
+  }
+  await act(async () => { tree = create(render(), { createNodeMock: (node) => {
+    if (node.type === 'input') return { focus() {} };
+    if (node.type === 'dialog') return {
+      open: false,
+      showModal() { this.open = true; },
+      close() { this.open = false; node.props.onClose(); },
+    };
+    return null;
+  } }); });
   t.after(async () => act(async () => tree.unmount()));
   return {
     root: () => tree.root, value: () => value,
@@ -1429,6 +1638,12 @@ async function mountTimeEditor(t, platform = 'android', options = {}) {
     async open(number, field) {
       const label = i18n.t('settings.schedule_editor.timing.slot_time', 'uk', { number, field: i18n.t(`settings.schedule_editor.timing.${field}`, 'uk'), time: this.slots()[number - 1][field] });
       await act(async () => tree.root.findAllByType('Button').find(node => node.props.accessibilityLabel === label).props.onPress());
+    },
+    async submitTime(value) {
+      const input = tree.root.findAllByType('input').find((node) => node.props.name === 'time');
+      const currentTarget = { value, selectionStart: value.length, setSelectionRange() {} };
+      await act(async () => input.props.onChange({ currentTarget, nativeEvent: { inputType: 'insertFromPaste', data: value } }));
+      await act(async () => tree.root.findByType('form').props.onSubmit({ preventDefault() {} }));
     },
   };
 }
@@ -1474,8 +1689,7 @@ test('iOS spinner edits apply immediately and leaving onboarding closes the pick
 test('web time editing commits a validated time through the same adjustment logic', async t => {
   const editor = await mountTimeEditor(t, 'web');
   await editor.open(2, 'start');
-  await act(async () => editor.root().findByType('input').props.onChange({ target: { value: '09:30' } }));
-  await act(async () => button(editor.root(), 'common.done').props.onPress());
+  await editor.submitTime('09:30');
   assert.equal(editor.value().breaks[0], 15);
   assert.equal(editor.slots()[2].start, '10:50');
 });
@@ -1526,7 +1740,7 @@ test('editing a later held slot renders its own fields and leaves earlier slots 
   const before = editor.slots();
   assert.equal(editor.root().findAllByType('Input').length, 1);
   await editor.open(3, 'start');
-  await act(async () => editor.root().findByType('input').props.onChange({ target: { value: '11:00' } }));
+  await editor.submitTime('11:00');
   assert.deepEqual(editor.slots().slice(0, 2), before.slice(0, 2));
   assert.equal(editor.slots()[2].start, '11:00');
   assert.equal(editor.slots()[2].end, '12:20');
@@ -1592,6 +1806,27 @@ test('slots reset to the default day, asking first when the slots it drops hold 
   assert.deepEqual(editor.value().slotDurations, Array(6).fill(80));
   assert.deepEqual(editor.value().breaks, Array(5).fill(10));
   assert.equal(reset(), undefined, 'the default day has nothing to reset');
+});
+
+test('the guest reset asks about every schedule on the device and counts them', async t => {
+  const asked = [];
+  const Component = load('src/pages/Settings/components/ResetDB.jsx', {
+    'react-native': { View: 'View', Text: 'Text', TouchableOpacity: 'Button', StyleSheet: { create: x => x }, Platform: { OS: 'ios' } },
+    '../../../context/ScheduleProvider': {
+      useScheduleData: () => ({ guest: true, global: {}, schedules: [{ id: 'a' }, { id: 'b' }], isLoading: false, lang: 'uk' }),
+      useScheduleActions: () => ({ resetApplication: async () => true, deleteGuestSchedules: async () => {} }),
+    },
+    '../../../context/AppDialogContext': { useAppDialog: () => ({ confirm: async options => { asked.push(options); return false; } }) },
+    '../../../layouts/SettingsScreenLayout': 'Layout', '../../../components/ui/SettingsKit/SettingsGroup': 'Group',
+    '../../../components/ui/SettingsKit/SettingsRow': ({ rightContent }) => rightContent,
+    '../../../utils/haptics': { triggerHaptic() {} },
+  }).default;
+  let tree;
+  await act(async () => { tree = create(React.createElement(Component)); });
+  t.after(async () => act(async () => tree.unmount()));
+  await act(async () => button(tree.root, 'common.delete').props.onPress());
+  assert.equal(asked[0].title, 'Видалити всі розклади на цьому пристрої?');
+  assert.equal(asked[0].message, '2 розклади перейдуть до видалених.');
 });
 
 test('a failed reset cannot report success or delete guest schedules, and duplicate confirmations are ignored', async t => {
@@ -1752,7 +1987,7 @@ test('invalid durations expose a field error and never keep old times enabled', 
 
 test('onboarding commits shared identity and cycle settings with normalized values', async t => {
   const wizard = await mountOnboarding(t);
-  await act(async () => wizard.root().findAllByType('Input').find(node => node.props.accessibilityLabel === tr('settings.schedule_editor.enter_name')).props.onChangeText('  My course  '));
+  await act(async () => wizard.root().findAllByType('Input').find(node => node.props.accessibilityLabel === tr('common.schedule_name')).props.onChangeText('  My course  '));
   while (!rowControl(wizard.root(), 'settings.schedule_editor.more_weeks').props.disabled) {
     await act(async () => rowControl(wizard.root(), 'settings.schedule_editor.more_weeks').props.onPress());
   }

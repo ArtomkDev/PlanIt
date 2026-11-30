@@ -1,0 +1,20 @@
+{
+  "indexes": [],
+  "fieldOverrides": [
+    { "collectionGroup": "account_deletion_receipts", "fieldPath": "expiresAt", "ttl": true, "indexes": [] },
+    { "collectionGroup": "shared_schedules", "fieldPath": "expiresAt", "ttl": true, "indexes": [] },
+    { "collectionGroup": "public_shared_schedules", "fieldPath": "expiresAt", "ttl": true, "indexes": [] },
+    { "collectionGroup": "_internalRestoreCredentialChallenges", "fieldPath": "expiresAt", "ttl": true, "indexes": [] },
+    { "collectionGroup": "_internalRestoreCredentials", "fieldPath": "expiresAt", "ttl": true, "indexes": [] },
+    { "collectionGroup": "_internalPasswordEmailRateLimits", "fieldPath": "expiresAt", "ttl": true, "indexes": [] },
+    {
+      "collectionGroup": "notifications",
+      "fieldPath": "expiresAt",
+      "ttl": true,
+      "indexes": [
+        { "order": "ASCENDING", "queryScope": "COLLECTION" },
+        { "order": "DESCENDING", "queryScope": "COLLECTION" }
+      ]
+    }
+  ]
+}

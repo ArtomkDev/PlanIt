@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PlanIt · Аудит редакторів і акаунта</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #15262d;
+      --muted: #41555d;
+      --canvas: #eff4f4;
+      --paper: #fff;
+      --line: #c9dada;
+      --teal: #07595a;
+      --teal-soft: #d9eeeb;
+      --amber: #78400c;
+      --amber-soft: #fbead5;
+      font: 16px/1.55 system-ui, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--canvas); color: var(--ink); }
+    a { color: var(--teal); text-underline-offset: .2em; }
+    a:focus-visible { outline: 2px solid currentColor; outline-offset: 4px; }
+    .frame { width: min(100% - 2rem, 72rem); margin-inline: auto; }
+    .hero { padding-block: clamp(2rem, 5vw, 5rem); background: #073b41; color: #fff; }
+    .hero p { max-width: 59ch; color: #d9eeeb; margin: .75rem 0 0; }
+    h1, h2, h3 { line-height: 1.15; margin: 0; text-wrap: balance; }
+    h1 { font-size: clamp(2rem, 5vw, 4rem); margin-top: .4rem; }
+    h2 { font-size: clamp(1.45rem, 2.6vw, 2.05rem); }
+    h3 { font-size: 1.14rem; }
+    nav ul { display: flex; flex-wrap: wrap; gap: .65rem 1.15rem; padding: 0; list-style: none; }
+    main { padding-block: .6rem 3rem; }
+    section { margin-block: 2rem; scroll-margin-top: 1rem; }
+    ol, ul { padding-inline-start: 1.4rem; }
+    li + li { margin-top: .35rem; }
+    nav li + li { margin-top: 0; }
+    .matrix { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); gap: .8rem; padding: 0; list-style: none; }
+    .matrix li, article { background: var(--paper); border: 1px solid var(--line); border-radius: .8rem; padding: 1rem 1.15rem; }
+    .matrix li + li { margin-top: 0; }
+    .matrix strong, .matrix span { display: block; }
+    .matrix span, .note, .source { color: var(--muted); }
+    .findings { display: grid; gap: .8rem; padding: 0; list-style: none; }
+    .findings > li { margin-top: 0; }
+    .finding-head { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .7rem; }
+    .tag { font-size: .8rem; font-weight: 700; color: var(--teal); background: var(--teal-soft); padding: .16rem .48rem; border-radius: .35rem; white-space: nowrap; }
+    .p1 { color: var(--amber); background: var(--amber-soft); }
+    dl { margin-bottom: .75rem; }
+    dt { font-weight: 700; }
+    dd { margin: 0 0 .6rem; }
+    .source { font-size: .9rem; margin-bottom: 0; }
+    code { overflow-wrap: anywhere; font: .88em/1.5 ui-monospace, monospace; }
+    @media (min-width: 43rem) {
+      dl { display: grid; grid-template-columns: 7.5rem 1fr; gap: .35rem .6rem; }
+      dd { margin-bottom: 0; }
+    }
+    @media print {
+      :root { --canvas: white; }
+      .hero { padding-block: 1rem; background: white; color: black; }
+      .hero p { color: black; }
+      nav { display: none; }
+      article { break-inside: avoid; }
+    }
+  </style>
+</head>
+<body>
+  <header class="hero">
+    <div class="frame">
+      <time datetime="2026-11-26">26 листопада 2026</time>
+      <h1>Аудит редакторів, сповіщень і акаунта PlanIt</h1>
+      <p>Четвертий прохід за день: редактор заняття, налаштування клавіш і сповіщень у браузері, а також код екранів зміни пароля, пошти й видалення акаунта.</p>
+    </div>
+  </header>
+  <main class="frame">
+    <nav aria-label="Зміст звіту">
+      <ul>
+        <li><a href="#findings">Знахідки й виправлення</a></li>
+        <li><a href="#clean">Перевірено без проблем</a></li>
+        <li><a href="#left">Не перевірено</a></li>
+        <li><a href="#verification">Повторна перевірка</a></li>
+      </ul>
+    </nav>
+
+    <section id="findings">
+      <h2>Знахідки й виправлення</h2>
+      <ol class="findings">
+        <li><article id="duplicate-subject">
+          <header class="finding-head"><span class="tag">P2</span><h3>Новий предмет дублював наявний</h3></header>
+          <dl>
+            <dt>Було</dt><dd>«бази даних» у полі нового предмета створювали другий предмет поруч із «Бази даних». Заняття й завдання потім розходилися між двома предметами з однаковою назвою.</dd>
+            <dt>Виправлено</dt><dd>Якщо назва збігається з наявним предметом без урахування регістру й зайвих пробілів, редактор вибирає наявний предмет замість створення копії. Перейменування наявного предмета не змінено.</dd>
+            <dt>Перевірено</dt><dd>У браузері «  бази   даних» вибрали «Бази даних». Тест перевіряє і збіг, і створення справді нового предмета.</dd>
+          </dl>
+          <p class="source"><code>src/pages/Schedule/components/LessonEditor.jsx</code> · <code>tests/lessonEditor.test.cjs</code></p>
+        </article></li>
+        <li><article id="reminder-link">
+          <header class="finding-head"><span class="tag">P2</span><h3>«Час нагадування» вів на початок довгої сторінки</h3></header>
+          <dl>
+            <dt>Було</dt><dd>У сповіщеннях рядок «Час нагадування» відкривав «Поточний розклад» згори. Налаштування нагадування було приблизно на 1700 px нижче й згорнуте, тож його треба було шукати.</dd>
+            <dt>Виправлено</dt><dd>Посилання відкриває сторінку одразу на «Нагадуванні» з розгорнутими варіантами. Звичайне відкриття сторінки не змінилося, а параметр посилання прибирається з адреси після переходу.</dd>
+            <dt>Перевірено</dt><dd>У браузері перехід показує «Нагадування» з варіантами «Вимкнено», «5 хв»… Тест перевіряє одноразову прокрутку, очищення параметра й розгорнутий рядок.</dd>
+          </dl>
+          <p class="source"><code>src/pages/Settings/components/NotificationsScreen.jsx</code> · <code>src/pages/Settings/components/ScheduleEditorScreen.jsx</code> · <code>src/components/SchedulePreferencesEditor.jsx</code></p>
+        </article></li>
+        <li><article id="account-errors">
+          <header class="finding-head"><span class="tag">P2</span><h3>Блокування спроб пароля виглядало як збій збереження</h3></header>
+          <dl>
+            <dt>Було</dt><dd>Після кількох неправильних паролів Firebase тимчасово блокує нові спроби. Екрани зміни пароля, пошти й видалення акаунта показували «Не вдалося зберегти зміни. Перевірте з’єднання», тож людина продовжувала пробувати й подовжувала блокування. Збій мережі також давав загальне повідомлення.</dd>
+            <dt>Виправлено</dt><dd>Усі три екрани показують наявні тексти «Забагато спроб. Спробуйте пізніше.» і «Немає з’єднання з інтернетом…» для відповідних кодів.</dd>
+            <dt>Перевірено</dt><dd>Тест запускає обробники зміни пароля й видалення акаунта з обома кодами помилок.</dd>
+          </dl>
+          <p class="source"><code>src/pages/Settings/components/AccountSettings/components/</code> · <code>tests/accountDeletionService.test.cjs</code></p>
+        </article></li>
+      </ol>
+    </section>
+
+    <section id="clean">
+      <h2>Перевірено без проблем</h2>
+      <ul>
+        <li><strong>Клавіші.</strong> Призначення вже зайнятої клавіші питає «Перепризначити D?» і називає дію, яка залишиться без клавіші. Комбінації «G S», «T», «D» не спрацьовують під час введення тексту.</li>
+        <li><strong>Редактор заняття.</strong> На широкому макеті плаваюча панель «Додати заняття» не перекриває поля: ліва колонка прокручується з відступом під панель.</li>
+        <li><strong>Сповіщення.</strong> Загальний перемикач і час нагадування для розкладу працюють як два рівні: перемикач дозволяє нагадування, а розклад чи предмет задає час.</li>
+      </ul>
+    </section>
+
+    <section id="left">
+      <h2>Не перевірено</h2>
+      <ul>
+        <li>Екрани акаунта перевірено лише в коді й тестах. Вхід у вебверсії йде до справжнього сервісу Firebase, тож у браузері ці сценарії потребують вашого тестового акаунта.</li>
+        <li>Коли нагадування увімкнено, а час для розкладу «Вимкнено», нагадування надходять лише для предметів із власним часом. Можливо, варто підказувати це біля перемикача. Це рішення щодо дизайну, тож його не змінено.</li>
+      </ul>
+    </section>
+
+    <section id="verification">
+      <h2>Повторна перевірка</h2>
+      <ul>
+        <li>Усі 1267 тестів основного пакета пройшли. Окремо пройшли <code>npm.cmd run test:web</code> і <code>npm.cmd run locales:check</code>.</li>
+        <li>Браузер, 800 × 600: редактор заняття, клавіші, сповіщення й перехід до нагадування.</li>
+      </ul>
+    </section>
+  </main>
+</body>
+</html>

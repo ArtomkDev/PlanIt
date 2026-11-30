@@ -95,6 +95,7 @@ async function mountRoot(t, options = {}) {
       clearRestoreCredential: options.clearRestore || (async () => {}),
       restoreSignIn: options.restoreSignIn || (async () => false),
     },
+    './services/localAccountDataService': { resumePendingAccountDeletions: async () => {} },
   };
   for (const name of ['./auth/AuthScreen', './layouts/MainLayout', './pages/Settings/components/LegalDocumentScreen', './components/privacy/CookieConsentBanner', './components/ui/WebThemeStyles', './auth/PasswordResetScreen']) mocks[name] = wrapper;
   mocks['./layouts/MainLayout'] = { default: host('private-layout') };
@@ -435,9 +436,13 @@ test('an in-flight email check cannot end a new session and transient offline er
   t.mock.method(global, 'setInterval', callback => { intervalCallback = callback; return 1; });
   t.mock.method(global, 'clearInterval', () => {});
   const reading = gate();
-  const auth = { currentUser: { uid: 'old', email: 'target@example.com', reload: () => reading.promise } };
+  const user = { uid: 'old', email: 'target@example.com', reload: () => reading.promise };
+  const auth = { currentUser: user };
   const service = load('src/utils/deviceService.js', {
-    'firebase/firestore': { doc: () => ({}), onSnapshot: (_ref, callback) => { callbacks.push(callback); return () => {}; } },
+    'firebase/firestore': { doc: () => ({}), onSnapshot: (_ref, options, callback) => {
+      callbacks.push(typeof options === 'function' ? options : callback);
+      return () => {};
+    } },
     '../config/firebase': { db: {}, auth },
     '@react-native-async-storage/async-storage': { getItem: async () => 'installation-12345678' },
     'expo-device': {}, 'react-native': { Platform: { OS: 'ios' } }, 'expo-crypto': {},
@@ -453,8 +458,53 @@ test('an in-flight email check cannot end a new session and transient offline er
   assert.equal(signouts, 0);
   callbacks[0]({ exists: () => true, data: () => ({ status: 'revoked' }) });
   assert.equal(signouts, 0);
-  auth.currentUser = { uid: 'old', reload: async () => { throw Object.assign(new Error('Offline'), { code: 'auth/network-request-failed' }); } };
+  auth.currentUser = user;
+  user.reload = async () => { throw Object.assign(new Error('Offline'), { code: 'auth/network-request-failed' }); };
   await intervalCallback();
   assert.equal(signouts, 0);
   unsubscribe();
+});
+
+test('the account cutoff ends only the affected online session, including a restored session', async () => {
+  const listeners = new Map();
+  let claims = { auth_time: 101 };
+  let removals = 0;
+  const user = { uid: 'owner', getIdTokenResult: async () => ({ claims }) };
+  const auth = { currentUser: user };
+  const service = load('src/utils/deviceService.js', {
+    'firebase/firestore': {
+      doc: (_db, ...path) => path.join('/'),
+      onSnapshot: (ref, options, callback) => {
+        listeners.set(ref, typeof options === 'function' ? options : callback);
+        return () => listeners.delete(ref);
+      },
+    },
+    '../config/firebase': { db: {}, auth },
+    '@react-native-async-storage/async-storage': { getItem: async () => 'installation-12345678' },
+    'expo-device': {}, 'react-native': { Platform: { OS: 'ios' } }, 'expo-crypto': {},
+    'firebase/auth': {},
+    '../services/notificationService': {}, './notificationPreferences': {}, './i18n': {}, './storage': {},
+  });
+  const unsubscribe = await service.listenForDeviceRemoval('owner', () => { removals++; });
+  const notice = listeners.get('account_security/owner');
+  const snapshot = (metadata = {}) => ({ metadata, data: () => ({ minAuthTime: 101 }) });
+  await notice(snapshot());
+  claims = { auth_time: 100 };
+  await notice(snapshot({ fromCache: true }));
+  await notice(snapshot({ hasPendingWrites: true }));
+  assert.equal(removals, 0);
+  await notice(snapshot());
+  claims = { auth_time: 103, restoreAuthTime: 100 };
+  await notice(snapshot());
+  assert.equal(removals, 2);
+
+  const reading = gate();
+  user.getIdTokenResult = () => reading.promise;
+  const pending = notice(snapshot());
+  auth.currentUser = { uid: 'owner' };
+  reading.resolve({ claims });
+  await pending;
+  assert.equal(removals, 2);
+  unsubscribe();
+  assert.equal(listeners.size, 0);
 });

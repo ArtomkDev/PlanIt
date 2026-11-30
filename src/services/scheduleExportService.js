@@ -1,7 +1,7 @@
 import { Platform, Share } from "react-native";
 import * as FileSystem from "expo-file-system/legacy";
 import * as Sharing from "expo-sharing";
-import { buildScheduleExport, getScheduleExportRows, getScheduleExportSections, getScheduleExportCombinedRows, scheduleExportToCsv, scheduleExportToText } from "../utils/scheduleExport";
+import { buildScheduleExport, getScheduleExportRows, getScheduleExportContent, getScheduleExportCombinedRows, scheduleExportToCsv, scheduleExportToText } from "../utils/scheduleExport";
 import { createScheduleSpreadsheet } from "../utils/scheduleSpreadsheet";
 import { t } from "../utils/i18n";
 import { generateId } from "../utils/idGenerator";
@@ -17,11 +17,8 @@ export const createScheduleWordDocument = async (document) => {
   const { Document, Paragraph, TextRun, Table, TableRow, TableCell, WidthType, HeadingLevel, Packer,
     ExternalHyperlink, Footer, PageNumber, TableLayoutType, BorderStyle, ImageRun, TabStopType } = await import("docx");
   const { settings } = document;
-  const brand = getDocumentBranding(settings.color);
-  const brandImage = () => new ImageRun({ type: "png", data: brand.image,
-    transformation: { width: brand.width * 96 / 72, height: brand.height * 96 / 72 },
-    altText: { name: brand.name, title: brand.name, description: brand.name },
-  });
+  const brand = settings.showBranding ? getDocumentBranding(settings.color) : null;
+  const { horizontal, top, bottom } = settings.margins;
   const accent = settings.color ? "176B78" : "303030";
   const fontSize = settings.fontSize * 2;
   const paragraph = (value, options = {}, run = {}) => new Paragraph({
@@ -47,28 +44,42 @@ export const createScheduleWordDocument = async (document) => {
   const timeCell = (start, end, rowSpan = 1) => cell([
     paragraph(start, {}, { bold: true, size: 20 }), paragraph(end, {}, { color: "637184", size: 20 }),
   ], false, true, rowSpan);
-  const contentWidth = Math.round(settings.width * 20) - 1360;
+  const contentWidth = Math.round((settings.width - horizontal * 2) * 20);
   const border = { style: BorderStyle.SINGLE, size: 4, color: settings.color ? "D9E1E8" : "DDDDDD" };
   const table = (widths, rows) => new Table({
     width: { size: contentWidth, type: WidthType.DXA }, layout: TableLayoutType.FIXED, columnWidths: widths,
     borders: { top: border, bottom: border, left: border, right: border, insideHorizontal: border, insideVertical: border }, rows,
   });
+  const { sections, emptyWeeksSummary } = getScheduleExportContent(document);
+  const meta = [document.author, document.cycleStart].filter(Boolean).join(" · ");
   const children = [];
-  getScheduleExportSections(document).forEach((week, weekIndex) => {
+  const appendMasthead = (newPage) => {
     children.push(new Paragraph({ children: [
       new TextRun({ text: t("common.schedule", document.lang).toLocaleUpperCase(document.lang), size: 16, color: settings.color ? "637184" : "555555" }),
-      new TextRun({ text: "\t" }), brandImage()],
+      ...(brand ? [new TextRun({ text: "\t" }), new ImageRun({ type: "png", data: brand.image,
+        transformation: { width: brand.width * 96 / 72, height: brand.height * 96 / 72 },
+        altText: { name: brand.name, title: brand.name, description: brand.name },
+      })] : [])],
       tabStops: [{ type: TabStopType.RIGHT, position: contentWidth }],
       border: { bottom: { color: settings.color ? "D9E1E8" : "DDDDDD", size: 4, style: BorderStyle.SINGLE, space: 4 } },
-      pageBreakBefore: weekIndex > 0, keepNext: true, spacing: { after: 100 },
+      pageBreakBefore: newPage, keepNext: true, spacing: { after: 100 },
     }));
     children.push(paragraph(document.title, { heading: HeadingLevel.TITLE, keepNext: true }, { color: "172536", size: 44, bold: true }));
-    const meta = [document.author, document.cycleStart].filter(Boolean).join(" · ");
     if (meta) children.push(paragraph(meta, { keepNext: true, spacing: { after: 160 } }, { color: "536174", size: 18 }));
-    children.push(paragraph(week.title, { heading: HeadingLevel.HEADING_1, keepNext: true, spacing: { before: 120, after: 160 } }, { color: "172536", size: 30, bold: true }));
+  };
+  appendMasthead(false);
+  if (emptyWeeksSummary) {
+    children.push(paragraph(emptyWeeksSummary, { keepNext: sections.length > 0 || !!document.weekCalendar, spacing: { after: 140 } }, { color: "536174" }));
+  }
+  sections.forEach((week, weekIndex) => {
+    if (weekIndex) appendMasthead(true);
+    children.push(paragraph(week.title, { heading: HeadingLevel.HEADING_1, keepNext: true, spacing: { before: 120, after: settings.showClassCount ? 40 : 160 } }, { color: "172536", size: 30, bold: true }));
+    if (settings.showClassCount) {
+      const count = week.days.reduce((sum, day) => sum + day.lessons.length, 0);
+      children.push(paragraph(t("share.lesson_count", document.lang, { count }), { keepNext: true, spacing: { after: 140 } }, { color: "637184", size: 18 }));
+    }
     if (week.weeks) {
       const rows = getScheduleExportCombinedRows(week);
-      if (!rows.length) { children.push(paragraph(document.empty)); return; }
       const timeWidth = 1200;
       const weekWidth = 840;
       const dayWidth = Math.floor((contentWidth - timeWidth - weekWidth) / week.days.length);
@@ -85,7 +96,6 @@ export const createScheduleWordDocument = async (document) => {
       ]));
     } else if (settings.layout !== "agenda") {
       const rows = getScheduleExportRows(week);
-      if (!rows.length) { children.push(paragraph(document.empty)); return; }
       const timeWidth = 1400;
       const dayWidth = Math.floor((contentWidth - timeWidth) / week.days.length);
       const widths = [timeWidth, ...week.days.map((_, index) => index === week.days.length - 1 ? contentWidth - timeWidth - dayWidth * index : dayWidth)];
@@ -97,10 +107,8 @@ export const createScheduleWordDocument = async (document) => {
         ] })),
       ]));
     } else {
-      let hasContent = false;
       week.days.forEach((day) => {
         if (!settings.showEmptyDays && !day.lessons.length) return;
-        hasContent = true;
         children.push(paragraph(day.title, { heading: HeadingLevel.HEADING_2, keepNext: true, spacing: { before: 220, after: 100 } }, { size: 24, color: accent, bold: true }));
         if (!day.lessons.length) { children.push(paragraph(document.empty)); return; }
         children.push(table([1800, contentWidth - 1800], [
@@ -109,14 +117,14 @@ export const createScheduleWordDocument = async (document) => {
           children: [timeCell(lesson.start, lesson.end), cell(lessonContent(lesson))],
         }))]));
       });
-      if (!hasContent) children.push(paragraph(document.empty));
     }
   });
   if (document.weekCalendar) {
     const calendar = document.weekCalendar;
+    const separatePage = sections.length > 0;
     children.push(
-      paragraph(calendar.title, { pageBreakBefore: true, heading: HeadingLevel.HEADING_1, keepNext: true }, { size: 36, bold: true, color: "172536" }),
-      paragraph(document.title, { keepNext: true }, { size: 24, bold: true }),
+      paragraph(calendar.title, { pageBreakBefore: separatePage, heading: HeadingLevel.HEADING_1, keepNext: true }, { size: 36, bold: true, color: "172536" }),
+      ...(separatePage ? [paragraph(document.title, { keepNext: true }, { size: 24, bold: true })] : []),
       paragraph(calendar.period, { keepNext: true }, { size: 20, color: accent }),
       paragraph(calendar.description, { keepNext: true, spacing: { after: 160 } }, { size: 18, color: "536174" }),
       ...(calendar.selectionNote ? [paragraph(calendar.selectionNote, { keepNext: true }, { size: 18, color: "536174" })] : []),
@@ -131,14 +139,14 @@ export const createScheduleWordDocument = async (document) => {
   }
   // docx swaps the base page dimensions when landscape is selected.
   const file = new Document({
-    creator: DOCUMENT_BRAND_NAME, title: document.title,
+    ...(brand ? { creator: DOCUMENT_BRAND_NAME } : {}), title: document.title,
     styles: { default: { document: { run: { font: "Arial", size: fontSize, color: settings.color ? "172536" : "222222", language: { value: document.lang === "uk" ? "uk-UA" : "en-US" } },
       paragraph: { spacing: { after: 60 } } } } },
     sections: [{ properties: { page: { size: {
       width: Math.round(Math.min(settings.width, settings.height) * 20),
       height: Math.round(Math.max(settings.width, settings.height) * 20), orientation: settings.orientation,
     },
-      margin: { top: 560, bottom: 560, left: 680, right: 680, footer: 260 } } },
+      margin: { top: top * 20, bottom: bottom * 20, left: horizontal * 20, right: horizontal * 20, footer: 260 } } },
       footers: { default: new Footer({ children: [new Paragraph({ children: [
         new TextRun({ text: `${document.title}    `, size: 16, color: settings.color ? "637184" : "555555" }),
         new TextRun({ children: [PageNumber.CURRENT, " / ", PageNumber.TOTAL_PAGES], size: 16, color: settings.color ? "637184" : "555555" }),
@@ -182,7 +190,8 @@ export const exportSchedule = async (schedule, format, lang, options = {}) => {
     } else await Share.share({ message, title: document.title });
     return;
   }
-  const fileName = `PlanIt-${document.title.replace(/[<>:"/\\|?*\u0000-\u001f]/g, "_").slice(0, 80)}.${format}`;
+  const prefix = document.settings.showBranding || format === "csv" ? "PlanIt-" : "";
+  const fileName = `${prefix}${document.title.replace(/[<>:"/\\|?*\u0000-\u001f]/g, "_").slice(0, 80)}.${format}`;
   if (format === "pdf") {
     await exportSchedulePdf(document, fileName);
     return;

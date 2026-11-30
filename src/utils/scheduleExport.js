@@ -15,14 +15,49 @@ export const SCHEDULE_EXPORT_DEFAULTS = {
   layout: "combined", paper: "a4", orientation: "auto", density: "comfortable", color: "accent",
   linkStyle: "label", csvSeparator: "comma", shareLocations: true, shareTypes: true,
   showEmptyDays: false, showNumbers: true, showCycleStart: true,
-  includeWeekCalendar: false,
+  includeWeekCalendar: false, showBranding: true, showClassCount: true, margins: "standard",
+  shareTeachers: true, shareLinks: true, shareNotes: false, shareAuthorName: false,
 };
+
+export const SCHEDULE_EXPORT_CHOICES = {
+  layout: ["combined", "grid", "agenda"],
+  paper: ["a4", "letter"],
+  orientation: ["auto", "landscape", "portrait"],
+  density: ["compact", "comfortable", "large"],
+  margins: ["narrow", "standard", "wide"],
+  color: ["accent", "mono"],
+  linkStyle: ["label", "full"],
+  csvSeparator: ["comma", "semicolon", "tab"],
+};
+
+const PAGE_MARGINS = {
+  narrow: { horizontal: 22, top: 18, bottom: 22 },
+  standard: { horizontal: 34, top: 28, bottom: 32 },
+  wide: { horizontal: 48, top: 40, bottom: 44 },
+};
+
+export const SCHEDULE_EXPORT_CALENDAR_PRESETS = ["4", "8", "16", "26", "custom"];
 
 const calendarDateKey = (date) => [date.getFullYear(), String(date.getMonth() + 1).padStart(2, "0"), String(date.getDate()).padStart(2, "0")].join("-");
 const parseCalendarDate = (value) => {
   if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
   const date = new Date(`${value}T12:00:00`);
   return !Number.isNaN(date.getTime()) && calendarDateKey(date) === value ? date : null;
+};
+
+export const getSavedScheduleExportOptions = (saved) => {
+  const options = {};
+  for (const [key, defaultValue] of Object.entries(SCHEDULE_EXPORT_DEFAULTS)) {
+    const value = saved?.[key];
+    if (typeof defaultValue === "boolean" ? typeof value === "boolean" : SCHEDULE_EXPORT_CHOICES[key].includes(value)) {
+      options[key] = value;
+    }
+  }
+  if (SCHEDULE_EXPORT_CALENDAR_PRESETS.includes(saved?.calendarPreset)) options.calendarPreset = saved.calendarPreset;
+  if (parseCalendarDate(saved?.calendarFrom)) options.calendarFrom = saved.calendarFrom;
+  if (parseCalendarDate(saved?.calendarTo)) options.calendarTo = saved.calendarTo;
+  if (Array.isArray(saved?.selectedWeeks)) options.selectedWeeks = saved.selectedWeeks.filter(Number.isInteger);
+  return options;
 };
 
 export const getScheduleExportCalendarRange = (schedule, weeks = 16, from) => {
@@ -75,11 +110,13 @@ export const getScheduleExportSettings = (overrides = {}) => {
   const density = ["compact", "large"].includes(options.density) ? options.density : "comfortable";
   return {
     layout, orientation, paper, density,
+    margins: PAGE_MARGINS[SCHEDULE_EXPORT_CHOICES.margins.includes(options.margins) ? options.margins : "standard"],
     fontSize: density === "compact" ? 9 : density === "large" ? 12 : 10,
     width: dimensions[orientation === "landscape" ? 1 : 0],
     height: dimensions[orientation === "landscape" ? 0 : 1],
     color: options.color !== "mono", fullUrls: options.linkStyle === "full",
     showNumbers: options.showNumbers !== false, showEmptyDays: options.showEmptyDays === true,
+    showBranding: options.showBranding !== false, showClassCount: options.showClassCount !== false,
     csvSeparator: options.csvSeparator === "semicolon" ? ";" : options.csvSeparator === "tab" ? "\t" : ",",
   };
 };
@@ -162,11 +199,19 @@ export const getScheduleExportRows = (week) => {
     .map((row) => ({ ...row, cells: week.days.map((day) => day.lessons.filter((lesson) => lesson.time === row.time)) }));
 };
 
-export const getScheduleExportSections = (document) => {
-  if (document.settings.layout !== "combined") return document.weeks;
+export const getScheduleExportContent = (document) => {
+  const populatedWeeks = [];
+  const emptyWeeks = [];
+  for (const week of document.weeks) {
+    if (week.days.some(day => day.lessons.length)) populatedWeeks.push(week);
+    else emptyWeeks.push(week.number);
+  }
+  const emptyWeeksSummary = emptyWeeks.length
+    ? t("share.empty_weeks_summary", document.lang, { count: emptyWeeks.length, weeks: emptyWeeks.join(", ") }) : "";
+  if (document.settings.layout !== "combined") return { sections: populatedWeeks, emptyWeeksSummary };
   const sections = [];
-  for (let index = 0; index < document.weeks.length; index += 2) {
-    const weeks = document.weeks.slice(index, index + 2);
+  for (let index = 0; index < populatedWeeks.length; index += 2) {
+    const weeks = populatedWeeks.slice(index, index + 2);
     if (weeks.length === 1) { sections.push(weeks[0]); continue; }
     sections.push({
       title: t("share.week_pair", document.lang, { first: weeks[0].number, second: weeks[1].number }),
@@ -174,7 +219,7 @@ export const getScheduleExportSections = (document) => {
       days: weeks[0].days.map(day => ({ ...day, lessons: weeks.flatMap(week => week.days.find(item => item.index === day.index)?.lessons || []) })),
     });
   }
-  return sections;
+  return { sections, emptyWeeksSummary };
 };
 
 export const getScheduleExportCombinedRows = (section) => getScheduleExportRows(section).flatMap(row => {
@@ -229,7 +274,8 @@ export const scheduleExportToCsv = (document) => {
 
 export const scheduleExportToHtml = (document) => {
   const { settings } = document;
-  const brand = getDocumentBranding(settings.color);
+  const { sections, emptyWeeksSummary } = getScheduleExportContent(document);
+  const brand = settings.showBranding ? getDocumentBranding(settings.color) : null;
   const lines = (value) => escapeHtml(value).replace(/\n/g, "<br>");
   const card = (lesson) => `<div class="lesson"><div class="subject">${settings.showNumbers && lesson.number ? `<span class="number">${lesson.number}</span> ` : ""}${lines(lesson.title)}</div>
 ${lesson.type ? `<div class="type">${lines(lesson.type)}</div>` : ""}
@@ -237,31 +283,36 @@ ${lesson.location ? `<div class="detail">${escapeHtml(t("share.location", docume
 ${lesson.teacher ? `<div class="detail">${lines(lesson.teacher)}</div>` : ""}
 ${lesson.note ? `<div class="note">${lines(lesson.note)}</div>` : ""}
 ${lesson.links.map((link) => `<a href="${escapeHtml(link.url)}">${lines(link.display)}</a>`).join("<br>")}</div>`;
-  const masthead = `<header><div class="brand"><span>${escapeHtml(t("common.schedule", document.lang))}</span><img src="${brand.image}" alt="${brand.name}" width="${brand.width}" height="${brand.height}"></div><h1>${lines(document.title)}</h1>
+  const masthead = `<header><div class="brand"><span>${escapeHtml(t("common.schedule", document.lang))}</span>${brand ? `<img src="${brand.image}" alt="${brand.name}" width="${brand.width}" height="${brand.height}" style="width:${brand.width}pt;height:${brand.height}pt">` : ""}</div><h1>${lines(document.title)}</h1>
 ${document.author || document.cycleStart ? `<p class="meta">${[document.author, document.cycleStart].filter(Boolean).map(lines).join(" · ")}</p>` : ""}</header>`;
   const grid = (week) => {
     const rows = getScheduleExportRows(week);
-    return rows.length ? `<table class="grid"><colgroup><col style="width:76pt">${week.days.map(() => "<col>").join("")}</colgroup><thead><tr><th scope="col"><small>${escapeHtml(week.title)}</small><br>${escapeHtml(document.columns[0])}</th>${week.days.map((day) => `<th scope="col">${escapeHtml(day.title)}</th>`).join("")}</tr></thead><tbody>
-${rows.map((row) => `<tr><th scope="row" class="time">${row.start}<br><span>${row.end}</span></th>${row.cells.map((lessons) => `<td>${lessons.length ? lessons.map(card).join("") : '<span class="dash">—</span>'}</td>`).join("")}</tr>`).join("")}</tbody></table>` : `<p class="empty">${escapeHtml(document.empty)}</p>`;
+    return `<table class="grid"><colgroup><col style="width:76pt">${week.days.map(() => "<col>").join("")}</colgroup><thead><tr><th scope="col"><small>${escapeHtml(week.title)}</small><br>${escapeHtml(document.columns[0])}</th>${week.days.map((day) => `<th scope="col">${escapeHtml(day.title)}</th>`).join("")}</tr></thead><tbody>
+${rows.map((row) => `<tr><th scope="row" class="time">${row.start}<br><span>${row.end}</span></th>${row.cells.map((lessons) => `<td>${lessons.length ? lessons.map(card).join("") : '<span class="dash">—</span>'}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
   };
   const combinedGrid = (section) => {
     const rows = getScheduleExportCombinedRows(section);
-    return rows.length ? `<table class="grid combined"><colgroup><col style="width:64pt"><col style="width:42pt">${section.days.map(() => "<col>").join("")}</colgroup><thead><tr><th scope="col">${escapeHtml(document.columns[0])}</th><th scope="col">${escapeHtml(t("share.week_column", document.lang))}</th>${section.days.map(day => `<th scope="col">${escapeHtml(day.title)}</th>`).join("")}</tr></thead>
-${rows.map(row => `${row.timeRowSpan ? '<tbody class="time-group">' : ""}<tr>${row.timeRowSpan ? `<th scope="row" rowspan="${row.timeRowSpan}" class="time">${row.start}<br><span>${row.end}</span></th>` : ""}<th scope="row" class="cycle-week">${row.weeks.join(", ")}</th>${row.cells.map(cell => cell.rowSpan ? `<td rowspan="${cell.rowSpan}" class="${!cell.shared ? "week-specific" : ""}">${cell.lessons.length ? cell.lessons.map(card).join("") : '<span class="dash">—</span>'}</td>` : "").join("")}</tr>${row.timeRowSpan === 2 ? "" : "</tbody>"}`).join("")}</table>` : `<p class="empty">${escapeHtml(document.empty)}</p>`;
+    return `<table class="grid combined"><colgroup><col style="width:64pt"><col style="width:42pt">${section.days.map(() => "<col>").join("")}</colgroup><thead><tr><th scope="col">${escapeHtml(document.columns[0])}</th><th scope="col">${escapeHtml(t("share.week_column", document.lang))}</th>${section.days.map(day => `<th scope="col">${escapeHtml(day.title)}</th>`).join("")}</tr></thead>
+${rows.map(row => `${row.timeRowSpan ? '<tbody class="time-group">' : ""}<tr>${row.timeRowSpan ? `<th scope="row" rowspan="${row.timeRowSpan}" class="time">${row.start}<br><span>${row.end}</span></th>` : ""}<th scope="row" class="cycle-week">${row.weeks.join(", ")}</th>${row.cells.map(cell => cell.rowSpan ? `<td rowspan="${cell.rowSpan}" class="${!cell.shared ? "week-specific" : ""}">${cell.lessons.length ? cell.lessons.map(card).join("") : '<span class="dash">—</span>'}</td>` : "").join("")}</tr>${row.timeRowSpan === 2 ? "" : "</tbody>"}`).join("")}</table>`;
   };
   const agenda = (week) => week.days.map((day) => !settings.showEmptyDays && !day.lessons.length ? "" : `<section class="day">${day.lessons.length
     ? `<table class="agenda"><colgroup><col style="width:100pt"><col></colgroup><thead><tr><th colspan="2"><h3>${escapeHtml(day.title)}<span>${escapeHtml(week.title)} · ${lines(document.title)}</span></h3></th></tr></thead><tbody>${day.lessons.map((lesson) => `<tr><th scope="row" class="time">${lesson.start}<br><span>${lesson.end}</span></th><td>${card(lesson)}</td></tr>`).join("")}</tbody></table>`
-    : `<h3>${escapeHtml(day.title)}</h3><p class="empty">${escapeHtml(document.empty)}</p>`}</section>`).join("") || `<p class="empty">${escapeHtml(document.empty)}</p>`;
+    : `<h3>${escapeHtml(day.title)}</h3><p class="empty">${escapeHtml(document.empty)}</p>`}</section>`).join("");
+  const summary = emptyWeeksSummary ? `<p class="empty-weeks">${escapeHtml(emptyWeeksSummary)}</p>` : "";
   const calendar = document.weekCalendar;
-  const calendarHtml = calendar ? `<section class="week week-calendar">${masthead}<h2>${escapeHtml(calendar.title)}</h2><p class="calendar-period">${escapeHtml(calendar.period)}</p><p class="meta">${escapeHtml(calendar.description)}</p>
+  const calendarHtml = calendar ? `<section class="week week-calendar">${masthead}${sections.length ? "" : summary}<h2>${escapeHtml(calendar.title)}</h2><p class="calendar-period">${escapeHtml(calendar.period)}</p><p class="meta">${escapeHtml(calendar.description)}</p>
 ${calendar.selectionNote ? `<p class="meta">${escapeHtml(calendar.selectionNote)}</p>` : ""}<table><colgroup><col style="width:36pt"><col><col style="width:120pt"></colgroup><thead><tr>${calendar.columns.map(title => `<th scope="col">${escapeHtml(title)}</th>`).join("")}</tr></thead><tbody>
 ${calendar.rows.map(row => `<tr><td>${row.number}</td><td>${escapeHtml(row.period)}</td><th scope="row" class="cycle-week ${row.week % 2 ? "cycle-odd" : ""}">${escapeHtml(row.weekTitle)}</th></tr>`).join("")}</tbody></table></section>` : "";
+  const scheduleHtml = sections.map((week, index) => `<section class="week">${masthead}${index === 0 ? summary : ""}<div class="week-heading"><h2>${escapeHtml(week.title)}</h2>${settings.showClassCount ? `<span>${escapeHtml(t("share.lesson_count", document.lang, { count: week.days.reduce((sum, day) => sum + day.lessons.length, 0) }))}</span>` : ""}</div>
+${week.weeks ? combinedGrid(week) : settings.layout !== "agenda" ? grid(week) : agenda(week)}</section>`).join("");
+  const body = scheduleHtml + calendarHtml || `<section class="week">${masthead}${summary}</section>`;
   return `<!DOCTYPE html><html lang="${document.lang}"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:"><title>${escapeHtml(document.title)}</title><style>
-@page { size: ${settings.width}pt ${settings.height}pt; margin: 10mm 12mm; }
+@page { size: ${settings.width}pt ${settings.height}pt; margin: ${settings.margins.top}pt ${settings.margins.horizontal}pt ${settings.margins.bottom}pt; }
 * { box-sizing: border-box; } body { font: ${settings.fontSize}pt/1.35 Arial, sans-serif; color: #172536; margin: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-header { margin-bottom: 8pt; } .brand { display: flex; align-items: center; justify-content: space-between; font-size: 8pt; line-height: 1.2; border-bottom: .5pt solid ${settings.color ? "#D9E1E8" : "#DDD"}; padding-bottom: 4pt; margin-bottom: 5pt; } .brand img { width: ${brand.width}pt; height: ${brand.height}pt; }
+header { margin-bottom: 8pt; } .brand { display: flex; align-items: center; justify-content: space-between; font-size: 8pt; line-height: 1.2; border-bottom: .5pt solid ${settings.color ? "#D9E1E8" : "#DDD"}; padding-bottom: 4pt; margin-bottom: 5pt; }
 .brand span { color: #637184; letter-spacing: 1pt; text-transform: uppercase; } h1 { color: #172536; font-size: 22pt; line-height: 1.15; margin: 5pt 0 4pt; overflow-wrap: anywhere; }
 .meta { color: #536174; font-size: 8.5pt; margin: 4pt 0 0; } h2 { font-size: 14pt; line-height: 1.2; margin: 0 0 6pt; } h3 { font-size: 12pt; margin: 14pt 0 5pt; break-after: avoid; }
+.empty-weeks { color: ${settings.color ? "#536174" : "#555"}; margin: 4pt 0 10pt; break-after: avoid; }
 .week + .week { break-before: page; } .week-heading { display: flex; justify-content: space-between; align-items: baseline; gap: 16pt; } .week-heading span { font-size: 9pt; color: #637184; }
 table { width: 100%; border-collapse: collapse; table-layout: fixed; } th,td { vertical-align: top; text-align: left; border: .6pt solid #D9E1E8; padding: ${settings.density === "compact" ? 5 : settings.density === "large" ? 9 : 6}pt; overflow-wrap: anywhere; }
 thead th { background: ${settings.color ? "#EAF3F5" : "#EEEEEE"}; font-weight: 700; font-size: 9.5pt; padding: 9pt 7pt; } thead { display: table-header-group; }
@@ -272,6 +323,5 @@ tr,.time-group { break-inside: avoid; } .time { background: #F5F7F9; font-size: 
 .dash,.empty { color: #637184; } .dash { font-size: 12pt; } .agenda td,.agenda th { border-left: 0; border-right: 0; } .agenda thead th { background: white; border: 0; padding: 12pt 0 5pt; } .agenda h3 { margin: 0; display: flex; justify-content: space-between; align-items: baseline; gap: 12pt; } .agenda h3 span { font-size: 8pt; font-weight: 400; color: #637184; }
 .calendar-period { font-size: 10pt; color: ${settings.color ? "#176B78" : "#333"}; margin: 5pt 0; } .week-calendar table { margin-top: 10pt; } .week-calendar th,.week-calendar td { padding: 4pt 6pt; font-size: ${settings.fontSize}pt; } .cycle-week { color: ${settings.color ? "#176B78" : "#333"}; background: ${settings.color ? "#F3F6F9" : "#F8F8F8"}; } .cycle-odd { background: ${settings.color ? "#EAF3F5" : "#EEE"}; }
 ${!settings.color ? "body,h1,h2,h3 { color: #222; } .meta,.detail,.type,.time span,.brand span,.empty,.dash,.week-heading span { color: #555; } .time { background: #F5F5F5; } th,td,.lesson + .lesson { border-color: #DDD; }" : ""}
-</style></head><body>${getScheduleExportSections(document).map((week) => `<section class="week">${masthead}<div class="week-heading"><h2>${escapeHtml(week.title)}</h2><span>${escapeHtml(t("share.lesson_count", document.lang, { count: week.days.reduce((sum, day) => sum + day.lessons.length, 0) }))}</span></div>
-${week.weeks ? combinedGrid(week) : settings.layout !== "agenda" ? grid(week) : agenda(week)}</section>`).join("")}${calendarHtml}</body></html>`;
+</style></head><body>${body}</body></html>`;
 };

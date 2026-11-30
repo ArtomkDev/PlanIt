@@ -483,7 +483,7 @@ test('all session choices stay disabled until the legal checkbox is explicitly s
   assert.deepEqual(choices().map(node => node.props.variant), ['primary', 'secondary', 'secondary']);
   assert.deepEqual(choices().map(node => node.props.label), ['auth.welcome.guest_btn', 'auth.signin.submit', 'auth.signup.title'].map(key => translate(key, 'en')));
   assert.ok(choices().every(node => node.props.disabled));
-  const checkbox = tree.root.findAllByType('Button').find(node => node.props.accessibilityRole === 'checkbox');
+  const checkbox = tree.root.findAllByType('WeekButton').find(node => node.props.accessibilityRole === 'checkbox');
   assert.equal(checkbox.props.accessibilityState.checked, false);
   await act(async () => checkbox.props.onPress());
   assert.ok(choices().every(node => !node.props.disabled));

@@ -78,6 +78,7 @@ const PagerPage = memo(function PagerPage({ page, width, phase, moving, center, 
       accessibilityElementsHidden={!active}
       importantForAccessibility={active ? "auto" : "no-hide-descendants"}
       aria-hidden={!active}
+      {...(Platform.OS === "web" ? { inert: !active } : {})}
     >
       {retained || !contentReleased ? renderDay(date, decorationsReady, moving) : null}
     </Animated.View>

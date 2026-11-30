@@ -206,7 +206,7 @@ export default function NavigationSettings() {
 
 function SidebarPreferences() {
   return (
-    <SettingsScreenLayout>
+    <SettingsScreenLayout contentContainerStyle={styles.container}>
       <SidebarOptions />
     </SettingsScreenLayout>
   );

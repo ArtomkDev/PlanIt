@@ -159,7 +159,10 @@ test('the dialog stays mounted until the exit motion ends and follows reduced mo
 test('narrower windows show the settings as a page without a dialog', async t => {
   const ui = await mountLayer(t, { windowClass: 'medium' });
   assert.equal(ui.tree.root.findAllByType('Modal').length, 0);
-  assert.equal(ui.tree.root.findAllByType('DialogCard').length, 0);
+  const page = ui.tree.root.findByType('DialogCard');
+  assert.equal(page.props.surface, false);
+  assert.equal(page.props.wide, false);
+  assert.equal(page.props.dataSet, undefined);
   assert.equal(ui.tree.root.findAllByType('Page').length, 1);
   assert.equal(ui.tree.root.findAllByType('MenuItem').length, 1);
 });

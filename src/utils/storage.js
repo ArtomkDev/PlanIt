@@ -293,18 +293,48 @@ export async function saveScheduleRecoverySnapshot(data, userId = null, reason =
   });
 }
 
+const decodeRecoverySnapshots = (raw, scope) => {
+  const snapshots = parseJson(raw, []);
+  if (!Array.isArray(snapshots)) return [];
+  return snapshots
+    .map((snapshot) => ({
+      ...snapshot,
+      data: decodeScheduleCandidate(snapshot?.data, scope),
+    }))
+    .filter((snapshot) => snapshot.data);
+};
+
 export async function getScheduleRecoverySnapshots(userId = null) {
   return runScheduleStorageOperation(userId, async () => {
     const { recovery } = getScheduleStorageKeys(userId);
-    const snapshots = parseJson(await readStorageValue(recovery), []);
-    if (!Array.isArray(snapshots)) return [];
+    return decodeRecoverySnapshots(await readStorageValue(recovery), getStorageScope(userId));
+  });
+}
+
+export async function getLocalScheduleCopies(userId = null) {
+  return runScheduleStorageOperation(userId, async () => {
     const scope = getStorageScope(userId);
-    return snapshots
-      .map((snapshot) => ({
-        ...snapshot,
-        data: decodeScheduleCandidate(snapshot?.data, scope),
-      }))
-      .filter((snapshot) => snapshot.data);
+    const keys = getScheduleStorageKeys(userId);
+    const copies = [];
+    const seen = new Set();
+    for (const key of Object.values(keys)) {
+      let raw;
+      try {
+        raw = await readStorageValue(key);
+      } catch (error) {
+        if (error?.code !== 'local-storage/corrupt-data') throw error;
+        continue;
+      }
+      if (key === keys.recovery) {
+        for (const snapshot of decodeRecoverySnapshots(raw, scope)) copies.push(snapshot.data);
+        continue;
+      }
+      if (seen.has(raw)) continue;
+      seen.add(raw);
+      const data = decodeScheduleCandidate(raw, scope);
+      if (data) copies.push(data);
+    }
+    return copies;
   });
 }
 

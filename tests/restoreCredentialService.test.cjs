@@ -105,6 +105,25 @@ test('concurrent token refreshes share one registration and sign-out waits for i
   assert.deepEqual(env.events.slice(-2), ['state:{}', 'clear']);
 });
 
+test('an account sign-in waits for the previous account to finish clearing its restore key', async t => {
+  const clearingKey = gate();
+  const env = loadService(t);
+  const nativeClear = env.native.clear;
+  env.native.clear = async () => {
+    await clearingKey.promise;
+    await nativeClear();
+  };
+  const first = env.service.syncRestoreCredential(user('owner'));
+  const clearing = env.service.clearRestoreCredential();
+  const next = env.service.syncRestoreCredential(user('other'));
+  await first;
+  assert.equal(env.requests.some(request => request.authorization === 'Bearer id-token-other'), false);
+  clearingKey.resolve();
+  await Promise.all([clearing, next]);
+  assert.equal(JSON.parse(env.native.state).uid, 'other');
+  assert.ok(env.events.indexOf('clear') < env.events.findLastIndex(event => event.startsWith('create:')));
+});
+
 test('devices without a restore provider remember the check without registering a key', async t => {
   const env = loadService(t, { created: null });
   await env.service.syncRestoreCredential(user('owner'));

@@ -129,6 +129,13 @@ test('schedule copy is independent, uniquely named, resets sync and keeps intern
   assert.equal(copyUtils.createScheduleCopy({ id: 'empty', name: 'Empty' }, [], 'en').name, 'Empty — copy');
 });
 
+test('imported and restored schedules keep their name unless an active schedule already uses it', () => {
+  const { getScheduleCopyName } = load('src/utils/scheduleDisplay.js');
+  const keep = { keepOriginalName: true };
+  assert.equal(getScheduleCopyName({ name: 'Курс' }, [{ name: 'Курс', isDeleted: true }], 'uk', keep), 'Курс');
+  assert.equal(getScheduleCopyName({ name: 'Курс' }, [{ name: 'Курс' }], 'uk', keep), 'Курс — копія');
+});
+
 async function renderScreen(t, options = {}) {
   const { calls, native } = nativeMock();
   Object.assign(calls, { added: [], saved: [], selected: [], navigated: [] });
@@ -155,6 +162,8 @@ async function renderScreen(t, options = {}) {
     '../../../context/AppDialogContext': { useAppDialog: () => ({ alert: async (options) => calls.alerts.push(options), confirm: async () => true }) },
     '../../../layouts/SettingsScreenLayout': 'Layout', '../../../components/ui/MorphingLoader': 'Loader',
     '../../../components/ui/AppButton': 'Button', '../../../components/ui/IconButton': 'Button',
+    '../../../components/ui/SelectionButton': 'Pressable',
+    '../../../layouts/SettingsPresentationContext': { useSettingsPresentation: () => ({ embedded: !!options.embedded }) },
     '../../../components/ScheduleIcon': 'ScheduleIcon', '../../../config/themes': { getColors: () => colors, accentColors: {} },
     '../../../utils/i18n': i18n, '../../../utils/idGenerator': ids, '../../../utils/scheduleCopy': copyUtils,
     '../../../utils/storage': { getLocalSchedule: async () => structuredClone(local), saveLocalSchedule: async data => calls.saved.push(data) },
@@ -192,6 +201,15 @@ test('screen uses shared tabs and separate selection/menu; copying account sched
   const radio = ui.tree.root.findByProps({ accessibilityLabel: 'Робота' });
   await act(async () => radio.props.onPress());
   assert.deepEqual(ui.calls.selected, ['two']);
+});
+
+test('wide schedule cards leave the name its width and keep edit and share in the actions menu', async t => {
+  const ui = await renderScreen(t, { embedded: true });
+  assert.equal(ui.tree.root.findAllByProps({ accessibilityLabel: 'Редагувати: Робота' }).length, 0);
+  assert.equal(ui.tree.root.findAllByProps({ accessibilityLabel: 'Поділитися: Робота' }).length, 0);
+  await ui.menu('Робота');
+  assert.ok(ui.action('Редагувати'));
+  assert.ok(ui.action('Поділитися'));
 });
 
 test('local copy stays local and retains original; tabs clear expanded actions', async t => {

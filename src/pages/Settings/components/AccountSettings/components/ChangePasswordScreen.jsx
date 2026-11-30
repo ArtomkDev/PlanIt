@@ -125,6 +125,10 @@ export default function ChangePasswordScreen() {
         setErrorMsg(t('settings.account_settings.change_password.wrong_password', lang));
       } else if (error.code === 'auth/weak-password') {
         setErrorMsg(getPasswordPolicyMessage(lang));
+      } else if (error.code === 'auth/too-many-requests') {
+        setErrorMsg(t('auth.errors.too_many_requests', lang));
+      } else if (error.code === 'auth/network-request-failed') {
+        setErrorMsg(t('auth.errors.network_failed', lang));
       } else {
         setErrorMsg(t('auth.errors.update_failed', lang));
       }

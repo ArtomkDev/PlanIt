@@ -26,6 +26,7 @@ const loadHandlers = ({
   lookupError,
   smtpError,
   generationError,
+  revocationError,
   authAgeSeconds = 0,
   invalidToken = false,
   actionLink = firebaseActionLink,
@@ -34,6 +35,7 @@ const loadHandlers = ({
   const generatedLinks = [];
   const lookups = [];
   const limits = new Map();
+  const revoked = [];
   let now = Date.now();
   const firebaseAuth = {
     verifyIdToken: async () => {
@@ -41,6 +43,10 @@ const loadHandlers = ({
       return { uid: defaultUser.uid, auth_time: Math.floor(now / 1000) - authAgeSeconds };
     },
     getUser: async () => userRecord,
+    revokeRefreshTokens: async (uid) => {
+      revoked.push(uid);
+      if (revocationError) throw revocationError;
+    },
     getUserByEmail: async (email) => {
       lookups.push(email);
       if (lookupError) throw lookupError;
@@ -73,9 +79,12 @@ const loadHandlers = ({
     URL,
     Date: { now: () => now },
     process: { env: { GCLOUD_PROJECT: 'planit-hub' } },
+    website: { WEB_APP_URL: 'https://app.planitflow.com' },
     console: { error: () => {} },
     createHash,
+    Timestamp: { fromMillis: (millis) => millis },
     widgetSyncHandler: () => {},
+    accountDeletionHandler: () => {},
     restoreCredentialsHandler: () => {},
     createAccountActionEmailContent,
     normalizeAccountEmailLocale,
@@ -83,10 +92,11 @@ const loadHandlers = ({
     getApps: () => [{}],
     getAuth: () => firebaseAuth,
     getFirestore: () => ({
+      doc: (key) => ({ key, get: async () => ({ data: () => limits.get(key) }) }),
       collection: () => ({ doc: (key) => key }),
       runTransaction: async (callback) => callback({
-        get: async (key) => ({ data: () => limits.get(key) }),
-        set: (key, value) => limits.set(key, value),
+        get: async (reference) => ({ data: () => limits.get(reference.key || reference) }),
+        set: (reference, value) => limits.set(reference.key || reference, value),
       }),
     }),
     defineSecret: () => ({ value: () => 'abcdefghijklmnop' }),
@@ -105,7 +115,7 @@ const loadHandlers = ({
   const executable = source
     .replace(/^import[\s\S]*?from ['"][^'"]+['"];\r?\n/gm, '')
     .replace(/^export /gm, '');
-  vm.runInContext(executable + '\nglobalThis.handlers = { sendAddPasswordEmail, sendPasswordResetEmail, sendAccountVerificationEmail, sendEmailChangeEmail };', context);
+  vm.runInContext(executable + '\nglobalThis.handlers = { sendAddPasswordEmail, sendPasswordResetEmail, sendAccountVerificationEmail, sendEmailChangeEmail, revokeAccountSessions };', context);
 
   const invoke = async (name, {
     body = { email: defaultUser.email, locale: 'uk' },
@@ -124,7 +134,7 @@ const loadHandlers = ({
     return result;
   };
 
-  return { invoke, mail, generatedLinks, lookups, limits, advanceTime: (ms) => { now += ms; } };
+  return { invoke, mail, generatedLinks, lookups, limits, revoked, advanceTime: (ms) => { now += ms; } };
 };
 
 test('add-password mail requires authentication, a verified email, and no password provider', async () => {
@@ -140,6 +150,29 @@ test('add-password mail requires authentication, a verified email, and no passwo
     assert.equal((await app.invoke('sendAddPasswordEmail', { authorization: 'Bearer valid-token' })).status, status);
     assert.equal(app.mail.length, 0);
   }
+});
+
+test('session revocation updates the caller’s access cutoff and revokes Firebase sessions', async () => {
+  const app = loadHandlers();
+  assert.equal((await app.invoke('revokeAccountSessions')).status, 401);
+  assert.deepEqual(app.revoked, []);
+  const result = await app.invoke('revokeAccountSessions', { authorization: 'Bearer valid-token' });
+  assert.equal(result.status, 204);
+  assert.deepEqual(app.revoked, [defaultUser.uid]);
+  assert.ok(Number.isInteger(app.limits.get('account_security/' + defaultUser.uid)?.minAuthTime));
+});
+
+test('the server cutoff applies to authenticated actions even if Firebase Auth revocation fails', async () => {
+  const app = loadHandlers({ revocationError: new Error('Unavailable') });
+  const options = { authorization: 'Bearer valid-token' };
+  assert.equal((await app.invoke('revokeAccountSessions', options)).status, 500);
+  const cutoff = app.limits.get('account_security/' + defaultUser.uid);
+  assert.ok(Number.isInteger(cutoff.minAuthTime));
+  assert.equal((await app.invoke('sendAddPasswordEmail', options)).status, 401);
+  assert.equal((await app.invoke('revokeAccountSessions', options)).status, 401);
+  assert.equal(app.limits.get('account_security/' + defaultUser.uid), cutoff);
+  assert.deepEqual(app.revoked, [defaultUser.uid]);
+  assert.equal(app.mail.length, 0);
 });
 
 test('add-password mail keeps the branded template, website, and action context', async () => {

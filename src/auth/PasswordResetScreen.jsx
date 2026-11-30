@@ -48,6 +48,12 @@ export default function PasswordResetScreen({ fallbackRoute = 'Auth' }) {
 
   useEffect(() => {
     let active = true;
+    if (oobCode && typeof window !== 'undefined' && typeof document !== 'undefined') {
+      const { pathname, search, hash } = window.location;
+      if (/^\/password-reset\/?$/.test(pathname) && (search || hash)) {
+        window.history.replaceState(window.history.state, '', pathname);
+      }
+    }
 
     const verifyRequest = async () => {
       setStatus('verifying');

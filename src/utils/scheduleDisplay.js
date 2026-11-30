@@ -29,7 +29,7 @@ export const formatLessonLocation = (building, room, lang) => [
   [building, "common.building_short"], [room, "common.room_short"],
 ].map(([value, key]) => {
   const text = String(value ?? "").trim();
-  return text && /^d/.test(text) ? t(key, lang, { value: text }) : text;
+  return /^\d/.test(text) ? t(key, lang, { value: text }) : text;
 }).filter(Boolean).join(", ");
 
 export const getScheduleDisplayName = (
@@ -49,3 +49,16 @@ export const getScheduleDisplayName = (
 
   return name;
 };
+
+export function getScheduleCopyName(schedule, existingSchedules, lang, { keepOriginalName = false } = {}) {
+  const originalName = getScheduleDisplayName(schedule, lang);
+  const names = new Set(existingSchedules.filter(item => !item.isDeleted)
+    .map(item => getScheduleDisplayName(item, lang)));
+  if (keepOriginalName && !names.has(originalName)) return originalName;
+
+  const baseName = t('settings.schedule_switcher.copy_name', lang, { name: originalName });
+  let name = baseName;
+  let number = 2;
+  while (names.has(name)) name = `${baseName} (${number++})`;
+  return name;
+}

@@ -59,7 +59,10 @@ test('device screen groups sessions and preserves the current device; subscripti
     'phosphor-react-native': { Monitor: 'Monitor', DeviceMobile: 'DeviceMobile', SignOut: 'SignOut', X: 'X' },
     'firebase/firestore': { collection() {}, onSnapshot(_, next, error) { receive = next; fail = error; return () => {}; } },
     '../../../../utils/deviceService': { getDeviceId: async () => 'current' },
-    '../../../../context/ScheduleProvider': { useScheduleData: () => ({ user: { uid: 'user' }, global: {}, lang: 'uk' }) },
+    '../../../../context/ScheduleProvider': {
+      useScheduleData: () => ({ user: { uid: 'user' }, global: {}, lang: 'uk' }),
+      useScheduleActions: () => ({ setData: async () => {} }),
+    },
     '../../../../context/AppDialogContext': { useAppDialog: () => ({ confirm: async () => false }) },
     '../../../../layouts/SettingsScreenLayout': 'Layout',
     '../../../../config/firebase': {},
@@ -93,7 +96,7 @@ test('device screen groups sessions and preserves the current device; subscripti
     const logoutButtons = tree.root.findAllByType('Button').filter((n) => n.props.accessibilityLabel?.includes('Windows · Chrome'));
     assert.equal(logoutButtons.length, 1);
     assert.match(logoutButtons[0].props.accessibilityLabel, /Windows · Chrome/);
-    assert.equal(tree.root.findAllByType('Button').filter((n) => n.props.accessibilityLabel === mocks['../../../../utils/i18n'].t('settings.device_screen.logout_all_others', 'uk')).length, 1);
+    assert.equal(tree.root.findAllByType('Button').filter((n) => n.props.accessibilityLabel === mocks['../../../../utils/i18n'].t('settings.device_screen.logout_all', 'uk')).length, 1);
     await act(async () => fail(new Error('offline')));
     assert.match(content(), /Не вдалося завантажити пристрої/);
     assert.match(content(), /Спробувати ще раз/);

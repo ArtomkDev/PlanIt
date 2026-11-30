@@ -419,6 +419,157 @@ test('a class dropped on the cell at a time of its own asks for its start and en
   assert.equal(area().rowHeights.length, 2);
 });
 
+function loadTimeRangePopover(windowClass) {
+  const scheduleTime = loadPure('src/utils/scheduleTime.js');
+  const uiTokens = loadPure('src/config/uiTokens.js');
+  const i18n = { t: key => key };
+  const { WebTimeChoices } = load('src/components/ui/WebTimePicker.jsx', {
+    react: React,
+    'phosphor-react-native': { Clock: 'Clock', PencilSimple: 'PencilSimple' },
+    '../../config/uiTokens': uiTokens,
+    '../../utils/scheduleTime': scheduleTime,
+    '../../utils/i18n': i18n,
+  });
+  return load('src/pages/Schedule/components/TimeRangePopover.jsx', {
+    react: React,
+    'react-native': reactNative,
+    '../../../components/ui/AppButton': 'AppButton',
+    '../../../components/ui/AppTextInput': 'AppTextInput',
+    '../../../components/ui/Popover': 'Popover',
+    '../../../components/ui/TabSwitcher': 'TabSwitcher',
+    '../../../components/ui/WebTimePicker': { __esModule: true, default: 'WebTimePicker', WebTimeChoices },
+    '../../../config/layoutMetrics': loadPure('src/config/layoutMetrics.js'),
+    '../../../config/uiTokens': uiTokens,
+    '../../../hooks/useWindowClass': { default: () => ({ windowClass }), __esModule: true },
+    '../../../utils/scheduleTime': scheduleTime,
+    '../../../utils/i18n': i18n,
+  }).default;
+}
+
+test('a custom start proposes an end one slot later until the end is chosen manually', async t => {
+  const TimeRangePopover = loadTimeRangePopover('medium');
+  const { suggestWeekGridOwnTime } = loadPure('src/utils/scheduleWeekGrid.js');
+  const request = {
+    ...suggestWeekGridOwnTime(grid, 0),
+    title: 'Custom time', confirmLabel: 'Add class',
+    validate: (start, end) => start === '17:00' && end === '18:20' ? 'Overlap' : null,
+  };
+  const confirmed = [];
+  const render = (request) => React.createElement(TimeRangePopover, {
+    request, themeColors, lang: 'en', onConfirm: range => confirmed.push(range), onClose() {},
+  });
+  let tree;
+  await act(async () => { tree = create(render(request)); });
+  t.after(async () => act(async () => tree.unmount()));
+  const field = part => tree.root.findAllByType('WebTimePicker').find(node => node.props.label.endsWith('.' + part));
+  const change = (part, value) => act(async () => field(part).props.onChange(value));
+  const submit = () => tree.root.findAllByType('AppButton').find(node => node.props.label === 'Add class');
+  assert.equal(tree.root.findAllByType('fieldset').length, 0, 'compact fields open the original picker');
+
+  await change('start', '16:30');
+  assert.equal(field('end').props.value, '17:50');
+  await act(async () => submit().props.onPress());
+  assert.deepEqual(confirmed, [{ start: '16:30', end: '17:50' }]);
+
+  await change('start', '17:00');
+  assert.equal(field('end').props.value, '18:20');
+  assert.equal(submit().props.disabled, true, 'the suggested range is checked for overlaps');
+  await change('start', '22:39');
+  assert.equal(field('end').props.value, '23:59');
+  await change('start', '22:40');
+  assert.equal(field('end').props.value, '');
+  assert.equal(submit().props.disabled, true);
+  await change('end', '23:35');
+  await change('start', '22:30');
+  assert.equal(field('end').props.value, '23:35');
+  assert.equal(submit().props.disabled, false);
+
+  await act(async () => tree.update(render(null)));
+  await act(async () => tree.update(render({ ...request, end: '09:15' })));
+  await change('start', '16:30');
+  assert.equal(field('end').props.value, '17:15', 'a new request uses its own slot duration');
+});
+
+test('a wide time popover accepts quick keyboard entry, shows the new end, and submits without a second picker', async t => {
+  const TimeRangePopover = loadTimeRangePopover('expanded');
+  const request = { start: '08:30', end: '09:50', title: 'Custom time', confirmLabel: 'Move class' };
+  const confirmed = [];
+  let tree;
+  await act(async () => { tree = create(React.createElement(TimeRangePopover, {
+    request, themeColors, lang: 'en', onConfirm: range => confirmed.push(range), onClose() {},
+  })); });
+  t.after(async () => act(async () => tree.unmount()));
+  const fields = () => tree.root.findAllByType('AppTextInput');
+  const start = () => fields()[0].props;
+  const end = () => fields()[1].props;
+  assert.equal(tree.root.findAllByType('WebTimePicker').length, 0);
+  assert.match(start().accessibilityLabel, /\.start$/);
+  assert.equal(start().selectTextOnFocus, true);
+
+  for (const text of ['6', '64', '643']) await act(async () => start().onChangeText(text));
+  assert.equal(start().value, '06:43');
+  assert.equal(end().value, '08:03');
+  await act(async () => end().onBlur());
+  await act(async () => start().onChangeText('642'));
+  assert.equal(end().value, '08:02', 'tabbing across the suggestion does not turn it into a manual end');
+
+  for (const text of ['1', '12', '123', '1230']) await act(async () => start().onChangeText(text));
+  assert.equal(start().value, '12:30');
+  assert.equal(end().value, '13:50');
+  await act(async () => start().onChangeText('25:10'));
+  assert.equal(start()['aria-invalid'], true);
+  await act(async () => start().onSubmitEditing());
+  assert.deepEqual(confirmed, []);
+
+  await act(async () => start().onChangeText('123'));
+  await act(async () => start().onBlur());
+  assert.equal(start().value, '01:23');
+  await act(async () => end().onChangeText('2:59'));
+  assert.equal(end().value, '02:59');
+  await act(async () => end().onSubmitEditing());
+  assert.deepEqual(confirmed, [{ start: '01:23', end: '02:59' }]);
+});
+
+test('the wide popover switches the quick choice grid and keyboard focus together', async t => {
+  const TimeRangePopover = loadTimeRangePopover('expanded');
+  const request = { start: '08:30', end: '09:50', title: 'Custom time', confirmLabel: 'Add class' };
+  const focusCalls = [];
+  let tree;
+  await act(async () => { tree = create(React.createElement(TimeRangePopover, {
+    request, themeColors, lang: 'en', onConfirm() {}, onClose() {},
+  }), {
+    createNodeMock: element => element.type === 'AppTextInput'
+      ? { focus: options => focusCalls.push([element.props.accessibilityLabel.split('.').at(-1), options]) }
+      : null,
+  }); });
+  t.after(async () => act(async () => tree.unmount()));
+  const tabs = () => tree.root.findByType('TabSwitcher').props;
+  const fields = () => tree.root.findAllByType('AppTextInput').map(node => node.props);
+  const radios = part => tree.root.findAllByType('fieldset').find(node => node.props['data-part'] === part).findAllByType('input');
+  const choose = (part, label) => act(async () => radios(part).find(item =>
+    item.parent.findByType('span').props.children === label).props.onChange());
+
+  assert.equal(tabs().activeTab, 'start');
+  assert.deepEqual([radios('hours').length, radios('minutes').length], [24, 12]);
+  assert.equal(radios('hours')[8].props.checked, true);
+  await choose('hours', '06');
+  await choose('minutes', '45');
+  assert.deepEqual(fields().map(field => field.value), ['06:45', '08:05']);
+
+  await act(async () => tabs().onTabPress('end'));
+  assert.equal(tabs().activeTab, 'end');
+  assert.deepEqual(focusCalls, [['end', { preventScroll: true }]]);
+  await choose('minutes', '25');
+  assert.deepEqual(fields().map(field => field.value), ['06:45', '08:25']);
+  await act(async () => tabs().onTabPress('start'));
+  assert.equal(tabs().activeTab, 'start');
+  assert.deepEqual(focusCalls.at(-1), ['start', { preventScroll: true }]);
+  await choose('hours', '07');
+  assert.deepEqual(fields().map(field => field.value), ['07:45', '08:25']);
+  await act(async () => fields()[1].onFocus());
+  assert.equal(tabs().activeTab, 'end', 'focusing a field directly still changes the grid target');
+});
+
 test('editing opens the week up for adding a class anywhere, the extras a step quieter, and closes it again', async t => {
   const spare = { key: 'slot:2', number: 2, start: '10:00', end: '11:20', spare: true, cells: [[], []] };
   const rendered = await renderGrid(t, {

@@ -277,7 +277,7 @@ const mountPager = async (initialDay = 7, reducedMotion = false, initialLayout =
 const compileWeekStrip = (runtime) => {
   const colors = { backgroundColor: '#fff', backgroundColor2: '#eee', accentColor: '#00f', textOnAccent: '#fff' };
   return compile('src/pages/Schedule/components/WeekStrip.jsx', {
-    'react-native': { View: 'View', Text: 'Text', TouchableOpacity: 'Button', StyleSheet: { create: (x) => x, absoluteFill: {} } },
+    'react-native': { Platform: { OS: 'web' }, View: 'View', Text: 'Text', TouchableOpacity: 'Button', StyleSheet: { create: (x) => x, absoluteFill: {} } },
     'react-native-reanimated': { ...runtime.reanimated, default: { View: 'AnimatedView', Text: 'AnimatedText' }, interpolateColor: (amount, range, colors) => amount >= 1 ? colors[1] : colors[0] },
     'react-native-gesture-handler': { Gesture: runtime.Gesture, GestureDetector: 'GestureDetector' },
     '../../../config/themes': { __esModule: true, default: { getColors: () => colors } },
@@ -305,6 +305,7 @@ test('week strip follows live days and animates week gestures and distant jumps'
     runtime.animate();
     await runtime.flush();
     assert.equal(rows().length, 3);
+    assert.deepEqual(rows().map(row => row.props.inert), [true, false, true]);
     assert.equal(x(rows()[1]), 0);
     assert.equal(rows()[1].props.style[1].position, 'relative');
     assert.ok(rows().every((row) => row.props.style[0].height === 40));

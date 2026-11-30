@@ -9,6 +9,18 @@ const MINUTES = Array.from({ length: 12 }, (_, step) => step * 5);
 const twoDigits = (number) => String(number).padStart(2, '0');
 const digitsOnly = (text) => text.replace(/[^0-9]/g, '');
 
+const timeChoiceStyles = (themeColors) => ({
+  '--time-control': themeColors.backgroundColor,
+  '--time-border': themeColors.borderColor,
+  '--time-text': themeColors.textColor,
+  '--time-muted': themeColors.textColor2,
+  '--time-accent': themeColors.accentColor,
+  '--time-on-accent': themeColors.textOnAccent,
+  '--time-hover': themeColors.hoverColor,
+  '--time-radius': `${RADIUS.control}px`,
+  '--time-control-height': `${CONTROL_HEIGHT.md}px`,
+});
+
 function formatTimeInput(raw, caret, previous, inputType) {
   const previousSeparator = previous.indexOf(':');
   const deleting = inputType?.startsWith('delete');
@@ -54,19 +66,32 @@ function formatTimeInput(raw, caret, previous, inputType) {
   return { value, caret: digitsBeforeCaret + Number(caretAfterSeparator) };
 }
 
-function TimeChoices({ id, label, name, values, selected, onSelect, onClick }) {
+function TimeChoices({ id, label, part, values, selected, onSelect, onClick }) {
   return (
-    <fieldset id={id} data-part={name} className="planit-time-group">
+    <fieldset id={id} data-part={part} className="planit-time-group">
       <legend>{label}</legend>
       <div className="planit-time-options">
         {values.map((value) => (
           <label key={value} className="planit-time-option">
-            <input type="radio" name={name} checked={value === selected} onChange={() => onSelect(value)} onClick={onClick} />
+            <input type="radio" name={id} checked={value === selected} onChange={() => onSelect(value)} onClick={onClick} />
             <span>{twoDigits(value)}</span>
           </label>
         ))}
       </div>
     </fieldset>
+  );
+}
+
+export function WebTimeChoices({
+  id, lang, selectedHour, selectedMinute, onSelectHour, onSelectMinute, themeColors, part, onHourClick,
+}) {
+  return (
+    <div className="planit-time-groups" data-part={part} style={themeColors && timeChoiceStyles(themeColors)}>
+      <TimeChoices id={`${id}-hours`} label={t('time_picker.hours', lang)} part="hours" values={HOURS}
+        selected={selectedHour} onSelect={onSelectHour} onClick={onHourClick} />
+      <TimeChoices id={`${id}-minutes`} label={t('time_picker.minutes', lang)} part="minutes" values={MINUTES}
+        selected={selectedMinute} onSelect={onSelectMinute} />
+    </div>
   );
 }
 
@@ -186,21 +211,13 @@ function TimeDialog({ id, label, value, themeColors, lang, onChange, onDismiss }
         event.currentTarget.close();
       }}
       style={{
+        ...timeChoiceStyles(themeColors),
         '--time-surface': themeColors.backgroundColor2,
-        '--time-control': themeColors.backgroundColor,
-        '--time-border': themeColors.borderColor,
-        '--time-text': themeColors.textColor,
-        '--time-muted': themeColors.textColor2,
-        '--time-accent': themeColors.accentColor,
         '--time-accent-text': themeColors.accentTextColor,
-        '--time-on-accent': themeColors.textOnAccent,
         '--time-selected': themeColors.accentSoft,
-        '--time-hover': themeColors.hoverColor,
         '--time-danger': themeColors.dangerColor,
         '--time-scrim': themeColors.scrimColor,
-        '--time-radius': `${RADIUS.control}px`,
         '--time-surface-radius': `${RADIUS.surface}px`,
-        '--time-control-height': `${CONTROL_HEIGHT.md}px`,
         '--time-shadow': SHADOW.dialog.web,
       }}
     >
@@ -241,12 +258,9 @@ function TimeDialog({ id, label, value, themeColors, lang, onChange, onDismiss }
           </button>
         </div>
         <div className="planit-time-body" ref={optionsRef}>
-          <div className="planit-time-groups" data-part={part}>
-            <TimeChoices id={`${id}-hours`} label={hoursLabel} name="hours" values={HOURS}
-              selected={selectedHour} onSelect={(next) => update(formatMinutesToTime(next * 60 + minute))} onClick={advanceToMinutes} />
-            <TimeChoices id={`${id}-minutes`} label={minutesLabel} name="minutes" values={MINUTES}
-              selected={selectedMinute} onSelect={(next) => update(formatMinutesToTime(hour * 60 + next))} />
-          </div>
+          <WebTimeChoices id={id} lang={lang} part={part} selectedHour={selectedHour} selectedMinute={selectedMinute}
+            onSelectHour={(next) => update(formatMinutesToTime(next * 60 + minute))} onHourClick={advanceToMinutes}
+            onSelectMinute={(next) => update(formatMinutesToTime(hour * 60 + next))} />
         </div>
         <div className="planit-time-footer">
           {error && <p id={`${id}-error`} role="alert">{error}</p>}

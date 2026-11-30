@@ -263,7 +263,7 @@ export default function SharedScheduleScreen({ route, navigation, fallbackRoute,
           <DetailCaret size={16} color={colors.textColor2} />
         </TouchableOpacity>
         {detailsVisible && <View style={[styles.info, { backgroundColor: colors.backgroundColor2, borderColor: colors.borderColor }]}>
-          <Text style={[styles.meta, { color: colors.textColor2 }]}>{t('share.author', lang)}: {shared.ownerName}</Text>
+          {!!shared.ownerName && <Text style={[styles.meta, { color: colors.textColor2 }]}>{t('share.author', lang)}: {shared.ownerName}</Text>}
           <Text style={[styles.meta, { color: colors.textColor2 }]}>{t('share.available_until', lang, {
             date: new Intl.DateTimeFormat(getLocale(lang), { dateStyle: 'medium', timeStyle: 'short' }).format(shared.expiresAt),
           })}</Text>

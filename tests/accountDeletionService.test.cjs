@@ -85,12 +85,17 @@ const makeFirebaseFakes = ({
 
   const writeBatch = () => {
     const deletions = [];
+    const writes = [];
     return {
+      set(reference, data) {
+        writes.push([reference.path, data]);
+      },
       delete(reference) {
         deletions.push(reference.path);
       },
       async commit() {
         deletions.forEach((documentPath) => firestore.delete(documentPath));
+        writes.forEach(([documentPath, data]) => firestore.set(documentPath, data));
       },
     };
   };
@@ -319,6 +324,17 @@ test('rejects an empty user id before touching persistence', async () => {
   assert.equal(fakes.state.storage.size, 0);
 });
 
+test('a server deletion request commits a private marker and an opaque receipt together', async () => {
+  const fakes = makeFirebaseFakes();
+  const service = loadService(fakes);
+  const receiptId = '8c5b0314-755e-4d4f-97d0-2ff726575d95';
+  assert.equal(await service.hasServerAccountDeletionReceipt(receiptId), false);
+  assert.equal(await service.requestServerAccountDeletion('owner', receiptId), true);
+  assert.equal(fakes.state.firestore.get('deleted_accounts/owner').receiptId, receiptId);
+  assert.deepEqual(fakes.state.firestore.get('account_deletion_receipts/' + receiptId), { accepted: true });
+  assert.equal(await service.hasServerAccountDeletionReceipt(receiptId), true);
+});
+
 test('account deletion keeps authentication available when local cleanup fails, then succeeds on retry', async () => {
   const filename = path.resolve(__dirname, '../src/pages/Settings/components/AccountSettings/components/DeleteAccountScreen.jsx');
   const source = fs.readFileSync(filename, 'utf8');
@@ -337,15 +353,49 @@ test('account deletion keeps authentication available when local cleanup fails, 
     setLocalizedError: error => errors.push(error), logCrashlyticsError() {},
     beginAccountDeletion: () => () => calls.push('release'),
     revokeAppleAuthorizationForDeletion: async () => ({ status: 'not_required' }),
-    deleteAllUserData: async () => calls.push('cloud'),
-    clearLocalAccountData: async () => { calls.push('local'); if (failCleanup) throw new Error('Disk unavailable'); },
+    prepareLocalAccountDeletion: async () => { calls.push('journal'); return 'receipt-id'; },
+    deleteAllUserData: async (_uid, receiptId) => {
+      assert.equal(receiptId, 'receipt-id');
+      calls.push('cloud');
+    },
+    finishLocalAccountDeletion: async () => { calls.push('local'); if (failCleanup) throw new Error('Disk unavailable'); },
     deleteUser: async () => calls.push('auth'),
   });
   await handler({});
-  assert.deepEqual(calls, ['cloud', 'local', 'release']);
+  assert.deepEqual(calls, ['journal', 'cloud', 'local', 'release']);
   assert.equal(errors[0].message, 'Disk unavailable');
   failCleanup = false;
   calls.length = 0;
   await handler({});
-  assert.deepEqual(calls, ['cloud', 'local', 'auth', 'release']);
+  assert.deepEqual(calls, ['journal', 'cloud', 'local', 'auth', 'release']);
+});
+
+function extractHandler(relative, name, context) {
+  const filename = path.resolve(__dirname, '..', relative);
+  const source = fs.readFileSync(filename, 'utf8');
+  const ast = babel.parseSync(source, { filename, configFile: false, babelrc: false, parserOpts: { plugins: ['jsx'] } });
+  let handlerSource;
+  babel.traverse(ast, { VariableDeclarator({ node }) {
+    if (node.id.name === name) handlerSource = source.slice(node.init.start, node.init.end);
+  } });
+  return vm.runInNewContext('(' + handlerSource + ')', context);
+}
+
+test('account screens say when sign-in attempts are blocked or the network is down, not that saving failed', async () => {
+  for (const [code, key] of [['auth/too-many-requests', 'auth.errors.too_many_requests'], ['auth/network-request-failed', 'auth.errors.network_failed']]) {
+    const errors = [];
+    const t = value => value;
+    const changePassword = extractHandler('src/pages/Settings/components/AccountSettings/components/ChangePasswordScreen.jsx', 'handleChangePassword', {
+      loading: false, user: { email: 'a@example.test' }, currentPassword: 'old', newPassword: 'NewPassword1!', confirmPassword: 'NewPassword1!',
+      isPasswordAllowed: () => true, setLoading() {}, setErrorMsg: value => value && errors.push(value), t, lang: 'uk',
+      EmailAuthProvider: { credential: () => ({}) },
+      reauthenticateWithCredential: async () => { throw Object.assign(new Error('blocked'), { code }); },
+    });
+    await changePassword();
+    const deletionErrors = [];
+    extractHandler('src/pages/Settings/components/AccountSettings/components/DeleteAccountScreen.jsx', 'setLocalizedError', {
+      t, lang: 'uk', setErrorMsg: value => deletionErrors.push(value), getDeletionErrorKey: () => 'generic_error',
+    })({ code });
+    assert.deepEqual([errors, deletionErrors], [[key], [key]]);
+  }
 });

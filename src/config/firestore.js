@@ -13,17 +13,18 @@ import {
   serverTimestamp,
   updateDoc,
 } from "firebase/firestore";
-import { db } from "./firebase";
+import { getMetadata, ref as storageRef } from "firebase/storage";
+import { db, storage } from "./firebase";
 import createDefaultData from './createDefaultData';
-import { deleteAllUserCloudData } from '../services/accountDeletionService';
+import { deleteAllUserCloudData, requestServerAccountDeletion } from '../services/accountDeletionService';
 import { logCrashlyticsError } from '../utils/analytics/crashlytics';
 import { getDeviceId } from '../utils/deviceService';
 import { getScheduleDataFingerprint } from '../utils/scheduleDataFingerprint';
+import { getScheduleAttachmentLists } from '../utils/scheduleAttachments';
 
 let isAccountBeingDeleted = false;
 let accountDeletionLockCount = 0;
 const DEVICE_SYNC_CLEANUP_THROTTLE_MS = 30 * 60 * 1000;
-const DEVICE_WATERMARK_SCAN_TTL_MS = 60 * 60 * 1000;
 const DEAD_DEVICE_MS = 180 * 24 * 60 * 60 * 1000;
 const TOMBSTONE_MIN_RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
 const TOMBSTONE_WATERMARK_SAFETY_MS = 5 * 60 * 1000;
@@ -116,6 +117,7 @@ const toCloudDocument = (entity = {}) => {
     baseVersion: _localBaseVersion,
     lastSynced: _localLastSynced,
     _cloudMissing: _localMissingMarker,
+    deletionCommittedAt: _serverDeletionClock,
     ...cloudData
   } = entity;
   return removeUndefinedValues(cloudData);
@@ -127,77 +129,64 @@ const fromCloudDocument = (data = {}, id = null) => {
     error.code = 'sync/unsupported-cloud-schema';
     throw error;
   }
+  const { deletionCommittedAt: _serverDeletionClock, ...scheduleData } = data;
   return ensureVersioning({
-    ...data,
+    ...scheduleData,
     ...(id ? { id } : {}),
   });
 };
 
-const getDeviceSyncWatermark = async (userId, now = Date.now()) => {
-  const devicesRef = collection(db, 'users', userId, 'devices');
-  const devicesSnap = await getDocsFromServer(devicesRef);
-
+const getDeviceSyncWatermark = (devices, now) => {
   let watermark = now;
-  let activeDevices = 0;
-
-  devicesSnap.docs.forEach(docSnap => {
+  for (const docSnap of devices) {
     const deviceData = docSnap.data() || {};
-    if ((deviceData.status || 'active') !== 'active') return;
+    if ((deviceData.status || 'active') !== 'active') continue;
     const syncTime = parseTimestamp(deviceData.lastSyncTime) || 0;
-    if (now - syncTime < DEAD_DEVICE_MS) {
-      activeDevices++;
-      if (syncTime < watermark) watermark = syncTime;
+    const activityTime = Math.max(syncTime, ...['lastSeenAt', 'lastLogin', 'createdAt']
+      .map((field) => parseTimestamp(deviceData[field]) || 0));
+    if (!activityTime || now - activityTime < DEAD_DEVICE_MS) {
+      watermark = Math.min(watermark, syncTime <= now ? syncTime : 0);
     }
-  });
-
-  return activeDevices === 0 ? now : watermark;
-};
-
-const getCleanupWatermark = async (userId, now = Date.now()) => {
-  const globalRef = doc(db, 'users', userId, 'global', 'settings');
-  const globalSnap = await getDocFromServer(globalRef);
-  const globalData = globalSnap.exists() ? globalSnap.data() : {};
-  const cachedWatermark = Number(globalData.watermark) || 0;
-  const cachedAt = parseTimestamp(globalData.watermarkUpdatedAt) || 0;
-
-  if (cachedWatermark > 0 && now - cachedAt < DEVICE_WATERMARK_SCAN_TTL_MS) {
-    return { globalRef, watermark: cachedWatermark, scannedDevices: false };
   }
-
-  return {
-    globalRef,
-    watermark: await getDeviceSyncWatermark(userId, now),
-    scannedDevices: true,
-  };
+  return watermark;
 };
 
 export const isTombstoneSafeToDelete = (data, watermark, now = Date.now()) => {
   if (!data?.isDeleted) return false;
-  const deletedAt = parseTimestamp(data.deletedAt) || parseTimestamp(data.lastModified) || 0;
+  const deletedAt = parseTimestamp(data.deletionCommittedAt)
+    || parseTimestamp(data.deletedAt) || parseTimestamp(data.lastModified) || 0;
   if (deletedAt <= 0 || now - deletedAt < TOMBSTONE_MIN_RETENTION_MS) return false;
   const safeWatermark = Math.max(0, (Number(watermark) || 0) - TOMBSTONE_WATERMARK_SAFETY_MS);
   return deletedAt <= safeWatermark;
 };
 
-const runDeviceSyncTimeAndCleanUp = async (userId, isActive) => {
-  try {
-    const deviceId = await getDeviceId();
-    if (!deviceId || !isActive()) return;
-    
-    const now = Date.now();
-    const deviceRef = doc(db, 'users', userId, 'devices', deviceId);
-    await updateDoc(deviceRef, {
-      lastSyncTime: serverTimestamp(),
-      lastSeenAt: serverTimestamp(),
-    });
+const recordDeviceSync = async (userId, isActive) => {
+  const deviceId = await getDeviceId();
+  if (!deviceId || !isActive()) return null;
+  const deviceRef = doc(db, 'users', userId, 'devices', deviceId);
+  await updateDoc(deviceRef, {
+    lastSyncTime: serverTimestamp(),
+    lastSeenAt: serverTimestamp(),
+  });
+  return deviceId;
+};
 
-    // A stale watermark can only delay tombstone deletion; advancing it requires a rare device scan.
-    const { globalRef, watermark, scannedDevices } = await getCleanupWatermark(userId, now);
-    if (!isActive()) return;
+const runDeviceSyncTimeAndCleanUp = async (userId, isActive, acknowledgeSync) => {
+  try {
+    const deviceId = await (acknowledgeSync ? recordDeviceSync(userId, isActive) : getDeviceId());
+    if (!deviceId || !isActive()) return;
     const schedulesRef = collection(db, 'users', userId, 'schedules');
     const deletedSchedulesQuery = query(schedulesRef, where('isDeleted', '==', true));
     const schedulesSnap = await getDocsFromServer(deletedSchedulesQuery);
-    
+    if (schedulesSnap.empty || !isActive()) return;
+
+    // Derive both clocks from current server state before attempting permanent cleanup.
+    const devices = (await getDocsFromServer(collection(db, 'users', userId, 'devices'))).docs;
+    const heartbeat = devices.find((snapshot) => snapshot.id === deviceId)?.data();
+    const now = parseTimestamp(heartbeat?.lastSyncTime);
+    if (!now || heartbeat?.status !== 'active' || !isActive()) return;
+    const watermark = getDeviceSyncWatermark(devices, now);
+
     const candidates = schedulesSnap.docs
       .filter(snapshot => isTombstoneSafeToDelete(snapshot.data(), watermark, now))
       .slice(0, MAX_SYNC_TRANSACTION_ENTITIES);
@@ -206,13 +195,17 @@ const runDeviceSyncTimeAndCleanUp = async (userId, isActive) => {
       // A different device can restore a schedule after the collection scan.
       // Recheck inside the transaction so cleanup cannot erase that restoration.
       if (isActive() && current.exists() && isTombstoneSafeToDelete(current.data(), watermark, now)) {
-        transaction.delete(snapshot.ref);
+        const committedAt = parseTimestamp(current.data().deletionCommittedAt);
+        if (!committedAt) {
+          transaction.update(snapshot.ref, {
+            version: current.data().version + 1,
+            deletionCommittedAt: serverTimestamp(),
+          });
+        } else {
+          transaction.delete(snapshot.ref);
+        }
       }
     })));
-
-    if (scannedDevices && isActive()) {
-      await updateDoc(globalRef, { watermark, watermarkUpdatedAt: now });
-    }
   } catch (error) {
     console.error(error);
   }
@@ -227,13 +220,14 @@ const cancelDeviceSyncCleanup = (userId) => {
 export const updateDeviceSyncTimeAndCleanUp = async (userId, options = {}) => {
   if (isAccountBeingDeleted || !userId) return;
 
-  const { force = false } = options;
+  const { force = false, acknowledgeSync = true } = options;
   const now = Date.now();
   const state = cleanupStateByUser.get(userId) || {
     lastStartedAt: 0,
     inFlight: null,
     timeoutId: null,
   };
+  const isActive = () => cleanupStateByUser.get(userId) === state && !isAccountBeingDeleted;
 
   if (state.inFlight) {
     return state.inFlight;
@@ -245,10 +239,11 @@ export const updateDeviceSyncTimeAndCleanUp = async (userId, options = {}) => {
       state.timeoutId = setTimeout(() => {
         if (cleanupStateByUser.get(userId) !== state) return;
         state.timeoutId = null;
-        updateDeviceSyncTimeAndCleanUp(userId, { force: true });
+        updateDeviceSyncTimeAndCleanUp(userId, { force: true, acknowledgeSync: false });
       }, DEVICE_SYNC_CLEANUP_THROTTLE_MS - msSinceLastRun);
     }
     cleanupStateByUser.set(userId, state);
+    if (acknowledgeSync) await recordDeviceSync(userId, isActive).catch(console.error);
     return;
   }
 
@@ -258,12 +253,9 @@ export const updateDeviceSyncTimeAndCleanUp = async (userId, options = {}) => {
   }
 
   state.lastStartedAt = now;
-  state.inFlight = runDeviceSyncTimeAndCleanUp(userId, () => (
-    cleanupStateByUser.get(userId) === state && !isAccountBeingDeleted
-  )).finally(() => {
-    state.inFlight = null;
-  });
   cleanupStateByUser.set(userId, state);
+  state.inFlight = runDeviceSyncTimeAndCleanUp(userId, isActive, acknowledgeSync)
+    .finally(() => { state.inFlight = null; });
 
   return state.inFlight;
 };
@@ -448,50 +440,132 @@ export const getScheduleFromServer = async (userId) => {
   }
 };
 
-const commitCloudEntity = async ({ kind, id, entity, ref, now }) => (
-  runTransaction(db, async (transaction) => {
-    const snapshot = await transaction.get(ref);
-    const remote = snapshot.exists()
-      ? fromCloudDocument(snapshot.data(), kind === 'schedule' ? id : null)
-      : null;
-    const remoteVersion = remote ? Number(remote.version) || 1 : 0;
-    const expectedVersion = Number(entity.baseVersion) || Number(entity.version) || 0;
-    const wasPreviouslySynced = (Number(entity.lastSynced) || 0) > 0;
-    const acknowledgedAt = Math.max(now, Number(entity.lastModified) || 0);
-    const { _cloudMissing: _missingMarker, ...localEntity } = entity;
-    const missingPreviouslySyncedSchedule = kind === 'schedule'
-      && !remote
-      && expectedVersion > 0
-      && wasPreviouslySynced
-      && !entity.isDeleted;
+const writeCloudEntity = (transaction, { kind, id, entity, ref }, snapshot, now) => {
+  const previous = snapshot.exists() ? snapshot.data() : null;
+  const remote = previous ? fromCloudDocument(previous, kind === 'schedule' ? id : null) : null;
+  const remoteVersion = remote ? Number(remote.version) || 1 : 0;
+  const expectedVersion = Number(entity.baseVersion) || Number(entity.version) || 0;
+  const wasPreviouslySynced = (Number(entity.lastSynced) || 0) > 0;
+  const acknowledgedAt = Math.max(now, Number(entity.lastModified) || 0);
+  const { _cloudMissing: _missingMarker, ...localEntity } = entity;
+  const missingPreviouslySyncedSchedule = kind === 'schedule'
+    && !remote
+    && expectedVersion > 0
+    && wasPreviouslySynced
+    && !entity.isDeleted;
 
-    if ((remote && remoteVersion !== expectedVersion) || missingPreviouslySyncedSchedule) {
-      throw new ScheduleSyncConflictError([{
-        kind,
-        id,
-        expectedVersion,
-        remoteVersion,
-      }]);
-    }
+  if ((remote && remoteVersion !== expectedVersion) || missingPreviouslySyncedSchedule) {
+    throw new ScheduleSyncConflictError([{
+      kind,
+      id,
+      expectedVersion,
+      remoteVersion,
+    }]);
+  }
 
-    if (kind === 'schedule' && !remote && entity.isDeleted) {
-      return {
-        ...localEntity,
-        version: expectedVersion,
-        baseVersion: expectedVersion,
-        lastSynced: acknowledgedAt,
-      };
-    }
-
-    const nextVersion = remoteVersion + 1;
-    const committed = {
+  if (kind === 'schedule' && !remote && entity.isDeleted) {
+    return {
       ...localEntity,
-      version: nextVersion,
-      baseVersion: nextVersion,
+      version: expectedVersion,
+      baseVersion: expectedVersion,
       lastSynced: acknowledgedAt,
     };
-    transaction.set(ref, toCloudDocument(committed));
-    return committed;
+  }
+
+  const nextVersion = remoteVersion + 1;
+  const committed = {
+    ...localEntity,
+    version: nextVersion,
+    baseVersion: nextVersion,
+    lastSynced: acknowledgedAt,
+  };
+  const cloudDocument = toCloudDocument(committed);
+  if (kind === 'schedule' && committed.isDeleted === true) {
+    cloudDocument.deletionCommittedAt = previous?.deletionCommittedAt || serverTimestamp();
+  }
+  transaction.set(ref, cloudDocument);
+  return committed;
+};
+
+const getAttachmentReferenceKey = (attachment) => {
+  const fileId = attachment?.fileId || attachment?.libraryId;
+  if (attachment?.storagePath) return `path:${attachment.storagePath}`;
+  return fileId ? `id:${fileId}` : null;
+};
+
+const getAddedAttachmentReferences = (schedule, previous) => {
+  const existing = new Map();
+  for (const attachment of getScheduleAttachmentLists(previous).flat()) {
+    const key = getAttachmentReferenceKey(attachment);
+    if (key) existing.set(key, (existing.get(key) || 0) + 1);
+  }
+  return getScheduleAttachmentLists(schedule).flat().filter((attachment) => {
+    const key = getAttachmentReferenceKey(attachment);
+    if (!key) return false;
+    const previousCount = existing.get(key) || 0;
+    if (previousCount > 0) existing.set(key, previousCount - 1);
+    return previousCount === 0;
+  });
+};
+
+const getFileLibrary = (global) => Array.isArray(global?.fileLibrary) ? global.fileLibrary : [];
+
+const unavailableAttachment = () => {
+  const error = new Error('An attachment was removed. Remove its reference, then sync again.');
+  error.code = 'sync/attachment-unavailable';
+  return error;
+};
+
+const verifyAttachmentWrites = async (userId, current, next, addedReferences) => {
+  const currentLibrary = getFileLibrary(current);
+  const nextLibrary = getFileLibrary(next);
+  const existingPaths = new Set(currentLibrary.map((file) => file?.storagePath).filter(Boolean));
+  const nextPaths = new Set(nextLibrary.map((file) => file?.storagePath).filter(Boolean));
+  const queuedPaths = new Set([current, next].flatMap((settings) => (
+    Array.isArray(settings?.attachmentDeletionQueue) ? settings.attachmentDeletionQueue.map((file) => file?.storagePath) : []
+  )).filter(Boolean));
+  const nextFilesById = new Map(nextLibrary.filter((file) => (
+    (file?.storagePath && !queuedPaths.has(file.storagePath)) || file?.storageMode === 'local'
+  )).map((file) => [file.fileId || file.libraryId || file.id, file]));
+
+  const pathsToCheck = new Set([...nextPaths].filter((path) => !existingPaths.has(path)));
+  for (const attachment of addedReferences) {
+    if (attachment.storagePath) {
+      pathsToCheck.add(attachment.storagePath);
+    } else {
+      const libraryFile = nextFilesById.get(attachment.fileId || attachment.libraryId);
+      if (!libraryFile) throw unavailableAttachment();
+      if (libraryFile.storagePath) pathsToCheck.add(libraryFile.storagePath);
+    }
+  }
+
+  for (const path of pathsToCheck) {
+    if (typeof path !== 'string' || !path.startsWith(`users/${userId}/attachments/`)
+      || queuedPaths.has(path)) throw unavailableAttachment();
+    try {
+      const metadata = await getMetadata(storageRef(storage, path));
+      if (!metadata.size) throw unavailableAttachment();
+    } catch (error) {
+      if (error?.code !== 'storage/object-not-found') throw error;
+      throw unavailableAttachment();
+    }
+  }
+};
+
+const commitCloudEntities = (userId, entries, now) => (
+  runTransaction(db, async (transaction) => {
+    const snapshots = await Promise.all(entries.map(({ ref }) => transaction.get(ref)));
+    const globalIndex = entries.findIndex((entry) => entry.kind === 'global');
+    const addedReferences = entries.flatMap((entry, index) => entry.kind === 'schedule'
+      ? getAddedAttachmentReferences(entry.entity, snapshots[index].data())
+      : []);
+    if (globalIndex >= 0 || addedReferences.length > 0) {
+      const globalSnapshot = globalIndex >= 0 ? snapshots[globalIndex]
+        : await transaction.get(doc(db, 'users', userId, 'global', 'settings'));
+      const current = globalSnapshot.data();
+      await verifyAttachmentWrites(userId, current, entries[globalIndex]?.entity || current, addedReferences);
+    }
+    return entries.map((entry, index) => writeCloudEntity(transaction, entry, snapshots[index], now));
   })
 );
 
@@ -533,9 +607,13 @@ export const saveSchedule = async (userId, data, isPartialUpdate = false) => {
     })),
   ];
 
-  const settled = await Promise.allSettled(
-    entries.map((entry) => commitCloudEntity({ ...entry, now })),
-  );
+  // Transfer library changes and their schedule references in the same transaction.
+  const hasAttachmentDeletion = Array.isArray(data?.global?.attachmentDeletionQueue)
+    && data.global.attachmentDeletionQueue.length > 0;
+  const hasAttachmentReferences = data?.global && schedules.some((schedule) => getScheduleAttachmentLists(schedule)
+    .some((attachments) => attachments.some(getAttachmentReferenceKey)));
+  const batches = hasAttachmentDeletion || hasAttachmentReferences ? [entries] : entries.map((entry) => [entry]);
+  const settled = await Promise.allSettled(batches.map((batch) => commitCloudEntities(userId, batch, now)));
   const committed = {
     global: null,
     schedules: [],
@@ -546,10 +624,11 @@ export const saveSchedule = async (userId, data, isPartialUpdate = false) => {
   const failures = [];
 
   settled.forEach((result, index) => {
-    const entry = entries[index];
     if (result.status === 'fulfilled') {
-      if (entry.kind === 'global') committed.global = result.value;
-      else committed.schedules.push(result.value);
+      result.value.forEach((entity, entityIndex) => {
+        if (batches[index][entityIndex].kind === 'global') committed.global = entity;
+        else committed.schedules.push(entity);
+      });
       return;
     }
     if (result.reason?.code === 'sync/conflict') {
@@ -560,12 +639,10 @@ export const saveSchedule = async (userId, data, isPartialUpdate = false) => {
   });
 
   if (committed.global || committed.schedules.length > 0) {
-    // A device heartbeat can remain queued offline after the data transaction
-    // succeeds. It must not hold the save lock or delay its acknowledgement.
+    // A partial cloud save proves activity. Only a durable full snapshot advances lastSyncTime.
     getDeviceId().then((deviceId) => {
       if (!deviceId || isAccountBeingDeleted) return;
       return updateDoc(doc(db, 'users', userId, 'devices', deviceId), {
-        lastSyncTime: serverTimestamp(),
         lastSeenAt: serverTimestamp(),
       });
     }).catch((error) => logCrashlyticsError(error, 'updateDeviceAfterSave_Firestore'));
@@ -597,6 +674,7 @@ export const deleteUserSchedule = async (userId, scheduleId) => {
     const now = Date.now();
     await saveSchedule(userId, {
       schedules: [{
+        ...data,
         id: scheduleId,
         isDeleted: true,
         version: Number(data.version) || 0,
@@ -695,7 +773,7 @@ export const resetUserSchedules = async (userId) => {
   }
 };
 
-export const deleteAllUserData = async (userId) => {
+export const deleteAllUserData = async (userId, receiptId) => {
   const releaseDeletionLock = beginAccountDeletion();
   cancelDeviceSyncCleanup(userId);
 
@@ -714,7 +792,9 @@ export const deleteAllUserData = async (userId) => {
         }, ACCOUNT_DELETION_PENDING_WRITES_TIMEOUT_MS);
       }),
     ]).finally(() => clearTimeout(pendingWritesTimeoutId));
-    return await deleteAllUserCloudData(userId);
+    const serverManaged = await requestServerAccountDeletion(userId, receiptId);
+    if (!serverManaged) await deleteAllUserCloudData(userId);
+    return serverManaged;
   } catch (error) {
     logCrashlyticsError(error, 'deleteAllUserData_Firestore');
     throw error;

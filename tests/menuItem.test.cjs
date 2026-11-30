@@ -18,6 +18,7 @@ const Pressable = React.forwardRef(function Pressable({ style, children, ...prop
 const mocks = {
   'react-native': {
     Pressable, Text: 'Text', View: 'View', StyleSheet: { create: value => value, hairlineWidth: 1 },
+    Platform: { OS: 'android' },
   },
   'react-native-reanimated': { View: 'AnimatedView' },
 };

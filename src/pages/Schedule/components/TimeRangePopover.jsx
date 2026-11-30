@@ -1,45 +1,107 @@
-import React, { useEffect, useState } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import React, { useEffect, useId, useRef, useState } from "react";
+import { Platform, StyleSheet, Text, View } from "react-native";
 
 import AppButton from "../../../components/ui/AppButton";
+import AppTextInput from "../../../components/ui/AppTextInput";
 import Popover from "../../../components/ui/Popover";
-import WebTimePicker from "../../../components/ui/WebTimePicker";
-import { parseTimeToMinutes } from "../../../utils/scheduleTime";
+import TabSwitcher from "../../../components/ui/TabSwitcher";
+import WebTimePicker, { WebTimeChoices } from "../../../components/ui/WebTimePicker";
+import { isWindowAtLeast } from "../../../config/layoutMetrics";
+import { CONTROL_HEIGHT, RADIUS } from "../../../config/uiTokens";
+import useWindowClass from "../../../hooks/useWindowClass";
+import { addMinutes, formatMinutesToTime, getDurationMinutes, parseTimeToMinutes } from "../../../utils/scheduleTime";
 import { t } from "../../../utils/i18n";
 
-const WIDTH = 320;
-const HEIGHT = 244;
+const COMPACT_SIZE = { width: 320, height: 244 };
+const INLINE_SIZE = { width: 536, height: 522 };
+
+const normalizeTimeDraft = (value) => {
+  const match = /^(\d{1,2}):?(\d{2})$/.exec(value.trim());
+  const time = match && `${match[1].padStart(2, "0")}:${match[2]}`;
+  return parseTimeToMinutes(time) === null ? null : time;
+};
+
+const formatTimeDraft = (value) => {
+  // 123 can still become 12:30, so only format an unambiguous time while typing.
+  if (/^[0-2]\d{2}$/.test(value)) return value;
+  return normalizeTimeDraft(value) ?? value;
+};
 
 // Asks for a start and an end beside the web week cell that has no time of its own.
 // `request` is { anchor, title, subtitle, confirmLabel, start, end, validate(start, end) → message | null }.
 export default function TimeRangePopover({ request, themeColors, lang, onConfirm, onClose }) {
+  const { windowClass } = useWindowClass();
+  const inline = Platform.OS === "web" && isWindowAtLeast(windowClass, "expanded");
+  const id = useId();
+  const errorId = `${id}-error`;
   const [shown, setShown] = useState(request);
-  const [start, setStart] = useState(request?.start || "");
-  const [end, setEnd] = useState(request?.end || "");
+  const [startDraft, setStartDraft] = useState(request?.start || "");
+  const [endDraft, setEndDraft] = useState(null);
+  const [choiceField, setChoiceField] = useState("start");
+  const startInputRef = useRef(null);
+  const endInputRef = useRef(null);
   useEffect(() => {
     if (!request) return;
     setShown(request);
-    setStart(request.start);
-    setEnd(request.end);
+    setStartDraft(request.start);
+    setEndDraft(null);
+    setChoiceField("start");
   }, [request]);
 
-  const startMinutes = parseTimeToMinutes(start);
-  const endMinutes = parseTimeToMinutes(end);
-  const error = startMinutes === null || endMinutes === null || endMinutes <= startMinutes
-    ? t("settings.schedule_editor.timing.end_before_start", lang)
-    : shown?.validate?.(start, end) || null;
+  const start = normalizeTimeDraft(startDraft);
+  const duration = getDurationMinutes(shown?.start, shown?.end);
+  const suggestedEnd = duration ? addMinutes(start, duration) : null;
+  // The range must stay within one day. If the suggestion wraps past midnight, leave the end open for manual entry.
+  const endValue = endDraft ?? (suggestedEnd && suggestedEnd > start ? suggestedEnd : "");
+  const end = normalizeTimeDraft(endValue);
+  const invalidStart = !start;
+  const invalidEnd = endDraft !== null && !end;
+  const rangeError = !invalidStart && !invalidEnd && (!end || end <= start
+    ? t("settings.schedule_editor.timing.end_before_start", lang) : shown?.validate?.(start, end));
+  const error = invalidStart || invalidEnd ? t("time_picker.invalid_time", lang) : rangeError;
   const confirm = () => {
-    if (!error) onConfirm({ start, end });
+    if (request && !error) onConfirm({ start, end });
   };
-  const field = (label, value, setValue) => (
+  const focusChoiceField = (field) => {
+    setChoiceField(field);
+    const inputRef = field === "start" ? startInputRef : endInputRef;
+    inputRef.current?.focus({ preventScroll: true });
+  };
+  const labels = {
+    start: t("settings.schedule_editor.timing.start", lang),
+    end: t("settings.schedule_editor.timing.end", lang),
+  };
+  const choosingEnd = choiceField === "end";
+  const selectedMinutes = parseTimeToMinutes(choosingEnd ? end : start);
+  const choiceMinutes = selectedMinutes ?? parseTimeToMinutes(choosingEnd ? start : shown?.start) ?? 0;
+  const chooseTime = (minutes) => (choosingEnd ? setEndDraft : setStartDraft)(formatMinutesToTime(minutes));
+  const field = (field, value, setValue, invalid) => (
     <View style={styles.field}>
-      <Text style={[styles.label, { color: themeColors.textColor2 }]}>{label}</Text>
-      <WebTimePicker label={label} value={value} onChange={setValue} lang={lang} themeColors={themeColors} invalid={!!error} />
+      <Text style={[styles.label, { color: themeColors.textColor2 }]}>{labels[field]}</Text>
+      {inline ? (
+        <View dataSet={{ planitField: true }} style={[styles.inputFrame, {
+          backgroundColor: themeColors.backgroundColor, borderColor: invalid ? themeColors.dangerColor : themeColors.borderColor,
+        }]}>
+          <AppTextInput ref={field === "start" ? startInputRef : endInputRef}
+            accessibilityLabel={labels[field]} aria-invalid={invalid || undefined} aria-describedby={invalid ? errorId : undefined}
+            value={value} placeholder="00:00" onChangeText={(text) => setValue(formatTimeDraft(text))}
+            onFocus={() => setChoiceField(field)}
+            onBlur={() => {
+              const normalized = normalizeTimeDraft(value);
+              if (normalized && normalized !== value) setValue(normalized);
+            }}
+            inputMode="numeric" autoComplete="off" spellCheck={false} selectTextOnFocus
+            returnKeyType="done" blurOnSubmit={false} onSubmitEditing={confirm}
+            style={styles.input} />
+        </View>
+      ) : (
+        <WebTimePicker label={labels[field]} value={value} onChange={setValue} lang={lang} themeColors={themeColors} invalid={!!error} />
+      )}
     </View>
   );
 
   return (
-    <Popover visible={!!request} anchor={request?.anchor} onClose={onClose} width={WIDTH} height={HEIGHT}
+    <Popover visible={!!request} anchor={request?.anchor} onClose={onClose} {...(inline ? INLINE_SIZE : COMPACT_SIZE)}
       themeColors={themeColors} accessibilityLabel={shown?.title}>
       {!!shown && (
         <View style={styles.body}>
@@ -48,11 +110,26 @@ export default function TimeRangePopover({ request, themeColors, lang, onConfirm
             {!!shown.subtitle && <Text style={[styles.subtitle, { color: themeColors.textColor2 }]}>{shown.subtitle}</Text>}
           </View>
           <View style={styles.fields}>
-            {field(t("settings.schedule_editor.timing.start", lang), start, setStart)}
-            {field(t("settings.schedule_editor.timing.end", lang), end, setEnd)}
+            {field("start", startDraft, setStartDraft, invalidStart || !!rangeError)}
+            {field("end", endValue, setEndDraft, invalidEnd || !!rangeError)}
           </View>
-          <Text accessibilityRole={error ? "alert" : undefined} accessibilityLiveRegion="polite" numberOfLines={2}
+          <Text nativeID={errorId} accessibilityRole={error ? "alert" : undefined} accessibilityLiveRegion="polite" numberOfLines={2}
             style={[styles.error, { color: themeColors.dangerColor }]}>{error || ""}</Text>
+          {inline && (
+            <View style={styles.quickPick}>
+              <View style={styles.quickHeader}>
+                <Text style={[styles.quickLabel, { color: themeColors.textColor }]}>{t("time_picker.quick_pick", lang)}</Text>
+                <TabSwitcher size="toolbar" themeColors={themeColors} containerBackgroundColor={themeColors.backgroundColor}
+                  tabs={[{ id: "start", label: labels.start }, { id: "end", label: labels.end }]} activeTab={choiceField}
+                  onTabPress={focusChoiceField} style={styles.quickTabs} />
+              </View>
+              <WebTimeChoices id={id} lang={lang} themeColors={themeColors}
+                selectedHour={selectedMinutes === null ? null : Math.floor(selectedMinutes / 60)}
+                selectedMinute={selectedMinutes === null ? null : selectedMinutes % 60}
+                onSelectHour={(hour) => chooseTime(hour * 60 + choiceMinutes % 60)}
+                onSelectMinute={(minute) => chooseTime(Math.floor(choiceMinutes / 60) * 60 + minute)} />
+            </View>
+          )}
           <View style={styles.actions}>
             <AppButton variant="secondary" label={t("common.cancel", lang)} themeColors={themeColors} onPress={onClose} style={styles.action} />
             <AppButton label={shown.confirmLabel} themeColors={themeColors} disabled={!!error} onPress={confirm} style={styles.action} />
@@ -71,7 +148,13 @@ const styles = StyleSheet.create({
   fields: { flexDirection: "row", gap: 10 },
   field: { flex: 1, gap: 4 },
   label: { fontSize: 12, fontWeight: "600" },
+  inputFrame: { borderWidth: 1, borderRadius: RADIUS.control },
+  input: { minHeight: CONTROL_HEIGHT.md - 2, paddingHorizontal: 10, fontSize: 16, fontWeight: "600", fontVariant: ["tabular-nums"] },
   error: { minHeight: 18, fontSize: 13, lineHeight: 18 },
+  quickPick: { gap: 8, flexShrink: 1, minHeight: 0, overflow: "auto", overscrollBehavior: "contain" },
+  quickHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 },
+  quickLabel: { fontSize: 14, fontWeight: "600", flexShrink: 1 },
+  quickTabs: { width: 200 },
   actions: { flexDirection: "row", gap: 10, marginTop: "auto" },
   action: { flex: 1 },
 });

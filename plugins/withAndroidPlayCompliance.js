@@ -29,6 +29,13 @@ ${DEPENDENCY_BLOCK_END}`;
 
 const MATERIAL_DEPENDENCY =
   `implementation("com.google.android.material:material:${MATERIAL_VERSION}")`;
+const DATA_EXTRACTION_RULES_NAME = 'planit_data_extraction_rules';
+const DATA_EXTRACTION_RULES = `<?xml version="1.0" encoding="utf-8"?>
+<data-extraction-rules>
+  <cloud-backup disableIfNoEncryptionCapabilities="true" />
+  <device-transfer />
+</data-extraction-rules>
+`;
 const RELEASE_MANIFEST = `<manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
   <application>
@@ -98,6 +105,8 @@ const withAndroidPlayCompliance = (config) => {
       manifestConfig.modResults,
     );
     delete mainActivity.$['android:screenOrientation'];
+    const application = AndroidConfig.Manifest.getMainApplicationOrThrow(manifestConfig.modResults);
+    application.$['android:dataExtractionRules'] = `@xml/${DATA_EXTRACTION_RULES_NAME}`;
     return manifestConfig;
   });
 
@@ -139,15 +148,17 @@ const withAndroidPlayCompliance = (config) => {
   });
 
   config = withFinalizedMod(config, ['android', (finalizedConfig) => {
-    const releaseManifestPath = path.join(
+    const appSource = path.join(
       finalizedConfig.modRequest.platformProjectRoot,
       'app',
       'src',
-      'release',
-      'AndroidManifest.xml',
     );
+    const releaseManifestPath = path.join(appSource, 'release', 'AndroidManifest.xml');
     fs.mkdirSync(path.dirname(releaseManifestPath), { recursive: true });
     fs.writeFileSync(releaseManifestPath, RELEASE_MANIFEST);
+    const xmlDirectory = path.join(appSource, 'main', 'res', 'xml');
+    fs.mkdirSync(xmlDirectory, { recursive: true });
+    fs.writeFileSync(path.join(xmlDirectory, `${DATA_EXTRACTION_RULES_NAME}.xml`), DATA_EXTRACTION_RULES);
     return finalizedConfig;
   }]);
 

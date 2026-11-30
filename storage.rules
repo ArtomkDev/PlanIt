@@ -3,9 +3,15 @@ rules_version = '2';
 service firebase.storage {
   match /b/{bucket}/o {
     function verifiedOwner(userId) {
-      return request.auth != null
-        && request.auth.uid == userId
-        && request.auth.token.email_verified == true;
+      return owner(userId) && request.auth.token.email_verified == true;
+    }
+
+    function owner(userId) {
+      let security = /databases/(default)/documents/account_security/$(userId);
+      return request.auth != null && request.auth.uid == userId
+        && (!firestore.exists(security) || (request.auth.token.auth_time is int
+          && request.auth.token.auth_time >= firestore.get(security).data.minAuthTime
+          && request.auth.token.get('restoreAuthTime', request.auth.token.auth_time) >= firestore.get(security).data.minAuthTime));
     }
 
     function deletionRequested(userId) {
@@ -14,28 +20,34 @@ service firebase.storage {
       );
     }
 
+    function serverDeletionRequested(userId) {
+      return deletionRequested(userId)
+        && firestore.get(/databases/(default)/documents/deleted_accounts/$(userId)).data.get('serverManaged', false) == true;
+    }
+
     function deletingOwner(userId) {
-      return request.auth != null
-        && request.auth.uid == userId
-        && deletionRequested(userId);
+      return owner(userId) && deletionRequested(userId) && !serverDeletionRequested(userId);
     }
 
     function validAttachmentUpload() {
       return request.resource != null
         && request.resource.size <= 20 * 1024 * 1024
-        && (
-          request.resource.contentType.matches('^image/(bmp|gif|heic|heif|jpeg|jpg|png|webp)$')
-          || request.resource.contentType.matches(
-            '^(text/.*|application/pdf|application/msword|application/vnd\\.openxmlformats-officedocument\\..*|application/vnd\\.ms-.*|application/zip|application/x-zip-compressed)$'
-          )
-        );
+        && request.resource.contentType in [
+          'image/bmp', 'image/gif', 'image/heic', 'image/heif', 'image/jpeg', 'image/jpg', 'image/png', 'image/webp',
+          'text/plain', 'text/csv', 'text/markdown', 'application/pdf', 'application/msword',
+          'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+          'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+          'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          'application/vnd.ms-excel', 'application/vnd.ms-powerpoint', 'application/zip', 'application/x-zip-compressed'
+        ];
     }
 
     match /users/{userId}/attachments/{allPaths=**} {
-      allow read, delete: if verifiedOwner(userId) || deletingOwner(userId);
-      allow create, update: if verifiedOwner(userId)
+      allow read, delete: if (verifiedOwner(userId) && !serverDeletionRequested(userId)) || deletingOwner(userId);
+      allow create: if verifiedOwner(userId)
         && !deletionRequested(userId)
         && validAttachmentUpload();
+      allow update: if false;
     }
 
     match /{allPaths=**} {

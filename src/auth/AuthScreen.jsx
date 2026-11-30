@@ -26,6 +26,7 @@ import { auth } from '../config/firebase';
 import SocialAuthButtons from './components/SocialAuthButtons';
 import useAppTheme from '../hooks/useAppTheme';
 import { TYPE } from '../config/uiTokens';
+import { isWindowAtLeast } from '../config/layoutMetrics';
 import useWindowClass from '../hooks/useWindowClass';
 import { useScheduleData } from '../context/ScheduleProvider';
 import SignedOutHeader from '../components/ui/SignedOutHeader';
@@ -396,7 +397,7 @@ const FormErrorBox = ({ message, colors, style }) => (
   </View>
 );
 
-const WelcomeContent = ({ onNavigate, colors, lang, onGuestLogin, acceptedTerms, onToggleTerms, onTermsMissing, termsError, isDark, formError, onOpenLegalDocument, busy, notice }) => {
+const WelcomeContent = ({ onNavigate, colors, lang, onGuestLogin, acceptedTerms, onToggleTerms, onTermsMissing, termsRef, termsError, isDark, formError, onOpenLegalDocument, busy, notice, wide }) => {
   const checkTerms = (action) => {
     if (!acceptedTerms) {
       onTermsMissing();
@@ -406,8 +407,8 @@ const WelcomeContent = ({ onNavigate, colors, lang, onGuestLogin, acceptedTerms,
   };
 
   return (
-    <View style={styles.contentBlock}>
-      <View style={styles.welcomeHeader}>
+    <View style={[styles.contentBlock, wide && styles.wideWelcome]}>
+      <View style={[styles.welcomeHeader, wide && styles.wideWelcomeHeader]}>
         <PlanItWordmark fontSize={52} color={colors.textColor} isDark={isDark} style={styles.welcomeTitle} />
         <Text style={[styles.welcomeSubtitle, { color: colors.textColor2 }]}>{t('auth.welcome.subtitle', lang)}</Text>
       </View>
@@ -417,7 +418,7 @@ const WelcomeContent = ({ onNavigate, colors, lang, onGuestLogin, acceptedTerms,
 
         {/* The buttons stay dimmed until this is ticked, so it comes first. */}
         <View style={{ marginBottom: 16 }}>
-          <TermsCheckbox disabled={busy} acceptedTerms={acceptedTerms} onToggle={onToggleTerms} error={termsError} colors={colors} lang={lang} onOpenDocument={onOpenLegalDocument} />
+          <TermsCheckbox ref={termsRef} disabled={busy} acceptedTerms={acceptedTerms} onToggle={onToggleTerms} error={termsError} colors={colors} lang={lang} onOpenDocument={onOpenLegalDocument} />
         </View>
         {/* Dimmed rather than disabled: pressing before the terms are ticked still reports the missing agreement. */}
         <AppButton
@@ -461,7 +462,7 @@ const WelcomeContent = ({ onNavigate, colors, lang, onGuestLogin, acceptedTerms,
 const AuthScreen = ({ onGuestLogin, onReturnToGuest, navigation, route }) => {
   const insets = useSafeAreaInsets();
   const reduceMotion = useReducedMotionPreference();
-  const { width: vw, height: vh } = useWindowClass();
+  const { width: vw, height: vh, windowClass, supportsWideLayout } = useWindowClass();
   const { lang, isLangLoading } = useScheduleData();
   const { colors, colorScheme } = useAppTheme();
   const isDark = colorScheme === 'dark';
@@ -554,6 +555,7 @@ const AuthScreen = ({ onGuestLogin, onReturnToGuest, navigation, route }) => {
     email: useRef(null),
     password: useRef(null),
   };
+  const termsRef = useRef(null);
 
   const validateEmail = (emailText) => {
     return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailText);
@@ -591,6 +593,7 @@ const AuthScreen = ({ onGuestLogin, onReturnToGuest, navigation, route }) => {
 
   const handleTermsMissing = () => {
     showFieldErrors({ terms: t('auth.errors.accept_terms', lang) });
+    if (Platform.OS === 'web') termsRef.current?.focus();
   };
 
   const handleNavigate = (view) => {
@@ -1025,7 +1028,7 @@ const AuthScreen = ({ onGuestLogin, onReturnToGuest, navigation, route }) => {
             </TouchableOpacity>
           )}
 
-          <TermsCheckbox disabled={isLoading} acceptedTerms={acceptedTerms} onToggle={handleToggleTerms} error={fieldErrors.terms} colors={colors} lang={lang} onOpenDocument={openLegalDocument} />
+          <TermsCheckbox ref={termsRef} disabled={isLoading} acceptedTerms={acceptedTerms} onToggle={handleToggleTerms} error={fieldErrors.terms} colors={colors} lang={lang} onOpenDocument={openLegalDocument} />
 
           {formError ? <FormErrorBox message={formError} colors={colors} /> : null}
 
@@ -1135,11 +1138,13 @@ const AuthScreen = ({ onGuestLogin, onReturnToGuest, navigation, route }) => {
                 acceptedTerms={acceptedTerms}
                 onToggleTerms={handleToggleTerms}
                 onTermsMissing={handleTermsMissing}
+                termsRef={termsRef}
                 termsError={fieldErrors.terms}
                 isDark={isDark}
                 formError={formError}
                 onOpenLegalDocument={openLegalDocument}
                 notice={importNotice}
+                wide={supportsWideLayout && isWindowAtLeast(windowClass, 'expanded')}
               />
             )}
 
@@ -1178,11 +1183,13 @@ const styles = StyleSheet.create({
   scrollContent: { flexGrow: 1, paddingHorizontal: 20, alignItems: 'center' },
   responsiveContainer: { width: '100%', maxWidth: 440, flex: 1, justifyContent: 'center' },
   contentBlock: { flex: 1, justifyContent: 'space-between', paddingBottom: 20 },
+  wideWelcome: { justifyContent: 'center', gap: 36 },
   formBlock: { width: '100%', paddingBottom: 24, paddingHorizontal: 20, borderRadius: 24, borderWidth: 1 },
   glassCard: { padding: 20, borderRadius: 24, borderWidth: 1 },
   formBlockSpacing: { marginTop: 12 },
   verifyFormBlock: { width: '100%', justifyContent: 'center', paddingVertical: 40 },
   welcomeHeader: { alignItems: 'center', marginTop: '15%', marginBottom: '10%' },
+  wideWelcomeHeader: { marginTop: 0, marginBottom: 0 },
   welcomeTitle: { marginBottom: 18 },
   welcomeSubtitle: { fontSize: 16, textAlign: 'center', lineHeight: 24, maxWidth: '85%', marginHorizontal: 'auto' },
   dimmed: { opacity: 0.6 },

@@ -36,6 +36,7 @@ import AppTextInput from "../../components/ui/AppTextInput";
 import AppToolbar from "../../components/ui/AppToolbar";
 import GradientBackground from "../../components/ui/GradientBackground";
 import IconButton from "../../components/ui/IconButton";
+import SelectionButton from "../../components/ui/SelectionButton";
 import Popover from "../../components/ui/Popover";
 import SidePanel, { getSidePanelWidth } from "../../components/ui/SidePanel";
 import SubjectPattern from "../../components/SubjectPattern";
@@ -46,7 +47,7 @@ import { useAppDialog } from "../../context/AppDialogContext";
 import { useBottomSheetPresentation } from "../../context/BottomSheetPresentationContext";
 import { useShortcutHandlers } from "../../context/KeyBindingsContext";
 import { useScheduleData, useScheduleLayout } from "../../context/ScheduleProvider";
-import themes from "../../config/themes";
+import themes, { getReadableTextColor } from "../../config/themes";
 import { getIconComponent } from "../../config/subjectIcons";
 import { t, getLocale } from "../../utils/i18n";
 import { getScheduleDisplayName } from "../../utils/scheduleDisplay";
@@ -446,6 +447,9 @@ function EmptyState({ icon: Icon = ClipboardText, title, description, themeColor
 
 function TaskDaySeparator({ meta, themeColors }) {
   const scheduleColor = meta?.scheduleColor || themeColors.accentColor;
+  // The week pill sits on two tints of the schedule colour; its label must stay readable on them.
+  const weekPillBackground = tinycolor.mix(tinycolor.mix(themeColors.backgroundColor, scheduleColor, 10), scheduleColor, 16).toHexString();
+  const weekTextColor = getReadableTextColor(scheduleColor, [weekPillBackground], themeColors.textColor);
 
   return (
     <View style={styles.daySeparatorWrap}>
@@ -471,7 +475,7 @@ function TaskDaySeparator({ meta, themeColors }) {
         </View>
         {!!meta?.weekLabel && (
           <View style={[styles.daySeparatorWeekPill, { backgroundColor: scheduleColorWithAlpha(scheduleColor, 0.16) }]}>
-            <Text style={[styles.daySeparatorWeekText, { color: scheduleColor }]} numberOfLines={1}>
+            <Text style={[styles.daySeparatorWeekText, { color: weekTextColor }]} numberOfLines={1}>
               {meta.weekLabel}
             </Text>
           </View>
@@ -905,12 +909,10 @@ const TaskCard = React.memo(function TaskCard({
         style={[styles.cardHighlight, { borderColor }]}
       />
 
-      <TouchableOpacity
-        activeOpacity={0.7}
+      <SelectionButton
         onPress={handleToggle}
         hitSlop={10}
         style={styles.checkboxButton}
-        accessibilityRole="checkbox"
         accessibilityLabel={`${subjectLabel}: ${taskText}`}
         accessibilityState={{ checked: completed }} aria-checked={completed}
       >
@@ -920,7 +922,7 @@ const TaskCard = React.memo(function TaskCard({
           uncheckedColor={mutedTextOnCard}
           reduceMotion={reduceMotion}
         />
-      </TouchableOpacity>
+      </SelectionButton>
 
       <View style={styles.cardBody}>
         <View style={[styles.metaRow, renderCompletedIcon && styles.completedMetaRow]}>
@@ -1326,6 +1328,10 @@ export default function Tasks({ route, navigation }) {
       });
     }
   }, [clearEditor, dockedEditor, panelEditor]);
+
+  useEffect(() => {
+    if (!panelEditor && !editorVisible) clearEditor();
+  }, [clearEditor, editorVisible, panelEditor]);
 
   useEffect(() => {
     const requestId = createTaskIntent?.requestId;
@@ -1789,51 +1795,33 @@ export default function Tasks({ route, navigation }) {
           )}
           {renderContent()}
         </View>
-        {panelEditor ? (
-          showEditor ? (
-            // Docked, the editor takes the empty panel's place and only its content fades in; floating, it slides in.
-            <TaskEditor
-              key={draftSession}
-              onLeaveGuardChange={registerTaskLeaveGuard}
-              presentation="panel"
-              panelMode={dockedEditor ? "docked" : "floating"}
-              windowClass={windowClass}
-              visible={editorVisible}
-              appear={dockedEditor ? "content" : true}
-              onExited={clearEditor}
-              canFocus={!hasPresentedSheets}
-              task={editingEntry?.task || draftTask || null}
-              sourceSchedule={editorSourceSchedule}
-              selectedScheduleIds={normalizedSelectedScheduleIds}
-              onSave={(payload) => saveTask(payload, editingEntry?.scheduleId)}
-              onDelete={deleteTask}
-              onClose={closeEditor}
-            />
-          ) : dockedEditor && !!newTaskSchedule && flatTasks.length > 0 && (
-            // With no tasks there is nothing to select, so the list keeps the whole width.
-            <SidePanel kind="editor" mode="docked" windowClass={windowClass} themeColors={themeColors} appear="content" role="note">
-              <View style={styles.editorPlaceholder}>
-                <ClipboardText size={32} color={themeColors.textColor3} />
-                <Text style={[styles.editorHint, { color: themeColors.textColor2 }]}>{t("tasks.desktop.editor_empty", lang)}</Text>
-              </View>
-            </SidePanel>
-          )
-        ) : showEditor && (
-          <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { bottom: safeTabBarHeight }]}>
-            {/* The sheet sits in an app-wide portal, so it hides with its draft while another tab is shown. */}
-            <TaskEditor
-              key={draftSession}
-              onLeaveGuardChange={registerTaskLeaveGuard}
-              presentation="sheet"
-              visible={isFocused}
-              task={editingEntry?.task || draftTask || null}
-              sourceSchedule={editorSourceSchedule}
-              selectedScheduleIds={normalizedSelectedScheduleIds}
-              onSave={(payload) => saveTask(payload, editingEntry?.scheduleId)}
-              onDelete={deleteTask}
-              onClose={closeEditor}
-            />
-          </View>
+        {showEditor && (
+          <TaskEditor
+            key={draftSession}
+            onLeaveGuardChange={registerTaskLeaveGuard}
+            presentation={panelEditor ? "panel" : "sheet"}
+            panelMode={dockedEditor ? "docked" : "floating"}
+            windowClass={windowClass}
+            visible={editorVisible && (panelEditor || isFocused)}
+            appear={dockedEditor ? "content" : true}
+            onExited={clearEditor}
+            canFocus={!hasPresentedSheets}
+            minimizedBottomInset={safeTabBarHeight}
+            task={editingEntry?.task || draftTask || null}
+            sourceSchedule={editorSourceSchedule}
+            selectedScheduleIds={normalizedSelectedScheduleIds}
+            onSave={(payload) => saveTask(payload, editingEntry?.scheduleId)}
+            onDelete={deleteTask}
+            onClose={closeEditor}
+          />
+        )}
+        {!showEditor && dockedEditor && !!newTaskSchedule && flatTasks.length > 0 && (
+          <SidePanel kind="editor" mode="docked" windowClass={windowClass} themeColors={themeColors} appear="content" role="note">
+            <View style={styles.editorPlaceholder}>
+              <ClipboardText size={32} color={themeColors.textColor3} />
+              <Text style={[styles.editorHint, { color: themeColors.textColor2 }]}>{t("tasks.desktop.editor_empty", lang)}</Text>
+            </View>
+          </SidePanel>
         )}
       </View>
 

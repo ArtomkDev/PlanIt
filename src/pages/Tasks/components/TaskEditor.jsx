@@ -352,7 +352,7 @@ function LessonCatalogueScreen({
         </TouchableOpacity>
       )}
 
-      <View style={[styles.lessonSearchBox, { backgroundColor: themeColors.backgroundColor2, borderColor: themeColors.borderColor }]}>
+      <View dataSet={{ planitField: "true" }} style={[styles.lessonSearchBox, { backgroundColor: themeColors.backgroundColor2, borderColor: themeColors.borderColor }]}>
         <TextInput
           value={query}
           accessibilityLabel={t("tasks.editor.lesson_search_placeholder", lang)}
@@ -653,6 +653,7 @@ export default function TaskEditor({
   onLeaveGuardChange,
   presentation = "sheet",
   allowMinimize = true,
+  minimizedBottomInset = 0,
   panelMode = "docked",
   windowClass,
   visible = true,
@@ -1027,7 +1028,7 @@ export default function TaskEditor({
     const resolvedDraftAttachments = resolveAttachmentList(draftAttachments, fileLibrary);
     const hasPendingAttachments = resolvedDraftAttachments.some((attachment) => (
       !attachment?.fileId
-      && (!attachment?.storagePath || !attachment?.downloadURL)
+      && !attachment?.storagePath
     ));
 
     if (attachmentUploadState.uploading || hasPendingAttachments) {
@@ -1570,7 +1571,7 @@ export default function TaskEditor({
         showsVerticalScrollIndicator={false}
       >
         <SettingsGroup themeColors={themeColors} title={t("tasks.editor.task_text", lang)}>
-          <View style={[styles.textAreaWrap, { backgroundColor: themeColors.backgroundColor2 }]}>
+          <View dataSet={{ planitField: "true" }} style={[styles.textAreaWrap, { backgroundColor: themeColors.backgroundColor2 }]}>
             <NotePencil size={22} color={themeColors.textColor2} weight="bold" style={styles.textAreaIcon} />
             <TextInput
               ref={textRef}
@@ -1818,8 +1819,8 @@ export default function TaskEditor({
 
   return (
     <>
-      {isMinimized && (
-        <View style={styles.minimizedOverlay} pointerEvents="box-none">
+      {visible && isMinimized && (
+        <View style={[styles.minimizedOverlay, { bottom: 16 + minimizedBottomInset }]} pointerEvents="box-none">
           <Animated.View
             style={[
               styles.minimizedBar,
@@ -1933,7 +1934,6 @@ const styles = StyleSheet.create({
   },
   minimizedOverlay: {
     position: "absolute",
-    bottom: 16,
     left: 16,
     right: 88,
     zIndex: 999,

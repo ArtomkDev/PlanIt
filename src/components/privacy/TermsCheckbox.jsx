@@ -1,10 +1,12 @@
-import React from 'react';
-import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import React, { forwardRef, useId } from 'react';
+import { View, Text, StyleSheet } from 'react-native';
 import { CheckSquare, Square } from 'phosphor-react-native';
+import SelectionButton from '../ui/SelectionButton';
 import { t } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
 
-const TermsCheckbox = ({ acceptedTerms, onToggle, error, colors, lang, onOpenDocument, disabled = false }) => {
+const TermsCheckbox = forwardRef(function TermsCheckbox({ acceptedTerms, onToggle, error, colors, lang, onOpenDocument, disabled = false }, ref) {
+  const errorId = useId();
   const toggleTerms = () => {
     if (disabled) return;
     triggerHaptic(acceptedTerms ? "toggleOff" : "toggleOn");
@@ -19,21 +21,22 @@ const TermsCheckbox = ({ acceptedTerms, onToggle, error, colors, lang, onOpenDoc
   return (
     <View>
       <View style={styles.checkboxContainer}>
-        <TouchableOpacity
-          accessibilityRole="checkbox"
+        <SelectionButton
+          ref={ref}
           accessibilityState={{ checked: acceptedTerms, disabled }} aria-checked={acceptedTerms} aria-disabled={disabled}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? errorId : undefined}
           disabled={disabled}
           accessibilityLabel={t('auth.terms.accept_label', lang)}
           accessibilityHint={error}
           style={styles.checkboxButton}
           onPress={toggleTerms}
-          activeOpacity={0.7}
         >
           {acceptedTerms ?
             <CheckSquare size={22} color={colors.accentColor} weight="fill" /> :
             <Square size={22} color={error ? colors.dangerColor : colors.textColor2} weight={error ? "bold" : "regular"} />
           }
-        </TouchableOpacity>
+        </SelectionButton>
         <Text style={[styles.checkboxText, { color: colors.textColor2 }]}>
           <Text onPress={toggleTerms}>{t('auth.terms.agree_prefix', lang)}</Text>
           <Text accessibilityRole="link" style={{ color: colors.accentTextColor }} onPress={() => openDocument('privacy')}>
@@ -46,11 +49,11 @@ const TermsCheckbox = ({ acceptedTerms, onToggle, error, colors, lang, onOpenDoc
         </Text>
       </View>
       {error ? (
-        <Text accessibilityLiveRegion="polite" style={[styles.fieldError, styles.termsError, { color: colors.dangerColor }]}>{error}</Text>
+        <Text nativeID={errorId} accessibilityLiveRegion="polite" style={[styles.fieldError, styles.termsError, { color: colors.dangerColor }]}>{error}</Text>
       ) : null}
     </View>
   );
-};
+});
 
 export default TermsCheckbox;
 const styles = StyleSheet.create({

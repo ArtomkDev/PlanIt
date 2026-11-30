@@ -51,6 +51,7 @@ function environment(platform = 'android') {
   const files = new Map();
   const settings = new Map();
   const shared = [];
+  const removed = [];
   let failCopy = false;
   const fs = {
     documentDirectory: 'file:///documents/', cacheDirectory: 'file:///cache/',
@@ -62,7 +63,10 @@ function environment(platform = 'android') {
       files.set(to, files.get(from));
     },
     moveAsync: async ({ from, to }) => { files.set(to, files.get(from)); files.delete(from); },
-    deleteAsync: async uri => { for (const key of files.keys()) if (key.startsWith(uri)) files.delete(key); },
+    deleteAsync: async uri => {
+      removed.push(uri);
+      for (const key of files.keys()) if (key.startsWith(uri)) files.delete(key);
+    },
     writeAsStringAsync: async (uri, data, options) => files.set(uri, Buffer.from(data, options.encoding)),
     readDirectoryAsync: async uri => [...new Set([...files.keys()].filter(key => key.startsWith(uri)).map(key => key.slice(uri.length).split('/')[0]))],
     getContentUriAsync: async uri => 'content://planit/' + uri.split('/').pop(),
@@ -73,10 +77,16 @@ function environment(platform = 'android') {
       getItem: async key => settings.get(key) || null,
       setItem: async (key, value) => { await new Promise(resolve => setImmediate(resolve)); settings.set(key, value); },
       removeItem: async key => settings.delete(key),
+      getAllKeys: async () => [...settings.keys()],
+      multiRemove: async keys => { keys.forEach(key => settings.delete(key)); },
     },
     'expo-document-picker': {}, 'expo-image-picker': {}, 'expo-image-manipulator': {},
     'expo-crypto': { randomUUID },
     'expo-file-system/legacy': fs,
+    'expo-file-system': { File: class {
+      constructor(uri) { this.uri = uri; }
+      async write(bytes) { files.set(this.uri, Buffer.from(bytes)); }
+    } },
     'expo-intent-launcher': { startActivityAsync: async (...args) => shared.push(args) },
     'expo-sharing': { isAvailableAsync: async () => true, shareAsync: async (uri, options) => shared.push({ uri, options, bytes: files.get(uri) }) },
     'expo-print': { printToFileAsync: async options => {
@@ -96,7 +106,7 @@ function environment(platform = 'android') {
   };
   mocks['./fileSharingService'] = load('src/services/fileSharingService.js', mocks);
   mocks['./schedulePdfService'] = load(platform === 'web' ? 'src/services/schedulePdfService.web.js' : 'src/services/schedulePdfService.js', mocks);
-  return { files, settings, shared, fs, mocks, failCopies: () => { failCopy = true; },
+  return { files, settings, shared, removed, fs, mocks, failCopies: () => { failCopy = true; },
     attachments: () => load('src/services/attachmentService.js', mocks),
     exports: () => load('src/services/scheduleExportService.js', mocks),
   };
@@ -196,6 +206,57 @@ test('renamed local files remain recoverable when the native cache manifest is c
   assert.equal(JSON.parse(env.settings.get('planit_attachment_cache_manifest_v1'))[renamed.cacheKey].uri, existing.localUri);
 });
 
+test('native attachment cache operations stay inside the file directory with invalid metadata', async () => {
+  const env = environment();
+  const service = env.attachments();
+  const [first, second] = await service.storeAttachmentDrafts([nativeDraft(env, 'first'), nativeDraft(env, 'second')]);
+
+  for (const cacheKey of ['.', '..']) {
+    await service.deleteLocalAttachmentCache({ id: 'missing', name: 'document.pdf', cacheKey });
+  }
+  assert.equal(env.removed.length, 2);
+  assert.ok(env.removed.every(uri => {
+    const directory = new URL(uri).pathname;
+    return /^\/documents\/attachments\/[^/]+\/$/.test(directory);
+  }));
+  assert.ok(env.files.has(first.localUri));
+  assert.ok(env.files.has(second.localUri));
+
+  const manifestKey = 'planit_attachment_cache_manifest_v1';
+  const manifest = JSON.parse(env.settings.get(manifestKey));
+  manifest[first.cacheKey].uri = second.localUri;
+  env.settings.set(manifestKey, JSON.stringify(manifest));
+  assert.equal((await service.ensureLocalAttachment(first)).localUri, first.localUri);
+  assert.ok(env.files.has(second.localUri));
+});
+
+for (const platform of ['android', 'web']) {
+  test(platform + ': a cache entry for one cloud file is unavailable to a different cloud file', async t => {
+    if (platform === 'web') {
+      const original = global.indexedDB;
+      global.indexedDB = new IDBFactory();
+      t.after(() => { global.indexedDB = original; });
+    }
+    const env = environment(platform);
+    const service = env.attachments();
+    const draft = platform === 'web'
+      ? { id: 'cached', name: 'cached.pdf', size: 3, file: new Blob(['pdf']) }
+      : nativeDraft(env, 'cached');
+    const file = { ...draft, storagePath: 'users/account/attachments/first/cached.pdf' };
+    await service.cacheAttachmentFromLocalUri(file, draft.localUri, { required: true });
+    assert.equal((await service.getAttachmentCacheState(file)).status, 'local');
+
+    const differentFile = {
+      ...file,
+      cacheKey: service.normalizeAttachmentLibrary([file])[0].cacheKey,
+      storagePath: 'users/another/attachments/second/cached.pdf',
+    };
+    assert.deepEqual(await service.getAttachmentCacheState(differentFile), {
+      status: 'remote', uri: null, stale: false,
+    });
+  });
+}
+
 test('a failed manifest read cannot replace the index with an empty manifest', async () => {
   const env = environment();
   const service = env.attachments();
@@ -207,20 +268,25 @@ test('a failed manifest read cannot replace the index with an empty manifest', a
   assert.ok(env.files.has(existing.localUri));
 });
 
-test('failed and truncated HTTP downloads preserve the usable offline attachment', async () => {
+test('failed and truncated authorized downloads preserve the usable offline attachment', async () => {
   const env = environment();
+  let readBytes;
+  env.mocks['firebase/storage'] = { ref: (_storage, location) => location, getBytes: () => readBytes() };
   const service = env.attachments();
-  const [local] = await service.storeAttachmentDrafts([nativeDraft(env, 'download')]);
-  const cloud = { ...local, storageMode: 'cloud', storagePath: 'users/account/attachments/download/file.pdf', downloadURL: 'https://example.com/file.pdf' };
+  const { localUri, ...draft } = nativeDraft(env, 'download');
+  const cloud = { ...draft, storageMode: 'cloud', storagePath: 'users/account/attachments/download/file.pdf' };
+  const local = await service.cacheAttachmentFromLocalUri(cloud, localUri, { required: true });
   const original = Buffer.from(env.files.get(local.localUri));
-  for (const [status, body] of [[403, Buffer.from('Forbidden')], [200, Buffer.from('short')]]) {
-    env.fs.downloadAsync = async (_url, uri) => { env.files.set(uri, body); return { uri, status }; };
+  for (const read of [async () => { throw new Error('Offline'); }, async () => Uint8Array.of(1, 2).buffer]) {
+    readBytes = read;
     const prepared = await service.ensureLocalAttachment(cloud, { forceDownload: true });
     assert.equal(prepared.localUri, local.localUri);
     assert.deepEqual(env.files.get(local.localUri), original);
     assert.equal((await service.getAttachmentCacheState(cloud)).uri, local.localUri);
     assert.equal([...env.files.keys()].filter(uri => uri.startsWith('file:///documents/')).length, 1);
   }
+  readBytes = async () => { throw Object.assign(new Error('Unauthorized'), { code: 'storage/unauthorized' }); };
+  await assert.rejects(service.ensureLocalAttachment(cloud, { forceDownload: true }), { attachmentCode: 'download_failed' });
 });
 
 test('a failed cloud deletion preserves the offline file, and a successful retry clears it', async () => {
@@ -246,9 +312,8 @@ test('local-only conversion queues cloud cleanup only after local bytes and thei
   const bytes = Buffer.from(env.files.get(local.localUri));
   const file = { ...local, storageMode: 'cloud', storagePath: 'users/account/attachments/file/document.pdf', downloadURL: 'https://example.com/file.pdf' };
   let removed = false, updated, queued;
-  env.fs.downloadAsync = async (_url, uri) => { env.files.set(uri, bytes); return { uri, status: 200 }; };
   env.mocks['firebase/storage'] = {
-    ref: (_storage, location) => location, getDownloadURL: async () => file.downloadURL,
+    ref: (_storage, location) => location, getBytes: async () => Uint8Array.from(bytes).buffer,
     deleteObject: async () => {
       const entry = JSON.parse(env.settings.get('planit_attachment_cache_manifest_v1'))[file.cacheKey];
       assert.equal(entry.storagePath, null);
@@ -524,9 +589,10 @@ test('an IndexedDB transaction aborted after put success does not acknowledge a 
 });
 
 test('web PDF preview reserves its tab before async work; Word downloads without opening a tab', async t => {
-  const originals = { indexedDB: global.indexedDB, window: global.window, document: global.document };
+  const originals = { indexedDB: global.indexedDB, window: global.window, document: global.document, location: global.location };
   const opened = [], downloaded = [];
   global.indexedDB = new IDBFactory();
+  global.location = { origin: 'null' };
   global.window = { open: () => {
     const page = { opener: 'parent', location: { replace: uri => { page.uri = uri; } }, close: () => { page.closed = true; } };
     opened.push(page);
@@ -554,6 +620,68 @@ test('web PDF preview reserves its tab before async work; Word downloads without
   assert.equal(opened[1].closed, true);
 });
 
+test('legacy web attachments reject unsupported addresses and download HTTPS fallbacks in a sandbox', async t => {
+  const originals = { indexedDB: global.indexedDB, window: global.window, document: global.document, location: global.location };
+  const pages = [];
+  const downloads = [];
+  const fetched = [];
+  global.indexedDB = new IDBFactory();
+  global.location = { origin: 'https://app.planit.example' };
+  global.window = {
+    open: () => {
+      const page = { location: { replace: url => { page.url = url; } }, close: () => { page.closed = true; } };
+      pages.push(page);
+      return page;
+    },
+  };
+  global.document = {
+    body: { appendChild: node => downloads.push(node) },
+    createElement: tag => ({ tag, style: {}, setAttribute(name, value) { this[name] = value; }, remove() {} }),
+  };
+  t.mock.method(global, 'fetch', async uri => {
+    fetched.push(uri);
+    throw new Error('Browser could not read the legacy file');
+  });
+  const scheduleTimeout = global.setTimeout;
+  t.mock.method(global, 'setTimeout', (callback, delay, ...args) => (
+    delay === 60000 ? 0 : scheduleTimeout(callback, delay, ...args)
+  ));
+  t.after(() => Object.assign(global, originals));
+  const service = environment('web').attachments();
+  const file = { id: 'legacy-file', name: 'document.pdf', mimeType: 'application/pdf' };
+  for (const downloadURL of ['planit-test:document', 'blob:https://another.example/document']) {
+    await assert.rejects(service.openAttachment({ ...file, downloadURL }), { attachmentCode: 'open_failed' });
+  }
+  assert.deepEqual(downloads, []);
+  assert.deepEqual(fetched, []);
+
+  const downloadURL = 'https://files.planit.example/document.pdf#page=2';
+  await service.openAttachment({ ...file, downloadURL });
+  assert.deepEqual(fetched, [downloadURL]);
+  assert.ok(pages.every(page => page.closed && !page.url));
+  assert.equal(downloads.length, 1);
+  assert.equal(downloads[0].tag, 'iframe');
+  assert.equal(downloads[0].sandbox, 'allow-downloads');
+  const target = new URL(downloads[0].src);
+  assert.equal(target.hash, '#page=2');
+  assert.ok(target.searchParams.has('planitDownload'));
+});
+
+test('the web attachment cache serves unrecognized media types as binary downloads', async t => {
+  const original = global.indexedDB;
+  global.indexedDB = new IDBFactory();
+  t.after(() => { global.indexedDB = original; });
+  const service = environment('web').attachments();
+  const file = new Blob(['attachment data'], { type: 'text/html' });
+  const record = await service.cacheAttachmentFromLocalUri({
+    id: 'legacy', name: 'legacy.html', mimeType: file.type, size: file.size, file,
+  }, null, { required: true });
+  const cached = await fetch(record.localUri);
+  assert.equal(cached.headers.get('content-type'), 'application/octet-stream');
+  assert.equal(await cached.text(), 'attachment data');
+  service.releaseAttachmentObjectUrls();
+});
+
 test('iOS opens documents through the system sheet with the correct file type', async () => {
   const env = environment('ios');
   const service = env.attachments();
@@ -564,30 +692,115 @@ test('iOS opens documents through the system sheet with the correct file type', 
   assert.equal(env.shared[0].uri.endsWith('/Лекція.pdf'), true);
 });
 
-test('account cleanup keeps guest originals while clearing shared snapshots and account data', async () => {
+test('account cleanup checks backup ownership and preserves current and archived guest attachments', async () => {
   const env = environment();
   const service = env.attachments();
-  const [guest] = await service.storeAttachmentDrafts([nativeDraft(env)]);
+  const storage = load('src/utils/storage.js', env.mocks);
+  const preferences = load('src/services/scheduleExportPreferences.js', env.mocks);
+  const [guest, guestBackup, account, accountBackup, accountRecovery, otherAccount] = await service.storeAttachmentDrafts(
+    ['guest', 'guest-backup', 'account', 'account-backup', 'account-recovery', 'other-account'].map(id => nativeDraft(env, id)),
+  );
+  const draft = files => ({ global: { fileLibrary: files }, schedules: [] });
+  await storage.saveLocalSchedule(draft([guestBackup]));
+  await storage.saveLocalSchedule(draft([guest]));
+  await storage.saveLocalSchedule(draft([accountBackup]), 'account-id');
+  await storage.saveLocalSchedule(draft([account, guestBackup]), 'account-id');
+  await storage.saveScheduleRecoverySnapshot(draft([accountRecovery]), 'account-id');
+
   const snapshot = 'file:///cache/file-shares/temporary/file.pdf';
   env.files.set(snapshot, Buffer.from('shared snapshot'));
-  const cleared = [];
   const cleanup = load('src/services/localAccountDataService.js', {
     ...env.mocks,
-    '../utils/storage': {
-      getLocalSchedule: async () => ({ global: { fileLibrary: [guest] }, schedules: [] }),
-      clearLocalSchedule: async (userId, options) => cleared.push({ userId, options }),
-    },
+    '../utils/storage': storage,
     './attachmentService': service,
+    './scheduleExportPreferences': preferences,
     './legalAcceptanceService': { clearLegalAcceptance: async () => {} },
     './notificationService': { clearAllLocalNotifications: async () => {} },
     '../widgets/widgetService': { clearWidgetScheduleData: async () => {} },
-    '@react-native-async-storage/async-storage': { multiRemove: async () => {} },
   });
-  await cleanup.clearLocalAccountData('account-id');
-  assert.equal(cleared[0].userId, 'account-id');
-  assert.equal(cleared[0].options.preventWrites, true);
+  const accountPreference = preferences.getScheduleExportPreferenceKey('account-id', 'schedule');
+  const guestPreference = preferences.getScheduleExportPreferenceKey(null, 'schedule');
+  const otherPreference = preferences.getScheduleExportPreferenceKey('account-id-other', 'schedule');
+  await Promise.all([guestPreference, otherPreference].map(key => preferences.saveScheduleExportPreferences(key, { format: 'docx' })));
+  const queuedWrite = preferences.saveScheduleExportPreferences(accountPreference, { format: 'docx' });
+  await Promise.all([queuedWrite, cleanup.clearLocalAccountData('account-id')]);
+  assert.equal(env.settings.has(accountPreference), false);
+  assert.equal(env.settings.has(guestPreference), true);
+  assert.equal(env.settings.has(otherPreference), true);
+  assert.deepEqual(await storage.getLocalScheduleCopies('account-id'), []);
+  await assert.rejects(storage.saveLocalSchedule(draft([account]), 'account-id'), { code: 'local-storage/account-deleted' });
   assert.equal(env.files.has(snapshot), false);
+  assert.equal(env.files.has(account.localUri), false);
+  assert.equal(env.files.has(accountBackup.localUri), false);
+  assert.equal(env.files.has(accountRecovery.localUri), false);
+  assert.equal(env.files.has(otherAccount.localUri), true);
+  assert.equal(env.files.has(guestBackup.localUri), true);
   assert.equal((await service.getAttachmentCacheState(service.normalizeAttachmentLibrary([guest])[0])).status, 'local');
+});
+
+test('pending local account cleanup continues to the next account after a storage error', async () => {
+  const env = environment();
+  const blocked = 'planit_pending_account_cleanup:blocked';
+  const available = 'planit_pending_account_cleanup:available';
+  env.settings.set(blocked, '1');
+  env.settings.set(available, '1');
+  const cleared = [];
+  const legalCleared = [];
+  const cleanup = load('src/services/localAccountDataService.js', {
+    ...env.mocks,
+    '../utils/storage': {
+      getLocalScheduleCopies: async (uid) => {
+        if (uid === 'blocked') throw new Error('Storage temporarily unavailable');
+        return [];
+      },
+      clearLocalSchedule: async (uid) => cleared.push(uid),
+    },
+    './attachmentService': env.attachments(),
+    './legalAcceptanceService': { clearLegalAcceptance: async (uid) => legalCleared.push(uid) },
+    './notificationService': { clearAllLocalNotifications: async () => {} },
+    '../widgets/widgetService': { clearWidgetScheduleData: async () => {} },
+  });
+  await assert.rejects(cleanup.resumePendingAccountDeletions(), { code: 'account-deletion/local-cleanup-failed' });
+  assert.deepEqual(cleared, ['available']);
+  assert.deepEqual(legalCleared, ['blocked', 'available']);
+  assert.equal(env.settings.has(blocked), true);
+  assert.equal(env.settings.has(available), false);
+});
+
+test('a pending account deletion is cleaned up after restart only when its server receipt exists', async () => {
+  const env = environment();
+  const accepted = new Set();
+  const cleared = [];
+  const mocks = {
+    ...env.mocks,
+    '../utils/storage': {
+      getLocalScheduleCopies: async () => [],
+      clearLocalSchedule: async (uid) => cleared.push(uid),
+    },
+    './accountDeletionService': {
+      isAccountDeletionReceiptId: value => typeof value === 'string' && value.length === 36,
+      hasServerAccountDeletionReceipt: async id => accepted.has(id),
+    },
+    './attachmentService': env.attachments(),
+    './legalAcceptanceService': { clearLegalAcceptance: async () => {} },
+    './notificationService': { clearAllLocalNotifications: async () => {} },
+    '../widgets/widgetService': { clearWidgetScheduleData: async () => {} },
+  };
+  const servicePath = 'src/services/localAccountDataService.js';
+  const beforeRestart = load(servicePath, mocks);
+  const pending = 'planit_pending_account_cleanup:owner';
+  const receipt = await beforeRestart.prepareLocalAccountDeletion('owner');
+  assert.equal(env.settings.get(pending), receipt);
+  assert.equal(await beforeRestart.prepareLocalAccountDeletion('owner'), receipt);
+
+  const afterRestart = load(servicePath, mocks);
+  await afterRestart.resumePendingAccountDeletions();
+  assert.deepEqual(cleared, []);
+  assert.equal(env.settings.has(pending), true);
+  accepted.add(receipt);
+  await afterRestart.resumePendingAccountDeletions();
+  assert.deepEqual(cleared, ['owner']);
+  assert.equal(env.settings.has(pending), false);
 });
 
 const schedule = () => ({
@@ -620,7 +833,7 @@ test('new schedules without a lesson grid export as empty cycle weeks', () => {
     assert.equal(model.title, 'Без назви');
     assert.equal(model.weeks.length, 2);
     assert.equal(model.weeks.every(week => week.days.length === 7 && week.days.every(day => day.lessons.length === 0)), true);
-    assert.match(exportsUtil.scheduleExportToHtml(model), /Занять немає/);
+    assert.match(exportsUtil.scheduleExportToHtml(model), /Тижні 1, 2 — занять немає/);
     assert.match(exportsUtil.scheduleExportToText(model), /Тиждень 2/);
     assert.match(exportsUtil.scheduleExportToCsv(model), /Предмет/);
   }
@@ -640,7 +853,7 @@ test('all browser export formats handle a new schedule without a lesson grid', a
   assert.equal(downloads[0].blob.type, 'application/pdf');
   assert.match(Buffer.from(await downloads[0].blob.arrayBuffer()).toString('latin1'), /^%PDF-/);
   const zip = await JSZip.loadAsync(await downloads[1].blob.arrayBuffer());
-  assert.match(await zip.file('word/document.xml').async('string'), /Занять немає/);
+  assert.match(await zip.file('word/document.xml').async('string'), /Тиждень 1 — занять немає/);
   const workbook = await JSZip.loadAsync(await downloads[2].blob.arrayBuffer());
   assert.match(await workbook.file('xl/worksheets/sheet1.xml').async('string'), /Занять немає/);
   assert.match(await downloads[3].blob.text(), /Предмет/);
@@ -714,7 +927,7 @@ const combinedSchedule = () => {
 
 test('combined grid merges identical sessions but retains week-specific details, gaps and both times', () => {
   const document = exportsUtil.buildScheduleExport(combinedSchedule(), 'en', { layout: 'combined', shareNotes: true });
-  const [section] = exportsUtil.getScheduleExportSections(document);
+  const [section] = exportsUtil.getScheduleExportContent(document).sections;
   assert.equal(section.title, 'Weeks 1 and 2');
   assert.equal(document.settings.orientation, 'landscape');
   const rows = exportsUtil.getScheduleExportCombinedRows(section);
@@ -733,7 +946,9 @@ test('combined grid merges identical sessions but retains week-specific details,
   assert.equal((html.match(/href="https:\/\/example.org\/class"/g) || []).length, 3);
   const sparse = combinedSchedule();
   sparse.schedule[0].week2 = [];
-  const sparseRows = exportsUtil.getScheduleExportCombinedRows(exportsUtil.getScheduleExportSections(exportsUtil.buildScheduleExport(sparse, 'en', { layout: 'combined' }))[0]);
+  sparse.schedule.push({ week2: ['s'] });
+  const [sparseSection] = exportsUtil.getScheduleExportContent(exportsUtil.buildScheduleExport(sparse, 'en', { layout: 'combined' })).sections;
+  const sparseRows = exportsUtil.getScheduleExportCombinedRows(sparseSection);
   assert.deepEqual(sparseRows.map(row => row.weeks), [[1], [2], [1], [2]]);
   assert.ok(sparseRows.filter(row => row.weeks[0] === 2).every(row => row.cells[0].lessons.length === 0));
   assert.ok(sparseRows.filter(row => row.weeks[0] === 1).every(row => row.cells[0].lessons.length === 1));
@@ -748,7 +963,7 @@ test('combined week rows keep opposite-day gaps aligned and merge only identical
     { week1: ['s'], week2: ['s'] },
   ];
   const document = exportsUtil.buildScheduleExport(input, 'en', { layout: 'combined' });
-  const rows = exportsUtil.getScheduleExportCombinedRows(exportsUtil.getScheduleExportSections(document)[0]);
+  const rows = exportsUtil.getScheduleExportCombinedRows(exportsUtil.getScheduleExportContent(document).sections[0]);
   assert.deepEqual(rows.map(row => row.weeks), [[1], [2]]);
   assert.deepEqual(rows.map(row => row.cells.map(cell => cell.lessons.map(lesson => lesson.title))), [
     [[], ['Second subject'], ['Математика']], [['Математика'], [], []],
@@ -807,15 +1022,57 @@ test('combined layout pairs only selected weeks, supports one or an odd count, a
   const input = combinedSchedule();
   input.repeat = 5;
   for (let week = 3; week <= 5; week++) input.schedule[0][`week${week}`] = input.schedule[0].week1;
-  const sections = exportsUtil.getScheduleExportSections(exportsUtil.buildScheduleExport(input, 'uk', { layout: 'combined' }));
+  const { sections } = exportsUtil.getScheduleExportContent(exportsUtil.buildScheduleExport(input, 'uk', { layout: 'combined' }));
   assert.deepEqual(sections.map(section => section.weeks?.map(week => week.number) || [section.number]), [[1, 2], [3, 4], [5]]);
   const selected = exportsUtil.buildScheduleExport(input, 'en', { layout: 'combined', selectedWeeks: [2, 5] });
-  assert.equal(exportsUtil.getScheduleExportSections(selected)[0].title, 'Weeks 2 and 5');
-  assert.ok(exportsUtil.getScheduleExportCombinedRows(exportsUtil.getScheduleExportSections(selected)[0])
+  const [selectedSection] = exportsUtil.getScheduleExportContent(selected).sections;
+  assert.equal(selectedSection.title, 'Weeks 2 and 5');
+  assert.ok(exportsUtil.getScheduleExportCombinedRows(selectedSection)
     .every(row => row.weeks.every(week => week === 2 || week === 5)));
   assert.equal((exportsUtil.scheduleExportToHtml(exportsUtil.buildScheduleExport(input, 'en', { layout: 'combined', selectedWeeks: [3] })).match(/<table /g) || []).length, 1);
   const empty = exportsUtil.buildScheduleExport({ repeat: 2 }, 'uk', { layout: 'combined' });
-  assert.match(exportsUtil.scheduleExportToHtml(empty), /Занять немає/);
+  assert.match(exportsUtil.scheduleExportToHtml(empty), /Тижні 1, 2 — занять немає/);
+});
+
+test('paginated exports summarize selected empty weeks without adding pages or changing the date calendar', async t => {
+  const { service, downloads } = webExportEnvironment(t);
+  const input = {
+    ...schedule(), repeat: 12, starting_week: '2026-11-02T12:00:00',
+    schedule: [{ week2: ['s'], week4: [null], week9: ['s'] }],
+  };
+  const cases = [
+    { layout: 'combined', selectedWeeks: [1, 2, 4, 9, 12], titles: ['Weeks 2 and 9'], summary: 'No classes in weeks 1, 4, 12', includeWeekCalendar: true },
+    { layout: 'grid', selectedWeeks: [1, 2, 9], titles: ['Week 2', 'Week 9'], summary: 'No classes in week 1' },
+    { layout: 'agenda', selectedWeeks: [2, 9, 12], titles: ['Week 2', 'Week 9'], summary: 'No classes in week 12', showEmptyDays: true },
+    { layout: 'combined', selectedWeeks: [1, 4, 5, 12], titles: [], summary: 'No classes in weeks 1, 4, 5, 12' },
+    { layout: 'combined', selectedWeeks: [1, 4, 5, 12], titles: [], summary: 'No classes in weeks 1, 4, 5, 12', includeWeekCalendar: true },
+  ];
+  for (const { titles, summary, ...options } of cases) {
+    const exportOptions = { ...options, calendarFrom: '2026-11-02', calendarTo: '2026-11-29' };
+    const model = exportsUtil.buildScheduleExport(input, 'en', exportOptions);
+    const content = exportsUtil.getScheduleExportContent(model);
+    assert.equal(content.emptyWeeksSummary, summary);
+    assert.deepEqual(content.sections.map(section => section.title), titles);
+    const calendarPages = options.includeWeekCalendar ? 1 : 0;
+    if (calendarPages) assert.deepEqual(model.weekCalendar.rows.map(row => row.week), [1, 2, 3, 4]);
+    const pageCount = Math.max(1, titles.length + calendarPages);
+    const html = exportsUtil.scheduleExportToHtml(model);
+    assert.equal(html.split(summary).length - 1, 1);
+    assert.equal([...html.matchAll(/<section class="week(?: week-calendar)?">/g)].length, pageCount);
+    if (titles.length) assert.ok(html.indexOf(summary) < html.indexOf('<h2>' + titles[0]));
+    if (calendarPages) assert.ok(html.indexOf(summary) < html.indexOf('<h2>Week calendar'));
+    if (options.showEmptyDays) assert.match(html, /<h3>Tuesday<\/h3><p class="empty">No classes/);
+
+    const word = await JSZip.loadAsync(await service.createScheduleWordDocument(model), { base64: true });
+    const xml = await word.file('word/document.xml').async('string');
+    assert.equal(xml.split(summary).length - 1, 1);
+    assert.equal([...xml.matchAll(/<w:pageBreakBefore\/>/g)].length, pageCount - 1);
+    if (!titles.length) assert.equal([...xml.matchAll(/<w:tbl>/g)].length, calendarPages);
+
+    await service.exportSchedule(input, 'pdf', 'en', exportOptions);
+    const pdf = Buffer.from(await downloads.at(-1).blob.arrayBuffer()).toString('latin1');
+    assert.equal([...pdf.matchAll(/\/Type\s*\/Page\b/g)].length, pageCount);
+  }
 });
 
 test('week calendar follows the timetable cycle and computes the reference semester without gaps or reversed dates', () => {
@@ -1053,6 +1310,40 @@ test('PDF, HTML, Word, and Excel embed the same colored or monochrome PlanIt. wo
   }
 });
 
+test('unbranded exports omit the logo and filename prefix while keeping the calendar and links', async t => {
+  const web = webExportEnvironment(t);
+  const input = { ...schedule(), starting_week: '2026-08-31T12:00:00' };
+  const options = { showBranding: false, showClassCount: false, margins: 'wide', includeWeekCalendar: true };
+  const model = exportsUtil.buildScheduleExport(input, 'en', options);
+  const html = exportsUtil.scheduleExportToHtml(model);
+  assert.doesNotMatch(html, /<img|\d+ classes<\/span>/);
+  assert.match(html, /margin: 40pt 48pt 44pt/);
+  assert.match(html, /Week calendar/);
+  for (const format of ['pdf', 'docx', 'xlsx']) {
+    await web.service.exportSchedule(input, format, 'en', options);
+    assert.equal(web.downloads.at(-1).name.startsWith('PlanIt-'), false);
+    assert.equal(web.downloads.at(-1).name.endsWith('.' + format), true);
+  }
+  const [pdf, word, excel] = await Promise.all(web.downloads.map(({ blob }) => blob.arrayBuffer()));
+  const pdfBytes = Buffer.from(pdf).toString('latin1');
+  assert.match(pdfBytes, /^%PDF-/);
+  assert.doesNotMatch(pdfBytes, /\/Subtype \/Image/);
+  const wordZip = await JSZip.loadAsync(word);
+  assert.equal(wordZip.file(/^word\/media\/.+\.png$/).length, 0);
+  const body = await wordZip.file('word/document.xml').async('string');
+  assert.match(body, /w:top="800"[^>]*w:right="960"[^>]*w:bottom="880"[^>]*w:left="960"/);
+  assert.doesNotMatch(body, /\d+ classes<\/w:t>/);
+  assert.match(body, /Week calendar/);
+  const workbook = await JSZip.loadAsync(excel);
+  assert.equal(workbook.file('xl/media/planit-wordmark.png'), null);
+  assert.equal(workbook.file('xl/drawings/drawing1.xml'), null);
+  assert.ok(workbook.file('xl/worksheets/sheet2.xml'));
+  const sheet = await workbook.file('xl/worksheets/sheet1.xml').async('string');
+  assert.doesNotMatch(sheet, /<drawing/);
+  assert.match(sheet, /<hyperlink /);
+  assert.match(await workbook.file('xl/worksheets/_rels/sheet1.xml.rels').async('string'), /https:\/\/example\.org\/class/);
+});
+
 test('direct PDF follows language, privacy, and week selection without leaking source data', async () => {
   let definition;
   const service = load('src/services/schedulePdfService.web.js', {
@@ -1218,6 +1509,27 @@ test('schedule transfers retain file metadata when the destination library is em
   assert.equal(service.getScheduleAttachmentFiles(transferred)[0].id, file.id);
 });
 
+test('deferred cleanup recognizes legacy attachment paths and unresolved file references', () => {
+  const service = environment().attachments();
+  const storagePath = 'users/account/attachments/file/first/document.pdf';
+  const newerPath = 'users/account/attachments/file/second/document.pdf';
+  const intent = { storagePath };
+  const draft = {
+    global: { fileLibrary: [{ id: 'file', storagePath: newerPath }] },
+    schedules: [{ tasks: [{ attachments: [{ fileId: 'file', storagePath }] }] }],
+  };
+  assert.equal(service.isCloudAttachmentReferenced(draft, intent), true);
+
+  draft.schedules[0].tasks[0].attachments = [{ fileId: 'file' }];
+  assert.equal(service.isCloudAttachmentReferenced(draft, intent), false);
+  draft.global.fileLibrary = [];
+  assert.equal(service.isCloudAttachmentReferenced(draft, intent), true);
+  assert.equal(service.isCloudAttachmentReferenced(draft, { storagePath: newerPath, fileId: 'different-id' }), false);
+
+  draft.global.fileLibrary = [{ id: 'file', storageMode: 'local' }];
+  assert.equal(service.isCloudAttachmentReferenced(draft, intent), false);
+});
+
 test('transferring a schedule copies local bytes so deleting the source cannot erase the destination', async () => {
   const env = environment();
   const service = env.attachments();
@@ -1233,7 +1545,7 @@ test('transferring a schedule copies local bytes so deleting the source cannot e
 
 const theme = { backgroundColor: '#ffffff', backgroundColor2: '#f2f5fa', backgroundColor3: '#e8edf3', borderColor: '#dde4ef', textColor: '#17283c', textColor2: '#576879', textColor3: '#768797', accentColor: '#3674ba', accentTextColor: '#2362a0', textOnAccent: '#ffffff' };
 const uiMocks = {
-  'react-native': { View: 'View', Text: 'Text', TouchableOpacity: 'Button', TextInput: 'Input', Platform: { OS: 'android' }, StyleSheet: { create: value => value, hairlineWidth: 1 },
+  'react-native': { View: 'View', Text: 'Text', TouchableOpacity: 'Button', Pressable: 'Button', TextInput: 'Input', Platform: { OS: 'android' }, StyleSheet: { create: value => value, hairlineWidth: 1 },
     useWindowDimensions: () => ({ width: 390, height: 844 }), Dimensions: { get: () => ({ width: 390, height: 844 }) } },
   'phosphor-react-native': new Proxy({}, { get: (_, name) => name === '__esModule' ? false : name }),
   '../../../components/ui/AppButton': 'Button', '../../../components/ui/IconButton': 'Button',
@@ -1245,21 +1557,24 @@ test('web settings rows expose radio and expanded states to assistive technology
     'react-native': { ...uiMocks['react-native'], Platform: { OS: 'web' } },
     '../../../utils/haptics': { triggerHaptic() {} },
   });
-  let tree;
+  let tree, presses = 0;
   await act(async () => { tree = create(React.createElement(Row, {
-    label: 'PDF', themeColors: theme, onPress() {}, accessibilityRole: 'radio', accessibilityState: { checked: true, expanded: true },
+    label: 'PDF', themeColors: theme, onPress() { presses++; }, accessibilityRole: 'radio', accessibilityState: { checked: true, expanded: true },
   })); });
   t.after(async () => { await act(async () => tree.unmount()); });
   const row = tree.root.findByType('Button');
   assert.equal(row.props['aria-checked'], true);
   assert.equal(row.props['aria-expanded'], true);
   assert.equal(row.props['aria-disabled'], false);
+  await act(async () => row.props.onKeyDown({ key: ' ', preventDefault() {}, stopPropagation() {} }));
+  assert.equal(presses, 1);
 });
 
 function shareUIEnvironment({ user = null, lang = 'uk', platform = 'android' } = {}) {
   const exported = [];
   const shared = [];
   const signIns = [];
+  const settings = new Map();
   const { default: Modal } = load('src/components/modals/ShareScheduleModal.jsx', {
     '../ui/AppButton': 'Button',
     '../ui/CloseButton': 'Button',
@@ -1277,6 +1592,11 @@ function shareUIEnvironment({ user = null, lang = 'uk', platform = 'android' } =
       createSharedScheduleLink: code => `${require('../src/config/website.cjs').WEB_APP_URL}/share/${code}`,
     },
     '../../services/scheduleExportService': { exportSchedule: async (...args) => exported.push(args) },
+    '@react-native-async-storage/async-storage': {
+      getItem: async key => settings.get(key) ?? null,
+      setItem: async (key, value) => { settings.set(key, value); },
+      removeItem: async key => { settings.delete(key); },
+    },
     '../../utils/scheduleValidation': { sanitizeSharedSchedule: value => value },
     '../../utils/scheduleExport': exportsUtil,
     '../ui/TabSwitcher': 'TabSwitcher', '../ui/AppSwitch': 'Switch',
@@ -1311,6 +1631,7 @@ test('guest share UI exports Word without creating a public schedule and explain
   assert.equal(exported[0][3].shareNotes, false);
   assert.equal(exported[0][3].layout, 'combined');
   assert.equal(exported[0][3].includeWeekCalendar, true);
+  await act(async () => row('Вигляд розкладу').props.onPress());
   await act(async () => tree.root.findAllByType('Button').find(button => button.props.accessibilityLabel === 'Тижні окремо').props.onPress());
   await act(async () => exportButton.props.onPress());
   assert.equal(exported.pop()[3].layout, 'grid');
@@ -1343,11 +1664,12 @@ test('guest share UI exports Word without creating a public schedule and explain
   await act(async () => tree.update(React.createElement(Modal, { visible: false, scheduleToShare: input, onClose() {} })));
   await act(async () => tree.update(React.createElement(Modal, { visible: true, scheduleToShare: input, onClose() {} })));
   await act(async () => exportButton.props.onPress());
-  assert.equal(exported[2][2], 'uk');
-  assert.equal(exported[2][3].selectedWeeks, undefined);
-  assert.equal(exported[2][3].layout, 'combined');
-  assert.equal(exported[2][3].includeWeekCalendar, true);
-  assert.equal(row('Дати графіка').props.accessibilityState.expanded, false);
+  assert.equal(exported[2][1], 'docx');
+  assert.equal(exported[2][2], 'en');
+  assert.deepEqual(exported[2][3].selectedWeeks, [2]);
+  assert.equal(exported[2][3].layout, 'grid');
+  assert.equal(exported[2][3].includeWeekCalendar, false);
+  assert.equal(row('Дати графіка'), undefined);
   assert.equal(shared.length, 0);
   await act(async () => tree.root.findByType('TabSwitcher').props.onTabPress('code'));
   assert.equal(tree.root.findAllByType('Text').some(text => text.props.children === i18n.t('share.code_auth_hint', 'uk')), true);
@@ -1430,6 +1752,8 @@ test('share details and appearance remain editable, and code sharing keeps its p
   await act(async () => tree.root.findAllByType('TabSwitcher')[0].props.onTabPress('code'));
   await act(async () => tree.root.findAllByType('TabSwitcher')[1].props.onTabPress('30'));
   await act(async () => row('Privacy settings').props.onPress());
+  assert.equal(row('Include class notes').props.accessibilityState.checked, false, 'document notes must not opt a public link into sharing notes');
+  await act(async () => row('Include class notes').props.onPress());
   assert.equal(row('Include class notes').props.accessibilityState.checked, true);
   await act(async () => row('Show my name').props.onPress());
   await act(async () => submit().props.onPress());
@@ -1438,6 +1762,79 @@ test('share details and appearance remain editable, and code sharing keeps its p
   assert.equal(shared[0][2], 30);
   assert.equal(tree.root.findAllByType('Text').some(item => item.props.children === 'SHARE123'), true);
   assert.equal(button(i18n.t('share.view_link', 'en')).props.href, '/share/SHARE123');
+});
+
+test('document export settings survive closing without exporting, stay scoped by schedule, and reset to defaults', async t => {
+  const { Modal, exported } = shareUIEnvironment({ lang: 'en' });
+  const input = { ...schedule(), id: 'saved-export', repeat: 3, starting_week: '2026-08-31T12:00:00' };
+  const other = { ...input, id: 'other-export', repeat: 1 };
+  const render = (value, visible = true) => React.createElement(Modal, { visible, scheduleToShare: value, onClose() {} });
+  let tree;
+  await act(async () => { tree = create(render(input)); });
+  t.after(async () => { await act(async () => tree.unmount()); });
+  const row = label => tree.root.findAllByType('Row').find(item => item.props.label === label);
+  const pressRow = label => act(async () => row(label).props.onPress());
+  const pressChoice = label => act(async () => tree.root.findAllByType('Button').find(item => item.props.accessibilityLabel === label).props.onPress());
+  const submit = () => act(async () => tree.root.findAllByType('Button').find(item => item.props.loading !== undefined).props.onPress());
+  const pickDate = date => act(async () => tree.root.findByType('CalendarSheet').props.onDateSelect(new Date(date + 'T12:00:00')));
+
+  await pressRow('File format');
+  await pressRow('Word (.docx)');
+  await pressRow('Schedule layout');
+  await pressChoice('Separate weeks');
+  await pressChoice('Weeks together');
+  await pressRow('Week calendar');
+  await pressRow('Week calendar');
+  await pressRow('Calendar dates');
+  await pressChoice('8 weeks');
+  await pressRow('Period start');
+  await pickDate('2026-09-03');
+  await pressRow('Period end');
+  await pickDate('2026-10-23');
+  await pressRow('Which weeks to include');
+  await pressChoice('Week 3');
+  await pressRow('Page appearance');
+  await pressChoice('Wide');
+  await pressRow('PlanIt watermark');
+  await pressRow('Document content');
+  await pressRow('Class count');
+  await pressRow('Include class notes');
+  await pressRow('Document language');
+  await pressChoice('Українська');
+  assert.equal(exported.length, 0);
+
+  await act(async () => tree.unmount());
+  await act(async () => { tree = create(render(other)); });
+  assert.equal(row('File format').props.value, 'PDF');
+  assert.equal(row('Schedule layout').props.value, 'Separate weeks');
+  assert.equal(row('Week calendar'), undefined);
+  await act(async () => tree.update(render(input)));
+  assert.equal(row('File format').props.value, 'Word (.docx)');
+  assert.equal(row('Schedule layout').props.value, 'Weeks together');
+  assert.equal(row('Week calendar').props.accessibilityState.checked, true);
+  await submit();
+  const [, format, language, options] = exported.at(-1);
+  assert.equal(format, 'docx');
+  assert.equal(language, 'uk');
+  assert.equal(options.layout, 'combined');
+  assert.equal(options.includeWeekCalendar, true);
+  assert.equal(options.calendarPreset, 'custom');
+  assert.equal(options.calendarFrom, '2026-09-03');
+  assert.equal(options.calendarTo, '2026-10-23');
+  assert.equal(options.margins, 'wide');
+  assert.equal(options.showBranding, false);
+  assert.equal(options.showClassCount, false);
+  assert.equal(options.shareNotes, true);
+  assert.deepEqual(options.selectedWeeks, [1, 2]);
+
+  await pressRow('Restore export defaults');
+  await act(async () => tree.update(render(input, false)));
+  await act(async () => tree.update(render(input)));
+  assert.equal(row('File format').props.value, 'PDF');
+  await submit();
+  assert.equal(exported.at(-1)[3].showBranding, true);
+  assert.equal(exported.at(-1)[3].selectedWeeks, undefined);
+  assert.equal(exported.at(-1)[3].calendarFrom, '2026-08-31');
 });
 
 test('guest library UI adds, searches, and renames a local PDF without authentication', async t => {

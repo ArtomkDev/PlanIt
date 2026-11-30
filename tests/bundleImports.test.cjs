@@ -127,23 +127,28 @@ for (const [screen, editor] of [['Schedule', 'LessonEditor'], ['Tasks', 'TaskEdi
   });
 }
 
-test('the patched Zod dependency preserves Expo developer tool schema validation', () => {
-  const cliRoot = path.dirname(require.resolve('@expo/cli/package.json'));
-  const { PluginSchema, DevToolsPluginOutputSchema } = require(path.join(cliRoot, 'build/src/start/server/DevToolsPlugin.schema.js'));
-  const { createMCPDevToolsExtensionSchema } = require(path.join(cliRoot, 'build/src/start/server/createMCPDevToolsExtensionSchema.js'));
-  const plugin = PluginSchema.parse({
+test('Expo validates developer tool configuration and output', () => {
+  const cliPackage = require.resolve('@expo/cli/package.json');
+  const cliRoot = path.dirname(cliPackage);
+  const requireFromCli = require('node:module').createRequire(cliPackage);
+  const { validate } = requireFromCli('@expo/schema-utils');
+  const { PluginSchema, DevToolsPluginOutputSchema } = require(path.join(cliRoot, 'build/src/start/server/devtools/DevToolsPlugin.schema.js'));
+  const plugin = {
     packageName: 'planit-test', packageRoot: __dirname,
     cliExtensions: {
       description: 'Test commands', entryPoint: 'test.js',
       commands: [{ name: 'inspect', title: 'Inspect', environments: ['mcp'], parameters: [{ name: 'count', type: 'number' }] }],
     },
+  };
+  assert.doesNotThrow(() => validate(PluginSchema, plugin));
+  const command = plugin.cliExtensions.commands[0];
+  const withCommand = (overrides) => ({
+    ...plugin,
+    cliExtensions: { ...plugin.cliExtensions, commands: [{ ...command, ...overrides }] },
   });
-  const commands = createMCPDevToolsExtensionSchema(plugin);
-  assert.deepEqual(commands.parse({ command: 'inspect', count: 2 }), { command: 'inspect', count: 2 });
-  assert.equal(commands.safeParse({ command: 'unknown' }).success, false);
-  assert.equal(commands.safeParse({ command: 'inspect', count: 'invalid' }).success, false);
-  assert.equal(commands.safeParse({ command: 'inspect', unexpected: true }).success, false);
-  assert.equal(PluginSchema.safeParse({ packageName: '' }).success, false);
-  assert.equal(DevToolsPluginOutputSchema.safeParse([{ type: 'text', text: 'Ready', level: 'info' }]).success, true);
-  assert.equal(DevToolsPluginOutputSchema.safeParse([{ type: 'unknown' }]).success, false);
+  assert.throws(() => validate(PluginSchema, withCommand({ environments: ['unknown'] })));
+  assert.throws(() => validate(PluginSchema, withCommand({ parameters: [{ name: 'count', type: 'invalid' }] })));
+  assert.throws(() => validate(PluginSchema, { ...plugin, packageName: '' }));
+  assert.doesNotThrow(() => validate(DevToolsPluginOutputSchema, [{ type: 'text', text: 'Ready', level: 'info' }]));
+  assert.throws(() => validate(DevToolsPluginOutputSchema, [{ type: 'unknown' }]));
 });

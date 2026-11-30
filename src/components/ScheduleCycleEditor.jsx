@@ -26,11 +26,11 @@ export default function ScheduleCycleEditor({ value, onChange, themeColors, lang
   return (
     <SettingsGroup title={title} themeColors={themeColors}>
       <SettingsRow label={t('settings.menu.weeks.title', lang)} desc={t('onboarding.weeks_count_desc', lang)}
-        icon={Stack} themeColors={themeColors} showCaret={false}
+        icon={Stack} themeColors={themeColors} showCaret={false} wrapRightContent
         rightContent={(
           <View style={styles.stepper}>
             {stepButton(-1, Minus, 'settings.schedule_editor.fewer_weeks')}
-            <Text accessibilityLiveRegion="polite" accessibilityLabel={t('settings.week_manager.repeat_label', lang) + ': ' + repeat}
+            <Text accessibilityLiveRegion="polite" accessibilityLabel={t('settings.menu.weeks.title', lang) + ': ' + repeat}
               style={[styles.stepValue, { color: themeColors.textColor }]}>{repeat}</Text>
             {stepButton(1, Plus, 'settings.schedule_editor.more_weeks')}
           </View>

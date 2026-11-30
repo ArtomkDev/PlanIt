@@ -5,6 +5,14 @@ const babel = require('@babel/core');
 const root = path.resolve(__dirname, '..');
 const errors = [];
 const pluralCategories = new Set(['zero', 'one', 'two', 'few', 'many', 'other']);
+const invisibleCharacter = /[\p{Cf}\p{Co}\p{Cn}᠎ㅤﾠ]|(?! )\p{Zs}/u;
+const checkCharacters = (label, value) => {
+  const match = value.match(invisibleCharacter);
+  if (match) {
+    const code = match[0].codePointAt(0).toString(16).toUpperCase().padStart(4, '0');
+    errors.push(label + ': invisible or non-standard space character U+' + code);
+  }
+};
 const parse = (file) => babel.parseSync(fs.readFileSync(file, 'utf8'), {
   filename: file, configFile: false, babelrc: false, parserOpts: { plugins: ['jsx'] },
 });
@@ -20,6 +28,7 @@ const readCatalog = (language) => {
       keys.add(name);
       if (property.value?.type === 'StringLiteral') {
         if (!property.value.value.trim()) errors.push(language + ': empty translation ' + key);
+        checkCharacters(language + ' ' + key, property.value.value);
         result.set(key, property.value.value);
       } else if (property.value?.type === 'ObjectExpression') {
         visit(property.value, key);
@@ -63,6 +72,8 @@ const nativeEn = JSON.parse(fs.readFileSync(path.join(root, 'src/locales/native/
 const nativeUk = JSON.parse(fs.readFileSync(path.join(root, 'src/locales/native/uk.json'), 'utf8')).ios;
 for (const key of new Set([...Object.keys(nativeEn), ...Object.keys(nativeUk)])) {
   if (!nativeEn[key]?.trim() || !nativeUk[key]?.trim()) errors.push('Missing native translation: ' + key);
+  checkCharacters('native en ' + key, nativeEn[key] ?? '');
+  checkCharacters('native uk ' + key, nativeUk[key] ?? '');
 }
 const references = new Set(['locale']);
 const patterns = [];

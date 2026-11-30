@@ -31,6 +31,9 @@ import { getDevicePrefs } from "./storage";
 
 let isAccountBeingDeleted = false;
 const UNKNOWN_IP = "Unknown IP";
+const ENDED_AUTH_SESSION_CODES = new Set([
+  "auth/user-token-expired", "auth/invalid-user-token", "auth/user-disabled", "auth/user-not-found",
+]);
 const PUBLIC_IP_ENDPOINT = "https://api.ipify.org?format=json";
 const PUBLIC_IP_TIMEOUT_MS = 3500;
 const INSTALLATION_ID_STORAGE_KEY = "planit_installation_id_v1";
@@ -344,12 +347,16 @@ export async function syncWidgetPushRegistration(userId, scheduleId, token) {
 }
 
 export async function listenForDeviceRemoval(userId, onRemoved) {
-  if (!userId) return () => {};
+  const user = auth.currentUser;
+  if (!userId || user?.uid !== userId) return () => {};
   
   const deviceId = await getDeviceId();
   const ref = doc(db, "users", userId, "devices", deviceId);
   let active = true;
-  const isCurrentSession = () => active && auth.currentUser?.uid === userId;
+  const isCurrentSession = () => active && auth.currentUser === user;
+  const handleRemoval = () => {
+    if (isCurrentSession() && !isAccountBeingDeleted) onRemoved();
+  };
   const signOutCurrentSession = () => {
     if (isCurrentSession() && !isAccountBeingDeleted) signOut(auth).catch(console.error);
   };
@@ -359,10 +366,7 @@ export async function listenForDeviceRemoval(userId, onRemoved) {
 
     if (!docSnap.exists()) return;
     const status = docSnap.data()?.status || DEVICE_STATUS.ACTIVE;
-    if (status !== DEVICE_STATUS.ACTIVE) {
-      if (isAccountBeingDeleted) return;
-      onRemoved();
-    }
+    if (status !== DEVICE_STATUS.ACTIVE) handleRemoval();
   }, (error) => {
     if (error.code !== 'permission-denied') {
       console.error(error);
@@ -395,7 +399,7 @@ export async function listenForDeviceRemoval(userId, onRemoved) {
             signOutCurrentSession();
           }
         } catch (error) {
-          if (['auth/user-token-expired', 'auth/invalid-user-token', 'auth/user-disabled', 'auth/user-not-found'].includes(error?.code)) {
+          if (ENDED_AUTH_SESSION_CODES.has(error?.code)) {
             clearInterval(checkInterval);
             checkInterval = null;
             signOutCurrentSession();
@@ -414,10 +418,31 @@ export async function listenForDeviceRemoval(userId, onRemoved) {
     }
   });
 
+  const unsubscribeRevocation = onSnapshot(
+    doc(db, "account_security", userId),
+    { includeMetadataChanges: true },
+    async (snapshot) => {
+      if (!isCurrentSession() || snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites) return;
+      const minAuthTime = snapshot.data()?.minAuthTime;
+      if (!Number.isInteger(minAuthTime)) return;
+      try {
+        const { claims } = await user.getIdTokenResult();
+        const authTime = claims.auth_time;
+        if (authTime < minAuthTime || (claims.restoreAuthTime ?? authTime) < minAuthTime) handleRemoval();
+      } catch (error) {
+        if (ENDED_AUTH_SESSION_CODES.has(error?.code)) handleRemoval();
+      }
+    },
+    (error) => {
+      if (error.code !== 'permission-denied') console.error(error);
+    },
+  );
+
   return () => {
     active = false;
     unsubscribeDevice();
     unsubscribeSecurity();
+    unsubscribeRevocation();
     if (checkInterval) clearInterval(checkInterval);
   };
 }
@@ -437,14 +462,27 @@ export async function removeDevice(userId, deviceId) {
   await setDoc(ref, createDeviceRevocationPatch("user"), { merge: true });
 }
 
-export async function removeAllOtherDevices(userId) {
-  if (!userId) return;
-  const currentId = await getDeviceId();
-  const devices = await getDevices(userId);
-  for (const d of devices) {
-    if (d.id !== currentId) {
-      await removeDevice(userId, d.id);
-    }
+export async function revokeAllDeviceSessions(userId) {
+  const user = auth.currentUser;
+  const projectId = process.env.EXPO_PUBLIC_FIREBASE_PROJECT_ID;
+  if (!user || user.uid !== userId || !/^[a-z][a-z0-9-]+$/.test(projectId || '')) {
+    throw new Error('Session revocation is unavailable.');
+  }
+  const token = await user.getIdToken();
+  if (auth.currentUser !== user) throw new Error('The active session changed.');
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 12_000);
+  try {
+    const response = await fetch(`https://europe-west1-${projectId}.cloudfunctions.net/revokeAccountSessions`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      signal: controller.signal,
+    });
+    if (!response.ok) throw new Error('Could not revoke account sessions.');
+    if (auth.currentUser === user) await signOut(auth);
+  } finally {
+    clearTimeout(timeout);
   }
 }
 

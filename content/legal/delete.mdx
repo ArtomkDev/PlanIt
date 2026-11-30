@@ -46,12 +46,11 @@ export const legalMetadata = {
 
   <div className="notice">
     <strong>How the current in-app flow works</strong>
-    <p>After verification, PlanIt creates a minimal irreversible deletion marker to block new writes from other
-      signed-in devices. It then deletes known Firestore account subcollections, legacy schedule data, stored
-      notifications and devices, every shared-schedule record owned by the account, and all objects below the
-      account's Firebase Storage attachment path. The Firebase Authentication account is deleted only after
-      those cloud steps succeed. A failed step is reported and the sign-in record is kept so cleanup can be
-      retried instead of being reported as a false success.</p>
+    <p>After verification, PlanIt creates a minimal irreversible deletion marker to block account access and
+      start server-side cleanup. The server removes Firestore account data, owned shared schedules, Android
+      restore credentials, and files under the account's Firebase Storage attachment path. The Firebase
+      Authentication account is deleted after the required cloud steps succeed. The server can retry failed
+      cloud steps after you close the app.</p>
     <p>On the current device, PlanIt also attempts to clear the signed-in schedule cache, attachment cache,
       scheduled notifications, and widget schedule snapshot. This does not erase Guest Mode content,
       downloaded/exported files, another device's local storage, or recipient-controlled copies.</p>

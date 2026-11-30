@@ -11,17 +11,21 @@ service cloud.firestore {
     }
 
     function isOwnerAndVerified(userId) {
-      return verifiedSignedIn()
-        && request.auth.uid == userId;
+      return verifiedSignedIn() && isOwner(userId) && !serverDeletionRequested(userId);
     }
 
     function isOwner(userId) {
-      return signedIn() && request.auth.uid == userId;
+      let security = /databases/$(database)/documents/account_security/$(userId);
+      return signedIn() && request.auth.uid == userId
+        && (!exists(security) || (request.auth.token.auth_time is int
+          && request.auth.token.auth_time >= get(security).data.minAuthTime
+          && request.auth.token.get('restoreAuthTime', request.auth.token.auth_time) >= get(security).data.minAuthTime));
     }
 
     function recentlyAuthenticated() {
       return signedIn()
         && request.auth.token.auth_time is int
+        && request.auth.token.auth_time * 1000 <= request.time.toMillis()
         && request.time.toMillis() - request.auth.token.auth_time * 1000
           <= 5 * 60 * 1000;
     }
@@ -30,8 +34,13 @@ service cloud.firestore {
       return exists(/databases/$(database)/documents/deleted_accounts/$(userId));
     }
 
+    function serverDeletionRequested(userId) {
+      return deletionRequested(userId)
+        && get(/databases/$(database)/documents/deleted_accounts/$(userId)).data.get('serverManaged', false) == true;
+    }
+
     function canDeleteOwnAccountData(userId) {
-      return isOwner(userId) && deletionRequested(userId);
+      return isOwner(userId) && deletionRequested(userId) && !serverDeletionRequested(userId);
     }
 
     function isShareCode(shareCode) {
@@ -42,10 +51,16 @@ service cloud.firestore {
       return deviceId.matches('^[A-Za-z0-9_-]{16,96}$');
     }
 
+    function isAccountDeletionReceiptId(receiptId) {
+      return receiptId is string
+        && receiptId.matches('^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$');
+    }
+
     function isActivePublicShare(data) {
       return data.isActive == true
         && data.expiresAt is timestamp
-        && data.expiresAt > request.time;
+        && data.expiresAt > request.time
+        && !deletionRequested(data.ownerId);
     }
 
     function sharedScheduleExists(shareCode) {
@@ -53,13 +68,11 @@ service cloud.firestore {
     }
 
     function ownsShare(data) {
-      return verifiedSignedIn() && data.ownerId == request.auth.uid;
+      return isOwnerAndVerified(data.ownerId);
     }
 
     function canDeleteOwnedShare(data) {
-      return signedIn()
-        && data.ownerId == request.auth.uid
-        && deletionRequested(request.auth.uid);
+      return canDeleteOwnAccountData(data.ownerId);
     }
 
     function hasField(data, field) {
@@ -94,6 +107,14 @@ service cloud.firestore {
 
     function optionalTimestamp(data, field) {
       return !hasField(data, field) || data[field] is timestamp;
+    }
+
+    function validDeviceSyncClock(previous) {
+      let data = request.resource.data;
+      let next = data.get('lastSyncTime', null);
+      return next == previous.get('lastSyncTime', null)
+        || (next == null && data.status in ["revoked", "expired"])
+        || (data.status == "active" && next == request.time);
     }
 
     function validDeviceDocument(data) {
@@ -309,6 +330,21 @@ service cloud.firestore {
         && request.resource.data.version == resource.data.version + 1;
     }
 
+    function validScheduleDeletionClock(previous) {
+      let data = request.resource.data;
+      let previousCommit = previous.get('deletionCommittedAt', null);
+      let currentCommit = data.get('deletionCommittedAt', null);
+      return currentCommit == null
+        || (data.get('isDeleted', false) == true
+          && (currentCommit == previousCommit || (previousCommit == null && currentCommit == request.time)));
+    }
+
+    function scheduleRetentionElapsed() {
+      return resource.data.get('isDeleted', false) == true
+        && resource.data.get('deletionCommittedAt', null) is timestamp
+        && resource.data.deletionCommittedAt <= request.time - duration.value(90, 'd');
+    }
+
     function validSharedScheduleBase(data, shareCode) {
       return data.keys().hasAll([
           "id",
@@ -339,63 +375,65 @@ service cloud.firestore {
           "scheduleData",
           "createdAt",
           "expiresAt",
-          "isActive"
+          "isActive",
+          "publicProjection"
         ])
+        && data.get('publicProjection', false) is bool
         && data.scheduleData is map
         && validScheduleData(data.scheduleData);
     }
 
     function validSharedScheduleCreate(shareCode) {
       return isShareCode(shareCode)
-        && verifiedSignedIn()
+        && shareCode.size() >= 8
+        && isOwnerAndVerified(request.resource.data.ownerId)
         && !deletionRequested(request.auth.uid)
         && validSharedScheduleDoc(request.resource.data, shareCode)
         && request.resource.data.ownerId == request.auth.uid
+        && (!request.resource.data.get('publicProjection', false)
+          || (shareCode.size() >= 26
+            && getAfter(/databases/$(database)/documents/public_shared_schedules/$(shareCode)).data.id == shareCode))
         && request.resource.data.isActive == true
         && request.resource.data.expiresAt > request.time
         && request.resource.data.expiresAt <= request.time + duration.value(31, "d");
     }
 
-    function validSharedScheduleUpdate(shareCode) {
-      return isShareCode(shareCode)
-        && ownsShare(resource.data)
-        && validSharedScheduleDoc(request.resource.data, shareCode)
-        && request.resource.data.id == resource.data.id
-        && request.resource.data.ownerId == resource.data.ownerId
-        && request.resource.data.ownerId == request.auth.uid
-        && (request.resource.data.isActive == false || request.resource.data.expiresAt > request.time)
-        && request.resource.data.expiresAt <= request.time + duration.value(31, "d");
-    }
-
     match /schedules/{userId} {
-      allow read, delete: if isOwnerAndVerified(userId)
+      allow read: if isOwnerAndVerified(userId)
         || canDeleteOwnAccountData(userId);
+      allow delete: if canDeleteOwnAccountData(userId);
       allow create, update: if isOwnerAndVerified(userId)
         && !deletionRequested(userId);
     }
 
     match /users/{userId} {
-      allow read, delete: if isOwnerAndVerified(userId)
+      allow read: if isOwnerAndVerified(userId)
         || canDeleteOwnAccountData(userId);
+      allow delete: if canDeleteOwnAccountData(userId);
       allow create, update: if isOwnerAndVerified(userId)
         && !deletionRequested(userId);
     }
 
     match /users/{userId}/schedules/{scheduleId} {
-      allow read, delete: if isOwnerAndVerified(userId)
+      allow read: if isOwnerAndVerified(userId)
         || canDeleteOwnAccountData(userId);
+      allow delete: if canDeleteOwnAccountData(userId)
+        || (isOwnerAndVerified(userId) && scheduleRetentionElapsed());
       allow create: if isOwnerAndVerified(userId)
         && !deletionRequested(userId)
+        && validScheduleDeletionClock({})
         && validScheduleDocument(request.resource.data);
       allow update: if isOwnerAndVerified(userId)
         && !deletionRequested(userId)
         && validScheduleDocument(request.resource.data)
+        && validScheduleDeletionClock(resource.data)
         && isMonotonicVersionUpdate();
     }
 
     match /users/{userId}/global/{documentId} {
-      allow read, delete: if isOwnerAndVerified(userId)
+      allow read: if isOwnerAndVerified(userId)
         || canDeleteOwnAccountData(userId);
+      allow delete: if canDeleteOwnAccountData(userId);
       allow create: if isOwnerAndVerified(userId)
         && !deletionRequested(userId)
         && validGlobalDocument(request.resource.data);
@@ -416,11 +454,13 @@ service cloud.firestore {
         && !deletionRequested(userId)
         && isInstallationId(deviceId)
         && validDeviceDocument(request.resource.data)
+        && validDeviceSyncClock({})
         && request.resource.data.status == "active";
       allow update: if isOwnerAndVerified(userId)
         && !deletionRequested(userId)
         && isInstallationId(deviceId)
         && validDeviceDocument(request.resource.data)
+        && validDeviceSyncClock(resource.data)
         && (
           (
             resource.data.status == "active"
@@ -460,20 +500,44 @@ service cloud.firestore {
     }
 
     match /deleted_accounts/{userId} {
+      function validDeletionReceipt(receiptId) {
+        let receipt = /databases/$(database)/documents/account_deletion_receipts/$(receiptId);
+        return isAccountDeletionReceiptId(receiptId)
+          && request.resource.data.get('serverManaged', false) == true
+          && !exists(receipt)
+          && getAfter(receipt).data == {'accepted': true};
+      }
+
       allow create: if isOwner(userId)
         && recentlyAuthenticated()
         && !deletionRequested(userId)
-        && request.resource.data.keys().hasOnly(["requestedAt"])
+        && request.resource.data.keys().hasOnly(["requestedAt", "serverManaged", "receiptId"])
         && request.resource.data.keys().hasAll(["requestedAt"])
+        && request.resource.data.get('serverManaged', true) == true
+        && (!('receiptId' in request.resource.data) || validDeletionReceipt(request.resource.data.receiptId))
         && request.resource.data.requestedAt == request.time;
       allow get: if isOwner(userId);
+      allow list, update, delete: if false;
+    }
+
+    match /account_deletion_receipts/{receiptId} {
+      function matchingDeletionMarker() {
+        let marker = /databases/$(database)/documents/deleted_accounts/$(request.auth.uid);
+        let accepted = getAfter(marker).data;
+        return !exists(marker) && accepted.get('receiptId', '') == receiptId
+          && accepted.get('serverManaged', false) == true && accepted.requestedAt == request.time;
+      }
+
+      allow get: if isAccountDeletionReceiptId(receiptId);
+      allow create: if signedIn() && isAccountDeletionReceiptId(receiptId)
+        && request.resource.data == {'accepted': true} && matchingDeletionMarker();
       allow list, update, delete: if false;
     }
 
     match /shared_schedules/{shareCode} {
       allow get: if isShareCode(shareCode)
         && (!sharedScheduleExists(shareCode)
-          || isActivePublicShare(resource.data)
+          || (!resource.data.get('publicProjection', false) && isActivePublicShare(resource.data))
           || ownsShare(resource.data)
           || canDeleteOwnedShare(resource.data));
 
@@ -486,6 +550,38 @@ service cloud.firestore {
 
       allow delete: if isShareCode(shareCode)
         && (ownsShare(resource.data) || canDeleteOwnedShare(resource.data));
+    }
+
+    match /public_shared_schedules/{shareCode} {
+      function privateShare() {
+        return /databases/$(database)/documents/shared_schedules/$(shareCode);
+      }
+
+      function validPublicProjection() {
+        let owner = getAfter(privateShare()).data;
+        let data = request.resource.data;
+        return owner.get('publicProjection', false) == true
+          && ownsShare(owner)
+          && data == {
+            'id': owner.id,
+            'scheduleName': owner.scheduleName,
+            'scheduleData': owner.scheduleData,
+            'expiresAt': owner.expiresAt,
+            'isActive': owner.isActive
+          };
+      }
+
+      allow get: if isShareCode(shareCode)
+        && (!exists(/databases/$(database)/documents/public_shared_schedules/$(shareCode))
+          || isActivePublicShare(get(privateShare()).data));
+      allow create: if isShareCode(shareCode) && validPublicProjection();
+      allow delete: if isShareCode(shareCode)
+        && (ownsShare(get(privateShare()).data) || canDeleteOwnedShare(get(privateShare()).data));
+      allow update, list: if false;
+    }
+
+    match /account_security/{userId} {
+      allow get: if verifiedSignedIn() && request.auth.uid == userId;
     }
 
     match /{document=**} {

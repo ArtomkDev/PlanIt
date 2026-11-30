@@ -1,18 +1,18 @@
 # Account deletion deployment
 
-The client-side deletion workflow is intentionally fail-closed:
+The app starts account deletion after reauthentication:
 
 1. Reauthenticate with a linked password, Google, or Apple provider.
 2. Revoke Sign in with Apple authorization when an Apple credential is used.
-3. Create the immutable `deleted_accounts/{uid}` tombstone.
-4. Delete known Firestore data, owned `shared_schedules`, and every object below
-   `users/{uid}/attachments`.
-5. Clear account-specific data cached on the current device.
-6. Delete the Firebase Authentication user.
+3. Save the random receipt ID on the device. Commit the immutable `deleted_accounts/{uid}` tombstone and its receipt in the same Firestore batch.
+4. The app clears the current device. At startup, unfinished local cleanup resumes after reading the receipt from the server, even if Firebase Auth has already removed the account.
+5. The worker revokes cloud sessions, deletes the account's records and files, then deletes the Firebase Auth user and records completion.
 
-Firebase Auth is not deleted when a required cloud cleanup step fails. The
-tombstone prevents other active devices or still-valid ID tokens from
-recreating account data while deletion is in progress or after it completes.
+The tombstone closes access while the worker retries failed cloud steps. A
+request from an older version without `serverManaged` keeps the legacy client
+cleanup flow. Monitor server-managed tombstones without `completedAt`.
+
+A receipt contains only an acceptance flag and, after worker completion, an expiry timestamp. The app can read a receipt by its random ID after sign-out. Rules prohibit listing receipts. The TTL policy removes the receipt after the 400-day recovery window.
 
 ## Required deployment order
 
@@ -28,13 +28,16 @@ firebase functions:secrets:set APPLE_KEY_ID
 firebase functions:secrets:set APPLE_PRIVATE_KEY
 firebase functions:secrets:set APPLE_TEAM_ID
 
-firebase deploy --only functions:revokeAppleAuthorization,firestore:rules,storage
+firebase deploy --project dev --only functions:revokeAppleAuthorization,functions:completeAccountDeletion,firestore:rules,storage
 ```
 
 The first deployment of Storage rules using `firestore.exists()` requires
 enabling the Firebase-managed IAM connection between Cloud Storage Security
 Rules and the default Firestore database. Accept that prompt or configure the
-equivalent Firebase service-agent permission before release.
+equivalent Firebase service-agent permission before release. Confirm that the
+worker's runtime identity can delete the account's documents, objects in the
+project's default attachments bucket, and the Firebase Auth user. Exercise the
+worker with a synthetic account before releasing the client.
 
 The client derives the standard function URL from
 `EXPO_PUBLIC_FIREBASE_PROJECT_ID`. Configure this override only if the function

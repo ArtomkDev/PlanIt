@@ -9,6 +9,7 @@ const firestorePath = path.resolve(__dirname, '../src/config/firestore.js');
 
 const makeFakes = (initialDocuments = []) => {
   const documents = new Map(initialDocuments.map(({ path: documentPath, data }) => [documentPath, data]));
+  const storageObjects = new Set();
   const snapshotListeners = new Map();
   let transactionFailure = null;
   let afterCollectionRead = null;
@@ -62,6 +63,14 @@ const makeFakes = (initialDocuments = []) => {
 
   return {
     documents,
+    storageObjects,
+    storageApi: {
+      ref: (_storage, location) => location,
+      getMetadata: async location => {
+        if (!storageObjects.has(location)) throw Object.assign(new Error('File not found'), { code: 'storage/object-not-found' });
+        return { size: 3 };
+      },
+    },
     emitDocument(documentPath, data, metadata = {}) {
       if (data === undefined) documents.delete(documentPath);
       else documents.set(documentPath, data);
@@ -133,7 +142,10 @@ const makeFakes = (initialDocuments = []) => {
           error.code = 'not-found';
           throw error;
         }
-        documents.set(reference.path, { ...documents.get(reference.path), ...value });
+        const resolved = Object.fromEntries(Object.entries(value).map(([key, item]) => [
+          key, item?.__serverTimestamp ? Date.now() : item,
+        ]));
+        documents.set(reference.path, { ...documents.get(reference.path), ...resolved });
       },
       waitForPendingWrites: async () => {},
       where: () => ({}),
@@ -161,6 +173,7 @@ const loadFirestore = (fakes) => {
 
   const mocks = new Map([
     ['firebase/firestore', fakes.api],
+    ['firebase/storage', fakes.storageApi],
     ['./firebase', { db: { name: 'test-db' } }],
     ['./createDefaultData', { __esModule: true, default: () => ({ global: {}, schedules: [] }) }],
     ['../services/accountDeletionService', { deleteAllUserCloudData: async () => ({}) }],
@@ -549,6 +562,104 @@ test('a global settings conflict does not block an independent schedule save', a
   assert.equal(fakes.documents.get('users/user-global-independent/schedules/main').name, 'After');
 });
 
+test('an attachment deletion intent commits only with the schedule changes that remove its references', async () => {
+  const globalPath = 'users/owner/global/settings';
+  const schedulePath = 'users/owner/schedules/main';
+  const storagePath = 'users/owner/attachments/file/first/document.pdf';
+  const file = { id: 'file', storagePath };
+  const global = { version: 1, lastModified: 100, fileLibrary: [file] };
+  const schedule = { version: 2, lastModified: 200, tasks: [{ attachments: [{ fileId: file.id }] }] };
+  const fakes = makeFakes([{ path: globalPath, data: global }, { path: schedulePath, data: schedule }]);
+  const firestore = loadFirestore(fakes);
+  const draft = {
+    global: { ...global, fileLibrary: [], attachmentDeletionQueue: [{ storagePath, fileId: file.id }] },
+    schedules: [{ id: 'main', version: 1, lastModified: 300, tasks: [] }],
+  };
+
+  await assert.rejects(firestore.saveSchedule('owner', draft, true), error => {
+    assert.equal(error.code, 'sync/conflict');
+    assert.equal(error.committed.global, null);
+    assert.deepEqual(error.committed.schedules, []);
+    return true;
+  });
+  assert.deepEqual(fakes.documents.get(globalPath), global);
+  assert.deepEqual(fakes.documents.get(schedulePath), schedule);
+
+  draft.schedules[0].version = 2;
+  const committed = await firestore.saveSchedule('owner', draft, true);
+  assert.equal(committed.global.version, 2);
+  assert.equal(committed.schedules[0].version, 3);
+  assert.deepEqual(fakes.documents.get(globalPath).attachmentDeletionQueue, draft.global.attachmentDeletionQueue);
+  assert.deepEqual(fakes.documents.get(schedulePath).tasks, []);
+});
+
+test('a stale device cannot add a reference to an attachment being removed or already unavailable', async () => {
+  const globalPath = 'users/owner/global/settings';
+  const schedulePath = 'users/owner/schedules/main';
+  const storagePath = 'users/owner/attachments/file/first/document.pdf';
+  const schedule = { version: 1, lastModified: 100, tasks: [] };
+  const fakes = makeFakes([
+    { path: globalPath, data: { version: 2, lastModified: 200, attachmentDeletionQueue: [{ fileId: 'file', storagePath }] } },
+    { path: schedulePath, data: schedule },
+  ]);
+  const firestore = loadFirestore(fakes);
+  const saveReference = (attachment) => firestore.saveSchedule('owner', {
+    schedules: [{ id: 'main', ...schedule, tasks: [{ attachments: [attachment] }] }],
+  }, true);
+
+  fakes.storageObjects.add(storagePath);
+  await assert.rejects(saveReference({ fileId: 'file', storagePath }), { code: 'sync/attachment-unavailable' });
+  await assert.rejects(saveReference({ fileId: 'file' }), { code: 'sync/attachment-unavailable' });
+  fakes.storageObjects.delete(storagePath);
+  fakes.documents.set(globalPath, { version: 3, lastModified: 300, attachmentDeletionQueue: [] });
+  await assert.rejects(saveReference({ fileId: 'file', storagePath }), { code: 'sync/attachment-unavailable' });
+  fakes.documents.set(globalPath, { version: 4, lastModified: 400, fileLibrary: [{ id: 'file', storagePath }] });
+  await assert.rejects(saveReference({ fileId: 'file' }), { code: 'sync/attachment-unavailable' });
+  assert.deepEqual(fakes.documents.get(schedulePath), schedule);
+});
+
+test('a new attachment and its schedule reference commit together once the cloud bytes exist', async () => {
+  const globalPath = 'users/owner/global/settings';
+  const schedulePath = 'users/owner/schedules/main';
+  const storagePath = 'users/owner/attachments/file/new/document.pdf';
+  const global = { version: 1, lastModified: 100, fileLibrary: [] };
+  const schedule = { version: 1, lastModified: 100, tasks: [] };
+  const fakes = makeFakes([
+    { path: globalPath, data: global },
+    { path: schedulePath, data: schedule },
+  ]);
+  const firestore = loadFirestore(fakes);
+  const draft = {
+    global: { ...global, fileLibrary: [{ id: 'file', storagePath }] },
+    schedules: [{ ...schedule, id: 'main', tasks: [{ attachments: [{ fileId: 'file' }] }] }],
+  };
+
+  await assert.rejects(firestore.saveSchedule('owner', draft, true), { code: 'sync/attachment-unavailable' });
+  assert.deepEqual(fakes.documents.get(globalPath), global);
+  assert.deepEqual(fakes.documents.get(schedulePath), schedule);
+
+  fakes.storageObjects.add(storagePath);
+  const result = await firestore.saveSchedule('owner', draft, true);
+  assert.equal(result.global.version, 2);
+  assert.equal(result.schedules[0].version, 2);
+});
+
+test('unrelated edits preserve pre-existing references from legacy schedules', async () => {
+  const schedulePath = 'users/owner/schedules/main';
+  const tasks = [{ attachments: [{ fileId: 'older-reference' }] }];
+  const schedule = { version: 1, lastModified: 100, tasks };
+  const fakes = makeFakes([{ path: schedulePath, data: schedule }]);
+  const firestore = loadFirestore(fakes);
+  await firestore.saveSchedule('owner', {
+    schedules: [{ ...schedule, id: 'main', name: 'New name' }],
+  }, true);
+  assert.deepEqual(fakes.documents.get(schedulePath).tasks, tasks);
+  assert.equal(fakes.documents.get(schedulePath).name, 'New name');
+  await assert.rejects(firestore.saveSchedule('owner', {
+    schedules: [{ id: 'main', version: 2, lastModified: 200, tasks: [...tasks, ...tasks] }],
+  }, true), { code: 'sync/attachment-unavailable' });
+});
+
 test('network and permission errors are rethrown instead of reported as success', async () => {
   const fakes = makeFakes();
   const networkError = new Error('permission denied');
@@ -616,6 +727,11 @@ test('tombstones survive the minimum retention window even when every device is 
     isDeleted: true,
     deletedAt: now - day,
   }, now, now), false);
+  assert.equal(firestore.isTombstoneSafeToDelete({
+    isDeleted: true,
+    deletedAt: now - 100 * day,
+    deletionCommittedAt: now - day,
+  }, now, now), false);
 });
 
 test('old tombstones are deleted only after the conservative device watermark', () => {
@@ -641,7 +757,7 @@ test('cleanup cannot delete a schedule restored by another device after the tomb
     { path: 'users/cleanup-user/devices/device-1', data: { status: 'active' } },
     { path: 'users/cleanup-user/global/settings', data: { version: 1, lastModified: 1, watermark: now, watermarkUpdatedAt: now } },
     { path: schedulePath, data: { version: 3, lastModified: old, deletedAt: old, isDeleted: true } },
-    { path: 'users/cleanup-user/schedules/expired', data: { version: 2, lastModified: old, deletedAt: old, isDeleted: true } },
+    { path: 'users/cleanup-user/schedules/expired', data: { version: 2, lastModified: old, deletedAt: old, deletionCommittedAt: old, isDeleted: true } },
   ]);
   fakes.setAfterCollectionRead(reference => {
     if (reference.path === 'users/cleanup-user/schedules') {
@@ -652,6 +768,46 @@ test('cleanup cannot delete a schedule restored by another device after the tomb
   await firestore.updateDeviceSyncTimeAndCleanUp('cleanup-user', { force: true });
   assert.equal(fakes.documents.get(schedulePath)?.name, 'Restored by another device');
   assert.equal(fakes.documents.has('users/cleanup-user/schedules/expired'), false);
+});
+
+test('cleanup uses the live device watermark and waits for a recently active unsynced device', async () => {
+  const now = Date.now();
+  const deletedAt = now - 100 * 86400000;
+  const schedulePath = 'users/owner/schedules/deleted';
+  const otherDevice = 'users/owner/devices/other-device';
+  const fakes = makeFakes([
+    { path: 'users/owner/devices/device-1', data: { status: 'active' } },
+    { path: otherDevice, data: { status: 'active', lastSeenAt: now - 60000 } },
+    { path: 'users/owner/global/settings', data: { version: 1, watermark: now, watermarkUpdatedAt: now } },
+    { path: schedulePath, data: { version: 1, isDeleted: true, deletedAt, deletionCommittedAt: deletedAt } },
+  ]);
+  const firestore = loadFirestore(fakes);
+  await firestore.updateDeviceSyncTimeAndCleanUp('owner', { force: true });
+  assert.equal(fakes.documents.has(schedulePath), true);
+
+  fakes.documents.set(otherDevice, { ...fakes.documents.get(otherDevice), lastSyncTime: now - 1000 });
+  await firestore.updateDeviceSyncTimeAndCleanUp('owner', { force: true });
+  assert.equal(fakes.documents.has(schedulePath), false);
+});
+
+test('delayed maintenance cannot advance a device watermark without a new snapshot', async t => {
+  let now = Date.now();
+  let scheduled;
+  t.mock.method(Date, 'now', () => now);
+  t.mock.method(global, 'setTimeout', callback => { scheduled = callback; return 1; });
+  const devicePath = 'users/owner/devices/device-1';
+  const fakes = makeFakes([{ path: devicePath, data: { status: 'active' } }]);
+  const firestore = loadFirestore(fakes);
+  await firestore.updateDeviceSyncTimeAndCleanUp('owner', { force: true });
+  now += 1000;
+  await firestore.updateDeviceSyncTimeAndCleanUp('owner');
+  const lastSyncTime = fakes.documents.get(devicePath).lastSyncTime;
+  assert.equal(lastSyncTime, now);
+
+  now += 30 * 60 * 1000;
+  scheduled();
+  await flushAsyncWork();
+  assert.equal(fakes.documents.get(devicePath).lastSyncTime, lastSyncTime);
 });
 
 test('unsubscribing releases the delayed maintenance timer and rejects late callbacks', async t => {

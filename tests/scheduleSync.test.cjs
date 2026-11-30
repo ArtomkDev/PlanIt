@@ -45,22 +45,26 @@ const shareService = compileModule(shareServicePath, new Map([
   ['../utils/scheduleValidation', { sanitizeSharedScheduleForPreview: value => value }],
 ]));
 
-test('new public shares start with 8-character random codes and do not expose the account email', async () => {
+test('new public shares start with 26-character random codes and do not expose the account email', async () => {
   const writes = [];
   const service = compileModule(shareServicePath, new Map([
     ['react-native', { Platform: { OS: 'web' } }],
     ['firebase/firestore', {
       doc: (_db, ...segments) => segments.join('/'),
-      setDoc: async (reference, value) => writes.push({ reference, value }),
+      writeBatch: () => ({ set: (reference, value) => writes.push({ reference, value }), commit: async () => {} }),
     }],
     ['expo-crypto', { getRandomBytes: length => new Uint8Array(length).fill(17) }],
     ['../config/firebase', { db: {} }],
     ['../utils/scheduleValidation', { sanitizeSharedScheduleForPreview: value => value }],
   ]));
   const code = await service.createSharedSchedule({ uid: 'owner', email: 'private@example.com' }, { name: 'Share' }, 7);
-  assert.equal(code.length, 8);
-  assert.match(code, /^[A-Z0-9]{8}$/);
+  assert.equal(code.length, 26);
+  assert.match(code, /^[A-Z0-9]{26}$/);
   assert.equal(writes[0].value.ownerName, 'User');
+  assert.equal(writes[0].value.publicProjection, true);
+  assert.equal(writes[1].reference, `public_shared_schedules/${code}`);
+  assert.equal('ownerId' in writes[1].value, false);
+  assert.equal('ownerName' in writes[1].value, false);
   assert.equal(JSON.stringify(writes[0].value).includes('private@example.com'), false);
   assert.equal(service.normalizeShareCodeInput('ABCDE'), 'ABCDE');
 });
@@ -74,11 +78,17 @@ const shareServiceWith = ({ isTaken, isHidden = () => false, canCreate = true })
     ['react-native', { Platform: { OS: 'web' } }],
     ['firebase/firestore', {
       doc: (_db, ...segments) => segments.join('/'),
-      setDoc: async (reference) => {
-        const code = reference.split('/').pop();
-        attempts.push(code);
-        if (isTaken(code) || isHidden(code) || !canCreate) throw denied();
-        created.push(code);
+      writeBatch: () => {
+        const paths = [];
+        return {
+          set: (reference) => paths.push(reference),
+          commit: async () => {
+            const code = paths[0].split('/').pop();
+            attempts.push(code);
+            if (isTaken(code) || isHidden(code) || !canCreate) throw denied();
+            created.push(code);
+          },
+        };
       },
       getDocFromServer: async (reference) => {
         const code = reference.split('/').pop();
@@ -95,10 +105,10 @@ const shareServiceWith = ({ isTaken, isHidden = () => false, canCreate = true })
 };
 
 test('an occupied share code is never overwritten and the code grows when a length is exhausted', async () => {
-  const { attempts, created, share } = shareServiceWith({ isTaken: code => code.length === 8, isHidden: code => code === attempts[1] });
+  const { attempts, created, share } = shareServiceWith({ isTaken: code => code.length === 26, isHidden: code => code === attempts[1] });
   const code = await share();
-  assert.equal(code.length, 9);
-  assert.deepEqual(attempts.map(attempt => attempt.length), [8, 8, 8, 8, 8, 9]);
+  assert.equal(code.length, 27);
+  assert.deepEqual(attempts.map(attempt => attempt.length), [26, 26, 26, 26, 26, 27]);
   assert.deepEqual(created, [code]);
 });
 
@@ -111,7 +121,7 @@ test('a share write rejected for another reason reports that error instead of re
 test('share code generation stops with a clear error after every length up to 32 is occupied', async () => {
   const { attempts, created, share } = shareServiceWith({ isTaken: () => true });
   await assert.rejects(share(), /share_code_generation_failed/);
-  assert.equal(attempts.length, (32 - 8 + 1) * 5);
+  assert.equal(attempts.length, (32 - 26 + 1) * 5);
   assert.equal(attempts.at(-1).length, 32);
   assert.deepEqual(created, []);
 });
@@ -472,7 +482,7 @@ test('first-schedule onboarding offers the existing safe import flow', () => {
   assert.match(onboardingSource, /testID="onboarding-import-schedule"/);
   assert.match(onboardingSource, /onImportSchedule\?\.\(\)/);
   assert.match(importModalSource, /sanitizeImportedSchedule/);
-  assert.match(importModalSource, /addSchedule\(newSchedule\)/);
+  assert.match(importModalSource, /addSchedule\(importCopyRef\.current\.schedule, \{ persistLocally: true, select: true \}\)/);
   assert.match(importModalSource, /maxLength=\{256\}/);
 });
 

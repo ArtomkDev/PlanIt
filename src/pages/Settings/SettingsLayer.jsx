@@ -21,6 +21,7 @@ import MorphingLoader from '../../components/ui/MorphingLoader';
 import SectionLabel from '../../components/ui/SectionLabel';
 import { t } from '../../utils/i18n';
 import UnsavedChangesBar from './components/UnsavedChangesBar';
+import SettingsLayerHost from './SettingsLayerHost';
 import useSettingsSections from './useSettingsSections';
 
 // Old links to the language and sidebar pages still open; the menu marks General, which now holds both.
@@ -103,12 +104,11 @@ export default function SettingsLayer({ children, navigation, route, screenProps
     }
   }, [navigation, route.key]);
 
-  const Layer = dialog ? DialogCard : View;
   const layer = (
-    <Layer
-      {...(dialog && { as: Animated.View, surface: true, dataSet: { planitSettings: 'true' } })}
+    <DialogCard
+      as={Animated.View} wide={dialog} surface={dialog} dataSet={dialog ? { planitSettings: 'true' } : undefined}
       style={[styles.layer, { backgroundColor: themeColors.backgroundColor },
-        dialog && [{ borderColor: themeColors.borderColor }, getDialogMotionStyle(progress, reduceMotion)]]}
+        dialog ? [{ borderColor: themeColors.borderColor }, getDialogMotionStyle(progress, reduceMotion)] : styles.fullPage]}
     >
       {embedded && <SettingsMenu navigation={navigation} active={active} screenProps={screenProps} leaveGuard={leaveGuard}
         onClose={close} dialog={dialog} />}
@@ -118,21 +118,23 @@ export default function SettingsLayer({ children, navigation, route, screenProps
           reduceMotion={reduceMotion} inline={!dialog}
           bottomOffset={embedded ? insets.bottom : getTabBarHeight(tabBarHeight, insets.bottom)} />
       </Animated.View>
-    </Layer>
+    </DialogCard>
   );
+
+  // The scene underneath stays transparent, so the tab the settings came from shows behind the backdrop.
+  const renderShell = (content) => dialog ? (
+    <Modal transparent visible={mounted} animationType="none"
+      onRequestClose={Platform.OS === 'web' ? undefined : close}>
+      <View style={styles.dialogBackdrop}>
+        <DialogScrim progress={progress} color={themeColors.scrimColor} onPress={close} />
+        {content}
+      </View>
+    </Modal>
+  ) : content;
 
   return (
     <SettingsPresentationContext.Provider value={presentation}>
-      {dialog ? (
-        // The scene underneath stays transparent, so the tab the settings came from shows behind the backdrop.
-        <Modal transparent visible={mounted} animationType="none"
-          onRequestClose={Platform.OS === 'web' ? undefined : close}>
-          <View style={styles.dialogBackdrop}>
-            <DialogScrim progress={progress} color={themeColors.scrimColor} onPress={close} />
-            {layer}
-          </View>
-        </Modal>
-      ) : layer}
+      <SettingsLayerHost renderShell={renderShell}>{(!dialog || mounted) && layer}</SettingsLayerHost>
     </SettingsPresentationContext.Provider>
   );
 }
@@ -231,6 +233,7 @@ function SettingsMenu({ navigation, active, screenProps, leaveGuard, onClose: cl
 
 const styles = StyleSheet.create({
   layer: { flex: 1, flexDirection: 'row' },
+  fullPage: { alignSelf: 'stretch' },
   content: { flex: 1, minWidth: 0 },
   menu: { width: '28%', minWidth: 176, maxWidth: 264, borderRightWidth: StyleSheet.hairlineWidth },
   menuHeader: { paddingTop: 10, paddingHorizontal: 10, gap: 6 },

@@ -76,11 +76,14 @@ const getFileIcon = (file) => (
 
 const queueCloudDeletion = (pending = [], file) => {
   if (!file?.storagePath) return pending;
-  return [...pending.filter((item) => item.storagePath !== file.storagePath), { storagePath: file.storagePath }];
+  return [
+    ...pending.filter((item) => item?.storagePath !== file.storagePath),
+    { storagePath: file.storagePath, fileId: file.id },
+  ];
 };
 
 const getAttachmentPreviewUri = (file) => (
-  file?.localUri || file?.uri || file?.downloadURL || file?.url || ""
+  file?.localUri || file?.uri || (!file?.storagePath && (file?.downloadURL || file?.url)) || ""
 );
 
 const getAttachmentFileRefId = (attachment = {}) => (
@@ -319,7 +322,7 @@ export default function FileLibraryScreen() {
             return { ...currentCache, [file.id]: nextEntry };
           });
         } catch (error) {
-          const fallbackUri = file.localUri || file.uri || file.downloadURL || file.url || "";
+          const fallbackUri = file.localUri || file.uri || (!file.storagePath && (file.downloadURL || file.url)) || "";
           if (active && fallbackUri) {
             setPhotoPreviewCache((currentCache) => ({
               ...currentCache,
@@ -637,7 +640,7 @@ export default function FileLibraryScreen() {
       delete localFile.uri;
       const cachedLocalFile = await cacheAttachmentFromLocalUri(
         localFile,
-        prepared.localUri || prepared.openUri || file.downloadURL || file.url,
+        prepared.localUri || prepared.openUri,
         { required: true },
       );
       const cacheState = await getAttachmentCacheState(localFile);
@@ -1122,10 +1125,10 @@ export default function FileLibraryScreen() {
                 }) : t("settings.files.local_usage", lang, { used: formatFileSize(localUsage, lang) || formatFileSize(0, lang, true) })}
               </Text>
               <Text style={[styles.storageMeta, { color: themeColors.textColor2 }]}>
-                {interpolate(t("settings.files.storage_counts", lang), {
+                {user?.uid ? interpolate(t("settings.files.storage_counts", lang), {
                   cloud: cloudFilesCount,
                   local: localFilesCount,
-                })}
+                }) : t("settings.files.file_count", lang, { count: localFilesCount })}
               </Text>
             </View>
             {showCloudUsage && <Text
@@ -1478,6 +1481,7 @@ const styles = StyleSheet.create({
   },
   searchInput: {
     borderRadius: 12,
+    fontWeight: "400",
   },
   // Stretches to the switcher's height.
   toolbarSearch: {

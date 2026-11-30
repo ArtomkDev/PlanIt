@@ -1,4 +1,4 @@
-import { getScheduleExportRows, getScheduleExportSections, getScheduleExportCombinedRows } from "../utils/scheduleExport";
+import { getScheduleExportRows, getScheduleExportContent, getScheduleExportCombinedRows } from "../utils/scheduleExport";
 import { t } from "../utils/i18n";
 import { downloadWebFile } from "./fileSharingService";
 import { DOCUMENT_BRAND_NAME, getDocumentBranding } from "../config/documentBranding";
@@ -24,7 +24,8 @@ const loadPdfMake = () => {
 export const createSchedulePdfDocument = async (document) => {
   const pdfMake = await loadPdfMake();
   const { settings, lang } = document;
-  const brand = getDocumentBranding(settings.color);
+  const brand = settings.showBranding ? getDocumentBranding(settings.color) : null;
+  const { horizontal, top, bottom } = settings.margins;
   const accent = settings.color ? "#176B78" : "#303030";
   const muted = settings.color ? "#536174" : "#555555";
   const border = settings.color ? "#D9E1E8" : "#DDDDDD";
@@ -60,22 +61,25 @@ export const createSchedulePdfDocument = async (document) => {
       },
     };
   };
-  const content = [];
-  getScheduleExportSections(document).forEach((week, weekIndex) => {
+  const { sections, emptyWeeksSummary } = getScheduleExportContent(document);
+  const meta = [document.author, document.cycleStart].filter(Boolean).join(" · ");
+  const masthead = (newPage) => [
+    { columns: [{ text: t("common.schedule", lang).toLocaleUpperCase(lang), color: muted, fontSize: 8, characterSpacing: 1, margin: [0, 1, 0, 0] },
+      ...(brand ? [{ image: brand.image, width: brand.width, height: brand.height }] : [])],
+      ...(newPage ? { pageBreak: "before" } : {}), margin: [0, 0, 0, 4] },
+    { canvas: [{ type: "line", x1: 0, y1: 0, x2: settings.width - horizontal * 2, y2: 0, lineWidth: 0.5, lineColor: border }], margin: [0, 0, 0, 5] },
+    { text: document.title, bold: true, fontSize: 22, margin: [0, 0, 0, 5] },
+    ...(meta ? [{ text: meta, color: muted, fontSize: 8.5, margin: [0, 0, 0, 7] }] : []),
+  ];
+  const content = masthead(false);
+  if (emptyWeeksSummary) content.push({ text: emptyWeeksSummary, color: muted, margin: [0, 0, 0, 7] });
+  sections.forEach((week, weekIndex) => {
+    if (weekIndex) content.push(...masthead(true));
     const lessons = week.days.flatMap((day) => day.lessons);
     const combinedRows = week.weeks ? getScheduleExportCombinedRows(week) : null;
-    content.push(
-      { columns: [{ text: t("common.schedule", lang).toLocaleUpperCase(lang), color: muted, fontSize: 8, characterSpacing: 1, margin: [0, 1, 0, 0] },
-        { image: brand.image, width: brand.width, height: brand.height }],
-        ...(weekIndex ? { pageBreak: "before" } : {}), margin: [0, 0, 0, 4] },
-      { canvas: [{ type: "line", x1: 0, y1: 0, x2: settings.width - 68, y2: 0, lineWidth: 0.5, lineColor: border }], margin: [0, 0, 0, 5] },
-      { text: document.title, bold: true, fontSize: 22, margin: [0, 0, 0, 5] },
-      ...([document.author, document.cycleStart].some(Boolean) ? [{ text: [document.author, document.cycleStart].filter(Boolean).join(" · "), color: muted, fontSize: 8.5, margin: [0, 0, 0, 7] }] : []),
-      { columns: [{ text: week.title, bold: true, fontSize: 14 },
-        { text: t("share.lesson_count", lang, { count: lessons.length }), alignment: "right", color: muted, fontSize: 9 }], margin: [0, 3, 0, 9] },
-    );
+    content.push({ columns: [{ text: week.title, bold: true, fontSize: 14 },
+      ...(settings.showClassCount ? [{ text: t("share.lesson_count", lang, { count: lessons.length }), alignment: "right", color: muted, fontSize: 9 }] : [])], margin: [0, 3, 0, 9] });
     if (combinedRows) {
-      if (!combinedRows.length) { content.push({ text: document.empty, color: muted }); return; }
       const widths = [40, 40, ...week.days.map(() => "*")];
       const header = [document.columns[0], t("share.week_column", lang), ...week.days.map(day => day.title)]
         .map(text => ({ text, bold: true, fontSize: 9, fillColor: settings.color ? "#EAF3F5" : "#EEEEEE" }));
@@ -105,7 +109,6 @@ export const createSchedulePdfDocument = async (document) => {
       content.push(combinedTable);
     } else if (settings.layout !== "agenda") {
       const rows = getScheduleExportRows(week);
-      if (!rows.length) { content.push({ text: document.empty, color: muted }); return; }
       content.push(table([62, ...week.days.map(() => "*")], [
         [week.title + "\n" + document.columns[0], ...week.days.map((day) => day.title)].map((text) => ({ text, bold: true, fontSize: 9.5, fillColor: settings.color ? "#EAF3F5" : "#EEEEEE" })),
         ...rows.map((row) => [timeCell(row), ...row.cells.map((cell) => cell.length
@@ -113,10 +116,8 @@ export const createSchedulePdfDocument = async (document) => {
           : { text: "—", color: muted })]),
       ], true, lessons));
     } else {
-      let hasContent = false;
       week.days.forEach((day) => {
         if (!settings.showEmptyDays && !day.lessons.length) return;
-        hasContent = true;
         if (!day.lessons.length) {
           content.push({ text: day.title, bold: true, color: accent, fontSize: 12, margin: [0, 10, 0, 5] }, { text: document.empty, color: muted });
           return;
@@ -127,7 +128,6 @@ export const createSchedulePdfDocument = async (document) => {
           ...day.lessons.map((lesson) => [timeCell(lesson), { stack: lessonContent(lesson) }]),
         ], false, day.lessons), margin: [0, 6, 0, 5] });
       });
-      if (!hasContent) content.push({ text: document.empty, color: muted });
     }
     const visibleLessons = new Set(combinedRows ? combinedRows.flatMap(row => row.cells.flatMap(cell => cell.lessons)) : lessons);
     const notes = week.days.flatMap((day) => day.lessons.filter((lesson) => visibleLessons.has(lesson) && noteReferences.has(lesson)).map((lesson) => ({ day, lesson })));
@@ -141,9 +141,12 @@ export const createSchedulePdfDocument = async (document) => {
   });
   if (document.weekCalendar) {
     const calendar = document.weekCalendar;
+    const separatePage = sections.length > 0;
     content.push(
-      { columns: [{ text: calendar.title, bold: true, fontSize: 18 }, { image: brand.image, width: brand.width, height: brand.height }], pageBreak: "before", margin: [0, 0, 0, 8] },
-      { text: document.title, bold: true, fontSize: 12, margin: [0, 0, 0, 5] },
+      { columns: [{ text: calendar.title, bold: true, fontSize: 18 },
+        ...(separatePage && brand ? [{ image: brand.image, width: brand.width, height: brand.height }] : [])],
+        ...(separatePage ? { pageBreak: "before" } : {}), margin: [0, 0, 0, 8] },
+      ...(separatePage ? [{ text: document.title, bold: true, fontSize: 12, margin: [0, 0, 0, 5] }] : []),
       { text: calendar.period, fontSize: 10, color: accent, margin: [0, 0, 0, 5] },
       { text: calendar.description, color: muted, fontSize: 8.5, margin: [0, 0, 0, 8] },
       ...(calendar.selectionNote ? [{ text: calendar.selectionNote, color: muted, fontSize: 8.5, margin: [0, 0, 0, 8] }] : []),
@@ -157,13 +160,13 @@ export const createSchedulePdfDocument = async (document) => {
     );
   }
   const definition = {
-    info: { title: document.title, author: document.author || "", creator: DOCUMENT_BRAND_NAME, producer: DOCUMENT_BRAND_NAME },
+    info: { title: document.title, author: document.author || "", ...(brand ? { creator: DOCUMENT_BRAND_NAME, producer: DOCUMENT_BRAND_NAME } : {}) },
     pageSize: { width: settings.width, height: settings.height }, pageOrientation: settings.orientation,
-    pageMargins: [34, 28, 34, 32],
+    pageMargins: [horizontal, top, horizontal, bottom],
     defaultStyle: { font: "Roboto", fontSize: settings.fontSize, lineHeight: 1.1, color: settings.color ? "#172536" : "#222222" },
     styles: { detail: { color: muted, fontSize: settings.fontSize * 0.9, margin: [0, 3, 0, 0] } },
     footer: (page, total) => ({ columns: [{ text: document.title.length > 80 ? document.title.slice(0, 77) + "…" : document.title, color: muted, fontSize: 8 },
-      { text: `${page} / ${total}`, width: 56, color: muted, fontSize: 8, alignment: "right" }], margin: [34, 10, 34, 0] }),
+      { text: `${page} / ${total}`, width: 56, color: muted, fontSize: 8, alignment: "right" }], margin: [horizontal, 10, horizontal, 0] }),
     content,
   };
   return pdfMake.createPdf(definition).getBuffer();

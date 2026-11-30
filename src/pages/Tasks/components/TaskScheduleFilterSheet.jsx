@@ -12,6 +12,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import BottomSheet, { SheetScrollView } from "../../../components/ui/BottomSheet";
 import CloseButton from "../../../components/ui/CloseButton";
 import MenuItem from "../../../components/ui/MenuItem";
+import SelectionButton from "../../../components/ui/SelectionButton";
 import Popover from "../../../components/ui/Popover";
 import ScheduleIcon from "../../../components/ScheduleIcon";
 import themes from "../../../config/themes";
@@ -198,21 +199,20 @@ export default function TaskScheduleFilterSheet({
           }
 
           return (
-            <TouchableOpacity
+            <SelectionButton
               key={item.id}
-              accessibilityRole="checkbox"
               accessibilityLabel={name}
               accessibilityState={{ checked: isSelected }}
               aria-checked={isSelected}
               onPress={() => toggleSchedule(item.id)}
-              activeOpacity={0.75}
-              style={[
+              style={({ pressed }) => [
                 styles.scheduleRow,
                 {
                   backgroundColor: isSelected
                     ? scheduleColorWithAlpha(itemColor, 0.14)
                     : themeColors.backgroundColor4,
                   borderColor: isSelected ? itemColor : themeColors.borderColor,
+                  opacity: pressed ? 0.75 : 1,
                 },
               ]}
             >
@@ -238,7 +238,7 @@ export default function TaskScheduleFilterSheet({
               ) : (
                 <Square size={27} color={themeColors.textColor2} weight="regular" />
               )}
-            </TouchableOpacity>
+            </SelectionButton>
           );
         })}
 

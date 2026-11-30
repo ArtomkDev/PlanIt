@@ -16,6 +16,7 @@ export default function LessonEditorInputScreen({
   initialValue,
   placeholder,
   onSave,
+  requiredMessage,
   onDirtyChange,
   onDelete,
   onReset,
@@ -27,9 +28,11 @@ export default function LessonEditorInputScreen({
 
   const inputRef = useRef(null);
   const [value, setValue] = useState(initialValue || "");
+  const [error, setError] = useState(false);
 
   useEffect(() => {
     setValue(initialValue || "");
+    setError(false);
   }, [initialValue]);
 
   useEffect(() => {
@@ -45,6 +48,12 @@ export default function LessonEditorInputScreen({
   }, [autoFocusDelayMs]);
 
   const handleSave = () => {
+    if (requiredMessage && !value.trim()) {
+      triggerHaptic("warning");
+      setError(true);
+      inputRef.current?.focus();
+      return;
+    }
     triggerHaptic("success");
     onSave?.(value);
   };
@@ -67,11 +76,16 @@ export default function LessonEditorInputScreen({
           ref={inputRef}
           style={[styles.input, { color: themeColors.textColor }]}
           value={value}
-          onChangeText={setValue}
+          onChangeText={next => {
+            setValue(next);
+            if (next.trim()) setError(false);
+          }}
           autoFocus={!autoFocusDelayMs}
           returnKeyType="done"
           onSubmitEditing={handleSave}
           accessibilityLabel={placeholder || title}
+          accessibilityHint={error ? requiredMessage : undefined}
+          aria-invalid={error || undefined}
         />
         {value.length > 0 && (
           <IconButton
@@ -86,6 +100,11 @@ export default function LessonEditorInputScreen({
           />
         )}
       </View>
+      {error && (
+        <Text accessibilityRole="alert" style={[styles.error, { color: themeColors.dangerColor }]}>
+          {requiredMessage}
+        </Text>
+      )}
 
       <View style={styles.footerContainer}>
         {onDelete && (
@@ -136,6 +155,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     marginBottom: 24,
   },
+  error: { fontSize: 14, marginLeft: 4, marginTop: -16, marginBottom: 16 },
   input: {
     flex: 1,
     paddingVertical: 14,

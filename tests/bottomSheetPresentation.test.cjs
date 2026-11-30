@@ -106,6 +106,8 @@ function runtime({
         instance.current = {
           presents: 0, dismisses: 0,
           present() { this.presents++; },
+          snaps: [],
+          snapToIndex(index) { this.snaps.push(index); },
           dismiss() { this.dismisses++; if (openingSheet && this.dismisses === 2) this.props.onDismiss(); },
         };
       }
@@ -758,4 +760,19 @@ test('closing before a phone sheet has mounted restores the page after the pendi
   await app.frame();
   assert.equal(app.presentation().hasPresentedSheets, false);
   assert.equal(app.scene().inert, false);
+});
+
+test('a sheet that learns its height while open moves to the new height once', async (t) => {
+  const app = runtime();
+  t.after(() => app.cleanup());
+  await app.render([{ testID: 'viewer', visible: true, snapPoints: [585] }]);
+  await app.frame();
+  const modal = app.modals.get('viewer');
+  assert.deepEqual(modal.snaps, [], 'opening is left to the modal');
+  await app.render([{ testID: 'viewer', visible: true, snapPoints: [629] }]);
+  await app.frame();
+  assert.deepEqual(modal.snaps, [0]);
+  await app.render([{ testID: 'viewer', visible: true, snapPoints: [629] }]);
+  await app.frame();
+  assert.deepEqual(modal.snaps, [0], 'an unchanged height does not move the sheet');
 });

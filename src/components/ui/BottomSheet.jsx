@@ -260,6 +260,16 @@ const BottomSheet = forwardRef(function BottomSheet(
     }
   }, [present, usesDialogs]);
 
+  // A sheet sized from measured content gets its real height while it is still opening; move it there.
+  const shownSnapKeyRef = useRef(snapPointsKey);
+  useEffect(() => {
+    if (shownSnapKeyRef.current === snapPointsKey) return undefined;
+    shownSnapKeyRef.current = snapPointsKey;
+    if (phaseRef.current !== 'presented' || presentationRef.current !== 'sheet') return undefined;
+    const frame = requestAnimationFrame(() => modalRef.current?.snapToIndex(openIndex));
+    return () => cancelAnimationFrame(frame);
+  }, [snapPointsKey, openIndex]);
+
   useImperativeHandle(
     ref,
     () => ({

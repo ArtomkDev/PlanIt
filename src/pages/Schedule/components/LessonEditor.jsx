@@ -745,7 +745,7 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
     const resolvedDraftAttachments = resolveAttachmentList(draftAttachments, fileLibrary);
     const hasPendingAttachments = resolvedDraftAttachments.some((attachment) => (
       !attachment?.fileId
-      && (!attachment?.storagePath || !attachment?.downloadURL)
+      && !attachment?.storagePath
     ));
 
     if (attachmentUploadState.uploading || hasPendingAttachments) {
@@ -1016,7 +1016,17 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
     }
   };
 
-  const handleRenameSubject = (newName) => {
+  const handleRenameSubject = (name) => {
+    const newName = name.trim();
+    const isNewSubject = !localData.subjects.some((s) => s.id === editingItemData);
+    const sameName = (value) => String(value || '').trim().replace(/\s+/g, ' ').toLocaleLowerCase();
+    const existing = isNewSubject && localData.subjects.find((s) => !s.isDeleted && sameName(s.name) === sameName(newName));
+    if (existing) {
+      setFormDirty(false);
+      setSelectedSubjectId(existing.id);
+      setCurrentScreen("main");
+      return;
+    }
     if (editingItemData) {
        setLocalData((prev) => {
         const nextSubjects = [...prev.subjects];
@@ -1356,6 +1366,7 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
           return {
               val: subj?.name || newSubjectName,
               ph: t('common.subject_name', lang),
+              requiredMessage: t('schedule.lesson_editor.subject_name_required', lang),
               onSave: handleRenameSubject,
               onDelete: subj
                 ? () => handleDeleteEntity("subjects", subj.id, subj.name)
@@ -1673,6 +1684,7 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
                   initialValue={inputData.val}
                   placeholder={inputData.ph}
                   onSave={inputData.onSave}
+                  requiredMessage={inputData.requiredMessage}
                   onDirtyChange={setFormDirty}
                   onReset={inputData.onReset}
                   onDelete={inputData.onDelete}

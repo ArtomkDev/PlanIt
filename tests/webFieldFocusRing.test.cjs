@@ -22,6 +22,7 @@ function loadWebThemeStyles(mode, data) {
     if (name === '../../hooks/useAppTheme') return { __esModule: true, default: () => ({ colorScheme: mode, colors: themes.getColors(mode, 'blue') }) };
     if (name === '../../context/ScheduleProvider') return { useScheduleData: () => data.current };
     if (name === '../../config/motion') return require('../src/config/motion.js');
+    if (name === './WebTimePicker.css') return {};
     return original(name);
   };
   mod._compile(babel.transformFileSync(filename).code, filename);

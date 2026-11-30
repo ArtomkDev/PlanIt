@@ -109,7 +109,7 @@ export default function NotificationsScreen() {
     if (!schedule?.id) return;
     navigation.navigate(
       embedded ? "SettingsOverview" : "ScheduleEditorScreen",
-      embedded ? undefined : { scheduleId: schedule.id },
+      embedded ? { section: "reminders" } : { scheduleId: schedule.id, section: "reminders" },
     );
   }, [embedded, navigation, schedule?.id]);
 

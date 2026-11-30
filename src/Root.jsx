@@ -32,6 +32,7 @@ import { t } from './utils/i18n';
 import { createPasswordResetNavigationUrl } from './auth/accountEmailService';
 import { getLocalSchedule } from './utils/storage';
 import { releaseAttachmentObjectUrls } from './services/attachmentService';
+import { resumePendingAccountDeletions } from './services/localAccountDataService';
 import { WEBSITE_URL, WEB_APP_URL } from './config/website.cjs';
 import mainLayoutLinking from './navigation/mainLayoutLinking';
 import { getSettingsRouteTitleKey } from './layouts/SettingsPresentationContext';
@@ -198,12 +199,15 @@ export default function RootApp() {
     let active = true;
     let sessionGeneration = 0;
     let startupResolved = false;
+    const pendingCleanup = resumePendingAccountDeletions().catch(console.error);
 
     const authUnsubscribe = onIdTokenChanged(auth, async (firebaseUser) => {
       const generation = ++sessionGeneration;
       const isCurrentSession = () => active && generation === sessionGeneration;
       deviceListenerUnsubscribe();
       deviceListenerUnsubscribe = () => {};
+      await pendingCleanup;
+      if (!isCurrentSession()) return;
 
       const handleSignOut = () => {
         if (isCurrentSession() && auth.currentUser?.uid === firebaseUser?.uid) {
@@ -236,7 +240,6 @@ export default function RootApp() {
           setGuestExited(false);
           setAuthResolved(true); 
           setCrashlyticsUser(firebaseUser.uid);
-          syncRestoreCredential(firebaseUser).catch(console.error);
           
           try {
             await registerDevice(firebaseUser.uid, {
@@ -244,7 +247,10 @@ export default function RootApp() {
               allowReactivation: shouldCreateLoginNotification,
               lang,
             });
-            if (isCurrentSession()) syncWidgetPushSubscription();
+            if (isCurrentSession()) {
+              syncRestoreCredential(firebaseUser).catch(console.error);
+              syncWidgetPushSubscription();
+            }
             await attachDeviceListener();
           } catch (error) {
             if (!isCurrentSession()) return;

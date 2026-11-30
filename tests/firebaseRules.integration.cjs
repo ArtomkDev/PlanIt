@@ -3,8 +3,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { test, before, beforeEach, after } = require('node:test');
 const { initializeTestEnvironment, assertSucceeds, assertFails } = require('@firebase/rules-unit-testing');
-const { doc, setDoc, getDoc, deleteDoc, updateDoc, serverTimestamp, Timestamp, collection, query, where, getDocs } = require('firebase/firestore');
-const { ref, uploadBytes, getBytes, deleteObject } = require('firebase/storage');
+const { doc, setDoc, getDoc, deleteDoc, deleteField, updateDoc, serverTimestamp, Timestamp, collection, query, where, getDocs, writeBatch, runTransaction } = require('firebase/firestore');
+const { ref, uploadBytes, getBytes, getMetadata, deleteObject } = require('firebase/storage');
 
 let environment;
 const context = (uid = 'owner', verified = true, authAge = 0) => environment.authenticatedContext(uid, {
@@ -58,6 +58,9 @@ test('widget push metadata stays private and cannot revive a revoked installatio
   await assertFails(getDoc(doc(other, location)));
   await assertFails(updateDoc(doc(other, location), { widgetPushToken: 'stolen' }));
   await assertFails(updateDoc(doc(db, location), { widgetPushToken: 'x'.repeat(4097) }));
+  await assertFails(updateDoc(doc(db, location), { lastSyncTime: now }));
+  await assertSucceeds(updateDoc(doc(db, location), { lastSyncTime: serverTimestamp() }));
+  await assertFails(updateDoc(doc(db, location), { lastSyncTime: deleteField() }));
   await assertSucceeds(updateDoc(doc(db, location), { status: 'revoked', revokedAt: now, revokedReason: 'user' }));
   await assertFails(updateDoc(doc(db, location), { widgetPushToken: 'replacement' }));
 });
@@ -76,6 +79,32 @@ test('file metadata and deferred deletion intent commit together and reject stal
   await assertFails(getDoc(doc(context('other').firestore(), settings.path)));
   await assertSucceeds(deleteObject(ref(owner.storage(), storagePath)));
   await assertSucceeds(updateDoc(settings, { version: 3, lastModified: 3, attachmentDeletionQueue: [] }));
+});
+
+test('an attachment removal transaction can update its references across many schedules', async () => {
+  const db = context().firestore();
+  const settings = doc(db, 'users/owner/global/settings');
+  const storagePath = 'users/owner/attachments/file/generation/document.pdf';
+  const schedules = Array.from({ length: 24 }, (_, index) => doc(db, `users/owner/schedules/schedule-${index}`));
+  await environment.withSecurityRulesDisabled(async admin => {
+    await setDoc(doc(admin.firestore(), 'account_security/owner'), { minAuthTime: Math.floor(Date.now() / 1000) - 60 });
+  });
+  await setDoc(settings, { version: 1, lastModified: 1, fileLibrary: [{ id: 'file', storagePath }] });
+  await Promise.all(schedules.map(record => setDoc(record, {
+    ...schedule(), tasks: [{ attachments: [{ fileId: 'file' }] }],
+  })));
+
+  await assertSucceeds(runTransaction(db, async transaction => {
+    const current = await Promise.all([settings, ...schedules].map(record => transaction.get(record)));
+    transaction.update(settings, {
+      version: current[0].data().version + 1, fileLibrary: [], attachmentDeletionQueue: [{ storagePath, fileId: 'file' }],
+    });
+    schedules.forEach((record, index) => transaction.update(record, {
+      version: current[index + 1].data().version + 1, tasks: [],
+    }));
+  }));
+  assert.deepEqual((await getDoc(settings)).data().attachmentDeletionQueue, [{ storagePath, fileId: 'file' }]);
+  assert.ok((await Promise.all(schedules.map(getDoc))).every(record => record.data().tasks.length === 0));
 });
 
 test('account deletion blocks new writes while allowing the owner to complete cleanup', async () => {
@@ -98,6 +127,78 @@ test('a stale authentication session cannot start irreversible account deletion'
   await assertFails(setDoc(doc(context('other').firestore(), 'deleted_accounts/owner'), { requestedAt: serverTimestamp() }));
 });
 
+test('the account session cutoff applies to Firestore and Storage without blocking a fresh sign-in', async () => {
+  const previous = context('owner', true, 600);
+  const fresh = context();
+  const location = 'users/owner/attachments/file/document.pdf';
+  await setDoc(scheduleRef(fresh.firestore()), schedule());
+  await uploadBytes(ref(fresh.storage(), location), Uint8Array.of(1), { contentType: 'application/pdf' });
+  await environment.withSecurityRulesDisabled(async admin => {
+    await setDoc(doc(admin.firestore(), 'account_security/owner'), { minAuthTime: Math.floor(Date.now() / 1000) - 60 });
+  });
+  await assertSucceeds(getDoc(scheduleRef(fresh.firestore())));
+  await assertSucceeds(getBytes(ref(fresh.storage(), location)));
+  assert.equal((await assertSucceeds(getMetadata(ref(fresh.storage(), location)))).size, 1);
+  await assertFails(getDoc(scheduleRef(previous.firestore())));
+  await assertFails(getBytes(ref(previous.storage(), location)));
+  await assertFails(getMetadata(ref(previous.storage(), location)));
+  const notice = doc(previous.firestore(), 'account_security/owner');
+  assert.ok(Number.isInteger((await assertSucceeds(getDoc(notice))).data().minAuthTime));
+  await assertFails(getDocs(collection(fresh.firestore(), 'account_security')));
+  await assertFails(getDoc(doc(context('other').firestore(), notice.path)));
+  await assertFails(getDoc(doc(context('owner', false).firestore(), notice.path)));
+  await assertFails(updateDoc(doc(fresh.firestore(), notice.path), { minAuthTime: 0 }));
+});
+
+test('active schedules are kept until a trusted deletion retention clock has elapsed', async () => {
+  const owner = context().firestore();
+  const record = scheduleRef(owner);
+  await setDoc(record, schedule());
+  await assertFails(deleteDoc(record));
+  await assertSucceeds(updateDoc(record, {
+    version: 2, isDeleted: true, deletedAt: Date.now(), deletionCommittedAt: serverTimestamp(),
+  }));
+  await assertFails(deleteDoc(record));
+  await assertSucceeds(updateDoc(record, { version: 3, isDeleted: false, deletionCommittedAt: null }));
+  assert.equal((await getDoc(record)).data().name, 'Private timetable');
+});
+
+test('server-managed deletion closes account access while the worker cleans up', async () => {
+  const owner = context();
+  const db = owner.firestore();
+  const file = ref(owner.storage(), 'users/owner/attachments/file/document.pdf');
+  await setDoc(scheduleRef(db), schedule());
+  await uploadBytes(file, Uint8Array.of(1), { contentType: 'application/pdf' });
+  const marker = doc(db, 'deleted_accounts/owner');
+  await assertSucceeds(setDoc(marker, { requestedAt: serverTimestamp(), serverManaged: true }));
+  await assertSucceeds(getDoc(marker));
+  await assertFails(getDoc(scheduleRef(db)));
+  await assertFails(getBytes(file));
+});
+
+test('a deletion receipt is accepted atomically and stays readable after sign-out without listing receipts', async () => {
+  const owner = context().firestore();
+  const signedOut = environment.unauthenticatedContext().firestore();
+  const id = '8c5b0314-755e-4d4f-97d0-2ff726575d95';
+  const marker = doc(owner, 'deleted_accounts/owner');
+  const receipt = doc(owner, 'account_deletion_receipts', id);
+  const request = () => ({ requestedAt: serverTimestamp(), serverManaged: true, receiptId: id });
+
+  await assertFails(setDoc(marker, request()));
+  await assertFails(setDoc(receipt, { accepted: true }));
+  const batch = writeBatch(owner);
+  batch.set(marker, request());
+  batch.set(receipt, { accepted: true });
+  await assertSucceeds(batch.commit());
+
+  const publicReceipt = doc(signedOut, receipt.path);
+  assert.deepEqual((await assertSucceeds(getDoc(publicReceipt))).data(), { accepted: true });
+  await assertFails(getDoc(doc(signedOut, marker.path)));
+  await assertFails(getDocs(collection(signedOut, 'account_deletion_receipts')));
+  await assertFails(deleteDoc(receipt));
+  await assertFails(updateDoc(receipt, { accepted: false }));
+});
+
 test('attachment bytes are private and unsupported uploads are rejected', async () => {
   const owner = context().storage();
   const location = 'users/owner/attachments/file/document.pdf';
@@ -109,6 +210,7 @@ test('attachment bytes are private and unsupported uploads are rejected', async 
     await assertFails(uploadBytes(ref(other, location), new Uint8Array([1]), { contentType: 'application/pdf' }));
   }
   await assertFails(uploadBytes(ref(owner, 'users/owner/attachments/file/program.exe'), new Uint8Array([1]), { contentType: 'application/x-msdownload' }));
+  await assertFails(uploadBytes(ref(owner, 'users/owner/attachments/file/page.html'), new Uint8Array([1]), { contentType: 'text/html' }));
 });
 
 test('public shares are immutable, expire, and cannot reveal another owner share list', async () => {
@@ -144,4 +246,28 @@ test('public shares are immutable, expire, and cannot reveal another owner share
   await assertFails(getDoc(doc(anonymous, location)));
   await assertSucceeds(getDoc(doc(db, location)));
   await assertSucceeds(deleteDoc(doc(db, location)));
+});
+
+test('public previews expose the projection and cannot see owner metadata', async () => {
+  const owner = context().firestore();
+  const anonymous = environment.unauthenticatedContext().firestore();
+  const code = 'Q'.repeat(26);
+  const publicShare = {
+    id: code, scheduleName: 'Public schedule',
+    scheduleData: { name: 'Public schedule', repeat: 1, duration: 45, start_time: '08:00', subjects: [], schedule: [] },
+    expiresAt: Timestamp.fromMillis(Date.now() + 86400000), isActive: true,
+  };
+  const privatePath = `shared_schedules/${code}`;
+  const publicPath = `public_shared_schedules/${code}`;
+  const batch = writeBatch(owner);
+  batch.set(doc(owner, privatePath), {
+    ...publicShare, ownerId: 'owner', ownerName: 'Test account', createdAt: Date.now(), publicProjection: true,
+  });
+  batch.set(doc(owner, publicPath), publicShare);
+  await assertSucceeds(batch.commit());
+  await assertFails(getDoc(doc(anonymous, privatePath)));
+  const projection = await assertSucceeds(getDoc(doc(anonymous, publicPath)));
+  assert.deepEqual(projection.data(), publicShare);
+  await assertSucceeds(deleteDoc(doc(owner, privatePath)));
+  await assertFails(getDoc(doc(anonymous, publicPath)));
 });

@@ -6,7 +6,7 @@ import {
   View,
 } from 'react-native';
 import TextInput from '../../../../../components/ui/AppTextInput';
-import { deleteUser } from 'firebase/auth';
+import { deleteUser, signOut } from 'firebase/auth';
 
 import { auth } from '../../../../../config/firebase';
 import {
@@ -19,7 +19,7 @@ import {
   reauthenticateForAccountDeletion,
   revokeAppleAuthorizationForDeletion,
 } from '../../../../../auth/authServices';
-import { clearLocalAccountData } from '../../../../../services/localAccountDataService';
+import { finishLocalAccountDeletion, prepareLocalAccountDeletion } from '../../../../../services/localAccountDataService';
 import { setIgnoreDeviceRemoval } from '../../../../../utils/deviceService';
 import { logCrashlyticsError } from '../../../../../utils/analytics/crashlytics';
 import { useScheduleData } from '../../../../../context/ScheduleProvider';
@@ -102,6 +102,14 @@ export default function DeleteAccountScreen() {
   const busy = Boolean(verifyingProvider) || deleting;
 
   const setLocalizedError = (error) => {
+    if (error?.code === 'auth/too-many-requests') {
+      setErrorMsg(t('auth.errors.too_many_requests', lang));
+      return;
+    }
+    if (error?.code === 'auth/network-request-failed') {
+      setErrorMsg(t('auth.errors.network_failed', lang));
+      return;
+    }
     const key = getDeletionErrorKey(error);
     setErrorMsg(
       t(`settings.account_settings.delete_screen.${key}`, lang),
@@ -172,10 +180,18 @@ export default function DeleteAccountScreen() {
         });
       }
 
-      await deleteAllUserData(currentUser.uid);
-
-      await clearLocalAccountData(currentUser.uid);
-      await deleteUser(currentUser);
+      const receiptId = await prepareLocalAccountDeletion(currentUser.uid);
+      const serverManaged = await deleteAllUserData(currentUser.uid, receiptId);
+      if (serverManaged === true) {
+        try {
+          await finishLocalAccountDeletion(currentUser.uid);
+        } finally {
+          if (auth.currentUser?.uid === currentUser.uid) await signOut(auth);
+        }
+      } else {
+        await finishLocalAccountDeletion(currentUser.uid);
+        await deleteUser(currentUser);
+      }
     } catch (error) {
       logCrashlyticsError(error, 'deleteAccount_Orchestration');
       if (

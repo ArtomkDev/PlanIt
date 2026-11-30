@@ -3,9 +3,10 @@ import { StyleSheet, Text, View } from "react-native";
 
 import { getIconComponent } from "../config/subjectIcons";
 
-const getFallbackLetter = (name) => {
-  const [firstCharacter] = Array.from(String(name || "").trim());
-  return firstCharacter?.toLocaleUpperCase() || "•";
+// Brackets, quotes and emoji at the start of a name say nothing about the schedule, so the first letter or digit stands for it.
+export const getFallbackLetter = (name) => {
+  const character = Array.from(String(name || "")).find((item) => /[\p{L}\p{N}]/u.test(item));
+  return character?.toLocaleUpperCase() || "•";
 };
 
 export default function ScheduleIcon({

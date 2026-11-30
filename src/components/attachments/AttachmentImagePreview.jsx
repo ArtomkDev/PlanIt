@@ -113,8 +113,7 @@ const getAttachmentPreviewUri = (attachment = {}) => (
   attachment.localUri
   || attachment.openUri
   || attachment.uri
-  || attachment.downloadURL
-  || attachment.url
+  || (!attachment.storagePath && (attachment.downloadURL || attachment.url))
   || ""
 );
 

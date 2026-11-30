@@ -75,8 +75,10 @@ export default function ChangeEmailScreen() {
         setErrorMsg(t("auth.errors.email_in_use", lang));
       } else if (error.code === 'auth/requires-recent-login' || error.code === 'account-email/recent-reauthentication-required') {
         setErrorMsg(t('settings.account_settings.change_email_screen.req_recent_login', lang));
-      } else if (error.code === 'account-email/too-many-requests') {
+      } else if (error.code === 'account-email/too-many-requests' || error.code === 'auth/too-many-requests') {
         setErrorMsg(t('auth.errors.too_many_requests', lang));
+      } else if (error.code === 'auth/network-request-failed') {
+        setErrorMsg(t('auth.errors.network_failed', lang));
       } else {
         setErrorMsg(t('auth.errors.update_failed', lang));
       }

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { getApps, initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
-import { getFirestore } from 'firebase-admin/firestore';
+import { getFirestore, Timestamp } from 'firebase-admin/firestore';
 import { defineSecret, defineString } from 'firebase-functions/params';
 import { onRequest } from 'firebase-functions/v2/https';
 import nodemailer from 'nodemailer';
@@ -24,6 +24,8 @@ import {
 } from './accountEmailConfig.js';
 import { restoreCredentials as restoreCredentialsHandler } from './restoreCredentials.js';
 import { syncScheduleWidgets as widgetSyncHandler } from './widgetSync.js';
+import { completeAccountDeletion as accountDeletionHandler } from './accountDeletion.js';
+import website from './website.generated.cjs';
 
 if (getApps().length === 0) {
   initializeApp();
@@ -31,12 +33,16 @@ if (getApps().length === 0) {
 
 export const restoreCredentials = restoreCredentialsHandler;
 export const syncScheduleWidgets = widgetSyncHandler;
+export const completeAccountDeletion = accountDeletionHandler;
 
 const APPLE_CLIENT_ID = defineSecret('APPLE_CLIENT_ID');
 const APPLE_KEY_ID = defineSecret('APPLE_KEY_ID');
 const APPLE_PRIVATE_KEY = defineSecret('APPLE_PRIVATE_KEY');
 const APPLE_TEAM_ID = defineSecret('APPLE_TEAM_ID');
-const SMTP_APP_PASSWORD = defineSecret('SMTP_APP_PASSWORD');
+const isDevelopmentProject = process.env.GCLOUD_PROJECT === 'planitflow-dev';
+const SMTP_APP_PASSWORD = defineSecret(isDevelopmentProject ? 'DEV_SMTP_APP_PASSWORD' : 'SMTP_APP_PASSWORD');
+const DEV_SMTP_USER = defineString('DEV_SMTP_USER', { default: '' });
+const DEV_ACCOUNT_ACTION_ORIGIN = defineString('DEV_ACCOUNT_ACTION_ORIGIN', { default: '' });
 const PASSWORD_RESET_CONTINUE_URL = defineString(
   'PASSWORD_RESET_CONTINUE_URL',
   { default: '' },
@@ -94,7 +100,7 @@ const createAppleClientSecret = async () => {
     .sign(privateKey);
 };
 
-const getVerifiedFirebaseIdentity = async (request) => {
+const verifyFirebaseIdToken = async (request) => {
   const authorization = String(request.get('Authorization') || '');
   const match = authorization.match(/^Bearer ([A-Za-z0-9._~-]+)$/);
   if (!match) {
@@ -106,6 +112,22 @@ const getVerifiedFirebaseIdentity = async (request) => {
   } catch {
     throw new PublicFunctionError(401, 'invalid_firebase_token');
   }
+};
+
+const assertSessionAtOrAfterCutoff = (identity, minAuthTime) => {
+  const authTime = identity.auth_time;
+  const restoreAuthTime = identity.restoreAuthTime ?? authTime;
+  if (!Number.isInteger(authTime) || !Number.isInteger(restoreAuthTime)
+    || authTime < minAuthTime || restoreAuthTime < minAuthTime) {
+    throw new PublicFunctionError(401, 'invalid_firebase_token');
+  }
+};
+
+const getVerifiedFirebaseIdentity = async (request) => {
+  const identity = await verifyFirebaseIdToken(request);
+  const security = await getFirestore().doc(`account_security/${identity.uid}`).get();
+  assertSessionAtOrAfterCutoff(identity, security.data()?.minAuthTime || 0);
+  return identity;
 };
 
 const getFirebaseIdentity = async (request) => {
@@ -219,13 +241,14 @@ const claimAccountEmailRateLimit = async (key, {
       nextAllowedAt: activeWindow ? nextAllowedAt : now + cooldownMs,
       requestCount: requestCount + 1,
       updatedAt: now,
+      expiresAt: Timestamp.fromMillis(now + cooldownMs + 86_400_000),
     });
   });
 };
 
 const getAccountActionContinueUrl = (locale, purpose) => {
   const configuredUrl = PASSWORD_RESET_CONTINUE_URL.value().trim();
-  const fallbackUrl = ACCOUNT_ACTION_HANDLER_BASE_URL + '/';
+  const fallbackUrl = getAccountActionOrigin() + '/';
 
   let continueUrl;
   try {
@@ -233,7 +256,8 @@ const getAccountActionContinueUrl = (locale, purpose) => {
   } catch {
     throw new PublicFunctionError(503, 'email_service_unavailable');
   }
-  if (continueUrl.protocol !== 'https:') {
+  if (continueUrl.protocol !== 'https:' || (isDevelopmentProject
+    && [ACCOUNT_ACTION_HANDLER_BASE_URL, website.WEB_APP_URL].includes(continueUrl.origin))) {
     throw new PublicFunctionError(503, 'email_service_unavailable');
   }
 
@@ -245,6 +269,19 @@ const getAccountActionContinueUrl = (locale, purpose) => {
   }
   continueUrl.searchParams.set('lang', locale);
   return continueUrl.toString();
+};
+
+const getAccountActionOrigin = () => {
+  if (!isDevelopmentProject) return ACCOUNT_ACTION_HANDLER_BASE_URL;
+  try {
+    const url = new URL(DEV_ACCOUNT_ACTION_ORIGIN.value());
+    if (url.protocol === 'https:' && url.origin !== ACCOUNT_ACTION_HANDLER_BASE_URL && url.origin !== website.WEB_APP_URL) {
+      return url.origin;
+    }
+  } catch {
+    // Development mail stays unavailable until its own handler is configured.
+  }
+  throw new PublicFunctionError(503, 'email_service_unavailable');
 };
 
 const findAccountActionUrl = (url, depth = 0) => {
@@ -276,7 +313,7 @@ const buildAccountActionLink = (firebaseActionLink, locale) => {
     generatedUrl = new URL(firebaseActionLink);
     actionUrl = new URL(
       '/' + locale + '/auth/action',
-      ACCOUNT_ACTION_HANDLER_BASE_URL,
+      getAccountActionOrigin(),
     );
   } catch {
     throw new PublicFunctionError(503, 'email_service_unavailable');
@@ -301,7 +338,7 @@ const buildAccountActionLink = (firebaseActionLink, locale) => {
   return actionUrl.toString();
 };
 
-const getSmtpTransporter = () => {
+const getSmtpTransporter = (sender) => {
   if (smtpTransporter) return smtpTransporter;
 
   const appPassword = SMTP_APP_PASSWORD.value().replace(/\s/g, '');
@@ -314,7 +351,7 @@ const getSmtpTransporter = () => {
     port: SMTP_PORT,
     secure: true,
     auth: {
-      user: SMTP_USER,
+      user: sender,
       pass: appPassword,
     },
     connectionTimeout: REQUEST_TIMEOUT_MS,
@@ -327,6 +364,10 @@ const getSmtpTransporter = () => {
 };
 
 const sendAccountActionMessage = async ({ userRecord, locale, purpose, newEmail }) => {
+  const sender = isDevelopmentProject ? DEV_SMTP_USER.value().trim() : SMTP_USER;
+  if (!sender || (isDevelopmentProject && sender.toLowerCase() === SMTP_USER.toLowerCase())) {
+    throw new PublicFunctionError(503, 'email_service_unavailable');
+  }
   const settings = {
     url: getAccountActionContinueUrl(locale, purpose),
     handleCodeInApp: true,
@@ -354,10 +395,10 @@ const sendAccountActionMessage = async ({ userRecord, locale, purpose, newEmail 
     actionLink,
     inlineLogo: true,
   });
-  await getSmtpTransporter().sendMail({
+  await getSmtpTransporter(sender).sendMail({
     from: {
       name: 'PlanIt',
-      address: SMTP_USER,
+      address: sender,
     },
     to: purpose === 'verifyAndChangeEmail' ? newEmail : userRecord.email,
     subject: message.subject,
@@ -385,12 +426,43 @@ const respondWithAccountEmailError = (error, response, functionName) => {
   });
 };
 
+export const revokeAccountSessions = onRequest(
+  {
+    region: 'europe-west1',
+    cors: isDevelopmentProject ? true : [website.WEB_APP_URL],
+    maxInstances: 10,
+  },
+  async (request, response) => {
+    response.set('Cache-Control', 'no-store');
+    if (request.method !== 'POST') {
+      response.set('Allow', 'POST');
+      response.status(405).json({ error: 'method_not_allowed' });
+      return;
+    }
+    try {
+      const identity = await verifyFirebaseIdToken(request);
+      const { uid } = identity;
+      const db = getFirestore();
+      const reference = db.doc(`account_security/${uid}`);
+      await db.runTransaction(async (transaction) => {
+        const snapshot = await transaction.get(reference);
+        assertSessionAtOrAfterCutoff(identity, snapshot.data()?.minAuthTime || 0);
+        transaction.set(reference, { minAuthTime: Math.floor(Date.now() / 1000) + 1 });
+      });
+      await getAuth().revokeRefreshTokens(uid);
+      response.status(204).send();
+    } catch (error) {
+      respondWithAccountEmailError(error, response, 'revokeAccountSessions');
+    }
+  },
+);
+
 const onAccountEmailRequest = (functionName, handler) => onRequest(
   {
     region: 'europe-west1',
     timeoutSeconds: 30,
     memory: '256MiB',
-    cors: true,
+    cors: isDevelopmentProject ? true : [website.WEB_APP_URL, ACCOUNT_ACTION_HANDLER_BASE_URL],
     secrets: [SMTP_APP_PASSWORD],
   },
   async (request, response) => {

@@ -12,9 +12,9 @@ import { TASK_AUTO_LINK_MODES, getTaskAutoLinkMode } from '../utils/taskLessonLi
 import { NOTIFICATION_TYPES } from '../config/notificationTypes';
 import useNotificationAccess from '../hooks/useNotificationAccess';
 
-export default function SchedulePreferencesEditor({ value, onChange, themeColors, lang, active = true }) {
+export default function SchedulePreferencesEditor({ value, onChange, themeColors, lang, active = true, reminderOpen = false }) {
   const { enableNotifications } = useNotificationAccess();
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(reminderOpen);
   const [pending, setPending] = useState(false);
   const requestId = useRef(0);
   useEffect(() => {

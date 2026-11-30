@@ -185,6 +185,19 @@ test('a wide editor confirms closing unsaved changes and guards deleting until s
   assert.equal(state().closed, 1);
 });
 
+test('creating a subject under an existing name selects that subject instead of adding a copy', async t => {
+  const ui = await mountWideEditor(t, { initialLesson: { subjectId: null, index: null } });
+  const picker = () => ui.tree.root.findAllByType('PickerForm').find(node => node.props.options.some(option => option.key === 'math'));
+  await act(async () => picker().props.onAdd());
+  await act(async () => ui.tree.root.findByType('InputForm').props.onSave('  math '));
+  assert.equal(ui.main().props.currentSubject.id, 'math');
+  await act(async () => ui.main().props.onClearSubject());
+  await act(async () => picker().props.onAdd());
+  await act(async () => ui.tree.root.findByType('InputForm').props.onSave('Physics'));
+  assert.equal(ui.main().props.currentSubject.name, 'Physics');
+  assert.notEqual(ui.main().props.currentSubject.id, 'math');
+});
+
 const multiSlotSchedule = () => ({
   start_time: '08:30', duration: 45, slotDurations: [45, 45, 45, 45], breaks: [10, 10, 10], repeat: 2,
   subjects: [{ id: 'math', name: 'Math' }, { id: 'physics', name: 'Physics' }],
@@ -354,6 +367,26 @@ test('input commits current text, supports clear/reset/delete and keeps save out
   await press(button(root, tr('schedule.lesson_editor.restore_subject')));
   await press(button(root, tr('schedule.lesson_editor.delete_entity')));
   assert.equal(resets, 1); assert.equal(deletes, 1);
+});
+
+test('the subject name form rejects whitespace before creating a subject', async t => {
+  const saves = [];
+  const requiredMessage = tr('schedule.lesson_editor.subject_name_required');
+  const root = await render(t, 'screens/InputScreen.jsx', {
+    title: tr('common.subject_name'), requiredMessage, onSave: value => saves.push(value),
+  });
+  const input = () => root.findByType('Input');
+  await press(button(root, tr('common.save')));
+  assert.equal(input().props['aria-invalid'], true);
+  await act(async () => input().props.onChangeText('   '));
+  await act(async () => input().props.onSubmitEditing());
+  assert.deepEqual(saves, []);
+  assert.equal(input().props.accessibilityHint, requiredMessage);
+
+  await act(async () => input().props.onChangeText('Math'));
+  assert.equal(input().props['aria-invalid'], undefined);
+  await press(button(root, tr('common.save')));
+  assert.deepEqual(saves, ['Math']);
 });
 
 test('scope control uses shared tabs and preserves explicit local/global choice', async t => {

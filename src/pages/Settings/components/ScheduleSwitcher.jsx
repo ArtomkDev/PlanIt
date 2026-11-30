@@ -3,7 +3,6 @@ import {
   View,
   Text,
   StyleSheet,
-  Pressable,
   Animated,
   Easing,
 } from "react-native";
@@ -19,6 +18,7 @@ import {
   CalendarBlank,
   ShareNetwork,
   DownloadSimple,
+  ArrowCounterClockwise,
   SignIn
 } from "phosphor-react-native";
 import { useNavigation } from "@react-navigation/native";
@@ -31,6 +31,7 @@ import SettingsScreenLayout from "../../../layouts/SettingsScreenLayout";
 import { useSettingsPresentation } from "../../../layouts/SettingsPresentationContext";
 import AppButton from "../../../components/ui/AppButton";
 import IconButton from "../../../components/ui/IconButton";
+import SelectionButton from "../../../components/ui/SelectionButton";
 import MorphingLoader from "../../../components/ui/MorphingLoader";
 import ScheduleIcon from "../../../components/ScheduleIcon";
 import themes from "../../../config/themes";
@@ -72,12 +73,14 @@ const ScheduleSwitcher = () => {
     guest,
     global,
     schedules,
+    deletedSchedules = [],
     lang
   } = useScheduleData();
   const {
     setGlobalDraft,
     addSchedule,
     removeSchedule,
+    restoreSchedule,
   } = useScheduleActions();
   const dialog = useAppDialog();
 
@@ -175,7 +178,7 @@ const ScheduleSwitcher = () => {
     }
 
     triggerHaptic("warning");
-    const message = t('settings.schedule_switcher.delete_confirm_msg', lang, { name: scheduleName || t('common.untitled', lang) });
+    const message = label('delete_confirm_msg', { name: scheduleName || t('common.untitled', lang) });
 
     const confirmed = await dialog.confirm({
       title: t('settings.schedule_switcher.delete_title', lang),
@@ -469,7 +472,7 @@ const ScheduleSwitcher = () => {
               const name = getScheduleDisplayName(schedule, lang);
               const color = resolveScheduleColor(schedule, themeColors.accentColor);
               const subjectCount = (schedule.subjects || []).filter(subject => !subject.isDeleted).length;
-              const Selection = isAccountTab ? Pressable : View;
+              const Selection = isAccountTab ? SelectionButton : View;
               return (
                 <View key={schedule.id}
                   style={[styles.card, gridCardStyle, {
@@ -495,7 +498,7 @@ const ScheduleSwitcher = () => {
                     >
                       <ScheduleIcon icon={schedule.icon} name={name} size={46} color={color} backgroundColor={scheduleColorWithAlpha(color, 0.13)} />
                       <View style={styles.scheduleText}>
-                        <Text numberOfLines={2} style={[styles.scheduleName, { color: themeColors.textColor }]}>{name}</Text>
+                        <Text style={[styles.scheduleName, { color: themeColors.textColor }]}>{name}</Text>
                         <Text style={[styles.metadata, { color: themeColors.textColor2 }]}>{label('subject_count', { count: subjectCount })}</Text>
                         <View style={styles.currentLabel}>
                           {selected && <Check size={14} color={themeColors.accentColor} weight="bold" />}
@@ -503,10 +506,6 @@ const ScheduleSwitcher = () => {
                         </View>
                       </View>
                     </Selection>
-                    {embedded && isAccountTab && <IconButton icon={PencilSimple} iconSize={20} iconColor={themeColors.textColor2} themeColors={themeColors}
-                      accessibilityLabel={t('common.edit', lang) + ': ' + name} disabled={busy} onPress={() => runAction(() => handleEdit(schedule.id))} />}
-                    {embedded && <IconButton icon={ShareNetwork} iconSize={20} iconColor={themeColors.textColor2} themeColors={themeColors}
-                      accessibilityLabel={t('common.share', lang) + ': ' + name} disabled={busy} onPress={() => runAction(() => handleShare(schedule))} />}
                     <IconButton
                       icon={DotsThree}
                       iconSize={26}
@@ -532,8 +531,8 @@ const ScheduleSwitcher = () => {
                         showCaret={false}
                         disabled={busy}
                       />
-                      {!embedded && isAccountTab && <SettingsRow icon={PencilSimple} label={t('common.edit', lang)} onPress={() => runAction(() => handleEdit(schedule.id, false))} themeColors={themeColors} showCaret={false} disabled={busy} />}
-                      {!embedded && <SettingsRow icon={ShareNetwork} label={t('common.share', lang)} onPress={() => runAction(() => handleShare(schedule))} themeColors={themeColors} showCaret={false} disabled={busy} />}
+                      {isAccountTab && <SettingsRow icon={PencilSimple} label={t('common.edit', lang)} onPress={() => runAction(() => handleEdit(schedule.id, false))} themeColors={themeColors} showCaret={false} disabled={busy} />}
+                      <SettingsRow icon={ShareNetwork} label={t('common.share', lang)} onPress={() => runAction(() => handleShare(schedule))} themeColors={themeColors} showCaret={false} disabled={busy} />
                       {!guest && <SettingsRow
                         icon={isAccountTab ? CloudArrowDown : CloudArrowUp}
                         label={isAccountTab ? label('move_to_device') : label('move_to_account')}
@@ -547,6 +546,22 @@ const ScheduleSwitcher = () => {
               );
             })}
           </Animated.View>
+          {isAccountTab && deletedSchedules.length > 0 && (
+            <View style={styles.deletedSection}>
+              <Text accessibilityRole="header" style={[styles.sectionTitle, { color: themeColors.textColor }]}>{label('deleted_schedules')}</Text>
+              {deletedSchedules.map((item) => (
+                <SettingsRow
+                  key={item.id}
+                  icon={ArrowCounterClockwise}
+                  label={label('restore_schedule', { name: getScheduleDisplayName(item, lang) })}
+                  onPress={() => enqueueOperation(item.id, () => restoreSchedule(item.id))}
+                  themeColors={themeColors}
+                  showCaret={false}
+                  disabled={busy}
+                />
+              ))}
+            </View>
+          )}
           {embedded && devButtons}
         </View>
       </SettingsScreenLayout>
@@ -567,6 +582,7 @@ const styles = StyleSheet.create({
   wideTabs: { width: 320, maxWidth: '100%' },
   wideActions: { flexDirection: 'row', alignItems: 'stretch', gap: 10, marginLeft: 'auto' },
   toolbar: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginBottom: 24 },
+  deletedSection: { gap: 8, marginTop: 24 },
   createButton: { flexGrow: 1, flexBasis: 170 },
   importButton: { flexGrow: 1, flexBasis: 110 },
   listHeader: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 8 },

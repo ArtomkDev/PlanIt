@@ -21,6 +21,28 @@ import { db, storage } from "../config/firebase";
 const FIRESTORE_DELETE_BATCH_SIZE = 400;
 const STORAGE_DELETE_CONCURRENCY = 20;
 const STORAGE_VERIFICATION_PASSES = 3;
+const DELETION_RECEIPTS = "account_deletion_receipts";
+const DELETION_RECEIPT_ID = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
+const RECEIPT_LOOKUP_TIMEOUT_MS = 4000;
+
+export const isAccountDeletionReceiptId = (value) => (
+  typeof value === "string" && DELETION_RECEIPT_ID.test(value)
+);
+
+export const hasServerAccountDeletionReceipt = async (receiptId) => {
+  if (!isAccountDeletionReceiptId(receiptId)) return false;
+
+  let timeoutId;
+  try {
+    const snapshot = await Promise.race([
+      getDocFromServer(doc(db, DELETION_RECEIPTS, receiptId)),
+      new Promise((resolve) => { timeoutId = setTimeout(() => resolve(null), RECEIPT_LOOKUP_TIMEOUT_MS); }),
+    ]);
+    return snapshot?.data()?.accepted === true;
+  } finally {
+    clearTimeout(timeoutId);
+  }
+};
 
 const getErrorCode = (error) => {
   if (typeof error?.code === "string" && error.code.trim()) {
@@ -79,27 +101,39 @@ const deleteOwnedShares = (userId) =>
     ),
   );
 
-const ensureDeletionTombstone = async (userId) => {
+const ensureDeletionTombstone = async (userId, serverManaged = false, receiptId = null) => {
   const tombstoneReference = doc(db, "deleted_accounts", userId);
   const existingTombstone = await getDocFromServer(tombstoneReference);
   if (existingTombstone.exists()) {
-    return 1;
+    return existingTombstone.data()?.serverManaged === true;
   }
 
   try {
-    await setDoc(tombstoneReference, {
+    const tombstone = {
       requestedAt: serverTimestamp(),
-    });
+      ...(serverManaged ? { serverManaged: true } : {}),
+    };
+    if (receiptId) {
+      const batch = writeBatch(db);
+      batch.set(tombstoneReference, { ...tombstone, receiptId });
+      batch.set(doc(db, DELETION_RECEIPTS, receiptId), { accepted: true });
+      await batch.commit();
+    } else {
+      await setDoc(tombstoneReference, tombstone);
+    }
   } catch (error) {
     // A concurrent deletion attempt may have created the immutable marker.
     const concurrentTombstone = await getDocFromServer(tombstoneReference);
     if (!concurrentTombstone.exists()) {
       throw error;
     }
+    return concurrentTombstone.data()?.serverManaged === true;
   }
 
-  return 1;
+  return serverManaged;
 };
+
+export const requestServerAccountDeletion = (userId, receiptId) => ensureDeletionTombstone(userId, true, receiptId);
 
 const collectStorageItems = async (rootReference) => {
   const pendingPrefixes = [rootReference];
@@ -204,7 +238,8 @@ export const deleteAllUserCloudData = async (userId) => {
   const failures = [];
 
   try {
-    report.deletionTombstone = await ensureDeletionTombstone(userId);
+    await ensureDeletionTombstone(userId);
+    report.deletionTombstone = 1;
   } catch (error) {
     failures.push(createStepError("deletionTombstone", error));
     throw new AccountDataDeletionError(failures, report);

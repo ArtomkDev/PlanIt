@@ -1,4 +1,4 @@
-import { doc, getDocFromServer, onSnapshot, collection, query, where, getDocs, deleteDoc, setDoc } from "firebase/firestore";
+import { doc, getDocFromServer, onSnapshot, collection, query, where, getDocs, writeBatch } from "firebase/firestore";
 import * as Crypto from "expo-crypto";
 import { db } from "../config/firebase";
 import { WEB_APP_URL } from "../config/website.cjs";
@@ -6,8 +6,8 @@ import { sanitizeSharedScheduleForPreview } from "../utils/scheduleValidation";
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const SHARE_CODE_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
-const MIN_SHARE_CODE_LENGTH = 5;
-const DEFAULT_SHARE_CODE_LENGTH = 8;
+export const MIN_SHARE_CODE_LENGTH = 5;
+const DEFAULT_SHARE_CODE_LENGTH = 26;
 const MAX_SHARE_CODE_LENGTH = 32;
 const SHARE_CODE_ATTEMPTS_PER_LENGTH = 5;
 const SHARE_CODE_RE = /^[A-Z0-9]{5,32}$/;
@@ -119,19 +119,25 @@ export const createSharedSchedule = async (user, scheduleData, durationDays) => 
     for (let attempt = 0; attempt < SHARE_CODE_ATTEMPTS_PER_LENGTH; attempt += 1) {
       const shareCode = generateShareCode(length);
       const docRef = doc(db, "shared_schedules", shareCode);
-      const sharedDoc = {
+      const publicShare = {
         id: shareCode,
-        ownerId: user.uid,
-        ownerName: (user.displayName || "User").slice(0, 120),
         scheduleName: scheduleData.name || "Untitled",
         scheduleData,
-        createdAt,
         expiresAt: expiresAtDate,
         isActive: true,
       };
 
       try {
-        await setDoc(docRef, sharedDoc);
+        const batch = writeBatch(db);
+        batch.set(docRef, {
+          ...publicShare,
+          ownerId: user.uid,
+          ownerName: (user.displayName || "User").slice(0, 120),
+          createdAt,
+          publicProjection: true,
+        });
+        batch.set(doc(db, 'public_shared_schedules', shareCode), publicShare);
+        await batch.commit();
         return shareCode;
       } catch (error) {
         // Rules allow only creating a new share, so an occupied code is rejected instead of overwritten.
@@ -147,9 +153,12 @@ export const createSharedSchedule = async (user, scheduleData, durationDays) => 
 export const fetchSharedSchedule = async (shareCode) => {
   if (!shareCode) throw new Error("Code is required");
 
-  const docRef = doc(db, "shared_schedules", normalizeShareCodeInput(shareCode));
-  const docSnap = await getDocFromServer(docRef);
-  return readSharedSchedule(docSnap);
+  const code = normalizeShareCodeInput(shareCode);
+  if (code.length >= DEFAULT_SHARE_CODE_LENGTH) {
+    const publicSnapshot = await getDocFromServer(doc(db, 'public_shared_schedules', code));
+    if (publicSnapshot.exists()) return readSharedSchedule(publicSnapshot);
+  }
+  return readSharedSchedule(await getDocFromServer(doc(db, 'shared_schedules', code)));
 };
 
 const readSharedSchedule = (docSnap) => {
@@ -173,12 +182,19 @@ const readSharedSchedule = (docSnap) => {
 };
 
 export const subscribeToSharedSchedule = (shareCode, onData, onError) => {
-  const docRef = doc(db, "shared_schedules", normalizeShareCodeInput(shareCode));
-  return onSnapshot(docRef, { includeMetadataChanges: true }, (snapshot) => {
+  const code = normalizeShareCodeInput(shareCode);
+  let legacyUnsubscribe;
+  const listen = (collectionName) => onSnapshot(doc(db, collectionName, code), { includeMetadataChanges: true }, (snapshot) => {
     if (snapshot.metadata.fromCache) return;
+    if (!snapshot.exists() && collectionName === 'public_shared_schedules') {
+      legacyUnsubscribe ??= listen('shared_schedules');
+      return;
+    }
     try { onData(readSharedSchedule(snapshot)); }
     catch (error) { onError(error); }
   }, onError);
+  const unsubscribe = listen(code.length >= DEFAULT_SHARE_CODE_LENGTH ? 'public_shared_schedules' : 'shared_schedules');
+  return () => { unsubscribe(); legacyUnsubscribe?.(); };
 };
 
 export const getSharedScheduleErrorKey = (error) => {
@@ -234,6 +250,9 @@ export const getOwnedSharedSchedule = async (userId, shareCode) => {
 };
 
 export const deleteSharedSchedule = async (shareCode) => {
-  const docRef = doc(db, "shared_schedules", normalizeShareCodeInput(shareCode));
-  await deleteDoc(docRef);
+  const code = normalizeShareCodeInput(shareCode);
+  const batch = writeBatch(db);
+  if (code.length >= DEFAULT_SHARE_CODE_LENGTH) batch.delete(doc(db, 'public_shared_schedules', code));
+  batch.delete(doc(db, 'shared_schedules', code));
+  await batch.commit();
 };

@@ -53,32 +53,43 @@ const createFirestore = () => {
     runTransaction: async (callback) => callback({
       get: (target) => target.get(),
       set: (target, data) => { docs.set(target.path, data); },
+      update: (target, value) => { docs.set(target.path, { ...docs.get(target.path), ...value }); },
       delete: (target) => { docs.delete(target.path); },
     }),
   };
 };
 
-const loadEndpoint = () => {
+const loadEndpoint = (project = 'planitflow-dev') => {
   let handler;
   const db = createFirestore();
-  const users = new Map([['user-1', { uid: 'user-1', disabled: false }]]);
+  const user = { uid: 'user-1', disabled: false, emailVerified: true };
+  const users = new Map([[user.uid, user]]);
+  const claims = new Map();
+  for (const deviceId of [DEVICE_ID, 'installation-0002']) {
+    db.docs.set(`users/user-1/devices/${deviceId}`, { status: 'active' });
+  }
   const auth = {
     verifyIdToken: async (token, checkRevoked) => {
       assert.equal(checkRevoked, true);
       if (!token.startsWith('token-')) throw new Error('invalid token');
-      return { uid: token.slice('token-'.length) };
+      const uid = token.slice('token-'.length);
+      return { uid, email_verified: true, auth_time: Math.floor(Date.now() / 1000), ...claims.get(uid) };
     },
     getUser: async (uid) => {
       if (!users.has(uid)) throw Object.assign(new Error('missing'), { code: 'auth/user-not-found' });
       return users.get(uid);
     },
-    createCustomToken: async (uid) => `custom-token:${uid}`,
+    createCustomToken: async (uid, claims) => {
+      assert.ok(Number.isInteger(claims.restoreAuthTime));
+      return `custom-token:${uid}`;
+    },
   };
   const context = vm.createContext({
     Buffer,
     URL,
     Uint8Array,
     Promise,
+    process: { env: { GCLOUD_PROJECT: project } },
     console: { error: () => {} },
     createHash,
     website,
@@ -114,7 +125,7 @@ const loadEndpoint = () => {
     }, response);
     return response;
   };
-  return { call, db, users };
+  return { call, db, users, claims };
 };
 
 const createAuthenticator = () => {
@@ -297,4 +308,62 @@ test('challenges are bound to their purpose', async () => {
 
   const unknownAction = await endpoint.call({ action: 'delete' });
   assert.deepEqual([unknownAction.statusCode, unknownAction.body.error], [400, 'action_invalid']);
+});
+
+test('invalid credential response shapes are rejected without using the valid challenge', async () => {
+  const endpoint = loadEndpoint();
+  const authenticator = createAuthenticator();
+  assert.equal((await register(endpoint, authenticator)).statusCode, 200);
+  const { body: { options } } = await endpoint.call({ action: 'authenticationOptions' });
+  const assertion = authenticator.assert(options);
+  for (const response of [
+    { ...assertion, id: assertion.id + '=' },
+    { ...assertion, response: null },
+    { ...assertion, response: [] },
+  ]) {
+    const result = await endpoint.call({ action: 'signIn', response });
+    assert.deepEqual([result.statusCode, result.body.error], [400, 'restore_credential_invalid']);
+  }
+  assert.equal((await endpoint.call({ action: 'signIn', response: assertion })).statusCode, 200);
+});
+
+test('revoked devices, expired credentials, and session resets prevent device restoration', async () => {
+  const endpoint = loadEndpoint();
+  const authenticator = createAuthenticator();
+  assert.equal((await register(endpoint, authenticator)).statusCode, 200);
+  const path = credentialPaths(endpoint)[0];
+  const credential = endpoint.db.docs.get(path);
+  const devicePath = `users/user-1/devices/${DEVICE_ID}`;
+
+  endpoint.db.docs.set(devicePath, { status: 'revoked' });
+  assert.equal((await restore(endpoint, authenticator)).statusCode, 401);
+  endpoint.db.docs.set(devicePath, { status: 'active' });
+
+  endpoint.db.docs.set(path, { ...credential, expiresAt: { toMillis: () => 0 } });
+  assert.equal((await restore(endpoint, authenticator)).statusCode, 401);
+  endpoint.db.docs.set(path, credential);
+
+  const user = endpoint.users.get('user-1');
+  user.tokensValidAfterTime = new Date((credential.enrolledAuthTime + 1) * 1000).toUTCString();
+  assert.equal((await restore(endpoint, authenticator)).statusCode, 401);
+});
+
+test('restore enrollment preserves the original session date and respects the account cutoff', async () => {
+  const endpoint = loadEndpoint();
+  const restoreAuthTime = Math.floor(Date.now() / 1000) - 3600;
+  endpoint.claims.set('user-1', { restoreAuthTime });
+  const first = createAuthenticator();
+  assert.equal((await register(endpoint, first)).statusCode, 200);
+  assert.equal(endpoint.db.docs.get(credentialPaths(endpoint)[0]).enrolledAuthTime, restoreAuthTime);
+
+  endpoint.db.docs.set('account_security/user-1', { minAuthTime: restoreAuthTime + 1 });
+  const rejected = await register(endpoint, createAuthenticator());
+  assert.deepEqual([rejected.statusCode, rejected.body.error], [403, 'restore_device_unavailable']);
+  assert.deepEqual(credentialPaths(endpoint), [`_internalRestoreCredentials/${first.id}`]);
+});
+
+test('production enrollment accepts only the production signing origin', async () => {
+  const endpoint = loadEndpoint('planit-hub');
+  const result = await register(endpoint, createAuthenticator());
+  assert.deepEqual([result.statusCode, result.body.error], [400, 'restore_credential_invalid']);
 });

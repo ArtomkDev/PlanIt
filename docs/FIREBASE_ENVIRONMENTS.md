@@ -46,14 +46,15 @@ npx.cmd --yes --package=firebase-tools@15.34.1 firebase deploy --project dev --o
 npx.cmd --yes --package=firebase-tools@15.34.1 firebase deploy --project prod --only "firestore:rules,storage"
 ```
 
-Each project has its own Functions secrets and parameters. Development uses the
-production `SMTP_APP_PASSWORD`, the same `not-configured` placeholders for the four
-`APPLE_*` secrets, and `functions/.env.planitflow-dev`
-(`PASSWORD_RESET_CONTINUE_URL=https://planitflow-dev.firebaseapp.com/`), which is
-gitignored like `functions/.env.planit-hub`. The Firebase CLI requires every secret
-referenced by the codebase to exist, even for a partial `--only` deploy.
-`syncScheduleWidgets` uses a retry policy, so its first deploy to a project needs
-`--force`.
-Account-action emails link to the production website handler on `WEBSITE_URL`, which
-cannot apply development action codes; verify development email/password accounts
-through Google sign-in or the Admin SDK until a development handler exists.
+Each project uses separate Functions configuration. In development, account-action
+email requires `DEV_SMTP_APP_PASSWORD`, `DEV_SMTP_USER`, and a separate HTTPS
+`DEV_ACCOUNT_ACTION_ORIGIN` that serves the action handler for the development Auth
+project. Keep these parameters in the development project and use a dedicated test
+mailbox. Rotate any production SMTP password previously copied into development.
+Development functions accept the development Android signing origin. Production
+functions accept the Play App Signing origin.
+
+Deploy the updated functions and rules before clients that create private share
+projections or submit server-managed deletions. Verify bucket CORS for direct
+authenticated browser downloads and review existing Firestore index overrides
+before applying the TTL configuration in `firestore.indexes.json`.

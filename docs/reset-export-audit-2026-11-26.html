@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PlanIt · Аудит скидання й експорту</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #15262d;
+      --muted: #41555d;
+      --canvas: #eff4f4;
+      --paper: #fff;
+      --line: #c9dada;
+      --teal: #07595a;
+      --teal-soft: #d9eeeb;
+      --amber: #78400c;
+      --amber-soft: #fbead5;
+      font: 16px/1.55 system-ui, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--canvas); color: var(--ink); }
+    a { color: var(--teal); text-underline-offset: .2em; }
+    a:focus-visible { outline: 2px solid currentColor; outline-offset: 4px; }
+    .frame { width: min(100% - 2rem, 72rem); margin-inline: auto; }
+    .hero { padding-block: clamp(2rem, 5vw, 5rem); background: #073b41; color: #fff; }
+    .hero p { max-width: 59ch; color: #d9eeeb; margin: .75rem 0 0; }
+    h1, h2, h3 { line-height: 1.15; margin: 0; text-wrap: balance; }
+    h1 { font-size: clamp(2rem, 5vw, 4rem); margin-top: .4rem; }
+    h2 { font-size: clamp(1.45rem, 2.6vw, 2.05rem); }
+    h3 { font-size: 1.14rem; }
+    nav ul { display: flex; flex-wrap: wrap; gap: .65rem 1.15rem; padding: 0; list-style: none; }
+    main { padding-block: .6rem 3rem; }
+    section { margin-block: 2rem; scroll-margin-top: 1rem; }
+    ol, ul { padding-inline-start: 1.4rem; }
+    li + li { margin-top: .35rem; }
+    nav li + li { margin-top: 0; }
+    .matrix { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); gap: .8rem; padding: 0; list-style: none; }
+    .matrix li, article { background: var(--paper); border: 1px solid var(--line); border-radius: .8rem; padding: 1rem 1.15rem; }
+    .matrix li + li { margin-top: 0; }
+    .matrix strong, .matrix span { display: block; }
+    .matrix span, .note, .source { color: var(--muted); }
+    .findings { display: grid; gap: .8rem; padding: 0; list-style: none; }
+    .findings > li { margin-top: 0; }
+    .finding-head { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .7rem; }
+    .tag { font-size: .8rem; font-weight: 700; color: var(--teal); background: var(--teal-soft); padding: .16rem .48rem; border-radius: .35rem; white-space: nowrap; }
+    .p1 { color: var(--amber); background: var(--amber-soft); }
+    dl { margin-bottom: .75rem; }
+    dt { font-weight: 700; }
+    dd { margin: 0 0 .6rem; }
+    .source { font-size: .9rem; margin-bottom: 0; }
+    code { overflow-wrap: anywhere; font: .88em/1.5 ui-monospace, monospace; }
+    @media (min-width: 43rem) {
+      dl { display: grid; grid-template-columns: 7.5rem 1fr; gap: .35rem .6rem; }
+      dd { margin-bottom: 0; }
+    }
+    @media print {
+      :root { --canvas: white; }
+      .hero { padding-block: 1rem; background: white; color: black; }
+      .hero p { color: black; }
+      nav { display: none; }
+      article { break-inside: avoid; }
+    }
+  </style>
+</head>
+<body>
+  <header class="hero">
+    <div class="frame">
+      <time datetime="2026-11-26">26 листопада 2026</time>
+      <h1>Аудит скидання, експорту й завдань PlanIt</h1>
+      <p>Третій прохід за день. Перевірено місця, яких не торкалися попередні аудити: вміст експортованих файлів, відкриття посилань, швидке додавання й редагування завдань, «Керування даними».</p>
+    </div>
+  </header>
+  <main class="frame">
+    <nav aria-label="Зміст звіту">
+      <ul>
+        <li><a href="#findings">Знахідки й виправлення</a></li>
+        <li><a href="#clean">Перевірено без проблем</a></li>
+        <li><a href="#left">Не виправлено</a></li>
+        <li><a href="#verification">Повторна перевірка</a></li>
+      </ul>
+    </nav>
+
+    <section id="findings">
+      <h2>Знахідки й виправлення</h2>
+      <ol class="findings">
+        <li><article id="reset-copy">
+          <header class="finding-head"><span class="tag p1">P1</span><h3>Скидання видаляло всі розклади, а обіцяло поточний</h3></header>
+          <dl>
+            <dt>Було</dt><dd>Гість бачив «Скинути розклад — Очищає поточний розклад». Насправді дія переносила до видалених усі розклади на пристрої. Підтвердження «Ви впевнені? Цю дію неможливо скасувати» не називало, що буде видалено, і було неправдивим: розклади залишаються серед видалених, а в акаунті зберігаються щонайменше 90 днів. Після натискання на екрані нічого не змінювалося.</dd>
+            <dt>Виправлено</dt><dd>Кожна дія має власне запитання: «Видалити всі розклади на цьому пристрої?» з кількістю («2 розклади перейдуть до видалених»), «Видалити всі розклади з акаунта?» та «Очистити всі розклади?». Останнє прямо каже, що гостьові розклади видаляються назавжди. Описи рядків і кнопка «Видалити» відповідають дії.</dd>
+            <dt>Перевірено</dt><dd>У браузері діалог показує нове запитання й кількість. Тест перевіряє заголовок і множину для двох розкладів.</dd>
+          </dl>
+          <p class="source"><code>src/pages/Settings/components/ResetDB.jsx</code> · <code>src/locales/uk.js</code> · <code>src/locales/en.js</code></p>
+        </article></li>
+        <li><article id="restore-after-reset">
+          <header class="finding-head"><span class="tag p1">P1</span><h3>Після скидання видалені розклади ставали недосяжними</h3></header>
+          <dl>
+            <dt>Було</dt><dd>Без активного розкладу застосунок показує лише вітальний екран, а перехід до налаштувань повертає на нього. Розклади лежали в сховищі з усіма заняттями, але відновити їх було неможливо.</dd>
+            <dt>Виправлено</dt><dd>Вітальний екран показує «Видалені розклади», від найновішого. Відновлення повертає розклад разом із заняттями й одразу відкриває його. Повторне натискання під час відновлення ігнорується, а збій показує помилку й дозволяє спробувати ще раз.</dd>
+            <dt>Перевірено</dt><dd>У браузері після скидання відновлено розклад із 7 предметами. Він залишився після перезавантаження. Тести перевіряють порядок, подвійне натискання й збій.</dd>
+          </dl>
+          <p class="source"><code>src/pages/Onboarding/OnboardingWizard.jsx</code> · <code>tests/uiRegression.test.cjs</code></p>
+        </article></li>
+        <li><article id="task-focus">
+          <header class="finding-head"><span class="tag">P3</span><h3>Поля редактора завдань мали стандартну рамку браузера</h3></header>
+          <dl>
+            <dt>Було</dt><dd>Текст завдання й пошук заняття показували тонку рамку браузера навколо голого поля всередині картки. Такі самі поля в редакторі заняття мають спільну рамку навколо всієї картки.</dd>
+            <dt>Виправлено</dt><dd>Обидва поля позначено як спільні поля, тож фокус показує рамку застосунку 2 px навколо картки.</dd>
+          </dl>
+          <p class="source"><code>src/pages/Tasks/components/TaskEditor.jsx</code></p>
+        </article></li>
+      </ol>
+    </section>
+
+    <section id="clean">
+      <h2>Перевірено без проблем</h2>
+      <ul>
+        <li><strong>HTML і PDF.</strong> Усі значення екрануються, документ має власну політику CSP без скриптів.</li>
+        <li><strong>CSV.</strong> Значення, що починаються з <code>=</code>, <code>+</code>, <code>-</code> або <code>@</code>, отримують апостроф, тож таблиця не виконає їх як формулу.</li>
+        <li><strong>XLSX.</strong> Клітинки записуються як текст, а не формули. Гіперпосилання в експорті приймаються лише з http і https.</li>
+        <li><strong>Посилання в заняттях.</strong> Імпорт і перегляд поширеного розкладу залишають лише http, https, mailto і tel, тож <code>javascript:</code> чи <code>file:</code> не потрапляють до кнопок.</li>
+        <li><strong>Швидке додавання завдань.</strong> Текст із самих пробілів не створює завдання. Утримання Enter не створює дублікатів.</li>
+        <li><strong>Редактор завдання.</strong> Escape не закриває редактор і не губить незбережений текст.</li>
+      </ul>
+    </section>
+
+    <section id="left">
+      <h2>Не виправлено</h2>
+      <ul>
+        <li>Два натискання Enter в одному кадрі створюють завдання двічі. Відтворюється лише штучними подіями, звичайне подвійне натискання дає одне завдання.</li>
+        <li>Інші окремі поля, наприклад назва розкладу, використовують рамку браузера замість рамки застосунку. Її добре видно, тож це питання узгодженості, а не доступності.</li>
+        <li>Після скидання акаунта видалені розклади з’являться на вітальному екрані лише після того, як хмара поверне їх на пристрій. Цей сценарій потребує перевірки з входом в акаунт.</li>
+      </ul>
+    </section>
+
+    <section id="verification">
+      <h2>Повторна перевірка</h2>
+      <ul>
+        <li>Усі 1264 тести основного пакета пройшли. Окремо пройшли <code>npm.cmd run test:web</code> і <code>npm.cmd run locales:check</code>.</li>
+        <li>Перевірка в браузері на 1440 px: скидання, вітальний екран зі списком видалених, відновлення, перезавантаження, новий діалог і фокус у редакторі завдання.</li>
+      </ul>
+    </section>
+  </main>
+</body>
+</html>

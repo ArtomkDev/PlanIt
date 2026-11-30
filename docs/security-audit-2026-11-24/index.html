@@ -1,0 +1,404 @@
+<!doctype html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+  <title>PlanIt · Аудит безпеки даних</title>
+  <style>
+    :root { color-scheme: light; font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; color: #18253a; background: #f4f6fa; --muted: #43546d; --line: #d8e0eb; --link: #164eb0; --paper: #fff; }
+    * { box-sizing: border-box; }
+    body { margin: 0; line-height: 1.58; }
+    a { color: var(--link); text-underline-offset: .2em; overflow-wrap: anywhere; }
+    a:focus-visible { outline: 2px solid #164eb0; outline-offset: 3px; }
+    code { font-family: ui-monospace, Consolas, monospace; font-size: .9em; overflow-wrap: anywhere; }
+    h1, h2, h3 { line-height: 1.16; text-wrap: balance; }
+    h1 { font-size: clamp(2.2rem, 6vw, 3.65rem); letter-spacing: -.04em; margin: .3rem 0 1rem; }
+    h2 { font-size: clamp(1.5rem, 3vw, 2rem); letter-spacing: -.025em; margin: 0 0 1rem; }
+    h3 { font-size: clamp(1.16rem, 2vw, 1.38rem); margin: .45rem 0 .65rem; }
+    p { margin: .5rem 0 .75rem; }
+    section { margin: 2.65rem 0; }
+    .wrap { width: min(100% - 2rem, 72rem); margin: auto; }
+    header { background: #132640; color: #f4f7fc; padding: clamp(2rem, 7vw, 4.2rem) 0 2.2rem; }
+    header p { max-width: 67ch; }
+    .meta { color: #c5d8ee; font-size: .92rem; }
+    nav { margin-top: 1.4rem; display: flex; flex-wrap: wrap; gap: .4rem 1.25rem; }
+    nav a { color: #e2edff; }
+    nav a:focus-visible { outline-color: #fff; }
+    .skip { position: absolute; left: 1rem; top: -6rem; padding: .5rem .8rem; background: white; }
+    .skip:focus { top: .5rem; }
+    .overview, .finding, .checks { background: var(--paper); border: 1px solid var(--line); border-radius: .7rem; padding: clamp(1rem, 3vw, 1.45rem); }
+    .overview { border-left: 4px solid #456fbd; }
+    .overview p:last-child, .finding p:last-child { margin-bottom: 0; }
+    .columns { display: grid; grid-template-columns: 1fr 1fr; gap: .9rem; margin-top: 1rem; }
+    .finding { margin: 1rem 0; scroll-margin-top: 1rem; }
+    .finding:target { outline: 2px solid #456fbd; outline-offset: 2px; }
+    .finding-head { display: flex; align-items: center; flex-wrap: wrap; gap: .45rem; font-size: .82rem; }
+    .number { font-weight: 700; }
+    .tag { padding: .11rem .52rem; border-radius: .35rem; color: #35465e; background: #eaf0f7; }
+    .high { background: #fbe7e3; color: #86261a; }
+    .medium { background: #f8efd9; color: #684b10; }
+    .refs { color: var(--muted); font-size: .87rem; margin-top: .85rem; }
+    .refs a { display: inline; margin-right: .5rem; }
+    ul, ol { padding-left: 1.42rem; }
+    li + li { margin-top: .38rem; }
+    .checks { margin: .85rem 0; }
+    .checks h3 { margin-top: 0; }
+    footer { padding: 0 0 2.5rem; color: var(--muted); font-size: .9rem; }
+    @media (max-width: 690px) { .columns { grid-template-columns: 1fr; } }
+    @media print {
+      :root, header { background: #fff; color: #111; }
+      .wrap { width: 100%; }
+      header { padding: 0; }
+      .meta { color: #444; }
+      nav, .skip, footer { display: none; }
+      a { color: inherit; }
+      .finding, .checks { break-inside: avoid; }
+      h2, h3 { break-after: avoid; }
+    }
+  </style>
+</head>
+<body>
+  <a class="skip" href="#main">Перейти до звіту</a>
+  <header id="top">
+    <div class="wrap">
+      <p class="meta">PlanIt 0.2.7 · 24 листопада 2026 · коміт <code>69052fa</code></p>
+      <h1>Аудит безпеки даних</h1>
+      <p>Доступ до розкладів, завдань і файлів, викрадення сесії, втрата даних під час синхронізації та відновлення після видалення.</p>
+      <nav aria-label="Зміст">
+        <a href="#follow-up">Повторна перевірка</a>
+        <a href="#summary">Висновок</a>
+        <a href="#priority">Високий пріоритет</a>
+        <a href="#hardening">Інші виправлення</a>
+        <a href="#plan">Порядок робіт</a>
+        <a href="#verification">Покриття аудиту</a>
+      </nav>
+    </div>
+  </header>
+  <main id="main" class="wrap">
+    <section id="follow-up" aria-labelledby="follow-up-title">
+      <h2 id="follow-up-title">Повторна перевірка після виправлень</h2>
+      <div class="overview">
+        <p>Цей розділ описує поточні локальні зміни. Початкові висновки нижче фіксують стан на коміті <code>69052fa</code>. Повторні перевірки виконано із синтетичними даними.</p>
+      </div>
+
+      <article class="finding">
+        <h3>Кеш вкладень</h3>
+        <p>Пошкоджений ключ або шлях у локальному індексі міг спрямувати файлову операцію за межі папки вкладення. Тепер читання й заміна перевіряють шлях до файлу, а очищення обмежено окремими папками вкладень. На Android і у вебверсії кеш хмарного файла використовують лише за збігу шляху у Storage. Якщо індекс хмарного кешу втрачено, файл треба повторно завантажити. Локальні вкладення все ще відновлюються зі своєї папки.</p>
+        <p class="refs"><a href="../../src/services/attachmentService.js#L848">Код кешу вкладень</a> <a href="../../tests/fileWorkflows.test.cjs#L207">Тести файлових операцій</a></p>
+      </article>
+
+      <article class="finding">
+        <h3>Відкликання всіх сесій</h3>
+        <p>Захищені серверні функції перевіряють установлену межу доступу навіть після збою Firebase Auth під час відкликання токенів. Застосунок завершує відкликаний сеанс, коли отримує підтверджену сервером позначку. Firestore дозволяє користувачу лише прочитати власну позначку за її адресою.</p>
+        <p class="refs"><a href="../../functions/src/index.js#L117">Серверна перевірка</a> <a href="../../src/utils/deviceService.js#L421">Клієнтська підписка</a> <a href="../../firestore.rules#L545">Правила Firestore</a> <a href="https://firebase.google.com/docs/firestore/manage-data/enable-offline">Firebase · джерело знімка</a></p>
+      </article>
+
+      <article class="finding">
+        <h3>Ключі відновлення на Android</h3>
+        <p>Сервер перевіряє формат ідентифікатора й структуру відповіді до використання одноразового запиту. Повторна реєстрація ключа зберігає час початкової автентифікації відновленого сеансу та перевіряє його за межею відкликання. Очищення ключа при виході завершується до реєстрації ключа наступного акаунта.</p>
+        <p class="refs"><a href="../../functions/src/restoreCredentials.js#L122">Перевірка відповіді</a> <a href="../../src/services/restoreCredentialService.android.js#L107">Операції з ключем</a></p>
+      </article>
+
+      <article class="finding">
+        <h3>Видалення вкладень під час синхронізації</h3>
+        <p>Запис черги видалення та зміни розкладів надсилаються в одній транзакції. Якщо зміну розкладу відхилено через конфлікт версій, намір видалення теж не зберігається. Перед очищенням застосунок перевіряє нерозв’язані посилання за ідентифікатором і старі посилання з прямим шляхом у Storage.</p>
+        <p>Синхронізація перевіряє нові посилання за актуальним станом бібліотеки й черги видалення в межах транзакції. Для нових хмарних посилань і файлів перевіряється наявність об’єкта у Storage. Якщо файл відсутній або вже стоїть у черзі видалення, незбережені зміни залишаються в локальній чернетці. Раніше записані посилання зберігаються під час інших змін розкладу.</p>
+        <p class="refs"><a href="../../src/config/firestore.js#L519">Транзакція синхронізації</a> <a href="../../tests/firestoreSync.test.cjs#L596">Тести застарілих посилань</a> <a href="../../tests/uiRegression.test.cjs#L346">Збереження локальної чернетки</a> <a href="../../tests/firebaseRules.integration.cjs#L84">Перевірка на 24 розкладах</a></p>
+      </article>
+
+      <article class="finding">
+        <h3>Локальне очищення видаленого акаунта</h3>
+        <p>Очищення враховує локальні резервні копії та знімки відновлення. Воно видаляє кешовані файли акаунта, відомі лише з цих записів, і зберігає вкладення, на які посилаються поточні чи резервні дані гостя. Збій одного акаунта залишає його очищення в черзі й дозволяє обробити решту.</p>
+        <p>До хмарного запиту пристрій зберігає випадковий ідентифікатор підтвердження. Firestore записує підтвердження разом із позначкою видалення. Після перезапуску пристрій може перевірити прийняття запиту й відновити очищення, навіть якщо Firebase Auth уже видалив акаунт. У підтвердженні немає UID. Правила забороняють перелік записів. Після завершення хмарного видалення запускається 400-денний строк зберігання підтвердження.</p>
+        <p class="refs"><a href="../../src/utils/storage.js#L314">Зчитування локальних копій</a> <a href="../../src/services/localAccountDataService.js#L58">Підготовка та відновлення очищення</a> <a href="../../tests/firebaseRules.integration.cjs#L179">Перевірка підтвердження після виходу</a> <a href="https://firebase.google.com/docs/firestore/manage-data/transactions">Firebase · атомарні записи</a></p>
+      </article>
+
+      <article class="finding">
+        <h3>Остаточне очищення кошика розкладів</h3>
+        <p>Під час очищення застосунок використовує поточний час сервера та свіжі записи про синхронізацію пристроїв. Застаріла межа синхронізації з глобальних налаштувань не впливає на видалення. Нещодавно активний пристрій без підтвердженої синхронізації затримує очищення. Правила Firestore дозволяють оновити час синхронізації активного пристрою лише серверною міткою часу.</p>
+        <p>Час останньої повної синхронізації оновлюється після збереження серверного знімка на пристрої. Часткове збереження в хмарі фіксує лише активність пристрою. Відкладене очищення використовує раніше підтверджений час.</p>
+        <p class="refs"><a href="../../src/config/firestore.js#L139">Очищення на основі стану пристроїв</a> <a href="../../firestore.rules#L112">Правила мітки часу</a> <a href="../../tests/uiRegression.test.cjs#L363">Збій локального запису</a> <a href="../../tests/firestoreSync.test.cjs#L793">Відкладене очищення</a></p>
+      </article>
+
+      <article class="finding">
+        <h3>Шифрування резервних копій Android</h3>
+        <p>Конфігурація Android 12 і новіших версій дозволяє хмарну резервну копію лише за наявності підтримки шифрування. Пряме перенесення між пристроями налаштовано окремо. Це обмеження стосується Android Auto Backup. Облікові дані Firebase Auth і далі зберігаються в локальному сховищі зі спільними налаштуваннями.</p>
+        <p>Обидва режими підтверджені в зібраному APK. Перевірено ARM64, Expo Dev Launcher і підпис для проєкту розробки. Фактичне резервне копіювання та відновлення на Android-пристрої залишаються неперевіреними.</p>
+        <p class="refs"><a href="../../plugins/withAndroidPlayCompliance.js#L32">Правила резервного копіювання</a> <a href="https://developer.android.com/identity/data/autobackup">Android Developers · Auto Backup</a></p>
+      </article>
+
+      <article class="finding">
+        <h3>Адреси й типи вкладень у вебверсії</h3>
+        <p>У вікні перегляду відкриваються адреси Blob, створені кешем застосунку у своєму походженні. Резервне завантаження через HTTPS іде в обмеженому фреймі. Адреси з несумісними схемами відхиляються. Нерозпізнані типи вкладень кеш віддає як двійкові файли.</p>
+        <p class="refs"><a href="../../src/services/attachmentService.js#L751">Тип файлу</a> <a href="../../src/services/attachmentService.js#L2367">Перевірка адреси</a> <a href="../../tests/fileWorkflows.test.cjs#L623">Вебтести</a></p>
+      </article>
+
+      <div class="checks">
+        <h3>Результати повторного запуску 25 листопада 2026 року</h3>
+        <p><code>npm run release:check</code> пройшла повністю. Успішні 1&nbsp;246 тестів застосунку, 48 тестів Firebase Functions і 14 перевірок правил Firestore та Storage у локальному проєкті <code>demo-planit-release</code>. Перевірка <code>npm audit</code> разом із залежностями для розробки виявила 0 відомих вразливостей у пакетах застосунку та Functions.</p>
+        <p>На попередньому етапі вебверсію зібрано офлайн. У 21 файлі експорту перевірка не виявила значень приватних змінних середовища, маркерів приватного ключа або файлів із поширеними розширеннями ключів і карт коду.</p>
+        <p>Зміни залишилися у робочій копії. Хмарні бази, правила й конфігурацію Firebase не змінювали.</p>
+      </div>
+
+      <div class="checks">
+        <h3>Відкриті питання</h3>
+        <ul>
+          <li>Старі клієнти й прямі записи через SDK можуть додавати посилання в обхід нової перевірки синхронізації. Для повного закриття <a href="#F08">F08</a> потрібен серверний контроль допуску посилань і видалення файлів.</li>
+          <li>Фактичне відновлення з хмарної резервної копії, App Check і відкликання раніше виданих посилань на файли потребують окремої перевірки середовища.</li>
+        </ul>
+      </div>
+    </section>
+
+    <section id="summary" aria-labelledby="summary-title">
+      <h2 id="summary-title">Чи можна отримати або втратити дані?</h2>
+      <div class="overview">
+        <p><strong>Так.</strong> Підтверджена сесія акаунта має достатньо прав, щоб фізично видалити його розклади й вкладення. Стан «відкликано» у списку пристроїв сам по собі не відкликає доступ такої сесії. Активний код розкладу або скопійоване посилання на вкладення можуть давати доступ до відповідних даних тому, хто їх отримав.</p>
+        <p>Наявні локальні тести відхилили перевірені спроби доступу іншого акаунта до приватних розкладів і байтів вкладень через SDK. За цим аудитом доступу стороннього акаунта до всіх приватних даних не встановлено. Чи можна відновити дані після хмарного видалення, залежить від фактичних резервних копій і політик Storage, яких локальний репозиторій не підтверджує.</p>
+      </div>
+      <div class="columns">
+        <div class="checks">
+          <h3>Перші виправлення</h3>
+          <ol>
+            <li><a href="#F01">Обмежити фізичне видалення та додати відновлення.</a></li>
+            <li><a href="#F02">Відкликати сесії на сервері.</a></li>
+            <li><a href="#F03">Закрити життєвий цикл Android-ключів відновлення.</a></li>
+            <li><a href="#F04">Прибрати довгострокові посилання на приватні файли.</a></li>
+            <li><a href="#F07">Перевірити, що резервні копії відновлюються повністю.</a></li>
+          </ol>
+        </div>
+        <div class="checks">
+          <h3>Як читати статуси</h3>
+          <p><strong>P1</strong> — високий пріоритет для конфіденційності, незворотних операцій або відновлення. <strong>P2</strong> — наступна черга захисту та зменшення наслідків.</p>
+          <p><strong>Код</strong> — поведінку видно у відстежуваних файлах. <strong>Ризик</strong> — наслідок залежить від умов, описаних у пункті. <strong>Налаштування</strong> — потрібні докази з відповідної консолі або релізного артефакту.</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="priority" aria-labelledby="priority-title">
+      <h2 id="priority-title">Високий пріоритет</h2>
+
+      <article class="finding" id="F01">
+        <div class="finding-head"><span class="number">F01</span><span class="tag high">P1 · Втрата даних</span><span class="tag">Код</span></div>
+        <h3>Сесія може фізично видаляти розклади й файли</h3>
+        <p>Правила дозволяють підтвердженому власнику напряму видаляти розклади, загальні документи, профіль, дані старого формату та об’єкти вкладень. Для цих дозволів достатньо чинної сесії. Послідовні версії документів і недавній вхід для видалення акаунта цього не обмежують. Позначка про видалення, створена <code>deleteUserSchedule</code>, також замінює вміст розкладу мінімальними полями, тому сама не зберігає копію для відновлення.</p>
+        <p><strong>Виправити.</strong> Запровадити кошик або захищений історичний знімок для звичайного видалення. Зробити фізичне очищення серверною операцією з окремими правами. Для масового скидання та остаточного очищення вимагати свіжу перевірку особи. Перенести серверне очищення застарілих записів до закриття прямих дозволів, з урахуванням старих клієнтів.</p>
+        <p><strong>Критерій готовності.</strong> Звичайна сесія не може безповоротно стерти дані. Кошик повертає розклад, завдання і вкладення. Остаточне видалення акаунта дотримується окремої політики очищення.</p>
+        <p class="refs"><a href="../../firestore.rules#L370">firestore.rules:370–409</a> <a href="../../storage.rules#L34">storage.rules:34–38</a> <a href="../../src/config/firestore.js#L589">firestore.js:589–607</a></p>
+      </article>
+
+      <article class="finding" id="F02">
+        <div class="finding-head"><span class="number">F02</span><span class="tag high">P1 · Сесії</span><span class="tag">Код</span></div>
+        <h3>Вихід з іншого пристрою залежить від його клієнта</h3>
+        <p><code>removeDevice</code> змінює документ пристрою. Звичайний клієнт отримує подію і виконує локальний <code>signOut</code>. Правила захищають розклади та Storage за UID і підтвердженою поштою. Вони не зв’язують запит з активною серверною сесією конкретного пристрою. Копія токена не отримує гарантії відкликання від цього механізму.</p>
+        <p><strong>Виправити.</strong> Додати серверний сценарій «завершити всі сесії» через Firebase Admin і перевірку межі відкликання на серверних та прямих шляхах доступу до даних. Для вибіркового виходу знадобиться серверна ідентичність сесії з прив’язкою до пристрою. Застосувати відкликання і до Android-ключів відновлення.</p>
+        <p><strong>Критерій готовності.</strong> Відкликана сесія втрачає доступ до читання, запису, видалення та отримання нових посилань на вкладення у задокументований строк, навіть якщо клієнт не обробляє події.</p>
+        <p class="refs"><a href="../../src/utils/deviceService.js#L346">deviceService.js:346–366, 434–448</a> <a href="../../src/Root.jsx#L208">Root.jsx:208–218</a> <a href="../../firestore.rules#L9">firestore.rules:9–19, 384–409</a> <a href="https://firebase.google.com/docs/auth/admin/manage-sessions">Firebase · керування сесіями</a></p>
+      </article>
+
+      <article class="finding" id="F03">
+        <div class="finding-head"><span class="number">F03</span><span class="tag high">P1 · Відновлення акаунта</span><span class="tag">Код</span></div>
+        <h3>Ключ Android може зберігати можливість входу після відкликання</h3>
+        <p>Під час видачі Firebase custom token сервер перевіряє підпис, прив’язку до домену й сертифіката, існування акаунта, його блокування і позначку видалення. Проте він не перевіряє збережений <code>expiresAt</code>, статус пристрою та межу скидання доступу після зміни пароля чи відкликання сесій. Локальне очищення ключа під час виходу не видаляє серверний запис. У списку дозволених сертифікатів є dev і upload поряд із Play App Signing.</p>
+        <p><strong>Виправити.</strong> Перевіряти строк дії та серверний стан ключа під час кожного входу. Підтримати відкликання ключа, пристрою й усіх ключів акаунта. Обмежити реєстрацію перевіреною серверною сесією, розвести дозволені сертифікати за середовищами, видаляти пов’язані записи під час видалення акаунта. Узгодити момент видачі токена зі станом відкликання.</p>
+        <p><strong>Критерій готовності.</strong> Прострочений, відкликаний або непридатний для цього середовища ключ не видає custom token. Штатне перенесення Android працює з актуальним ключем.</p>
+        <p class="refs"><a href="../../functions/src/restoreCredentials.js#L14">restoreCredentials.js:14–31, 140–182, 196–252</a> <a href="../../src/services/restoreCredentialService.android.js#L102">restoreCredentialService.android.js:102–107</a></p>
+      </article>
+
+      <article class="finding" id="F04">
+        <div class="finding-head"><span class="number">F04</span><span class="tag high">P1 · Конфіденційність</span><span class="tag">Код</span></div>
+        <h3>Довгострокове посилання на приватний файл діє як ключ доступу</h3>
+        <p>Після завантаження PlanIt зберігає <code>downloadURL</code> разом із метаданими. Клієнт може використати збережене посилання, навіть коли отримання свіжого URL не вдалося. Firebase описує такий URL як довгостроковий і придатний для поширення. Якщо він потрапить у журнал, копію даних або до іншої особи, вихід із сесії чи зміна правил самі по собі не гарантують його відкликання.</p>
+        <p><strong>Виправити.</strong> Зберігати шлях, покоління об’єкта і метадані, а отримувати байти через авторизований SDK або перевірений серверний шлях із коротким строком доступу. Окремо прибрати запасний перехід на старі URL, спланувати міграцію наявних метаданих та відкликання виданих токенів без втрати файлів. Не записувати URL доступу в журнали.</p>
+        <p><strong>Критерій готовності.</strong> Приватний файл відкривається на підтримуваних платформах після дозволеної перевірки доступу. Старі скопійовані посилання після міграції втрачають дію.</p>
+        <p class="refs"><a href="../../src/services/attachmentService.js#L918">attachmentService.js:918–924, 1075–1168, 2106–2119</a> <a href="https://firebase.google.com/docs/storage/web/download-files">Firebase · завантаження файлів</a> <a href="https://firebase.google.com/docs/reference/swift/firebasestorage/api/reference/Classes/StorageReference">Firebase · властивості URL завантаження</a></p>
+      </article>
+
+      <article class="finding" id="F05">
+        <div class="finding-head"><span class="number">F05</span><span class="tag high">P1 · Публічні посилання</span><span class="tag">Код</span></div>
+        <h3>Анонімний перегляд отримує весь документ поширення</h3>
+        <p>Публічний запит за активним кодом отримує весь документ, включно з <code>ownerId</code>, <code>ownerName</code> і вкладеними полями <code>scheduleData</code>. Звичайний клієнт прибирає контакти вчителів до запису та під час перегляду. Rules перевіряють верхній рівень і розміри списків, залишаючи вміст їхніх елементів без повної перевірки. У коді випуск починається з восьми символів, правила допускають п’ять. Прямий анонімний доступ не має в коді ліміту на запити. Збережену одержувачем копію відкликати неможливо.</p>
+        <p><strong>Виправити.</strong> Розвести приватні метадані власника й мінімальний публічний знімок. Формувати знімок на сервері за явним списком дозволених полів. Для URL використовувати токен із щонайменше 128 бітами випадковості. Якщо короткий код потрібен для ручного вводу, перевіряти його на сервері з лімітами й однаковою відповіддю для недоступних записів. Перед публікацією показувати, які назви, примітки та посилання побачить одержувач. Передбачити міграцію або перевипуск старих кодів.</p>
+        <p><strong>Критерій готовності.</strong> Публічна відповідь містить лише погоджені поля. Приватний UID, контакти, вкладення та неочікувані поля не виходять за межі акаунта. Прострочені й відкликані записи недоступні.</p>
+        <p class="refs"><a href="../../firestore.rules#L232">firestore.rules:232–267, 312–356, 473–489</a> <a href="../../src/services/shareService.js#L71">shareService.js:71–85, 111–172</a> <a href="../../src/utils/scheduleValidation.js#L571">scheduleValidation.js:571–596</a> <a href="https://firebase.google.com/docs/firestore/security/rules-fields">Firebase · доступ на рівні документа</a></p>
+      </article>
+
+      <article class="finding" id="F06">
+        <div class="finding-head"><span class="number">F06</span><span class="tag high">P1 · Видалення акаунта</span><span class="tag">Код</span></div>
+        <h3>Після обриву видалення дані можуть залишитися частково</h3>
+        <p>Телефон або браузер створює незмінну позначку, послідовно видаляє відомі ресурси, чистить локальні дані й лише тоді видаляє Firebase Auth. Після збою частина даних уже може бути втрачена, інша частина залишиться, а запис нових даних заблоковано. Покриття залежить від ручного списку колекцій, який не включає внутрішні Android-ключі відновлення. Частина звичайних читань та публічні поширення можуть тривати до окремого кроку очищення.</p>
+        <p><strong>Виправити.</strong> Після повторного входу створювати серверне завдання з етапами, повторними спробами, спостережуваним станом та інвентарем усіх типів даних. Блокувати доступ за станом видалення, відкликати поширення та ключі, пройти Storage сторінками. Завершити Auth після перевірки хмарного очищення. Локальні копії прибирати окремим кроком з повторною спробою, не прив’язуючи завершення хмарної роботи до поточного пристрою.</p>
+        <p><strong>Критерій готовності.</strong> Вихід з застосунку, помилка одного сховища і повторна подача запиту дають один остаточний результат. Видалення підтверджується за кожною категорією, а копії з резерву підлягають політиці видалення.</p>
+        <p class="refs"><a href="../../src/services/accountDeletionService.js#L186">accountDeletionService.js:186–267</a> <a href="../../src/pages/Settings/components/AccountSettings/components/DeleteAccountScreen.jsx#L150">DeleteAccountScreen.jsx:150–186</a> <a href="../../firestore.rules#L370">firestore.rules:370–409, 462–488</a> <a href="../../content/legal/delete.mdx#L113">Правила видалення:113–148</a></p>
+      </article>
+
+      <article class="finding" id="F07">
+        <div class="finding-head"><span class="number">F07</span><span class="tag high">P1 · Відновлення даних</span><span class="tag">Налаштування</span></div>
+        <h3>Для повного відновлення немає перевіреного сценарію</h3>
+        <p>Код має локальні дзеркала й ручний JSON-експорт. У перевірених матеріалах не знайдено підтвердженого наскрізного відновлення Firestore, файлів Storage і відповідності UID в Auth. Знімок Firestore без об’єктів Storage залишить посилання на відсутні файли. Стан хмарних резервів і можливість відновити їх не перевірялися.</p>
+        <p><strong>Виправити.</strong> Задокументувати й перевірити Firestore PITR, планові копії та захист бази від видалення, політику soft delete або резервування Storage, а також відновлення ідентичностей та відповідності UID. Обмежити права на видалення резервів. Визначити допустиму втрату часу даних і час відновлення. Відновлювати спочатку в ізольоване середовище та повторно застосовувати позначки видалення перед відкриттям доступу.</p>
+        <p><strong>Критерій готовності.</strong> Є датований протокол відновлення синтетичного акаунта з розкладом, завданням та ідентичним файлом, підтверджені час і вік відновленої копії, відсутнє повернення акаунтів, які запросили видалення.</p>
+        <p class="refs"><a href="../../src/utils/storage.js#L171">storage.js:171–225</a> <a href="../../src/utils/scheduleValidation.js#L670">scheduleValidation.js:670–675</a> <a href="https://firebase.google.com/docs/firestore/backups">Firebase · резервні копії</a> <a href="https://firebase.google.com/docs/firestore/pitr">Firebase · PITR</a> <a href="https://docs.cloud.google.com/storage/docs/soft-delete">Cloud Storage · soft delete</a></p>
+      </article>
+
+      <article class="finding" id="F08">
+        <div class="finding-head"><span class="number">F08</span><span class="tag high">P1 · Синхронізація файлів</span><span class="tag">Ризик</span></div>
+        <h3>Паралельне редагування може залишити посилання на видалений файл</h3>
+        <p>Видалення файлу змінює бібліотеку й залежні розклади. Firestore зберігає кожен документ в окремій транзакції, а клієнт перевіряє посилання у своєму поточному стані перед фізичним видаленням об’єкта. Інший пристрій може зберегти посилання між перевіркою й видаленням. Завантаження файла також передує збереженню його метаданих, тому обрив може залишити об’єкт без посилань.</p>
+        <p><strong>Виправити.</strong> Вести серверний стан файла і його посилань. Резервувати нові файли до підтвердження запису, блокувати нові посилання при видаленні та прибирати лише конкретне покоління об’єкта після захисної паузи. Додати повторюване узгодження метаданих і байтів, зокрема для старих записів і незавершених завантажень.</p>
+        <p><strong>Критерій готовності.</strong> Офлайн-пристрій, одночасне видалення, заміна і повторна синхронізація не знищують байти файла, на який є чинне посилання. Незавершені завантаження прибираються після визначеного строку.</p>
+        <p class="refs"><a href="../../src/pages/Settings/components/FileLibraryScreen.jsx#L361">FileLibraryScreen.jsx:361–384</a> <a href="../../src/context/ScheduleProvider.jsx#L859">ScheduleProvider.jsx:859–901</a> <a href="../../src/config/firestore.js#L451">firestore.js:451–584</a> <a href="../../src/services/attachmentService.js#L2100">attachmentService.js:2100–2125</a></p>
+      </article>
+
+      <article class="finding" id="F09">
+        <div class="finding-head"><span class="number">F09</span><span class="tag high">P1 · Ізоляція dev і production</span><span class="tag">Код і документація</span></div>
+        <h3>Тестове середовище повторно використовує продукційний SMTP-секрет</h3>
+        <p>Документація прямо описує спільний <code>SMTP_APP_PASSWORD</code>. Dev також використовує продукційний обробник поштових дій, який не може застосувати dev-коди. Firebase-проєкти й базові перевірки проєкту під час збирання вже розділено. Спільний поштовий секрет збільшує наслідки витоку з тестового середовища.</p>
+        <p><strong>Виправити.</strong> Виділити окрему dev-пошту або тестовий приймач без доставки на довільні адреси. Після розділення ротувати спільний пароль. Розвести домени дій з акаунтом, сертифікати та дозволені перенаправлення. Додати окремі права CI/розгортання і перевірку проєкту для застосунку, Storage, Functions та пошти.</p>
+        <p><strong>Критерій готовності.</strong> Dev не може надсилати пошту з продукційного акаунта, а продукційні токени, домени дій та інфраструктурні облікові дані не використовуються dev-конфігурацією.</p>
+        <p class="refs"><a href="../FIREBASE_ENVIRONMENTS.md#L39">FIREBASE_ENVIRONMENTS.md:39–59</a> <a href="../../app.config.js#L31">app.config.js:31–52</a> <a href="../../.firebaserc">.firebaserc</a></p>
+      </article>
+    </section>
+
+    <section id="hardening" aria-labelledby="hardening-title">
+      <h2 id="hardening-title">Інші виправлення</h2>
+
+      <article class="finding" id="F10">
+        <div class="finding-head"><span class="number">F10</span><span class="tag medium">P2 · Зловживання API</span><span class="tag">Код і налаштування</span></div>
+        <h3>Публічні запити можуть створювати хмарні витрати</h3>
+        <p>Клієнтська ініціалізація App Check і перевірка в HTTP-функціях у коді відсутні. Публічна видача Android challenge створює запис у Firestore без видимого ліміту в обробнику. Власник може створювати записи пристроїв, а тригер розкладу читає всі активні пристрої та надсилає повідомлення відповідним віджетам. Для листів скидання вже діють транзакційні ліміти за IP і одержувачем.</p>
+        <p><strong>Виправити.</strong> Виміряти сумісність App Check на web, Android та iOS і ввімкнути enforcement поетапно після появи сумісних клієнтів. Для публічних HTTP-входів додати незалежні серверні ліміти, перевірку розміру тіла, інфраструктурний контроль витрат і видалення прострочених challenge. Обмежити кількість активних пристроїв та обсяг розсилок віджетів.</p>
+        <p><strong>Критерій готовності.</strong> Синтетичний трафік перевищує поріг контрольовано, без необмеженого росту документів, розсилок чи вартості. Штатний вхід та запити сумісних версій працюють.</p>
+        <p class="refs"><a href="../../src/config/firebase.js#L46">firebase.js:46–68</a> <a href="../../functions/src/restoreCredentials.js#L186">restoreCredentials.js:186–194, 255–299</a> <a href="../../functions/src/widgetSync.js#L12">widgetSync.js:12–57</a> <a href="../../functions/src/index.js#L436">index.js:436–471</a> <a href="https://firebase.google.com/docs/app-check/enable-enforcement">Firebase · App Check enforcement</a></p>
+      </article>
+
+      <article class="finding" id="F11">
+        <div class="finding-head"><span class="number">F11</span><span class="tag medium">P2 · Цілісність</span><span class="tag">Код</span></div>
+        <h3>Правила допускають пошкоджену структуру та клієнтські часові поля</h3>
+        <p>Профіль і стара колекція розкладів дозволяють записи власника без схеми. Для сучасних документів є перевірка версії та деяких типів, але довільні поля, елементи вкладених списків та клієнтські <code>lastModified</code>, <code>deletedAt</code>, <code>watermark</code> не обмежені достатньо. Некоректні дані одного акаунта можуть розійтися на його пристрої або вплинути на очищення записів.</p>
+        <p><strong>Виправити.</strong> Інвентаризувати старі документи, закрити невикористовувані прямі записи, ввімкнути дозволені поля та перевірку типів, розмірів і зв’язків. Складні інваріанти й поля очищення перевіряти на сервері. Для пристроїв і позначок очищення використовувати серверний час. Додати межу для майбутнього <code>auth_time</code>, щоб перевірка свіжості була симетрична.</p>
+        <p><strong>Критерій готовності.</strong> Невалідні документи й хибні часові поля відхиляються без втрати даних під час міграції старих форматів.</p>
+        <p class="refs"><a href="../../firestore.rules#L22">firestore.rules:22–26, 275–305, 370–409</a> <a href="../../src/config/firestore.js#L136">firestore.js:136–215</a></p>
+      </article>
+
+      <article class="finding" id="F12">
+        <div class="finding-head"><span class="number">F12</span><span class="tag medium">P2 · Сповіщення про вхід</span><span class="tag">Код</span></div>
+        <h3>Історія входів залежить від даних клієнта</h3>
+        <p>Правила дозволяють власнику створювати документи <code>account_login</code>, видаляти сповіщення й редагувати дозволені поля пристроїв. Додаток отримує публічну IP через ipify та сам надсилає push через Expo. Тому історія в інтерфейсі не є незалежним журналом безпеки, а сповіщення про вхід може не з’явитися, якщо клієнт не виконав цей сценарій.</p>
+        <p><strong>Виправити.</strong> Фіксувати доступні серверу факти входу й відкликання окремо від клієнтських назв пристрою. Надсилати push із сервера, захистити надсилання через Expo access token і обмежити доступ до токенів пристроїв. Показувати для аудиту лише потрібну точність IP. Звичайні дозволи можуть залишатися для стану «прочитано».</p>
+        <p><strong>Критерій готовності.</strong> Клієнт не може підробити чи стерти авторитетну подію входу. Сповіщення надійно прив’язане до цієї події, а журнали мають контрольований строк зберігання.</p>
+        <p class="refs"><a href="../../firestore.rules#L412">firestore.rules:412–459</a> <a href="../../src/utils/deviceService.js#L187">deviceService.js:187–211</a> <a href="../../src/services/notificationService.js#L449">notificationService.js:449–475, 850–1010</a> <a href="https://docs.expo.dev/push-notifications/sending-notifications/#additional-security">Expo · захист push API</a></p>
+      </article>
+
+      <article class="finding" id="F13">
+        <div class="finding-head"><span class="number">F13</span><span class="tag medium">P2 · Пристрій і браузер</span><span class="tag">Код і налаштування</span></div>
+        <h3>Після виходу залишаються локальні копії</h3>
+        <p>Нативний Firebase Auth використовує AsyncStorage, web використовує тривалу браузерну сесію. Розклади ведуть локальний журнал, дзеркало й резерви, вкладення зберігаються у файловому сховищі застосунку або IndexedDB. Звичайний вихід свідомо зберігає чернетки. Переглянутий локальний Android Manifest мав <code>allowBackup=true</code>, а склад резерву підписаної збірки не перевірено. Це має значення на спільному пристрої, при перенесенні ОС або доступі до профілю браузера.</p>
+        <p><strong>Виправити.</strong> Дати окремий варіант виходу з очищенням локальних копій акаунта, після збереження або явного рішення щодо чернеток. Для web запропонувати сеансовий режим на спільних пристроях. Для native оцінити захищене зберігання облікових даних і шифрування приватних кешів. Явно налаштувати Android cloud backup та device transfer, перевірити iOS backup policy і не зламати Android Restore Credentials.</p>
+        <p><strong>Критерій готовності.</strong> Після виходу з очищенням акаунта приватних даних немає в локальних сховищах, кешах і віджеті, а дані гостя збережені. Правила резервування підтверджено для релізних збірок.</p>
+        <p class="refs"><a href="../../src/config/firebase.js#L51">firebase.js:51–68</a> <a href="../../src/context/ScheduleProvider.jsx#L1302">ScheduleProvider.jsx:1302–1347</a> <a href="../../src/services/localAccountDataService.js#L16">localAccountDataService.js:16–41</a> <a href="../../src/services/attachmentService.js#L63">attachmentService.js:63–70</a> <a href="https://docs.expo.dev/versions/latest/sdk/securestore/#android-auto-backup">Expo · SecureStore та Android Auto Backup</a></p>
+      </article>
+
+      <article class="finding" id="F14">
+        <div class="finding-head"><span class="number">F14</span><span class="tag medium">P2 · Гостьові дані</span><span class="tag">Код</span></div>
+        <h3>JSON не відновлює вкладення або весь акаунт</h3>
+        <p>Експорт резервної копії зберігає один розклад і підготовлені завдання без вкладень. Немає відновлення бібліотеки файлів, стану акаунта чи інших розкладів з цього файлу. У гостя очищення даних застосунку або профілю браузера може забрати єдину копію. Обмеження санітизації під час експорту можуть обрізати дані.</p>
+        <p><strong>Виправити.</strong> Показати склад JSON перед експортом і відновленням. Додати версіонований повний експорт гостя й акаунта, якщо потрібне перенесення файлів, з маніфестом, контрольними сумами та без токенів доступу. Імпортувати спершу в нову копію. Явно повідомляти про пропущені дані й відсутні файли.</p>
+        <p><strong>Критерій готовності.</strong> Наскрізне відновлення на чистому профілі зберігає заявлений склад даних, а неповний архів дає зрозумілий результат.</p>
+        <p class="refs"><a href="../../src/utils/scheduleValidation.js#L599">scheduleValidation.js:599–675</a> <a href="../../tests/scheduleContactValidation.test.cjs#L225">scheduleContactValidation.test.cjs:225–254</a> <a href="../../content/legal/delete.mdx#L155">Правила видалення:155–174</a></p>
+      </article>
+
+      <article class="finding" id="F15">
+        <div class="finding-head"><span class="number">F15</span><span class="tag medium">P2 · Обробка файлів</span><span class="tag">Код і ризик</span></div>
+        <h3>Тип вкладення визначається за метаданими, які задає клієнт</h3>
+        <p>Storage Rules контролюють тип за заголовком і розмір до 20 МіБ. Дозволено широкі сімейства типів на кшталт <code>text/*</code>. У функціях не знайдено перевірки фактичних байтів. Web має попередній перегляд PDF, plain text та зображень, а також окремий шлях завантаження. Поведінка небажаного вмісту залежить від типу, HTTP-заголовків і браузера.</p>
+        <p><strong>Виправити.</strong> Звузити список дозволених MIME. Перевіряти тип і розмір за вмістом, обмежувати розміри декодованих зображень та застосовувати сканування перед відкриттям ризикових форматів. Для активних форматів використовувати ізольований origin або лише завантаження. Для звичайних файлів віддавати безпечний <code>Content-Disposition</code> та <code>nosniff</code>. Перевіряти походження URL у метаданих перед відкриттям.</p>
+        <p><strong>Критерій готовності.</strong> Безпечні тестові файли з невідповідними типами відхиляються, а дозволені формати коректно відкриваються на всіх платформах.</p>
+        <p class="refs"><a href="../../storage.rules#L23">storage.rules:23–38</a> <a href="../../src/services/attachmentService.js#L2301">attachmentService.js:2301–2340, 2588–2642</a></p>
+      </article>
+
+      <article class="finding" id="F16">
+        <div class="finding-head"><span class="number">F16</span><span class="tag medium">P2 · Web і вхід</span><span class="tag">Код і налаштування</span></div>
+        <h3>Вебзастосунку потрібні явні обмеження для скриптів, фреймів і кодів дій</h3>
+        <p>У <code>firebase.json</code> уже є <code>no-referrer</code> і <code>nosniff</code>. У репозиторній конфігурації хостингу немає CSP або заборони вбудовування застосунку у фрейм. URL дій з акаунтом містять одноразові коди. Web Analytics вже потребує згоди і вимикає автоматичний перегляд сторінок. Поштові функції мають широкий CORS, хоча авторизовані операції перевіряють Firebase-токен.</p>
+        <p><strong>Виправити.</strong> Спершу перевірити CSP у режимі <code>Report-Only</code>, потім обмежити скрипти, мережеві адреси, <code>frame-ancestors</code> і <code>base-uri</code> з урахуванням Firebase Auth, Analytics, Expo та завантажень. Після зчитування одноразового коду прибирати його з URL і застосовувати <code>no-store</code> для відповідних маршрутів. Перевірити статичний і прикладний обробники, звузити CORS до потрібних web-доменів і перевірити, чи повні URL потрапляють у журнали.</p>
+        <p><strong>Критерій готовності.</strong> Вхід і відновлення працюють із застосованою CSP, обробники дій не передають коди в аналітику, заголовок Referer чи прикладні логи, сторонні фрейми заблоковані.</p>
+        <p class="refs"><a href="../../firebase.json#L26">firebase.json:26–47</a> <a href="../../src/auth/accountEmailService.js#L214">accountEmailService.js:214–259</a> <a href="../../src/utils/analytics/analytics.web.js#L68">analytics.web.js:68–80</a> <a href="../../functions/src/index.js#L388">index.js:388–409</a></p>
+      </article>
+
+      <article class="finding" id="F17">
+        <div class="finding-head"><span class="number">F17</span><span class="tag medium">P2 · Залежності</span><span class="tag">Перевірка npm</span></div>
+        <h3>У двох деревах залежностей є відкриті попередження</h3>
+        <p><code>npm audit --omit=dev</code> повернув 9 записів у застосунку (1 high, 8 moderate) і 7 у Functions (6 moderate, 1 low). Один запис high стосується транзитивного <code>node-forge@1.4.0</code> у ланцюгах Expo CLI та підписування. Серед інших пакетів є <code>glob</code>, <code>minimatch</code> і <code>fast-xml-parser</code>. Кількість включає залежні пакети. Досяжність у релізному JS чи на сервері окремо не встановлено.</p>
+        <p><strong>Виправити.</strong> Почати з <code>node-forge</code>, перевірити сумісне оновлення Expo та сервісних залежностей. Оцінити досяжність окремо у CI, локальній збірці, застосунку й Functions. Оновити обидва lock-файли та перевірити складання, підписування й серверні тести. Рішення залишити вразливу версію має мати власника і строк перегляду.</p>
+        <p><strong>Критерій готовності.</strong> Повторний аудит має задокументований результат для кожного відкритого попередження. Релізний процес і сумісність Expo перевірені.</p>
+        <p class="refs"><a href="../../package-lock.json">package-lock.json</a> <a href="../../functions/package-lock.json">functions/package-lock.json</a> <a href="../../.github/workflows/checks.yml">CI · перевірка залежностей</a> <a href="https://github.com/advisories/GHSA-6889-vf6x-f3g5">Приклад GHSA для node-forge</a></p>
+      </article>
+
+      <article class="finding" id="F18">
+        <div class="finding-head"><span class="number">F18</span><span class="tag medium">P2 · Реліз і доступ адміністраторів</span><span class="tag">Код і налаштування</span></div>
+        <h3>Потрібно підтвердити контроль доступу до деплою та OTA-оновлень</h3>
+        <p>EAS production має окремий канал. <code>app.config.js</code> задає runtime і URL, але не містить параметрів клієнтської перевірки підпису OTA. Firebase Admin SDK працює з привілеями IAM поза клієнтськими правилами. Фактичні ролі Google Cloud, EAS і GitHub, чинні ключі, журнали доступу та захист гілки за локальними файлами не видно.</p>
+        <p><strong>Виправити.</strong> Використати окремі службові ідентичності з мінімальними ролями та обмежити production deploy. Перевірити MFA адміністраторів, обов’язковість CI, захист гілки, доступ до Secret Manager і відстеження правок IAM. Налаштувати підпис OTA та керований відкат. Для деплою правил фіксувати вибраний проєкт і версію файлів. Налаштувати сповіщення про незвичайні операції видалення та адміністрування.</p>
+        <p><strong>Критерій готовності.</strong> Є перевірені списки ролей і власників доступу, відтворюваний журнал релізу, контрольований відкат і задокументовані сигнали для чергового.</p>
+        <p class="refs"><a href="../../app.config.js#L191">app.config.js:191–196</a> <a href="../../eas.json#L18">eas.json:18–24</a> <a href="../../.github/workflows/checks.yml">CI · Release checks</a> <a href="https://docs.expo.dev/eas-update/code-signing/">Expo · підписування OTA</a> <a href="https://docs.cloud.google.com/firestore/native/docs/audit-logging">Google Cloud · аудит Firestore</a></p>
+      </article>
+
+      <article class="finding" id="F19">
+        <div class="finding-head"><span class="number">F19</span><span class="tag medium">P2 · Строки зберігання</span><span class="tag">Код і налаштування</span></div>
+        <h3>Строки життя записів і телеметрії потребують перевірки</h3>
+        <p>Репозиторій покладається на строки в документах, часткове клієнтське очищення і налаштування провайдерів. <code>expiresAt</code> саме по собі не видаляє документ. Лічильники пошти пишуть числові часові поля без явного поля TTL. Native Crashlytics використовує UID та очищає збіги відомих шаблонів у повідомленнях. Довільний текст винятку все одно потребує контролю, щоб туди не потрапляли дані розкладу й секретні URL.</p>
+        <p><strong>Виправити.</strong> Скласти карту строків для поширень, сповіщень, пристроїв, ключів відновлення, лічильників, IP, журналів, резервів та телеметрії. Де доречно, використовувати Timestamp TTL разом із перевіркою доступу за серверним часом. Обмежити персональні дані в діагностиці дозволеним набором полів і перевірити відповідність фактичних строків обом мовним версіям політики. Окремо обліковувати незворотну позначку, що захищає видалений акаунт від відновлення записів.</p>
+        <p><strong>Критерій готовності.</strong> Для кожної категорії є відповідальний, дата перевірки й підтверджений механізм видалення. Тестові коди дій, токени, IP та вміст користувача відсутні в журналах, де вони не потрібні.</p>
+        <p class="refs"><a href="../../functions/src/index.js#L198">index.js:198–223</a> <a href="../../src/services/notificationService.js#L1073">notificationService.js:1073–1096</a> <a href="../../src/utils/analytics/crashlytics.native.js#L31">crashlytics.native.js:31–83, 125–155</a> <a href="../../content/legal/privacy.mdx#L322">Політика конфіденційності:322–355</a> <a href="https://firebase.google.com/docs/firestore/ttl">Firebase · TTL</a></p>
+      </article>
+
+      <article class="finding" id="F20">
+        <div class="finding-head"><span class="number">F20</span><span class="tag medium">P2 · Firebase Auth</span><span class="tag">Налаштування</span></div>
+        <h3>Серверні обмеження входу потребують підтвердження</h3>
+        <p>Код містить перевірку пароля в UI, підтвердження пошти для приватних даних, інтеграції Google/Apple і свіжу перевірку особи для зміни пошти та видалення акаунта. Поточні серверні параметри паролів, захист від визначення наявності акаунта, дозволені домени та доступність MFA з репозиторію не видно.</p>
+        <p><strong>Виправити.</strong> Перевірити й узгодити серверну парольну політику з UI. Підтвердити захист від перебирання та розкриття наявності акаунта у всіх шляхах входу й відновлення. Звузити список доменів, дозволених OAuth redirect URL і доступних провайдерів. Оцінити MFA або інший спосіб посиленої перевірки для операцій із великими наслідками.</p>
+        <p><strong>Критерій готовності.</strong> Захист діє для всіх клієнтів, а перевірки входу й відновлення успішні для дозволених провайдерів та штатних клієнтів.</p>
+        <p class="refs"><a href="../../src/auth/passwordPolicy.js">passwordPolicy.js</a> <a href="../../src/auth/authServices.js#L164">authServices.js:164–193</a> <a href="../../functions/src/index.js#L491">index.js:491–514</a> <a href="https://firebase.google.com/support/guides/security-checklist">Firebase · контрольний список безпеки</a> <a href="https://firebase.google.com/docs/auth/faq-and-troubleshooting">Firebase · дозволені домени й захист Auth</a></p>
+      </article>
+    </section>
+
+    <section id="plan" aria-labelledby="plan-title">
+      <h2 id="plan-title">Порядок робіт</h2>
+      <ol>
+        <li><strong>Забезпечити відновлення перед міграціями.</strong> Зібрати докази для F07, провести тестове відновлення на синтетичних даних і розділити поштові секрети за F09. Перевірити залежності з high за F17.</li>
+        <li><strong>Зменшити права чинної сесії.</strong> Узгодити серверне очищення, кошик і відкликання сесій та ключів за F01–F03 і F06. Спершу випустити сумісний шлях клієнта, після цього закрити старі прямі дозволи.</li>
+        <li><strong>Перенести публічний доступ і файли.</strong> Мігрувати URL вкладень і поширення за F04–F05, узгодити файли зі станом синхронізації за F08. Використати копії існуючих форматів із синтетичними даними.</li>
+        <li><strong>Закріпити перевірки перед релізом.</strong> Виконати решту пунктів, додати перевірки до наявного CI й усунути помилки загального набору тестів. Для правил і міграцій задокументувати сумісність версій та відкат.</li>
+      </ol>
+    </section>
+
+    <section id="verification" aria-labelledby="verification-title">
+      <h2 id="verification-title">Покриття аудиту</h2>
+      <div class="columns">
+        <div class="checks">
+          <h3>Що перевірено</h3>
+          <ul>
+            <li>Rules, Firebase Auth, HTTP і тригери Functions, відновлення Android, спільні розклади, вкладення, синхронізація, видалення, гості, кеш, сповіщення, телеметрія, Hosting, OTA, середовища та CI.</li>
+            <li>Локальні емулятори Firestore і Storage, проєкт <code>demo-planit-release</code>, 8 із 8 наявних тестів правил. Перевірялися права різних UID, застаріла версія, позначка видалення, вкладення й поширення.</li>
+            <li>Functions, синтаксис і 39 із 39 тестів. Цільова група застосунку, 382 із 383. Не пройшов тест монтування початкового екрана через помилку завантаження <code>AppButton</code> у тесті.</li>
+            <li>Повний набір застосунку, 1204 із 1226. Решта 22 збої у тестах запуску, навігації, редагування часу та web-стилів. Усі запуски зроблено до створення звіту.</li>
+            <li>Дві перевірки npm за lock-файлами. Обмежена перевірка Git за іменами файлів та типовими маркерами приватних ключів і service account JSON не виявила збігів, окрім шаблону <code>.env.example</code> за іменем.</li>
+          </ul>
+        </div>
+        <div class="checks">
+          <h3>Межі перевірки</h3>
+          <ul>
+            <li>Firebase production і dev, реальні акаунти, фактичні правила в хмарі, IAM, журнали, резерви, App Check enforcement та керовані налаштування консолей залишилися поза перевіркою.</li>
+            <li>Аудит був статичним із запуском наявних локальних тестів. Релізні APK/AAB, iOS-артефакт, живий клієнт і перевірка відновлення з хмарної копії не запускались.</li>
+            <li>Граф Graphify був від старішого коміту. Через помилку запуску CLI використано читання локального графа, а висновки звірено безпосередньо з поточними файлами.</li>
+            <li>Результати npm і локальні тести описують стан на момент аудиту. Пріоритети у звіті ґрунтуються на можливих наслідках і наявних доказах.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+  </main>
+  <footer class="wrap"><a href="#top">На початок звіту</a></footer>
+</body>
+</html>

@@ -32,7 +32,7 @@ export default function ScheduleEditorScreen({ route: propsRoute, onFinish }) {
   const route = useRoute();
   const insets = useSafeAreaInsets();
   const params = route.params || propsRoute?.params || {};
-  const { scheduleId, isInitialSetup, isNew } = params;
+  const { scheduleId, isInitialSetup, isNew, section } = params;
   const { global, schedules, schedule: currentActiveSchedule, lang } = useScheduleData();
   const dialog = useAppDialog();
   const { setData, setGlobalDraft, addSchedule } = useScheduleActions();
@@ -191,6 +191,18 @@ export default function ScheduleEditorScreen({ route: propsRoute, onFinish }) {
     const { y, height } = event.nativeEvent.layout;
     setStickyLayout((prev) => prev[key]?.y === y && prev[key]?.height === height ? prev : { ...prev, [key]: { y, height } });
   };
+  // A link to the reminders lands on them instead of the top of the page, once per visit.
+  const scrollRef = useRef(null);
+  const openReminders = section === 'reminders';
+  const remindersShown = useRef(false);
+  useEffect(() => {
+    const column = split ? stickyLayout.first : stickyLayout.second;
+    if (!openReminders || remindersShown.current || !column || !stickyLayout.preferences) return;
+    remindersShown.current = true;
+    scrollRef.current?.scrollTo({ y: Math.max(0, column.y + stickyLayout.preferences.y - 16), animated: false });
+    navigation.setParams({ section: undefined });
+  }, [openReminders, split, stickyLayout, navigation]);
+
   const overviewShift = useMemo(() => {
     const { first, second, overview, slots } = stickyLayout;
     const column = split ? first : second;
@@ -208,6 +220,11 @@ export default function ScheduleEditorScreen({ route: propsRoute, onFinish }) {
     : getScheduleDisplayName(targetSchedule, lang, t('settings.schedule_editor.edit_schedule', lang));
   const nestedSchedule = route.name === 'ScheduleEditorScreen' && (isNew || scheduleId);
   const editorProps = { value: localData, onChange: setLocalData, themeColors, lang };
+  const preferences = (
+    <View onLayout={measureSticky('preferences')}>
+      <SchedulePreferencesEditor {...editorProps} reminderOpen={openReminders} />
+    </View>
+  );
   const timeProps = { ...editorProps, mode, slotLessons, confirm: dialog.confirm };
   const dayOverview = (
     // The page colour behind it hides the rows passing underneath while it stays in view.
@@ -242,6 +259,7 @@ export default function ScheduleEditorScreen({ route: propsRoute, onFinish }) {
           parentTitle={nestedSchedule ? t('settings.layer.schedules', lang) : undefined}
           onBack={embedded && nestedSchedule ? () => navigation.popTo('ScheduleSwitcher') : undefined} />
         <Animated.ScrollView
+          ref={scrollRef}
           style={Platform.OS === 'web' && !embedded && {
             '--planit-scrollbar-top': `${headerHeight}px`,
             '--planit-scrollbar-bottom': `${bottomBarHeight}px`,
@@ -255,7 +273,7 @@ export default function ScheduleEditorScreen({ route: propsRoute, onFinish }) {
           <View style={split && styles.column} onLayout={measureSticky('first')}>
             <ScheduleIdentityEditor {...editorProps} />
             <ScheduleCycleEditor {...editorProps} />
-            {split && <SchedulePreferencesEditor {...editorProps} />}
+            {split && preferences}
             {split && dayOverview}
           </View>
           <View style={split && styles.column} onLayout={measureSticky('second')}>
@@ -263,7 +281,7 @@ export default function ScheduleEditorScreen({ route: propsRoute, onFinish }) {
             <View onLayout={measureSticky('slots')}>
               <ScheduleTimeEditor {...timeProps} section="slots" title={t('settings.sections.time_management', lang)} />
             </View>
-            {!split && <SchedulePreferencesEditor {...editorProps} />}
+            {!split && preferences}
           </View>
         </Animated.ScrollView>
       </KeyboardAvoidingView>

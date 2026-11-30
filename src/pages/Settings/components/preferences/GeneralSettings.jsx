@@ -1,4 +1,5 @@
 import React from 'react';
+import { StyleSheet } from 'react-native';
 import SettingsScreenLayout from '../../../../layouts/SettingsScreenLayout';
 import { useSettingsPresentation } from '../../../../layouts/SettingsPresentationContext';
 import SettingsGroup from '../../../../components/ui/SettingsKit/SettingsGroup';
@@ -15,7 +16,7 @@ export default function GeneralSettings() {
   const { lang } = useScheduleData();
   const { rows, themeColors } = useGeneralSettingsRows();
   return (
-    <SettingsScreenLayout>
+    <SettingsScreenLayout contentContainerStyle={styles.content}>
       {embedded && <LanguageOptions />}
       {embedded && <SidebarOptions />}
       <SettingsGroup title={embedded ? t('settings.layer.behaviour', lang) : undefined} themeColors={themeColors}>
@@ -26,3 +27,7 @@ export default function GeneralSettings() {
     </SettingsScreenLayout>
   );
 }
+
+const styles = StyleSheet.create({
+  content: { paddingHorizontal: 16 },
+});

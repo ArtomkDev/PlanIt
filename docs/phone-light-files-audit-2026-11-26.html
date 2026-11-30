@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PlanIt · Телефон, світла тема, файли</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #15262d;
+      --muted: #41555d;
+      --canvas: #eff4f4;
+      --paper: #fff;
+      --line: #c9dada;
+      --teal: #07595a;
+      --teal-soft: #d9eeeb;
+      --amber: #78400c;
+      --amber-soft: #fbead5;
+      font: 16px/1.55 system-ui, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--canvas); color: var(--ink); }
+    a { color: var(--teal); text-underline-offset: .2em; }
+    a:focus-visible { outline: 2px solid currentColor; outline-offset: 4px; }
+    .frame { width: min(100% - 2rem, 72rem); margin-inline: auto; }
+    .hero { padding-block: clamp(2rem, 5vw, 5rem); background: #073b41; color: #fff; }
+    .hero p { max-width: 59ch; color: #d9eeeb; margin: .75rem 0 0; }
+    h1, h2, h3 { line-height: 1.15; margin: 0; text-wrap: balance; }
+    h1 { font-size: clamp(2rem, 5vw, 4rem); margin-top: .4rem; }
+    h2 { font-size: clamp(1.45rem, 2.6vw, 2.05rem); }
+    h3 { font-size: 1.14rem; }
+    nav ul { display: flex; flex-wrap: wrap; gap: .65rem 1.15rem; padding: 0; list-style: none; }
+    main { padding-block: .6rem 3rem; }
+    section { margin-block: 2rem; scroll-margin-top: 1rem; }
+    ol, ul { padding-inline-start: 1.4rem; }
+    li + li { margin-top: .35rem; }
+    nav li + li { margin-top: 0; }
+    .matrix { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); gap: .8rem; padding: 0; list-style: none; }
+    .matrix li, article { background: var(--paper); border: 1px solid var(--line); border-radius: .8rem; padding: 1rem 1.15rem; }
+    .matrix li + li { margin-top: 0; }
+    .matrix strong, .matrix span { display: block; }
+    .matrix span, .note, .source { color: var(--muted); }
+    .findings { display: grid; gap: .8rem; padding: 0; list-style: none; }
+    .findings > li { margin-top: 0; }
+    .finding-head { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .7rem; }
+    .tag { font-size: .8rem; font-weight: 700; color: var(--teal); background: var(--teal-soft); padding: .16rem .48rem; border-radius: .35rem; white-space: nowrap; }
+    .p1 { color: var(--amber); background: var(--amber-soft); }
+    dl { margin-bottom: .75rem; }
+    dt { font-weight: 700; }
+    dd { margin: 0 0 .6rem; }
+    .source { font-size: .9rem; margin-bottom: 0; }
+    code { overflow-wrap: anywhere; font: .88em/1.5 ui-monospace, monospace; }
+    @media (min-width: 43rem) {
+      dl { display: grid; grid-template-columns: 7.5rem 1fr; gap: .35rem .6rem; }
+      dd { margin-bottom: 0; }
+    }
+    @media print {
+      :root { --canvas: white; }
+      .hero { padding-block: 1rem; background: white; color: black; }
+      .hero p { color: black; }
+      nav { display: none; }
+      article { break-inside: avoid; }
+    }
+  </style>
+</head>
+<body>
+  <header class="hero">
+    <div class="frame">
+      <time datetime="2026-11-26">26 листопада 2026</time>
+      <h1>Телефон, світла тема й файли</h1>
+      <p>П’ятий прохід за день: розклад і перегляд заняття на ширині телефона 375 px, контраст світлої теми, екрани «Оформлення» й «Файли», а також терміни в українських текстах.</p>
+    </div>
+  </header>
+  <main class="frame">
+    <nav aria-label="Зміст звіту">
+      <ul>
+        <li><a href="#findings">Знахідки й виправлення</a></li>
+        <li><a href="#clean">Перевірено без проблем</a></li>
+        <li><a href="#left">Не змінено</a></li>
+        <li><a href="#verification">Повторна перевірка</a></li>
+      </ul>
+    </nav>
+
+    <section id="findings">
+      <h2>Знахідки й виправлення</h2>
+      <ol class="findings">
+        <li><article id="sheet-height">
+          <header class="finding-head"><span class="tag p1">P1</span><h3>Кнопки заняття виходили за край екрана телефона</h3></header>
+          <dl>
+            <dt>Було</dt><dd>Під час першого відкриття заняття після запуску аркуш закінчувався на 35 px нижче екрана. Кнопки «Редагувати», «Перенести» й «Видалити» були обрізані. Аркуш відкривався з приблизною висотою, а точна висота з’являлася вже під час анімації, і аркуш її не застосовував.</dd>
+            <dt>Виправлено</dt><dd>Якщо висота аркуша змінюється, поки він відкритий, спільний <code>BottomSheet</code> переходить до нової висоти. Це стосується всіх аркушів, що визначають висоту за вмістом. Незмінна висота аркуш не рухає.</dd>
+            <dt>Перевірено</dt><dd>На 375 × 812 перше відкриття «Технологія інтернет речей» після перезавантаження: аркуш закінчується на 812 px, кнопки на 800 px. Тест перевіряє один перехід до нової висоти й відсутність зайвих.</dd>
+          </dl>
+          <p class="source"><code>src/components/ui/BottomSheet.jsx</code> · <code>tests/bottomSheetPresentation.test.cjs</code></p>
+        </article></li>
+        <li><article id="week-chip">
+          <header class="finding-head"><span class="tag">P2</span><h3>Мітку «Тиждень 1» у світлій темі майже не видно</h3></header>
+          <dl>
+            <dt>Було</dt><dd>У завданнях мітка тижня мала колір розкладу на світлому відтінку того самого кольору. Контраст 1,79 : 1 при 11 px, а потрібно щонайменше 4,5 : 1.</dd>
+            <dt>Виправлено</dt><dd>Логіку, яка вже робила акцентний колір читабельним, винесено в <code>getReadableTextColor</code>. Мітка бере найближчий до кольору розкладу відтінок із потрібним контрастом. У темній темі колір не змінюється.</dd>
+            <dt>Перевірено</dt><dd>У браузері 4,55 : 1. Тест перебирає всі кольори розкладу у світлій, темній та OLED-темі.</dd>
+          </dl>
+          <p class="source"><code>src/config/themes.js</code> · <code>src/pages/Tasks/Tasks.jsx</code></p>
+        </article></li>
+        <li><article id="fallback-letter">
+          <header class="finding-head"><span class="tag">P3</span><h3>Іконка розкладу показувала дужку замість літери</h3></header>
+          <dl>
+            <dt>Було</dt><dd>Розклад без іконки показує першу літеру назви. Для «[DEV] ІПЗ-23…» це була «[», для ««Основи» права» — лапка.</dd>
+            <dt>Виправлено</dt><dd>Береться перша літера або цифра: «D», «О», «1» для «📚 11-Б».</dd>
+          </dl>
+          <p class="source"><code>src/components/ScheduleIcon.jsx</code></p>
+        </article></li>
+        <li><article id="files-screen">
+          <header class="finding-head"><span class="tag">P3</span><h3>Екран «Файли» для гостя</h3></header>
+          <dl>
+            <dt>Було</dt><dd>Гість бачив «0 у хмарі · 0 лише на пристрої», хоча хмари в нього немає. Підказка поля пошуку була жирною й темною, як уже введений текст. Зона перетягування двічі казала «Перетягніть», а під час перетягування писала «Відпустіть, щоб завантажити», хоча файл гостя залишається на пристрої.</dd>
+            <dt>Виправлено</dt><dd>Гість бачить «N файлів» з правильною множиною. Пошук має звичайну вагу шрифту. Тексти: «Фото, документи або текстові файли.» і «Відпустіть, щоб додати».</dd>
+          </dl>
+          <p class="source"><code>src/pages/Settings/components/FileLibraryScreen.jsx</code></p>
+        </article></li>
+        <li><article id="upload-terms">
+          <header class="finding-head"><span class="tag">P3</span><h3>«Завантажити» без уточнення</h3></header>
+          <dl>
+            <dt>Було</dt><dd>Чотири тексти вживали «завантажити» і для передавання в хмару, і для збереження на пристрій, усупереч правилам термінів проєкту.</dd>
+            <dt>Виправлено</dt><dd>«Файли завантажуються в хмару…», «Інші файли зберігаються на пристрій.», «…або збережіть файл на пристрій.», «Дочекайтеся, поки вкладення завантажиться в хмару.». Тексти «Не вдалося завантажити…» про отримання даних залишено.</dd>
+          </dl>
+          <p class="source"><code>src/locales/uk.js</code></p>
+        </article></li>
+      </ol>
+    </section>
+
+    <section id="clean">
+      <h2>Перевірено без проблем</h2>
+      <ul>
+        <li><strong>Розклад на телефоні.</strong> Смуга днів, картки занять і перерви, автоматичний вибір наступного дня із заняттями.</li>
+        <li><strong>Світла тема.</strong> Окрім мітки тижня, сітка тижня й список завдань проходять перевірку контрасту.</li>
+      </ul>
+    </section>
+
+    <section id="left">
+      <h2>Не змінено</h2>
+      <ul>
+        <li>В «Оформленні» немає варіанта «Як у системі». Код частково розпізнає таке значення, але багато екранів читають тему напряму, тож це окрема зміна з великою зоною впливу.</li>
+        <li>Іконка розкладу з літерою має контраст близько 2 : 1 у світлій темі. Вона прихована від програм зчитування й завжди стоїть поруч із назвою, тому це декоративний елемент.</li>
+      </ul>
+    </section>
+
+    <section id="verification">
+      <h2>Повторна перевірка</h2>
+      <ul>
+        <li>Усі 1270 тестів основного пакета пройшли. Окремо пройшли <code>npm.cmd run test:web</code> і <code>npm.cmd run locales:check</code>.</li>
+        <li>Браузер: 375 × 812 для аркуша заняття, 800 × 600 у світлій темі для завдань, розкладу й файлів. Панель браузера була прихована, тому анімації сповільнювалися. Висоту аркуша виміряно після завершення анімації.</li>
+      </ul>
+    </section>
+  </main>
+</body>
+</html>

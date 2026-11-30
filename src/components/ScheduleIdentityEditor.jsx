@@ -23,7 +23,7 @@ export default function ScheduleIdentityEditor({ value, onChange, themeColors, l
       <SettingsGroup title={t('settings.sections.general', lang)} themeColors={themeColors}>
         <View style={styles.nameField}>
           <Text style={[styles.label, { color: themeColors.textColor2 }]}>{t('common.schedule_name', lang)}</Text>
-          <TextInput accessibilityLabel={t('settings.schedule_editor.enter_name', lang)} value={value.name}
+          <TextInput accessibilityLabel={t('common.schedule_name', lang)} value={value.name}
             onChangeText={name => onChange({ ...value, name })} maxLength={40} returnKeyType="done"
             autoComplete="off" textContentType="none" placeholder={defaultName}
             placeholderTextColor={themeColors.textColor2}

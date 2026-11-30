@@ -1,9 +1,10 @@
 import React, { forwardRef } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { CONTROL_HEIGHT, PRESSED_OPACITY, RADIUS, SPACE, TYPE } from '../../config/uiTokens';
 import { toAriaKeyShortcuts } from '../../utils/keyShortcuts';
 import { KeyCaps } from './HoverTip';
+import SelectionButton, { isSelectionRole } from './SelectionButton';
 
 export const MENU_ITEM_ICON_SIZE = 20;
 const ICON_GAP = 10;
@@ -41,9 +42,10 @@ const MenuItem = forwardRef(function MenuItem({
 }, ref) {
   const showDot = dot || (iconOnly && badge > 0);
   const badgeLabel = formatBadge(badge);
+  const Component = isSelectionRole(accessibilityRole) && Platform.OS === 'web' ? SelectionButton : Pressable;
 
   return (
-    <Pressable
+    <Component
       {...rest}
       ref={ref}
       accessibilityRole={accessibilityRole}
@@ -93,7 +95,7 @@ const MenuItem = forwardRef(function MenuItem({
           </>
         );
       }}
-    </Pressable>
+    </Component>
   );
 });
 

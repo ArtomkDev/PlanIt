@@ -120,7 +120,7 @@ export default function KeyboardShortcutsSettings() {
   };
 
   return (
-    <SettingsScreenLayout>
+    <SettingsScreenLayout contentContainerStyle={styles.content}>
       <Text style={[styles.intro, { color: themeColors.textColor2 }]}>{t('settings.keyboard.hint', lang)}</Text>
       {KEY_BINDING_SCOPES.map(scope => (
         <SettingsGroup key={scope} title={t(`settings.keyboard.scopes.${scope}`, lang)} themeColors={themeColors}
@@ -202,6 +202,7 @@ function BindingRow({
 }
 
 const styles = StyleSheet.create({
+  content: { paddingHorizontal: SPACE.lg },
   intro: { ...TYPE.caption, paddingHorizontal: SPACE.lg, marginBottom: SPACE.lg },
   resetAll: { minHeight: CONTROL_HEIGHT.compact, paddingHorizontal: SPACE.sm },
   row: {

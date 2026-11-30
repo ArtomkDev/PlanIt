@@ -14,6 +14,13 @@ const REQUEST_TIMEOUT_MS = 12_000;
 // Only detects whether a restore key exists; this assertion is never sent.
 const PROBE_CHALLENGE = 'cGxhbml0LXJlc3RvcmUtcHJvYmU';
 let pendingSync = null;
+let credentialQueue = Promise.resolve();
+
+const runCredentialOperation = (run) => {
+  const operation = credentialQueue.then(run);
+  credentialQueue = operation.catch(() => {});
+  return operation;
+};
 
 const createRestoreCredentialError = (code, { rejected = false } = {}) => {
   const error = new Error(code);
@@ -79,7 +86,13 @@ const registerRestoreCredential = async (user) => {
   const state = await readState();
   if (state?.uid === user.uid && Date.now() - state.syncedAt < REFRESH_INTERVAL_MS) return;
 
-  const { options } = await requestRestoreCredentials({ action: 'registrationOptions' }, user);
+  let options;
+  try {
+    ({ options } = await requestRestoreCredentials({ action: 'registrationOptions' }, user));
+  } catch (error) {
+    if (error?.code === 'restore-credentials/recent-sign-in-required') return;
+    throw error;
+  }
   const registrationJson = await RestoreCredentials.create(JSON.stringify(options));
   if (registrationJson) {
     await requestRestoreCredentials({
@@ -93,17 +106,21 @@ const registerRestoreCredential = async (user) => {
 
 export const syncRestoreCredential = (user) => {
   if (!isSupported) return Promise.resolve();
-  if (!pendingSync) {
-    pendingSync = registerRestoreCredential(user).finally(() => { pendingSync = null; });
-  }
-  return pendingSync;
+  if (pendingSync?.uid === user.uid) return pendingSync.operation;
+  const operation = runCredentialOperation(() => registerRestoreCredential(user)).finally(() => {
+    if (pendingSync?.operation === operation) pendingSync = null;
+  });
+  pendingSync = { uid: user.uid, operation };
+  return operation;
 };
 
 export const clearRestoreCredential = async () => {
   if (!isSupported) return;
-  await pendingSync?.catch(() => {});
-  await writeState({});
-  await RestoreCredentials.clear();
+  pendingSync = null;
+  await runCredentialOperation(async () => {
+    await writeState({});
+    await RestoreCredentials.clear();
+  });
 };
 
 export const restoreSignIn = async () => {

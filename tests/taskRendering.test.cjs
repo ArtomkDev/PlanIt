@@ -40,6 +40,7 @@ const i18n = load(path.join(root, 'src/utils/i18n.js'), {});
 async function mountTasks(t, platform = 'android', {
   placement = 'bottom', otherSchedules = [], width = 1440, windowClass = 'large', reduceMotion = false, taskCount = 3, taskList,
 } = {}) {
+  const layout = { placement, width, windowClass };
   let patternRenders = 0, savedData, updateCount = 0;
   const animations = [];
   const PatternIcon = props => { patternRenders++; return React.createElement('PatternIcon', props); };
@@ -96,8 +97,8 @@ async function mountTasks(t, platform = 'android', {
     '../../context/AppDialogContext': { useAppDialog: () => ({ alert: async () => {} }) },
     '../../config/subjectIcons': { getIconComponent: () => PatternIcon },
     '../../hooks/useReducedMotionPreference': () => reduceMotion,
-    '../../hooks/useNavigationPlacement': { __esModule: true, default: () => placement },
-    '../../hooks/useWindowClass': { __esModule: true, default: () => ({ width, windowClass, isShort: false }) },
+    '../../hooks/useNavigationPlacement': { __esModule: true, default: () => layout.placement },
+    '../../hooks/useWindowClass': { __esModule: true, default: () => ({ width: layout.width, windowClass: layout.windowClass, isShort: false }) },
     '../../utils/haptics': { triggerHaptic() {} },
     '../../services/attachmentService': { resolveAttachmentList: () => [], normalizeAttachmentDraftList: value => value || [] },
     '../services/attachmentService': { normalizeAttachmentDraftList: value => value || [], deleteLocalAttachmentCaches: async () => {} },
@@ -119,6 +120,10 @@ async function mountTasks(t, platform = 'android', {
   return {
     tree, animations, patternRenders: () => patternRenders, savedSchedule: () => savedData.schedules[0],
     savedData: () => savedData, updateCount: () => updateCount,
+    async resize(nextLayout) {
+      Object.assign(layout, nextLayout);
+      await act(async () => tree.update(React.createElement(Tasks, { navigation: {} })));
+    },
     async applySavedSchedule() {
       data.schedule = savedData.schedules[0];
       data.schedules = savedData.schedules;
@@ -126,6 +131,23 @@ async function mountTasks(t, platform = 'android', {
     },
   };
 }
+
+test('resizing between panel and sheet keeps the current task editor mounted', async t => {
+  const tasks = await mountTasks(t, 'web', { placement: 'sidebar' });
+  await act(async () => tasks.tree.root.findAllByType('Gradient')[0].props.onPress());
+  const editor = tasks.tree.root.findByType('Editor');
+  assert.equal(editor.props.presentation, 'panel');
+
+  await tasks.resize({ placement: 'bottom', width: 390, windowClass: 'compact' });
+  assert.equal(tasks.tree.root.findByType('Editor'), editor);
+  assert.equal(editor.props.presentation, 'sheet');
+  assert.equal(editor.props.visible, true);
+
+  await tasks.resize({ placement: 'sidebar', width: 1440, windowClass: 'large' });
+  assert.equal(tasks.tree.root.findByType('Editor'), editor);
+  assert.equal(editor.props.presentation, 'panel');
+  assert.equal(editor.props.task.id, 'task-0');
+});
 
 test('task decorations reuse one icon per card and opening the editor preserves mounted card content', async t => {
   const tasks = await mountTasks(t, 'ios');
@@ -181,13 +203,25 @@ test('beside the sidebar task cards look as on a phone: the subject colour and i
 test('a task checkbox forwards its own entry to the schedule update', async t => {
   const tasks = await mountTasks(t);
   assert.equal(tasks.animations.length, 0, 'mounting tasks must not run layout animations');
-  const checkbox = tasks.tree.root.findAllByType('Button').find(button => button.props.accessibilityRole === 'checkbox');
+  const checkbox = tasks.tree.root.findAllByType('Pressable').find(button => button.props.accessibilityRole === 'checkbox');
   await act(async () => checkbox.props.onPress({ stopPropagation() {} }));
   assert.equal(tasks.savedSchedule().tasks[0].completed, true);
   assert.equal(tasks.savedSchedule().tasks[1].completed, undefined);
   assert.equal(tasks.savedSchedule().tasks[2].completed, undefined);
   await tasks.applySavedSchedule();
   assert.equal(tasks.animations.filter(animation => animation.duration === 230).length, 1, 'only the changed task animates its layout');
+});
+
+test('Space on the task checkbox updates the task once without activating its card', async t => {
+  const tasks = await mountTasks(t, 'web', { placement: 'sidebar' });
+  const checkbox = tasks.tree.root.findAllByType('Pressable').find(button => button.props.accessibilityRole === 'checkbox');
+  const event = { key: ' ', preventDefault() { this.defaultPrevented = true; }, stopPropagation() {} };
+  await act(async () => checkbox.props.onKeyDown(event));
+  assert.equal(tasks.savedSchedule().tasks[0].completed, true);
+  assert.equal(event.defaultPrevented, true);
+  await act(async () => checkbox.props.onKeyDown({ ...event, defaultPrevented: false, repeat: true }));
+  assert.equal(tasks.updateCount(), 1);
+  assert.equal(tasks.tree.root.findAllByType('Editor').length, 0);
 });
 
 test('Android tasks use the shared cached image pattern without mounting SVG decorations', async t => {

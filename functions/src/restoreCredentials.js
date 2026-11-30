@@ -12,17 +12,11 @@ import {
 import website from './website.generated.cjs';
 
 const RP_ID = new URL(website.WEBSITE_URL).hostname;
-// SHA-256 fingerprints published in the Digital Asset Links file: Play App
-// Signing, the development keystore in credentials/, and the upload key.
-const ANDROID_SIGNING_CERT_SHA256 = [
-  '88:14:E0:C8:18:35:85:57:C2:BD:12:82:9F:A4:11:B6:E1:F2:E5:07:38:2B:7D:D2:0B:4E:4E:D6:B6:BE:DA:5E',
-  'C2:42:8E:CF:D7:6A:86:EC:5E:95:70:EC:AF:EC:70:EE:36:6A:E2:3A:59:AE:A4:23:8F:82:D4:C5:6A:46:F6:16',
-  '84:78:40:2C:0E:73:64:2C:62:13:CB:A1:29:20:C4:91:5E:9F:02:EB:11:43:38:37:EE:86:24:8F:17:B3:4C:3A',
-];
-const EXPECTED_ORIGINS = ANDROID_SIGNING_CERT_SHA256.map((fingerprint) => (
-  'android:apk-key-hash:'
-  + Buffer.from(fingerprint.replaceAll(':', ''), 'hex').toString('base64url')
-));
+const PLAY_SIGNING_CERT = '88:14:E0:C8:18:35:85:57:C2:BD:12:82:9F:A4:11:B6:E1:F2:E5:07:38:2B:7D:D2:0B:4E:4E:D6:B6:BE:DA:5E';
+const DEV_SIGNING_CERT = 'C2:42:8E:CF:D7:6A:86:EC:5E:95:70:EC:AF:EC:70:EE:36:6A:E2:3A:59:AE:A4:23:8F:82:D4:C5:6A:46:F6:16';
+const signingCert = process.env.GCLOUD_PROJECT === 'planitflow-dev' ? DEV_SIGNING_CERT : PLAY_SIGNING_CERT;
+const EXPECTED_ORIGIN = 'android:apk-key-hash:'
+  + Buffer.from(signingCert.replaceAll(':', ''), 'hex').toString('base64url');
 const SUPPORTED_ALGORITHM_IDS = [-7, -257];
 const CHALLENGES_COLLECTION = '_internalRestoreCredentialChallenges';
 const CREDENTIALS_COLLECTION = '_internalRestoreCredentials';
@@ -31,7 +25,11 @@ const CHALLENGE_TTL_MS = 5 * 60 * 1000;
 const CREDENTIAL_TTL_MS = 400 * 24 * 60 * 60 * 1000;
 const MAX_WEBAUTHN_USER_ID_BYTES = 64;
 const MAX_CREDENTIAL_ID_LENGTH = 1024;
+const CREDENTIAL_ID_RE = /^[A-Za-z0-9_-]+$/;
 const DEVICE_ID_RE = /^[a-zA-Z0-9_-]{16,96}$/;
+const REQUEST_LIMIT_WINDOW_MS = 60_000;
+const MAX_REQUEST_BYTES = 32 * 1024;
+const MAX_ENROLLMENT_AUTH_AGE_SECONDS = 10 * 60;
 
 class RestoreCredentialError extends Error {
   constructor(status, code) {
@@ -46,11 +44,37 @@ const hashChallenge = (challenge) => createHash('sha256').update(challenge).dige
 const getBearerIdentity = async (request) => {
   const match = String(request.get('Authorization') || '').match(/^Bearer ([A-Za-z0-9._~-]+)$/);
   if (!match) throw new RestoreCredentialError(401, 'unauthenticated');
+  let identity;
   try {
-    return await getAuth().verifyIdToken(match[1], true);
+    identity = await getAuth().verifyIdToken(match[1], true);
   } catch {
     throw new RestoreCredentialError(401, 'invalid_firebase_token');
   }
+  if (!identity.email_verified || !Number.isInteger(identity.auth_time)) {
+    throw new RestoreCredentialError(403, 'verified_email_required');
+  }
+  const authAge = Math.floor(Date.now() / 1000) - identity.auth_time;
+  if (authAge < 0 || authAge > MAX_ENROLLMENT_AUTH_AGE_SECONDS) {
+    throw new RestoreCredentialError(403, 'recent_sign_in_required');
+  }
+  return identity;
+};
+
+const limitRequests = async (scope, limit) => {
+  const db = getFirestore();
+  const reference = db.collection(CHALLENGES_COLLECTION).doc(`limit-${hashChallenge(scope)}`);
+  const now = Date.now();
+  await db.runTransaction(async (transaction) => {
+    const snapshot = await transaction.get(reference);
+    const stored = snapshot.data();
+    const active = stored?.expiresAt.toMillis() > now;
+    const count = active ? stored.count : 0;
+    if (count >= limit) throw new RestoreCredentialError(429, 'too_many_requests');
+    transaction.set(reference, {
+      count: count + 1,
+      expiresAt: active ? stored.expiresAt : Timestamp.fromMillis(now + REQUEST_LIMIT_WINDOW_MS),
+    });
+  });
 };
 
 const storeChallenge = async (challenge, purpose, uid = null) => {
@@ -100,9 +124,12 @@ const readCredentialResponse = (body) => {
   if (
     !response
     || typeof response.id !== 'string'
-    || !response.id
     || response.id.length > MAX_CREDENTIAL_ID_LENGTH
+    || !CREDENTIAL_ID_RE.test(response.id)
+    || Buffer.from(response.id, 'base64url').toString('base64url') !== response.id
+    || !response.response
     || typeof response.response !== 'object'
+    || Array.isArray(response.response)
   ) {
     throw new RestoreCredentialError(400, 'restore_credential_invalid');
   }
@@ -137,7 +164,7 @@ const createRegistrationOptions = async (uid) => {
   return options;
 };
 
-const registerCredential = async (uid, body) => {
+const registerCredential = async ({ uid, auth_time: authTime, restoreAuthTime = authTime }, body) => {
   const response = readCredentialResponse(body);
   const deviceId = typeof body.deviceId === 'string' ? body.deviceId : '';
   if (!DEVICE_ID_RE.test(deviceId)) {
@@ -148,7 +175,7 @@ const registerCredential = async (uid, body) => {
   const { registrationInfo } = await verifyOrReject(() => verifyRegistrationResponse({
     response,
     expectedChallenge: challenge,
-    expectedOrigin: EXPECTED_ORIGINS,
+    expectedOrigin: EXPECTED_ORIGIN,
     expectedRPID: RP_ID,
     // Restore keys are created silently, without a user gesture.
     requireUserPresence: false,
@@ -161,11 +188,19 @@ const registerCredential = async (uid, body) => {
   const credentials = db.collection(CREDENTIALS_COLLECTION);
   const reference = credentials.doc(credential.id);
   const now = Date.now();
+  const enrolledAuthTime = Math.min(authTime, restoreAuthTime);
   await db.runTransaction(async (transaction) => {
-    const [existing, replaced] = await Promise.all([
+    const [existing, replaced, device, deleted, security] = await Promise.all([
       transaction.get(reference),
       transaction.get(credentials.where('uid', '==', uid).where('deviceId', '==', deviceId)),
+      transaction.get(db.doc(`users/${uid}/devices/${deviceId}`)),
+      transaction.get(db.doc(`deleted_accounts/${uid}`)),
+      transaction.get(db.doc(`account_security/${uid}`)),
     ]);
+    if (deleted.exists || device.data()?.status !== 'active' || !Number.isInteger(restoreAuthTime)
+      || enrolledAuthTime < (security.data()?.minAuthTime || 0)) {
+      throw new RestoreCredentialError(403, 'restore_device_unavailable');
+    }
     if (existing.exists && existing.data().uid !== uid) {
       throw new RestoreCredentialError(409, 'restore_credential_conflict');
     }
@@ -177,6 +212,7 @@ const registerCredential = async (uid, body) => {
       deviceId,
       publicKey: Buffer.from(credential.publicKey).toString('base64url'),
       counter: credential.counter,
+      enrolledAuthTime,
       createdAt: Timestamp.fromMillis(now),
       expiresAt: Timestamp.fromMillis(now + CREDENTIAL_TTL_MS),
     });
@@ -194,7 +230,6 @@ const createAuthenticationOptions = async () => {
 };
 
 const getRestorableUser = async (uid) => {
-  if ((await getFirestore().doc(`deleted_accounts/${uid}`).get()).exists) return null;
   try {
     return await getAuth().getUser(uid);
   } catch (error) {
@@ -208,7 +243,8 @@ const signInWithCredential = async (body) => {
   const challenge = readClientChallenge(response);
   await consumeChallenge(challenge, 'authentication');
 
-  const reference = getFirestore().collection(CREDENTIALS_COLLECTION).doc(response.id);
+  const db = getFirestore();
+  const reference = db.collection(CREDENTIALS_COLLECTION).doc(response.id);
   const snapshot = await reference.get();
   if (!snapshot.exists) {
     throw new RestoreCredentialError(401, 'restore_credential_unknown');
@@ -217,14 +253,15 @@ const signInWithCredential = async (body) => {
   const userHandle = typeof response.response.userHandle === 'string'
     ? Buffer.from(response.response.userHandle, 'base64url').toString('utf8')
     : '';
-  if (userHandle !== stored.uid) {
+  if (userHandle !== stored.uid || stored.expiresAt?.toMillis() <= Date.now()
+    || !stored.expiresAt || !DEVICE_ID_RE.test(stored.deviceId || '')) {
     throw new RestoreCredentialError(401, 'restore_credential_unknown');
   }
 
   const { authenticationInfo } = await verifyOrReject(() => verifyAuthenticationResponse({
     response,
     expectedChallenge: challenge,
-    expectedOrigin: EXPECTED_ORIGINS,
+    expectedOrigin: EXPECTED_ORIGIN,
     expectedRPID: RP_ID,
     credential: {
       id: snapshot.id,
@@ -237,19 +274,40 @@ const signInWithCredential = async (body) => {
   }));
 
   const user = await getRestorableUser(stored.uid);
-  if (!user) {
-    await reference.delete();
-    throw new RestoreCredentialError(401, 'restore_credential_unknown');
-  }
-  if (user.disabled) {
+  if (user?.disabled) {
     throw new RestoreCredentialError(403, 'user_disabled');
   }
-
-  await reference.update({
-    counter: authenticationInfo.newCounter,
-    lastUsedAt: Timestamp.now(),
+  const enrolledAt = stored.enrolledAuthTime == null
+    ? stored.createdAt?.toMillis()
+    : stored.enrolledAuthTime * 1000;
+  const validAfter = Date.parse(user?.tokensValidAfterTime);
+  const accepted = await db.runTransaction(async (transaction) => {
+    const [current, device, deleted, security] = await Promise.all([
+      transaction.get(reference),
+      transaction.get(db.doc(`users/${stored.uid}/devices/${stored.deviceId}`)),
+      transaction.get(db.doc(`deleted_accounts/${stored.uid}`)),
+      transaction.get(db.doc(`account_security/${stored.uid}`)),
+    ]);
+    const currentKey = current.data();
+    if (!currentKey || currentKey.uid !== stored.uid || currentKey.deviceId !== stored.deviceId
+      || currentKey.publicKey !== stored.publicKey || currentKey.counter !== stored.counter
+      || currentKey.createdAt?.toMillis() !== stored.createdAt?.toMillis()) return false;
+    if (!user || deleted.exists) {
+      transaction.delete(reference);
+      return false;
+    }
+    if (!user.emailVerified || device.data()?.status !== 'active' || !Number.isFinite(enrolledAt)
+      || (Number.isFinite(validAfter) && enrolledAt < validAfter)
+      || enrolledAt < (security.data()?.minAuthTime || 0) * 1000
+      || !(currentKey.expiresAt?.toMillis() > Date.now())) return false;
+    transaction.update(reference, {
+      counter: authenticationInfo.newCounter,
+      lastUsedAt: Timestamp.now(),
+    });
+    return true;
   });
-  return { customToken: await getAuth().createCustomToken(user.uid) };
+  if (!accepted) throw new RestoreCredentialError(401, 'restore_credential_unknown');
+  return { customToken: await getAuth().createCustomToken(user.uid, { restoreAuthTime: Math.floor(enrolledAt / 1000) }) };
 };
 
 export const restoreCredentials = onRequest(
@@ -257,6 +315,7 @@ export const restoreCredentials = onRequest(
     region: 'europe-west1',
     timeoutSeconds: 30,
     memory: '256MiB',
+    maxInstances: 10,
   },
   async (request, response) => {
     response.set('Cache-Control', 'no-store');
@@ -268,18 +327,25 @@ export const restoreCredentials = onRequest(
     }
 
     try {
+      if (request.rawBody?.length > MAX_REQUEST_BYTES) {
+        throw new RestoreCredentialError(413, 'request_too_large');
+      }
       const action = request.body?.action;
       let result;
       if (action === 'registrationOptions') {
         const { uid } = await getBearerIdentity(request);
+        await limitRequests(`registration:${uid}`, 12);
         result = { options: await createRegistrationOptions(uid) };
       } else if (action === 'register') {
-        const { uid } = await getBearerIdentity(request);
-        await registerCredential(uid, request.body);
+        const identity = await getBearerIdentity(request);
+        await limitRequests(`registration:${identity.uid}`, 12);
+        await registerCredential(identity, request.body);
         result = { registered: true };
       } else if (action === 'authenticationOptions') {
+        await limitRequests(`authentication:${request.ip || 'unknown'}`, 40);
         result = { options: await createAuthenticationOptions() };
       } else if (action === 'signIn') {
+        await limitRequests(`authentication:${request.ip || 'unknown'}`, 40);
         result = await signInWithCredential(request.body);
       } else {
         throw new RestoreCredentialError(400, 'action_invalid');

@@ -1473,7 +1473,7 @@ export const LEGAL_DOCUMENTS = {
           },
           {
             "type": "paragraph",
-            "text": "After verification, PlanIt creates a minimal irreversible deletion marker to block new writes from other signed-in devices. It then deletes known Firestore account subcollections, legacy schedule data, stored notifications and devices, every shared-schedule record owned by the account, and all objects below the account's Firebase Storage attachment path. The Firebase Authentication account is deleted only after those cloud steps succeed. A failed step is reported and the sign-in record is kept so cleanup can be retried instead of being reported as a false success."
+            "text": "After verification, PlanIt creates a minimal irreversible deletion marker to block account access and start server-side cleanup. The server removes Firestore account data, owned shared schedules, Android restore credentials, and files under the account's Firebase Storage attachment path. The Firebase Authentication account is deleted after the required cloud steps succeed. The server can retry failed cloud steps after you close the app."
           },
           {
             "type": "paragraph",
@@ -3678,7 +3678,7 @@ export const LEGAL_DOCUMENTS_UK = {
     "effectiveDate": "2026-07-24",
     "effectiveDateDisplay": "24 липня 2026 року",
     "version": "2.2",
-    "translationSourceHash": "cee8b495c5dde97435d08565b0ba7f5860a3f9d5858306687de8d4824d6c8a9c",
+    "translationSourceHash": "2f0b8afd0339cc4edd0a1d498e8911ccdfced99ced531f9f8a7c56384f8d0f62",
     "type": "delete",
     "effectiveDateLine": "Дата набрання чинності та останнього оновлення: 24 липня 2026 року",
     "sourceFile": "content/legal/uk/delete.mdx",
@@ -3749,7 +3749,7 @@ export const LEGAL_DOCUMENTS_UK = {
           },
           {
             "type": "paragraph",
-            "text": "Після підтвердження особи PlanIt створює мінімальний незворотний маркер видалення, який блокує нові записи з інших пристроїв, де виконано вхід. Далі видаляються відомі підколекції облікового запису у Firestore, застарілі дані розкладів, збережені сповіщення та пристрої, усі записи поширених розкладів, що належать обліковому запису, й усі об’єкти в його каталозі вкладень Firebase Storage. Обліковий запис Firebase Authentication видаляється лише після успішного завершення цих хмарних операцій. Якщо крок не вдався, застосунок повідомляє про помилку та зберігає запис для входу, щоб очищення можна було повторити, а не показує хибне повідомлення про успіх."
+            "text": "Після підтвердження особи PlanIt створює незворотний запис про видалення з мінімальним набором даних. Він блокує доступ до акаунта й запускає очищення на сервері. Сервер видаляє дані акаунта з Firestore, поширені розклади, ключі відновлення Android та файли в каталозі вкладень Firebase Storage. Запис Firebase Authentication видаляється після завершення обов’язкових хмарних операцій. Сервер може повторити невдалі кроки після того, як ви закриєте застосунок."
           },
           {
             "type": "paragraph",

@@ -33,6 +33,7 @@ export default function ResetDB() {
   const {
     guest,
     global,
+    schedules = [],
     isLoading,
     lang
   } = useScheduleData();
@@ -49,11 +50,11 @@ export default function ResetDB() {
   const [mode, accent] = global?.theme || ["light", "blue"];
   const themeColors = themes.getColors(mode, accent);
 
-  const handleAction = async (actionFn, confirmText) => {
+  const label = (key, params) => t(`settings.reset_db_screen.${key}`, lang, params);
+
+  const handleAction = async (actionFn, confirmText, title, msg) => {
     if (isResetting || isLoading) return;
     triggerHaptic("warning");
-    const title = t('settings.reset_db_screen.alert_title', lang);
-    const msg = t('settings.reset_db_screen.alert_msg', lang);
 
     const onConfirm = async () => {
       if (resettingRef.current) return;
@@ -92,20 +93,21 @@ export default function ResetDB() {
         {!!errorMsg && <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={{ color: themeColors.dangerColor }}>{errorMsg}</Text>}
         <SettingsGroup themeColors={themeColors}>
           <DangerActionRow
-            title={t(guest ? 'settings.reset_db_screen.button_text' : 'settings.reset_db_screen.reset_account_schedules', lang)}
-            description={t(guest ? 'settings.reset_db_screen.desc_reset_guest' : 'settings.reset_db_screen.desc_reset_account', lang)}
-            buttonText={t('common.reset', lang)}
-            onPress={() => handleAction(resetApplication, t('common.reset', lang))}
+            title={label(guest ? 'button_text' : 'reset_account_schedules')}
+            description={label(guest ? 'desc_reset_guest' : 'desc_reset_account')}
+            buttonText={t('common.delete', lang)}
+            onPress={() => handleAction(resetApplication, t('common.delete', lang),
+              label(guest ? 'confirm_guest_title' : 'confirm_account_title'), label('confirm_moved', { count: schedules.length }))}
             isLoading={isResetting}
             disabled={isLoading}
             themeColors={themeColors}
           />
           {!guest && (
             <DangerActionRow
-              title={t('settings.reset_db_screen.delete_guest_schedules', lang)}
-              description={t('settings.reset_db_screen.desc_delete_guest', lang)}
+              title={label('delete_guest_schedules')}
+              description={label('desc_delete_guest')}
               buttonText={t('common.wipe', lang)}
-              onPress={() => handleAction(handleResetBoth, t('common.wipe', lang))}
+              onPress={() => handleAction(handleResetBoth, t('common.wipe', lang), label('confirm_wipe_title'), label('confirm_wipe_msg'))}
               isLoading={isResetting}
               disabled={isLoading}
               themeColors={themeColors}

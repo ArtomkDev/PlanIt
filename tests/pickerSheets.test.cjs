@@ -37,7 +37,8 @@ const flatten = style => Object.assign({}, ...[].concat(style).flat(Infinity).fi
 const stub = name => ({ __esModule: true, default: name });
 const reactNative = {
   StyleSheet: { create: value => value, hairlineWidth: 1 },
-  Text: 'Text', View: 'View', TouchableOpacity: 'TouchableOpacity',
+  Text: 'Text', View: 'View', TouchableOpacity: 'TouchableOpacity', Pressable: 'Pressable',
+  Platform: { OS: 'android' },
   useWindowDimensions: () => ({ width: 1440, height: 900 }),
   PanResponder: { create: () => ({ panHandlers: {} }) },
   Animated: {

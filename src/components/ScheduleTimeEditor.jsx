@@ -277,7 +277,8 @@ export default function ScheduleTimeEditor({
   const renderSlot = (slot, index) => {
     const outside = slot.overflow;
     const badge = (
-      <View style={[styles.badge, { backgroundColor: outside ? themeColors.dangerSoft : themeColors.accentSoft }]}>
+      <View accessible accessibilityLabel={copy('slot', { number: slot.number })}
+        style={[styles.badge, { backgroundColor: outside ? themeColors.dangerSoft : themeColors.accentSoft }]}>
         <Text style={[styles.badgeText, { color: outside ? errorColor : themeColors.accentTextColor }]}>{slot.number}</Text>
       </View>
     );
@@ -338,8 +339,8 @@ export default function ScheduleTimeEditor({
           <>
             <View style={styles.row}>
               {badge}
-              <Text style={[styles.slotTitle, { color: themeColors.textColor }]} numberOfLines={1}>{copy('slot', { number: slot.number })}</Text>
               {lessons}
+              <View style={styles.spacer} />
               {remove}
             </View>
             <View style={[styles.row, styles.wrapRow]}>
@@ -471,9 +472,8 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   wrapRow: { flexWrap: 'wrap' },
   spacer: { flexGrow: 1 },
-  badge: { width: 30, height: 30, borderRadius: RADIUS.pill, alignItems: 'center', justifyContent: 'center' },
-  badgeText: { fontSize: 14, fontWeight: '700', fontVariant: ['tabular-nums'] },
-  slotTitle: { flexShrink: 1, flexGrow: 1, minWidth: 0, fontSize: 16, fontWeight: '700' },
+  badge: { width: 32, height: 32, borderRadius: RADIUS.small, alignItems: 'center', justifyContent: 'center' },
+  badgeText: { fontSize: 15, fontWeight: '700', fontVariant: ['tabular-nums'] },
   times: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   dash: { fontSize: 16 },
   timeButton: { minWidth: 68, minHeight: CONTROL_HEIGHT.md, borderRadius: RADIUS.control, borderWidth: StyleSheet.hairlineWidth, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 10 },
@@ -483,8 +483,8 @@ const styles = StyleSheet.create({
   stepper: { flexDirection: 'row', alignItems: 'center', minHeight: CONTROL_HEIGHT.md, borderWidth: StyleSheet.hairlineWidth, borderRadius: RADIUS.control, paddingHorizontal: 4 },
   numberInput: { width: 40, fontSize: 16, fontWeight: '600', textAlign: 'center', paddingVertical: 8, fontVariant: ['tabular-nums'] },
   unit: { fontSize: 13, marginRight: 2 },
-  breakRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 6, paddingLeft: 26, paddingRight: 12 },
-  connector: { position: 'absolute', left: 26, top: 0, bottom: 0, width: 2, borderRadius: 1 },
+  breakRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 6, paddingLeft: 27, paddingRight: 12 },
+  connector: { position: 'absolute', left: 27, top: 0, bottom: 0, width: 2, borderRadius: 1 },
   breakText: { flexGrow: 1, flexShrink: 1, paddingLeft: 14, gap: 2 },
   breakLabel: { fontSize: 14, fontWeight: '600' },
   addSlot: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 60, marginTop: 10, marginBottom: 12, paddingHorizontal: 14, paddingVertical: 10, borderWidth: 1, borderStyle: 'dashed', borderRadius: RADIUS.surface },

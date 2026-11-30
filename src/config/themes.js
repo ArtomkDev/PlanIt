@@ -4,11 +4,11 @@ export const getTextOnAccent = (accentColor) => {
   return tinycolor.mostReadable(accentColor, ['#FFFFFF', '#111827'], { includeFallbackColors: true }).toHexString();
 };
 
-const getAccentTextColor = (accentColor, theme) => {
-  const backgrounds = [theme.backgroundColor, theme.backgroundColor2, theme.backgroundColor3, theme.backgroundColor4];
+// The closest shade of a color that keeps 4.5:1 text contrast on every given background.
+export const getReadableTextColor = (accentColor, backgrounds, textColor) => {
   const readable = color => backgrounds.every(background => tinycolor.readability(color, background) >= 4.5);
   if (readable(accentColor)) return accentColor;
-  const adjust = tinycolor(theme.textColor).isLight() ? 'lighten' : 'darken';
+  const adjust = tinycolor(textColor).isLight() ? 'lighten' : 'darken';
   let lower = 0;
   let upper = 100;
   for (let step = 0; step < 8; step += 1) {
@@ -18,6 +18,9 @@ const getAccentTextColor = (accentColor, theme) => {
   }
   return tinycolor(accentColor)[adjust](upper).toHexString();
 };
+
+const getAccentTextColor = (accentColor, theme) => getReadableTextColor(accentColor,
+  [theme.backgroundColor, theme.backgroundColor2, theme.backgroundColor3, theme.backgroundColor4], theme.textColor);
 
 const themes = {
   light: {

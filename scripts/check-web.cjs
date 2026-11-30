@@ -76,7 +76,8 @@ async function checkExport(origin) {
     await preview.body.cancel();
     for (const route of ['/', '/auth', '/password-reset', '/settings/about', '/share/DEPLOYTEST123']) {
       const response = await get(route);
-      assert.match(response.headers.get('cache-control'), /no-cache/);
+      assert.match(response.headers.get('cache-control'), route === '/password-reset' ? /no-store/ : /no-cache/);
+      assert.match(response.headers.get('content-security-policy'), /frame-ancestors 'none'/);
       assert.match(response.headers.get('x-robots-tag'), /noindex/);
       assert.equal(digest(Buffer.from(await response.arrayBuffer())), release.files['index.html'], `${route}: SPA shell`);
     }

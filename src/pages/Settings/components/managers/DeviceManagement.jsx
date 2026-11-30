@@ -2,8 +2,8 @@ import React, { useEffect, useRef, useState } from "react";
 import { View, Text, StyleSheet } from "react-native";
 import { Monitor, DeviceMobile, SignOut, X } from "phosphor-react-native";
 import { collection, onSnapshot } from "firebase/firestore";
-import { removeDevice, removeAllOtherDevices, getDeviceId } from "../../../../utils/deviceService";
-import { useScheduleData } from "../../../../context/ScheduleProvider";
+import { removeDevice, revokeAllDeviceSessions, getDeviceId } from "../../../../utils/deviceService";
+import { useScheduleActions, useScheduleData } from "../../../../context/ScheduleProvider";
 import { useAppDialog } from "../../../../context/AppDialogContext";
 import SettingsScreenLayout from "../../../../layouts/SettingsScreenLayout";
 import { useSettingsPresentation } from "../../../../layouts/SettingsPresentationContext";
@@ -18,6 +18,7 @@ import { formatDeviceActivity, getDeviceActivity, getDevicePresentation } from "
 
 export default function DeviceManager() {
   const { user, global, lang } = useScheduleData();
+  const { setData } = useScheduleActions();
   const dialog = useAppDialog();
   const [devices, setDevices] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -75,8 +76,12 @@ export default function DeviceManager() {
     setPending(device?.id || "all");
     setError(null);
     try {
-      if (device) await removeDevice(user.uid, device.id);
-      else await removeAllOtherDevices(user.uid);
+      if (device) {
+        await removeDevice(user.uid, device.id);
+      } else {
+        await setData((data) => data, { persistLocally: true });
+        await revokeAllDeviceSessions(user.uid);
+      }
     } catch {
       setError("logout_error");
     } finally {
@@ -201,15 +206,15 @@ export default function DeviceManager() {
             {current && renderSection(label("current_device"), [current])}
             {others.length > 0 && renderSection(label("other_devices"), others)}
             {!devices.length && !error && <Text style={[styles.metadata, { color: colors.textColor2 }]}>{label("empty")}</Text>}
-            {others.length > 0 && (
+            {user && (
               <AppButton
                 variant="dangerSoft"
                 size="lg"
                 fullWidth
                 icon={SignOut}
                 themeColors={colors}
-                label={label("logout_all_others")}
-                accessibilityLabel={label('logout_all_others')}
+                label={label("logout_all")}
+                accessibilityLabel={label('logout_all')}
                 disabled={!!pending}
                 loading={pending === "all"}
                 onPress={() => confirmSignOut(null)}

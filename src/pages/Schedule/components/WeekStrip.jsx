@@ -1,5 +1,5 @@
 import React, { useCallback, useLayoutEffect, useMemo, useState } from "react";
-import { StyleSheet, TouchableOpacity, View } from "react-native";
+import { Platform, StyleSheet, TouchableOpacity, View } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Reanimated, {
   cancelAnimation, Easing, interpolateColor, ReduceMotion, runOnJS, runOnUI,
@@ -80,7 +80,15 @@ const WeekRow = React.memo(({ week, offset, camera, width, progress, weekTransit
     };
   });
   return (
-    <Reanimated.View collapsable={false} style={[styles.row, active ? styles.currentRow : styles.bufferRow, rowStyle]} pointerEvents={active ? "auto" : "none"} accessibilityElementsHidden={!active} importantForAccessibility={active ? "auto" : "no-hide-descendants"} aria-hidden={!active}>
+    <Reanimated.View
+      collapsable={false}
+      style={[styles.row, active ? styles.currentRow : styles.bufferRow, rowStyle]}
+      pointerEvents={active ? "auto" : "none"}
+      accessibilityElementsHidden={!active}
+      importantForAccessibility={active ? "auto" : "no-hide-descendants"}
+      aria-hidden={!active}
+      {...(Platform.OS === "web" ? { inert: !active } : {})}
+    >
       <Reanimated.View pointerEvents="none" style={[styles.accent, { backgroundColor: colors.accentColor }, accentStyle]} />
       {names.map((name, index) => (
         <DayButton key={index} number={firstDay + index} name={name} locale={locale} today={today} selected={selected === firstDay + index} hasClasses={hasClassesOn(firstDay + index)} progress={progress} weekTransition={weekTransition} weekProgress={weekProgress} colors={colors} onSelect={onSelect} />

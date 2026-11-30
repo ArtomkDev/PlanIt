@@ -2,6 +2,7 @@ import React, { forwardRef } from "react";
 import { TouchableOpacity, Text, StyleSheet, View, Platform } from "react-native";
 import { CaretRight } from "phosphor-react-native";
 import { triggerHaptic } from "../../../utils/haptics";
+import SelectionButton, { isSelectionRole } from "../SelectionButton";
 
 const isAndroid = Platform.OS === "android";
 
@@ -28,8 +29,10 @@ const SettingsRow = forwardRef(function SettingsRow({
   accessibilityState,
   rightContentPointerEvents = "auto",
   valuePosition = "trailing",
+  wrapRightContent = false,
 }, ref) {
-  const Component = onPress ? TouchableOpacity : View;
+  const checkable = Platform.OS === 'web' && isSelectionRole(accessibilityRole);
+  const Component = onPress ? (checkable ? SelectionButton : TouchableOpacity) : View;
 
   const mainColor = danger ? themeColors.dangerColor : themeColors.textColor;
   const calculatedIconColor = iconColor || (danger ? themeColors.dangerColor : themeColors.accentColor);
@@ -69,6 +72,7 @@ const SettingsRow = forwardRef(function SettingsRow({
       } : {})}
       style={[
         styles.row,
+        wrapRightContent && styles.wrappingRow,
         disabled && styles.disabled,
         isAndroid ? {
           backgroundColor: themeColors.backgroundColor2,
@@ -81,10 +85,10 @@ const SettingsRow = forwardRef(function SettingsRow({
       onPress={onPress ? handlePress : undefined}
       onLongPress={onLongPress ? handleLongPress : undefined}
       delayLongPress={350}
-      activeOpacity={0.7}
+      activeOpacity={Component === TouchableOpacity ? 0.7 : undefined}
       disabled={disabled}
     >
-      <View style={styles.left}>
+      <View style={[styles.left, wrapRightContent && styles.wrappingLabel]}>
         {Icon && (
           <View style={[styles.iconContainer, { backgroundColor: calculatedIconBgColor }]}>
             <Icon size={20} color={calculatedIconColor} weight={iconWeight || "regular"} />
@@ -97,7 +101,7 @@ const SettingsRow = forwardRef(function SettingsRow({
         </View>
       </View>
 
-      <View style={styles.right} pointerEvents={rightContentPointerEvents}>
+      <View style={[styles.right, wrapRightContent && styles.wrappingControls]} pointerEvents={rightContentPointerEvents}>
         {rightContent || (valuePosition === "trailing" && !!value && <Text style={[styles.value, { color: themeColors.textColor2 }]}>{value}</Text>)}
         {showCaret && !!onPress && <CaretRight size={18} color={themeColors.textColor3 || "#aaa"} weight="bold"
           style={[styles.caret, resolvedAccessibilityState?.expanded && styles.caretExpanded]} />}
@@ -120,6 +124,9 @@ const styles = StyleSheet.create({
   left: { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", marginRight: 12 },
   textContainer: { flex: 1, minWidth: 0 },
   right: { flexShrink: 0, maxWidth: "44%", flexDirection: "row", alignItems: "center", justifyContent: 'flex-end' },
+  wrappingRow: { flexWrap: "wrap", columnGap: 12, rowGap: 8 },
+  wrappingLabel: { flexBasis: 184, maxWidth: "100%", marginRight: 0 },
+  wrappingControls: { maxWidth: "100%", marginLeft: "auto" },
   iconContainer: { width: 32, height: 32, borderRadius: 8, justifyContent: "center", alignItems: "center", marginRight: 12 },
   label: { fontSize: 16, fontWeight: "500" },
   desc: { fontSize: 13, marginTop: 2 },
