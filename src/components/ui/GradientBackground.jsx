@@ -179,7 +179,9 @@ const surfaceStyleCache = new Map();
 export const getGradientSurfaceStyle = (options = {}) => {
   const key = JSON.stringify(options);
   if (!surfaceStyleCache.has(key)) {
-    if (surfaceStyleCache.size >= SURFACE_STYLE_CACHE_LIMIT) surfaceStyleCache.clear();
+    if (surfaceStyleCache.size >= SURFACE_STYLE_CACHE_LIMIT) {
+      surfaceStyleCache.delete(surfaceStyleCache.keys().next().value);
+    }
     surfaceStyleCache.set(key, computeGradientSurfaceStyle(options));
   }
   return surfaceStyleCache.get(key);

@@ -12,8 +12,37 @@ import { useScheduleData } from "../../../context/ScheduleProvider";
 import { triggerHaptic } from "../../../utils/haptics";
 import useReducedMotionPreference from "../../../hooks/useReducedMotionPreference";
 import { t } from "../../../utils/i18n";
-import { getScheduleDayLessons } from "../../../utils/scheduleTime";
+import { normalizeScheduleRepeat } from "../../../utils/scheduleTime";
 import { dateFromCalendarDayNumber, getCalendarDayNumber } from "../dayNavigation";
+
+const DAY_LABEL_OPTIONS = { weekday: "long", day: "numeric", month: "long" };
+const dayLabelFormatters = new Map();
+
+const formatDayAccessibilityLabel = (date, locale) => {
+  if (!dayLabelFormatters.has(locale)) {
+    try {
+      dayLabelFormatters.set(locale, new Intl.DateTimeFormat(locale, DAY_LABEL_OPTIONS));
+    } catch {
+      dayLabelFormatters.set(locale, null);
+    }
+  }
+  const formatter = dayLabelFormatters.get(locale);
+  return formatter ? formatter.format(date) : date.toLocaleDateString(locale, DAY_LABEL_OPTIONS);
+};
+
+const parseStartDayNumber = (startingWeek) => {
+  if (!startingWeek) return null;
+  let parsed;
+  if (typeof startingWeek === "string") {
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(startingWeek.trim());
+    parsed = match
+      ? new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]))
+      : new Date(startingWeek);
+  } else {
+    parsed = new Date(startingWeek);
+  }
+  return Number.isNaN(parsed.getTime()) ? null : getCalendarDayNumber(parsed);
+};
 
 const selectionAmount = (number, progress, transition, amount) => {
   "worklet";
@@ -34,8 +63,9 @@ const selectionColor = (amount, color, selectedColor) => {
 
 const DayButton = React.memo(({ number, name, locale, today, selected, hasClasses, progress, weekTransition, weekProgress, colors, onSelect }) => {
   const date = useMemo(() => dateFromCalendarDayNumber(number), [number]);
-  const nameColor = today === number ? colors.accentColor : colors.textColor2;
-  const numberColor = today === number ? colors.accentColor : colors.textColor;
+  const accessibilityLabel = useMemo(() => formatDayAccessibilityLabel(date, locale), [date, locale]);
+  const nameColor = today === number ? colors.accentTextColor : colors.textColor2;
+  const numberColor = today === number ? colors.accentTextColor : colors.textColor;
   const selectedColor = colors.textOnAccent;
   const nameStyle = useAnimatedStyle(() => ({
     color: selectionColor(selectionAmount(number, progress.value, weekTransition?.value, weekProgress?.value ?? 0), nameColor, selectedColor),
@@ -46,7 +76,7 @@ const DayButton = React.memo(({ number, name, locale, today, selected, hasClasse
   return (
     <TouchableOpacity
       accessibilityRole="button"
-      accessibilityLabel={date.toLocaleDateString(locale, { weekday: "long", day: "numeric", month: "long" })}
+      accessibilityLabel={accessibilityLabel}
       accessibilityState={{ selected }} aria-selected={selected}
       activeOpacity={0.65}
       style={styles.day}
@@ -59,7 +89,7 @@ const DayButton = React.memo(({ number, name, locale, today, selected, hasClasse
   );
 });
 
-const WeekRow = React.memo(({ week, offset, camera, width, progress, weekTransition, weekProgress, names, locale, today, selected, hasClassesOn, colors, onSelect, active }) => {
+const WeekRow = React.memo(({ week, offset, camera, width, progress, weekTransition, weekProgress, names, locale, today, selectedOffset, hasClassesOn, colors, onSelect, active }) => {
   const firstDay = week * 7 + offset;
   // Days and the accent share the measured width, so a resize cannot put the accent under another day.
   // Resting buffer weeks stay hidden while that width catches up with the layout.
@@ -91,7 +121,7 @@ const WeekRow = React.memo(({ week, offset, camera, width, progress, weekTransit
     >
       <Reanimated.View pointerEvents="none" style={[styles.accent, { backgroundColor: colors.accentColor }, accentStyle]} />
       {names.map((name, index) => (
-        <DayButton key={index} number={firstDay + index} name={name} locale={locale} today={today} selected={selected === firstDay + index} hasClasses={hasClassesOn(firstDay + index)} progress={progress} weekTransition={weekTransition} weekProgress={weekProgress} colors={colors} onSelect={onSelect} />
+        <DayButton key={index} number={firstDay + index} name={name} locale={locale} today={today} selected={selectedOffset === index} hasClasses={hasClassesOn(firstDay + index)} progress={progress} weekTransition={weekTransition} weekProgress={weekProgress} colors={colors} onSelect={onSelect} />
       ))}
     </Reanimated.View>
   );
@@ -101,9 +131,30 @@ const WeekStrip = React.memo(({ currentDate, onSelectDate, dayProgress, weekTran
   const { global: globalSettings, lang, schedule } = useScheduleData();
   const { drawerProgress } = useNotificationDrawer();
   // A dot under a day says it has classes; today is told apart by its colour.
-  const hasClassesOn = useCallback((number) => (
-    getScheduleDayLessons(schedule, dateFromCalendarDayNumber(number)).some(Boolean)
-  ), [schedule]);
+  const scheduleClassMatrix = useMemo(() => {
+    if (!Array.isArray(schedule?.schedule)) return null;
+    const repeatWeeks = normalizeScheduleRepeat(schedule.repeat);
+    const startDayNumber = repeatWeeks > 1 ? parseStartDayNumber(schedule.starting_week) : null;
+    const matrix = Array.from({ length: repeatWeeks }, (_, weekIndex) => {
+      const weekKey = `week${weekIndex + 1}`;
+      return Array.from({ length: 7 }, (_, dayIndex) => {
+        const lessons = schedule.schedule[dayIndex]?.[weekKey];
+        return Array.isArray(lessons) && lessons.some(Boolean);
+      });
+    });
+    return { repeatWeeks, startDayNumber, matrix };
+  }, [schedule]);
+  const hasClassesOn = useCallback((number) => {
+    if (!scheduleClassMatrix) return false;
+    const { repeatWeeks, startDayNumber, matrix } = scheduleClassMatrix;
+    const dayIndex = ((number + 3) % 7 + 7) % 7;
+    let weekIndex = 0;
+    if (repeatWeeks > 1 && startDayNumber !== null) {
+      const diffDays = number - startDayNumber;
+      weekIndex = ((Math.floor(diffDays / 7) % repeatWeeks) + repeatWeeks) % repeatWeeks;
+    }
+    return matrix[weekIndex][dayIndex];
+  }, [scheduleClassMatrix]);
   const [mode, accent] = globalSettings?.theme || ["light", "blue"];
   const themeColors = useMemo(() => themes.getColors(mode, accent), [mode, accent]);
   const reduceMotion = useReducedMotionPreference();
@@ -318,19 +369,29 @@ const WeekStrip = React.memo(({ currentDate, onSelectDate, dayProgress, weekTran
   useLayoutEffect(() => () => {
     cancelAnimation(camera);
     if (weekProgress) cancelAnimation(weekProgress);
+    if (weekTransition?.value.active) {
+      weekTransition.value = { ...weekTransition.value, active: false };
+    }
     queuedWeeks.value = [];
     queuedGesture.value = false;
     dragging.value = false;
-  }, [camera, dragging, queuedGesture, queuedWeeks, weekProgress]);
+  }, [camera, dragging, queuedGesture, queuedWeeks, weekProgress, weekTransition]);
 
   return (
     <View style={styles.container}>
       <GestureDetector gesture={pan} touchAction="pan-y">
         <Reanimated.View collapsable={false} style={[styles.surface, { borderColor: themeColors.borderColor }, surfaceStyle]}>
           <View collapsable={false} style={styles.viewport} onLayout={handleLayout}>
-            {[-1, 0, 1].map((relative) => (
-              <WeekRow key={renderedWeek + relative} week={renderedWeek + relative} offset={offset} camera={camera} width={width} progress={progress} weekTransition={weekTransition} weekProgress={weekProgress} names={names} locale={locale} today={today} selected={selected} hasClassesOn={hasClassesOn} colors={themeColors} onSelect={selectDay} active={relative === 0} />
-            ))}
+            {[-1, 0, 1].map((relative) => {
+              const week = renderedWeek + relative;
+              const firstDay = week * 7 + offset;
+              const selectedOffset = selected >= firstDay && selected < firstDay + 7
+                ? selected - firstDay
+                : -1;
+              return (
+                <WeekRow key={week} week={week} offset={offset} camera={camera} width={width} progress={progress} weekTransition={weekTransition} weekProgress={weekProgress} names={names} locale={locale} today={today} selectedOffset={selectedOffset} hasClassesOn={hasClassesOn} colors={themeColors} onSelect={selectDay} active={relative === 0} />
+              );
+            })}
           </View>
         </Reanimated.View>
       </GestureDetector>

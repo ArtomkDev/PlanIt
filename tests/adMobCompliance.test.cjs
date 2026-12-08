@@ -154,6 +154,7 @@ const loadAdConfig = ({
       if (request === 'react-native') {
         return {
           Platform: {
+            OS: platform,
             select: (options) => options[platform] ?? options.default,
           },
         };
@@ -184,6 +185,7 @@ const loadAdConfig = ({
 };
 
 const loadAdService = ({
+  platform = 'android',
   bannerUnitId = 'test-banner-unit',
   consentInfo,
   consentError = null,
@@ -240,6 +242,7 @@ const loadAdService = ({
 
   const originalRequire = testModule.require.bind(testModule);
   testModule.require = function mockedRequire(request) {
+    if (request === 'react-native') return { Platform: { OS: platform } };
     if (request === 'expo') return expoModule;
     if (request === 'react-native-google-mobile-ads') {
       adsModuleLoads += 1;
@@ -369,34 +372,61 @@ test('hides the native banner with a stable measured slot and reuses it after ov
   assert.deepEqual(banner.counts(), { imports: 1, mounts: 1, unmounts: 0 });
 });
 
-for (const platform of ['android', 'ios']) {
-  test(`hides banners during keyboard, privacy, and app interruptions on ${platform}`, async t => {
-    const banner = await mountBanner(t, { platform, reserveSpace: true });
-    const hidden = () => flattenStyle(banner.tree.root.findAllByType('View')[2].props.style).display === 'none';
-    await banner.emit(platform === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow');
-    assert.equal(hidden(), true);
-    await banner.update({ isPrivacyOptionsLoading: true });
-    await banner.emit('keyboardDidHide');
-    assert.equal(hidden(), true, 'closing one blocker cannot reveal a banner under another');
-    await banner.update({ isPrivacyOptionsLoading: false });
-    assert.equal(hidden(), false);
-    await banner.update({ isDialogVisible: true });
-    assert.equal(hidden(), true);
-    await banner.update({ isDialogVisible: false });
-    assert.equal(hidden(), false);
-    await banner.emit('change', 'inactive');
-    assert.equal(hidden(), true);
-    await banner.emit('change', 'active');
-    assert.equal(hidden(), false);
-    if (platform === 'android') {
-      await banner.emit('blur');
-      assert.equal(hidden(), true);
-      await banner.emit('focus');
-      assert.equal(hidden(), false);
-    }
-    assert.deepEqual(banner.counts(), { imports: 1, mounts: 1, unmounts: 0 });
+test('hides banners during keyboard, privacy, and app interruptions on android', async t => {
+  const banner = await mountBanner(t, { platform: 'android', reserveSpace: true });
+  const hidden = () => flattenStyle(banner.tree.root.findAllByType('View')[2].props.style).display === 'none';
+  await banner.emit('keyboardDidShow');
+  assert.equal(hidden(), true);
+  await banner.update({ isPrivacyOptionsLoading: true });
+  await banner.emit('keyboardDidHide');
+  assert.equal(hidden(), true, 'closing one blocker cannot reveal a banner under another');
+  await banner.update({ isPrivacyOptionsLoading: false });
+  assert.equal(hidden(), false);
+  await banner.update({ isDialogVisible: true });
+  assert.equal(hidden(), true);
+  await banner.update({ isDialogVisible: false });
+  assert.equal(hidden(), false);
+  await banner.emit('change', 'inactive');
+  assert.equal(hidden(), true);
+  await banner.emit('change', 'active');
+  assert.equal(hidden(), false);
+  await banner.emit('blur');
+  assert.equal(hidden(), true);
+  await banner.emit('focus');
+  assert.equal(hidden(), false);
+  assert.deepEqual(banner.counts(), { imports: 1, mounts: 1, unmounts: 0 });
+});
+
+test('disables AdBanner rendering and AdMob initialization completely on iOS', async t => {
+  const banner = await mountBanner(t, { platform: 'ios', canShowAds: true, reserveSpace: true });
+  assert.equal(banner.tree.toJSON(), null);
+  assert.deepEqual(banner.counts(), { imports: 0, mounts: 0, unmounts: 0 });
+
+  assert.equal(loadAdConfig({ platform: 'ios', forceTestAds: 'true', isDev: true }).BANNER, null);
+  assert.equal(
+    loadAdConfig({
+      platform: 'ios',
+      forceTestAds: 'false',
+      isDev: false,
+      productionBannerId: 'ca-app-pub-1234567890123456/1234567890',
+    }).BANNER,
+    null,
+  );
+
+  const env = loadAdService({
+    platform: 'ios',
+    consentInfo: { canRequestAds: true, privacyOptionsRequirementStatus: 'REQUIRED' },
   });
-}
+  const state = await env.service.initAds();
+  assert.equal(env.getAdsModuleLoads(), 0);
+  assert.deepEqual(env.calls, []);
+  assert.deepEqual(state, { canRequestAds: false, initialized: false, privacyOptionsRequired: false });
+  assert.deepEqual(await env.service.showAdPrivacyOptions(), {
+    canRequestAds: false,
+    initialized: false,
+    privacyOptionsRequired: false,
+  });
+});
 
 for (const platform of ['web', 'android']) {
 test(`MainLayout scopes screen safe areas without reserving a missing banner on ${platform}`, async t => {
@@ -416,6 +446,12 @@ test(`MainLayout scopes screen safe areas without reserving a missing banner on 
     addEventListener: (_, callback) => { stateListeners.add(callback); return { remove: () => stateListeners.delete(callback) }; },
   };
   const Banner = () => null;
+  const SafeAreaInsetsContext = React.createContext(null);
+  let observedContentInsets = null;
+  const TabNavigator = (props) => {
+    observedContentInsets = React.useContext(SafeAreaInsetsContext);
+    return React.createElement('TabNavigator', props);
+  };
   const mocks = {
     'expo-status-bar': () => ({ StatusBar: 'StatusBar' }),
     'expo': () => ({ requireOptionalNativeModule: () => ({ setStyle: async style => {
@@ -445,8 +481,8 @@ test(`MainLayout scopes screen safe areas without reserving a missing banner on 
       } }] }),
     }),
     'react-native-safe-area-context': () => ({
-      SafeAreaProvider: 'SafeAreaProvider',
-      useSafeAreaInsets: () => ({ top: 24 }),
+      SafeAreaInsetsContext,
+      useSafeAreaInsets: () => ({ top: 59, bottom: 34, left: 0, right: 0 }),
     }),
     '@react-native-async-storage/async-storage': () => ({ getItem: async () => null }),
     'expo-linking': () => ({ useURL: () => null }),
@@ -472,7 +508,7 @@ test(`MainLayout scopes screen safe areas without reserving a missing banner on 
     '../pages/Onboarding/OnboardingWizard', '../components/modals/ImportScheduleModal',
     '../pages/Schedule/components/SchedulePickerSheet',
   ]) mocks[relative] = () => relative.split('/').at(-1);
-  mocks['../navigation/TabNavigator'] = () => ({ __esModule: true, default: 'TabNavigator' });
+  mocks['../navigation/TabNavigator'] = () => ({ __esModule: true, default: TabNavigator });
   mocks['../components/ui/AppButton'] = () => ({ __esModule: true, default: 'Button' });
   const MainLayout = loadAdComponent('src/layouts/MainLayout.jsx', mocks);
   let tree;
@@ -487,8 +523,13 @@ test(`MainLayout scopes screen safe areas without reserving a missing banner on 
     assert.deepEqual(barStyles, ['dark', 'dark'], 'resume reapplies the requested theme');
   } else assert.deepEqual(barStyles, []);
   const content = tree.toJSON().children[1];
-  assert.equal(content.type, 'SafeAreaProvider');
+  assert.equal(content.type, 'View', 'MainLayout avoids nesting a native SafeAreaProvider inside the transformed sheet scene');
   assert.deepEqual(content.props.style, { flex: 1 });
+  assert.deepEqual(observedContentInsets, { top: 59, bottom: 34, left: 0, right: 0 }, 'root insets stay intact when no ad banner occupies top space');
+  await act(async () => tree.root.findByType(Banner).props.onSpaceChange(true));
+  assert.deepEqual(observedContentInsets, { top: 0, bottom: 34, left: 0, right: 0 }, 'only top inset zeroes out while an ad banner occupies the top edge');
+  await act(async () => tree.root.findByType(Banner).props.onSpaceChange(false));
+  assert.deepEqual(observedContentInsets, { top: 59, bottom: 34, left: 0, right: 0 });
   assert.equal(tree.root.findAllByType('Overlay').length, 1);
   const props = () => tree.root.findByType(Banner).props;
   assert.equal(props().visible, false, 'ready data cannot reveal a screen before its content has laid out');

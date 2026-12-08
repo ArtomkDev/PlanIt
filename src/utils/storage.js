@@ -12,7 +12,19 @@ const STORAGE_CHUNK_LENGTH = 256 * 1024;
 const CHUNK_FORMAT = 'planit/chunks/v1';
 const scheduleStorageOperations = new Map();
 const deletedAccountScopes = new Set();
+const verifiedPrimaryFingerprints = new Map();
 let chunkSequence = 0;
+
+const fingerprintRaw = (raw) => {
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  for (let i = 0; i < raw.length; i += 1) {
+    const code = raw.charCodeAt(i);
+    h1 = Math.imul(h1 ^ code, 0x01000193);
+    h2 = Math.imul(h2 ^ (code + i), 0x85ebca6b);
+  }
+  return `${raw.length}:${h1 >>> 0}:${h2 >>> 0}`;
+};
 
 const parseJson = (raw, fallback = null) => {
   if (raw === undefined || raw === null) return fallback;
@@ -27,6 +39,7 @@ const parseJson = (raw, fallback = null) => {
 const serializeJson = (value) => JSON.stringify(value ?? null);
 
 const getChunkDescriptor = (raw) => {
+  if (typeof raw !== 'string' || raw.length > 512 || !raw.includes(CHUNK_FORMAT)) return null;
   const value = parseJson(raw);
   return value?.format === CHUNK_FORMAT && typeof value.id === 'string'
     && Number.isInteger(value.count) && value.count > 0 && value.count <= 10000
@@ -61,7 +74,8 @@ const readStorageValue = async (key) => {
 };
 
 const writeStorageValue = async (key, value) => {
-  const previous = getChunkDescriptor(await AsyncStorage.getItem(key));
+  // The previous descriptor is needed only to clean up obsolete chunks.
+  const previous = getChunkDescriptor(await AsyncStorage.getItem(key).catch(() => null));
   let descriptor = null;
   const newKeys = [];
   try {
@@ -96,7 +110,7 @@ const writeStorageValue = async (key, value) => {
     } catch (_) {}
     throw error;
   }
-  await removeStorageKeys(getChunkKeys(key, previous));
+  await removeStorageKeys(getChunkKeys(key, previous)).catch(() => {});
 };
 
 const removeStorageValue = async (key) => {
@@ -157,14 +171,52 @@ const withoutLocalScope = (data) => {
   return scheduleData;
 };
 
+const sweepOrphanedScheduleChunks = async (keys) => {
+  if (typeof AsyncStorage.getAllKeys !== 'function') return;
+  try {
+    const slotKeys = Object.values(keys);
+    const allKeys = await AsyncStorage.getAllKeys();
+    const orphanedKeys = [];
+    for (const slotKey of slotKeys) {
+      const prefix = `${slotKey}.chunks.`;
+      const slotChunkKeys = allKeys.filter((key) => key.startsWith(prefix));
+      if (!slotChunkKeys.length) continue;
+      let raw;
+      try {
+        raw = await AsyncStorage.getItem(slotKey);
+      } catch (_) {
+        // Cannot verify which generation this slot references; keep its chunks intact.
+        continue;
+      }
+      const referenced = new Set(getChunkKeys(slotKey, getChunkDescriptor(raw)));
+      for (const chunkKey of slotChunkKeys) {
+        if (!referenced.has(chunkKey)) orphanedKeys.push(chunkKey);
+      }
+    }
+    if (orphanedKeys.length) {
+      await removeStorageKeys(orphanedKeys);
+    }
+  } catch (_) {}
+};
+
+const isPlainObject = (value) => (
+  Boolean(value) && typeof value === 'object' && !Array.isArray(value)
+  && typeof value.toJSON !== 'function'
+);
+
+const isValidScheduleData = (value, expectedScope = null) => {
+  if (!isPlainObject(value)) return false;
+  if (!isPlainObject(value.global)) return false;
+  if (!Array.isArray(value.schedules) || typeof value.schedules.toJSON === 'function') return false;
+  const storedScope = value[LOCAL_SCOPE_OWNER_KEY];
+  if (storedScope && expectedScope && storedScope !== expectedScope) return false;
+  return true;
+};
+
 const decodeScheduleCandidate = (raw, expectedScope = null) => {
   if (!raw) return null;
   const decoded = parseJson(raw);
-  if (!decoded || typeof decoded !== 'object' || Array.isArray(decoded)) return null;
-  if (!decoded.global || typeof decoded.global !== 'object' || Array.isArray(decoded.global)) return null;
-  if (!Array.isArray(decoded.schedules)) return null;
-  const storedScope = decoded[LOCAL_SCOPE_OWNER_KEY];
-  if (storedScope && expectedScope && storedScope !== expectedScope) return null;
+  if (!isValidScheduleData(decoded, expectedScope)) return null;
   return withoutLocalScope(decoded);
 };
 
@@ -199,7 +251,7 @@ export async function getLocalSchedule(userId = null) {
           }
         } else candidate = decodeScheduleCandidate(raw, scope);
         if (candidate) {
-          selected = { source, data: candidate };
+          selected = { source, data: candidate, raw };
           break;
         }
       }
@@ -210,13 +262,17 @@ export async function getLocalSchedule(userId = null) {
           error.code = 'local-storage/corrupt-data';
           throw error;
         }
+        await sweepOrphanedScheduleChunks(keys);
         return null;
       }
 
-      if (selected.source !== 'primary') {
+      if (selected.source === 'primary' && typeof selected.raw === 'string') {
+        verifiedPrimaryFingerprints.set(keys.primary, fingerprintRaw(selected.raw));
+      } else {
         try {
           const serialized = serializeJson(withLocalScope(selected.data, userId));
           await writeStorageValue(keys.primary, serialized);
+          verifiedPrimaryFingerprints.set(keys.primary, fingerprintRaw(serialized));
           await writeStorageValue(keys.mirror, serialized);
           if (selected.source === 'pending') {
             await removeStorageValue(keys.pending);
@@ -226,6 +282,7 @@ export async function getLocalSchedule(userId = null) {
         }
       }
 
+      await sweepOrphanedScheduleChunks(keys);
       return selected.data;
     } catch (e) {
       console.error(`Failed to read local schedule for key: ${keys.primary}`, e);
@@ -235,36 +292,45 @@ export async function getLocalSchedule(userId = null) {
 }
 
 export async function saveLocalSchedule(data, userId = null) {
-  const serialized = serializeJson(withLocalScope(data, userId));
-  if (!decodeScheduleCandidate(serialized, getStorageScope(userId))) {
+  if (!isValidScheduleData(data)) {
     const error = new Error('Invalid local schedule data.');
     error.code = 'local-storage/invalid-data';
     throw error;
   }
+  const serialized = serializeJson(withLocalScope(data, userId));
   return runScheduleStorageOperation(userId, async () => {
     const keys = getScheduleStorageKeys(userId);
     try {
       assertScheduleWritesAllowed(userId);
       const scope = getStorageScope(userId);
-      const currentRaw = await readStorageValue(keys.primary);
+      const currentRaw = await readStorageValue(keys.primary).catch(() => null);
 
       // Write-ahead journal: on a crash, getLocalSchedule prefers this complete
       // value. The previous valid primary is retained as a rollback copy.
       await writeStorageValue(keys.pending, serialized);
-      if (currentRaw && currentRaw !== serialized && decodeScheduleCandidate(currentRaw, scope)) {
+      if (
+        currentRaw
+        && currentRaw !== serialized
+        && (
+          verifiedPrimaryFingerprints.get(keys.primary) === fingerprintRaw(currentRaw)
+          || decodeScheduleCandidate(currentRaw, scope)
+        )
+      ) {
         await writeStorageValue(keys.backup, currentRaw);
       }
       await writeStorageValue(keys.primary, serialized);
 
       const persistedRaw = await readStorageValue(keys.primary);
-      if (persistedRaw !== serialized || !decodeScheduleCandidate(persistedRaw, scope)) {
+      if (persistedRaw !== serialized) {
         const error = new Error(`Local schedule verification failed for key: ${keys.primary}`);
         error.code = 'local-storage/verification-failed';
         throw error;
       }
+      verifiedPrimaryFingerprints.set(keys.primary, fingerprintRaw(serialized));
 
       await writeStorageValue(keys.mirror, serialized);
       await removeStorageValue(keys.pending);
+      await sweepOrphanedScheduleChunks(keys);
       return true;
     } catch (e) {
       console.error(`Failed to save local schedule for key: ${keys.primary}`, e);
@@ -277,19 +343,25 @@ export async function saveScheduleRecoverySnapshot(data, userId = null, reason =
   if (!data) return;
   return runScheduleStorageOperation(userId, async () => {
     assertScheduleWritesAllowed(userId);
-    const { recovery } = getScheduleStorageKeys(userId);
-    const raw = await readStorageValue(recovery);
+    const keys = getScheduleStorageKeys(userId);
+    const { recovery } = keys;
+    const raw = await readStorageValue(recovery).catch(() => null);
     const existing = parseJson(raw, []);
     const snapshots = Array.isArray(existing) ? existing : [];
+    const scopedData = withLocalScope(data, userId);
+    if (snapshots.length > 0 && serializeJson(snapshots[0]?.data) === serializeJson(scopedData)) {
+      return;
+    }
     snapshots.unshift({
       createdAt: Date.now(),
       reason: String(reason || 'sync'),
-      data: withLocalScope(data, userId),
+      data: scopedData,
     });
     await writeStorageValue(
       recovery,
       serializeJson(snapshots.slice(0, MAX_RECOVERY_SNAPSHOTS)),
     );
+    await sweepOrphanedScheduleChunks(keys);
   });
 }
 
@@ -343,6 +415,7 @@ export async function clearLocalSchedule(userId = null, options = {}) {
     const keys = getScheduleStorageKeys(userId);
     try {
       if (userId && options.preventWrites) deletedAccountScopes.add(getStorageScope(userId));
+      verifiedPrimaryFingerprints.delete(keys.primary);
       const removals = await Promise.allSettled([
         removeStorageValue(keys.primary),
         removeStorageValue(keys.pending),

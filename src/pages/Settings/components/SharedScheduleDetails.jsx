@@ -8,7 +8,7 @@ import useSharedScheduleClock from '../../../hooks/useSharedScheduleClock';
 import { createSharedScheduleLink, createSharedSchedulePath, getOwnedSharedSchedule, getSharedScheduleErrorKey, getSharedScheduleStatus, getSharedScheduleTimestamp } from '../../../services/shareService';
 import SettingsScreenLayout from '../../../layouts/SettingsScreenLayout';
 import { useSettingsPresentation } from '../../../layouts/SettingsPresentationContext';
-import SharedSchedulesManager from './SharedSchedulesManager';
+import SharedSchedulesManager, { removeCachedSharedSchedule } from './SharedSchedulesManager';
 import SettingsGroup from '../../../components/ui/SettingsKit/SettingsGroup';
 import SettingsRow from '../../../components/ui/SettingsKit/SettingsRow';
 import SharedSchedulePreview from '../../../components/schedule/SharedSchedulePreview';
@@ -35,7 +35,8 @@ export default function SharedScheduleDetails({ navigation, route }) {
   const now = useSharedScheduleClock(shares);
   const status = getSharedScheduleStatus(item, now);
   const active = !!item && status === 'active';
-  const actions = useSharedScheduleActions({ userId, shareCode: code, lang, onDeleted: () => {
+  const actions = useSharedScheduleActions({ userId, shareCode: code, lang, onDeleted: (deletedCode) => {
+    removeCachedSharedSchedule(userId, deletedCode || code, { skipNextFocusRefresh: true });
     if (split) navigation.popTo('SharedSchedulesManager');
     else if (navigation.canGoBack()) navigation.goBack();
     else navigation.replace('SharedSchedulesManager');
@@ -61,8 +62,9 @@ export default function SharedScheduleDetails({ navigation, route }) {
   const CopyIcon = copiedLink ? Check : Copy;
   const url = item ? createSharedScheduleLink(item.id) : '';
 
+  const actionsDisabled = switching || !!actions.pending;
   const content = (
-    <View style={[styles.content, switching && styles.switching]}>
+    <View pointerEvents={switching ? 'none' : 'auto'} style={[styles.content, switching && styles.switching]}>
       {!userId ? <Text style={[styles.message, { color: colors.textColor2 }]}>{t('share.manager_account_required', lang)}</Text>
         : current && result.error ? <View style={styles.state}>
           <Text accessibilityRole="alert" style={[styles.message, { color: colors.textColor }]}>{t(result.error, lang)}</Text>
@@ -80,12 +82,12 @@ export default function SharedScheduleDetails({ navigation, route }) {
             <Text selectable style={[styles.link, { color: colors.accentTextColor }]}>{url}</Text>
             <View style={styles.actions}>
               <AppButton size="lg" icon={CopyIcon} themeColors={colors} label={t(copiedLink ? 'common.copied' : 'share.copy_link', lang)}
-                accessibilityLabel={t('share.copy_link', lang)} accessibilityLiveRegion="polite" disabled={!active || !!actions.pending}
+                accessibilityLabel={t('share.copy_link', lang)} accessibilityLiveRegion="polite" disabled={!active || actionsDisabled}
                 loading={actions.pending?.action === 'link'} style={styles.button} onPress={() => actions.copyLink(item)} />
               {actions.canShare && <AppButton size="lg" variant="secondary" icon={ShareNetwork} themeColors={colors} label={t('share.manager_share', lang)}
-                disabled={!active || !!actions.pending} style={styles.button} onPress={() => actions.shareLink(item)} />}
+                disabled={!active || actionsDisabled} style={styles.button} onPress={() => actions.shareLink(item)} />}
             </View>
-            {active && <TouchableOpacity accessibilityRole="link" accessibilityLabel={t('share.manager_open_public', lang)} disabled={!!actions.pending}
+            {active && <TouchableOpacity accessibilityRole="link" accessibilityLabel={t('share.manager_open_public', lang)} disabled={actionsDisabled}
               {...(Platform.OS === 'web' ? { href: createSharedSchedulePath(item.id), hrefAttrs: { target: '_blank', rel: 'noopener noreferrer' } }
                 : { onPress: () => navigation.navigate('SharedSchedule', { code: item.id }) })} style={styles.publicLink}>
               <ArrowSquareOut size={18} color={colors.accentTextColor} />
@@ -95,8 +97,8 @@ export default function SharedScheduleDetails({ navigation, route }) {
           {actions.error?.code === item.id && <Text accessibilityRole="alert" style={[styles.message, { color: colors.textColor }]}>{t(actions.error.key, lang)}</Text>}
           <SettingsGroup themeColors={colors}>
             <SettingsRow label={t('share.code_label', lang)} value={item.id} valuePosition="below" themeColors={colors}
-              accessibilityLabel={t('share.manager_copy_code', lang)} accessibilityState={{ disabled: !active || !!actions.pending }} aria-disabled={!active || !!actions.pending}
-              disabled={!active || !!actions.pending} onPress={() => actions.copyCode(item)} showCaret={false}
+              accessibilityLabel={t('share.manager_copy_code', lang)} accessibilityState={{ disabled: !active || actionsDisabled }} aria-disabled={!active || actionsDisabled}
+              disabled={!active || actionsDisabled} onPress={() => actions.copyCode(item)} showCaret={false}
               rightContent={copiedCode ? <Check size={20} color={colors.accentTextColor} /> : <Copy size={20} color={colors.textColor2} />} />
             <SettingsRow label={t('share.manager_created', lang)} value={dateLabel(item.createdAt)} valuePosition="below" themeColors={colors} showCaret={false} />
             <SettingsRow label={t('share.manager_expires', lang)} value={dateLabel(item.expiresAt)} valuePosition="below" themeColors={colors} showCaret={false} />
@@ -109,7 +111,7 @@ export default function SharedScheduleDetails({ navigation, route }) {
             : <SharedSchedulePreview key={item.id} schedule={item.scheduleData} lang={lang} themeColors={colors} />}
           <SettingsGroup themeColors={colors} title={t('share.manager_access', lang)}>
             <SettingsRow label={t(active ? 'share.deactivate_btn' : 'share.manager_remove', lang)} desc={t(active ? 'share.deactivate_desc' : 'share.manager_remove_desc', lang)}
-              danger icon={Trash} themeColors={colors} disabled={!!actions.pending} accessibilityState={{ busy: actions.pending?.action === 'delete' }} aria-busy={actions.pending?.action === 'delete'}
+              danger icon={Trash} themeColors={colors} disabled={actionsDisabled} accessibilityState={{ busy: actions.pending?.action === 'delete' }} aria-busy={actions.pending?.action === 'delete'}
               onPress={() => actions.remove(item)} showCaret={false} />
           </SettingsGroup>
         </>}

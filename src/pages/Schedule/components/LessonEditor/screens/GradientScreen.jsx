@@ -6,7 +6,9 @@ import { SheetScrollView } from "../../../../../components/ui/BottomSheet";
 import ColorSpectrumPicker from "../../../../../components/ui/ColorSpectrumPicker";
 import GradientBackground from "../../../../../components/ui/GradientBackground";
 import TabSwitcher from "../../../../../components/ui/TabSwitcher";
+import { getSafeBottomPadding } from "../../../../../config/layoutMetrics";
 import { SPACE } from "../../../../../config/uiTokens";
+import { useBottomSheetSurface } from "../../../../../context/BottomSheetSurfaceContext";
 import { useScheduleData } from "../../../../../context/ScheduleProvider";
 import { t } from "../../../../../utils/i18n";
 import { triggerHaptic } from "../../../../../utils/haptics";
@@ -178,6 +180,7 @@ const AngleSlider = ({ value, onChange, themeColors, accessibilityLabel }) => {
 
 export default function LessonEditorGradientEditScreen({ themeColors, gradientToEdit, onSave, onDelete, onDirtyChange }) {
   const { lang } = useScheduleData();
+  const { bottomInset } = useBottomSheetSurface();
 
   const getInitialColor = (index, fallback) => {
     if (gradientToEdit && gradientToEdit.colors && gradientToEdit.colors[index]) {
@@ -193,7 +196,8 @@ export default function LessonEditorGradientEditScreen({ themeColors, gradientTo
   const [color1, setColor1] = useState(initialColor1);
   const [color2, setColor2] = useState(initialColor2);
   const [angle, setAngle] = useState(initialAngle);
-  const [activeTab, setActiveTab] = useState(0); 
+  const [activeTab, setActiveTab] = useState(0);
+  const [isDraggingColor, setIsDraggingColor] = useState(false); 
 
   useEffect(() => {
     setColor1(initialColor1);
@@ -224,7 +228,8 @@ export default function LessonEditorGradientEditScreen({ themeColors, gradientTo
   return (
     <SheetScrollView
       style={styles.scrollView}
-      contentContainerStyle={styles.container}
+      contentContainerStyle={[styles.container, { paddingBottom: getSafeBottomPadding(bottomInset, 24, 16) }]}
+      scrollEnabled={!isDraggingColor}
       keyboardShouldPersistTaps="handled"
       showsVerticalScrollIndicator={false}
     >
@@ -273,6 +278,7 @@ export default function LessonEditorGradientEditScreen({ themeColors, gradientTo
       <ColorSpectrumPicker
         color={activeTab === 0 ? color1 : color2}
         onChange={activeTab === 0 ? setColor1 : setColor2}
+        onInteractionChange={setIsDraggingColor}
         themeColors={themeColors}
         lang={lang}
         accessibilityLabelPrefix={tabs[activeTab].label}

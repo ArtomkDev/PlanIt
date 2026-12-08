@@ -84,7 +84,7 @@ async function mountLayer(t, initial = {}) {
     navigate: name => closed.push(name),
   };
   const Layer = load('src/pages/Settings/SettingsLayer.jsx', {
-    'react-native': animatedNative(timings, 'ios'),
+    'react-native': animatedNative(timings, env.platform || 'ios'),
     '@react-navigation/native': {
       CommonActions: { goBack: () => ({ type: 'GO_BACK' }) },
       useIsFocused: () => env.focused,
@@ -99,6 +99,7 @@ async function mountLayer(t, initial = {}) {
     '../../context/AttachmentImagePreviewContext': { useAttachmentImagePreview: () => ({ isImagePreviewOpen: false }) },
     '../../context/BottomSheetPresentationContext': { useBottomSheetPresentation: () => ({ hasPresentedSheets: false }) },
     '../../context/ScheduleProvider': { useScheduleLayout: () => ({ tabBarHeight: 0 }) },
+    '../../components/ui/AppButton': 'AppButton',
     '../../components/ui/CloseButton': 'CloseButton',
     '../../components/ui/DialogCard': dialogSurface,
     '../../components/ui/MenuItem': 'MenuItem',
@@ -165,6 +166,28 @@ test('narrower windows show the settings as a page without a dialog', async t =>
   assert.equal(page.props.dataSet, undefined);
   assert.equal(ui.tree.root.findAllByType('Page').length, 1);
   assert.equal(ui.tree.root.findAllByType('MenuItem').length, 1);
+  assert.equal(ui.tree.root.findAllByType('Bar').length, 0, 'narrow settings omit the unsaved-changes bar');
+});
+
+test('on web Escape closes Settings only after the native time picker dialog closes', async t => {
+  const originalDocument = global.document;
+  let keydown;
+  let pickerOpen = true;
+  global.document = {
+    addEventListener(type, listener) { if (type === 'keydown') keydown = listener; },
+    removeEventListener() {},
+    querySelector(selector) { return selector === 'dialog[open]' && pickerOpen ? {} : null; },
+  };
+  const ui = await mountLayer(t, { platform: 'web' });
+  t.after(() => { global.document = originalDocument; });
+  const escape = { key: 'Escape', preventDefault() { this.defaultPrevented = true; }, stopPropagation() {} };
+  await act(async () => keydown(escape));
+  assert.equal(escape.defaultPrevented, undefined);
+  assert.deepEqual(ui.closed, []);
+  pickerOpen = false;
+  await act(async () => keydown(escape));
+  assert.equal(escape.defaultPrevented, true);
+  assert.deepEqual(ui.closed, ['ScheduleTab']);
 });
 
 test('switching sections fades the new page in once, never for the account forms', async t => {
@@ -193,11 +216,11 @@ async function mountScreenLayout(t, initial = {}) {
   const progress = { progress: true };
   const navigation = { popTo: name => calls.push(['popTo', name]), canGoBack: () => true, goBack() {} };
   const Layout = load('src/layouts/SettingsScreenLayout.jsx', {
-    'react-native': animatedNative([]),
-    'expo-status-bar': { StatusBar: () => null },
+    'react-native': { ...animatedNative([]), useColorScheme: () => env.systemScheme || 'light' },
+    'expo-status-bar': { StatusBar: 'StatusBar' },
     '@react-navigation/native': { useIsFocused: () => env.focused, useNavigation: () => navigation, useRoute: () => ({ name: env.route }) },
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) },
-    '../context/ScheduleProvider': { useScheduleData: () => ({ global: { theme: ['light', 'blue'] }, lang: 'en' }), useScheduleLayout: () => ({ tabBarHeight: 0 }) },
+    '../context/ScheduleProvider': { useScheduleData: () => ({ global: { theme: ['system', 'blue'] }, lang: 'en' }), useScheduleLayout: () => ({ tabBarHeight: 0 }) },
     '../components/ui/SettingsHeader': props => React.createElement('Header', props),
     '../components/ui/DialogCard': dialogSurface,
     '../hooks/useReducedMotionPreference': () => env.reduceMotion,
@@ -214,6 +237,13 @@ async function mountScreenLayout(t, initial = {}) {
     async update(next) { Object.assign(env, next); await act(async () => tree.update(element())); },
   };
 }
+
+test('settings status bar follows the resolved system appearance', async t => {
+  const ui = await mountScreenLayout(t, { embedded: false, systemScheme: 'light' });
+  assert.equal(ui.tree.root.findByType('StatusBar').props.style, 'dark');
+  await ui.update({ systemScheme: 'dark' });
+  assert.equal(ui.tree.root.findByType('StatusBar').props.style, 'light');
+});
 
 test('an account form opens on the shared dialog surface without a second scrim', async t => {
   const ui = await mountScreenLayout(t);
@@ -271,7 +301,8 @@ async function mountHeader(t, props = {}, navigationOverrides = {}) {
     './AppBlur': 'Blur',
     './AppButton': 'AppButton',
     './AppToolbar': props => React.createElement('Toolbar', props, props.left, props.right),
-    '../../context/ScheduleProvider': { useScheduleData: () => ({ global: { theme: ['light', 'blue'] }, lang: 'en' }) },
+    '../../context/ScheduleProvider': { useScheduleData: () => ({ lang: 'en' }) },
+    '../../hooks/useAppTheme': () => ({ colors }),
     '../../utils/haptics': { triggerHaptic: name => calls.push(name) },
     '../../hooks/useReducedMotionPreference': () => false,
   }).default;
@@ -313,4 +344,23 @@ test('the back button runs a page override and is hidden at the top of a section
   assert.equal(first.toolbar().props.left, undefined);
   const withoutWidth = await mountHeader(t, { contentMaxWidth: undefined });
   assert.equal(flat(withoutWidth.toolbar().props.style).maxWidth, undefined);
+});
+
+test('the phone header keeps its title symmetrically centered regardless of left or right controls', async t => {
+  const ui = await mountHeader(t, { embedded: false, title: 'About PlanIt', rightButton: undefined });
+  const titleContainer = () => ui.tree.root.findAllByType('View').find(node => node.props.pointerEvents === 'none');
+  const styleBefore = flat(titleContainer().props.style);
+  assert.equal(styleBefore.position, 'absolute');
+  assert.equal(styleBefore.left, styleBefore.right, 'back-only header balances left and right insets');
+  assert.equal(styleBefore.left, 56);
+
+  const right = React.createElement('Save');
+  const withWideRight = await mountHeader(t, { embedded: false, title: 'Schedule', rightButton: right });
+  const slots = withWideRight.tree.root.findAllByType('View').filter(node => typeof node.props.onLayout === 'function');
+  assert.equal(slots.length, 2);
+  await act(async () => slots[1].props.onLayout({ nativeEvent: { layout: { width: 92 } } }));
+  const wideTitle = withWideRight.tree.root.findAllByType('View').find(node => node.props.pointerEvents === 'none');
+  const wideStyle = flat(wideTitle.props.style);
+  assert.equal(wideStyle.left, wideStyle.right, 'a wider right action keeps the title centered without overlap');
+  assert.equal(wideStyle.left, 104);
 });

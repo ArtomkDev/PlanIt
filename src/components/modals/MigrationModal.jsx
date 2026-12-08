@@ -1,7 +1,9 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { 
-  View, Text, StyleSheet, TouchableOpacity
+import SelectionButton from '../ui/SelectionButton';
+import {
+  View, Text, StyleSheet, useWindowDimensions
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CloudArrowUp, CheckSquare, Square } from 'phosphor-react-native';
 
 import { saveSchedule } from '../../config/firestore';
@@ -15,8 +17,10 @@ import {
   markScheduleAsAccountOwned,
 } from '../../utils/scheduleOwnership';
 import { useScheduleActions, useScheduleData } from '../../context/ScheduleProvider';
-import { copyScheduleAttachments, upsertAttachmentLibraryFiles } from '../../services/attachmentService';
-import themes from '../../config/themes';
+import { useBottomSheetPresentation } from '../../context/BottomSheetPresentationContext';
+import { getFittedSheetSnapPoints, getSafeBottomPadding, SHEET_HANDLE_HEIGHT } from '../../config/layoutMetrics';
+import { copyScheduleAttachments, deleteLocalAttachmentCaches, upsertAttachmentLibraryFiles } from '../../services/attachmentService';
+import useAppTheme from '../../hooks/useAppTheme';
 import { t } from '../../utils/i18n';
 import { getScheduleDisplayName } from '../../utils/scheduleDisplay';
 import AppButton from '../ui/AppButton';
@@ -26,27 +30,35 @@ import { triggerHaptic } from '../../utils/haptics';
 export default function MigrationModal({ userId, onComplete = () => {} }) {
   const { global, lang } = useScheduleData();
   const { setGlobalDraft } = useScheduleActions();
+  const { usesDialogs } = useBottomSheetPresentation();
+  const { height } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
   
-  const [currentTheme, currentAccent] = global?.theme || ['light', 'blue'];
-  const themeColors = themes.getColors(currentTheme, currentAccent);
+  const { colors: themeColors } = useAppTheme();
 
   const [isVisible, setIsVisible] = useState(false);
   const [localSchedules, setLocalSchedules] = useState([]);
   const [selectedIds, setSelectedIds] = useState(new Set());
   const [isMigrating, setIsMigrating] = useState(false);
+  const [migrationError, setMigrationError] = useState(false);
   const [localDataFull, setLocalDataFull] = useState(null);
   const [migrationTargetIds, setMigrationTargetIds] = useState({});
   const committedTargetIdsRef = useRef(new Set());
   const attachmentCopiesRef = useRef(new Map());
+  const migratingRef = useRef(false);
+  const sessionRef = useRef(0);
 
   useEffect(() => {
     let cancelled = false;
+    sessionRef.current += 1;
+    migratingRef.current = false;
     setIsVisible(false);
     setLocalSchedules([]);
     setSelectedIds(new Set());
     setLocalDataFull(null);
     setMigrationTargetIds({});
     committedTargetIdsRef.current = new Set();
+    attachmentCopiesRef.current = new Map();
 
     const checkLocalData = async () => {
       if (!userId) return;
@@ -81,6 +93,7 @@ export default function MigrationModal({ userId, onComplete = () => {} }) {
     checkLocalData();
     return () => {
       cancelled = true;
+      sessionRef.current += 1;
     };
   }, [userId]);
 
@@ -96,19 +109,39 @@ export default function MigrationModal({ userId, onComplete = () => {} }) {
     setSelectedIds(newSelected);
   };
 
+  const cleanupUncommittedAttachmentCopies = () => {
+    const uncommittedFiles = [];
+    attachmentCopiesRef.current.forEach((transferred, sourceId) => {
+      const targetId = migrationTargetIds[sourceId];
+      if (!targetId || !committedTargetIdsRef.current.has(targetId)) {
+        if (transferred?.files?.length) uncommittedFiles.push(...transferred.files);
+      }
+    });
+    attachmentCopiesRef.current.clear();
+    if (uncommittedFiles.length > 0) {
+      deleteLocalAttachmentCaches(uncommittedFiles).catch(() => {});
+    }
+  };
+
   const handleSkip = () => {
     triggerHaptic("warning");
+    cleanupUncommittedAttachmentCopies();
+    setMigrationError(false);
     setIsVisible(false);
     onComplete();
   };
 
   const handleMigrate = async () => {
+    if (migratingRef.current) return;
     if (selectedIds.size === 0) {
       handleSkip();
       return;
     }
 
+    const session = sessionRef.current;
+    migratingRef.current = true;
     triggerHaptic("selection");
+    setMigrationError(false);
     setIsMigrating(true);
     try {
       const selectedSourceIds = [...selectedIds];
@@ -116,10 +149,14 @@ export default function MigrationModal({ userId, onComplete = () => {} }) {
         (schedule) => selectedIds.has(schedule.id),
       );
       for (const schedule of schedulesToMigrate) {
+        if (session !== sessionRef.current) return;
         if (attachmentCopiesRef.current.has(schedule.id)) continue;
         const transferred = await copyScheduleAttachments(schedule, localDataFull?.global?.fileLibrary);
+        if (session !== sessionRef.current) {
+          if (transferred?.files?.length) deleteLocalAttachmentCaches(transferred.files).catch(() => {});
+          return;
+        }
         attachmentCopiesRef.current.set(schedule.id, transferred);
-        setGlobalDraft((prev) => ({ ...prev, fileLibrary: upsertAttachmentLibraryFiles(prev.fileLibrary, transferred.files) }));
       }
       const pendingCopies = schedulesToMigrate
         .map((localSchedule) => {
@@ -135,25 +172,53 @@ export default function MigrationModal({ userId, onComplete = () => {} }) {
         })
         .filter((copy) => !committedTargetIdsRef.current.has(copy.id));
 
+      const sourceByTargetId = new Map(
+        schedulesToMigrate.map((schedule) => [migrationTargetIds[schedule.id], schedule.id]),
+      );
+      let latestGlobal = global;
+      const recordCommittedFiles = (committedList = [], committedGlobal = null) => {
+        if (committedGlobal) latestGlobal = committedGlobal;
+        const filesToRegister = [];
+        committedList.forEach((schedule) => {
+          committedTargetIdsRef.current.add(schedule.id);
+          const sourceId = sourceByTargetId.get(schedule.id);
+          const transferred = sourceId ? attachmentCopiesRef.current.get(sourceId) : null;
+          if (transferred?.files?.length) filesToRegister.push(...transferred.files);
+        });
+        if (filesToRegister.length > 0 && session === sessionRef.current) {
+          setGlobalDraft((prev) => ({ ...prev, fileLibrary: upsertAttachmentLibraryFiles(prev.fileLibrary, filesToRegister) }));
+        }
+      };
+
       for (let index = 0; index < pendingCopies.length; index += 400) {
+        if (session !== sessionRef.current) return;
         const batch = pendingCopies.slice(index, index + 400);
+        const batchFiles = batch.flatMap((copy) => {
+          const sourceId = sourceByTargetId.get(copy.id);
+          return (sourceId ? attachmentCopiesRef.current.get(sourceId)?.files : null) || [];
+        });
+        const payload = { schedules: batch };
+        if (batchFiles.length > 0 && latestGlobal) {
+          payload.global = {
+            ...latestGlobal,
+            fileLibrary: upsertAttachmentLibraryFiles(latestGlobal.fileLibrary, batchFiles),
+            lastModified: Date.now(),
+          };
+        }
         try {
           const committed = await saveSchedule(
             userId,
-            { schedules: batch },
+            payload,
             true,
           );
-          (committed?.schedules || []).forEach((schedule) => {
-            committedTargetIdsRef.current.add(schedule.id);
-          });
+          recordCommittedFiles(committed?.schedules, committed?.global);
         } catch (cloudError) {
-          (cloudError?.committed?.schedules || []).forEach((schedule) => {
-            committedTargetIdsRef.current.add(schedule.id);
-          });
+          recordCommittedFiles(cloudError?.committed?.schedules, cloudError?.committed?.global);
           throw cloudError;
         }
       }
 
+      if (session !== sessionRef.current) return;
       const allSelectedWereCommitted = schedulesToMigrate.every((schedule) => (
         committedTargetIdsRef.current.has(migrationTargetIds[schedule.id])
       ));
@@ -167,26 +232,42 @@ export default function MigrationModal({ userId, onComplete = () => {} }) {
         Date.now(),
       );
       await saveLocalSchedule(finalizedLocalData, null);
+      if (session !== sessionRef.current) return;
       setLocalDataFull(finalizedLocalData);
       setIsVisible(false);
       triggerHaptic("success");
       onComplete();
     } catch (err) {
+      if (session !== sessionRef.current) return;
       triggerHaptic("error");
       console.warn('Migration error:', err);
+      setMigrationError(true);
       // Target ids and committed ids survive retries in this session, so a
       // partial cloud write can be completed without creating duplicates.
       setIsVisible(true);
     } finally {
-      setIsMigrating(false);
+      if (session === sessionRef.current) {
+        migratingRef.current = false;
+        setIsMigrating(false);
+      }
     }
   };
+  const phoneBottomPadding = getSafeBottomPadding(insets.bottom, 24, 10);
+  const migrationSizing = getFittedSheetSnapPoints({
+    contentHeight: SHEET_HANDLE_HEIGHT + 312 + localSchedules.length * 64 + (migrationError ? 36 : 0) + phoneBottomPadding,
+    windowHeight: height,
+    topInset: insets.top,
+    minHeight: 360,
+    expandedRatio: 0.9,
+  });
+
   return (
     <BottomSheet
       visible={isVisible}
       onClose={handleSkip}
-      snapPoints={["58%", "82%"]}
-      initialSnapIndex={0}
+      onRequestClose={isMigrating ? () => {} : undefined}
+      snapPoints={usesDialogs ? ["58%", "82%"] : migrationSizing.snapPoints}
+      initialSnapIndex={usesDialogs ? 0 : migrationSizing.initialSnapIndex}
       maxWidth={600}
       backgroundColor={themeColors.backgroundColor}
       handleColor={themeColors.textColor3}
@@ -195,7 +276,7 @@ export default function MigrationModal({ userId, onComplete = () => {} }) {
       accessibilityLabel={t('migration_modal.title', lang)}
       closeAccessibilityLabel={t('common.close', lang)}
       testID="migration-sheet"
-      contentStyle={styles.container}
+      contentStyle={[styles.container, !usesDialogs && { paddingBottom: phoneBottomPadding }]}
     >
           <View style={[styles.iconContainer, { backgroundColor: themeColors.accentColor + '20' }]}>
             <CloudArrowUp size={40} color={themeColors.accentTextColor} weight="fill" />
@@ -216,7 +297,7 @@ export default function MigrationModal({ userId, onComplete = () => {} }) {
                 const isSelected = selectedIds.has(item.id);
                 const scheduleName = getScheduleDisplayName(item, lang);
                 return (
-                  <TouchableOpacity 
+                  <SelectionButton
                     accessibilityRole="checkbox"
                     accessibilityLabel={scheduleName}
                     accessibilityState={{ checked: isSelected, disabled: isMigrating }} aria-checked={isSelected} aria-disabled={isMigrating}
@@ -227,7 +308,6 @@ export default function MigrationModal({ userId, onComplete = () => {} }) {
                       isSelected && { borderColor: themeColors.accentColor, backgroundColor: themeColors.accentColor + '15' }
                     ]}
                     onPress={() => toggleSelection(item.id)}
-                    activeOpacity={0.7}
                   >
                     {isSelected ? (
                       <CheckSquare size={24} color={themeColors.accentTextColor} weight="fill" />
@@ -237,11 +317,17 @@ export default function MigrationModal({ userId, onComplete = () => {} }) {
                     <Text style={[styles.scheduleName, { color: themeColors.textColor }]} numberOfLines={1}>
                       {scheduleName}
                     </Text>
-                  </TouchableOpacity>
+                  </SelectionButton>
                 );
               }}
             />
           </View>
+
+          {migrationError && (
+            <Text accessibilityRole="alert" style={[styles.subtitle, { color: themeColors.dangerColor, marginBottom: 12 }]}>
+              {t('common.action_failed', lang)}
+            </Text>
+          )}
 
           <View style={styles.buttonRow}>
             <AppButton
@@ -291,8 +377,9 @@ const styles = StyleSheet.create({
   },
   listContainer: {
     width: '100%',
-    maxHeight: 200,
-    marginBottom: 24,
+    flexShrink: 1,
+    minHeight: 0,
+    marginBottom: 20,
   },
   scheduleItem: {
     flexDirection: 'row',

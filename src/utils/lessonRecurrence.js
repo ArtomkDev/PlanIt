@@ -4,11 +4,9 @@ import {
   materializeScheduleLessons,
   getScheduleWeekNumbers,
   normalizeScheduleRepeat,
+  parseTimeToMinutes,
 } from "./scheduleTime";
-
-const createId = () => (
-  `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 9)}`
-);
+import { generateId } from "./idGenerator";
 
 const getRepeatCount = (schedule) => normalizeScheduleRepeat(schedule?.repeat);
 
@@ -159,7 +157,7 @@ export const getLessonSeriesContext = (schedule, dayIndex, weekNumber, lessonInd
 
 const tagLegacySeries = (schedule, dayIndex, context) => {
   if (context.selection.id) return schedule;
-  const recurrence = { ...context.selection, id: createId() };
+  const recurrence = { ...context.selection, id: generateId() };
   const day = { ...schedule.schedule[dayIndex] };
   for (const member of context.members) {
     const key = `week${member.week}`;
@@ -186,7 +184,7 @@ export const applyLessonEdit = (schedule, options) => {
     if (!original) return options.preview ? { conflicts: [], canSwap: false } : schedule;
     const originalRecurrence = original.recurrence;
     const weeks = context.selection.weeks.filter(week => week !== options.weekNumber);
-    const recurrence = { ...originalRecurrence, id: options.editId || createId(), mode: 'selected', weeks: [options.weekNumber] };
+    const recurrence = { ...originalRecurrence, id: options.editId || generateId(), mode: 'selected', weeks: [options.weekNumber] };
     for (const member of context.members) {
       const key = `week${member.week}`;
       day[key] = day[key].map((item, index) => index !== member.index ? item : {
@@ -210,15 +208,18 @@ export const applyLessonEdit = (schedule, options) => {
       const preview = applyLessonRecurrence(source, { ...placement, lesson: { ...options.lesson, slotNumber }, preview: true });
       if (preview.conflicts.length && preview.conflicts.every(replacesOwnOverride)) conflictActions[slotNumber] = 'replace';
     }
+  } else if (!placement.conflictAction) {
+    const preview = applyLessonRecurrence(source, { ...placement, preview: true });
+    if (preview.conflicts.length && preview.conflicts.every(replacesOwnOverride)) {
+      placement = { ...placement, conflictAction: 'replace' };
+    }
   }
-  const result = applyLessonSlotSelection(source, { ...placement, conflictActions });
+  const placedSeriesIds = new Set();
+  const result = applyLessonSlotSelection(source, { ...placement, conflictActions, placedSeriesIds });
   if (result === source) return schedule;
   if (options.editScope !== 'series' || !options.unchangedFields?.length || !context?.members.length) return result;
-  const editedIds = new Set((result.schedule[options.dayIndex]?.[`week${options.weekNumber}`] || []).filter(item => (
-    item.subjectId === options.lesson.subjectId && (options.lesson.timeMode === 'slot'
-      ? (options.slotNumbers || [options.lesson.slotNumber]).includes(item.slotNumber)
-      : item.startTime === options.lesson.startTime && item.endTime === options.lesson.endTime)
-  )).map(getLessonSeriesId));
+  const editedIds = placedSeriesIds;
+  if (!editedIds.size) return result;
   const day = { ...result.schedule[options.dayIndex] };
   for (const member of context.members) {
     const key = `week${member.week}`;
@@ -237,37 +238,59 @@ export const applyLessonEdit = (schedule, options) => {
   return { ...result, schedule: grid };
 };
 
-const getLessonRange = (schedule, lessons, index) => {
-  const lessonTimes = buildLessonTimes(
+export const getLessonRange = (time) => {
+  if (!time?.start || !time?.end) return null;
+  const { start, end } = time;
+  const startMinutes = parseTimeToMinutes(start);
+  const endMinutes = parseTimeToMinutes(end);
+  return {
+    start,
+    end,
+    startMinutes,
+    endMinutes: startMinutes !== null && endMinutes !== null && endMinutes < startMinutes
+      ? endMinutes + 1440 : endMinutes,
+  };
+};
+
+export const buildLessonRanges = (schedule, lessons) => {
+  if (!Array.isArray(lessons) || lessons.length === 0) return [];
+  return buildLessonTimes(
     schedule?.start_time || "08:30",
     Number(schedule?.duration) || 45,
     Array.isArray(schedule?.breaks) ? schedule.breaks : [],
     lessons,
     schedule?.slotDurations,
-  );
-  const time = lessonTimes[index];
-  if (!time?.start || !time?.end) return null;
-  return { start: time.start, end: time.end };
+  ).map(getLessonRange);
 };
 
-const rangesOverlap = (left, right) => (
-  left && right && left.start < right.end && right.start < left.end
-);
+export const rangesOverlap = (left, right) => {
+  if (!left || !right) return false;
+  if (left.startMinutes === null || left.endMinutes === null || right.startMinutes === null || right.endMinutes === null) {
+    return left.start < right.end && right.start < left.end;
+  }
+  return left.startMinutes < right.endMinutes && right.startMinutes < left.endMinutes;
+};
 
-const sortLessons = (schedule, lessons) => (
-  lessons
+const sortLessons = (schedule, lessons) => {
+  if (!Array.isArray(lessons) || lessons.length <= 1) return Array.isArray(lessons) ? [...lessons] : [];
+  const ranges = buildLessonRanges(schedule, lessons);
+  return lessons
     .map((lesson, originalIndex) => ({
       lesson,
       originalIndex,
-      start: getLessonRange(schedule, lessons, originalIndex)?.start || "99:99",
+      start: ranges[originalIndex]?.start || "99:99",
     }))
     .sort((left, right) => left.start.localeCompare(right.start) || left.originalIndex - right.originalIndex)
-    .map((item) => item.lesson)
-);
+    .map((item) => item.lesson);
+};
 
 const getTaskDayIndex = (lessonRef) => {
-  const explicit = Number(lessonRef?.dayIndex);
-  if (Number.isInteger(explicit)) return explicit;
+  const dayIndex = lessonRef?.dayIndex;
+  const explicit = Number(dayIndex);
+  if (
+    dayIndex !== undefined && dayIndex !== null && dayIndex !== ""
+    && Number.isInteger(explicit) && explicit >= 0 && explicit <= 6
+  ) return explicit;
   if (!lessonRef?.date) return null;
   const date = new Date(`${String(lessonRef.date).slice(0, 10)}T00:00:00`);
   return Number.isNaN(date.getTime()) ? null : (date.getDay() + 6) % 7;
@@ -305,7 +328,10 @@ const remapTasksForDay = (
     const targetSeriesId = seriesId || replacementSeriesId;
     let newIndex = targetSeriesId
       ? after.findIndex((lesson) => getLessonSeriesId(lesson) === targetSeriesId)
-      : after.findIndex((lesson) => lesson === oldLesson || sourceByLesson?.get(lesson) === oldLesson);
+      : -1;
+    if (newIndex < 0) {
+      newIndex = after.findIndex((lesson) => lesson === oldLesson || sourceByLesson?.get(lesson) === oldLesson);
+    }
 
     if (newIndex < 0 && !targetSeriesId) {
       const signature = getLessonSignature(oldLesson);
@@ -338,6 +364,7 @@ const remapTasksForDay = (
 };
 
 const materializeLessonTimes = (schedule, lessons, sourceByLesson) => {
+  if (!Array.isArray(lessons) || lessons.length === 0) return [];
   return materializeScheduleLessons(schedule, lessons).map((next, index) => {
     if (next) sourceByLesson.set(next, lessons[index]);
     return next;
@@ -389,7 +416,7 @@ const ensureLegacyConflictSeries = (
   });
   const weeks = [...memberIndices.keys()];
   const recurrence = {
-    id: createId(),
+    id: generateId(),
     mode: weeks.length === getRepeatCount(schedule) ? "all" : "selected",
     weeks,
   };
@@ -408,6 +435,37 @@ const ensureLegacyConflictSeries = (
   return { day: nextDay, recurrence };
 };
 
+const preparePlacementDay = (schedule, beforeDay, weeks, recurrenceId, isEditedLesson, sourceByLesson) => {
+  let day = { ...beforeDay };
+  for (const week of weeks) {
+    const key = `week${week}`;
+    const lessons = Array.isArray(beforeDay[key]) ? beforeDay[key] : [];
+    if (lessons.length === 0) {
+      day[key] = [];
+      continue;
+    }
+    const materialized = sourceByLesson
+      ? materializeLessonTimes(schedule, lessons, sourceByLesson)
+      : materializeScheduleLessons(schedule, lessons);
+    day[key] = materialized.filter((item, index) => (
+      getLessonSeriesId(item) !== recurrenceId && !isEditedLesson?.(key, index)
+    ));
+  }
+
+  if (recurrenceId !== undefined) {
+    for (const week of weeks) {
+      const existing = (beforeDay[`week${week}`] || []).find((item) => getLessonSeriesId(item) === recurrenceId);
+      const recurrence = normalizeLessonRecurrence(existing?.recurrence, schedule);
+      day = restoreOverridesForWeek(schedule, day, week, recurrence?.overrides);
+    }
+  }
+  return day;
+};
+
+const hasPositionDependentTiming = (lessons) => lessons.some(
+  (item) => item && item.timeMode !== "slot" && !item.startTime,
+);
+
 export const applyLessonRecurrence = (schedule, options) => {
   const {
     dayIndex,
@@ -425,17 +483,11 @@ export const applyLessonRecurrence = (schedule, options) => {
     ? repeatWeeks
     : normalizeWeeks(selection?.weeks, schedule);
   const weeks = requestedWeeks.length > 0 ? requestedWeeks : [weekNumber];
-  const recurrenceId = selection?.id || previousSelection?.id || getLessonSeriesId(lesson) || createId();
+  const recurrenceId = selection?.id || previousSelection?.id || getLessonSeriesId(lesson) || generateId();
   const mode = selection?.mode === "all" ? "all" : "selected";
   const sourceWeekKey = `week${weekNumber}`;
   const beforeDay = schedule.schedule?.[dayIndex] || {};
-  let nextDay = { ...beforeDay };
   const sourceByLesson = new Map();
-  repeatWeeks.forEach((week) => {
-    const key = `week${week}`;
-    const lessons = Array.isArray(beforeDay[key]) ? beforeDay[key] : [];
-    nextDay[key] = materializeLessonTimes(schedule, lessons, sourceByLesson);
-  });
 
   const previousWeeks = previousSelection?.mode === "all"
     ? repeatWeeks
@@ -453,91 +505,119 @@ export const applyLessonRecurrence = (schedule, options) => {
     });
   }
 
+  const isEditedLesson = (key, index) => (
+    (key === sourceWeekKey && Number.isInteger(lessonIndex) && index === lessonIndex)
+    || legacyMemberIndices.get(key) === index
+  );
   repeatWeeks.forEach((week) => {
     const key = `week${week}`;
     const lessons = Array.isArray(beforeDay[key]) ? beforeDay[key] : [];
     lessons.forEach((item, index) => {
-      const belongsToSeries = getLessonSeriesId(item) === recurrenceId;
-      const isSource = key === sourceWeekKey && Number.isInteger(lessonIndex) && index === lessonIndex;
-      const isLegacySeriesMember = legacyMemberIndices.get(key) === index;
-      if (belongsToSeries || isSource || isLegacySeriesMember) {
+      if (getLessonSeriesId(item) === recurrenceId || isEditedLesson(key, index)) {
         replacementSeriesByLesson.set(item, recurrenceId);
       }
     });
   });
 
-  repeatWeeks.forEach((week) => {
-    const key = `week${week}`;
-    nextDay[key] = nextDay[key].filter((item, index) => {
-      if (getLessonSeriesId(item) === recurrenceId) return false;
-      if (key === sourceWeekKey && Number.isInteger(lessonIndex) && index === lessonIndex) return false;
-      return legacyMemberIndices.get(key) !== index;
-    });
-  });
+  let nextDay = preparePlacementDay(schedule, beforeDay, repeatWeeks, recurrenceId, isEditedLesson, sourceByLesson);
+  const candidateRange = buildLessonRanges(schedule, [lesson])[0];
+  const rangesByWeek = new Map(weeks.map((week) => [week, buildLessonRanges(schedule, nextDay[`week${week}`])]));
+  const swapRange = (options.preview || options.conflictAction === "swap") && options.swapTiming
+    ? buildLessonRanges(schedule, [options.swapTiming])[0]
+    : null;
 
-  repeatWeeks.forEach((week) => {
-    const key = `week${week}`;
-    const existing = (beforeDay[key] || []).find((item) => getLessonSeriesId(item) === recurrenceId);
-    const recurrence = normalizeLessonRecurrence(existing?.recurrence, schedule);
-    nextDay = restoreOverridesForWeek(schedule, nextDay, week, recurrence?.overrides);
-  });
-
-  const candidateRange = getLessonRange(schedule, [lesson], 0);
-  const swapRange = options.swapTiming ? getLessonRange(schedule, [options.swapTiming], 0) : null;
-  const conflicts = weeks.flatMap((week) => {
-    const lessons = nextDay[`week${week}`] || [];
-    return lessons.flatMap((item, index) => item && rangesOverlap(candidateRange, getLessonRange(schedule, lessons, index))
-      ? [{ week, index, lesson: item }] : []);
-  });
-  const canSwap = conflicts.length > 0 && !!swapRange && !rangesOverlap(candidateRange, swapRange)
-    && weeks.every((week) => {
-      const matches = conflicts.filter((item) => item.week === week);
-      return matches.length === 0 || (matches.length === 1 && (nextDay[`week${week}`] || []).every((item, index) => (
-        !item || matches.some((match) => match.index === index)
-        || !rangesOverlap(swapRange, getLessonRange(schedule, nextDay[`week${week}`], index))
-      )));
+  if (options.preview || options.conflictAction === "swap") {
+    const conflictsByWeek = weeks.map((week) => {
+      const ranges = rangesByWeek.get(week);
+      const lessons = nextDay[`week${week}`];
+      return lessons.flatMap((item, index) => item && rangesOverlap(candidateRange, ranges[index])
+        ? [{ week, index, lesson: item }] : []);
     });
-  if (options.preview) return { conflicts, canSwap };
-  if (options.conflictAction === 'swap' && conflicts.length > 0 && !canSwap) return schedule;
+    const conflicts = conflictsByWeek.flat();
+    const canSwap = conflicts.length > 0 && !!swapRange && !rangesOverlap(candidateRange, swapRange)
+      && conflictsByWeek.every((matches) => {
+        if (matches.length !== 1) return matches.length === 0;
+        const [{ week, index }] = matches;
+        const ranges = rangesByWeek.get(week);
+        return nextDay[`week${week}`].every((item, other) => (
+          !item || other === index || !rangesOverlap(swapRange, ranges[other])
+        ));
+      });
+    if (options.preview) return { conflicts, canSwap };
+    if (conflicts.length > 0 && !canSwap) return schedule;
+  }
+
+  const swappedWeekSet = new Set(weeks);
+  const splitSwapSeriesIds = new Map();
 
   for (const week of weeks) {
     const key = `week${week}`;
     let weekLessons = nextDay[key];
+    let ranges = rangesByWeek.get(week);
+    const positionDependent = hasPositionDependentTiming(weekLessons);
     let recurrenceOverrides = [];
-    const candidateRecurrence = {
-      id: recurrenceId,
-      mode,
-      weeks,
-      ...(recurrenceOverrides.length > 0 ? { overrides: recurrenceOverrides } : {}),
-    };
-    const candidate = { ...lesson, recurrence: candidateRecurrence };
-    const candidateRange = getLessonRange(schedule, [candidate], 0);
     let suppressCandidate = false;
 
     for (let index = 0; index < weekLessons.length; index += 1) {
       if (!weekLessons[index]) continue;
-      const conflictRange = getLessonRange(schedule, weekLessons, index);
-      if (!rangesOverlap(candidateRange, conflictRange)) continue;
+      if (!rangesOverlap(candidateRange, ranges[index])) continue;
       if (options.conflictAction === 'overlap') continue;
 
       if (options.conflictAction === 'replace') {
         const replacedSeries = normalizeLessonRecurrence(weekLessons[index].recurrence, schedule);
-        if (replacedSeries?.mode === 'all') {
+        if (replacedSeries?.mode === 'all' && selection.mode === 'selected') {
           recurrenceOverrides = [...new Set([...recurrenceOverrides, replacedSeries.id])];
+        } else if (replacedSeries?.id && replacedSeries.weeks.length > 1) {
+          const remaining = replacedSeries.weeks.filter((w) => w !== week);
+          repeatWeeks.forEach((otherWeek) => {
+            if (otherWeek === week) return;
+            const otherKey = `week${otherWeek}`;
+            nextDay[otherKey] = nextDay[otherKey].map((otherItem) => (
+              getLessonSeriesId(otherItem) === replacedSeries.id
+                ? { ...otherItem, recurrence: { ...otherItem.recurrence, mode: "selected", weeks: remaining } }
+                : otherItem
+            ));
+          });
         }
         weekLessons.splice(index, 1);
+        if (positionDependent) ranges = buildLessonRanges(schedule, weekLessons);
+        else ranges.splice(index, 1);
         index -= 1;
         continue;
       }
       if (options.conflictAction === 'swap') {
         const original = weekLessons[index];
+        const originalSeries = normalizeLessonRecurrence(original.recurrence, schedule);
         const moved = { ...original };
         for (const field of ['timeMode', 'slotNumber', 'startTime', 'endTime']) {
           delete moved[field];
           if (options.swapTiming[field] !== undefined) moved[field] = options.swapTiming[field];
         }
+        if (originalSeries?.id && originalSeries.weeks.length > 1) {
+          const remaining = originalSeries.weeks.filter((w) => !swappedWeekSet.has(w));
+          if (remaining.length > 0) {
+            const movedWeeks = originalSeries.weeks.filter((w) => swappedWeekSet.has(w));
+            let movedSeriesId = splitSwapSeriesIds.get(originalSeries.id);
+            if (!movedSeriesId) {
+              movedSeriesId = generateId();
+              splitSwapSeriesIds.set(originalSeries.id, movedSeriesId);
+              repeatWeeks.forEach((otherWeek) => {
+                if (swappedWeekSet.has(otherWeek)) return;
+                const otherKey = `week${otherWeek}`;
+                nextDay[otherKey] = nextDay[otherKey].map((otherItem) => (
+                  getLessonSeriesId(otherItem) === originalSeries.id
+                    ? { ...otherItem, recurrence: { ...otherItem.recurrence, mode: "selected", weeks: remaining } }
+                    : otherItem
+                ));
+              });
+            }
+            moved.recurrence = { id: movedSeriesId, mode: "selected", weeks: movedWeeks };
+          }
+        }
         sourceByLesson.set(moved, sourceByLesson.get(original) || original);
         weekLessons[index] = moved;
+        if (positionDependent || hasPositionDependentTiming([moved])) ranges = buildLessonRanges(schedule, weekLessons);
+        else ranges[index] = swapRange;
         continue;
       }
 
@@ -549,9 +629,9 @@ export const applyLessonRecurrence = (schedule, options) => {
       );
       nextDay = ensured.day;
       weekLessons = nextDay[key];
-      const conflictIndex = weekLessons.findIndex((item) => (
+      const conflictIndex = weekLessons.findIndex((item, itemIndex) => (
         getLessonSeriesId(item) === ensured.recurrence.id
-        && rangesOverlap(candidateRange, getLessonRange(schedule, weekLessons, weekLessons.indexOf(item)))
+        && rangesOverlap(candidateRange, ranges[itemIndex])
       ));
       if (conflictIndex < 0) continue;
 
@@ -567,11 +647,14 @@ export const applyLessonRecurrence = (schedule, options) => {
       if (mode === "selected" && conflictRecurrence?.mode === "all") {
         recurrenceOverrides = [...new Set([...recurrenceOverrides, conflictRecurrence.id])];
         weekLessons.splice(conflictIndex, 1);
+        if (positionDependent) ranges = buildLessonRanges(schedule, weekLessons);
+        else ranges.splice(conflictIndex, 1);
         index -= 1;
       }
     }
 
     if (!suppressCandidate) {
+      options.placedSeriesIds?.add(recurrenceId);
       weekLessons = weekLessons.map((item) => removeOverride(item, recurrenceId, schedule));
       nextDay[key] = sortLessons(schedule, [
         ...weekLessons,
@@ -629,7 +712,7 @@ export const applyLessonSlotSelection = (schedule, options) => {
     ...options,
     lesson: { ...options.lesson, slotNumber, ...(index > 0 ? { recurrence: undefined } : {}) },
     lessonIndex: index === 0 ? options.lessonIndex : null,
-    selection: index === 0 ? options.selection : { ...options.selection, id: createId() },
+    selection: index === 0 ? options.selection : { ...options.selection, id: generateId() },
     previousSelection: index === 0 ? options.previousSelection : undefined,
     conflictAction: options.conflictActions?.[slotNumber],
   }), schedule);
@@ -638,25 +721,29 @@ export const applyLessonSlotSelection = (schedule, options) => {
 const restoreOverridesForWeek = (schedule, day, weekNumber, overrideIds) => {
   if (!Array.isArray(overrideIds) || overrideIds.length === 0) return day;
   const weekKey = `week${weekNumber}`;
-  let nextDay = { ...day, [weekKey]: [...(day[weekKey] || [])] };
+  const existingLessons = day[weekKey] || [];
+  const presentIds = new Set(existingLessons.map(getLessonSeriesId).filter(Boolean));
+  const restored = [];
 
   overrideIds.forEach((seriesId) => {
-    if (nextDay[weekKey].some((lesson) => getLessonSeriesId(lesson) === seriesId)) return;
+    if (presentIds.has(seriesId)) return;
     let template = null;
-    Object.values(nextDay).some((lessons) => {
+    Object.values(day).some((lessons) => {
       if (!Array.isArray(lessons)) return false;
       template = lessons.find((lesson) => getLessonSeriesId(lesson) === seriesId) || null;
       return !!template;
     });
     const recurrence = normalizeLessonRecurrence(template?.recurrence, schedule);
     if (!template || !recurrence?.weeks.includes(weekNumber)) return;
-    nextDay[weekKey] = sortLessons(schedule, [
-      ...nextDay[weekKey],
-      { ...template, recurrence: { ...recurrence, overrides: undefined } },
-    ]);
+    presentIds.add(seriesId);
+    restored.push({ ...template, recurrence: { ...recurrence, overrides: undefined } });
   });
 
-  return nextDay;
+  if (restored.length === 0) return day;
+  return {
+    ...day,
+    [weekKey]: sortLessons(schedule, [...existingLessons, ...restored]),
+  };
 };
 
 const getWeeklySeriesTemplates = (schedule, day) => {
@@ -706,6 +793,7 @@ export const reconcileScheduleRepeat = (schedule, previousRepeat = schedule?.rep
         return { ...lesson, recurrence };
       }).filter(Boolean);
 
+      const addedLessons = [];
       templates.forEach((template, seriesId) => {
         if (weekLessons.some((lesson) => getLessonSeriesId(lesson) === seriesId)) return;
         const isOverridden = weekLessons.some((lesson) => {
@@ -714,18 +802,19 @@ export const reconcileScheduleRepeat = (schedule, previousRepeat = schedule?.rep
         });
         if (isOverridden) return;
 
-        weekLessons = sortLessons(normalizedSchedule, [
-          ...weekLessons,
-          {
-            ...template,
-            recurrence: {
-              ...template.recurrence,
-              mode: "all",
-              weeks,
-            },
+        addedLessons.push({
+          ...template,
+          recurrence: {
+            ...template.recurrence,
+            mode: "all",
+            weeks,
           },
-        ]);
+        });
       });
+
+      if (addedLessons.length > 0) {
+        weekLessons = sortLessons(normalizedSchedule, [...weekLessons, ...addedLessons]);
+      }
 
       nextDay[weekKey] = weekLessons;
     });
@@ -800,6 +889,7 @@ export const deleteLessonRecurrence = (schedule, options) => {
     getAllWeeks(schedule).forEach((week) => {
       const key = `week${week}`;
       nextDay[key] = nextDay[key].map((lesson) => {
+        if (!lesson) return lesson;
         const itemRecurrence = normalizeLessonRecurrence(lesson.recurrence, schedule);
         if (!itemRecurrence?.overrides?.includes(recurrence.id)) return lesson;
         const overrides = itemRecurrence.overrides.filter((id) => id !== recurrence.id);

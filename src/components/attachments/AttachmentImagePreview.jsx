@@ -26,6 +26,7 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { getSafeBottomPadding } from "../../config/layoutMetrics";
 import {
   CaretLeft,
   CaretRight,
@@ -197,7 +198,7 @@ const getKnownAttachmentImageSize = (attachment = {}) => {
   return null;
 };
 
-function ZoomableImagePage({
+const ZoomableImagePage = React.memo(function ZoomableImagePage({
   attachment,
   uri,
   previousUri,
@@ -716,7 +717,7 @@ function ZoomableImagePage({
           cursorStyle,
         ]}
       >
-        {showEdgePreviews && !!previousUri && (
+        {showEdgePreviews && active && !!previousUri && (
           <Animated.Image
             pointerEvents="none"
             source={{ uri: previousUri }}
@@ -725,7 +726,7 @@ function ZoomableImagePage({
             style={[styles.edgePreviewImage, previousPreviewAnimatedStyle]}
           />
         )}
-        {showEdgePreviews && !!nextUri && (
+        {showEdgePreviews && active && !!nextUri && (
           <Animated.Image
             pointerEvents="none"
             source={{ uri: nextUri }}
@@ -785,7 +786,7 @@ function ZoomableImagePage({
       </Animated.View>
     </GestureDetector>
   );
-}
+});
 
 export default function AttachmentImagePreview({
   visible,
@@ -798,6 +799,17 @@ export default function AttachmentImagePreview({
 }) {
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
+  const imageAttachments = useMemo(
+    () => dedupeImageAttachments(attachments, attachment),
+    [attachment, attachments]
+  );
+  const requestedIndex = useMemo(() => {
+    if (!attachment) return 0;
+    const requestedKey = getAttachmentIdentity(attachment);
+    const nextIndex = imageAttachments.findIndex((item) => getAttachmentIdentity(item) === requestedKey);
+    return nextIndex >= 0 ? nextIndex : 0;
+  }, [attachment, imageAttachments]);
+
   const galleryListRef = useRef(null);
   const galleryPagerRef = useRef(null);
   const thumbnailListRef = useRef(null);
@@ -811,7 +823,7 @@ export default function AttachmentImagePreview({
   const imageRecoveryPendingRef = useRef(new Set());
   const previewSessionRef = useRef(0);
   const resolvedUrisRef = useRef({});
-  const activeIndexRef = useRef(0);
+  const activeIndexRef = useRef(requestedIndex);
   const zoomActiveRef = useRef(false);
   const zoomCommandTokenRef = useRef(0);
 
@@ -826,7 +838,7 @@ export default function AttachmentImagePreview({
   const dismissClosing = useSharedValue(false);
   const exitProgress = useSharedValue(0);
 
-  const [activeIndex, setActiveIndex] = useState(0);
+  const [activeIndex, setActiveIndex] = useState(requestedIndex);
   const [zoomActive, setZoomActive] = useState(false);
   const [zoomResetToken, setZoomResetToken] = useState(0);
   const [zoomCommand, setZoomCommand] = useState(null);
@@ -834,22 +846,10 @@ export default function AttachmentImagePreview({
   const [imageRetryTokens, setImageRetryTokens] = useState({});
   const [imageErrors, setImageErrors] = useState({});
   const [state, setState] = useState({
-    loading: false,
     saving: false,
     sharing: false,
     error: "",
   });
-
-  const imageAttachments = useMemo(
-    () => dedupeImageAttachments(attachments, attachment),
-    [attachment, attachments]
-  );
-  const requestedIndex = useMemo(() => {
-    if (!attachment) return 0;
-    const requestedKey = getAttachmentIdentity(attachment);
-    const nextIndex = imageAttachments.findIndex((item) => getAttachmentIdentity(item) === requestedKey);
-    return nextIndex >= 0 ? nextIndex : 0;
-  }, [attachment, imageAttachments]);
   const canNavigate = imageAttachments.length > 1;
   const isWideLayout = width >= WIDE_LAYOUT_WIDTH;
   const showArrowNavigation = canNavigate && (Platform.OS === "web" || isWideLayout);
@@ -860,7 +860,7 @@ export default function AttachmentImagePreview({
   const backgroundColor = themeColors?.mode === "light" ? "#0B0B0F" : "#000";
   const textColor = "#fff";
   const headerTopPadding = Math.max(insets.top, 14);
-  const railBottomPadding = Math.max(insets.bottom, 12);
+  const railBottomPadding = getSafeBottomPadding(insets.bottom, 12, 8);
   const stageTopInset = headerTopPadding + (isWideLayout ? 72 : 64);
   const stageBottomInset = canNavigate
     ? railBottomPadding + (isWideLayout ? 90 : 82)
@@ -938,6 +938,8 @@ export default function AttachmentImagePreview({
     onCacheStateChange?.(item);
   }, [onCacheStateChange]);
 
+  const getPendingResolutionKey = (session, key) => `${session}:${key}`;
+
   const recoverPreviewImage = useCallback(async (item, retry = false) => {
     const key = getAttachmentIdentity(item);
     const session = previewSessionRef.current;
@@ -956,7 +958,7 @@ export default function AttachmentImagePreview({
     imageRecoveryPendingRef.current.add(key);
     reportError("");
     try {
-      await resolvingAttachmentsRef.current.get(key);
+      await resolvingAttachmentsRef.current.get(getPendingResolutionKey(session, key));
       if (previewSessionRef.current !== session) return;
 
       const prepared = await ensureLocalAttachment(item, { forceDownload: true });
@@ -979,13 +981,14 @@ export default function AttachmentImagePreview({
   ) => {
     const key = getAttachmentIdentity(item);
     if (!key || !isImageAttachment(item)) return;
+    const session = previewSessionRef.current;
+    const pendingKey = getPendingResolutionKey(session, key);
 
     const initialUri = resolvedUrisRef.current[key] || getAttachmentPreviewUri(item);
     const canUseInitialAndroidUri = IS_ANDROID && !!initialUri;
     if (active) {
       setState((prev) => ({
         ...prev,
-        loading: !initialUri,
         error: "",
       }));
     }
@@ -996,11 +999,16 @@ export default function AttachmentImagePreview({
       ));
     }
 
-    if (resolvingAttachmentsRef.current.has(key)) return resolvingAttachmentsRef.current.get(key);
+    if (resolvingAttachmentsRef.current.has(pendingKey)) {
+      return resolvingAttachmentsRef.current.get(pendingKey);
+    }
 
-    const pending = (async () => {
+    let settled = false;
+    let pending;
+    pending = (async () => {
       try {
         const cacheState = await getAttachmentCacheState(item);
+        if (previewSessionRef.current !== session) return;
         if (
           (cacheState.status === "local" || cacheState.status === "source")
           && cacheState.uri
@@ -1011,37 +1019,32 @@ export default function AttachmentImagePreview({
             openUri: cacheState.uri,
             cacheState: cacheState.status,
           });
-          if (active) {
-            setState((prev) => ({ ...prev, loading: false, error: "" }));
-          }
           return;
         }
 
         if (canUseInitialAndroidUri) {
-          if (active) {
-            setState((prev) => ({ ...prev, loading: false, error: "" }));
-          }
           if (!cacheInBackground) return;
         }
 
         const prepared = await ensureLocalAttachment(item);
+        if (previewSessionRef.current !== session) return;
         rememberResolvedAttachment(prepared);
-        if (active) {
-          setState((prev) => ({ ...prev, loading: false, error: "" }));
-        }
+        setImageErrors((current) => (current[key] ? { ...current, [key]: "" } : current));
       } catch (error) {
-        if (active && !canUseInitialAndroidUri) {
-          setState((prev) => ({
-            ...prev,
-            loading: false,
-            error: formatAttachmentError(error, lang),
-          }));
+        if (previewSessionRef.current !== session) return;
+        if (!canUseInitialAndroidUri) {
+          setImageErrors((current) => ({ ...current, [key]: formatAttachmentError(error, lang) }));
         }
       } finally {
-        resolvingAttachmentsRef.current.delete(key);
+        settled = true;
+        if (resolvingAttachmentsRef.current.get(pendingKey) === pending) {
+          resolvingAttachmentsRef.current.delete(pendingKey);
+        }
       }
     })();
-    resolvingAttachmentsRef.current.set(key, pending);
+    if (!settled) {
+      resolvingAttachmentsRef.current.set(pendingKey, pending);
+    }
     return pending;
   }, [lang, rememberResolvedAttachment]);
 
@@ -1163,10 +1166,14 @@ export default function AttachmentImagePreview({
 
   useEffect(() => {
     previewSessionRef.current += 1;
+    resolvingAttachmentsRef.current.clear();
     imageRecoveryAttemptsRef.current.clear();
     imageRecoveryPendingRef.current.clear();
     setImageErrors({});
-    return () => { previewSessionRef.current += 1; };
+    return () => {
+      previewSessionRef.current += 1;
+      resolvingAttachmentsRef.current.clear();
+    };
   }, [attachment, visible]);
 
   useEffect(() => {
@@ -1287,12 +1294,13 @@ export default function AttachmentImagePreview({
         goToOffset(1);
       } else if (event.key === "Escape") {
         event.preventDefault();
+        event.stopPropagation();
         close();
       }
     };
 
-    document.addEventListener("keydown", handleKeyDown);
-    return () => document.removeEventListener("keydown", handleKeyDown);
+    document.addEventListener("keydown", handleKeyDown, true);
+    return () => document.removeEventListener("keydown", handleKeyDown, true);
   }, [close, goToOffset, visible]);
 
   const modalAnimatedStyle = useAnimatedStyle(() => ({
@@ -1510,6 +1518,7 @@ export default function AttachmentImagePreview({
 
   const handleDownload = async () => {
     if (!activeAttachment || state.saving || state.sharing) return;
+    const session = previewSessionRef.current;
 
     const activeUri = getDisplayUri(activeAttachment);
     const downloadableAttachment = activeUri
@@ -1522,20 +1531,22 @@ export default function AttachmentImagePreview({
 
       if (Platform.OS === "web") {
         await openAttachment(downloadableAttachment, { download: true });
+        if (previewSessionRef.current !== session) return;
         setState((prev) => ({ ...prev, saving: false }));
         return;
       }
 
       const prepared = await openAttachment(downloadableAttachment, { download: true });
+      if (previewSessionRef.current !== session) return;
       rememberResolvedAttachment(prepared);
       setState((prev) => ({
         ...prev,
-        loading: false,
         saving: false,
         error: "",
       }));
       triggerHaptic("success");
     } catch (error) {
+      if (previewSessionRef.current !== session) return;
       triggerHaptic("error");
       setState((prev) => ({
         ...prev,
@@ -1547,6 +1558,7 @@ export default function AttachmentImagePreview({
 
   const handleShare = async () => {
     if (!activeAttachment || state.saving || state.sharing) return;
+    const session = previewSessionRef.current;
 
     const activeUri = getDisplayUri(activeAttachment);
     const shareableAttachment = activeUri
@@ -1558,15 +1570,16 @@ export default function AttachmentImagePreview({
       setState((prev) => ({ ...prev, sharing: true, error: "" }));
 
       const prepared = await shareAttachment(shareableAttachment);
+      if (previewSessionRef.current !== session) return;
       rememberResolvedAttachment(prepared);
       setState((prev) => ({
         ...prev,
-        loading: false,
         sharing: false,
         error: "",
       }));
       triggerHaptic("success");
     } catch (error) {
+      if (previewSessionRef.current !== session) return;
       triggerHaptic("error");
       setState((prev) => ({
         ...prev,
@@ -1691,6 +1704,26 @@ export default function AttachmentImagePreview({
     });
   }, []);
 
+  const galleryExtraData = useMemo(() => ({
+    activeIndex,
+    imageRetryTokens,
+    resolvedUris,
+    zoomActive,
+    zoomCommandToken: zoomCommand?.token || 0,
+    zoomResetToken,
+  }), [activeIndex, imageRetryTokens, resolvedUris, zoomActive, zoomCommand?.token, zoomResetToken]);
+
+  const galleryKeyExtractor = useCallback(
+    (item, index) => getAttachmentIdentity(item) || `image-${index}`,
+    [],
+  );
+
+  const getGalleryItemLayout = useCallback((_, index) => ({
+    length: Math.max(width, 1),
+    offset: Math.max(width, 1) * index,
+    index,
+  }), [width]);
+
   if (!visible || !activeAttachment) return null;
 
   const renderAndroidPagerPage = (item, index) => {
@@ -1729,16 +1762,10 @@ export default function AttachmentImagePreview({
         <FlatList
           ref={galleryListRef}
           data={imageAttachments}
-          extraData={{
-            activeIndex,
-            resolvedUris,
-            zoomActive,
-            zoomCommandToken: zoomCommand?.token || 0,
-            zoomResetToken,
-          }}
+          extraData={galleryExtraData}
           style={styles.galleryList}
           initialScrollIndex={requestedIndex}
-          keyExtractor={(item, index) => getAttachmentIdentity(item) || `image-${index}`}
+          keyExtractor={galleryKeyExtractor}
           renderItem={renderGalleryItem}
           horizontal
           pagingEnabled
@@ -1754,11 +1781,7 @@ export default function AttachmentImagePreview({
           maxToRenderPerBatch={3}
           windowSize={3}
           removeClippedSubviews={false}
-          getItemLayout={(_, index) => ({
-            length: Math.max(width, 1),
-            offset: Math.max(width, 1) * index,
-            index,
-          })}
+          getItemLayout={getGalleryItemLayout}
           onMomentumScrollBegin={handleGalleryMomentumBegin}
           onMomentumScrollEnd={handleGalleryMomentumEnd}
           onScrollEndDrag={handleGalleryScrollEndDrag}

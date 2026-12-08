@@ -15,12 +15,22 @@ public class ScheduleWidgetListService extends RemoteViewsService {
         return new Factory(getApplicationContext(), intent);
     }
 
+    private static final class Snapshot {
+        final JSONObject model;
+        final JSONArray items;
+
+        Snapshot(JSONObject model) {
+            this.model = model;
+            JSONArray rows = model == null ? null : model.optJSONArray("items");
+            items = rows == null ? new JSONArray() : rows;
+        }
+    }
+
     private static class Factory implements RemoteViewsFactory {
         private final Context context;
         private final int widgetId;
         private final boolean compact;
-        private JSONObject model;
-        private JSONArray items = new JSONArray();
+        private volatile Snapshot snapshot = new Snapshot(null);
 
         Factory(Context context, Intent intent) {
             this.context = context;
@@ -33,19 +43,18 @@ public class ScheduleWidgetListService extends RemoteViewsService {
 
         @Override
         public void onDataSetChanged() {
-            model = ScheduleWidgetRenderer.readModel(context, widgetId);
-            JSONArray next = model == null ? null : model.optJSONArray("items");
-            items = next == null ? new JSONArray() : next;
+            snapshot = new Snapshot(ScheduleWidgetRenderer.readModel(context, widgetId));
         }
 
         @Override
         public RemoteViews getViewAt(int position) {
-            JSONObject item = items.optJSONObject(position);
-            return item == null ? null : ScheduleWidgetRenderer.buildRow(context, model, item, compact);
+            Snapshot current = snapshot;
+            JSONObject item = current.items.optJSONObject(position);
+            return item == null ? null : ScheduleWidgetRenderer.buildRow(context, current.model, item, compact);
         }
 
         @Override
-        public int getCount() { return items.length(); }
+        public int getCount() { return snapshot.items.length(); }
 
         @Override
         public long getItemId(int position) { return position; }

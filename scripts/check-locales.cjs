@@ -54,7 +54,12 @@ for (const lang of ['en', 'uk']) {
   for (const key of logical[lang]) {
     if (!logical[other].has(key)) errors.push(other + ': missing key ' + key);
     const values = [...catalogs[lang]].filter(([entry]) => logicalKey(entry) === key);
+    const otherValues = [...catalogs[other]].filter(([entry]) => logicalKey(entry) === key);
     const plural = values.some(([entry]) => entry !== key);
+    const otherPlural = otherValues.some(([entry]) => entry !== key);
+    if (otherValues.length > 0 && plural !== otherPlural) {
+      errors.push(lang + ': plural/string mismatch with ' + other + ' for ' + key);
+    }
     if (plural) {
       for (const category of new Intl.PluralRules(lang).resolvedOptions().pluralCategories) {
         if (!catalogs[lang].has(key + '.' + category)) errors.push(lang + ': missing plural ' + key + '.' + category);

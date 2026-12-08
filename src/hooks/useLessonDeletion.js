@@ -46,8 +46,13 @@ export default function useLessonDeletion() {
     triggerHaptic("success");
     setScheduleDraft((prev) => deleteScheduleLesson(prev, dayIndex, `week${weekNumber}`, lesson.index, scope));
     // Removing one week of a series keeps the files the other weeks still use.
+    // Library files (those with fileId/libraryId) are owned by fileLibrary and must not be evicted here.
     if (scope === "series" || !isRepeating) {
-      deleteLocalAttachmentCaches(data.attachments).catch(() => {});
+      const standaloneAttachments = (Array.isArray(data.attachments) ? data.attachments : [])
+        .filter((attachment) => attachment && !attachment.fileId && !attachment.libraryId);
+      if (standaloneAttachments.length > 0) {
+        deleteLocalAttachmentCaches(standaloneAttachments).catch(() => {});
+      }
     }
     return true;
   }, [dialog, lang, schedule, setScheduleDraft]);

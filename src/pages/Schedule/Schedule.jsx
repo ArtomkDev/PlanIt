@@ -63,6 +63,7 @@ import { generateId } from "../../utils/idGenerator";
 import {
   createLessonRefForDate,
   createTaskDraftFromLessonContext,
+  getLocalISODate as getLessonLocalISODate,
   normalizeLessonRef,
   resolveOccurrenceFromLessonRef,
 } from "../../utils/taskLessonLinking";
@@ -92,11 +93,6 @@ const formatWeekRange = (start, end, locale) => {
   } catch {
     return `${start.toLocaleDateString(locale, options)} – ${end.toLocaleDateString(locale, options)}`;
   }
-};
-
-const getLocalISODate = (date = new Date()) => {
-  const offset = date.getTimezoneOffset() * 60000;
-  return new Date(date.getTime() - offset).toISOString().split('T')[0];
 };
 
 const DayPage = memo(({
@@ -262,7 +258,7 @@ function LoadedSchedule({ route, navigation }) {
       [0, 1],
       [themeColors.backgroundColor, themeColors.backgroundColor2]
     ),
-  }), [themeColors.backgroundColor, themeColors.backgroundColor2]);
+  }));
 
   const handleDateChange = useCallback((dateInput) => {
     const nextDate = normalizeCalendarDate(dateInput);
@@ -294,9 +290,10 @@ function LoadedSchedule({ route, navigation }) {
   // The sidebar calendar mirrors the shown day and can ask for another one.
   const scheduleDate = useScheduleDate();
   const setVisibleScheduleDate = scheduleDate?.setVisibleDate;
+  // Only side navigation shows that calendar; publishing on phones would render this screen twice per swipe.
   useEffect(() => {
-    setVisibleScheduleDate?.(currentDate);
-  }, [currentDate, setVisibleScheduleDate]);
+    if (sideNavigation) setVisibleScheduleDate?.(currentDate);
+  }, [currentDate, setVisibleScheduleDate, sideNavigation]);
   const dateRequest = scheduleDate?.request;
   const handledDateRequestRef = useRef(dateRequest?.id);
   useEffect(() => {
@@ -316,16 +313,28 @@ function LoadedSchedule({ route, navigation }) {
     return () => subscription.remove();
   }, [schedule, globalSettings?.autoSelectLessonDay, goToDate]);
 
+  const openEditorTimerRef = useRef(null);
+  const [editorDate, setEditorDate] = useState(null);
+  const handledInitialUrlRef = useRef(false);
+  const pendingInitialLessonIdRef = useRef(null);
+
+  useEffect(() => () => {
+    if (openEditorTimerRef.current) clearTimeout(openEditorTimerRef.current);
+  }, []);
+
   const openViewer = useCallback((lesson, date) => {
     setViewerSelection({ lesson, dateKey: date && getCalendarDayKey(date), scheduleId: schedule?.id });
     setViewerVisible(true);
   }, [schedule?.id]);
   const closeViewer = useCallback(() => setViewerVisible(false), []);
-  const openEditor = useCallback((lesson, initialTarget = null) => {
+  const openEditor = useCallback((lesson, initialTarget = null, date = null) => {
     setViewerVisible(false);
-    setTimeout(() => {
+    if (openEditorTimerRef.current) clearTimeout(openEditorTimerRef.current);
+    openEditorTimerRef.current = setTimeout(() => {
+      openEditorTimerRef.current = null;
       setEditingLesson(lesson);
       setEditorInitialTarget(initialTarget);
+      setEditorDate(date);
       setEditorVisible(true);
     }, 100);
   }, []);
@@ -333,6 +342,7 @@ function LoadedSchedule({ route, navigation }) {
   const openNewLessonEditor = useCallback(() => {
     setEditingLesson({ index: null, subjectId: null });
     setEditorInitialTarget({ type: "subject" });
+    setEditorDate(null);
     setEditorVisible(true);
   }, []);
 
@@ -343,7 +353,7 @@ function LoadedSchedule({ route, navigation }) {
 
   const editWeekLesson = useCallback((date, lesson) => {
     handleDateChange(date);
-    openEditor(lesson);
+    openEditor(lesson, null, date);
   }, [handleDateChange, openEditor]);
 
   // A cell asks for its slot, or for its row's own time ({ start, end }) when the row is not a slot.
@@ -351,6 +361,7 @@ function LoadedSchedule({ route, navigation }) {
     handleDateChange(date);
     setEditingLesson({ index: null, subjectId: null, slotNumber, customTime });
     setEditorInitialTarget({ type: "subject" });
+    setEditorDate(date);
     setEditorVisible(true);
   }, [handleDateChange]);
 
@@ -437,10 +448,19 @@ function LoadedSchedule({ route, navigation }) {
       title: t('schedule.scope.swap_title', lang),
       message: `${describe(first)} ↔ ${describe(second)}\n\n${t('schedule.scope.swap_hint', lang)}`,
       confirmLabel: t('schedule.scope.swap_title', lang),
-    })) return;
+    })) return false;
     const firstId = generateId();
     const secondId = generateId();
-    applyLessonChange((previous) => swapScheduleLessons(previous, first, second, firstId, secondId));
+    const result = applyLessonChange((previous) => swapScheduleLessons(previous, first, second, firstId, secondId));
+    return result !== false;
+  };
+  const handleMoveSheetSwap = async (first, second) => {
+    const swapped = await swapLessons(first, second);
+    if (swapped) {
+      closeMoveSheet();
+      if (!weekView) goToDate(second.date);
+    }
+    return swapped;
   };
 
   const buildLessonTaskContext = useCallback((lesson, date = currentDate) => {
@@ -595,6 +615,41 @@ function LoadedSchedule({ route, navigation }) {
     };
   }, [currentDate, schedule, viewerDateKey, viewingLesson]);
 
+  const scheduleId = schedule?.id ? String(schedule.id) : null;
+  const scheduleTasks = schedule?.tasks;
+  const scheduleRepeat = schedule?.repeat;
+  const scheduleStartingWeek = schedule?.starting_week;
+  const lessonTaskIndex = useMemo(() => {
+    const byDate = new Map();
+    const undated = new Map();
+    if (!scheduleId || !Array.isArray(scheduleTasks) || !scheduleTasks.length) {
+      return { byDate, undated, timing: null };
+    }
+    const timing = { repeat: scheduleRepeat, starting_week: scheduleStartingWeek };
+    const increment = (map, key) => map.set(key, (map.get(key) || 0) + 1);
+
+    for (const task of scheduleTasks) {
+      const taskRef = task?.lessonRef;
+      if (taskRef?.lessonIndex == null) continue;
+      const lessonIndex = Number(taskRef.lessonIndex);
+      if (!Number.isInteger(lessonIndex)) continue;
+      if (taskRef.scheduleId && taskRef.scheduleId !== scheduleId) continue;
+
+      if (taskRef.date) {
+        if (typeof taskRef.date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(taskRef.date)) continue;
+        if (taskRef.dayIndex != null && Number(taskRef.dayIndex) !== getScheduleDayIndex(taskRef.date)) continue;
+        if (taskRef.weekKey && taskRef.weekKey !== `week${calculateScheduleWeek(timing, taskRef.date)}`) continue;
+        increment(byDate, `${taskRef.date}:${lessonIndex}`);
+      } else {
+        const dayKey = taskRef.dayIndex != null ? String(Number(taskRef.dayIndex)) : "";
+        const weekKey = taskRef.weekKey || "";
+        increment(undated, `${lessonIndex}:${dayKey}:${weekKey}`);
+      }
+    }
+
+    return { byDate, undated, timing };
+  }, [scheduleId, scheduleRepeat, scheduleStartingWeek, scheduleTasks]);
+
   const getRelatedTasks = useCallback((lesson, date) => {
     if (!Array.isArray(schedule?.tasks) || !schedule.tasks.length) return [];
     const lessonRef = createLessonRefForDate(schedule, lesson, date);
@@ -612,12 +667,32 @@ function LoadedSchedule({ route, navigation }) {
   const relatedTasks = useMemo(() => (
     viewerVisible ? getRelatedTasks(liveViewingLesson, currentDate).slice(0, 3) : []
   ), [currentDate, getRelatedTasks, liveViewingLesson, viewerVisible]);
-  const getLessonTaskCount = useCallback((lesson, date) => getRelatedTasks(lesson, date).length, [getRelatedTasks]);
+  const getLessonTaskCount = useCallback((lesson, date) => {
+    const { byDate, undated, timing } = lessonTaskIndex;
+    if ((!byDate.size && !undated.size) || !lesson || !Number.isInteger(lesson.index)) return 0;
+
+    const targetDate = date === undefined ? new Date() : date;
+    const dateKey = getLessonLocalISODate(targetDate);
+    let count = byDate.get(`${dateKey}:${lesson.index}`) || 0;
+
+    if (undated.size) {
+      const dayIndex = getScheduleDayIndex(targetDate);
+      const weekKey = `week${calculateScheduleWeek(timing, targetDate)}`;
+      const { index } = lesson;
+      count += (undated.get(`${index}:${dayIndex}:${weekKey}`) || 0)
+        + (undated.get(`${index}:${dayIndex}:`) || 0)
+        + (undated.get(`${index}::${weekKey}`) || 0)
+        + (undated.get(`${index}::`) || 0);
+    }
+
+    return count;
+  }, [lessonTaskIndex]);
 
   const findLessonById = useCallback((id) => {
     if (!schedule || !schedule.schedule) return null;
     for (let d = 0; d < schedule.schedule.length; d++) {
         const day = schedule.schedule[d];
+        if (!day || typeof day !== 'object') continue;
         for (const weekKey of Object.keys(day)) {
             const lessons = day[weekKey];
             if (Array.isArray(lessons)) {
@@ -631,28 +706,61 @@ function LoadedSchedule({ route, navigation }) {
   }, [schedule]);
 
   useEffect(() => {
-    if (!schedule) return;
+    if (!schedule) return undefined;
+    let active = true;
+    let openTimer = null;
 
-    const processLessonId = (id) => {
+    const processLessonId = (id, { isInitial = false } = {}) => {
       if (!id) return;
       const lesson = findLessonById(id);
       if (lesson) {
-          setTimeout(() => { openViewer(lesson); }, 300);
+          if (openTimer) clearTimeout(openTimer);
+          openTimer = setTimeout(() => {
+            openTimer = null;
+            if (!active) return;
+            if (isInitial) {
+              handledInitialUrlRef.current = true;
+              pendingInitialLessonIdRef.current = null;
+            }
+            openViewer(lesson);
+          }, 300);
       }
+    };
+
+    const extractLessonId = (url) => {
+      if (!url || !url.includes('lesson-view/')) return null;
+      const id = url.split('lesson-view/')[1];
+      return id.split('?')[0].replace(/\//g, '') || null;
     };
 
     const handleUrl = ({ url }) => {
-      if (url && url.includes('lesson-view/')) {
-         const id = url.split('lesson-view/')[1];
-         const cleanId = id.split('?')[0].replace(/\//g, '');
-         processLessonId(cleanId);
-      }
+      const cleanId = extractLessonId(url);
+      if (cleanId) processLessonId(cleanId);
     };
 
-    Linking.getInitialURL().then(url => { if (url) handleUrl({ url }); });
+    if (!handledInitialUrlRef.current) {
+      if (pendingInitialLessonIdRef.current) {
+        processLessonId(pendingInitialLessonIdRef.current, { isInitial: true });
+      } else {
+        Linking.getInitialURL().then(url => {
+          if (!active) return;
+          const cleanId = extractLessonId(url);
+          if (cleanId) {
+            pendingInitialLessonIdRef.current = cleanId;
+            processLessonId(cleanId, { isInitial: true });
+          } else {
+            handledInitialUrlRef.current = true;
+          }
+        }).catch(() => {});
+      }
+    }
     const sub = Linking.addEventListener('url', handleUrl);
 
-    return () => sub.remove();
+    return () => {
+      active = false;
+      if (openTimer) clearTimeout(openTimer);
+      sub.remove();
+    };
   }, [schedule, findLessonById, openViewer]);
 
   const getPreparedDay = useMemo(() => prepareScheduleDays(schedule), [schedule]);
@@ -675,12 +783,16 @@ function LoadedSchedule({ route, navigation }) {
   const cycleGrids = useMemo(() => cycleView ? getScheduleWeekNumbers(schedule.repeat).map(week => ({
     week, grid: buildWeekGrid(schedule, getCycleWeekStart(schedule, week, new Date(weekStartTime)), getPreparedDay, { showAllSlots: true }),
   })) : [], [cycleView, getPreparedDay, schedule, weekStartTime]);
+  const [visibleGridEndDate, setVisibleGridEndDate] = useState(null);
+  const lastGrid = cycleGrids.at(-1)?.grid || weekGrid;
+  const gridEndDate = visibleGridEndDate && getLastMondayDate(visibleGridEndDate).getTime() === lastGrid?.weekStart.getTime()
+    ? visibleGridEndDate : lastGrid?.days.at(-1).date;
   const cycleLength = normalizeScheduleRepeat(schedule?.repeat);
   const weekTitle = cycleView && cycleGrids.length ? [
-    formatWeekRange(cycleGrids[0].grid.days[0].date, cycleGrids.at(-1).grid.days.at(-1).date, t("locale", lang)),
+    formatWeekRange(cycleGrids[0].grid.days[0].date, gridEndDate, t("locale", lang)),
     t("schedule.header.view_cycle", lang),
   ].join(" · ") : weekGrid ? [
-    formatWeekRange(weekGrid.days[0].date, weekGrid.days[weekGrid.days.length - 1].date, t("locale", lang)),
+    formatWeekRange(weekGrid.days[0].date, gridEndDate, t("locale", lang)),
     cycleLength > 1
       ? t("common.week", lang, { week: calculateScheduleWeek(schedule, weekGrid.weekStart) })
       : null,
@@ -732,6 +844,21 @@ function LoadedSchedule({ route, navigation }) {
     setLessonMenu(null);
   }, [weekView, weekStartTime, schedule?.id]);
 
+  // Ephemeral portals and side panels belong to the Schedule tab and must not stay above another tab.
+  useEffect(() => {
+    if (!navigation?.addListener) return undefined;
+    return navigation.addListener('blur', () => {
+      if (lessonOpenFrameRef.current !== null) {
+        cancelAnimationFrame(lessonOpenFrameRef.current);
+        lessonOpenFrameRef.current = null;
+      }
+      setViewerVisible(false);
+      setMoveDraft(null);
+      setLessonMenu(null);
+      setCalendarVisible(false);
+    });
+  }, [navigation]);
+
   const inspectorLesson = weekView && viewerVisible ? liveViewingLesson : null;
   // The closing panel keeps showing the last class and its tasks while it slides away, then leaves the tree.
   const [inspectorContent, setInspectorContent] = useState(null);
@@ -746,7 +873,7 @@ function LoadedSchedule({ route, navigation }) {
   // A tablet in portrait has the width of one column and half a screen left under the day's classes.
   const dayPanelBelow = sideNavigation && !weekView && windowClass === 'medium' && height >= 900;
   const inspectorWidth = windowClass === 'xlarge' ? INSPECTOR_WIDTH.xlarge : INSPECTOR_WIDTH.large;
-  const contentWidth = width - (insets.left || 0) * 2 - (insets.right || 0);
+  const contentWidth = width - (insets.left || 0) - (insets.right || 0);
   const sidebarWidth = navigationPlacement === 'sidebar' ? SIDEBAR_WIDTH : RAIL_WIDTH;
   // The cycle's weeks share the width while each keeps a readable size; narrower windows scroll them sideways.
   const cycleFits = cycleGrids.length * (CYCLE_WEEK_MIN_WIDTH + CYCLE_GAP) + CYCLE_GAP <= contentWidth - sidebarWidth;
@@ -769,7 +896,9 @@ function LoadedSchedule({ route, navigation }) {
         dialog.alert({
           title: t("schedule.header.shortcuts_title", lang),
           message: [
-            ...KEY_BINDING_ACTIONS.filter(({ id, scope }) => scope === "schedule" && keyBindings[id])
+            ...KEY_BINDING_ACTIONS.filter(({ id, scope }) => scope === "schedule" && keyBindings[id]
+              && (id !== "viewCycle" || cycleAvailable)
+              && ((id !== "viewDay" && id !== "viewWeek") || weekViewAvailable))
               .map(({ id }) => `${keyBindings[id]} — ${t(`settings.keyboard.actions.${id}`, lang)}`),
             t("schedule.header.shortcuts_help", lang),
             ...(sideNavigation ? [t("schedule.header.shortcuts_customize", lang)] : []),
@@ -901,11 +1030,12 @@ function LoadedSchedule({ route, navigation }) {
                     <Text accessibilityRole="header" style={[styles.cycleTitle, { color: themeColors.textColor }]}>
                       {t("common.week", lang, { week })}
                     </Text>
-                    <WeekGrid grid={grid} {...weekGridProps} />
+                    <WeekGrid grid={grid} {...weekGridProps}
+                      onVisibleEndDateChange={grid === lastGrid ? setVisibleGridEndDate : undefined} />
                   </View>
                 ))}
               </CycleContainer>
-            ) : <WeekGrid grid={weekGrid} {...weekGridProps} />}
+            ) : <WeekGrid grid={weekGrid} {...weekGridProps} onVisibleEndDateChange={setVisibleGridEndDate} />}
             {!!inspectorContent && (
               <DayScheduleProvider date={currentDate}>
                 <LessonViewer
@@ -1002,20 +1132,23 @@ function LoadedSchedule({ route, navigation }) {
           style={[StyleSheet.absoluteFill, { bottom: safeTabBarHeight }]}
           pointerEvents="box-none"
         >
-          <DayScheduleProvider date={currentDate}>
+          <DayScheduleProvider date={editorDate || currentDate}>
             <LessonEditor
               lesson={editingLesson}
               initialEditTarget={editorInitialTarget}
               onPlaced={goToDate}
               onDelete={async () => {
-                if (await deleteLesson(editingLesson, getScheduleDayIndex(currentDate), calculateScheduleWeek(schedule, currentDate))) {
+                const targetDate = editorDate || currentDate;
+                if (await deleteLesson(editingLesson, getScheduleDayIndex(targetDate), calculateScheduleWeek(schedule, targetDate))) {
                   setEditorVisible(false);
                   setEditorInitialTarget(null);
+                  setEditorDate(null);
                 }
               }}
               onClose={() => {
                 setEditorVisible(false);
                 setEditorInitialTarget(null);
+                setEditorDate(null);
               }}
             />
           </DayScheduleProvider>
@@ -1035,7 +1168,7 @@ function LoadedSchedule({ route, navigation }) {
       </DayScheduleProvider>
 
       {LessonMoveSheet && <LessonMoveSheet draft={moveDraft} schedule={schedule} themeColors={themeColors} lang={lang}
-        onClose={closeMoveSheet} onMove={commitMove} />}
+        onClose={closeMoveSheet} onMove={commitMove} onSwap={handleMoveSheetSwap} />}
 
       <CalendarSheet visible={calendarVisible} currentDate={currentDate} anchorRef={calendarAnchorRef}
         onClose={() => setCalendarVisible(false)} onDateSelect={date => goToDate(date, true)} />

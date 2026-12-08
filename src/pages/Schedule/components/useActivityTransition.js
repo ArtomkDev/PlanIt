@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef } from "react";
-import { Animated, Easing } from "react-native";
+import { Animated, Easing, Platform } from "react-native";
 import useReducedMotionPreference from "../../../hooks/useReducedMotionPreference";
 
 export default function useActivityTransition(active) {
@@ -22,7 +22,7 @@ export default function useActivityTransition(active) {
       toValue: active ? 1 : 0,
       duration: 220,
       easing: Easing.out(Easing.cubic),
-      useNativeDriver: true,
+      useNativeDriver: Platform?.OS !== "web",
     });
     animation.start();
     return () => animation.stop();

@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
-  Animated,
   KeyboardAvoidingView,
   Platform,
   StyleSheet,
@@ -25,10 +24,10 @@ import { useNavigation, usePreventRemove } from '@react-navigation/native';
 import tinycolor from "tinycolor2";
 
 import CalendarSheet from "../../../components/CalendarSheet/CalendarSheet";
-import AppBlur from "../../../components/ui/AppBlur";
+import MinimizedEditorBar from "../../../components/ui/MinimizedEditorBar";
 import AppButton from "../../../components/ui/AppButton";
 import AttachmentManager from "../../../components/attachments/AttachmentManager";
-import BottomSheet, { SheetScrollView } from "../../../components/ui/BottomSheet";
+import BottomSheet, { SheetFlatList, SheetScrollView } from "../../../components/ui/BottomSheet";
 import GradientBackground from "../../../components/ui/GradientBackground";
 import IconButton from "../../../components/ui/IconButton";
 import SidePanel from "../../../components/ui/SidePanel";
@@ -37,6 +36,7 @@ import SettingsGroup from "../../../components/ui/SettingsKit/SettingsGroup";
 import SettingsRow from "../../../components/ui/SettingsKit/SettingsRow";
 import { useScheduleActions, useScheduleData } from "../../../context/ScheduleProvider";
 import { useAppDialog } from "../../../context/AppDialogContext";
+import { useBottomSheetPresentation } from "../../../context/BottomSheetPresentationContext";
 import { getIconComponent } from "../../../config/subjectIcons";
 import themes from "../../../config/themes";
 import { generateId } from "../../../utils/idGenerator";
@@ -59,6 +59,7 @@ import {
   areLessonRefsSame,
   buildScheduleGroupedLessonCatalogue,
   buildScheduleLessonGroups,
+  createLessonRefFromOccurrence,
   createTaskDraftFromOccurrence,
   findNextLessonGroupOccurrence,
   formatLessonRefLabel as formatTaskLessonRefLabel,
@@ -115,9 +116,8 @@ const getSubjectPalette = (subject, schedule, themeColors) => {
     : null;
   const gradientColor = getGradientColor(gradient);
   const rawSubjectColor = themes.accentColors[subject?.color] || subject?.color;
-  const subjectColor = tinycolor(rawSubjectColor).isValid()
-    ? tinycolor(rawSubjectColor).toHexString()
-    : fallbackColor;
+  const parsedSubjectColor = tinycolor(rawSubjectColor);
+  const subjectColor = parsedSubjectColor.isValid() ? parsedSubjectColor.toHexString() : fallbackColor;
   const accentColor = gradientColor || subjectColor || fallbackColor;
 
   return {
@@ -414,41 +414,60 @@ function LessonOccurrenceScreen({
   themeColors,
   lang,
 }) {
-  const occurrences = useMemo(() => (
-    listLessonGroupOccurrences(schedule, lessonGroup, dateFilter
+  const { groups, nextOccurrence } = useMemo(() => {
+    const now = new Date();
+    const nowTime = now.getTime();
+    const occurrences = listLessonGroupOccurrences(schedule, lessonGroup, dateFilter
       ? { date: dateFilter, maxOccurrences: 80 }
       : {
-        from: new Date(),
+        from: now,
         horizonDays: 90,
         pastDays: 21,
         includePast: true,
         maxOccurrences: 260,
-      })
-  ), [dateFilter, lessonGroup, schedule]);
-
-  const nextOccurrence = useMemo(() => (
-    findNextLessonGroupOccurrence(schedule, lessonGroup, new Date())
-  ), [lessonGroup, schedule]);
-
-  const nowTime = Date.now();
-  const upcomingOccurrences = dateFilter
-    ? occurrences
-    : occurrences.filter((occurrence) => getOccurrenceEndTime(occurrence) >= nowTime);
-  const pastOccurrences = dateFilter
-    ? []
-    : occurrences
-      .filter((occurrence) => getOccurrenceEndTime(occurrence) < nowTime)
-      .sort((left, right) => right.startAt.getTime() - left.startAt.getTime());
-
-  const upcomingGroups = groupOccurrencesByDay(schedule, upcomingOccurrences, lang);
-  const pastGroups = groupOccurrencesByDay(schedule, pastOccurrences, lang);
-  const lessonGroupPalette = getSubjectPalette(lessonGroup?.subject, schedule, themeColors);
+      });
+    const next = showQuickActions
+      ? (!dateFilter
+        ? (occurrences.find((occurrence) => occurrence.startAt.getTime() > nowTime)
+          || (occurrences.length >= 260 ? findNextLessonGroupOccurrence(schedule, lessonGroup, now) : null))
+        : findNextLessonGroupOccurrence(schedule, lessonGroup, now))
+      : null;
+    const groupSection = (items, title) => {
+      const days = groupOccurrencesByDay(schedule, items, lang);
+      return days.map((day, index) => ({
+        ...day,
+        key: `${title}:${day.key}`,
+        title: index === 0 ? title : null,
+        last: index === days.length - 1,
+      }));
+    };
+    if (dateFilter) {
+      return { groups: groupSection(occurrences, "tasks.editor.selected_date_occurrences"), nextOccurrence: next };
+    }
+    const upcoming = [];
+    const past = [];
+    for (const occurrence of occurrences) {
+      (getOccurrenceEndTime(occurrence) >= nowTime ? upcoming : past).push(occurrence);
+    }
+    past.sort((left, right) => right.startAt.getTime() - left.startAt.getTime());
+    return {
+      groups: [
+        ...groupSection(upcoming, "tasks.editor.upcoming_occurrences"),
+        ...groupSection(past, "tasks.editor.past_occurrences"),
+      ],
+      nextOccurrence: next,
+    };
+  }, [dateFilter, lang, lessonGroup, schedule, showQuickActions]);
+  const lessonGroupPalette = useMemo(
+    () => getSubjectPalette(lessonGroup?.subject, schedule, themeColors),
+    [lessonGroup?.subject, schedule, themeColors],
+  );
 
   const renderOccurrence = (occurrence) => {
-    const draft = createTaskDraftFromOccurrence(schedule, occurrence);
-    if (!draft?.lessonRef) return null;
+    const ref = createLessonRefFromOccurrence(schedule, occurrence);
+    if (!ref) return null;
 
-    const selected = areLessonRefsSame(selectedLessonRef, draft.lessonRef);
+    const selected = areLessonRefsSame(selectedLessonRef, ref);
     const timeLabel = formatOccurrenceTimeLabel(occurrence);
     const lessonNumber = Number.isInteger(occurrence.lessonIndex) ? occurrence.lessonIndex + 1 : null;
     const roomLabel = [
@@ -459,11 +478,13 @@ function LessonOccurrenceScreen({
       occurrence.lessonData?.type || occurrence.subject?.type,
       roomLabel,
     ].filter(Boolean).join(" · ");
-    const occurrencePalette = getSubjectPalette(occurrence.subject || lessonGroup?.subject, schedule, themeColors);
+    const occurrencePalette = occurrence.subject && occurrence.subject !== lessonGroup?.subject
+      ? getSubjectPalette(occurrence.subject, schedule, themeColors)
+      : lessonGroupPalette;
 
     return (
       <TouchableOpacity
-        key={`${draft.lessonRef.date}:${draft.lessonRef.weekKey}:${draft.lessonRef.lessonIndex}`}
+        key={`${ref.date}:${ref.weekKey}:${ref.lessonIndex}`}
         activeOpacity={0.76}
         accessibilityRole="button"
         accessibilityLabel={[timeLabel || "--:--", subtitle].filter(Boolean).join(" · ")}
@@ -506,25 +527,21 @@ function LessonOccurrenceScreen({
     );
   };
 
-  const renderOccurrenceGroups = (title, groups) => {
-    if (groups.length === 0) return null;
-
-    return (
-      <View style={styles.lessonPickerSection}>
+  const renderDay = ({ item: group }) => (
+    <View style={group.last && styles.lessonPickerSection}>
+      {group.title && (
         <Text style={[styles.lessonPickerSectionTitle, { color: themeColors.textColor2 }]}>
-          {title}
+          {t(group.title, lang)}
         </Text>
-        {groups.map((group) => (
-          <View key={group.key} style={styles.dayGroup}>
-            <Text style={[styles.dayGroupTitle, { color: themeColors.textColor }]} numberOfLines={1}>
-              {group.label}
-            </Text>
-            {group.items.map(renderOccurrence)}
-          </View>
-        ))}
+      )}
+      <View style={styles.dayGroup}>
+        <Text style={[styles.dayGroupTitle, { color: themeColors.textColor }]} numberOfLines={1}>
+          {group.label}
+        </Text>
+        {group.items.map(renderOccurrence)}
       </View>
-    );
-  };
+    </View>
+  );
 
   const nextLabel = nextOccurrence
     ? [
@@ -536,13 +553,7 @@ function LessonOccurrenceScreen({
       .join(" · ")
     : t("tasks.editor.no_upcoming_occurrence", lang);
 
-  return (
-    <SheetScrollView
-      contentContainerStyle={styles.lessonPickerContent}
-      keyboardShouldPersistTaps="handled"
-      showsVerticalScrollIndicator={false}
-    >
-      {showQuickActions && (
+  const quickActions = showQuickActions ? (
         <View style={styles.lessonActionsStack}>
           <TouchableOpacity
             activeOpacity={0.76}
@@ -605,41 +616,27 @@ function LessonOccurrenceScreen({
             </View>
           </TouchableOpacity>
         </View>
+  ) : null;
+  return (
+    <SheetFlatList
+      style={styles.occurrenceList}
+      contentContainerStyle={styles.lessonPickerContent}
+      keyboardShouldPersistTaps="handled"
+      showsVerticalScrollIndicator={false}
+      data={groups}
+      renderItem={renderDay}
+      ListHeaderComponent={quickActions}
+      ListEmptyComponent={(
+        <View style={styles.lessonPickerEmpty}>
+          <Text style={[styles.lessonPickerEmptyTitle, { color: themeColors.textColor }]}>
+            {t(dateFilter ? "tasks.editor.no_occurrences_on_date" : "tasks.editor.no_lessons_found", lang)}
+          </Text>
+          <Text style={[styles.lessonPickerEmptyText, { color: themeColors.textColor2 }]}>
+            {t(dateFilter ? "tasks.editor.no_occurrences_on_date_desc" : "tasks.editor.no_lessons_found_desc", lang)}
+          </Text>
+        </View>
       )}
-
-      {dateFilter ? (
-        occurrences.length === 0 ? (
-          <View style={styles.lessonPickerEmpty}>
-            <Text style={[styles.lessonPickerEmptyTitle, { color: themeColors.textColor }]}>
-              {t("tasks.editor.no_occurrences_on_date", lang)}
-            </Text>
-            <Text style={[styles.lessonPickerEmptyText, { color: themeColors.textColor2 }]}>
-              {t("tasks.editor.no_occurrences_on_date_desc", lang)}
-            </Text>
-          </View>
-        ) : (
-          renderOccurrenceGroups(t("tasks.editor.selected_date_occurrences", lang), upcomingGroups)
-        )
-      ) : (
-        <>
-          {upcomingGroups.length === 0 && pastGroups.length === 0 ? (
-            <View style={styles.lessonPickerEmpty}>
-              <Text style={[styles.lessonPickerEmptyTitle, { color: themeColors.textColor }]}>
-                {t("tasks.editor.no_lessons_found", lang)}
-              </Text>
-              <Text style={[styles.lessonPickerEmptyText, { color: themeColors.textColor2 }]}>
-                {t("tasks.editor.no_lessons_found_desc", lang)}
-              </Text>
-            </View>
-          ) : (
-            <>
-              {renderOccurrenceGroups(t("tasks.editor.upcoming_occurrences", lang), upcomingGroups)}
-              {renderOccurrenceGroups(t("tasks.editor.past_occurrences", lang), pastGroups)}
-            </>
-          )}
-        </>
-      )}
-    </SheetScrollView>
+    />
   );
 }
 
@@ -669,6 +666,7 @@ export default function TaskEditor({
   const sheetRef = useRef(null);
   const textRef = useRef(null);
   const panel = presentation === "panel";
+  const { usesDialogs } = useBottomSheetPresentation();
 
   const [mode, accent] = global?.theme || ["light", "blue"];
   const themeColors = useMemo(() => themes.getColors(mode, accent), [mode, accent]);
@@ -729,6 +727,11 @@ export default function TaskEditor({
     getInitialTaskLessonRef(task, targetSchedule?.id, initialSubjectId)
       || buildDateOnlyLessonRef(targetSchedule?.id, new Date(), initialSubjectId)
   ));
+  const [wasAutoLinked, setWasAutoLinked] = useState(() => {
+    if (task?.id) return false;
+    const initialRef = normalizeLessonRef(task?.lessonRef, targetSchedule?.id);
+    return initialRef?.lessonIndex !== undefined && initialRef?.lessonIndex !== null;
+  });
   const [localLinks, setLocalLinks] = useState(() => deepCloneArray(targetSchedule?.links));
   const [editingLinkId, setEditingLinkId] = useState(null);
   const [selectedLessonGroup, setSelectedLessonGroup] = useState(null);
@@ -762,7 +765,7 @@ export default function TaskEditor({
     return () => window.removeEventListener('beforeunload', beforeUnload);
   }, [hasUnsavedChanges]);
   const [isMinimized, setIsMinimized] = useState(false);
-  const minimizeAnim = useRef(new Animated.Value(0)).current;
+  const minimizedBarRef = useRef(null);
   const editorSessionKey = useMemo(
     () => buildTaskEditorSessionKey(task, sourceSchedule?.id),
     [sourceSchedule?.id, task?.id, task?.lessonRef, task?.links, task?.attachments, task?.subjectId, task?.text]
@@ -776,17 +779,7 @@ export default function TaskEditor({
 
   const handleExpand = (withHaptic = true) => {
     if (withHaptic) triggerHaptic("expand");
-    if (reduceMotion) {
-      minimizeAnim.setValue(0);
-      setIsMinimized(false);
-      return;
-    }
-
-    Animated.timing(minimizeAnim, {
-      toValue: 0,
-      duration: 120,
-      useNativeDriver: Platform.OS !== "web",
-    }).start(() => setIsMinimized(false));
+    minimizedBarRef.current?.dismiss(() => setIsMinimized(false));
   };
 
   const closeEditor = () => {
@@ -794,19 +787,10 @@ export default function TaskEditor({
   };
 
   const handleCloseMinimized = async () => {
-    if (!(await leaveGuard.current?.())) return;
+    const bar = minimizedBarRef.current;
+    if (!(await leaveGuard.current?.()) || !bar || bar !== minimizedBarRef.current) return;
     triggerHaptic("sheetClose");
-    if (reduceMotion) {
-      minimizeAnim.setValue(0);
-      closeEditor();
-      return;
-    }
-
-    Animated.timing(minimizeAnim, {
-      toValue: 0,
-      duration: 120,
-      useNativeDriver: Platform.OS !== "web",
-    }).start(() => closeEditor());
+    bar.dismiss(closeEditor);
   };
 
   useEffect(() => {
@@ -834,6 +818,11 @@ export default function TaskEditor({
     setSelectedLinks(sanitizeIdArray(task?.links));
     setAttachments(normalizeAttachmentDraftList(task?.attachments));
     setSelectedLessonRef(nextLessonRef);
+    setWasAutoLinked(
+      !task?.id
+      && normalizedTaskLessonRef?.lessonIndex !== undefined
+      && normalizedTaskLessonRef?.lessonIndex !== null,
+    );
     setLocalLinks(deepCloneArray(nextSchedule?.links));
     setEditingLinkId(null);
     setSelectedLessonGroup(null);
@@ -856,42 +845,19 @@ export default function TaskEditor({
     setSelectedLessonRef(buildDateOnlyLessonRef(targetSchedule.id, new Date(), selectedSubjectId));
   }, [selectedLessonRef, selectedSubjectId, targetSchedule?.id]);
 
-  useEffect(() => {
-    if (isMinimized) {
-      if (reduceMotion) {
-        minimizeAnim.setValue(1);
-        return;
-      }
-
-      Animated.spring(minimizeAnim, {
-        toValue: 1,
-        stiffness: 300,
-        damping: 20,
-        useNativeDriver: Platform.OS !== "web",
-      }).start();
-    } else {
-      minimizeAnim.setValue(0);
-    }
-  }, [isMinimized, minimizeAnim, reduceMotion]);
-
-  if (!targetSchedule) return null;
-
-  const selectedSubject = subjects.find((subject) => subject.id === selectedSubjectId);
-  const resolvedSubjectId = selectedSubject ? selectedSubjectId : null;
-  const selectedLinkObjects = selectedLinks
-    .map((id) => localLinks.find((link) => link.id === id))
-    .filter(Boolean);
-  const canSave = text.trim().length > 0 && !attachmentUploadState.uploading;
-  const activeLessonRef = normalizeLessonRef(selectedLessonRef, targetSchedule.id)
-    || buildDateOnlyLessonRef(targetSchedule.id, new Date(), selectedSubjectId);
-  const isInitialLessonPicker = currentScreen === "lessonPicker"
-    && !task?.id
-    && !text.trim()
-    && !selectedSubjectId
-    && !activeLessonRef;
-  const linkedLessonInfo = (() => {
+  const selectedSubject = useMemo(
+    () => subjects.find((subject) => subject.id === selectedSubjectId) || null,
+    [selectedSubjectId, subjects],
+  );
+  const activeLessonRef = useMemo(() => {
+    if (!targetSchedule?.id) return null;
+    return normalizeLessonRef(selectedLessonRef, targetSchedule.id)
+      || buildDateOnlyLessonRef(targetSchedule.id, new Date(), selectedSubjectId);
+  }, [selectedLessonRef, selectedSubjectId, targetSchedule?.id]);
+  const hasMultipleSchedules = allSchedules.length > 1;
+  const linkedLessonInfo = useMemo(() => {
     const ref = activeLessonRef;
-    if (!ref) return null;
+    if (!ref || !targetSchedule) return null;
 
     const refSchedule = scheduleById.get(ref.scheduleId) || targetSchedule;
     const refSubjects = Array.isArray(refSchedule?.subjects) ? refSchedule.subjects : [];
@@ -903,7 +869,7 @@ export default function TaskEditor({
       || selectedSubject?.name
       || selectedSubject?.fullName
       || t("tasks.editor.no_subject", lang);
-    const scheduleLabel = allSchedules.length > 1 ? getScheduleName(refSchedule, lang) : "";
+    const scheduleLabel = hasMultipleSchedules ? getScheduleName(refSchedule, lang) : "";
     const lessonLabel = formatTaskLessonRefLabel(ref, lang);
 
     return {
@@ -917,28 +883,56 @@ export default function TaskEditor({
       lessonLabel,
       fullLabel: [scheduleLabel, subjectLabel, lessonLabel].filter(Boolean).join(" · "),
     };
-  })();
-  const linkedLessonLabel = linkedLessonInfo?.fullLabel || "";
-  const hasLinkedLessonOccurrence = linkedLessonInfo?.ref?.lessonIndex !== undefined
-    && linkedLessonInfo?.ref?.lessonIndex !== null;
-  const linkedLessonGroupTarget = (() => {
+  }, [activeLessonRef, hasMultipleSchedules, lang, scheduleById, selectedSubject, targetSchedule]);
+  const linkedLessonGroupTarget = useMemo(() => {
     if (!linkedLessonInfo?.scheduleId || !linkedLessonInfo?.subjectId) return null;
 
     const refSchedule = scheduleById.get(linkedLessonInfo.scheduleId)
       || linkedLessonInfo.schedule
       || targetSchedule;
-    const lessonGroup = buildScheduleLessonGroups(refSchedule)
-      .find((group) => String(group.subjectId) === String(linkedLessonInfo.subjectId));
+    const lessonGroup = buildScheduleLessonGroups(refSchedule, linkedLessonInfo.subjectId)[0] || null;
 
     return lessonGroup && refSchedule?.id
       ? { scheduleId: refSchedule.id, lessonGroup }
       : null;
-  })();
-  const linkedLessonPalette = getSubjectPalette(
-    linkedLessonInfo?.subject,
-    linkedLessonInfo?.schedule,
-    themeColors,
+  }, [linkedLessonInfo?.schedule, linkedLessonInfo?.scheduleId, linkedLessonInfo?.subjectId, scheduleById, targetSchedule]);
+  const linkedLessonPalette = useMemo(
+    () => getSubjectPalette(linkedLessonInfo?.subject, linkedLessonInfo?.schedule, themeColors),
+    [linkedLessonInfo?.schedule, linkedLessonInfo?.subject, themeColors],
   );
+  const linkedScheduleBadgePalette = useMemo(() => {
+    if (!linkedLessonInfo?.scheduleLabel) return null;
+    const scheduleColor = resolveScheduleColor(linkedLessonInfo.schedule, linkedLessonPalette.accentColor);
+    return {
+      color: scheduleColor,
+      backgroundColor: colorWithAlpha(scheduleColor, 0.14, themeColors.backgroundColor2),
+      borderColor: colorWithAlpha(scheduleColor, 0.3, themeColors.borderColor),
+    };
+  }, [
+    linkedLessonInfo?.schedule,
+    linkedLessonInfo?.scheduleLabel,
+    linkedLessonPalette.accentColor,
+    themeColors.backgroundColor2,
+    themeColors.borderColor,
+  ]);
+
+  if (!targetSchedule) return null;
+
+  const resolvedSubjectId = selectedSubject ? selectedSubjectId : null;
+  const selectedLinkObjects = selectedLinks
+    .map((id) => localLinks.find((link) => link.id === id))
+    .filter(Boolean);
+  const isEditing = Boolean(task?.id);
+  const canSave = text.trim().length > 0 && !attachmentUploadState.uploading;
+  const isSaveMuted = isEditing && !hasUnsavedChanges && !attachmentUploadState.uploading;
+  const isInitialLessonPicker = currentScreen === "lessonPicker"
+    && !task?.id
+    && !text.trim()
+    && !selectedSubjectId
+    && !activeLessonRef;
+  const linkedLessonLabel = linkedLessonInfo?.fullLabel || "";
+  const hasLinkedLessonOccurrence = linkedLessonInfo?.ref?.lessonIndex !== undefined
+    && linkedLessonInfo?.ref?.lessonIndex !== null;
 
   const getScreenTitle = () => {
     if (currentScreen === "lessonPicker") return t("tasks.editor.choose_lesson", lang);
@@ -999,7 +993,7 @@ export default function TaskEditor({
   };
 
   const handleRemoveStoredAttachment = (attachment) => {
-    if (attachment?.fileId) return;
+    if (attachment?.fileId || attachment?.libraryId) return;
     if (!attachment?.storagePath) return;
     setRemovedStoredAttachments((prev) => (
       prev.some((item) => item.storagePath === attachment.storagePath)
@@ -1016,7 +1010,7 @@ export default function TaskEditor({
   };
 
   const handleSave = async (closeAfterSave = true) => {
-    const trimmedText = text.trim();
+    const trimmedText = text.trim().slice(0, 10000);
     if (!trimmedText) return;
 
     const now = Date.now();
@@ -1075,7 +1069,7 @@ export default function TaskEditor({
     setAttachmentUploadState({ uploading: false });
 
     triggerHaptic("success");
-    if (closeAfterSave) dismissEditor();
+    if (closeAfterSave !== false) dismissEditor();
     return true;
   };
 
@@ -1162,6 +1156,7 @@ export default function TaskEditor({
     setTargetScheduleId(nextSchedule.id);
     setSelectedSubjectId(subjectId);
     setSelectedLessonRef(lessonRef);
+    setWasAutoLinked(false);
     setLessonDateFilter(null);
     setSelectedLessonGroup(null);
     setLessonCalendarVisible(false);
@@ -1202,6 +1197,7 @@ export default function TaskEditor({
 
     if (draft?.lessonRef) {
       applyLessonDraft(nextSchedule, draft);
+      setWasAutoLinked(!isEditing);
     } else {
       const scheduleChanged = nextSchedule.id !== targetSchedule.id;
       const lessonDate = getLessonRefDate(activeLessonRef) || new Date();
@@ -1209,6 +1205,7 @@ export default function TaskEditor({
       setTargetScheduleId(nextSchedule.id);
       setSelectedSubjectId(lessonGroup.subjectId);
       setSelectedLessonRef(lessonRef);
+      setWasAutoLinked(false);
       mergeDraftLinks(nextSchedule, resolveLessonLinkIds(nextSchedule, {}, lessonGroup.subjectId), scheduleChanged);
     }
 
@@ -1302,6 +1299,7 @@ export default function TaskEditor({
     if (!draft?.lessonRef) return;
 
     applyLessonDraft(occurrenceSchedule, draft);
+    setWasAutoLinked(false);
     setLessonDateFilter(null);
     setLessonCalendarPurpose(null);
     setLessonPickerMode("manual");
@@ -1391,7 +1389,7 @@ export default function TaskEditor({
       <View style={styles.headerRight}>
         {currentScreen === "main" && (
           <TouchableOpacity onPress={handleSave} disabled={!canSave} hitSlop={15} accessibilityRole="button" accessibilityLabel={attachmentUploadState.uploading ? t("attachments.uploading", lang) : t("common.save", lang)} accessibilityState={{ disabled: !canSave, busy: attachmentUploadState.uploading }} aria-disabled={!canSave} aria-busy={attachmentUploadState.uploading}>
-            <Text style={{ color: canSave ? themeColors.accentTextColor : themeColors.textColor2, fontSize: 17, fontWeight: "600" }}>
+            <Text style={{ color: canSave && !isSaveMuted ? themeColors.accentTextColor : themeColors.textColor2, fontSize: 17, fontWeight: "600" }}>
               {attachmentUploadState.uploading ? t("attachments.uploading", lang) : t("common.save", lang)}
             </Text>
           </TouchableOpacity>
@@ -1433,21 +1431,19 @@ export default function TaskEditor({
       );
     }
 
-    const scheduleColor = resolveScheduleColor(linkedLessonInfo.schedule, linkedLessonPalette.accentColor);
-
     return (
       <View style={styles.lessonLinkMetaRow}>
-        {!!linkedLessonInfo.scheduleLabel && (
+        {!!linkedLessonInfo.scheduleLabel && linkedScheduleBadgePalette && (
           <View
             style={[
               styles.lessonScheduleBadge,
               {
-                backgroundColor: colorWithAlpha(scheduleColor, 0.14, themeColors.backgroundColor2),
-                borderColor: colorWithAlpha(scheduleColor, 0.3, themeColors.borderColor),
+                backgroundColor: linkedScheduleBadgePalette.backgroundColor,
+                borderColor: linkedScheduleBadgePalette.borderColor,
               },
             ]}
           >
-            <View style={[styles.lessonScheduleDot, { backgroundColor: scheduleColor }]} />
+            <View style={[styles.lessonScheduleDot, { backgroundColor: linkedScheduleBadgePalette.color }]} />
             <Text style={[styles.lessonScheduleBadgeText, { color: themeColors.textColor }]} numberOfLines={1}>
               {linkedLessonInfo.scheduleLabel}
             </Text>
@@ -1497,7 +1493,7 @@ export default function TaskEditor({
           <View style={styles.lessonLinkText}>
             <Text style={[styles.lessonLinkStatus, { color: linkedLessonInfo ? linkedLessonPalette.accentColor : themeColors.textColor2 }]}>
               {hasLinkedLessonOccurrence
-                ? t("tasks.editor.linked_lesson_auto_ready", lang)
+                ? t(!isEditing && wasAutoLinked ? "tasks.editor.linked_lesson_auto_ready" : "tasks.editor.linked_lesson_ready", lang)
                 : t("tasks.editor.linked_lesson_date_only", lang)}
             </Text>
             <Text style={[styles.lessonLinkTitle, { color: themeColors.textColor }]} numberOfLines={2}>
@@ -1562,8 +1558,7 @@ export default function TaskEditor({
     <KeyboardAvoidingView
       style={{ flex: 1 }}
       behavior="padding"
-      enabled={Platform.OS === "ios"}
-      keyboardVerticalOffset={110}
+      enabled={Platform.OS === "ios" && presentation === "panel"}
     >
       <SheetScrollView
         contentContainerStyle={styles.scrollContent}
@@ -1576,6 +1571,7 @@ export default function TaskEditor({
             <TextInput
               ref={textRef}
               value={text}
+              maxLength={10000}
               accessibilityLabel={t("tasks.editor.task_text", lang)}
               onChangeText={setText}
               placeholder={t("tasks.editor.task_text_placeholder", lang)}
@@ -1740,7 +1736,7 @@ export default function TaskEditor({
       )}
     </View>
   );
-  const calendar = (
+  const calendar = lessonCalendarVisible ? (
     <CalendarSheet
       embedded={panel}
       visible={visible && lessonCalendarVisible}
@@ -1751,7 +1747,7 @@ export default function TaskEditor({
       customSchedule={selectedOccurrenceSchedule || targetSchedule}
       onDateSelect={handleDateSelect}
     />
-  );
+  ) : null;
 
   if (panel) {
     // The calendar brings its own header, so the panel draws none while it is open.
@@ -1801,6 +1797,7 @@ export default function TaskEditor({
               disabled={!canSave}
               loading={uploading}
               shortcut="Ctrl+Enter"
+              style={isSaveMuted && styles.mutedSaveButton}
               onPress={handleSave}
             />
           </>
@@ -1817,78 +1814,35 @@ export default function TaskEditor({
     );
   }
 
+  const canMinimize = allowMinimize && !usesDialogs && !hasUnsavedChanges && !attachmentUploadState.uploading;
+
   return (
     <>
       {visible && isMinimized && (
-        <View style={[styles.minimizedOverlay, { bottom: 16 + minimizedBottomInset }]} pointerEvents="box-none">
-          <Animated.View
-            style={[
-              styles.minimizedBar,
-              { borderColor: themeColors.borderColor, backgroundColor: "transparent" },
-              {
-                opacity: minimizeAnim,
-                transform: [
-                  {
-                    translateY: minimizeAnim.interpolate({
-                      inputRange: [0, 1],
-                      outputRange: [40, 0],
-                    }),
-                  },
-                  {
-                    scale: minimizeAnim.interpolate({
-                      inputRange: [0, 1],
-                      outputRange: [0.85, 1],
-                    }),
-                  },
-                ],
-              },
-            ]}
-          >
-            <View style={[StyleSheet.absoluteFill, { borderRadius: 28, overflow: "hidden" }]}>
-              <AppBlur style={StyleSheet.absoluteFill} intensity={80} />
-            </View>
-
-            <TouchableOpacity
-              style={styles.minimizedContent}
-              onPress={() => handleExpand()}
-              activeOpacity={0.7}
-              accessibilityRole="button"
-              accessibilityLabel={minimizedTitle + ": " + minimizedSubtitle}
-            >
-              <View style={[styles.minimizedIcon, { backgroundColor: themeColors.accentColor + "20" }]}>
-                <NotePencil size={18} color={themeColors.accentTextColor} weight="bold" />
-              </View>
-              <View style={styles.minimizedText}>
-                <Text style={[styles.minimizedTitle, { color: themeColors.textColor }]} numberOfLines={1}>
-                  {minimizedTitle}
-                </Text>
-                <Text style={[styles.minimizedSubtitle, { color: themeColors.textColor2 }]} numberOfLines={1}>
-                  {minimizedSubtitle}
-                </Text>
-              </View>
-            </TouchableOpacity>
-
-            <View style={styles.minimizedActions}>
-              {canSave && (
-                <TouchableOpacity onPress={handleSave} style={styles.minimizedActionBtn} accessibilityRole="button" accessibilityLabel={t("common.save", lang)}>
-                  <CheckCircle size={30} color={themeColors.accentTextColor} weight="fill" />
-                </TouchableOpacity>
-              )}
-              <TouchableOpacity onPress={handleCloseMinimized} style={[styles.minimizedActionBtn, { marginLeft: 2 }]} accessibilityRole="button" accessibilityLabel={t("common.close", lang)}>
-                <XCircle size={30} color={themeColors.accentTextColor} weight="fill" />
-              </TouchableOpacity>
-            </View>
-          </Animated.View>
-        </View>
+        <MinimizedEditorBar
+          ref={minimizedBarRef}
+          title={minimizedTitle}
+          subtitle={minimizedSubtitle}
+          icon={NotePencil}
+          themeColors={themeColors}
+          reduceMotion={reduceMotion}
+          spring
+          bottomInset={minimizedBottomInset}
+          onExpand={handleExpand}
+          onClose={handleCloseMinimized}
+          closeLabel={t("common.close", lang)}
+          onSave={canSave ? handleSave : undefined}
+          saveLabel={t("common.save", lang)}
+        />
       )}
 
       <BottomSheet
         ref={sheetRef}
         visible={visible && !isMinimized}
         onClose={closeEditor}
-        onRequestClose={handleCancel}
+        onRequestClose={canMinimize ? undefined : handleCancel}
         onKeyDown={handleEditorKeyDown}
-        onMinimize={allowMinimize ? () => {
+        onMinimize={canMinimize ? () => {
           triggerHaptic("minimize");
           setIsMinimized(true);
         } : undefined}
@@ -1912,6 +1866,7 @@ export default function TaskEditor({
 
 const styles = StyleSheet.create({
   panelFooterSpacer: { flex: 1 },
+  mutedSaveButton: { opacity: 0.45 },
   header: {
     gap: 12,
     flexDirection: "row",
@@ -1931,70 +1886,6 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     marginLeft: -8,
-  },
-  minimizedOverlay: {
-    position: "absolute",
-    left: 16,
-    right: 88,
-    zIndex: 999,
-  },
-  minimizedBar: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    padding: 6,
-    paddingLeft: 8,
-    borderRadius: 30,
-    borderWidth: 1,
-    height: 60,
-    ...Platform.select({
-      web: { boxShadow: "0px 4px 12px rgba(0,0,0,0.15)" },
-      default: {
-        shadowColor: "#000",
-        shadowOffset: { width: 0, height: 4 },
-        shadowOpacity: 0.15,
-        shadowRadius: 8,
-        elevation: 8,
-      },
-    }),
-  },
-  minimizedContent: {
-    flex: 1,
-    zIndex: 10,
-    flexDirection: "row",
-    alignItems: "center",
-  },
-  minimizedIcon: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    alignItems: "center",
-    justifyContent: "center",
-    marginRight: 8,
-  },
-  minimizedText: {
-    flex: 1,
-    paddingRight: 5,
-  },
-  minimizedTitle: {
-    fontSize: 13,
-    fontWeight: "600",
-    marginBottom: 2,
-  },
-  minimizedSubtitle: {
-    fontSize: 11,
-  },
-  minimizedActions: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingRight: 4,
-    zIndex: 10,
-  },
-  minimizedActionBtn: {
-    width: 44,
-    height: 44,
-    alignItems: "center",
-    justifyContent: "center",
   },
   headerRight: {
     minWidth: 60,

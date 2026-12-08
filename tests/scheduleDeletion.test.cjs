@@ -27,6 +27,7 @@ const scheduleTime = compileCommonJsModule(scheduleTimePath);
 const recurrencePath = path.resolve(__dirname, "../src/utils/lessonRecurrence.js");
 const lessonRecurrence = compileCommonJsModule(recurrencePath, new Map([
   ["./scheduleTime", scheduleTime],
+  ["./idGenerator", { generateId: require("node:crypto").randomUUID }],
 ]));
 const deletionPath = path.resolve(__dirname, "../src/utils/scheduleDeletion.js");
 const { deleteScheduleLesson, removeScheduleEntity } = compileCommonJsModule(deletionPath, new Map([

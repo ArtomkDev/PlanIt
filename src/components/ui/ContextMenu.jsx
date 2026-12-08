@@ -1,4 +1,4 @@
-import React, { useRef } from "react";
+import React, { useEffect, useRef } from "react";
 import { Platform, StyleSheet, View } from "react-native";
 import { CONTROL_HEIGHT, SURFACE } from "../../config/uiTokens";
 import MenuItem from "./MenuItem";
@@ -12,12 +12,18 @@ const moveFocus = (event, step) => {
   const items = [...event.currentTarget.querySelectorAll('[role="menuitem"]')];
   if (!items.length) return;
   const index = items.indexOf(document.activeElement);
-  items[(index + step + items.length) % items.length].focus();
+  const nextIndex = index === -1
+    ? (step > 0 ? 0 : items.length - 1)
+    : (index + step + items.length) % items.length;
+  items[nextIndex].focus();
 };
 
 // Actions for one item, opened by a right click or by Shift+F10 / the menu key on a focused item.
 export default function ContextMenu({ visible, anchor, items, onClose, themeColors, accessibilityLabel }) {
   const pendingActionRef = useRef(null);
+  useEffect(() => {
+    if (visible) pendingActionRef.current = null;
+  }, [visible]);
   // Callers clear the menu as it closes; it keeps its items while it fades out.
   const shownRef = useRef({ items, accessibilityLabel });
   if (visible) shownRef.current = { items, accessibilityLabel };

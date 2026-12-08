@@ -39,6 +39,7 @@ export default function KeyboardShortcutsSettings() {
   };
 
   const assign = async (id, keys) => {
+    setError(null);
     if (isReservedShortcut(keys)) {
       setError({ id, message: t('settings.keyboard.reserved', lang, { keys }) });
       return;
@@ -80,7 +81,7 @@ export default function KeyboardShortcutsSettings() {
       event.stopImmediatePropagation();
       const chord = event.repeat ? null : getEventChord(event);
       if (!chord) return;
-      if (chord === 'Esc' && !steps.length) {
+      if (chord === 'Esc') {
         finish(null);
         return;
       }

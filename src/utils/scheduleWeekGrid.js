@@ -53,7 +53,18 @@ export const getWeekGridDayIndexes = (schedule) => [
 
 const rowKey = (start, end) => `${start}/${end}`;
 
-const overlaps = (left, right) => left.start < right.end && right.start < left.end;
+const overlaps = (left, right) => {
+  const leftStart = parseTimeToMinutes(left?.start);
+  const leftEndRaw = parseTimeToMinutes(left?.end);
+  const rightStart = parseTimeToMinutes(right?.start);
+  const rightEndRaw = parseTimeToMinutes(right?.end);
+  if (leftStart === null || leftEndRaw === null || rightStart === null || rightEndRaw === null) {
+    return left.start < right.end && right.start < left.end;
+  }
+  const leftEnd = leftEndRaw < leftStart ? leftEndRaw + 1440 : leftEndRaw;
+  const rightEnd = rightEndRaw < rightStart ? rightEndRaw + 1440 : rightEndRaw;
+  return leftStart < rightEnd && rightStart < leftEnd;
+};
 
 // The time a row stands for: one of the schedule's slots or a class's own time.
 export const getWeekGridRowTime = (row) => (row.number != null

@@ -1,5 +1,7 @@
 import { getScheduleDataFingerprint } from './scheduleDataFingerprint';
 import { assignScheduleId } from './scheduleIdentity';
+import { getScheduleDisplayName } from './scheduleDisplay';
+import { t } from './i18n';
 
 const SYNC_META_KEYS = new Set([
   'version',
@@ -185,7 +187,7 @@ export const resolveSyncConflict = (localData, cloudData) => {
         }
         return;
       }
-      if (!local.lastSynced || isSyncEntityDirty(local)) {
+      if (!local.lastSynced) {
         mergedSchedules.set(id, local);
         needsPushToCloud = true;
         return;
@@ -210,8 +212,11 @@ export const resolveSyncConflict = (localData, cloudData) => {
       return;
     }
 
-    if (getVersion(cloud) > getBaseVersion(local)) {
-      conflicts.push(makeConflict('schedule', id, local, cloud, 'concurrent-update'));
+    if (getVersion(cloud) !== getBaseVersion(local)) {
+      const reason = getVersion(cloud) > getBaseVersion(local)
+        ? 'concurrent-update'
+        : 'cloud-version-behind';
+      conflicts.push(makeConflict('schedule', id, local, cloud, reason));
       mergedSchedules.set(id, local);
       return;
     }
@@ -244,13 +249,16 @@ export const resolveSyncConflict = (localData, cloudData) => {
     } else {
       mergedGlobal = cloudGlobal;
     }
-  } else if (getVersion(cloudGlobal) > getBaseVersion(localGlobal)) {
+  } else if (getVersion(cloudGlobal) !== getBaseVersion(localGlobal)) {
+    const reason = getVersion(cloudGlobal) > getBaseVersion(localGlobal)
+      ? 'concurrent-update'
+      : 'cloud-version-behind';
     conflicts.push(makeConflict(
       'global',
       '__global__',
       localGlobal,
       cloudGlobal,
-      'concurrent-update',
+      reason,
     ));
     mergedGlobal = localGlobal;
   } else {
@@ -291,6 +299,7 @@ export const resolveConflictChoice = (
   action,
   generateId,
   now = Date.now(),
+  lang = data?.global?.language,
 ) => {
   if (!data || !conflict) return data;
   if (conflict.kind === 'global') {
@@ -337,16 +346,18 @@ export const resolveConflictChoice = (
     };
     if (index >= 0) schedules[index] = cloud;
     else schedules.push(cloud);
-    schedules.push({
+    const recovered = {
       ...assignScheduleId(conflict.local, generateId()),
-      name: `${conflict.local?.name || ''} (Recovered copy)`,
+      name: t('sync_conflict.recovered_copy_name', lang, { name: getScheduleDisplayName(conflict.local, lang) }),
       version: 0,
       baseVersion: 0,
       lastModified: nextLogicalTimestamp(conflict.local, now),
       lastSynced: 0,
       isDeleted: false,
       deletedAt: undefined,
-    });
+    };
+    delete recovered.nameKey;
+    schedules.push(recovered);
     return { ...data, schedules };
   }
 

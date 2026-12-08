@@ -1,4 +1,4 @@
-param(
+﻿param(
     [ValidateSet("armeabi-v7a", "arm64-v8a", "x86", "x86_64")]
     [string[]]$Architectures = @(),
     [switch]$Install,
@@ -77,7 +77,12 @@ if ($LASTEXITCODE -ne 0) {
 Set-Location $ANDROID_DIR
 
 # Задаємо JAVA_HOME ідентично до release-скриптів для консистентності середовища
-$env:JAVA_HOME="D:\Android\Android Studio\jbr"
+if (!$env:JAVA_HOME) { $env:JAVA_HOME = "D:\Android\Android Studio\jbr" }
+if (!(Test-Path -LiteralPath (Join-Path $env:JAVA_HOME "bin\java.exe"))) {
+    Write-Host "Set JAVA_HOME to an installed JDK before building." -ForegroundColor Red
+    Set-Location $PROJECT_ROOT
+    exit 1
+}
 
 Write-Host "Step 2: Building Debug APK (assembleDebug)..." -ForegroundColor Yellow
 $gradleArguments = @(

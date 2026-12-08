@@ -1,5 +1,5 @@
 import React, { forwardRef, useId } from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { Platform, View, Text, StyleSheet } from 'react-native';
 import { CheckSquare, Square } from 'phosphor-react-native';
 import SelectionButton from '../ui/SelectionButton';
 import { t } from '../../utils/i18n';
@@ -17,6 +17,20 @@ const TermsCheckbox = forwardRef(function TermsCheckbox({ acceptedTerms, onToggl
     triggerHaptic("open");
     onOpenDocument?.(documentType);
   };
+
+  const documentLinkProps = (documentType) => ({
+    accessibilityRole: 'link',
+    onPress: () => openDocument(documentType),
+    ...(Platform.OS === 'web' && {
+      tabIndex: 0,
+      onKeyDown: (event) => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (!event.repeat) openDocument(documentType);
+      },
+    }),
+  });
 
   return (
     <View>
@@ -39,11 +53,11 @@ const TermsCheckbox = forwardRef(function TermsCheckbox({ acceptedTerms, onToggl
         </SelectionButton>
         <Text style={[styles.checkboxText, { color: colors.textColor2 }]}>
           <Text onPress={toggleTerms}>{t('auth.terms.agree_prefix', lang)}</Text>
-          <Text accessibilityRole="link" style={{ color: colors.accentTextColor }} onPress={() => openDocument('privacy')}>
+          <Text {...documentLinkProps('privacy')} style={{ color: colors.accentTextColor }}>
             {t('auth.terms.privacy_policy', lang)}
           </Text>
           <Text onPress={toggleTerms}>{t('auth.terms.and', lang)}</Text>
-          <Text accessibilityRole="link" style={{ color: colors.accentTextColor }} onPress={() => openDocument('terms')}>
+          <Text {...documentLinkProps('terms')} style={{ color: colors.accentTextColor }}>
             {t('auth.terms.terms_conditions', lang)}
           </Text>
         </Text>

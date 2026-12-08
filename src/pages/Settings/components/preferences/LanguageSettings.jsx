@@ -19,7 +19,7 @@ function useLanguageChoice() {
   const themeColors = themes.getColors(mode, accent);
   const currentAppLang = lang;
 
-  const isFirstMount = useRef(true);
+  const prevLangRef = useRef(currentAppLang);
 
   const handleSelect = (code) => {
     if (code !== currentAppLang) {
@@ -28,10 +28,8 @@ function useLanguageChoice() {
   };
 
   useEffect(() => {
-    if (isFirstMount.current) {
-      isFirstMount.current = false;
-      return;
-    }
+    if (prevLangRef.current === currentAppLang) return;
+    prevLangRef.current = currentAppLang;
     if (isDirty) {
       saveNow();
     }

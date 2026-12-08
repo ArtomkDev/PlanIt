@@ -22,6 +22,9 @@ export const getReadableTextColor = (accentColor, backgrounds, textColor) => {
 const getAccentTextColor = (accentColor, theme) => getReadableTextColor(accentColor,
   [theme.backgroundColor, theme.backgroundColor2, theme.backgroundColor3, theme.backgroundColor4], theme.textColor);
 
+const MAX_COLOR_CACHE_SIZE = 128;
+const resolvedColorsCache = new Map();
+
 const themes = {
   light: {
     backgroundColor: '#F2F4F7',
@@ -105,19 +108,25 @@ const themes = {
   },
 
   getColors(mode = "light", accent = "blue") {
-    const baseTheme = this[mode] || this.light;
-    
+    const resolvedMode = Object.prototype.hasOwnProperty.call(this, mode) && this[mode]?.backgroundColor
+      ? mode
+      : 'light';
+    const baseTheme = this[resolvedMode];
+
     let accentColor = this.accentColors[accent];
-    
+
     if (!accentColor) {
-      accentColor = (typeof accent === 'string' && accent.startsWith('#')) 
-        ? accent 
+      accentColor = (typeof accent === 'string' && accent.startsWith('#'))
+        ? accent
         : this.accentColors.blue;
     }
 
-    const textOnAccent = getTextOnAccent(accentColor);
+    const cacheKey = `${resolvedMode}:${accentColor}`;
+    const cached = resolvedColorsCache.get(cacheKey);
+    if (cached) return cached;
 
-    return {
+    const textOnAccent = getTextOnAccent(accentColor);
+    const result = Object.freeze({
       ...baseTheme,
       accentColor,
       accentTextColor: getAccentTextColor(accentColor, baseTheme),
@@ -131,7 +140,13 @@ const themes = {
       hoverColor: baseTheme.textColor + '0F',
       pressedColor: baseTheme.textColor + '1A',
       scrimColor: 'rgba(0,0,0,0.5)',
-    };
+    });
+
+    if (resolvedColorsCache.size >= MAX_COLOR_CACHE_SIZE) {
+      resolvedColorsCache.delete(resolvedColorsCache.keys().next().value);
+    }
+    resolvedColorsCache.set(cacheKey, result);
+    return result;
   },
 };
 

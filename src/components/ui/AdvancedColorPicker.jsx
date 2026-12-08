@@ -10,20 +10,24 @@ import {
   Platform,
   StyleSheet,
   Text,
-  TouchableOpacity,
   View,
   useWindowDimensions,
 } from "react-native";
 import TextInput from './AppTextInput';
-import { Check, Palette, X } from "phosphor-react-native";
+import { Check, Palette } from "phosphor-react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import tinycolor from "tinycolor2";
 
 import BottomSheet, { SheetScrollView } from "./BottomSheet";
+import AppButton from "./AppButton";
+import CloseButton from "./CloseButton";
 import ColorSpectrumPicker from "./ColorSpectrumPicker";
-import themes, { getTextOnAccent } from "../../config/themes";
+import { getFittedSheetSnapPoints, getSafeBottomPadding, SHEET_HANDLE_HEIGHT } from "../../config/layoutMetrics";
+import { getTextOnAccent } from "../../config/themes";
+import useAppTheme from "../../hooks/useAppTheme";
 import { useScheduleData } from "../../context/ScheduleProvider";
 import { useBottomSheetPresentation } from "../../context/BottomSheetPresentationContext";
+import { useBottomSheetSurface } from "../../context/BottomSheetSurfaceContext";
 import { t } from "../../utils/i18n";
 import { triggerHaptic } from "../../utils/haptics";
 
@@ -45,7 +49,6 @@ function AdvancedColorPickerContent({
   onChange,
   onClose,
   themeColors,
-  mode,
   lang,
   bottomInset,
   usesDialogs,
@@ -74,10 +77,10 @@ function AdvancedColorPickerContent({
 
   const handleHexInputChange = (text) => {
     setHexInput(text);
-    if (live && /^#?[\da-f]{6}$/i.test(text)) {
+    if (/^#?[\da-f]{6}$/i.test(text)) {
       const color = normalizeColor(text);
       setCurrentColor(color);
-      onChange(color);
+      if (live) onChange(color);
     }
   };
 
@@ -94,7 +97,7 @@ function AdvancedColorPickerContent({
       setHexInput(currentColor.toUpperCase());
     }
   };
-  const contentColor = getTextOnAccent(currentColor, mode);
+  const contentColor = getTextOnAccent(currentColor);
   const title = t("color_picker.title", lang);
 
   const handleColorChange = useCallback((nextColor) => {
@@ -114,14 +117,22 @@ function AdvancedColorPickerContent({
   const leaveTimer = useRef(null);
   const pointerDown = useRef(false);
   useEffect(() => {
+    if (!visible) clearTimeout(leaveTimer.current);
+  }, [visible]);
+
+  useEffect(() => {
     if (!livePopover || Platform.OS !== "web" || typeof document === "undefined") return undefined;
     const press = () => { pointerDown.current = true; };
     const release = () => { pointerDown.current = false; };
     document.addEventListener("pointerdown", press, true);
     document.addEventListener("pointerup", release, true);
+    document.addEventListener("pointercancel", release, true);
+    if (typeof window !== "undefined") window.addEventListener("blur", release);
     return () => {
       document.removeEventListener("pointerdown", press, true);
       document.removeEventListener("pointerup", release, true);
+      document.removeEventListener("pointercancel", release, true);
+      if (typeof window !== "undefined") window.removeEventListener("blur", release);
       clearTimeout(leaveTimer.current);
     };
   }, [livePopover]);
@@ -140,7 +151,8 @@ function AdvancedColorPickerContent({
 
   const handleSave = () => {
     triggerHaptic("success");
-    onSave?.(currentColor);
+    const parsedInput = tinycolor(hexInput);
+    onSave?.(parsedInput.isValid() ? parsedInput.toHexString() : currentColor);
   };
 
   const header = (
@@ -154,48 +166,49 @@ function AdvancedColorPickerContent({
           {t("color_picker.subtitle", lang)}
         </Text>
       </View>
-      <TouchableOpacity
+      <CloseButton
         onPress={handleClose}
-        activeOpacity={0.7}
-        accessibilityRole="button"
+        themeColors={themeColors}
         accessibilityLabel={t("common.close", lang)}
+        iconSize={20}
         style={[styles.closeButton, { backgroundColor: themeColors.backgroundColor3 }]}
-      >
-        <X size={20} color={themeColors.textColor} weight="bold" />
-      </TouchableOpacity>
+      />
     </View>
   );
 
   const actionLabel = t(live ? "common.done" : "color_picker.save", lang);
   const saveButton = (
-    <TouchableOpacity
-      accessibilityRole="button"
-      accessibilityLabel={actionLabel}
-      style={[styles.saveButton, !usesDialogs && styles.sheetSaveButton, { backgroundColor: currentColor }]}
+    <AppButton
+      label={actionLabel}
+      themeColors={themeColors}
+      color={currentColor}
+      icon={Check}
+      size="lg"
+      fullWidth
+      style={[styles.saveButton, !usesDialogs && styles.sheetSaveButton]}
       onPress={live ? handleClose : handleSave}
-      activeOpacity={0.78}
-    >
-      <Check size={20} color={contentColor} weight="bold" />
-      <Text style={[styles.saveButtonText, { color: contentColor }]}>
-        {actionLabel}
-      </Text>
-    </TouchableOpacity>
+    />
   );
 
+  const { keyboardOpen } = useBottomSheetSurface();
+  const [isDraggingColor, setIsDraggingColor] = useState(false);
+  useEffect(() => {
+    if (!visible) setIsDraggingColor(false);
+  }, [visible]);
   const body = (
     <>
-      {usesDialogs && !popover && <View style={styles.pickerContainer}>{header}</View>}
+      {!popover && <View style={styles.pickerContainer}>{header}</View>}
       <SheetScrollView
         style={usesDialogs ? styles.dialogScrollView : styles.scrollView}
         contentContainerStyle={[
           popover ? styles.popoverContent : styles.pickerContainer,
           livePopover && styles.liveContent,
-          !usesDialogs && { paddingBottom: Math.max(bottomInset, 20) },
+          !usesDialogs && styles.phoneScrollContent,
         ]}
+        scrollEnabled={!isDraggingColor}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={usesDialogs}
       >
-        {!usesDialogs && header}
 
         <View
           style={[
@@ -245,13 +258,26 @@ function AdvancedColorPickerContent({
         <ColorSpectrumPicker
           color={currentColor}
           onChange={handleColorChange}
+          onInteractionChange={setIsDraggingColor}
           themeColors={themeColors}
           lang={lang}
         />
-
-        {!usesDialogs && saveButton}
       </SheetScrollView>
-      {usesDialogs && !livePopover && <View style={popover ? styles.popoverFooter : styles.dialogFooter}>{saveButton}</View>}
+      {!livePopover && (
+        <View
+          style={[
+            popover ? styles.popoverFooter : styles.dialogFooter,
+            !usesDialogs && {
+              borderTopWidth: StyleSheet.hairlineWidth,
+              borderTopColor: themeColors.borderColor,
+              paddingTop: 12,
+              paddingBottom: keyboardOpen ? 12 : getSafeBottomPadding(bottomInset, 16, 10),
+            },
+          ]}
+        >
+          {saveButton}
+        </View>
+      )}
     </>
   );
   return livePopover ? (
@@ -270,7 +296,6 @@ const AdvancedColorPickerSheet = React.memo(function AdvancedColorPickerSheet({
   onChange,
   onClose,
   themeColors,
-  mode,
   lang,
   bottomInset,
   snapPoints,
@@ -336,7 +361,6 @@ const AdvancedColorPickerSheet = React.memo(function AdvancedColorPickerSheet({
         onChange={onChange ? applyLiveColor : undefined}
         onClose={close}
         themeColors={themeColors}
-        mode={mode}
         lang={lang}
         bottomInset={bottomInset}
         usesDialogs={usesDialogs}
@@ -354,25 +378,40 @@ export default function AdvancedColorPicker({ visible, initialColor, onSave, onC
   // nor what the color changes. Without room there it opens before the row.
   const placedAnchorRef = useMemo(() => anchorRef && ({
     current: {
-      measureInWindow: (callback) => anchorRef.current?.measureInWindow?.((x, y, width, height) => {
-        const dialog = Platform.OS === "web"
-          ? anchorRef.current.closest?.('[data-planit-settings="true"], [role="dialog"]')?.getBoundingClientRect()
-          : null;
-        const beside = !!dialog && window.innerWidth - dialog.right >= COLOR_POPOVER_WIDTH + POPOVER_CLEARANCE;
-        setPopoverPlacement(beside ? "beside" : "start");
-        callback(...(beside ? [dialog.left, dialog.top, dialog.width, 0] : [x, y, width, height]));
-      }),
+      measureInWindow: (callback) => {
+        const node = anchorRef.current;
+        if (!node?.measureInWindow) {
+          callback(0, 0, 0, 0);
+          return;
+        }
+        node.measureInWindow((x, y, width, height) => {
+          const dialog = Platform.OS === "web"
+            ? anchorRef.current?.closest?.('[data-planit-settings="true"], [role="dialog"]')?.getBoundingClientRect()
+            : null;
+          const beside = !!dialog && window.innerWidth - dialog.right >= COLOR_POPOVER_WIDTH + POPOVER_CLEARANCE;
+          setPopoverPlacement(beside ? "beside" : "start");
+          callback(...(beside ? [dialog.left, dialog.top, dialog.width, 0] : [x, y, width, height]));
+        });
+      },
     },
   }), [anchorRef]);
-  const { global, lang } = useScheduleData();
+  const { lang } = useScheduleData();
   const { height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
-  const [mode, accent] = global?.theme || ["light", "blue"];
-  const themeColors = useMemo(() => themes.getColors(mode, accent), [mode, accent]);
-  const snapPoints = useMemo(() => [
-    Math.min(height * 0.82, 700),
-    Math.min(height * 0.94, 840),
-  ], [height]);
+  const { colors: themeColors } = useAppTheme();
+  const { usesDialogs } = useBottomSheetPresentation();
+  const snapPoints = useMemo(() => {
+    if (usesDialogs) return [Math.min(height * 0.82, 700), Math.min(height * 0.94, 840)];
+    return getFittedSheetSnapPoints({
+      contentHeight: SHEET_HANDLE_HEIGHT + 616 + getSafeBottomPadding(insets.bottom, 16, 10),
+      windowHeight: height,
+      topInset: insets.top,
+      minHeight: 480,
+      initialMaxRatio: 0.94,
+      expandedRatio: 0.96,
+      alwaysExpandable: false,
+    }).snapPoints;
+  }, [height, insets.bottom, insets.top, usesDialogs]);
   const onSaveRef = useRef(onSave);
   const onChangeRef = useRef(onChange);
   const onCloseRef = useRef(onClose);
@@ -392,7 +431,6 @@ export default function AdvancedColorPicker({ visible, initialColor, onSave, onC
       onChange={onChange ? handleChange : undefined}
       onClose={handleClose}
       themeColors={themeColors}
-      mode={mode}
       lang={lang}
       bottomInset={insets.bottom}
       snapPoints={snapPoints}
@@ -404,6 +442,7 @@ export default function AdvancedColorPicker({ visible, initialColor, onSave, onC
 
 const styles = StyleSheet.create({
   scrollView: { flex: 1 },
+  phoneScrollContent: { paddingBottom: 16 },
   dialogContent: { flexBasis: "auto", flexShrink: 1, minHeight: 0 },
   dialogScrollView: { flexGrow: 1, flexShrink: 1, minHeight: 0 },
   dialogFooter: { padding: 16 },
@@ -442,14 +481,7 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     fontWeight: "500",
   },
-  closeButton: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    marginLeft: 12,
-    alignItems: "center",
-    justifyContent: "center",
-  },
+  closeButton: { borderRadius: 22, marginLeft: 12 },
   valueCard: {
     minHeight: 78,
     borderRadius: 18,
@@ -488,18 +520,6 @@ const styles = StyleSheet.create({
     fontWeight: "800",
     letterSpacing: 0.4,
   },
-  saveButton: {
-    minHeight: 52,
-    paddingHorizontal: 18,
-    borderRadius: 16,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-  },
+  saveButton: { minHeight: 52, borderRadius: 16 },
   sheetSaveButton: { marginTop: 16 },
-  saveButtonText: {
-    fontWeight: "800",
-    fontSize: 16,
-  },
 });

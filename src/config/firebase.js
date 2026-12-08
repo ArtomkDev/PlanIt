@@ -61,7 +61,7 @@ let auth;
 
 if (typeof window !== "undefined" && typeof document !== "undefined") {
     auth = getAuth(app);
-    auth.setPersistence(browserLocalPersistence);
+    auth.setPersistence(browserLocalPersistence).catch(() => {});
 } else {
     auth = initializeAuth(app, {
         persistence: getReactNativePersistence(AsyncStorage)

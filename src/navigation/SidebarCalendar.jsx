@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { CaretLeft, CaretRight } from 'phosphor-react-native';
 import { useCalendarLogic } from '../components/CalendarSheet/useCalendarLogic';
 import { t } from '../utils/i18n';
@@ -34,7 +34,7 @@ export const getMonthCalendarHeight = (coarsePointer) => {
 export default function SidebarCalendar({
   date, schedule, themeColors, lang, onSelectDate, compact = false, coarsePointer = false,
 }) {
-  const today = useMemo(() => new Date(), []);
+  const today = new Date();
   const { dayHeight, navSize } = getSizes(coarsePointer);
   const { viewDate, calendarDays, weekDayNames, getWeekNumber, nextMonth, prevMonth } = useCalendarLogic(date, schedule);
   const locale = t('locale', lang);
@@ -61,7 +61,8 @@ export default function SidebarCalendar({
   return (
     <View style={styles.root}>
       <View style={styles.header}>
-        <Text accessibilityRole="header" numberOfLines={1} style={[styles.month, { color: themeColors.textColor }]}>
+        <Text accessibilityRole="header" aria-level={Platform.OS === 'web' ? 2 : undefined}
+          numberOfLines={1} style={[styles.month, { color: themeColors.textColor }]}>
           {capitalize(titleDate.toLocaleDateString(locale, { month: 'long', year: 'numeric' }))}
         </Text>
         <Pressable accessibilityRole="button"

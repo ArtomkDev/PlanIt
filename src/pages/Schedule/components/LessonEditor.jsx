@@ -2,7 +2,6 @@ import React, { useState, useEffect, useRef, useMemo, useCallback } from "react"
 import {
   View,
   Text,
-  TouchableOpacity,
   StyleSheet,
   Keyboard,
   Easing,
@@ -11,12 +10,12 @@ import {
 } from "react-native";
 import { useNavigation, usePreventRemove } from "@react-navigation/native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { CaretLeft, PencilSimple, XCircle } from "phosphor-react-native";
+import { CaretLeft, PencilSimple } from "phosphor-react-native";
 import { useScheduleActions, useScheduleData } from "../../../context/ScheduleProvider";
 import { useDaySchedule } from "../../../context/DayScheduleProvider";
 import { useAppDialog } from "../../../context/AppDialogContext";
 import themes from "../../../config/themes";
-import { BAR_HEIGHT } from "../../../config/layoutMetrics";
+import { BAR_HEIGHT, getFittedSheetSnapPoints, getSafeBottomPadding, SHEET_HANDLE_HEIGHT } from "../../../config/layoutMetrics";
 import { SPACE, SURFACE, TYPE } from "../../../config/uiTokens";
 import { SUBJECT_ICONS } from "../../../config/subjectIcons";
 import {
@@ -32,7 +31,7 @@ import BottomSheet, { SheetScrollView } from "../../../components/ui/BottomSheet
 import CloseButton from "../../../components/ui/CloseButton";
 import IconButton from "../../../components/ui/IconButton";
 import ScheduleTimeEditor from "../../../components/ScheduleTimeEditor";
-import AppBlur from "../../../components/ui/AppBlur";
+import MinimizedEditorBar from "../../../components/ui/MinimizedEditorBar";
 
 import LessonEditorMainScreen from "./LessonEditor/screens/MainScreen";
 import LessonEditorSubjectColorScreen from "./LessonEditor/screens/ColorScreen";
@@ -84,6 +83,11 @@ const generateLocalId = () => Date.now().toString(36) + Math.random().toString(3
 
 
 const EMPTY_ENTITY = Object.freeze({});
+const normalizeTeacherIds = (source) => (
+  Array.isArray(source?.teachers)
+    ? source.teachers
+    : (source?.teacher ? [source.teacher] : undefined)
+);
 
 const getInitialEditorRoute = (initialEditTarget, dataSource, subjectId) => {
   const requestedTeacherId = initialEditTarget?.type === "teacher"
@@ -128,9 +132,9 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
   const insets = useSafeAreaInsets();
 
   const [mode, accent] = global?.theme || ["light", "blue"];
-  const themeColors = themes.getColors(mode, accent);
+  const themeColors = useMemo(() => themes.getColors(mode, accent), [mode, accent]);
   const reduceMotion = useReducedMotionPreference();
-  const { windowClass, isShort, supportsWideLayout } = useWindowClass();
+  const { height: windowHeight, windowClass, isShort, supportsWideLayout } = useWindowClass();
   const dialogLayout = supportsWideLayout && !isShort && windowClass !== 'compact';
   const splitEditor = dialogLayout && windowClass !== 'medium';
   const isEditing = Number.isInteger(lesson?.index);
@@ -148,12 +152,12 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
   const [timingDraft, setTimingDraft] = useState(initialTimingDraft);
   const timingSchedule = useMemo(() => timingDraft ? { ...normalizeScheduleTiming(schedule), ...timingDraft } : schedule, [schedule, timingDraft]);
 
-  const [localData, setLocalData] = useState({
+  const [localData, setLocalData] = useState(() => ({
     subjects: deepClone(dataSource?.subjects),
     teachers: deepClone(dataSource?.teachers),
     links: deepClone(dataSource?.links),
     gradients: deepClone(dataSource?.gradients),
-  });
+  }));
 
   const getCleanInstanceData = (data) => {
     if (!data || typeof data !== 'object') return {};
@@ -169,8 +173,10 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
   const timingChosenRef = useRef(false);
   const initialTimingData = (date = placementDate) => {
     const day = dataSource?.schedule?.[getDayIndex(date)]?.[`week${calculateCurrentWeek(date)}`] || [];
-    const resolved = materializeScheduleLessons(dataSource, day);
-    if (Number.isInteger(lesson?.index) && resolved[lesson.index]) return getCleanInstanceData(resolved[lesson.index]);
+    if (Number.isInteger(lesson?.index)) {
+      const resolved = materializeScheduleLessons(dataSource, day)[lesson.index];
+      if (resolved) return getCleanInstanceData(resolved);
+    }
     const slots = buildScheduleSlots(timingSchedule?.start_time || "08:30", Number(timingSchedule?.duration) || 45, timingSchedule?.breaks || [], timingSchedule?.slotDurations);
     const times = buildLessonTimes(timingSchedule?.start_time || "08:30", Number(timingSchedule?.duration) || 45, timingSchedule?.breaks || [], day, timingSchedule?.slotDurations);
     const isFree = (slot) => !times.some((time, index) => day[index] && time.start < slot.end && slot.start < time.end);
@@ -181,12 +187,11 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
     const available = requested && isFree(requested) ? requested : slots.find(isFree);
     return available ? { timeMode: "slot", slotNumber: available.number } : { timeMode: "slot" };
   };
-  const [instanceData, setInstanceData] = useState(initialTimingData);
-  const [selectedSlotNumbers, setSelectedSlotNumbers] = useState(() => {
-    const initial = initialTimingData();
-    return initial.timeMode === 'slot' && Number.isInteger(initial.slotNumber) ? [initial.slotNumber] : [];
-  });
   const [swapTiming] = useState(initialTimingData);
+  const [instanceData, setInstanceData] = useState(swapTiming);
+  const [selectedSlotNumbers, setSelectedSlotNumbers] = useState(() => (
+    swapTiming.timeMode === 'slot' && Number.isInteger(swapTiming.slotNumber) ? [swapTiming.slotNumber] : []
+  ));
   const [slotConflict, setSlotConflict] = useState(null);
   const [conflictResolutions, setConflictResolutions] = useState({});
 
@@ -197,7 +202,7 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
       : getLessonRecurrenceSelection(dataSource, dayIndex, currentWeekNumber, lesson)
   );
   const [recurrenceSelection, setRecurrenceSelection] = useState(resolveInitialRecurrence);
-  const [initialRecurrenceSelection, setInitialRecurrenceSelection] = useState(resolveInitialRecurrence);
+  const [initialRecurrenceSelection, setInitialRecurrenceSelection] = useState(recurrenceSelection);
   const [editScope, setEditScope] = useState('week');
   const editId = useRef(generateLocalId()).current;
   const recurrenceSummary = isEditing
@@ -206,32 +211,46 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
     ? t('schedule.lesson_editor.repeat_every_week', lang)
     : t('schedule.lesson_editor.repeat_selected_weeks_value', lang, { weeks: recurrenceSelection.weeks.join(', ') });
   // A new class's recurrence summary already names its weeks; an edited one keeps the week it was opened from.
-  const placementDay = placementDate.toLocaleDateString(t('locale', lang), { weekday: 'long', day: 'numeric', month: 'long' });
+  const placementDay = useMemo(
+    () => placementDate.toLocaleDateString(t('locale', lang), { weekday: 'long', day: 'numeric', month: 'long' }),
+    [lang, placementDate],
+  );
   const placementLabel = isEditing ? `${placementDay} · ${t('common.week', lang, { week: currentWeekNumber })}` : placementDay;
 
-  const start_time_global = timingSchedule?.start_time || "08:30";
-  const duration_global = Number(timingSchedule?.duration) || 45;
-  const breaks_global = timingSchedule?.breaks || [];
-
-  const placementOptions = {
+  const placementOptions = useMemo(() => ({
     dayIndex, weekNumber: currentWeekNumber,
     lessonIndex: Number.isInteger(lesson?.index) ? lesson.index : null,
     selection: recurrenceSelection, previousSelection: initialRecurrenceSelection, swapTiming,
     editScope: isEditing ? editScope : undefined, editId,
-  };
-  const getSlotConflict = (slotNumber, source = timingSchedule) => {
-    const result = applyLessonEdit(source, {
-      ...placementOptions, lesson: { timeMode: 'slot', slotNumber }, preview: true,
-    });
+  }), [dayIndex, currentWeekNumber, lesson?.index, recurrenceSelection, initialRecurrenceSelection, swapTiming, isEditing, editScope, editId]);
+  const getSlotPreview = useMemo(() => {
+    const previews = new Map();
+    return (slotNumber) => {
+      if (!previews.has(slotNumber)) {
+        previews.set(slotNumber, applyLessonEdit(timingSchedule, {
+          ...placementOptions, lesson: { timeMode: 'slot', slotNumber }, preview: true,
+        }));
+      }
+      return previews.get(slotNumber);
+    };
+  }, [timingSchedule, placementOptions]);
+  const getSlotConflict = (slotNumber) => {
+    const result = getSlotPreview(slotNumber);
     const canSwap = result.canSwap && selectedSlotNumbers.every(number => number === slotNumber);
     return { ...result, canSwap, slotNumber, signature: JSON.stringify([slotNumber, recurrenceSelection, result.conflicts, canSwap]) };
   };
-  const timeSlots = useMemo(() => buildScheduleSlots(start_time_global, duration_global, breaks_global, timingSchedule?.slotDurations).map(slot => ({
-    ...slot, occupied: getSlotConflict(slot.number).conflicts.length > 0,
-  })), [start_time_global, duration_global, breaks_global, timingSchedule, dayIndex, currentWeekNumber, lesson?.index, recurrenceSelection, initialRecurrenceSelection, swapTiming, editScope, editId]);
+  const timeSlots = useMemo(() => buildScheduleSlots(
+    timingSchedule?.start_time || "08:30", Number(timingSchedule?.duration) || 45, timingSchedule?.breaks || [], timingSchedule?.slotDurations,
+  ).map(slot => ({
+    ...slot,
+    // The collapsed picker only reads the times. Resolve occupancy when the choices are shown.
+    get occupied() { return getSlotPreview(slot.number).conflicts.length > 0; },
+  })), [timingSchedule, getSlotPreview]);
   const storedDefaultTime = timeSlots.find((slot) => slot.number === instanceData.slotNumber) || {};
   const nextTiming = useMemo(() => timingSchedule ? appendScheduleSlot(timingSchedule) : null, [timingSchedule]);
-  const nextSlot = nextTiming ? buildScheduleSlots(nextTiming.start_time, nextTiming.duration, nextTiming.breaks, nextTiming.slotDurations).at(-1) : null;
+  const nextSlot = useMemo(() => nextTiming
+    ? buildScheduleSlots(nextTiming.start_time, nextTiming.duration, nextTiming.breaks, nextTiming.slotDurations).at(-1)
+    : null, [nextTiming]);
   const selectSlots = (numbers) => {
     setSelectedSlotNumbers(numbers);
     setInstanceData(prev => {
@@ -371,7 +390,7 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
     screenOpacity.setValue(reduceMotion ? 1 : 0.7);
     if (reduceMotion) return;
     const animation = Animated.timing(screenOpacity, {
-      toValue: 1, duration: 140, easing: Easing.out(Easing.quad), useNativeDriver: true,
+      toValue: 1, duration: 140, easing: Easing.out(Easing.quad), useNativeDriver: Platform.OS !== "web",
     });
     animation.start();
     return () => animation.stop();
@@ -391,7 +410,7 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
   const [attachmentUploadState, setAttachmentUploadState] = useState({ uploading: false });
 
   const [isMinimized, setIsMinimized] = useState(false);
-  const minimizeAnim = useRef(new Animated.Value(0)).current;
+  const minimizedBarRef = useRef(null);
 
   const sheetRef = useRef(null);
   const initialDraft = useRef(null);
@@ -444,11 +463,11 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
   };
 
   useEffect(() => {
-    const initialInstanceData = initialTimingData();
+    const initialInstanceData = didSyncInitialRouteRef.current ? initialTimingData() : { ...swapTiming };
     if (isEditing) {
       const subject = dataSource?.subjects?.find(item => item.id === lesson?.subjectId) || {};
       for (const field of ['teachers', 'type', 'building', 'room', 'links', 'attachments']) {
-        const value = field === 'teachers' ? subject.teachers ?? subject.teacher : subject[field];
+        const value = field === 'teachers' ? normalizeTeacherIds(subject) : subject[field];
         if (initialInstanceData[field] === undefined && value !== undefined) initialInstanceData[field] = JSON.parse(JSON.stringify(value));
       }
     }
@@ -469,9 +488,10 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
         links: deepClone(dataSource?.links),
         gradients: deepClone(dataSource?.gradients),
     };
+    const nextTimingDraft = didSyncInitialRouteRef.current ? initialTimingDraft() : timingDraft;
     const initialSlots = initialInstanceData.timeMode === 'slot' && Number.isInteger(initialInstanceData.slotNumber)
       ? [initialInstanceData.slotNumber] : [];
-    initialDraft.current = [lesson?.subjectId || null, initialInstanceData, nextScopes, nextRecurrence, nextLocalData, null, initialSlots];
+    initialDraft.current = [lesson?.subjectId || null, initialInstanceData, nextScopes, nextRecurrence, nextLocalData, nextTimingDraft, initialSlots];
 
     const nextRoute = didSyncInitialRouteRef.current
       ? getInitialEditorRoute(initialEditTarget, dataSource, lesson?.subjectId)
@@ -484,39 +504,9 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
     }
   }, [initialEditTarget, lesson]);
 
-  useEffect(() => {
-    if (isMinimized) {
-      if (reduceMotion) {
-        minimizeAnim.setValue(1);
-        return;
-      }
-
-      const animation = Animated.timing(minimizeAnim, {
-        toValue: 1,
-        duration: 160,
-        easing: Easing.out(Easing.quad),
-        useNativeDriver: Platform.OS !== "web",
-      });
-      animation.start();
-      return () => animation.stop();
-    } else {
-      minimizeAnim.setValue(0);
-    }
-  }, [isMinimized, minimizeAnim, reduceMotion]);
-
   const handleExpand = (withHaptic = true) => {
     if (withHaptic) triggerHaptic("expand");
-    if (reduceMotion) {
-      minimizeAnim.setValue(0);
-      setIsMinimized(false);
-      return;
-    }
-
-    Animated.timing(minimizeAnim, {
-      toValue: 0,
-      duration: 120,
-      useNativeDriver: Platform.OS !== "web",
-    }).start(({ finished }) => { if (finished) setIsMinimized(false); });
+    minimizedBarRef.current?.dismiss(() => setIsMinimized(false));
   };
 
   const closeEditor = () => {
@@ -560,17 +550,7 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
   const handleCloseMinimized = () => {
     if (hasUnsavedChanges) return requestClose();
     triggerHaptic("sheetClose");
-    if (reduceMotion) {
-      minimizeAnim.setValue(0);
-      closeEditor();
-      return;
-    }
-
-    Animated.timing(minimizeAnim, {
-      toValue: 0,
-      duration: 120,
-      useNativeDriver: Platform.OS !== "web",
-    }).start(() => closeEditor());
+    minimizedBarRef.current?.dismiss(closeEditor);
   };
 
   const currentSubject = localData.subjects.find((s) => s.id === selectedSubjectId) || {};
@@ -604,6 +584,11 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
   };
 
   const [newSubjectName, setNewSubjectName] = useState("");
+  const [newRelatedItemName, setNewRelatedItemName] = useState("");
+  const newRelatedItemFallback = useMemo(
+    () => (newRelatedItemName ? { name: newRelatedItemName } : EMPTY_ENTITY),
+    [newRelatedItemName],
+  );
   const openNewSubjectInput = (name = "") => {
     const newId = generateLocalId();
     setNewSubjectName(typeof name === "string" ? name : "");
@@ -616,8 +601,9 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
     return relatedEditReturnScreen === "picker" ? "picker" : "main";
   };
 
-  const openNewRelatedItemEditor = (type, index = editingSlotIndex, returnScreen = "main") => {
+  const openNewRelatedItemEditor = (type, index = editingSlotIndex, returnScreen = "main", initialName = "") => {
     const newId = generateLocalId();
+    setNewRelatedItemName(typeof initialName === "string" ? initialName : "");
     setPickerType(type);
     setInputType(null);
     setEditingSlotIndex(index);
@@ -761,6 +747,7 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
 
     const persistedAttachments = normalizeAttachmentDraftList(draftAttachments);
 
+    let savedScheduleSnapshot = null;
     setScheduleDraft((prev) => {
       const next = { ...prev, ...timingDraft };
       const removedEntities = ["subjects", "teachers", "links", "gradients"].flatMap((collection) => {
@@ -788,7 +775,8 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
 
       if (!selectedSubjectId && !Number.isInteger(lesson?.index)) {
           next.schedule[dayIndex][weekKey] = weekArr;
-          return finishDeletionCleanup(next);
+          savedScheduleSnapshot = finishDeletionCleanup(next);
+          return savedScheduleSnapshot;
       }
 
       const lessonObject = { ...instanceData };
@@ -848,10 +836,30 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
         unchangedFields,
       });
 
-      return finishDeletionCleanup(withRecurrence);
+      savedScheduleSnapshot = finishDeletionCleanup(withRecurrence);
+      return savedScheduleSnapshot;
     });
 
-    const attachmentsToDelete = scopes.attachments === 'local' ? [] : removedStoredAttachments;
+    const attachmentsToDelete = scopes.attachments === 'local' ? [] : (() => {
+      if (!removedStoredAttachments.length) return [];
+      const referencedPaths = new Set();
+      const addPaths = (list) => {
+        if (!Array.isArray(list)) return;
+        list.forEach((item) => {
+          if (item?.storagePath) referencedPaths.add(item.storagePath);
+        });
+      };
+      addPaths(fileLibrary);
+      (savedScheduleSnapshot?.subjects || []).forEach((subject) => addPaths(subject?.attachments));
+      (savedScheduleSnapshot?.schedule || []).forEach((day) => {
+        if (!day || typeof day !== 'object') return;
+        Object.values(day).forEach((weekLessons) => {
+          if (!Array.isArray(weekLessons)) return;
+          weekLessons.forEach((entry) => addPaths(entry?.attachments));
+        });
+      });
+      return removedStoredAttachments.filter((item) => item?.storagePath && !referencedPaths.has(item.storagePath));
+    })();
     if (attachmentsToDelete.length > 0) {
       deleteLocalAttachmentCaches(attachmentsToDelete).catch(() => {});
     }
@@ -862,11 +870,7 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
 
     if (isMinimized) {
       triggerHaptic("success");
-      Animated.timing(minimizeAnim, {
-        toValue: 0,
-        duration: 120,
-        useNativeDriver: Platform.OS !== "web",
-      }).start(() => closeEditor());
+      minimizedBarRef.current?.dismiss(closeEditor);
     } else {
       triggerHaptic("success");
       sheetRef.current?.close();
@@ -918,7 +922,7 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
         for (const field of fields) {
           if (next[field] !== undefined) continue;
           const inherited = field === 'teachers'
-            ? currentSubject.teachers || currentSubject.teacher
+            ? normalizeTeacherIds(currentSubject)
             : currentSubject[field];
           next[field] = inherited ?? (['teachers', 'links', 'attachments'].includes(field) ? [] : '');
         }
@@ -1076,7 +1080,6 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
     });
     if (!confirmed) return;
     triggerHaptic("success");
-    setScheduleDraft((prev) => removeScheduleEntity(prev, collection, id));
     setLocalData((prev) => {
       const cleaned = removeScheduleEntity(
         { ...prev, schedule: [], tasks: [] },
@@ -1169,7 +1172,7 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
 
   const getScopedValue = (field, scopeGroup) => {
     const source = scopes[scopeGroup] === 'global' ? currentSubject : instanceData;
-    return field === 'teachers' ? source.teachers || source.teacher : source[field];
+    return field === 'teachers' ? normalizeTeacherIds(source) : source[field];
   };
   const handleScopedFieldChange = (field, scopeGroup, value) => {
     if (scopes[scopeGroup] === 'global') handleUpdateSubject({ [field]: value });
@@ -1234,7 +1237,7 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
             selected: currentSelectedId ? [currentSelectedId] : [],
             alreadySelected,
             multi: false,
-            onAdd: () => openNewRelatedItemEditor("teacher", editingSlotIndex, "picker"),
+            onAdd: (name) => openNewRelatedItemEditor("teacher", editingSlotIndex, "picker", name),
             onEdit: (id) => { if (id !== 'none') { setAttachAfterEdit(false); setRelatedEditReturnScreen("picker"); goToScreen("teacherEditor", id); } },
             onSave: (key) => {
                 let newArr = [...cleanSelected];
@@ -1273,7 +1276,7 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
             selected: currentSelectedId ? [currentSelectedId] : [],
             alreadySelected,
             multi: false,
-            onAdd: () => openNewRelatedItemEditor("link", editingSlotIndex, "picker"),
+            onAdd: (name) => openNewRelatedItemEditor("link", editingSlotIndex, "picker", name),
             onEdit: (id) => { if (id !== 'none') { setAttachAfterEdit(false); setRelatedEditReturnScreen("picker"); goToScreen("linkEditor", id); } },
             onSave: (key) => {
                 let newArr = [...cleanSelected];
@@ -1322,7 +1325,7 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
     return { options: [], selected: [], multi: false };
   };
 
-  const pickerData = getPickerData();
+  const pickerData = currentScreen === "picker" ? getPickerData() : null;
 
   const getInputData = () => {
       if (inputType === "building") {
@@ -1366,6 +1369,7 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
           return {
               val: subj?.name || newSubjectName,
               ph: t('common.subject_name', lang),
+              inputPlaceholder: t('schedule.lesson_editor.placeholder_subject_name', lang),
               requiredMessage: t('schedule.lesson_editor.subject_name_required', lang),
               onSave: handleRenameSubject,
               onDelete: subj
@@ -1375,7 +1379,7 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
       }
       return { val: "", ph: "", onSave: () => {} };
   };
-  const inputData = getInputData();
+  const inputData = currentScreen === "input" ? getInputData() : null;
 
   const getLabel = (type, value) => {
     if (value === "" || value === null || value === undefined) return null;
@@ -1431,7 +1435,6 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
     .map(group => t(group.label, lang));
   const changesSummary = [recurrenceSummary, sharedFields.length
     ? t('schedule.lesson_editor.shared_changes_summary', lang, { fields: sharedFields.join(', ') }) : null].filter(Boolean).join(' · ');
-  const overlayChanges = dialogLayout && currentScreen === 'main';
 
   const renderHeader = () => {
     const closesEditor = splitEditor || currentScreen === 'main' || choosingFirstSubject;
@@ -1459,64 +1462,33 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
   return (
     <>
       {isMinimized && (
-        <View style={styles.minimizedOverlay} pointerEvents="box-none">
-          <Animated.View
-            style={[
-              styles.minimizedBar,
-              { borderColor: themeColors.borderColor, backgroundColor: "transparent" },
-              {
-                opacity: minimizeAnim,
-                transform: [
-                  {
-                    translateY: minimizeAnim.interpolate({
-                      inputRange: [0, 1],
-                      outputRange: [40, 0]
-                    })
-                  },
-                  {
-                    scale: minimizeAnim.interpolate({
-                      inputRange: [0, 1],
-                      outputRange: [0.98, 1]
-                    })
-                  }
-                ]
-              }
-            ]}
-          >
-            <View style={[StyleSheet.absoluteFill, { borderRadius: 28, overflow: "hidden" }]}>
-              <AppBlur style={StyleSheet.absoluteFill} intensity={80} />
-            </View>
-
-            <TouchableOpacity
-              style={styles.minimizedContent}
-              onPress={() => handleExpand()}
-              activeOpacity={0.7}
-              accessibilityRole="button"
-              accessibilityLabel={(Number.isInteger(lesson?.index) ? t('schedule.lesson_editor.editing', lang) : t('schedule.lesson_editor.new_lesson_ellipsis', lang)) + ': ' + (currentSubject.name || t('schedule.lesson_editor.subject_not_selected', lang))}
-            >
-              <View style={[styles.minimizedIcon, { backgroundColor: themeColors.accentColor + '20' }]}>
-                <PencilSimple size={18} color={themeColors.accentTextColor} weight="bold" />
-              </View>
-              <View style={{ flex: 1, paddingRight: 5 }}>
-                <Text style={[styles.minimizedTitle, { color: themeColors.textColor }]} numberOfLines={1}>
-                  {Number.isInteger(lesson?.index) ? t('schedule.lesson_editor.editing', lang) : t('schedule.lesson_editor.new_lesson_ellipsis', lang)}
-                </Text>
-                <Text style={[styles.minimizedSubtitle, { color: themeColors.textColor2 }]} numberOfLines={1}>
-                  {currentSubject.name || t('schedule.lesson_editor.subject_not_selected', lang)}
-                </Text>
-              </View>
-            </TouchableOpacity>
-
-            <View style={styles.minimizedActions}>
-              <TouchableOpacity onPress={handleCloseMinimized} style={styles.minimizedActionBtn} accessibilityRole="button" accessibilityLabel={t('common.close', lang)}>
-                <XCircle size={30} color={themeColors.accentTextColor} weight="fill" />
-              </TouchableOpacity>
-            </View>
-          </Animated.View>
-        </View>
+        <MinimizedEditorBar
+          ref={minimizedBarRef}
+          title={Number.isInteger(lesson?.index) ? t('schedule.lesson_editor.editing', lang) : t('schedule.lesson_editor.new_lesson_ellipsis', lang)}
+          subtitle={currentSubject.name || t('schedule.lesson_editor.subject_not_selected', lang)}
+          icon={PencilSimple}
+          themeColors={themeColors}
+          reduceMotion={reduceMotion}
+          onExpand={handleExpand}
+          onClose={handleCloseMinimized}
+          closeLabel={t('common.close', lang)}
+        />
       )}
 
-      <BottomSheet
+      {(() => {
+        const compactPhoneInput = !dialogLayout && currentScreen === "input";
+        const inputExtraHeight = (inputData?.onDelete ? 60 : 0) + (inputData?.onReset ? 60 : 0);
+        const inputSheetSizing = compactPhoneInput
+          ? getFittedSheetSnapPoints({
+            contentHeight: SHEET_HANDLE_HEIGHT + 286 + inputExtraHeight + getSafeBottomPadding(insets.bottom, 16, 10),
+            windowHeight,
+            topInset: insets.top,
+            minHeight: 320,
+            expandedRatio: 0.92,
+            alwaysExpandable: true,
+          })
+          : null;
+        return <BottomSheet
         ref={sheetRef}
         visible={!isMinimized}
         onClose={closeEditor}
@@ -1525,8 +1497,8 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
           triggerHaptic("minimize");
           setIsMinimized(true);
         }}
-        snapPoints={dialogLayout ? ['86%'] : ['62%', '92%']}
-        initialSnapIndex={1}
+        snapPoints={dialogLayout ? ['86%'] : compactPhoneInput ? inputSheetSizing.snapPoints : ['62%', '92%']}
+        initialSnapIndex={compactPhoneInput ? inputSheetSizing.initialSnapIndex : 1}
         maxWidth={SURFACE.dialogWidth.md}
         wideDialog={splitEditor}
         onKeyDown={(event) => {
@@ -1551,7 +1523,7 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
                 scrollOffsetRef={mainScrollOffset}
                 split={splitEditor && currentScreen === 'main'}
                 onDelete={deleteClass}
-                changesOverlay={overlayChanges && hasUnsavedChanges}
+                changesOverlay={false}
                 themeColors={themeColors}
                 selectedSubjectId={selectedSubjectId}
                 currentSubject={currentSubject}
@@ -1644,7 +1616,6 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
                   }}
                   onAddGradient={() => {
                       const newG = { id: generateLocalId(), colors: ["#4facfe", "#00f2fe"] };
-                      setLocalData(prev => ({ ...prev, gradients: [...prev.gradients, newG] }));
                       setEditingGradient(newG);
                       goToScreen("gradientEdit");
                   }}
@@ -1657,12 +1628,15 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
                 gradientToEdit={editingGradient}
                 onSave={handleSaveGradient}
                 onDirtyChange={setFormDirty}
-                onDelete={() => handleDeleteEntity("gradients", editingGradient.id, editingGradient.name || t('schedule.lesson_editor.gradient_settings', lang))}
+                onDelete={localData.gradients.some(g => g.id === editingGradient.id)
+                  ? () => handleDeleteEntity("gradients", editingGradient.id, editingGradient.name || t('schedule.lesson_editor.gradient_settings', lang))
+                  : null}
               />
             )}
 
             {currentScreen === "picker" && (
               <LessonEditorPickerScreen
+                key={pickerType}
                 title={getHeaderTitle()}
                 options={pickerData.options}
                 selectedValues={pickerData.selected}
@@ -1683,22 +1657,24 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
                   title={getHeaderTitle()}
                   initialValue={inputData.val}
                   placeholder={inputData.ph}
+                  inputPlaceholder={inputData.inputPlaceholder}
                   onSave={inputData.onSave}
                   requiredMessage={inputData.requiredMessage}
                   onDirtyChange={setFormDirty}
                   onReset={inputData.onReset}
                   onDelete={inputData.onDelete}
                   themeColors={themeColors}
-                  saveLabel={t(inputType === "subject_rename" && !localData.subjects.some((subject) => subject.id === editingItemData) ? "common.create" : "common.done", lang)}
+                  saveLabel={t(inputType === "subject_rename" && !localData.subjects.some((subject) => subject.id === editingItemData) ? "schedule.lesson_editor.create_subject" : "common.done", lang)}
                   autoFocusDelayMs={choosingFirstSubject ? 280 : 0}
               />
             )}
 
             {currentScreen === "teacherEditor" && (
                 <TeacherEditor
+                  key={editingItemData}
                   teacherId={editingItemData}
                   onDirtyChange={setFormDirty}
-                  localTeacherData={localData.teachers.find(t => t.id === editingItemData) || EMPTY_ENTITY}
+                  localTeacherData={localData.teachers.find(t => t.id === editingItemData) || newRelatedItemFallback}
                   initialContactId={
                     initialEditTarget?.type === "teacher" && initialEditTarget.teacherId === editingItemData
                       ? initialEditTarget.contactId
@@ -1743,9 +1719,10 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
 
             {currentScreen === "linkEditor" && (
                 <LinkEditor
+                  key={editingItemData}
                   linkId={editingItemData}
                   onDirtyChange={setFormDirty}
-                  localLinkData={localData.links.find(l => l.id === editingItemData) || EMPTY_ENTITY}
+                  localLinkData={localData.links.find(l => l.id === editingItemData) || newRelatedItemFallback}
                   onSaveLocal={(updated) => {
                       triggerHaptic("success");
                       setLocalData(prev => {
@@ -1781,12 +1758,13 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
           )}
           </View>
           <UnsavedChangesBar changes={['input', 'teacherEditor', 'linkEditor', 'gradientEdit'].includes(currentScreen) ? null : changes} alertCount={changesAlerts} themeColors={themeColors}
-            reduceMotion={reduceMotion} inline={!overlayChanges} compact={isShort}
-            summary={isEditing ? changesSummary : placementDate.toLocaleDateString(t('locale', lang), { weekday: 'long', day: 'numeric', month: 'long' })}
+            reduceMotion={reduceMotion} inline pinned compact={isShort}
+            summary={isEditing ? changesSummary : placementDay}
             saveLabel={isEditing ? undefined : t('schedule.lesson_editor.add_class', lang)}
             saveShortcut={Platform.OS === 'web' ? 'Ctrl+Enter' : undefined}
             bottomOffset={dialogLayout ? 0 : insets.bottom} />
-      </BottomSheet>
+      </BottomSheet>;
+      })()}
 
       {advancedPickerTarget && (
         <AdvancedColorPicker
@@ -1815,65 +1793,4 @@ const styles = StyleSheet.create({
   headerText: { flex: 1, minWidth: 0 },
   headerTitle: TYPE.title,
   headerSubtitle: { fontSize: 13, lineHeight: 18 },
-  minimizedOverlay: {
-    position: 'absolute',
-    bottom: 16,
-    left: 16,
-    right: 88,
-    zIndex: 999,
-  },
-  minimizedBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    padding: 6,
-    paddingLeft: 8,
-    borderRadius: 30,
-    borderWidth: 1,
-    height: 60,
-    ...Platform.select({
-      web: { boxShadow: "0px 4px 12px rgba(0,0,0,0.15)" },
-      default: {
-        shadowColor: "#000",
-        shadowOffset: { width: 0, height: 4 },
-        shadowOpacity: 0.15,
-        shadowRadius: 8,
-        elevation: 8,
-      },
-    }),
-  },
-  minimizedContent: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flex: 1,
-    zIndex: 10,
-  },
-  minimizedIcon: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 8,
-  },
-  minimizedTitle: {
-    fontSize: 13,
-    fontWeight: '600',
-    marginBottom: 2,
-  },
-  minimizedSubtitle: {
-    fontSize: 11,
-  },
-  minimizedActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingRight: 4,
-    zIndex: 10,
-  },
-  minimizedActionBtn: {
-    width: 44,
-    height: 44,
-    alignItems: "center",
-    justifyContent: "center",
-  },
 });

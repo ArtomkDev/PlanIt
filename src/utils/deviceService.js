@@ -15,7 +15,7 @@ import {
 import { db, auth } from "../config/firebase";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Device from "expo-device";
-import { Platform } from "react-native";
+import { AppState, Platform } from "react-native";
 import * as Crypto from "expo-crypto";
 import { signOut } from "firebase/auth";
 import {
@@ -25,6 +25,7 @@ import {
   syncDevicePushRegistration,
 } from "../services/notificationService";
 import { hasEnabledNotificationType } from "./notificationPreferences";
+import { timestampToMs } from "./scheduleTime";
 
 import { normalizeLanguage } from "./i18n";
 import { getDevicePrefs } from "./storage";
@@ -75,18 +76,6 @@ const createDeviceRevocationPatch = (
   lastLoginNotificationAt: deleteField(),
 });
 
-const timestampToMs = (value) => {
-  if (!value) return null;
-  if (typeof value === "number") return value;
-  if (typeof value === "string") {
-    const parsed = Date.parse(value);
-    return Number.isNaN(parsed) ? null : parsed;
-  }
-  if (typeof value.toMillis === "function") return value.toMillis();
-  if (value.seconds) return value.seconds * 1000;
-  return null;
-};
-
 const revokeDeviceRefsInChunks = async (
   deviceRefs,
   reason = "user",
@@ -103,9 +92,8 @@ const revokeDeviceRefsInChunks = async (
   }
 };
 
-const expireInactiveDevices = async (userId, currentDeviceId, nowMs = Date.now()) => {
-  const devicesSnap = await getDocs(collection(db, "users", userId, "devices"));
-  const staleDeviceRefs = [];
+const expireInactiveDevices = async (devicesSnap, currentDeviceId, nowMs = Date.now()) => {
+  const staleDevices = [];
 
   devicesSnap.docs.forEach((deviceSnap) => {
     if (deviceSnap.id === currentDeviceId) return;
@@ -118,11 +106,11 @@ const expireInactiveDevices = async (userId, currentDeviceId, nowMs = Date.now()
     );
     if (lastActivityAt <= 0 || nowMs - lastActivityAt < DEVICE_INACTIVITY_EXPIRY_MS) return;
 
-    staleDeviceRefs.push(deviceSnap.ref);
+    staleDevices.push(deviceSnap);
   });
 
   await revokeDeviceRefsInChunks(
-    staleDeviceRefs,
+    staleDevices.map((deviceSnap) => deviceSnap.ref),
     "inactivity",
     DEVICE_STATUS.EXPIRED,
   );
@@ -143,10 +131,8 @@ const createInstallationId = async () => {
 };
 
 const loadOrCreateInstallationId = async () => {
-  try {
-    const stored = await AsyncStorage.getItem(INSTALLATION_ID_STORAGE_KEY);
-    if (stored && INSTALLATION_ID_RE.test(stored)) return stored;
-  } catch (error) {}
+  const stored = await AsyncStorage.getItem(INSTALLATION_ID_STORAGE_KEY);
+  if (stored && INSTALLATION_ID_RE.test(stored)) return stored;
 
   const installationId = await createInstallationId();
   try {
@@ -188,14 +174,19 @@ export function getDeviceInfo() {
 }
 
 export async function getPublicIpAddress() {
+  const abortController = typeof AbortController !== "undefined" ? new AbortController() : null;
+  let timeoutId;
   try {
-    let timeoutId;
     const timeoutPromise = new Promise((resolve) => {
-      timeoutId = setTimeout(() => resolve(UNKNOWN_IP), PUBLIC_IP_TIMEOUT_MS);
+      timeoutId = setTimeout(() => {
+        abortController?.abort();
+        resolve(UNKNOWN_IP);
+      }, PUBLIC_IP_TIMEOUT_MS);
     });
 
     const fetchPromise = fetch(PUBLIC_IP_ENDPOINT, {
       headers: { Accept: "application/json" },
+      ...(abortController ? { signal: abortController.signal } : {}),
     })
       .then(async (response) => {
         if (!response.ok) return UNKNOWN_IP;
@@ -206,10 +197,11 @@ export async function getPublicIpAddress() {
       .catch(() => UNKNOWN_IP);
 
     const ipAddress = await Promise.race([fetchPromise, timeoutPromise]);
-    clearTimeout(timeoutId);
     return ipAddress || UNKNOWN_IP;
   } catch (error) {
     return UNKNOWN_IP;
+  } finally {
+    clearTimeout(timeoutId);
   }
 }
 
@@ -297,7 +289,12 @@ export async function registerDevice(userId, options = {}) {
   }
   
   await setDoc(ref, deviceUpdate, { merge: true });
-  await expireInactiveDevices(userId, deviceId).catch(() => {});
+  const devicesRef = collection(db, "users", userId, "devices");
+  try {
+    await expireInactiveDevices(await getDocs(devicesRef), deviceId);
+  } catch {
+    // Attempt email-change revocation even if the inactivity scan failed.
+  }
 
   const currentUser = auth.currentUser;
   if (currentUser) {
@@ -308,10 +305,13 @@ export async function registerDevice(userId, options = {}) {
       if (userSnap.exists()) {
         const userData = userSnap.data();
 
-        if (userData.pendingEmail && userData.pendingEmail === currentUser.email.toLowerCase()) {
-          const devicesRef = collection(db, "users", userId, "devices");
-          const devicesSnap = await getDocs(devicesRef);
-          const otherActiveDeviceRefs = devicesSnap.docs
+        if (
+          userData.pendingEmail
+          && currentUser.email
+          && String(userData.pendingEmail).toLowerCase() === currentUser.email.toLowerCase()
+        ) {
+          const currentDevicesSnap = await getDocs(devicesRef);
+          const otherActiveDeviceRefs = currentDevicesSnap.docs
             .filter((deviceSnap) => (
               deviceSnap.id !== deviceId
               && (deviceSnap.data()?.status || DEVICE_STATUS.ACTIVE) === DEVICE_STATUS.ACTIVE
@@ -374,43 +374,85 @@ export async function listenForDeviceRemoval(userId, onRemoved) {
   });
 
   const userRef = doc(db, "users", userId);
+  const PENDING_EMAIL_POLL_MAX_MS = 15 * 60 * 1000;
   let checkInterval = null;
   let isChecking = false;
   let pendingEmail = null;
+  let pendingEmailStartedAt = 0;
+
+  const stopPendingEmailPolling = () => {
+    if (checkInterval) {
+      clearInterval(checkInterval);
+      checkInterval = null;
+    }
+  };
+
+  const runPendingEmailCheck = async (forceOnce = false) => {
+    if (isChecking || !isCurrentSession()) return;
+    const currentUser = auth.currentUser;
+    const expectedEmail = pendingEmail;
+    if (!expectedEmail || !currentUser) return;
+    if (!forceOnce && Date.now() - pendingEmailStartedAt >= PENDING_EMAIL_POLL_MAX_MS) {
+      stopPendingEmailPolling();
+      return;
+    }
+    if (!forceOnce && (AppState?.currentState === "background" || AppState?.currentState === "inactive")) return;
+    isChecking = true;
+    try {
+      await currentUser.reload();
+      if (
+        isCurrentSession() && pendingEmail === expectedEmail &&
+        currentUser.email?.toLowerCase() === expectedEmail.toLowerCase()
+      ) {
+        stopPendingEmailPolling();
+        signOutCurrentSession();
+      }
+    } catch (error) {
+      if (ENDED_AUTH_SESSION_CODES.has(error?.code)) {
+        stopPendingEmailPolling();
+        signOutCurrentSession();
+      }
+    } finally {
+      isChecking = false;
+    }
+  };
+
+  const startPendingEmailPolling = () => {
+    if (checkInterval || !pendingEmail || !isCurrentSession()) return;
+    if (Date.now() - pendingEmailStartedAt >= PENDING_EMAIL_POLL_MAX_MS) return;
+    if (AppState?.currentState === "background" || AppState?.currentState === "inactive") return;
+    checkInterval = setInterval(runPendingEmailCheck, 4000);
+  };
+
+  const appStateSubscription = typeof AppState?.addEventListener === "function"
+    ? AppState.addEventListener("change", (nextState) => {
+      if (nextState === "active") {
+        if (pendingEmail) {
+          if (Date.now() - pendingEmailStartedAt < PENDING_EMAIL_POLL_MAX_MS) {
+            startPendingEmailPolling();
+          }
+          runPendingEmailCheck(true);
+        }
+      } else {
+        stopPendingEmailPolling();
+      }
+    })
+    : null;
 
   const unsubscribeSecurity = onSnapshot(userRef, (docSnap) => {
     if (!isCurrentSession()) return;
 
-    pendingEmail = docSnap.exists() ? docSnap.data()?.pendingEmail : null;
-    if (pendingEmail && !checkInterval) {
-      checkInterval = setInterval(async () => {
-        if (isChecking || !isCurrentSession()) return;
-        isChecking = true;
-        const currentUser = auth.currentUser;
-        const expectedEmail = pendingEmail;
-        try {
-          await currentUser.reload();
-          if (
-            isCurrentSession() && pendingEmail === expectedEmail &&
-            currentUser.email?.toLowerCase() === expectedEmail.toLowerCase()
-          ) {
-            clearInterval(checkInterval);
-            checkInterval = null;
-            signOutCurrentSession();
-          }
-        } catch (error) {
-          if (ENDED_AUTH_SESSION_CODES.has(error?.code)) {
-            clearInterval(checkInterval);
-            checkInterval = null;
-            signOutCurrentSession();
-          }
-        } finally {
-          isChecking = false;
-        }
-      }, 4000);
-    } else if (!pendingEmail && checkInterval) {
-      clearInterval(checkInterval);
-      checkInterval = null;
+    const nextPendingEmail = docSnap.exists() ? docSnap.data()?.pendingEmail : null;
+    if (nextPendingEmail) {
+      if (nextPendingEmail !== pendingEmail) {
+        pendingEmail = nextPendingEmail;
+        pendingEmailStartedAt = Date.now();
+      }
+      startPendingEmailPolling();
+    } else {
+      pendingEmail = null;
+      pendingEmailStartedAt = 0;
+      stopPendingEmailPolling();
     }
   }, (error) => {
     if (error.code !== 'permission-denied') {
@@ -443,7 +485,8 @@ export async function listenForDeviceRemoval(userId, onRemoved) {
     unsubscribeDevice();
     unsubscribeSecurity();
     unsubscribeRevocation();
-    if (checkInterval) clearInterval(checkInterval);
+    appStateSubscription?.remove?.();
+    stopPendingEmailPolling();
   };
 }
 

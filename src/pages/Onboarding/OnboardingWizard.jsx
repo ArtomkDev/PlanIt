@@ -2,26 +2,29 @@ import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react'
 import {
   View, Text, TouchableOpacity, StyleSheet, ScrollView,
   Animated, Easing, KeyboardAvoidingView, Platform,
-  PanResponder, useColorScheme, BackHandler, Keyboard
+  PanResponder, BackHandler, Keyboard, AccessibilityInfo
 } from 'react-native';
 import GradientBackground from '../../components/ui/GradientBackground';
 import {
-  CalendarDots, Clock,
+  ArrowLeft, CalendarDots, Clock,
   HandWaving, PencilSimple, CaretLeft,
   CaretRight, Check, Bell, DownloadSimple, ArrowCounterClockwise
 } from 'phosphor-react-native';
 
 import { useScheduleActions, useScheduleData } from '../../context/ScheduleProvider';
 import { useAppDialog } from '../../context/AppDialogContext';
-import { t } from '../../utils/i18n';
+import useGuestSignIn from '../../hooks/useGuestSignIn';
+import { SUPPORTED_LANGUAGES, t } from '../../utils/i18n';
 import { DEFAULT_SCHEDULE_NAME_KEY, getScheduleDisplayName } from '../../utils/scheduleDisplay';
-import themes from '../../config/themes';
+import useAppTheme from '../../hooks/useAppTheme';
+import { getLanguageBadgeCode } from '../../components/ui/SignedOutPreferenceButtons';
 import defaultSchedule from '../../config/defaultSchedule';
 import AppBlur from '../../components/ui/AppBlur';
 import AppButton from '../../components/ui/AppButton';
 import TabSwitcher from '../../components/ui/TabSwitcher';
 import IconButton from '../../components/ui/IconButton';
 import SettingsRow from '../../components/ui/SettingsKit/SettingsRow';
+import { getSafeBottomPadding } from '../../config/layoutMetrics';
 import { CONTROL_HEIGHT, RADIUS, SPACE, TYPE } from '../../config/uiTokens';
 import ScheduleIdentityEditor from '../../components/ScheduleIdentityEditor';
 import ScheduleCycleEditor from '../../components/ScheduleCycleEditor';
@@ -50,6 +53,7 @@ const CONTENT_GUTTER = 16;
 const STEP_INDICES = Array.from({ length: TOTAL_STEPS }, (_, index) => index);
 const INITIAL_STEP_HEIGHTS = Array.from({ length: TOTAL_STEPS }, () => 400);
 const ICONS = [HandWaving, PencilSimple, CalendarDots, Clock, Bell];
+const STEP_TITLE_KEYS = ['onboarding.welcome_main_title', 'onboarding.welcome_title', 'onboarding.step2_title', 'onboarding.step3_title', 'onboarding.step4_title'];
 const expandFirstOutputRange = (firstValue, restValue) => [
   firstValue,
   ...Array.from({ length: TOTAL_STEPS - 1 }, () => restValue),
@@ -62,22 +66,22 @@ export default function OnboardingWizard({ onImportSchedule, onLayout }) {
   const wide = !isShort && ['expanded', 'large', 'xlarge'].includes(windowClass);
   const width = wide ? Math.min(560, Math.round(availableWidth * 0.44)) : availableWidth;
   const reduceMotion = useReducedMotionPreference();
-  const colorScheme = useColorScheme();
-  const { lang, global, deletedSchedules = [] } = useScheduleData();
+  const { lang, guest, deletedSchedules = [] } = useScheduleData();
   const dialog = useAppDialog();
+  const requestGuestSignIn = useGuestSignIn();
   const { addSchedule, setGlobalDraft, restoreSchedule } = useScheduleActions();
+  const languageIndex = SUPPORTED_LANGUAGES.findIndex(item => item.code === lang);
+  const nextLanguage = SUPPORTED_LANGUAGES[(languageIndex + 1) % SUPPORTED_LANGUAGES.length];
   const [restoringId, setRestoringId] = useState(null);
   const restoringRef = useRef(false);
   const restorable = useMemo(() => [...deletedSchedules]
     .sort((a, b) => (b.deletedAt || 0) - (a.deletedAt || 0)), [deletedSchedules]);
 
-  const rawTheme = global?.theme?.[0];
-  const defaultMode = colorScheme === 'dark' ? 'dark' : 'light';
-  const mode = rawTheme === 'system' ? defaultMode : (rawTheme || defaultMode);
-  const accent = global?.theme?.[1] || 'blue';
-  const themeColors = useMemo(() => themes.getColors(mode, accent), [mode, accent]);
+  const { mode, colors: themeColors, colorScheme } = useAppTheme();
 
   const [step, setStep] = useState(0);
+  const previousStep = useRef(step);
+  const stepHeading = useRef(null);
   const [stepHeights, setStepHeights] = useState(INITIAL_STEP_HEIGHTS);
   const [isFinishing, setIsFinishing] = useState(false);
   // The quick path ends on the identity step, so the dots count the optional steps only once they are opened.
@@ -85,6 +89,8 @@ export default function OnboardingWizard({ onImportSchedule, onLayout }) {
   useEffect(() => { if (step >= 2) setOptionalStepsOpened(true); }, [step]);
   const dotCount = optionalStepsOpened ? TOTAL_STEPS : 2;
   const finishStartedRef = useRef(false);
+  const mountedRef = useRef(true);
+  useEffect(() => () => { mountedRef.current = false; }, []);
 
   const scrollY = useRef(new Animated.Value(0)).current;
   const scrollViewRef = useRef(null);
@@ -97,6 +103,16 @@ export default function OnboardingWizard({ onImportSchedule, onLayout }) {
     scrollY.setValue(0);
     Keyboard.dismiss();
   }, [step, scrollY]);
+
+  useEffect(() => {
+    if (previousStep.current === step) return;
+    previousStep.current = step;
+    if (Platform.OS === 'web') {
+      stepHeading.current?.focus({ preventScroll: true });
+    } else {
+      AccessibilityInfo.announceForAccessibility(t(STEP_TITLE_KEYS[step], lang));
+    }
+  }, [step, lang]);
 
   const exitAnim = useRef(new Animated.Value(1)).current;
 
@@ -114,6 +130,7 @@ export default function OnboardingWizard({ onImportSchedule, onLayout }) {
 
   // The first step offers its own choices, so the Back/Next bar comes in from the second.
   const showNavButtons = step > 0;
+  const [navHeight, setNavHeight] = useState(0);
   const nextLabelKey = step === 1 ? 'onboarding.create_schedule' : step === TOTAL_STEPS - 1 ? 'common.done' : 'onboarding.next';
   const navAnim = useRef(new Animated.Value(0)).current;
 
@@ -128,7 +145,7 @@ export default function OnboardingWizard({ onImportSchedule, onLayout }) {
       toValue: showNavButtons ? 1 : 0,
       duration: 200,
       easing: Easing.out(Easing.cubic),
-      useNativeDriver: true,
+      useNativeDriver: Platform.OS !== 'web',
     }).start();
   }, [showNavButtons, navAnim, reduceMotion]);
 
@@ -160,8 +177,27 @@ export default function OnboardingWizard({ onImportSchedule, onLayout }) {
   const previewWeeks = getScheduleWeekNumbers(draft.repeat);
   const activePreviewWeek = Math.min(previewWeek, previewWeeks.length);
   const previewGrid = useMemo(() => wide ? buildWeekGrid(
-    draft, getCycleWeekStart(draft, activePreviewWeek), undefined, { showAllSlots: true },
-  ) : null, [wide, draft, activePreviewWeek]);
+    {
+      repeat: draft.repeat,
+      starting_week: draft.starting_week,
+      start_time: draft.start_time,
+      duration: draft.duration,
+      breaks: draft.breaks,
+      slotDurations: draft.slotDurations,
+    },
+    getCycleWeekStart(draft, activePreviewWeek),
+    undefined,
+    { showAllSlots: true },
+  ) : null, [
+    wide,
+    draft.repeat,
+    draft.starting_week,
+    draft.start_time,
+    draft.duration,
+    draft.breaks,
+    draft.slotDurations,
+    activePreviewWeek,
+  ]);
   const handleImportSchedule = useCallback(() => {
     triggerHaptic('open');
     onImportSchedule?.();
@@ -189,23 +225,31 @@ export default function OnboardingWizard({ onImportSchedule, onLayout }) {
   widthRef.current = width;
 
   const handleFinish = async () => {
-    triggerHaptic("success");
-    const finalRepeat = normalizeScheduleRepeat(draft.repeat);
-    const scheduleId = generateId();
-    addSchedule({
-      ...draft,
-      id: scheduleId,
-      name: draft.name.trim() || t(DEFAULT_SCHEDULE_NAME_KEY, lang),
-      repeat: finalRepeat,
-      duration: Number(draft.slotDurations[0]),
-      slotDurations: draft.slotDurations.map(Number),
-      breaks: draft.breaks.map(Number),
-      starting_week: draft.starting_week,
-      reminder: normalizeScheduleReminder(draft.reminder),
-      taskAutoLinkMode: getTaskAutoLinkMode(draft),
-      color: draft.color,
-    });
-    setGlobalDraft(prev => ({ ...prev, currentScheduleId: scheduleId }));
+    try {
+      triggerHaptic("success");
+      const finalRepeat = normalizeScheduleRepeat(draft.repeat);
+      const scheduleId = generateId();
+      await addSchedule({
+        ...draft,
+        id: scheduleId,
+        name: draft.name.trim() || t(DEFAULT_SCHEDULE_NAME_KEY, lang),
+        repeat: finalRepeat,
+        duration: Number(draft.slotDurations[0]),
+        slotDurations: draft.slotDurations.map(Number),
+        breaks: draft.breaks.map(Number),
+        starting_week: draft.starting_week,
+        reminder: normalizeScheduleReminder(draft.reminder),
+        taskAutoLinkMode: getTaskAutoLinkMode(draft),
+        color: draft.color,
+      });
+      setGlobalDraft(prev => ({ ...prev, currentScheduleId: scheduleId }));
+    } catch {
+      finishStartedRef.current = false;
+      setIsFinishing(false);
+      exitAnim.setValue(1);
+      triggerHaptic("error");
+      dialog.alert({ title: t('common.error', lang), message: t('common.action_failed', lang) });
+    }
   };
   handleFinishRef.current = handleFinish;
 
@@ -227,7 +271,7 @@ export default function OnboardingWizard({ onImportSchedule, onLayout }) {
       const exit = Animated.timing(exitAnim, {
         toValue: 0,
         duration: 200,
-        useNativeDriver: true
+        useNativeDriver: Platform.OS !== 'web'
       });
       // Finishing early skips the optional steps instead of sliding through them.
       const onLastStep = Math.round(currentPosRef.current) === TOTAL_STEPS - 1;
@@ -240,7 +284,14 @@ export default function OnboardingWizard({ onImportSchedule, onLayout }) {
         }),
         exit,
       ] : [exit]).start(({ finished }) => {
-        if (finished) handleFinishRef.current();
+        if (!mountedRef.current) return;
+        if (!finished) {
+          finishStartedRef.current = false;
+          setIsFinishing(false);
+          exitAnim.setValue(1);
+          return;
+        }
+        handleFinishRef.current();
       });
       return;
     }
@@ -308,13 +359,16 @@ export default function OnboardingWizard({ onImportSchedule, onLayout }) {
       extrapolate: 'clamp'
     });
 
-  const contentEdge = Math.max(CONTENT_GUTTER, (width - CONTENT_MAX_WIDTH) / 2);
   const firstHeaderHeight = 148 + insets.top;
   const compactH = 64 + insets.top;
   const compactIconTop = insets.top - 12;
   const compactDotsTop = insets.top + 25;
   const compactContentSpacerHeight = compactH + (Platform.OS === 'ios' ? 14 : 18);
   const compactInputRange = [0, 0.4, ...STEP_INDICES.slice(1)];
+  const dotsWidth = 16 + dotCount * 16;
+  const compactGroupStart = (width - (40 + 12 + dotsWidth)) / 2;
+  const compactIconLeft = wide ? width / 2 - 40 : compactGroupStart - 20;
+  const compactDotsLeft = compactGroupStart + 40 + 12;
   const headerHeight = position.interpolate({ inputRange: STEP_INDICES, outputRange: expandFirstOutputRange(firstHeaderHeight, compactH), extrapolate: 'clamp' });
   const contentTopSpacerHeight = position.interpolate({
     inputRange: [0, 0.35, 1, ...STEP_INDICES.slice(2)],
@@ -329,15 +383,25 @@ export default function OnboardingWizard({ onImportSchedule, onLayout }) {
   const dynamicBorderColor = scrollY.interpolate({ inputRange: [0, 20], outputRange: ['transparent', themeColors.borderColor], extrapolate: 'clamp' });
 
   const iconTop = position.interpolate({ inputRange: STEP_INDICES, outputRange: expandFirstOutputRange(28 + insets.top, compactIconTop), extrapolate: 'clamp' });
-  const iconLeft = position.interpolate({ inputRange: compactInputRange, outputRange: [width / 2 - 40, ...Array.from({ length: TOTAL_STEPS }, () => contentEdge - 12)], extrapolate: 'clamp' });
+  const iconLeft = position.interpolate({ inputRange: compactInputRange, outputRange: [width / 2 - 40, ...Array.from({ length: TOTAL_STEPS }, () => compactIconLeft)], extrapolate: 'clamp' });
   const iconScale = position.interpolate({ inputRange: STEP_INDICES, outputRange: expandFirstOutputRange(1, 0.5), extrapolate: 'clamp' });
 
   const dotsTop = position.interpolate({ inputRange: STEP_INDICES, outputRange: expandFirstOutputRange(124 + insets.top, compactDotsTop), extrapolate: 'clamp' });
-  const dotsLeft = position.interpolate({ inputRange: STEP_INDICES, outputRange: expandFirstOutputRange(width / 2 - (optionalStepsOpened ? 40 : 24), contentEdge + 68), extrapolate: 'clamp' });
+  const dotsLeft = position.interpolate({ inputRange: STEP_INDICES, outputRange: expandFirstOutputRange(width / 2 - dotsWidth / 2, compactDotsLeft), extrapolate: 'clamp' });
+
+  const renderStepHeading = (index, style) => (
+    <Text
+      accessibilityRole="header"
+      {...(Platform.OS === 'web' && { tabIndex: -1, ref: index === step ? stepHeading : undefined })}
+      style={[styles.title, { color: themeColors.textColor }, style]}
+    >
+      {t(STEP_TITLE_KEYS[index], lang)}
+    </Text>
+  );
 
   const renderStep0 = () => (
     <View style={styles.stepContent}>
-      <Text style={[styles.title, styles.welcomeTitle, { color: themeColors.textColor }]}>{t('onboarding.welcome_main_title', lang)}</Text>
+      {renderStepHeading(0, styles.welcomeTitle)}
       <Text style={[styles.subtitle, styles.welcomeSubtitle, { color: themeColors.textColor2 }]}>{t('onboarding.welcome_main_desc', lang)}</Text>
       <AppButton label={t('onboarding.create_manually', lang)} onPress={() => navigateToStep(1)}
         themeColors={themeColors} fullWidth size="lg" style={{ marginTop: 20 }} />
@@ -396,8 +460,7 @@ export default function OnboardingWizard({ onImportSchedule, onLayout }) {
 
   const renderStep1 = () => (
     <View style={styles.stepContent}>
-      <Text style={[styles.title, { color: themeColors.textColor, textAlign: 'center' }]}>{t('onboarding.welcome_title', lang)}</Text>
-      <Text style={[styles.subtitle, { color: themeColors.textColor2, textAlign: 'center', marginBottom: 30 }]}>{t('onboarding.welcome_subtitle', lang)}</Text>
+      {renderStepHeading(1, styles.step1Title)}
       <ScheduleIdentityEditor value={draft} onChange={setDraft} themeColors={themeColors} lang={lang} active={step === 1} />
       <View style={{ width: '100%', marginTop: 20 }}>
         <Text style={{ color: themeColors.textColor2, marginBottom: 8 }}>{t('settings.menu.duration.title', lang)}</Text>
@@ -413,7 +476,7 @@ export default function OnboardingWizard({ onImportSchedule, onLayout }) {
 
   const renderStep2 = () => (
     <View style={styles.stepContent}>
-      <Text style={[styles.title, { color: themeColors.textColor }]}>{t('onboarding.step2_title', lang)}</Text>
+      {renderStepHeading(2)}
       <Text style={[styles.subtitle, { color: themeColors.textColor2, marginBottom: 20 }]}>{t('onboarding.step2_desc', lang)}</Text>
       <ScheduleCycleEditor value={draft} onChange={setDraft} themeColors={themeColors} lang={lang} active={step === 2} title={null} />
     </View>
@@ -421,7 +484,7 @@ export default function OnboardingWizard({ onImportSchedule, onLayout }) {
 
   const renderStep3 = () => (
     <View style={styles.stepContent}>
-      <Text style={[styles.title, { color: themeColors.textColor, textAlign: 'center' }]}>{t('onboarding.step3_title', lang)}</Text>
+      {renderStepHeading(3, styles.centeredTitle)}
       <Text style={[styles.subtitle, { color: themeColors.textColor2, textAlign: 'center', marginBottom: 20 }]}>{t('onboarding.step3_desc', lang)}</Text>
       
       <ScheduleTimeEditor value={draft} onChange={setDraft} themeColors={themeColors} lang={lang} mode={mode} active={step === 3} />
@@ -430,7 +493,7 @@ export default function OnboardingWizard({ onImportSchedule, onLayout }) {
 
   const renderStep4 = () => (
     <View style={styles.stepContent}>
-      <Text style={[styles.title, { color: themeColors.textColor, textAlign: 'center' }]}>{t('onboarding.step4_title', lang)}</Text>
+      {renderStepHeading(4, styles.centeredTitle)}
       <Text style={[styles.subtitle, { color: themeColors.textColor2, textAlign: 'center', marginBottom: 20 }]}>{t('onboarding.step4_desc', lang)}</Text>
 
       <View style={{ width: '100%' }}>
@@ -442,7 +505,7 @@ export default function OnboardingWizard({ onImportSchedule, onLayout }) {
   );
 
   const stepsRenderers = [renderStep0, renderStep1, renderStep2, renderStep3, renderStep4];
-  const stepLabels = ['onboarding.welcome_badge', 'onboarding.welcome_title', 'onboarding.step2_title', 'onboarding.step3_title', 'onboarding.step4_title'];
+  const stepLabels = ['onboarding.welcome_badge', ...STEP_TITLE_KEYS.slice(1)];
 
   return (
     <KeyboardAvoidingView
@@ -457,7 +520,7 @@ export default function OnboardingWizard({ onImportSchedule, onLayout }) {
         
         <Animated.ScrollView
           ref={scrollViewRef}
-          contentContainerStyle={[styles.scrollContent, { paddingBottom: (showNavButtons ? 110 : 24) + insets.bottom }]}
+          contentContainerStyle={[styles.scrollContent, { paddingBottom: showNavButtons ? Math.max(navHeight + 16 + getSafeBottomPadding(insets.bottom, 16, 10) + 12, 118 + insets.bottom) : getSafeBottomPadding(insets.bottom, 24, 16) }]}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode={Platform.OS === 'web' ? 'none' : 'on-drag'}
@@ -526,6 +589,59 @@ export default function OnboardingWizard({ onImportSchedule, onLayout }) {
         </Animated.ScrollView>
 
         <Animated.View style={[styles.header, { height: headerHeight, backgroundColor: themeColors.backgroundColor, borderBottomColor: dynamicBorderColor }]}>
+          {step === 0 && (
+            <View style={[styles.topUtilityBar, { top: insets.top + 10 }]} pointerEvents="box-none">
+              <View style={styles.topUtilityStart}>
+                {guest && requestGuestSignIn && (
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    accessibilityLabel={t('settings.layer.sign_in', lang)}
+                    onPress={() => {
+                      triggerHaptic('navigateBack');
+                      requestGuestSignIn();
+                    }}
+                    style={[styles.signInPill, { backgroundColor: themeColors.backgroundColor2, borderColor: themeColors.borderColor }]}
+                  >
+                    <ArrowLeft size={16} color={themeColors.textColor} weight="bold" />
+                    <Text numberOfLines={1} style={[styles.signInPillText, { color: themeColors.textColor }]}>
+                      {t('settings.layer.sign_in', lang)}
+                    </Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel={t('share.switch_language', lang, { language: nextLanguage.label })}
+                onPress={() => {
+                  triggerHaptic('selection');
+                  setGlobalDraft(prev => ({ ...prev, language: nextLanguage.code }));
+                }}
+                style={[styles.languagePill, { backgroundColor: themeColors.backgroundColor2, borderColor: themeColors.borderColor }]}
+              >
+                {SUPPORTED_LANGUAGES.map((item) => {
+                  const active = item.code === lang;
+                  return (
+                    <View
+                      key={item.code}
+                      style={[
+                        styles.languageSegment,
+                        active && { backgroundColor: themeColors.accentColorLight },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.languageText,
+                          { color: active ? themeColors.accentTextColor : themeColors.textColor2 },
+                        ]}
+                      >
+                        {getLanguageBadgeCode(item.code)}
+                      </Text>
+                    </View>
+                  );
+                })}
+              </TouchableOpacity>
+            </View>
+          )}
           {/* Wide windows list the steps by name, so the progress dots would repeat them. */}
           {!wide && (
             <Animated.View style={[styles.dotsWrapper, { top: dotsTop, left: dotsLeft }]}>
@@ -561,7 +677,7 @@ export default function OnboardingWizard({ onImportSchedule, onLayout }) {
             styles.bottomNavContainer,
             { 
               borderTopColor: themeColors.borderColor,
-              paddingBottom: Math.max(insets.bottom, 16),
+              paddingBottom: getSafeBottomPadding(insets.bottom, 16, 10),
               opacity: navOpacity,
               transform: [{ translateY: navTranslateY }]
             }
@@ -575,7 +691,13 @@ export default function OnboardingWizard({ onImportSchedule, onLayout }) {
           <View style={StyleSheet.absoluteFill}>
             <AppBlur style={StyleSheet.absoluteFill} />
           </View>
-          <View style={styles.navRow}>
+          <View
+            style={styles.navRow}
+            onLayout={(event) => {
+              const measured = Math.ceil(event.nativeEvent.layout.height);
+              if (measured > 0 && Math.abs(measured - navHeight) > 2) setNavHeight(measured);
+            }}
+          >
             <IconButton
               icon={CaretLeft}
               iconWeight="bold"
@@ -617,7 +739,7 @@ export default function OnboardingWizard({ onImportSchedule, onLayout }) {
               ))}
             </View>
           )}
-          <WeekGrid grid={previewGrid} embedded showDates={false} previewSchedule={draft} isDark={mode !== 'light'} lang={lang} themeColors={themeColors} />
+          <WeekGrid grid={previewGrid} embedded showDates={false} previewSchedule={draft} isDark={colorScheme === 'dark'} lang={lang} themeColors={themeColors} />
         </ScrollView>
       )}
       </Animated.View>
@@ -630,13 +752,20 @@ const styles = StyleSheet.create({
   container: { flex: 1 },
   columns: { flex: 1, flexDirection: 'row' },
   formColumn: { flexShrink: 0, minHeight: 0 },
-  stepList: { paddingHorizontal: CONTENT_GUTTER, gap: 2 },
+  stepList: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', alignSelf: 'center', maxWidth: CONTENT_MAX_WIDTH, paddingHorizontal: CONTENT_GUTTER, gap: 6, marginBottom: 8 },
   stepLink: { minHeight: 44, paddingHorizontal: 12, borderRadius: 10, justifyContent: 'center' },
   previewColumn: { flex: 1, minWidth: 0, borderLeftWidth: StyleSheet.hairlineWidth },
   previewContent: { paddingHorizontal: 16, gap: 12 },
   previewTitle: { fontSize: 24, fontWeight: '700' },
   previewWeeks: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   header: { position: 'absolute', top: 0, left: 0, right: 0, borderBottomWidth: StyleSheet.hairlineWidth, overflow: 'hidden', backgroundColor: 'transparent', zIndex: 30 },
+  topUtilityBar: { position: 'absolute', left: CONTENT_GUTTER, right: CONTENT_GUTTER, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', zIndex: 40 },
+  topUtilityStart: { flexShrink: 1 },
+  signInPill: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 14, borderRadius: 22, borderWidth: 1 },
+  signInPillText: { fontSize: 14, fontWeight: '700' },
+  languagePill: { height: 44, padding: 3, borderWidth: 1, borderRadius: 22, flexDirection: 'row', alignItems: 'center', gap: 2 },
+  languageSegment: { height: 36, minWidth: 34, paddingHorizontal: 8, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
+  languageText: { fontSize: 12, fontWeight: '800', letterSpacing: 0.4 },
   dotsWrapper: { position: 'absolute', flexDirection: 'row', alignItems: 'center' },
   dot: { height: 8, borderRadius: 4, marginHorizontal: 4 },
   iconCircle: { position: 'absolute', width: 80, height: 80, borderRadius: 40, alignItems: 'center', justifyContent: 'center' },
@@ -644,6 +773,8 @@ const styles = StyleSheet.create({
   contentContainer: { position: 'relative', paddingTop: 20, ...(Platform.OS === 'web' && { overflow: 'hidden' }) },
   stepWrapper: { position: 'absolute', top: 20, left: 0, paddingHorizontal: CONTENT_GUTTER },
   stepContent: { alignItems: 'center', alignSelf: 'center', width: '100%', maxWidth: CONTENT_MAX_WIDTH, paddingBottom: 20 },
+  centeredTitle: { textAlign: 'center' },
+  step1Title: { textAlign: 'center', marginBottom: 24 },
   title: { ...TYPE.display, textAlign: 'center', marginBottom: 12 },
   subtitle: { fontSize: 16, textAlign: 'center', marginBottom: 40, lineHeight: 24, paddingHorizontal: 10 },
   welcomeTitle: { marginBottom: 10 },

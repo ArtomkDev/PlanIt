@@ -61,6 +61,11 @@ export const isRequiredDayPosition = (window, position) => [window.center, windo
   anchor != null && REQUIRED_PAGE_OFFSETS.includes(position - anchor)
 ));
 
+// The shown day and the days one swipe away; the rest of the required pages can wait for an idle pager.
+export const isUrgentDayPosition = (window, position) => [window.center, window.target].some((anchor) => (
+  anchor != null && Math.abs(position - anchor) <= 1
+));
+
 export const createDayWindow = (date, center = 0, revision = 0, previousPages = []) => {
   const timestamp = normalizeCalendarDate(date).getTime();
   const pages = REQUIRED_PAGE_OFFSETS.map((offset) => {
@@ -98,5 +103,8 @@ export const prepareDayWindow = (current, date, animated, revision) => {
 
 export const settleDayWindow = (current, position, revision) => {
   const page = current.pages.find((candidate) => candidate.position === position);
-  return createDayWindow(page.timestamp, position, revision, current.pages);
+  const timestamp = page
+    ? page.timestamp
+    : addCalendarDays(current.timestamp, position - current.center).getTime();
+  return createDayWindow(timestamp, position, revision, current.pages);
 };

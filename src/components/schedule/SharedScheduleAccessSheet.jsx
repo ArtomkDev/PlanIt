@@ -1,26 +1,40 @@
 import React, { useEffect, useState } from 'react';
-import { StyleSheet, Text } from 'react-native';
+import { StyleSheet, Text, useWindowDimensions } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import AppButton from '../ui/AppButton';
 import BottomSheet, { SheetScrollView } from '../ui/BottomSheet';
 import TermsCheckbox from '../privacy/TermsCheckbox';
+import { getFittedSheetSnapPoints, getSafeBottomPadding, SHEET_HANDLE_HEIGHT } from '../../config/layoutMetrics';
 import { t } from '../../utils/i18n';
 
 export default function SharedScheduleAccessSheet({ visible, onClose, onContinue, needsAcceptance, busy, errorText, colors, lang, onOpenDocument }) {
   const [accepted, setAccepted] = useState(false);
+  const { height } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
   useEffect(() => { if (!visible) setAccepted(false); }, [visible]);
   const disabled = busy || (needsAcceptance && !accepted);
   const choices = [
     ['guest', 'auth.welcome.guest_btn'], ['signin', 'auth.signin.submit'], ['signup', 'auth.signup.title'],
   ];
-  return <BottomSheet visible={visible} onClose={busy ? undefined : onClose} snapPoints={['64%', '90%']} maxWidth={520}
+  const scrollBottomPadding = getSafeBottomPadding(insets.bottom, 24, 16);
+  const sizing = getFittedSheetSnapPoints({
+    contentHeight: SHEET_HANDLE_HEIGHT + 440 + (needsAcceptance ? 76 : 0) + (errorText ? 48 : 0) + scrollBottomPadding,
+    windowHeight: height,
+    topInset: insets.top,
+    minHeight: 360,
+    expandedRatio: 0.92,
+    alwaysExpandable: true,
+  });
+  return <BottomSheet visible={visible} onClose={busy ? undefined : onClose} onRequestClose={busy ? () => {} : undefined}
+    snapPoints={sizing.snapPoints} initialSnapIndex={sizing.initialSnapIndex} maxWidth={520}
     closeOnBackdropPress={!busy} enablePanDownToClose={!busy} backgroundColor={colors.backgroundColor}
     accessibilityLabel={t('share.save_copy', lang)} closeAccessibilityLabel={t('common.close', lang)}>
-    <SheetScrollView contentContainerStyle={styles.content}>
+    <SheetScrollView contentContainerStyle={[styles.content, { paddingBottom: scrollBottomPadding }]}>
       <Text accessibilityRole="header" style={[styles.title, { color: colors.textColor }]}>{t('share.save_copy', lang)}</Text>
       <Text style={[styles.description, { color: colors.textColor2 }]}>{t('share.session_required', lang)}</Text>
       {needsAcceptance && <TermsCheckbox disabled={busy} acceptedTerms={accepted} onToggle={() => { if (!busy) setAccepted(value => !value); }}
         colors={colors} lang={lang} onOpenDocument={onOpenDocument} />}
-      {!!errorText && <Text accessibilityRole="alert" style={[styles.description, { color: colors.textColor }]}>{errorText}</Text>}
+      {!!errorText && <Text accessibilityRole="alert" style={[styles.description, { color: colors.dangerColor }]}>{errorText}</Text>}
       {choices.map(([mode, label], index) => <AppButton key={mode} variant={index === 0 ? 'primary' : 'secondary'} size="lg" fullWidth
         themeColors={colors} disabled={disabled} onPress={() => onContinue(mode, accepted)} label={t(busy ? 'share.preparing' : label, lang)} />)}
       <AppButton variant="ghost" size="lg" fullWidth themeColors={colors} disabled={busy} onPress={onClose}

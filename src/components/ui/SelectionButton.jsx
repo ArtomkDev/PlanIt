@@ -1,7 +1,7 @@
 import React, { forwardRef } from 'react';
 import { Platform, Pressable } from 'react-native';
 
-export const isSelectionRole = role => role === 'checkbox' || role === 'radio' || role === 'switch';
+export const isSelectionRole = role => role === 'checkbox' || role === 'radio' || role === 'switch' || role === 'menuitem' || role === 'tab';
 
 export default forwardRef(function SelectionButton({ onPress, onKeyDown, disabled, style, accessibilityRole = 'checkbox', ...props }, ref) {
   const handleKeyDown = (event) => {

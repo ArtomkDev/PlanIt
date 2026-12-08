@@ -355,9 +355,10 @@ test('large Unicode schedules and recovery history survive restarts without over
   const storage = loadStorageModule(fake);
   const large = makeData('Large');
   large.schedules[0].notes = 'я'.repeat(1200000);
+  const largeSecond = { ...large, global: { ...large.global, lastModified: 2 } };
   await storage.saveLocalSchedule(large, 'large');
   await storage.saveScheduleRecoverySnapshot(large, 'large', 'first');
-  await storage.saveScheduleRecoverySnapshot(large, 'large', 'second');
+  await storage.saveScheduleRecoverySnapshot(largeSecond, 'large', 'second');
   const restarted = loadStorageModule(fake);
   assert.deepEqual(await restarted.getLocalSchedule('large'), large);
   assert.equal((await restarted.getScheduleRecoverySnapshots('large')).length, 2);
@@ -405,6 +406,67 @@ test('a missing large primary chunk recovers from the complete mirror', async ()
   assert.deepEqual(await storage.getLocalSchedule('large'), large);
 });
 
+test('saving overwrites a primary with a missing chunk without replacing the rollback copy', async () => {
+  const fake = makeStorage();
+  const storage = loadStorageModule(fake);
+  const large = makeData('Chunked primary', 2);
+  large.schedules[0].notes = 'x'.repeat(600000);
+  await storage.saveLocalSchedule(makeData('Rollback'), 'large');
+  await storage.saveLocalSchedule(large, 'large');
+
+  const key = 'user_schedule_large';
+  const backup = fake.values.get(`${key}.backup`);
+  const { id } = JSON.parse(fake.values.get(key));
+  fake.values.delete(`${key}.chunks.${id}.0`);
+  const replacement = makeData('Replacement', 3);
+  await storage.saveLocalSchedule(replacement, 'large');
+
+  assert.deepEqual(await storage.getLocalSchedule('large'), replacement);
+  assert.equal(fake.values.get(`${key}.backup`), backup);
+  assert.equal([...fake.values.keys()].some(slot => slot.startsWith(`${key}.chunks.${id}.`)), false);
+});
+
+test('saving a recovery snapshot replaces history with a missing chunk', async () => {
+  const fake = makeStorage();
+  const storage = loadStorageModule(fake);
+  const large = makeData('Chunked recovery');
+  large.schedules[0].notes = 'x'.repeat(600000);
+  await storage.saveScheduleRecoverySnapshot(large, 'large');
+
+  const key = 'user_schedule_large.recovery';
+  const { id } = JSON.parse(fake.values.get(key));
+  fake.values.delete(`${key}.chunks.${id}.0`);
+  const replacement = makeData('Before reset', 2);
+  await storage.saveScheduleRecoverySnapshot(replacement, 'large', 'before-reset');
+
+  const snapshots = await storage.getScheduleRecoverySnapshots('large');
+  assert.deepEqual(snapshots.map(({ reason, data }) => ({ reason, data })), [
+    { reason: 'before-reset', data: replacement },
+  ]);
+  assert.equal([...fake.values.keys()].some(slot => slot.startsWith(`${key}.chunks.${id}.`)), false);
+});
+
+test('new saves replace legacy rows that cannot be read until overwritten', async () => {
+  const fake = makeStorage();
+  const storage = loadStorageModule(fake);
+  const oversized = 'unreadable legacy row';
+  fake.values.set('user_schedule_legacy', oversized);
+  fake.values.set('user_schedule_legacy.recovery', oversized);
+  const getItem = fake.api.getItem;
+  fake.api.getItem = async (key) => {
+    const value = await getItem(key);
+    if (value === oversized) throw new Error('Oversized legacy row');
+    return value;
+  };
+
+  const replacement = makeData('Replacement');
+  await storage.saveLocalSchedule(replacement, 'legacy');
+  await storage.saveScheduleRecoverySnapshot(replacement, 'legacy');
+
+  assert.deepEqual(await storage.getLocalSchedule('legacy'), replacement);
+  assert.deepEqual((await storage.getScheduleRecoverySnapshots('legacy'))[0].data, replacement);
+});
+
 test('unreadable optional recovery history does not block a healthy primary schedule', async () => {
   const fake = makeStorage();
   const storage = loadStorageModule(fake);
@@ -443,4 +505,91 @@ test('a failed deletion waits for every in-flight removal before the next save c
   await rejected;
   await saving;
   assert.equal((await storage.getLocalSchedule()).schedules[0].name, 'New draft');
+});
+
+test('identical consecutive recovery snapshots are deduplicated while distinct states are kept', async () => {
+  const fake = makeStorage();
+  const storage = loadStorageModule(fake);
+  const first = makeData('alpha', 1);
+  const second = makeData('beta', 2);
+
+  await storage.saveScheduleRecoverySnapshot(first, 'user-dedup', 'sync');
+  await storage.saveScheduleRecoverySnapshot(first, 'user-dedup', 'before-cloud-save');
+  await storage.saveScheduleRecoverySnapshot(second, 'user-dedup', 'sync');
+  await storage.saveScheduleRecoverySnapshot(second, 'user-dedup', 'sync');
+  await storage.saveScheduleRecoverySnapshot(first, 'user-dedup', 'revert');
+
+  const snapshots = await storage.getScheduleRecoverySnapshots('user-dedup');
+  assert.deepEqual(snapshots.map((item) => item.data.schedules[0].name), ['alpha', 'beta', 'alpha']);
+});
+
+test('orphaned chunk keys are swept while every referenced generation and other scopes remain intact', async () => {
+  const fake = makeStorage();
+  const storage = loadStorageModule(fake);
+
+  const first = makeData('First large', 1);
+  first.schedules[0].notes = 'a'.repeat(400000);
+  const second = makeData('Second large', 2);
+  second.schedules[0].notes = 'b'.repeat(400000);
+  const recoveryOnly = makeData('Recovery large', 3);
+  recoveryOnly.schedules[0].notes = 'c'.repeat(400000);
+  const otherUser = makeData('Other user', 1);
+  otherUser.schedules[0].notes = 'd'.repeat(400000);
+
+  await storage.saveLocalSchedule(first, 'sweep-user');
+  await storage.saveLocalSchedule(second, 'sweep-user');
+  await storage.saveScheduleRecoverySnapshot(recoveryOnly, 'sweep-user', 'backup');
+  await storage.saveLocalSchedule(otherUser, 'other-user');
+
+  const referencedKeys = [];
+  for (const suffix of ['', '.mirror', '.backup', '.recovery']) {
+    const slotKey = `user_schedule_sweep-user${suffix}`;
+    const descriptor = JSON.parse(fake.values.get(slotKey));
+    for (let i = 0; i < descriptor.count; i += 1) {
+      referencedKeys.push(`${slotKey}.chunks.${descriptor.id}.${i}`);
+    }
+  }
+  assert.ok(referencedKeys.length > 0);
+
+  // Inject orphaned chunks across slots plus an unrelated user's orphan.
+  const orphanKeys = [
+    'user_schedule_sweep-user.chunks.orphan-gen.0',
+    'user_schedule_sweep-user.pending.chunks.orphan-pending.0',
+    'user_schedule_sweep-user.backup.chunks.orphan-backup.0',
+    'user_schedule_sweep-user.mirror.chunks.orphan-mirror.0',
+    'user_schedule_sweep-user.recovery.chunks.orphan-recovery.0',
+  ];
+  for (const key of orphanKeys) fake.values.set(key, 'stale-chunk');
+  fake.values.set('user_schedule_other-user.chunks.other-orphan.0', 'other-scope-chunk');
+
+  // Startup read sweeps orphans for sweep-user only while preserving all referenced chunks.
+  const loaded = await storage.getLocalSchedule('sweep-user');
+  assert.equal(loaded.schedules[0].name, 'Second large');
+  for (const key of orphanKeys) assert.equal(fake.values.has(key), false, `expected orphan ${key} to be swept`);
+  for (const key of referencedKeys) assert.equal(fake.values.has(key), true, `expected referenced ${key} to stay intact`);
+  assert.equal(fake.values.has('user_schedule_other-user.chunks.other-orphan.0'), true);
+  assert.equal((await storage.getScheduleRecoverySnapshots('sweep-user'))[0].data.schedules[0].name, 'Recovery large');
+
+  // Re-inject an orphan and verify saveLocalSchedule also sweeps under the scope lock.
+  fake.values.set('user_schedule_sweep-user.pending.chunks.crashed.0', 'stale');
+  const third = makeData('Third large', 4);
+  third.schedules[0].notes = 'e'.repeat(400000);
+  await storage.saveLocalSchedule(third, 'sweep-user');
+  assert.equal(fake.values.has('user_schedule_sweep-user.pending.chunks.crashed.0'), false);
+  assert.equal((await storage.getLocalSchedule('sweep-user')).schedules[0].name, 'Third large');
+});
+
+test('saveLocalSchedule avoids redundant JSON.parse churn for verified writes', async (t) => {
+  const fake = makeStorage();
+  const storage = loadStorageModule(fake);
+  const parseSpy = t.mock.method(JSON, 'parse');
+
+  await storage.saveLocalSchedule(makeData('first', 1), 'perf-user');
+  assert.equal(parseSpy.mock.callCount(), 0);
+
+  await storage.saveLocalSchedule(makeData('second', 2), 'perf-user');
+  assert.equal(parseSpy.mock.callCount(), 0);
+
+  await storage.saveLocalSchedule(makeData('second', 2), 'perf-user');
+  assert.equal(parseSpy.mock.callCount(), 0);
 });

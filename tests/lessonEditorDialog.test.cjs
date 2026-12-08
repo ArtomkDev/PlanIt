@@ -26,6 +26,7 @@ function load(relative, mocks = {}) {
   const original = mod.require.bind(mod);
   mod.require = name => {
     if (name in mocks) return mocks[name];
+    if (name === 'expo-crypto') return require('node:crypto');
     if (name.endsWith('/ui/AppTextInput')) return 'Input';
     if (name.endsWith('/ui/AppDateTimePicker')) return 'TimePicker';
     if (!name.startsWith('.')) return original(name);
@@ -171,7 +172,7 @@ function editorMocks({ os, windowClass, supportsWideLayout, schedule }) {
     },
     '../../../components/ui/BottomSheet': { __esModule: true, default: Sheet, SheetScrollView: 'Scroll' },
     '../../../components/ScheduleTimeEditor': 'TimingEditor',
-    '../../../components/ui/AppBlur': 'Blur',
+    './AppBlur': 'Blur',
     '../../../components/ui/AdvancedColorPicker': 'AdvancedPicker',
     '../../Settings/components/UnsavedChangesBar': 'ChangesBar',
     './LessonEditor/screens/MainScreen': 'MainForm',

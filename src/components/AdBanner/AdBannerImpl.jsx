@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { View, StyleSheet, useWindowDimensions } from 'react-native';
 import { BannerAd, BannerAdSize } from 'react-native-google-mobile-ads';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -7,15 +7,22 @@ import { AD_UNITS } from '../../config/ads';
 
 const MIN_BANNER_WIDTH = 320;
 
-export default function AdBannerImpl({ visible = true, reserveSpace = false }) {
+export default function AdBannerImpl({ visible = true, reserveSpace = false, onSpaceChange }) {
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const [hasFailed, setHasFailed] = useState(false);
   const [bannerHeight, setBannerHeight] = useState(60);
   const bannerWidth = Math.floor(width - insets.left - insets.right);
   const handleSizeChange = ({ height }) => setBannerHeight(Math.max(60, Math.ceil(height)));
+  const canRender = Boolean(AD_UNITS.BANNER && !hasFailed && bannerWidth >= MIN_BANNER_WIDTH);
+  const occupiesTop = canRender && (visible || reserveSpace);
 
-  if (!AD_UNITS.BANNER || hasFailed || bannerWidth < MIN_BANNER_WIDTH) {
+  useEffect(() => {
+    onSpaceChange?.(occupiesTop);
+    return () => onSpaceChange?.(false);
+  }, [occupiesTop, onSpaceChange]);
+
+  if (!canRender) {
     return null;
   }
 

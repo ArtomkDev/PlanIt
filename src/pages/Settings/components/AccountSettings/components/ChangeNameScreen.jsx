@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { View, Text } from 'react-native';
 import TextInput from '../../../../../components/ui/AppTextInput';
 import { useNavigation } from '@react-navigation/native';
 import { updateProfile } from 'firebase/auth';
@@ -8,24 +8,29 @@ import { auth } from '../../../../../config/firebase';
 import { useScheduleData } from '../../../../../context/ScheduleProvider';
 import { useAppDialog } from '../../../../../context/AppDialogContext';
 import AppButton from '../../../../../components/ui/AppButton';
-import themes from '../../../../../config/themes';
+import useAppTheme from '../../../../../hooks/useAppTheme';
+import { getAccountFormStyles } from './accountFormStyles';
 import SettingsScreenLayout from '../../../../../layouts/SettingsScreenLayout';
 import { t } from '../../../../../utils/i18n';
 
 export default function ChangeNameScreen() {
-  const { global, lang } = useScheduleData();
+  const { lang } = useScheduleData();
   const dialog = useAppDialog();
   const navigation = useNavigation();
   
-  const [mode, accent] = global?.theme || ['light', 'blue'];
-  const themeColors = themes.getColors(mode, accent);
-  const styles = getStyles(themeColors);
+  const { colors: themeColors } = useAppTheme();
+  const styles = useMemo(() => getAccountFormStyles(themeColors), [themeColors]);
 
   const user = auth.currentUser;
   
   const [newName, setNewName] = useState(user?.displayName || '');
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const mountedRef = useRef(false);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
 
   const handleChangeName = async () => {
     if (loading || !user) return;
@@ -47,15 +52,17 @@ export default function ChangeNameScreen() {
     try {
       await updateProfile(user, { displayName: trimmedName });
       await user.reload();
+      if (!mountedRef.current) return;
       
-      dialog.alert({
+      await dialog.alert({
         title: t('common.success', lang),
         message: t('settings.account_settings.change_name.success_msg', lang),
-      }).then(() => navigation.goBack());
+      });
+      if (mountedRef.current && navigation.canGoBack()) navigation.goBack();
     } catch (error) {
-      setErrorMsg(t('auth.errors.update_failed', lang));
+      if (mountedRef.current) setErrorMsg(t('auth.errors.update_failed', lang));
     } finally {
-      setLoading(false);
+      if (mountedRef.current) setLoading(false);
     }
   };
 
@@ -99,14 +106,3 @@ export default function ChangeNameScreen() {
     </SettingsScreenLayout>
   );
 }
-
-const getStyles = (themeColors) => StyleSheet.create({
-  contentContainer: { paddingHorizontal: 16, paddingTop: 20 },
-  infoBox: { backgroundColor: themeColors.backgroundColor2, padding: 16, borderRadius: 12, borderWidth: 1, borderColor: themeColors.borderColor, marginBottom: 24 },
-  infoTitle: { fontSize: 18, fontWeight: 'bold', color: themeColors.textColor, marginBottom: 8 },
-  infoText: { fontSize: 14, color: themeColors.textColor2, lineHeight: 20 },
-  inputLabel: { fontSize: 14, fontWeight: '600', color: themeColors.textColor2, marginBottom: 8, marginLeft: 4 },
-  input: { backgroundColor: themeColors.backgroundColor2, borderWidth: 1, borderColor: themeColors.borderColor, borderRadius: 12, paddingHorizontal: 16, paddingVertical: 14, fontSize: 16, color: themeColors.textColor, marginBottom: 16 },
-  errorText: { color: themeColors.dangerColor, fontSize: 14, marginBottom: 16, marginLeft: 4 },
-  actionButton: { marginTop: 8 },
-});

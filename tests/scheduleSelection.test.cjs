@@ -165,6 +165,7 @@ async function renderScreen(t, options = {}) {
     '../../../components/ui/SelectionButton': 'Pressable',
     '../../../layouts/SettingsPresentationContext': { useSettingsPresentation: () => ({ embedded: !!options.embedded }) },
     '../../../components/ScheduleIcon': 'ScheduleIcon', '../../../config/themes': { getColors: () => colors, accentColors: {} },
+    '../../../hooks/useAppTheme': () => ({ colors, mode: 'light', colorScheme: 'light' }),
     '../../../utils/i18n': i18n, '../../../utils/idGenerator': ids, '../../../utils/scheduleCopy': copyUtils,
     '../../../utils/storage': { getLocalSchedule: async () => structuredClone(local), saveLocalSchedule: async data => calls.saved.push(data) },
     '../../../utils/haptics': { triggerHaptic() {} }, '../../../utils/scheduleDisplay': { getScheduleDisplayName: s => s.name },

@@ -1,4 +1,4 @@
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   View,
   Text,
@@ -11,7 +11,6 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
-  X,
   Clock,
   MapPin,
   User,
@@ -31,6 +30,8 @@ import { useScheduleData } from "../../../context/ScheduleProvider";
 import { useOptionalDaySchedule } from "../../../context/DayScheduleProvider";
 import useLessonDeletion from "../../../hooks/useLessonDeletion";
 import themes from "../../../config/themes";
+import { getSafeBottomPadding } from "../../../config/layoutMetrics";
+import CloseButton from "../../../components/ui/CloseButton";
 import GradientBackground from "../../../components/ui/GradientBackground";
 import { getIconComponent } from "../../../config/subjectIcons";
 import {
@@ -68,7 +69,25 @@ import { colorWithAlpha, getReadableForeground } from "../../../utils/gradientCo
 
 // Wide windows show the same details in a SidePanel beside the week instead of a sheet. The panel slides in when it
 // mounts and keeps the last class while `visible` turns false; `onPanelExited` reports the end of its exit.
-export default function LessonViewer({
+export default function LessonViewer(props) {
+  const isPanel = props.presentation === "panel";
+  const isActive = Boolean(isPanel || props.visible);
+  const [stayMounted, setStayMounted] = useState(isActive);
+
+  useEffect(() => {
+    if (isActive) {
+      setStayMounted(true);
+      return undefined;
+    }
+    const timer = setTimeout(() => setStayMounted(false), 320);
+    return () => clearTimeout(timer);
+  }, [isActive]);
+
+  if (!props.lesson || (!isActive && !stayMounted)) return null;
+  return <LessonViewerContent {...props} />;
+}
+
+function LessonViewerContent({
   visible,
   lesson,
   relatedTasks = [],
@@ -333,15 +352,14 @@ export default function LessonViewer({
               {subjectName}
             </Text>
           </View>
-          <TouchableOpacity
-            accessibilityRole="button"
+          <CloseButton
             accessibilityLabel={t('common.close', lang)}
+            themeColors={themeColors}
+            iconSize={22}
+            iconColor={headerForeground}
             style={[styles.closeBtn, { backgroundColor: headerControlColor }]}
             onPress={handleClose}
-            activeOpacity={0.7}
-          >
-            <X size={22} color={headerForeground} weight="bold" />
-          </TouchableOpacity>
+          />
         </View>
       ),
     };
@@ -362,7 +380,7 @@ export default function LessonViewer({
             style={styles.contentScroll}
             contentContainerStyle={[
               styles.scrollContent,
-              !hasFooter && { paddingBottom: Math.max(insets.bottom, 16) },
+              !hasFooter && { paddingBottom: getSafeBottomPadding(insets.bottom, 20, 16) },
             ]}
             // Only the sheet sizes itself to its content; a panel measuring it would re-render while it slides in.
             onContentSizeChange={isPanel ? undefined : (_, nextHeight) => setContentHeight(Math.ceil(nextHeight))}
@@ -425,16 +443,20 @@ export default function LessonViewer({
                               const Icon = getContactIconComponent(contact.icon, contact.type);
                               const label = contact.label || contact.value;
                               const contactKey = contact.id || `${contact.type}-${contact.value}`;
+                              const href = Platform.OS === "web" ? getTeacherContactOpenUrl(contact) || undefined : undefined;
+                              const opensNewTab = href?.startsWith("http");
                               return (
                                 <View
                                   key={contactKey}
                                   style={[styles.contactChip, { backgroundColor: (contact.color || meta.color) + "14", borderColor: (contact.color || meta.color) + "55" }]}
                                 >
                                   <TouchableOpacity
-                                    accessibilityRole="link"
+                                    accessibilityRole={Platform.OS === "web" && !href ? "button" : "link"}
                                     accessibilityLabel={label}
                                     accessibilityHint={!readOnly && onEdit ? t("schedule.lesson_viewer.contact_long_press_hint", lang) : undefined}
-                                    onPress={() => handleContactPress(teacher, contact)}
+                                    href={href}
+                                    hrefAttrs={opensNewTab ? { target: "_blank", rel: "noopener noreferrer" } : undefined}
+                                    onPress={href ? undefined : () => handleContactPress(teacher, contact)}
                                     onLongPress={!readOnly && onEdit ? () => handleTeacherEdit(teacher, contact, true) : undefined}
                                     delayLongPress={350}
                                     style={styles.contactOpenButton}
@@ -486,13 +508,16 @@ export default function LessonViewer({
                   const Icon = getLinkIconComponent(link) || LinkIcon;
                   const color = link.color || meta.color;
                   const openUrl = getLinkOpenUrl(link);
+                  const href = Platform.OS === "web" && openUrl ? openUrl : undefined;
                   return (
                     <TouchableOpacity
                       key={link.id || index}
-                      accessibilityRole="link"
+                      accessibilityRole={Platform.OS === "web" && !href ? "button" : "link"}
                       accessibilityLabel={`${link.name || t('common.link', lang)} ${openUrl}`}
                       style={[styles.rowCard, { backgroundColor: themeColors.backgroundColor2 }]}
-                      onPress={() => handleLinkPress(openUrl)}
+                      href={href}
+                      hrefAttrs={href ? { target: '_blank', rel: 'noopener noreferrer' } : undefined}
+                      onPress={href ? undefined : () => handleLinkPress(openUrl)}
                     >
                       <View style={[styles.rowIcon, { backgroundColor: color + "18" }]}>
                         <Icon size={18} color={color} weight="bold" />
@@ -518,30 +543,31 @@ export default function LessonViewer({
                   {t('attachments.title', lang)}
                 </Text>
                 {displayAttachments.map((attachment) => (
-                  <TouchableOpacity
+                  <View
                     key={attachment.id}
-                    accessibilityRole="button"
-                    accessibilityLabel={`${attachment.name || t('attachments.file', lang)} ${formatFileSize(attachment.size, lang)}`}
                     style={[styles.rowCard, { backgroundColor: themeColors.backgroundColor2 }]}
-                    onPress={() => handleAttachmentPress(attachment)}
-                    activeOpacity={0.76}
                   >
-                    <View style={[styles.rowIcon, { backgroundColor: themeColors.backgroundColor3 }]}>
-                      <Paperclip size={18} color={themeColors.accentTextColor} weight="bold" />
-                    </View>
-                    <View style={{ flex: 1, minWidth: 0 }}>
-                      <Text style={[styles.rowTitle, { color: themeColors.textColor }]} numberOfLines={1}>
-                        {attachment.name || t('attachments.file', lang)}
-                      </Text>
-                      <Text style={[styles.rowSubtitle, { color: themeColors.textColor2 }]} numberOfLines={1}>
-                        {formatFileSize(attachment.size, lang)}
-                      </Text>
-                    </View>
                     <TouchableOpacity
-                      onPress={(event) => {
-                        event?.stopPropagation?.();
-                        handleAttachmentPress(attachment, true);
-                      }}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${attachment.name || t('attachments.file', lang)} ${formatFileSize(attachment.size, lang)}`}
+                      style={styles.attachmentRowMain}
+                      onPress={() => handleAttachmentPress(attachment)}
+                      activeOpacity={0.76}
+                    >
+                      <View style={[styles.rowIcon, { backgroundColor: themeColors.backgroundColor3 }]}>
+                        <Paperclip size={18} color={themeColors.accentTextColor} weight="bold" />
+                      </View>
+                      <View style={{ flex: 1, minWidth: 0 }}>
+                        <Text style={[styles.rowTitle, { color: themeColors.textColor }]} numberOfLines={1}>
+                          {attachment.name || t('attachments.file', lang)}
+                        </Text>
+                        <Text style={[styles.rowSubtitle, { color: themeColors.textColor2 }]} numberOfLines={1}>
+                          {formatFileSize(attachment.size, lang)}
+                        </Text>
+                      </View>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      onPress={() => handleAttachmentPress(attachment, true)}
                       style={styles.rowActionButton}
                       accessibilityRole="button"
                       accessibilityLabel={t('attachments.download', lang)}
@@ -550,10 +576,7 @@ export default function LessonViewer({
                     </TouchableOpacity>
                     {Platform.OS === "android" && (
                       <TouchableOpacity
-                        onPress={(event) => {
-                          event?.stopPropagation?.();
-                          handleAttachmentShare(attachment);
-                        }}
+                        onPress={() => handleAttachmentShare(attachment)}
                         style={styles.rowActionButton}
                         accessibilityRole="button"
                         accessibilityLabel={getAttachmentShareLabel(lang)}
@@ -562,7 +585,7 @@ export default function LessonViewer({
                       </TouchableOpacity>
                     )}
                     <ArrowUpRight size={20} color={themeColors.textColor2} weight="regular" />
-                  </TouchableOpacity>
+                  </View>
                 ))}
               </View>
             )}
@@ -629,7 +652,7 @@ export default function LessonViewer({
               {
                 backgroundColor: themeColors.backgroundColor,
                 borderTopColor: themeColors.borderColor,
-                paddingBottom: Math.max(insets.bottom, 12),
+                paddingBottom: getSafeBottomPadding(insets.bottom, 14, 10),
               },
             ]}
           >
@@ -708,14 +731,14 @@ export default function LessonViewer({
                 style={[
                   styles.actionButton,
                   hasPrimaryAction ? styles.secondaryActionButton : null,
-                  { backgroundColor: 'rgba(255, 68, 68, 0.1)' },
+                  { backgroundColor: themeColors.dangerSoft },
                 ]}
                 onPress={handleDelete}
                 accessibilityRole="button"
                 accessibilityLabel={t('common.delete', lang)}
             >
-                <Trash size={20} color="#ff4444" style={hasPrimaryAction ? null : { marginRight: 8 }} weight="bold" />
-                <Text numberOfLines={1} style={[styles.actionButtonText, hasPrimaryAction && styles.secondaryActionText, { color: '#ff4444' }]}>{t('common.delete', lang)}</Text>
+                <Trash size={20} color={themeColors.dangerColor} style={hasPrimaryAction ? null : { marginRight: 8 }} weight="bold" />
+                <Text numberOfLines={1} style={[styles.actionButtonText, hasPrimaryAction && styles.secondaryActionText, { color: themeColors.dangerColor }]}>{t('common.delete', lang)}</Text>
             </TouchableOpacity>
             )}
           </View>
@@ -740,13 +763,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   headerTitle: { flex: 1, minWidth: 0, paddingTop: 2 },
-  closeBtn: {
-    width: 44,
-    height: 44,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 22,
-  },
+  closeBtn: { borderRadius: 22 },
   contentScroll: { flex: 1 },
   scrollContent: {
     paddingHorizontal: 20,
@@ -823,6 +840,13 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     alignItems: "center",
     justifyContent: "center",
+  },
+  attachmentRowMain: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
   },
   footer: {
     flexDirection: 'row',

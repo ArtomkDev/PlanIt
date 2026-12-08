@@ -8,6 +8,8 @@ const babel = require('@babel/core');
 
 process.env.TZ = 'Europe/Kyiv';
 
+const sharedMocks = new Map();
+
 const compileCommonJsModule = (filePath, mocks = new Map()) => {
   const source = fs.readFileSync(filePath, 'utf8');
   const transformed = babel.transformSync(source, {
@@ -20,7 +22,7 @@ const compileCommonJsModule = (filePath, mocks = new Map()) => {
   const originalRequire = testModule.require.bind(testModule);
   testModule.require = (request) => (
     mocks.has(request) ? mocks.get(request)
-      : request === '../utils/scheduleSync' ? syncUtils : originalRequire(request)
+      : sharedMocks.has(request) ? sharedMocks.get(request) : originalRequire(request)
   );
   testModule._compile(transformed, filePath);
   return testModule.exports;
@@ -29,12 +31,25 @@ const compileCommonJsModule = (filePath, mocks = new Map()) => {
 const scheduleCorePath = path.resolve(__dirname, '../src/widgets/scheduleCore.js');
 const scheduleTimePath = path.resolve(__dirname, '../src/utils/scheduleTime.js');
 const scheduleTime = compileCommonJsModule(scheduleTimePath);
+const i18n = compileCommonJsModule(path.resolve(__dirname, '../src/utils/i18n.js'));
+const scheduleDisplay = compileCommonJsModule(path.resolve(__dirname, '../src/utils/scheduleDisplay.js'), new Map([
+  ['./i18n', i18n],
+]));
 const syncUtils = compileCommonJsModule(path.resolve(__dirname, '../src/utils/scheduleSync.js'), new Map([
   ['./scheduleDataFingerprint', compileCommonJsModule(path.resolve(__dirname, '../src/utils/scheduleDataFingerprint.js'))],
   ['./scheduleIdentity', compileCommonJsModule(path.resolve(__dirname, '../src/utils/scheduleIdentity.js'))],
+  ['./scheduleDisplay', scheduleDisplay],
+  ['./i18n', i18n],
+]));
+const gradientColors = compileCommonJsModule(path.resolve(__dirname, '../src/utils/gradientColors.js'));
+const scheduleColors = compileCommonJsModule(path.resolve(__dirname, '../src/utils/scheduleColors.js'), new Map([
+  ['./gradientColors', gradientColors],
 ]));
 const scheduleCore = compileCommonJsModule(scheduleCorePath, new Map([
   ['../utils/scheduleTime', scheduleTime],
+  ['../utils/scheduleDisplay', scheduleDisplay],
+  ['../utils/gradientColors', gradientColors],
+  ['../utils/scheduleColors', scheduleColors],
 ]));
 const taskLessonLinking = compileCommonJsModule(path.resolve(__dirname, '../src/utils/taskLessonLinking.js'), new Map([
   ['./scheduleTime', scheduleTime],
@@ -42,6 +57,8 @@ const taskLessonLinking = compileCommonJsModule(path.resolve(__dirname, '../src/
 const widgetLinking = compileCommonJsModule(path.resolve(__dirname, '../src/widgets/widgetLinking.js'), new Map([
   ['../utils/taskLessonLinking', taskLessonLinking],
 ]));
+sharedMocks.set('../utils/scheduleSync', syncUtils);
+sharedMocks.set('../utils/scheduleDisplay', scheduleDisplay);
 
 const createSchedule = () => ({
   repeat: 2,
@@ -83,6 +100,45 @@ test('switches current lesson exactly at the boundary', () => {
   assert.equal(result.items[1].type, 'break');
   assert.equal(result.items[1].isCurrent, true);
   assert.equal(result.nextTransitionAt, new Date(2026, 2, 30, 11, 0, 0, 0).getTime());
+});
+
+test('shows leading free time only before the first class today', () => {
+  const schedule = createSchedule();
+  schedule.schedule[0].week2[0].slotIndex = 2;
+  const monday = new Date(2026, 2, 30, 9, 0);
+  const today = scheduleCore.parseRealSchedule(schedule, monday, 0, monday);
+  assert.equal(today.items[0].type, 'break');
+  assert.equal(today.items[0].isFree, true);
+  assert.equal(today.items[0].isCurrent, true);
+
+  for (const dateOffset of [-1, 1]) {
+    const now = new Date(2026, 2, 30 - dateOffset, 9, 0);
+    const { items } = scheduleCore.parseRealSchedule(schedule, monday, dateOffset, now);
+    assert.deepEqual(items.map(item => item.type), ['lesson', 'lesson']);
+  }
+});
+
+test('widget details use the lesson note, formatted location and legacy fallbacks', () => {
+  const schedule = createSchedule();
+  schedule.subjects[0].building = '1';
+  schedule.subjects[0].cabinet = 'Old room';
+  Object.assign(schedule.schedule[0].week2[0], { room: '204', note: 'Bring a calculator', info: 'Old note' });
+  Object.assign(schedule.schedule[0].week2[1], { cabinet: 'Lab A', notes: 'Lab report' });
+  const now = new Date(2026, 2, 30, 10, 15);
+  const { items } = scheduleCore.parseRealSchedule(schedule, now, 0, now);
+  assert.equal(items[0].details, 'Bldg 1, Room 204 • Bring a calculator');
+  assert.equal(items.at(-1).details, 'Lab A • Lab report');
+});
+
+test('widget colors resolve lesson gradients and preserve explicit lesson colors', () => {
+  const schedule = createSchedule();
+  schedule.gradients = [{ id: 'lesson-gradient', colors: [{ color: '#1a2b3c' }, '#abcdef'] }];
+  schedule.schedule[0].week2[0].gradient = 'lesson-gradient';
+  Object.assign(schedule.schedule[0].week2[1], { gradient: 'lesson-gradient', color: ['#123456'] });
+  const now = new Date(2026, 2, 30, 10, 15);
+  const { items } = scheduleCore.parseRealSchedule(schedule, now, 0, now);
+  assert.equal(items[0].color, '#1A2B3C');
+  assert.equal(items.at(-1).color, '#123456');
 });
 
 test('caps legacy repeat values to the supported schedule cycle', () => {
@@ -150,7 +206,8 @@ test('waits for the native widget commit before completing a headless task', asy
   let commit;
   const committed = new Promise((resolve) => { commit = resolve; });
   const renderer = compileCommonJsModule(path.resolve(__dirname, '../src/widgets/widgetRenderer.js'), new Map([
-    ['react-native', { NativeModules: { ScheduleWidget: { render: (id, json) => {
+    ['expo', { isRunningInExpoGo: () => false }],
+    ['react-native', { Platform: { OS: 'android' }, NativeModules: { ScheduleWidget: { render: (id, json) => {
       rendered.push([id, JSON.parse(json)]);
       return committed;
     } } } }],
@@ -177,9 +234,14 @@ test('updates multiple widget instances with one storage read and one schedule c
   const state = { schedule: createSchedule() };
   const model = { hasSchedule: true, nextRefreshAt: 2345 };
   const renderer = compileCommonJsModule(path.resolve(__dirname, '../src/widgets/widgetRenderer.js'), new Map([
-    ['react-native', { NativeModules: { ScheduleWidget: { render: async (id, json) => {
-      rendered.push([id, JSON.parse(json)]);
-    } } } }],
+    ['expo', { isRunningInExpoGo: () => false }],
+    ['react-native', {
+      Platform: { OS: 'android' },
+      NativeModules: { ScheduleWidget: { render: async (id, json) => {
+        rendered.push([id, JSON.parse(json)]);
+      } } },
+      TurboModuleRegistry: { get: name => name === 'AndroidWidget' ? { getWidgetInfo() {} } : null },
+    }],
     ['react-native-android-widget', { getWidgetInfo: async () => {
       queries++;
       return [{ widgetId: 1 }, { widgetId: 2 }];
@@ -294,6 +356,8 @@ public class ScheduleWidget extends RNWidgetProvider {}`);
   assert.match(generated, /Intent.ACTION_VIEW/);
   assert.match(generated, /appendQueryParameter\("lessonViewIntent"/);
   assert.match(generated, /data.put\("scheduleId", model.optString\("scheduleId"\)\)/);
+  assert.match(generated, /model.optString\("targetDateStr", model.optString\("targetDateIso"\)\)/);
+  assert.match(generated, /item.optInt\("lessonIndex", -1\)/);
   assert.match(generated, /setOnClickFillInIntent\(R.id.planit_widget_row, null\)/);
   assert.match(fs.readFileSync(path.join(sourceDir, 'ScheduleWidget.java'), 'utf8'), /extends CoreWidgetProvider/);
   assert.match(fs.readFileSync(path.join(xmlDir, 'widgetprovider_schedulewidget.xml'), 'utf8'),
@@ -307,10 +371,16 @@ public class ScheduleWidget extends RNWidgetProvider {}`);
   await config.mods.android.finalized(input);
   assert.equal(fs.readFileSync(rendererPath, 'utf8'), generated);
 
-  const manifest = { manifest: { application: [{ receiver: [{ $: { 'android:name': '.widget.ScheduleWidget' } }] }] } };
-  const manifestInput = { ...config, modRequest, modResults: manifest };
-  await config.mods.android.manifest(manifestInput);
-  await config.mods.android.manifest(manifestInput);
+  const { withAndroidManifest } = require('@expo/config-plugins');
+  const seeded = withAndroidManifest({ android: { package: packageName } }, (manifestConfig) => {
+    manifestConfig.modResults.manifest.application[0].receiver = [{ $: { 'android:name': '.widget.ScheduleWidget' } }];
+    return manifestConfig;
+  });
+  const chainedConfig = plugin(seeded);
+  const manifest = { manifest: { application: [{}] } };
+  const manifestInput = { ...chainedConfig, modRequest, modResults: manifest };
+  await chainedConfig.mods.android.manifest(manifestInput);
+  await chainedConfig.mods.android.manifest(manifestInput);
   assert.equal(manifest.manifest.application[0].service.length, 1);
   assert.equal(manifest.manifest.application[0].service[0].$['android:permission'], 'android.permission.BIND_REMOTEVIEWS');
   assert.equal(manifest.manifest.application[0].service[0].$['android:exported'], 'false');
@@ -329,7 +399,7 @@ public class ScheduleWidget extends RNWidgetProvider {}`);
   assert.equal(gradle.modResults.contents.match(/androidx.work:work-runtime/g).length, 1);
 });
 
-const createWidgetHarness = () => {
+const createWidgetHarness = (nativeModules) => {
   const values = new Map();
   const enabled = [];
   const storage = {
@@ -342,7 +412,7 @@ const createWidgetHarness = () => {
   const core = compileCommonJsModule(path.resolve(__dirname, '../src/widgets/widgetCore.js'), new Map([
     ['./scheduleCore', scheduleCore],
     ['@react-native-async-storage/async-storage', { __esModule: true, default: storage }],
-    ['react-native', { Platform: { OS: 'android' }, NativeModules: {
+    ['react-native', { Platform: { OS: 'android' }, NativeModules: nativeModules ?? {
       ScheduleWidget: { clearCache: async () => {} },
       WidgetUpdateScheduler: { setCloudSyncEnabled: value => enabled.push(value) },
     } }],
@@ -350,9 +420,72 @@ const createWidgetHarness = () => {
   return { core, values, storage, enabled };
 };
 
+test('clears and skips widget refresh and subscription in Expo Go or with missing native modules', async () => {
+  const linkedRenderer = { render: () => assert.fail('Unexpected native widget render') };
+  const linkedLibrary = { getWidgetInfo: () => assert.fail('Unexpected native widget query') };
+  for (const [expoGo, scheduleWidget, androidWidget] of [
+    [true, linkedRenderer, linkedLibrary],
+    [false, undefined, linkedLibrary],
+    [false, linkedRenderer, null],
+  ]) {
+    const nativeModules = { ScheduleWidget: scheduleWidget };
+    const { core, values, storage } = createWidgetHarness(nativeModules);
+    const reactNative = {
+      Platform: { OS: 'android' },
+      NativeModules: nativeModules,
+      TurboModuleRegistry: { get: () => androidWidget },
+    };
+    let widgetLibraryAccesses = 0;
+    const widgetLibrary = { get getWidgetInfo() {
+      widgetLibraryAccesses++;
+      throw new Error('LINKING_ERROR');
+    } };
+    const loadWidgetModule = (name, mocks) => (
+      compileCommonJsModule(path.resolve(__dirname, `../src/widgets/${name}.js`), new Map([
+        ['react-native', reactNative],
+        ['expo', { isRunningInExpoGo: () => expoGo }],
+        ['react-native-android-widget', widgetLibrary],
+        ['@react-native-async-storage/async-storage', { __esModule: true, default: storage }],
+        ['./widgetCore', core],
+        ...mocks,
+      ]))
+    );
+    const renderer = loadWidgetModule('widgetRenderer', []);
+    let authAccesses = 0;
+    const sync = loadWidgetModule('widgetSync', [
+      ['./widgetRenderer', renderer],
+      ['../config/firebase', { get auth() { authAccesses++; return null; } }],
+    ]);
+    const service = loadWidgetModule('widgetService', [['./widgetRenderer', renderer], ['./widgetSync', sync]]);
+    values.set('widget_active_schedule', JSON.stringify(createSchedule()));
+
+    await service.clearWidgetScheduleData();
+    assert.equal(values.has('widget_active_schedule'), false);
+    await renderer.refreshScheduleWidgets();
+    if (expoGo || !scheduleWidget) assert.equal(await renderer.renderScheduleWidgetTask({ widgetId: 7 }), null);
+    await service.syncWidgetPushSubscription();
+    assert.equal(widgetLibraryAccesses, 0);
+    assert.equal(authAccesses, 0);
+  }
+});
+
 const cleanSchedule = (version = 1) => ({
   ...createSchedule(), id: 'schedule-1', version, lastModified: version, lastSynced: version,
 });
+
+test('widget rows format long breaks and free time in hours and minutes', () => {
+  const { core } = createWidgetHarness();
+  const schedule = cleanSchedule();
+  const beforeClass = core.buildScheduleWidgetModel({ schedule, now: new Date(2026, 2, 30, 9, 0) });
+  assert.equal(beforeClass.items[0].title, 'Free time · 1 h 30 min');
+
+  schedule.start_time = '10:00';
+  schedule.breaks = [90];
+  Object.assign(schedule.schedule[0].week2[1], { startTime: '12:15', endTime: '13:00' });
+  const duringBreak = core.buildScheduleWidgetModel({ schedule, now: new Date(2026, 2, 30, 11, 0) });
+  assert.equal(duringBreak.items[1].title, 'Break · 1 h 30 min');
+});
+
 const flushWidgetWork = async () => {
   for (let turn = 0; turn < 5; turn++) await new Promise(resolve => setImmediate(resolve));
 };
@@ -366,9 +499,11 @@ const createCloudHarness = async (options = {}) => {
   const sync = compileCommonJsModule(path.resolve(__dirname, '../src/widgets/widgetSync.js'), new Map([
     ['@react-native-async-storage/async-storage', { __esModule: true, default: harness.storage }],
     ['react-native', { Platform: { OS: 'android' } }],
-    ['react-native-android-widget', { getWidgetInfo: async () => options.widgets || [{ widgetId: 1 }] }],
     ['./widgetCore', harness.core],
-    ['./widgetRenderer', { refreshScheduleWidgets: async () => { renders++; } }],
+    ['./widgetRenderer', {
+      getScheduleWidgetInfos: async () => options.widgets || [{ widgetId: 1 }],
+      refreshScheduleWidgets: async () => { renders++; },
+    }],
     ['../config/firebase', { auth }],
     ['../config/firestore', { getWidgetScheduleFromServer: async (...args) => {
       reads++;
@@ -389,9 +524,12 @@ test('widget snapshots bind cloud data to an account and preserve legacy guest c
   assert.equal((await core.readWidgetState()).userId, 'user-1');
   assert.equal(enabled.at(-1), true);
   values.set('widget_cloud_check', '{}');
+  await core.recordWidgetIntent('OPEN_SCHEDULE_SELECTOR');
+  assert.equal(values.has('widget_intent'), true);
   await core.clearWidgetData();
   assert.equal(enabled.at(-1), false);
   assert.equal(values.has('widget_cloud_check'), false);
+  assert.equal(values.has('widget_intent'), false);
   values.set('widget_active_schedule', '{corrupt');
   await core.persistWidgetSchedule(cleanSchedule(), 'uk', 'user-1');
   assert.equal((await core.readWidgetState()).schedule.id, 'schedule-1');
@@ -696,14 +834,36 @@ test('widget lesson links restore nested navigation for cold and warm launches, 
 test('widget lesson links reject malformed data and resolve the intended day and slot', () => {
   for (const value of ['broken', 'null', '{}', JSON.stringify({ scheduleId: 's', targetDateStr: 'bad-date', lessonIndex: 0 }),
     JSON.stringify({ scheduleId: 's', targetDateStr: '2026-10-30', lessonIndex: -1 }),
+    JSON.stringify({ scheduleId: 's', targetDateStr: '2026-02-30', lessonIndex: 0 }),
     JSON.stringify({ scheduleId: 's', targetDateStr: '2026-10-30', lessonIndex: '0' })]) {
     assert.equal(widgetLinking.parseWidgetLessonIntent(value), undefined);
   }
-  const data = { scheduleId: 'schedule-1', targetDateStr: '2026-03-30T07:15:00Z', lessonIndex: 1 };
+  const data = { scheduleId: 'schedule-1', targetDateStr: '2026-03-29T22:15:00Z', lessonIndex: 1 };
   const intent = widgetLinking.parseWidgetLessonIntent(JSON.stringify(data));
   const occurrence = taskLessonLinking.resolveOccurrenceFromLessonRef(cleanSchedule(), intent.lessonRef);
   assert.equal(occurrence.subjectId, 'physics');
   assert.equal(occurrence.lessonIndex, 1);
+});
+
+test('widget lesson links preserve the target calendar day across time zones', () => {
+  const { core } = createWidgetHarness();
+  const now = new Date(2026, 2, 30, 0, 15);
+  const model = core.buildScheduleWidgetModel({ schedule: cleanSchedule(), now });
+  assert.equal(model.targetDateIso.slice(0, 10), '2026-03-29');
+  assert.equal(model.targetDateStr, '2026-03-30');
+  const url = widgetLinking.createWidgetLessonUrl({ targetDateStr: model.targetDateStr, lessonIndex: 1 }, model.scheduleId);
+  const payload = new URL(url).searchParams.get('lessonViewIntent');
+  assert.equal(JSON.parse(payload).targetDateStr, '2026-03-30');
+
+  const originalTimeZone = process.env.TZ;
+  try {
+    for (const timeZone of ['America/Los_Angeles', 'Pacific/Auckland']) {
+      process.env.TZ = timeZone;
+      assert.equal(widgetLinking.parseWidgetLessonIntent(payload).lessonRef.date, '2026-03-30');
+    }
+  } finally {
+    process.env.TZ = originalTimeZone;
+  }
 });
 
 test('older widget lesson clicks use the same deep link without a competing storage consumer', async () => {

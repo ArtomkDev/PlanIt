@@ -1,6 +1,5 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  StyleSheet,
   Text,
   View,
 } from 'react-native';
@@ -8,7 +7,8 @@ import TextInput from '../components/ui/AppTextInput';
 import { useNavigation, useRoute } from '@react-navigation/native';
 
 import AppButton from '../components/ui/AppButton';
-import themes from '../config/themes';
+import useAppTheme from '../hooks/useAppTheme';
+import { getAccountFormStyles } from '../pages/Settings/components/AccountSettings/components/accountFormStyles';
 import { useScheduleData } from '../context/ScheduleProvider';
 import SettingsScreenLayout from '../layouts/SettingsScreenLayout';
 import { t } from '../utils/i18n';
@@ -26,10 +26,9 @@ import {
 export default function PasswordResetScreen({ fallbackRoute = 'Auth' }) {
   const navigation = useNavigation();
   const route = useRoute();
-  const { global, lang: appLang } = useScheduleData();
-  const [mode, accent] = global?.theme || ['light', 'blue'];
-  const themeColors = themes.getColors(mode, accent);
-  const styles = getStyles(themeColors);
+  const { lang: appLang } = useScheduleData();
+  const { colors: themeColors, colorScheme } = useAppTheme();
+  const styles = useMemo(() => getAccountFormStyles(themeColors), [themeColors]);
 
   const oobCode = route.params?.oobCode;
   const isAddingPassword = route.params?.purpose === PASSWORD_ACTION_ADD;
@@ -37,6 +36,8 @@ export default function PasswordResetScreen({ fallbackRoute = 'Auth' }) {
   const lang = requestedLang === 'uk' || requestedLang === 'en'
     ? requestedLang
     : appLang;
+  const langRef = useRef(lang);
+  langRef.current = lang;
   const actionTranslationKey = (suffix) => (
     'auth.' + (isAddingPassword ? 'password_add' : 'password_reset') + '.' + suffix
   );
@@ -45,6 +46,13 @@ export default function PasswordResetScreen({ fallbackRoute = 'Auth' }) {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [status, setStatus] = useState('verifying');
   const [errorMsg, setErrorMsg] = useState('');
+  const [verifyAttempt, setVerifyAttempt] = useState(0);
+  const mountedRef = useRef(false);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -56,6 +64,11 @@ export default function PasswordResetScreen({ fallbackRoute = 'Auth' }) {
     }
 
     const verifyRequest = async () => {
+      if (!oobCode) {
+        setStatus('invalid');
+        setErrorMsg(t('auth.password_reset.invalid_link', langRef.current));
+        return;
+      }
       setStatus('verifying');
       setErrorMsg('');
 
@@ -64,10 +77,20 @@ export default function PasswordResetScreen({ fallbackRoute = 'Auth' }) {
         if (!active) return;
         setVerifiedEmail(email);
         setStatus('ready');
-      } catch {
+      } catch (error) {
         if (!active) return;
-        setStatus('invalid');
-        setErrorMsg(t('auth.password_reset.invalid_link', lang));
+        const isInvalidCode = !error?.code
+          || error.code === 'auth/expired-action-code'
+          || error.code === 'auth/invalid-action-code'
+          || error.code === 'auth/user-disabled'
+          || error.code === 'auth/user-not-found';
+        if (isInvalidCode) {
+          setStatus('invalid');
+          setErrorMsg(t('auth.password_reset.invalid_link', langRef.current));
+        } else {
+          setStatus('error');
+          setErrorMsg(t(actionTranslationKey('failed'), langRef.current));
+        }
       }
     };
 
@@ -75,7 +98,7 @@ export default function PasswordResetScreen({ fallbackRoute = 'Auth' }) {
     return () => {
       active = false;
     };
-  }, [lang, oobCode]);
+  }, [isAddingPassword, oobCode, verifyAttempt]);
 
   const closeResetFlow = () => {
     if (navigation.canGoBack()) {
@@ -102,19 +125,20 @@ export default function PasswordResetScreen({ fallbackRoute = 'Auth' }) {
 
     try {
       await completePasswordReset(oobCode, newPassword);
-      setStatus('complete');
+      if (mountedRef.current) setStatus('complete');
     } catch (error) {
+      if (!mountedRef.current) return;
       setStatus('ready');
       if (error.code === 'auth/weak-password') {
-        setErrorMsg(getPasswordPolicyMessage(lang));
+        setErrorMsg(getPasswordPolicyMessage(langRef.current));
       } else if (
         error.code === 'auth/expired-action-code'
         || error.code === 'auth/invalid-action-code'
       ) {
         setStatus('invalid');
-        setErrorMsg(t('auth.password_reset.invalid_link', lang));
+        setErrorMsg(t('auth.password_reset.invalid_link', langRef.current));
       } else {
-        setErrorMsg(t(actionTranslationKey('failed'), lang));
+        setErrorMsg(t(actionTranslationKey('failed'), langRef.current));
       }
     }
   };
@@ -169,7 +193,7 @@ export default function PasswordResetScreen({ fallbackRoute = 'Auth' }) {
             />
             <PasswordStrengthBar
               password={newPassword}
-              isDark={mode === 'dark'}
+              isDark={colorScheme === 'dark'}
             />
           </View>
 
@@ -216,6 +240,28 @@ export default function PasswordResetScreen({ fallbackRoute = 'Auth' }) {
           style={styles.actionButton}
           onPress={handleSavePassword}
         />
+      ) : status === 'error' ? (
+        <>
+          <AppButton
+            label={t('common.retry', lang)}
+            accessibilityLabel={t('common.retry', lang)}
+            themeColors={themeColors}
+            size="lg"
+            fullWidth
+            style={styles.actionButton}
+            onPress={() => setVerifyAttempt((count) => count + 1)}
+          />
+          <AppButton
+            variant="secondary"
+            label={t('auth.password_reset.back_btn', lang)}
+            accessibilityLabel={t('auth.password_reset.back_btn', lang)}
+            themeColors={themeColors}
+            size="lg"
+            fullWidth
+            style={styles.actionButton}
+            onPress={closeResetFlow}
+          />
+        </>
       ) : (
         <AppButton
           label={status === 'complete' ? t('common.done', lang) : t('auth.password_reset.back_btn', lang)}
@@ -230,53 +276,3 @@ export default function PasswordResetScreen({ fallbackRoute = 'Auth' }) {
     </SettingsScreenLayout>
   );
 }
-
-const getStyles = (themeColors) => StyleSheet.create({
-  contentContainer: { paddingHorizontal: 16, paddingTop: 20 },
-  infoBox: {
-    backgroundColor: themeColors.backgroundColor2,
-    padding: 16,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: themeColors.borderColor,
-    marginBottom: 24,
-  },
-  infoTitle: {
-    fontSize: 18,
-    fontWeight: 'bold',
-    color: themeColors.textColor,
-    marginBottom: 8,
-  },
-  infoText: {
-    fontSize: 14,
-    color: themeColors.textColor2,
-    lineHeight: 20,
-  },
-  inputLabel: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: themeColors.textColor2,
-    marginBottom: 8,
-    marginLeft: 4,
-  },
-  input: {
-    backgroundColor: themeColors.backgroundColor2,
-    borderWidth: 1,
-    borderColor: themeColors.borderColor,
-    borderRadius: 12,
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-    fontSize: 16,
-    color: themeColors.textColor,
-    marginBottom: 16,
-  },
-  passwordFieldGroup: { marginBottom: 16 },
-  passwordInput: { marginBottom: 0 },
-  errorText: {
-    color: themeColors.dangerColor,
-    fontSize: 14,
-    marginBottom: 16,
-    marginLeft: 4,
-  },
-  actionButton: { marginTop: 8 },
-});

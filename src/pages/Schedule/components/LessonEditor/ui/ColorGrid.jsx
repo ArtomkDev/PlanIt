@@ -2,15 +2,18 @@ import React from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { Check } from 'phosphor-react-native';
 import { SheetFlatList } from '../../../../../components/ui/BottomSheet';
+import { getSafeBottomPadding } from '../../../../../config/layoutMetrics';
 import themes from '../../../../../config/themes';
+import { useBottomSheetSurface } from '../../../../../context/BottomSheetSurfaceContext';
 import { useScheduleData } from '../../../../../context/ScheduleProvider';
 import { t } from '../../../../../utils/i18n';
 import { triggerHaptic } from '../../../../../utils/haptics';
 
 export default function ColorPicker({ selected, onSelect, themeColors }) {
   const { lang } = useScheduleData();
+  const { bottomInset } = useBottomSheetSurface();
   return <SheetFlatList data={Object.entries(themes.accentColors)} numColumns={4} keyExtractor={([key]) => key}
-    contentContainerStyle={styles.list} renderItem={({ item: [key, color] }) => {
+    contentContainerStyle={[styles.list, { paddingBottom: getSafeBottomPadding(bottomInset, 24, 16) }]} renderItem={({ item: [key, color] }) => {
       const checked = selected === key || selected?.toLowerCase() === color.toLowerCase();
       return <Pressable style={({ pressed }) => [styles.tile, { opacity: pressed ? 0.7 : 1 }]} accessibilityRole="radio"
         accessibilityLabel={t(`schedule.lesson_editor.colors.${key}`, lang)} accessibilityState={{ checked }} aria-checked={checked}

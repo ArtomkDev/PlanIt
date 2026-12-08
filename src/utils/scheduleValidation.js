@@ -1,5 +1,5 @@
 import { generateId } from "./idGenerator";
-import { buildTaskLessonOptions, createLessonRefFromOccurrence, createTaskDateRef, getLocalISODate, getTaskAutoLinkMode, normalizeLessonRef, resolveOccurrenceFromLessonRef } from './taskLessonLinking';
+import { buildTaskLessonOptions, createLessonRefFromOccurrence, createLessonRefResolver, createTaskDateRef, getLocalISODate, getTaskAutoLinkMode, normalizeLessonRef } from './taskLessonLinking';
 import {
   normalizeScheduleReminder,
   normalizeSubjectReminder,
@@ -8,8 +8,11 @@ import {
   MAX_SCHEDULE_WEEKS,
   MAX_LESSON_SLOTS,
   buildScheduleSlots,
+  formatCalendarDate,
+  getScheduleWeekNumbers,
   materializeScheduleLessons,
   normalizeScheduleRepeat,
+  parseScheduleCycleStart,
 } from "./scheduleTime";
 import {
   getContactTypeColor,
@@ -165,9 +168,7 @@ const cleanUrl = (value) => {
 
 const cleanIsoDate = (value) => {
   const clean = cleanString(value, 40);
-  if (!clean) return new Date().toISOString();
-  const date = new Date(clean);
-  return Number.isNaN(date.getTime()) ? new Date().toISOString() : date.toISOString();
+  return formatCalendarDate(parseScheduleCycleStart(clean) || new Date());
 };
 
 const pushIfDefined = (target, key, value) => {
@@ -633,10 +634,35 @@ export const sanitizeImportedSchedule = (input, now = Date.now()) => {
   return imported;
 };
 
+const indexBackupOccurrences = (schedule, date) => {
+  const bySubject = new Map();
+  for (const occurrence of buildTaskLessonOptions(schedule, { from: date, horizonDays: 1, includePast: true })) {
+    const { subjectId, seriesId, timeInfo } = occurrence;
+    if (!bySubject.has(subjectId)) bySubject.set(subjectId, { series: new Map(), times: new Map() });
+    const { series, times } = bySubject.get(subjectId);
+    const time = `${timeInfo.start}-${timeInfo.end}`;
+    times.set(time, times.has(time) ? null : occurrence);
+    if (seriesId) series.set(seriesId, series.has(seriesId) ? null : occurrence);
+  }
+  return bySubject;
+};
+
 const sanitizeBackupTasks = (tasks, schedule, now, source) => {
+  if (!Array.isArray(tasks) || !tasks.length) return [];
+
   const subjectIds = new Set(schedule.subjects.map(subject => subject.id));
   const linkIds = new Set(schedule.links.map(link => link.id));
-  return (Array.isArray(tasks) ? tasks : []).slice(0, 5000).flatMap(task => {
+  const weekKeys = getScheduleWeekNumbers(source.repeat).map(week => `week${week}`);
+  const resolveSourceOccurrence = createLessonRefResolver({
+    ...source,
+    subjects: [],
+    schedule: source.schedule.map(day => Object.fromEntries(weekKeys.flatMap(weekKey => (
+      Array.isArray(day?.[weekKey]) ? [[weekKey, day[weekKey].slice(0, LIMITS.lessonsPerWeek)]] : []
+    )))),
+  });
+  const occurrencesByDate = new Map();
+
+  return tasks.slice(0, 5000).flatMap(task => {
     if (!isPlainObject(task) || task.isDeleted || typeof task.text !== 'string') return [];
     const text = task.text.slice(0, 10000).replace(/\u0000/g, '').trim();
     if (!text) return [];
@@ -647,13 +673,16 @@ const sanitizeBackupTasks = (tasks, schedule, now, source) => {
     if (rawRef && rawRef.scheduleId === source.id && /^\d{4}-\d{2}-\d{2}$/.test(rawRef.date || '')
       && !Number.isNaN(date.getTime()) && getLocalISODate(date) === rawRef.date) {
       lessonRef = createTaskDateRef(schedule.id, date, subjectId);
-      const occurrence = resolveOccurrenceFromLessonRef(source, rawRef);
+      const occurrence = resolveSourceOccurrence(rawRef);
       if (occurrence) {
-        const matches = buildTaskLessonOptions(schedule, { from: date, horizonDays: 1, includePast: true })
-          .filter(candidate => candidate.subjectId === occurrence.subjectId
-            && (occurrence.seriesId ? candidate.seriesId === occurrence.seriesId
-              : candidate.timeInfo.start === occurrence.timeInfo.start && candidate.timeInfo.end === occurrence.timeInfo.end));
-        if (matches.length === 1) lessonRef = createLessonRefFromOccurrence(schedule, matches[0]);
+        if (!occurrencesByDate.has(rawRef.date)) {
+          occurrencesByDate.set(rawRef.date, indexBackupOccurrences(schedule, date));
+        }
+        const candidates = occurrencesByDate.get(rawRef.date).get(occurrence.subjectId);
+        const { seriesId, timeInfo } = occurrence;
+        const match = seriesId ? candidates?.series.get(seriesId)
+          : typeof timeInfo.end === 'string' ? candidates?.times.get(`${timeInfo.start}-${timeInfo.end}`) : null;
+        if (match) lessonRef = createLessonRefFromOccurrence(schedule, match);
       }
     }
     return [{

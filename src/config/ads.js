@@ -7,9 +7,12 @@ const GOOGLE_DEMO_BANNER_IDS = {
   ios: 'ca-app-pub-3940256099942544/2435281174',
 };
 
+const iosAdsEnabled = false;
+const isAdsDisabledOnPlatform = Platform.OS === 'ios' && !iosAdsEnabled;
+
 const productionBannerId = Platform.select({
   android: process.env.EXPO_PUBLIC_ADMOB_ANDROID_BANNER_ID,
-  ios: process.env.EXPO_PUBLIC_ADMOB_IOS_BANNER_ID,
+  ios: iosAdsEnabled ? process.env.EXPO_PUBLIC_ADMOB_IOS_BANNER_ID : null,
   default: null,
 });
 
@@ -18,14 +21,15 @@ const useTestAds = __DEV__ || isForcedTestAds;
 // Store screenshots: start Metro with EXPO_PUBLIC_HIDE_ADS=true to keep a dev build ad-free.
 const hideAdsForScreenshots = __DEV__ && process.env.EXPO_PUBLIC_HIDE_ADS === 'true';
 const testBannerId = Platform.select({
-  ...GOOGLE_DEMO_BANNER_IDS,
+  android: GOOGLE_DEMO_BANNER_IDS.android,
+  ios: iosAdsEnabled ? GOOGLE_DEMO_BANNER_IDS.ios : null,
   default: null,
 });
 
 export const AD_UNITS = {
   // Google's own demo unit is mandatory in development/internal builds. This
   // prevents accidental impressions and clicks against the production account.
-  BANNER: hideAdsForScreenshots
+  BANNER: isAdsDisabledOnPlatform || hideAdsForScreenshots
     ? null
     : useTestAds
       ? testBannerId

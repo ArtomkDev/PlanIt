@@ -25,13 +25,16 @@ import {
   BottomSheetBackdrop,
   BottomSheetHandle,
   BottomSheetModal,
+  useBottomSheetInternal,
   useBottomSheetSpringConfigs,
 } from "@gorhom/bottom-sheet";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { ReduceMotion, useSharedValue } from "react-native-reanimated";
+import Reanimated, { ReduceMotion, useAnimatedStyle, useSharedValue } from "react-native-reanimated";
 import { DURATION, EXIT_DURATION } from "../../config/motion";
+import { getSheetTopInset, SHEET_HANDLE_HEIGHT } from "../../config/layoutMetrics";
 import { SURFACE } from "../../config/uiTokens";
 import { useBottomSheetPresentation } from "../../context/BottomSheetPresentationContext";
+import { BottomSheetSurfaceContext } from "../../context/BottomSheetSurfaceContext";
 import useAppTheme from "../../hooks/useAppTheme";
 import usePresence from "../../hooks/usePresence";
 import useReducedMotionPreference from "../../hooks/useReducedMotionPreference";
@@ -40,7 +43,6 @@ import { getPopoverFrame, getPopoverMotion, getPopoverMotionStyle, popoverSurfac
 
 const DEFAULT_SNAP_POINTS = ["48%", "90%"];
 const BOTTOM_SHEET_LAYER = 1000;
-const HANDLE_HEIGHT = 44;
 const DIALOG_TOP_INSET = 16;
 
 // Callers size sheets for a 44px drag handle. A dialog has no handle, so it keeps the same content height.
@@ -49,10 +51,31 @@ const getDialogHeight = (snapPoint, windowHeight) => {
     ? windowHeight * (parseFloat(snapPoint) / 100)
     : Number(snapPoint) || 0;
   return Math.max(0, Math.min(
-    requested - HANDLE_HEIGHT + DIALOG_TOP_INSET,
+    requested - SHEET_HANDLE_HEIGHT + DIALOG_TOP_INSET,
     windowHeight - DIALOG_WINDOW_MARGIN * 2,
   ));
 };
+
+// Gorhom sizes its content container to the highest snap point, which clips footers and lower scroll
+// items whenever a multi-stop sheet rests at a lower stop. Trimming by the distance between the
+// current position and the highest detent keeps the visible viewport exact at every stop without
+// collapsing content while dragging down to dismiss.
+function SheetViewport({ children }) {
+  const { animatedPosition, animatedDetentsState } = useBottomSheetInternal();
+  const viewportStyle = useAnimatedStyle(() => {
+    const detentsState = animatedDetentsState.get();
+    const detents = detentsState?.detents;
+    const highest = detentsState?.highestDetentPosition;
+    if (!detents || detents.length < 2 || highest === undefined) {
+      return { paddingBottom: 0 };
+    }
+    const lowest = detents[0];
+    const clamped = Math.min(animatedPosition.get(), lowest);
+    return { paddingBottom: Math.max(0, clamped - highest) };
+  });
+
+  return <Reanimated.View style={[styles.viewport, viewportStyle]}>{children}</Reanimated.View>;
+}
 
 const BottomSheet = forwardRef(function BottomSheet(
   {
@@ -113,6 +136,7 @@ const BottomSheet = forwardRef(function BottomSheet(
   const [dialogState, setDialogState] = useState("closed");
   const [popoverAnchor, setPopoverAnchor] = useState(null);
   const [measuringAnchor, setMeasuringAnchor] = useState(false);
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
 
@@ -125,6 +149,32 @@ const BottomSheet = forwardRef(function BottomSheet(
     0,
     Math.min(initialSnapIndex ?? resolvedSnapPoints.length - 1, resolvedSnapPoints.length - 1)
   );
+  const currentSnapIndexRef = useRef(openIndex);
+
+  useEffect(() => {
+    if (!visible || Platform.OS === "web" || typeof Keyboard?.addListener !== "function") {
+      setKeyboardHeight(0);
+      return undefined;
+    }
+    const showEvent = Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow";
+    const hideEvent = Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide";
+    const onShow = (event) => {
+      const nextHeight = Math.max(0, Math.round(event?.endCoordinates?.height || 0));
+      setKeyboardHeight(nextHeight);
+    };
+    const onHide = () => setKeyboardHeight(0);
+    const subscriptions = [
+      Keyboard.addListener(showEvent, onShow),
+      Keyboard.addListener(hideEvent, onHide),
+    ];
+    if (Platform.OS === "ios") {
+      subscriptions.push(Keyboard.addListener("keyboardDidHide", onHide));
+    }
+    return () => {
+      subscriptions.forEach((subscription) => subscription?.remove?.());
+      setKeyboardHeight(0);
+    };
+  }, [visible]);
 
   const animationConfigs = useBottomSheetSpringConfigs({
     damping: 34,
@@ -156,6 +206,7 @@ const BottomSheet = forwardRef(function BottomSheet(
     };
   }, [sheetId, unregisterSheet]);
 
+  const anchorMeasureIdRef = useRef(0);
   const present = useCallback(() => {
     if (!mountedRef.current) return;
     if (Platform.OS === 'web') {
@@ -165,6 +216,7 @@ const BottomSheet = forwardRef(function BottomSheet(
     }
     phaseRef.current = "presented";
     dismissReasonRef.current = null;
+    currentSnapIndexRef.current = openIndex;
     presentationRef.current = usesDialogs ? "dialog" : "sheet";
     if (usesDialogs && typeof document !== "undefined") {
       // Read before the page turns inert and drops focus, so closing can return it to the opener.
@@ -178,22 +230,30 @@ const BottomSheet = forwardRef(function BottomSheet(
     }
     pendingPresentRef.current = false;
     const anchor = anchorRef?.current;
+    const measureId = ++anchorMeasureIdRef.current;
     setPopoverAnchor(null);
     setMeasuringAnchor(!!anchor?.measureInWindow);
     anchor?.measureInWindow?.((x, y, anchorWidth, anchorHeight) => {
+      if (!mountedRef.current || anchorMeasureIdRef.current !== measureId || phaseRef.current !== "presented") return;
       setPopoverAnchor(anchorWidth || anchorHeight ? { x, y, width: anchorWidth, height: anchorHeight } : null);
       setMeasuringAnchor(false);
     });
     setDialogState("open");
-  }, [anchorRef, animatedIndex, registerSheet, sheetId, usesDialogs]);
+  }, [anchorRef, animatedIndex, openIndex, registerSheet, sheetId, usesDialogs]);
 
   // A resized window moves the anchor, so the popover follows it.
   const anchoredPopoverOpen = dialogState === "open" && !!popoverAnchor;
   useEffect(() => {
-    if (!anchoredPopoverOpen) return;
+    if (!anchoredPopoverOpen) return undefined;
+    let active = true;
+    const measureId = ++anchorMeasureIdRef.current;
     anchorRef?.current?.measureInWindow?.((x, y, anchorWidth, anchorHeight) => {
+      if (!active || !mountedRef.current || anchorMeasureIdRef.current !== measureId) return;
       if (anchorWidth || anchorHeight) setPopoverAnchor({ x, y, width: anchorWidth, height: anchorHeight });
     });
+    return () => {
+      active = false;
+    };
   }, [anchorRef, anchoredPopoverOpen, width, height]);
 
   useEffect(() => {
@@ -251,24 +311,57 @@ const BottomSheet = forwardRef(function BottomSheet(
   }, [present, requestDismiss, visible]);
 
   // Resize switches presentation without waiting for an animation in the old viewport.
+  // Skip switching while an on-screen keyboard is open so an IME resize on tablets cannot drop focus.
   useEffect(() => {
+    if (keyboardHeight > 0) return;
     if (phaseRef.current === "presented" && presentationRef.current !== (usesDialogs ? "dialog" : "sheet")) {
       const oldModal = modalRef.current;
       if (!usesDialogs) setDialogState('closed');
       present();
       if (usesDialogs) oldModal?.dismiss({ duration: 0 });
     }
-  }, [present, usesDialogs]);
+  }, [keyboardHeight, present, usesDialogs]);
 
   // A sheet sized from measured content gets its real height while it is still opening; move it there.
+  // Preserve the user's expanded index when snap points update without an intentional opening-index change.
   const shownSnapKeyRef = useRef(snapPointsKey);
+  const shownOpenIndexRef = useRef(openIndex);
   useEffect(() => {
-    if (shownSnapKeyRef.current === snapPointsKey) return undefined;
+    const snapChanged = shownSnapKeyRef.current !== snapPointsKey;
+    const indexChanged = shownOpenIndexRef.current !== openIndex;
+    if (!snapChanged && !indexChanged) return undefined;
     shownSnapKeyRef.current = snapPointsKey;
+    shownOpenIndexRef.current = openIndex;
+    if (indexChanged) currentSnapIndexRef.current = openIndex;
     if (phaseRef.current !== 'presented' || presentationRef.current !== 'sheet') return undefined;
-    const frame = requestAnimationFrame(() => modalRef.current?.snapToIndex(openIndex));
-    return () => cancelAnimationFrame(frame);
-  }, [snapPointsKey, openIndex]);
+    const targetIndex = indexChanged
+      ? openIndex
+      : Math.max(0, Math.min(currentSnapIndexRef.current, resolvedSnapPoints.length - 1));
+    let cancelled = false;
+    let frame = null;
+    const attemptSnap = (remainingRetries) => {
+      if (cancelled || phaseRef.current !== 'presented' || presentationRef.current !== 'sheet') return;
+      try {
+        modalRef.current?.snapToIndex(targetIndex);
+      } catch {
+        // Gorhom recalculates detents on the Reanimated UI thread; when snapPoints grows in length,
+        // wait for the next frame so animatedDetentsState reflects the new stop count before snapping.
+        if (remainingRetries > 0) {
+          frame = requestAnimationFrame(() => attemptSnap(remainingRetries - 1));
+        }
+      }
+    };
+    frame = requestAnimationFrame(() => attemptSnap(3));
+    return () => {
+      cancelled = true;
+      if (frame !== null) cancelAnimationFrame(frame);
+    };
+  }, [snapPointsKey, openIndex, resolvedSnapPoints.length]);
+
+  const handleSheetChange = useCallback((index, position, type) => {
+    if (index >= 0) currentSnapIndexRef.current = index;
+    onChange?.(index, position, type);
+  }, [onChange]);
 
   useImperativeHandle(
     ref,
@@ -416,11 +509,13 @@ const BottomSheet = forwardRef(function BottomSheet(
   );
 
   const dialogWidth = Math.min(maxWidth, Math.max(320, width - 32));
-  const dialogHeight = getDialogHeight(resolvedSnapPoints[openIndex], height);
+  const iosDialogKeyboardInset = Platform.OS === "ios" ? keyboardHeight : 0;
+  const availableDialogHeight = Math.max(220, height - iosDialogKeyboardInset);
+  const dialogHeight = getDialogHeight(resolvedSnapPoints[openIndex], availableDialogHeight);
   const popoverFrame = popoverAnchor && getPopoverFrame(
     popoverAnchor,
     { width: Math.min(popoverWidth, dialogWidth), height: dialogHeight },
-    { width, height },
+    { width, height: availableDialogHeight },
     popoverPlacement,
   );
   // On the web a popover shrinks to its content; one that opens upward stays attached to its anchor.
@@ -433,6 +528,22 @@ const BottomSheet = forwardRef(function BottomSheet(
       : { top: popoverFrame.top }),
   } : popoverFrame);
   const maxDynamicContentSize = Math.max(240, height - insets.top - 16);
+
+  const sheetSurfaceValue = useMemo(() => ({
+    presentation: "sheet",
+    keyboardOpen: keyboardHeight > 0,
+    keyboardHeight,
+    bottomInset: insets.bottom || 0,
+  }), [insets.bottom, keyboardHeight]);
+
+  const dialogSurfaceValue = useMemo(() => ({
+    presentation: "dialog",
+    keyboardOpen: keyboardHeight > 0,
+    keyboardHeight,
+    bottomInset: 0,
+  }), [keyboardHeight]);
+
+  const supportsSheetViewport = typeof useBottomSheetInternal === "function";
 
   const dialogMotionStyle = popoverFrame
     ? getPopoverMotionStyle(dialogPresence.progress, getPopoverMotion(popoverAnchor, popoverFrame), {
@@ -450,9 +561,14 @@ const BottomSheet = forwardRef(function BottomSheet(
       onRequestClose={Platform.OS === "web" || !(onClose || onMinimize || onRequestClose) ? undefined : handleCloseRequest}
       supportedOrientations={Platform.isPad ? ["portrait", "portrait-upside-down", "landscape"] : undefined}
       statusBarTranslucent
+      aria-modal={Platform.OS === 'web' ? true : undefined}
       aria-label={accessibilityLabel}
     >
-      <View style={popoverFrame ? styles.popoverRoot : styles.dialogRoot}>
+      <View style={popoverFrame
+        ? styles.popoverRoot
+        : iosDialogKeyboardInset > 0
+          ? [styles.dialogRoot, { paddingBottom: iosDialogKeyboardInset + DIALOG_WINDOW_MARGIN }]
+          : styles.dialogRoot}>
         <DialogScrim
           progress={dialogPresence.progress}
           color={popoverFrame ? "transparent" : colors.scrimColor}
@@ -462,6 +578,7 @@ const BottomSheet = forwardRef(function BottomSheet(
         {!measuringAnchor && <DialogCard
           as={Animated.View}
           ref={setDialogCard}
+          modal
           surface={!popoverFrame}
           wide={wideDialog && !popoverFrame}
           tabIndex={-1}
@@ -478,18 +595,20 @@ const BottomSheet = forwardRef(function BottomSheet(
             sheetStyle,
           ]}
         >
-          <View ref={headerRef} style={{ backgroundColor }}>
-            {headerBackground && (
-              <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-                {headerBackground}
-              </View>
-            )}
-            <View style={styles.dialogTopInset} />
-            {header}
-          </View>
-          <View ref={contentRef} style={[styles.content, { backgroundColor }, contentStyle]} testID={testID}>
-            {children}
-          </View>
+          <BottomSheetSurfaceContext.Provider value={dialogSurfaceValue}>
+            <View ref={headerRef} style={{ backgroundColor }}>
+              {headerBackground && (
+                <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+                  {headerBackground}
+                </View>
+              )}
+              <View style={styles.dialogTopInset} />
+              {header}
+            </View>
+            <View ref={contentRef} style={[styles.content, { backgroundColor }, contentStyle]} testID={testID}>
+              {children}
+            </View>
+          </BottomSheetSurfaceContext.Provider>
         </DialogCard>}
       </View>
     </Modal>
@@ -519,7 +638,7 @@ const BottomSheet = forwardRef(function BottomSheet(
         enableBlurKeyboardOnGesture
         android_keyboardInputMode="adjustResize"
         maxDynamicContentSize={maxDynamicContentSize}
-        topInset={Math.max(insets.top + 12, 20)}
+        topInset={getSheetTopInset(insets.top)}
         animationConfigs={animationConfigs}
         overrideReduceMotion={reduceMotion ? ReduceMotion.Always : ReduceMotion.System}
         backdropComponent={renderBackdrop}
@@ -531,7 +650,7 @@ const BottomSheet = forwardRef(function BottomSheet(
         accessible={false}
         accessibilityRole={null}
         accessibilityViewIsModal
-        onChange={onChange}
+        onChange={handleSheetChange}
         onDismiss={handleSheetDismiss}
       >
         <View
@@ -543,7 +662,9 @@ const BottomSheet = forwardRef(function BottomSheet(
           onKeyDown={webKeyDown}
           testID={testID}
         >
-          {children}
+          <BottomSheetSurfaceContext.Provider value={sheetSurfaceValue}>
+            {supportsSheetViewport ? <SheetViewport>{children}</SheetViewport> : children}
+          </BottomSheetSurfaceContext.Provider>
         </View>
       </BottomSheetModal>}
     </>
@@ -551,7 +672,7 @@ const BottomSheet = forwardRef(function BottomSheet(
 });
 
 export const SheetScrollView = forwardRef(function SheetScrollView(
-  { bounces = false, overScrollMode = "never", nestedScrollEnabled = true, ...props },
+  { bounces = false, overScrollMode = "never", nestedScrollEnabled = true, keyboardShouldPersistTaps = "handled", ...props },
   ref
 ) {
   return (
@@ -560,6 +681,7 @@ export const SheetScrollView = forwardRef(function SheetScrollView(
       bounces={bounces}
       overScrollMode={overScrollMode}
       nestedScrollEnabled={nestedScrollEnabled}
+      keyboardShouldPersistTaps={keyboardShouldPersistTaps}
       directionalLockEnabled
       {...props}
     />
@@ -567,7 +689,7 @@ export const SheetScrollView = forwardRef(function SheetScrollView(
 });
 
 export const SheetFlatList = forwardRef(function SheetFlatList(
-  { bounces = false, overScrollMode = "never", nestedScrollEnabled = true, ...props },
+  { bounces = false, overScrollMode = "never", nestedScrollEnabled = true, keyboardShouldPersistTaps = "handled", ...props },
   ref
 ) {
   return (
@@ -576,6 +698,7 @@ export const SheetFlatList = forwardRef(function SheetFlatList(
       bounces={bounces}
       overScrollMode={overScrollMode}
       nestedScrollEnabled={nestedScrollEnabled}
+      keyboardShouldPersistTaps={keyboardShouldPersistTaps}
       {...props}
     />
   );
@@ -617,7 +740,7 @@ const styles = StyleSheet.create({
     ...(Platform.OS === "web" ? { borderBottomLeftRadius: 24, borderBottomRightRadius: 24 } : null),
   },
   handleArea: {
-    height: HANDLE_HEIGHT,
+    height: SHEET_HANDLE_HEIGHT,
     paddingVertical: 0,
     justifyContent: "center",
   },
@@ -648,6 +771,10 @@ const styles = StyleSheet.create({
       },
       default: null,
     }),
+  },
+  viewport: {
+    flex: 1,
+    minHeight: 0,
   },
 });
 

@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { BackHandler, View, Text, StyleSheet, ScrollView, Platform } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { GitBranch, DeviceMobile, CloudArrowDown, Copy } from 'phosphor-react-native';
-import useSystemThemeColors from '../../hooks/useSystemThemeColors';
+import useAppTheme from '../../hooks/useAppTheme';
 import AppBlur from '../../components/ui/AppBlur';
 import AppButton from '../../components/ui/AppButton';
 import BottomSheet, { SheetScrollView } from '../../components/ui/BottomSheet';
@@ -90,7 +90,7 @@ export default function SyncConflictScreen({
   handleResolveConflict, 
   lang = 'uk' 
 }) {
-  const { colors } = useSystemThemeColors();
+  const { colors } = useAppTheme();
   const dialog = useAppDialog();
   const insets = useSafeAreaInsets();
   const { windowClass, isShort, supportsWideLayout } = useWindowClass();
@@ -249,6 +249,7 @@ export default function SyncConflictScreen({
         backgroundColor={colors.backgroundColor}
         closeOnBackdropPress={false}
         enablePanDownToClose={false}
+        onRequestClose={() => {}}
         onKeyDown={event => { if (event.key === 'Escape') event.preventDefault(); }}
         accessibilityLabel={t('sync_conflict.title', lang)}
         header={header}

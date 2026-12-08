@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, StyleSheet, Pressable, ScrollView } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { ArrowClockwise, Check, Copy, Eye, ShareNetwork } from 'phosphor-react-native';
@@ -11,11 +11,103 @@ import { useSettingsPresentation } from '../../../layouts/SettingsPresentationCo
 import AppButton from '../../../components/ui/AppButton';
 import IconButton from '../../../components/ui/IconButton';
 import MorphingLoader from '../../../components/ui/MorphingLoader';
-import themes from '../../../config/themes';
+import useAppTheme from '../../../hooks/useAppTheme';
 import { t, getLocale } from '../../../utils/i18n';
 
 const EMPTY_LIST = [];
 const PAGE_SIZE = 20;
+
+const sharedListCache = {
+  userId: null,
+  items: null,
+  inFlight: null,
+  generation: 0,
+  skipNextFocusRefresh: false,
+  listeners: new Set(),
+};
+
+const isCurrentSharedList = (userId, generation) => (
+  sharedListCache.userId === userId && sharedListCache.generation === generation
+);
+
+const notifySharedSchedulesListeners = () => {
+  sharedListCache.listeners.forEach(listener => listener());
+};
+
+export const clearSharedSchedulesCache = () => {
+  sharedListCache.userId = null;
+  sharedListCache.items = null;
+  sharedListCache.inFlight = null;
+  sharedListCache.generation += 1;
+  sharedListCache.skipNextFocusRefresh = false;
+  notifySharedSchedulesListeners();
+};
+
+export const invalidateSharedSchedulesCache = (userId) => {
+  if (userId && sharedListCache.userId !== userId) return;
+  sharedListCache.items = null;
+  sharedListCache.inFlight = null;
+  sharedListCache.generation += 1;
+  sharedListCache.skipNextFocusRefresh = false;
+  notifySharedSchedulesListeners();
+};
+
+export const removeCachedSharedSchedule = (userId, code, { skipNextFocusRefresh = false } = {}) => {
+  if (!userId || !code || sharedListCache.userId !== userId) return;
+  if (Array.isArray(sharedListCache.items)) {
+    const normalized = String(code).trim().toUpperCase();
+    sharedListCache.items = sharedListCache.items.filter(
+      item => String(item.id || '').trim().toUpperCase() !== normalized,
+    );
+    sharedListCache.inFlight = null;
+    sharedListCache.generation += 1;
+    if (skipNextFocusRefresh) sharedListCache.skipNextFocusRefresh = true;
+    notifySharedSchedulesListeners();
+    return;
+  }
+  if (sharedListCache.inFlight) {
+    sharedListCache.inFlight = null;
+    sharedListCache.generation += 1;
+    notifySharedSchedulesListeners();
+  }
+};
+
+const fetchUserSharedSchedules = (userId, { force = false } = {}) => {
+  if (!userId) {
+    clearSharedSchedulesCache();
+    return Promise.resolve(EMPTY_LIST);
+  }
+  if (sharedListCache.userId !== userId) {
+    sharedListCache.userId = userId;
+    sharedListCache.items = null;
+    sharedListCache.inFlight = null;
+    sharedListCache.generation += 1;
+    sharedListCache.skipNextFocusRefresh = false;
+  }
+  if (sharedListCache.inFlight) return sharedListCache.inFlight;
+  if (!force && Array.isArray(sharedListCache.items)) {
+    return Promise.resolve(sharedListCache.items);
+  }
+
+  const generation = sharedListCache.generation;
+  const request = getUserSharedSchedules(userId).then(data => {
+    if (isCurrentSharedList(userId, generation)) {
+      sharedListCache.items = data;
+      sharedListCache.inFlight = null;
+      sharedListCache.skipNextFocusRefresh = false;
+      notifySharedSchedulesListeners();
+    }
+    return data;
+  }, error => {
+    if (isCurrentSharedList(userId, generation)) {
+      sharedListCache.inFlight = null;
+    }
+    throw error;
+  });
+
+  sharedListCache.inFlight = request;
+  return request;
+};
 
 const formatRemaining = (expiresAt, now, lang) => {
   const minutes = Math.ceil((getSharedScheduleTimestamp(expiresAt) - now) / 60000);
@@ -29,33 +121,83 @@ const formatRemaining = (expiresAt, now, lang) => {
 };
 
 export default function SharedSchedulesManager({ navigation, selectedCode, detailContent }) {
-  const { user, global, lang } = useScheduleData();
+  const { user, lang } = useScheduleData();
   const userId = user?.uid;
   const { split } = useSettingsPresentation();
-  const [mode, accent] = global?.theme || ['light', 'blue'];
-  const colors = themes.getColors(mode, accent);
-  const [result, setResult] = useState({ userId, items: EMPTY_LIST, loading: true, error: false });
+  const { colors } = useAppTheme();
+  const [result, setResult] = useState(() => (
+    userId && sharedListCache.userId === userId && Array.isArray(sharedListCache.items)
+      ? { userId, items: sharedListCache.items, loading: false, error: false }
+      : { userId, items: EMPTY_LIST, loading: !!userId, error: false }
+  ));
   const [attempt, setAttempt] = useState(0);
   const [page, setPage] = useState(0);
+  const hasInitializedRef = useRef(false);
+  const prevFocusKeyRef = useRef({ userId, attempt: 0 });
   const current = result.userId === userId;
   const items = current ? result.items : EMPTY_LIST;
   const now = useSharedScheduleClock(items);
   const actions = useSharedScheduleActions({ userId, lang, onDeleted: code => {
+    removeCachedSharedSchedule(userId, code);
     setResult(previous => previous.userId === userId ? { ...previous, items: previous.items.filter(item => item.id !== code) } : previous);
   } });
 
-  useEffect(() => { setPage(0); }, [userId]);
+  useEffect(() => {
+    setPage(0);
+    if (!userId || (sharedListCache.userId && sharedListCache.userId !== userId)) {
+      clearSharedSchedulesCache();
+    }
+    if (!userId) return undefined;
+    const syncFromCache = () => {
+      if (sharedListCache.userId !== userId) return;
+      if (Array.isArray(sharedListCache.items)) {
+        setResult(previous => (
+          previous.userId === userId && previous.items === sharedListCache.items && !previous.loading && !previous.error
+            ? previous
+            : { userId, items: sharedListCache.items, loading: false, error: false }
+        ));
+      } else {
+        setAttempt(value => value + 1);
+      }
+    };
+    sharedListCache.listeners.add(syncFromCache);
+    return () => { sharedListCache.listeners.delete(syncFromCache); };
+  }, [userId]);
+
   useFocusEffect(useCallback(() => {
     let active = true;
+    const isUserChange = prevFocusKeyRef.current.userId !== userId;
+    const isManualRefresh = prevFocusKeyRef.current.attempt !== attempt;
+    const isRefocus = hasInitializedRef.current && !isUserChange && !isManualRefresh;
+    prevFocusKeyRef.current = { userId, attempt };
+    hasInitializedRef.current = true;
+
     if (!userId) {
+      clearSharedSchedulesCache();
       setResult({ userId, items: EMPTY_LIST, loading: false, error: false });
       return;
     }
+    if (isRefocus && sharedListCache.skipNextFocusRefresh && sharedListCache.userId === userId && Array.isArray(sharedListCache.items)) {
+      sharedListCache.skipNextFocusRefresh = false;
+      setResult({ userId, items: sharedListCache.items, loading: false, error: false });
+      return;
+    }
+    const force = isManualRefresh || isRefocus;
+    if (!force && sharedListCache.userId === userId && Array.isArray(sharedListCache.items) && !sharedListCache.inFlight) {
+      setResult({ userId, items: sharedListCache.items, loading: false, error: false });
+      return;
+    }
     setResult(previous => ({ userId, items: previous.userId === userId ? previous.items : EMPTY_LIST, loading: true, error: false }));
-    getUserSharedSchedules(userId).then(data => {
-      if (active) setResult({ userId, items: data, loading: false, error: false });
+    const request = fetchUserSharedSchedules(userId, { force });
+    const generation = sharedListCache.generation;
+    request.then(data => {
+      if (active && isCurrentSharedList(userId, generation)) {
+        setResult({ userId, items: data, loading: false, error: false });
+      }
     }).catch(() => {
-      if (active) setResult(previous => ({ ...previous, loading: false, error: true }));
+      if (active && isCurrentSharedList(userId, generation)) {
+        setResult(previous => ({ ...previous, loading: false, error: true }));
+      }
     });
     return () => { active = false; };
   }, [userId, attempt]));
@@ -92,7 +234,7 @@ export default function SharedSchedulesManager({ navigation, selectedCode, detai
       </View>
       {!userId ? <Text style={[styles.empty, { color: colors.textColor2 }]}>{t('share.manager_account_required', lang)}</Text> : <>
         {current && result.error && <View style={styles.feedback}>
-          <Text accessibilityRole="alert" style={[styles.meta, { color: colors.textColor }]}>{t('share.manager_load_failed', lang)}</Text>
+          <Text accessibilityRole="alert" style={[styles.meta, { color: colors.dangerColor }]}>{t('share.manager_load_failed', lang)}</Text>
           <AppButton variant="ghost" themeColors={colors} label={t('common.retry', lang)} disabled={loading}
             onPress={() => setAttempt(value => value + 1)} />
         </View>}
@@ -112,6 +254,7 @@ export default function SharedSchedulesManager({ navigation, selectedCode, detai
               </View>
               {visibleItems.map(item => {
                 const selected = item.id === selectedCode;
+                const name = item.scheduleName || t('share.open_title', lang);
                 const copied = actions.copied?.code === item.id && actions.copied.action === 'link';
                 return <View key={item.id} accessibilityRole="row" style={[styles.tableRow, styles.bodyRow, { borderColor: selected ? colors.accentColor : colors.borderColor }]}>
                   <Pressable accessibilityRole="button" aria-current={selected ? 'true' : undefined} onPress={() => selectShare(item.id)}
@@ -119,7 +262,7 @@ export default function SharedSchedulesManager({ navigation, selectedCode, detai
                       backgroundColor: selected ? colors.accentColor + '18' : hovered || pressed ? colors.backgroundColor3 : colors.backgroundColor2,
                     }]}>
                     <View accessibilityRole="cell" style={styles.nameCell}>
-                      <Text numberOfLines={2} style={[styles.rowName, { color: colors.textColor }]}>{item.scheduleName || t('share.open_title', lang)}</Text>
+                      <Text numberOfLines={2} style={[styles.rowName, { color: colors.textColor }]}>{name}</Text>
                     </View>
                     {!detailContent && <Text accessibilityRole="cell" numberOfLines={1} selectable style={[styles.rowCode, styles.codeCell, { color: colors.textColor }]}>{item.id}</Text>}
                     <View accessibilityRole="cell" style={styles.expiresCell}>
@@ -129,18 +272,19 @@ export default function SharedSchedulesManager({ navigation, selectedCode, detai
                   </Pressable>
                   <View style={[styles.actionCell, { backgroundColor: selected ? colors.accentColor + '18' : colors.backgroundColor2 }]}>
                     <IconButton icon={copied ? Check : Copy} iconSize={20} iconColor={copied ? colors.accentTextColor : colors.textColor2} themeColors={colors}
-                      accessibilityLabel={t(copied ? 'common.copied' : 'share.copy_link', lang) + ': ' + item.scheduleName}
+                      accessibilityLabel={t(copied ? 'common.copied' : 'share.copy_link', lang) + ': ' + name}
                       disabled={!!actions.pending} loading={actions.pending?.code === item.id} onPress={() => actions.copyLink(item)} />
                   </View>
                 </View>;
               })}
             </View>
           ) : visibleItems.map(item => {
+            const name = item.scheduleName || t('share.open_title', lang);
             const copied = actions.copied?.code === item.id && actions.copied.action === 'link';
             const CopyIcon = copied ? Check : Copy;
             return <View key={item.id} style={[styles.card, { backgroundColor: colors.backgroundColor2, borderColor: colors.borderColor }]}>
               <View style={styles.cardHeader}>
-                <Text style={[styles.name, { color: colors.textColor }]} numberOfLines={2}>{item.scheduleName || t('share.open_title', lang)}</Text>
+                <Text style={[styles.name, { color: colors.textColor }]} numberOfLines={2}>{name}</Text>
                 <View style={[styles.badge, { backgroundColor: colors.accentColor + '18' }]}>
                   <Text style={[styles.status, { color: colors.accentTextColor }]}>{formatRemaining(item.expiresAt, now, lang)}</Text>
                 </View>
@@ -150,13 +294,13 @@ export default function SharedSchedulesManager({ navigation, selectedCode, detai
                 <Text style={[styles.meta, { color: colors.textColor2 }]}>{t('share.manager_expires', lang)}: {dateLabel(item.expiresAt)}</Text>
                 <Text style={[styles.meta, { color: colors.textColor2 }]}>{t('share.code_label', lang)}: {item.id}</Text>
               </View>
-              {actions.error?.code === item.id && <Text accessibilityRole="alert" style={[styles.meta, { color: colors.textColor }]}>{t(actions.error.key, lang)}</Text>}
+              {actions.error?.code === item.id && <Text accessibilityRole="alert" style={[styles.meta, { color: colors.dangerColor }]}>{t(actions.error.key, lang)}</Text>}
               <View style={[styles.buttons, { borderColor: colors.borderColor }]}>
                 <AppButton variant="secondary" icon={Eye} themeColors={colors} label={t('share.manager_details', lang)}
-                  accessibilityLabel={t('share.manager_details', lang) + ': ' + item.scheduleName} disabled={!!actions.pending}
+                  accessibilityLabel={t('share.manager_details', lang) + ': ' + name} disabled={!!actions.pending}
                   style={styles.button} onPress={() => navigation.navigate('SharedScheduleDetails', { code: item.id })} />
                 <AppButton icon={CopyIcon} themeColors={colors} label={t(copied ? 'common.copied' : 'share.copy_link', lang)}
-                  accessibilityLabel={t('share.copy_link', lang) + ': ' + item.scheduleName} accessibilityLiveRegion="polite"
+                  accessibilityLabel={t('share.copy_link', lang) + ': ' + name} accessibilityLiveRegion="polite"
                   disabled={!!actions.pending} loading={actions.pending?.code === item.id} style={styles.button} onPress={() => actions.copyLink(item)} />
               </View>
             </View>;

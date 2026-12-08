@@ -37,12 +37,18 @@ export default function useNotificationAccess() {
   }, [userId]);
 
   useEffect(() => {
-    const refreshPermission = () => getNotificationPermission().then(applyPermission).catch(() => {});
+    let active = true;
+    const refreshPermission = () => getNotificationPermission()
+      .then((next) => { if (active) applyPermission(next); })
+      .catch(() => {});
     refreshPermission();
     const subscription = AppState.addEventListener("change", (state) => {
       if (state === "active") refreshPermission();
     });
-    return () => subscription.remove();
+    return () => {
+      active = false;
+      subscription.remove();
+    };
   }, [applyPermission]);
 
   // Asks for the system permission and turns the type on; returns whether it can be delivered.

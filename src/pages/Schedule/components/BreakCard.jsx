@@ -13,9 +13,14 @@ import useActivityTransition from "./useActivityTransition";
 import CardIcon from "./CardIcon";
 
 export default function BreakCard({ interval, previousLesson, schedule, targetDate, themeColors, lang, blurEnabled = true, onPress, expanded = false }) {
-  const now = useNowTick(targetDate, !!targetDate);
   const start = createDateAtTime(targetDate, interval.start)?.getTime();
   const end = createDateAtTime(targetDate, interval.end)?.getTime();
+  const minuteNow = useNowTick(targetDate, !!targetDate, 60000);
+  const minuteMs = minuteNow ? minuteNow.getTime() : 0;
+  const needsSecondPrecision = !!minuteMs && Number.isFinite(start) && Number.isFinite(end)
+    && minuteMs + 60000 >= start && minuteMs < end;
+  const secondNow = useNowTick(targetDate, !!targetDate && needsSecondPrecision, 1000);
+  const now = needsSecondPrecision ? secondNow : minuteNow;
   const active = !!now && now >= start && now < end;
   const appearance = useMemo(() => {
     const { subjectColor, activeGrad } = getLessonColors(previousLesson, schedule,

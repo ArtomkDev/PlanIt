@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import TextInput from '../../../../../components/ui/AppTextInput';
 import { useIsFocused, useNavigation } from '@react-navigation/native';
@@ -8,7 +8,8 @@ import { auth } from '../../../../../config/firebase';
 import { useScheduleData } from '../../../../../context/ScheduleProvider';
 import { useAppDialog } from '../../../../../context/AppDialogContext';
 import AppButton from '../../../../../components/ui/AppButton';
-import themes from '../../../../../config/themes';
+import useAppTheme from '../../../../../hooks/useAppTheme';
+import { getAccountFormStyles } from './accountFormStyles';
 import SettingsScreenLayout from '../../../../../layouts/SettingsScreenLayout';
 import { t } from '../../../../../utils/i18n';
 import {
@@ -23,16 +24,16 @@ import {
 } from '../../../../../auth/passwordPolicy';
 
 export default function ChangePasswordScreen() {
-  const { global, lang } = useScheduleData();
+  const { lang } = useScheduleData();
   const dialog = useAppDialog();
   const navigation = useNavigation();
   useIsFocused();
   
-  const [mode, accent] = global?.theme || ['light', 'blue'];
-  const themeColors = themes.getColors(mode, accent);
-  const styles = getStyles(themeColors);
+  const { colors: themeColors, colorScheme } = useAppTheme();
+  const styles = useMemo(() => getStyles(themeColors), [themeColors]);
 
   const user = auth.currentUser;
+  const email = user?.email;
 
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -41,6 +42,11 @@ export default function ChangePasswordScreen() {
   const [errorMsg, setErrorMsg] = useState('');
   const [verificationSent, setVerificationSent] = useState(false);
   const [resetCooldown, setResetCooldown] = useState(0);
+  const mountedRef = useRef(false);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
 
   const hasPassword = hasPasswordProvider(user);
   useEffect(() => {
@@ -54,7 +60,7 @@ export default function ChangePasswordScreen() {
 
 
   const handleEmailVerification = async () => {
-    if (resetCooldown > 0 || loading) {
+    if (resetCooldown > 0 || loading || !user) {
       return;
     }
 
@@ -62,18 +68,20 @@ export default function ChangePasswordScreen() {
     setErrorMsg('');
 
     try {
-      const email = await (hasPassword
+      const recipient = await (hasPassword
         ? requestPasswordResetEmail({ user, lang })
         : requestAddPasswordEmail({ user, lang }));
+      if (!mountedRef.current) return;
       setVerificationSent(true);
       setResetCooldown(60);
       dialog.alert({
         title: t('settings.account_settings.change_password.email_sent_title', lang),
         message: t(hasPassword
             ? 'settings.account_settings.change_password.reset_email_sent_desc'
-            : 'settings.account_settings.change_password.add_email_sent_desc', lang, { email: email }),
+            : 'settings.account_settings.change_password.add_email_sent_desc', lang, { email: recipient }),
       });
     } catch (error) {
+      if (!mountedRef.current) return;
       if (
         error.code === 'auth/too-many-requests'
         || error.code === 'account-email/too-many-requests'
@@ -86,12 +94,16 @@ export default function ChangePasswordScreen() {
         setErrorMsg(t('settings.account_settings.change_password.email_failed', lang));
       }
     } finally {
-      setLoading(false);
+      if (mountedRef.current) setLoading(false);
     }
   };
 
   const handleChangePassword = async () => {
     if (loading || !user) return;
+    if (!email) {
+      setErrorMsg(t('settings.account_settings.change_password.email_unavailable', lang));
+      return;
+    }
     if (!currentPassword.trim() || !newPassword || !confirmPassword) {
       setErrorMsg(t('settings.account_settings.change_password.req_empty', lang));
       return;
@@ -111,16 +123,20 @@ export default function ChangePasswordScreen() {
     setErrorMsg('');
 
     try {
-      const credential = EmailAuthProvider.credential(user.email, currentPassword);
+      const credential = EmailAuthProvider.credential(email, currentPassword);
       await reauthenticateWithCredential(user, credential);
+      if (!mountedRef.current) return;
       
       await updatePassword(user, newPassword);
+      if (!mountedRef.current) return;
       
-      dialog.alert({
+      await dialog.alert({
         title: t('common.success', lang),
         message: t('settings.account_settings.change_password.success_msg', lang),
-      }).then(() => navigation.goBack());
+      });
+      if (mountedRef.current && navigation.canGoBack()) navigation.goBack();
     } catch (error) {
+      if (!mountedRef.current) return;
       if (error.code === 'auth/wrong-password' || error.code === 'auth/invalid-credential') {
         setErrorMsg(t('settings.account_settings.change_password.wrong_password', lang));
       } else if (error.code === 'auth/weak-password') {
@@ -133,7 +149,7 @@ export default function ChangePasswordScreen() {
         setErrorMsg(t('auth.errors.update_failed', lang));
       }
     } finally {
-      setLoading(false);
+      if (mountedRef.current) setLoading(false);
     }
   };
 
@@ -242,7 +258,7 @@ export default function ChangePasswordScreen() {
             />
             <PasswordStrengthBar
               password={newPassword}
-              isDark={mode === 'dark'}
+              isDark={colorScheme === 'dark'}
             />
           </View>
 
@@ -277,16 +293,7 @@ export default function ChangePasswordScreen() {
 }
 
 const getStyles = (themeColors) => StyleSheet.create({
-  contentContainer: { paddingHorizontal: 16, paddingTop: 20 },
-  infoBox: { backgroundColor: themeColors.backgroundColor2, padding: 16, borderRadius: 12, borderWidth: 1, borderColor: themeColors.borderColor, marginBottom: 24 },
-  infoTitle: { fontSize: 18, fontWeight: 'bold', color: themeColors.textColor, marginBottom: 8 },
-  infoText: { fontSize: 14, color: themeColors.textColor2, lineHeight: 20 },
-  inputLabel: { fontSize: 14, fontWeight: '600', color: themeColors.textColor2, marginBottom: 8, marginLeft: 4 },
-  input: { backgroundColor: themeColors.backgroundColor2, borderWidth: 1, borderColor: themeColors.borderColor, borderRadius: 12, paddingHorizontal: 16, paddingVertical: 14, fontSize: 16, color: themeColors.textColor, marginBottom: 16 },
-  passwordFieldGroup: { marginBottom: 16 },
-  passwordInput: { marginBottom: 0 },
-  errorText: { color: themeColors.dangerColor, fontSize: 14, marginBottom: 16, marginLeft: 4 },
+  ...getAccountFormStyles(themeColors),
   successText: { color: '#34C759', fontSize: 14, marginBottom: 16, marginLeft: 4 },
   forgotPasswordButton: { alignSelf: 'flex-end', marginTop: -8, marginBottom: 8 },
-  actionButton: { marginTop: 8 },
 });

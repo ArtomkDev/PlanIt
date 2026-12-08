@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { 
   View, Text, TouchableOpacity, StyleSheet,
   KeyboardAvoidingView, Platform, ScrollView, LayoutAnimation, UIManager,
@@ -50,6 +50,7 @@ import {
   getPasswordPolicyMessage,
   isPasswordAllowed,
 } from './passwordPolicy';
+import { getSocialAuthErrorKey } from './appleAuthUtils';
 
 if (
   Platform.OS === 'android' && 
@@ -73,8 +74,6 @@ const AUTH_LAYOUT_ANIMATION = {
     property: LayoutAnimation.Properties.opacity,
   },
 };
-
-const SOCIAL_AUTH_CANCEL_CODES = ['auth/popup-closed-by-user', 'auth/cancelled-popup-request'];
 
 const configureAuthLayoutAnimation = (reduceMotion = false) => {
   if (!reduceMotion) LayoutAnimation.configureNext(AUTH_LAYOUT_ANIMATION);
@@ -110,37 +109,22 @@ const getIconConfig = (vw, vh) => {
 
 const AnimatedGradientBackground = ({ currentView, colors, isDark }) => {
   const reduceMotion = useReducedMotionPreference();
-  const breathAnim = useRef(new Animated.Value(0)).current;
+  const useNativeDriver = Platform.OS !== 'web';
   const welcomeOpacity = useRef(new Animated.Value(currentView === 'welcome' ? 1 : 0)).current;
   const signinOpacity = useRef(new Animated.Value(currentView === 'signin' ? 1 : 0)).current;
   const signupOpacity = useRef(new Animated.Value(currentView === 'signup' ? 1 : 0)).current;
   const verifyOpacity = useRef(new Animated.Value(currentView === 'verify' ? 1 : 0)).current;
 
   useEffect(() => {
-    if (reduceMotion) {
-      breathAnim.stopAnimation();
-      breathAnim.setValue(0);
-      return undefined;
-    }
-    const breathLoop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(breathAnim, { toValue: 1, duration: 4000, useNativeDriver: true, easing: Easing.inOut(Easing.sin) }),
-        Animated.timing(breathAnim, { toValue: 0, duration: 4000, useNativeDriver: true, easing: Easing.inOut(Easing.sin) })
-      ])
-    );
-    breathLoop.start();
-
-    return () => breathLoop.stop();
-  }, [breathAnim, reduceMotion]);
-
-  useEffect(() => {
-    Animated.parallel([
-      Animated.timing(welcomeOpacity, { toValue: currentView === 'welcome' ? 1 : 0, duration: reduceMotion ? 0 : 240, useNativeDriver: true }),
-      Animated.timing(signinOpacity, { toValue: currentView === 'signin' ? 1 : 0, duration: reduceMotion ? 0 : 240, useNativeDriver: true }),
-      Animated.timing(signupOpacity, { toValue: currentView === 'signup' ? 1 : 0, duration: reduceMotion ? 0 : 240, useNativeDriver: true }),
-      Animated.timing(verifyOpacity, { toValue: currentView === 'verify' ? 1 : 0, duration: reduceMotion ? 0 : 240, useNativeDriver: true }),
-    ]).start();
-  }, [currentView, reduceMotion, signinOpacity, signupOpacity, verifyOpacity, welcomeOpacity]);
+    const animation = Animated.parallel([
+      Animated.timing(welcomeOpacity, { toValue: currentView === 'welcome' ? 1 : 0, duration: reduceMotion ? 0 : 240, useNativeDriver }),
+      Animated.timing(signinOpacity, { toValue: currentView === 'signin' ? 1 : 0, duration: reduceMotion ? 0 : 240, useNativeDriver }),
+      Animated.timing(signupOpacity, { toValue: currentView === 'signup' ? 1 : 0, duration: reduceMotion ? 0 : 240, useNativeDriver }),
+      Animated.timing(verifyOpacity, { toValue: currentView === 'verify' ? 1 : 0, duration: reduceMotion ? 0 : 240, useNativeDriver }),
+    ]);
+    animation.start();
+    return () => animation.stop();
+  }, [currentView, reduceMotion, signinOpacity, signupOpacity, useNativeDriver, verifyOpacity, welcomeOpacity]);
 
   const baseColor = colors.backgroundColor;
   
@@ -166,7 +150,7 @@ const AnimatedGradientBackground = ({ currentView, colors, isDark }) => {
         angle={135}
         gradientOpacity={isDark ? 0.22 : 0.12}
         fallbackColor="transparent"
-        style={[StyleSheet.absoluteFill, { opacity: breathAnim }]}
+        style={[StyleSheet.absoluteFill, { opacity: 0.65 }]}
         pointerEvents="none"
       />
     </GradientBackground>
@@ -193,9 +177,12 @@ const AnimatedIconSlot = ({ targetConfig, isDark }) => {
   
   const fadeAnim = useRef(new Animated.Value(1)).current;
   const [ActiveIcon, setActiveIcon] = useState(() => targetConfig.IconComponent);
+  const activeIconRef = useRef(targetConfig.IconComponent);
+  const useNativeDriver = Platform.OS !== 'web';
 
   useEffect(() => {
     if (reduceMotion) {
+      activeIconRef.current = targetConfig.IconComponent;
       setActiveIcon(() => targetConfig.IconComponent);
       animX.setValue(targetConfig.x);
       animY.setValue(targetConfig.y);
@@ -203,23 +190,37 @@ const AnimatedIconSlot = ({ targetConfig, isDark }) => {
       animRotate.setValue(targetConfig.rotate);
       animOpacity.setValue(targetConfig.opacity);
       fadeAnim.setValue(1);
-      return;
+      return undefined;
     }
-    if (ActiveIcon !== targetConfig.IconComponent) {
-      Animated.timing(fadeAnim, { toValue: 0, duration: 150, useNativeDriver: true }).start(() => {
+    let cancelled = false;
+    let fadeOutAnim = null;
+    let fadeInAnim = null;
+    if (activeIconRef.current !== targetConfig.IconComponent) {
+      fadeOutAnim = Animated.timing(fadeAnim, { toValue: 0, duration: 150, useNativeDriver });
+      fadeOutAnim.start(({ finished }) => {
+        if (cancelled || !finished) return;
+        activeIconRef.current = targetConfig.IconComponent;
         setActiveIcon(() => targetConfig.IconComponent);
-        Animated.timing(fadeAnim, { toValue: 1, duration: 250, useNativeDriver: true }).start();
+        fadeInAnim = Animated.timing(fadeAnim, { toValue: 1, duration: 250, useNativeDriver });
+        fadeInAnim.start();
       });
     }
 
-    Animated.parallel([
-      Animated.spring(animX, { toValue: targetConfig.x, friction: 8, tension: 25, useNativeDriver: true }),
-      Animated.spring(animY, { toValue: targetConfig.y, friction: 8, tension: 25, useNativeDriver: true }),
-      Animated.spring(animScale, { toValue: targetConfig.scale, friction: 8, tension: 35, useNativeDriver: true }),
-      Animated.timing(animRotate, { toValue: targetConfig.rotate, duration: 280, easing: Easing.out(Easing.exp), useNativeDriver: true }),
-      Animated.timing(animOpacity, { toValue: targetConfig.opacity, duration: 220, useNativeDriver: true }),
-    ]).start();
-  }, [ActiveIcon, animOpacity, animRotate, animScale, animX, animY, fadeAnim, reduceMotion, targetConfig]);
+    const moveAnim = Animated.parallel([
+      Animated.spring(animX, { toValue: targetConfig.x, friction: 8, tension: 25, useNativeDriver }),
+      Animated.spring(animY, { toValue: targetConfig.y, friction: 8, tension: 25, useNativeDriver }),
+      Animated.spring(animScale, { toValue: targetConfig.scale, friction: 8, tension: 35, useNativeDriver }),
+      Animated.timing(animRotate, { toValue: targetConfig.rotate, duration: 280, easing: Easing.out(Easing.exp), useNativeDriver }),
+      Animated.timing(animOpacity, { toValue: targetConfig.opacity, duration: 220, useNativeDriver }),
+    ]);
+    moveAnim.start();
+    return () => {
+      cancelled = true;
+      fadeOutAnim?.stop();
+      fadeInAnim?.stop();
+      moveAnim.stop();
+    };
+  }, [animOpacity, animRotate, animScale, animX, animY, fadeAnim, reduceMotion, targetConfig, useNativeDriver]);
 
   const spin = animRotate.interpolate({ inputRange: [-360, 360], outputRange: ['-360deg', '360deg'] });
 
@@ -257,6 +258,7 @@ const InputField = ({
   children,
   colors,
   isDark,
+  reduceMotion,
 }) => {
   const [isFocused, setIsFocused] = useState(false);
   const iconColor = error ? colors.dangerColor : isFocused ? colors.accentColor : colors.textColor2;
@@ -292,11 +294,11 @@ const InputField = ({
           submitBehavior={returnKeyType === 'next' ? 'submit' : 'blurAndSubmit'}
           onSubmitEditing={onSubmitEditing}
           onFocus={() => {
-            LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+            if (!reduceMotion) LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
             setIsFocused(true);
           }}
           onBlur={() => {
-            LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+            if (!reduceMotion) LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
             setIsFocused(false);
           }}
         />
@@ -325,25 +327,35 @@ const InputField = ({
 };
 
 const AuthMorphingLoader = ({ compact }) => {
-  const scale = useRef(new Animated.Value(compact ? 0.58 : 1)).current;
-  const opacity = useRef(new Animated.Value(0)).current;
+  const reduceMotion = useReducedMotionPreference();
+  const targetScale = compact ? 0.58 : 1;
+  const scale = useRef(new Animated.Value(targetScale)).current;
+  const opacity = useRef(new Animated.Value(reduceMotion ? 1 : 0)).current;
+  const useNativeDriver = Platform.OS !== 'web';
 
   useEffect(() => {
-    Animated.parallel([
+    if (reduceMotion) {
+      scale.setValue(targetScale);
+      opacity.setValue(1);
+      return undefined;
+    }
+    const animation = Animated.parallel([
       Animated.spring(scale, {
-        toValue: compact ? 0.58 : 1,
+        toValue: targetScale,
         friction: 9,
         tension: 72,
-        useNativeDriver: true,
+        useNativeDriver,
       }),
       Animated.timing(opacity, {
         toValue: 1,
         duration: 180,
         easing: Easing.out(Easing.quad),
-        useNativeDriver: true,
+        useNativeDriver,
       }),
-    ]).start();
-  }, [compact, opacity, scale]);
+    ]);
+    animation.start();
+    return () => animation.stop();
+  }, [opacity, reduceMotion, scale, targetScale, useNativeDriver]);
 
   return (
     <Animated.View style={[styles.authLoaderMotion, { opacity, transform: [{ scale }] }]}>
@@ -513,14 +525,14 @@ const AuthScreen = ({ onGuestLogin, onReturnToGuest, navigation, route }) => {
       if (!active) return;
       setAcceptedTerms(accepted);
       if (!auth.currentUser || auth.currentUser.emailVerified) setCurrentView(intent.authView === 'signup' ? 'signup' : 'signin');
-    })().catch(() => { if (active) setFormError(t('common.action_failed', lang)); });
+    })().catch(() => { if (active) setFormError('common.action_failed'); });
     return () => { active = false; };
   }, [shareParam]);
 
   const beforeAuth = async (scope = 'entry') => {
     if (!acceptedTerms) { handleTermsMissing(); return false; }
     try { await recordLegalAcceptance(lang, scope); return true; }
-    catch { setFormError(t('common.action_failed', lang)); return false; }
+    catch { setFormError('common.action_failed'); return false; }
   };
   const enterGuest = async () => {
     if (entryBusyRef.current) return;
@@ -530,14 +542,14 @@ const AuthScreen = ({ onGuestLogin, onReturnToGuest, navigation, route }) => {
       if (!await beforeAuth('guest')) return;
       if (pendingImport) await prepareSharedScheduleImport(pendingImport.code, { stage: 'ready', scope: 'guest' });
       onGuestLogin?.();
-    } catch { setFormError(t('common.action_failed', lang)); }
+    } catch { setFormError('common.action_failed'); }
     finally { entryBusyRef.current = false; setEntryBusy(false); }
   };
   const cancelImport = async () => {
     try {
       await clearSharedScheduleImport(pendingImport.copyId);
       navigation.navigate('SharedSchedule', { code: pendingImport.code });
-    } catch { setFormError(t('common.action_failed', lang)); }
+    } catch { setFormError('common.action_failed'); }
   };
   const skipImport = async () => {
     try {
@@ -545,7 +557,7 @@ const AuthScreen = ({ onGuestLogin, onReturnToGuest, navigation, route }) => {
       configureAuthLayoutAnimation(reduceMotion);
       setPendingImport(null);
       navigation?.setParams?.({ share: undefined });
-    } catch { setFormError(t('common.action_failed', lang)); }
+    } catch { setFormError('common.action_failed'); }
   };
   useEffect(() => navigation?.addListener?.('beforeRemove', event => {
     if (pendingImport && ['POP', 'GO_BACK'].includes(event.data.action.type)) clearSharedScheduleImport(pendingImport.copyId).catch(console.error);
@@ -592,7 +604,7 @@ const AuthScreen = ({ onGuestLogin, onReturnToGuest, navigation, route }) => {
   };
 
   const handleTermsMissing = () => {
-    showFieldErrors({ terms: t('auth.errors.accept_terms', lang) });
+    showFieldErrors({ terms: 'auth.errors.accept_terms' });
     if (Platform.OS === 'web') termsRef.current?.focus();
   };
 
@@ -609,7 +621,7 @@ const AuthScreen = ({ onGuestLogin, onReturnToGuest, navigation, route }) => {
   const openLegalDocument = (documentType) => {
     if (Platform.OS === 'web') {
       Linking.openURL(getLegalDocumentBrowserUrl(documentType, lang)).catch(() => {
-        setFormError(t('settings.about_screen.link_open_failed', lang));
+        setFormError('settings.about_screen.link_open_failed');
       });
       return;
     }
@@ -652,7 +664,7 @@ const AuthScreen = ({ onGuestLogin, onReturnToGuest, navigation, route }) => {
         } catch {
           if (active) {
             setManualLogin(false);
-            setFormError(t('common.action_failed', lang));
+            setFormError('common.action_failed');
           }
         } finally {
           checking = false;
@@ -679,35 +691,38 @@ const AuthScreen = ({ onGuestLogin, onReturnToGuest, navigation, route }) => {
     return () => clearTimeout(timer);
   }, [passwordResetCooldown]);
 
-  const panResponder = useRef(
-    PanResponder.create({
-      onStartShouldSetPanResponder: () => true,
-      onStartShouldSetPanResponderCapture: () => true,
-      onMoveShouldSetPanResponder: () => true,
-      onMoveShouldSetPanResponderCapture: () => true,
+  const edgeSwipeHandlers = useMemo(() => {
+    if (Platform.OS === 'web') return undefined;
+    let startX;
+    const canStartSwipe = (_, { dx, dy }) => (
+      startX <= insets.left + 45 && dx > 12 && Math.abs(dx) > Math.abs(dy) * 1.5
+    );
+    return PanResponder.create({
+      onStartShouldSetPanResponder: () => false,
+      onStartShouldSetPanResponderCapture: ({ nativeEvent }) => {
+        startX = nativeEvent.pageX;
+        return false;
+      },
+      onMoveShouldSetPanResponder: canStartSwipe,
+      onMoveShouldSetPanResponderCapture: canStartSwipe,
       onPanResponderRelease: (evt, gestureState) => {
-        if (gestureState.dx > 45 || gestureState.vx > 0.5) {
+        if (canStartSwipe(evt, gestureState) && (gestureState.dx > 45 || gestureState.vx > 0.5)) {
           if (currentViewRef.current !== 'verify') navigateRef.current('welcome');
         }
       },
-      onPanResponderTerminate: (evt, gestureState) => {
-        if (gestureState.dx > 45 || gestureState.vx > 0.5) {
-          if (currentViewRef.current !== 'verify') navigateRef.current('welcome');
-        }
-      }
-    })
-  ).current;
+    }).panHandlers;
+  }, [insets.left]);
 
   const getFormErrors = (isSignUp) => {
     const errors = {};
     const trimmedEmail = email.trim();
 
-    if (isSignUp && !name.trim()) errors.name = t('auth.errors.name_required', lang);
-    if (!trimmedEmail) errors.email = t('auth.errors.email_required', lang);
-    else if (!validateEmail(trimmedEmail)) errors.email = t('auth.errors.invalid_email', lang);
-    if (!password) errors.password = t('auth.errors.password_required', lang);
-    else if (isSignUp && !isPasswordAllowed(password)) errors.password = getPasswordPolicyMessage(lang);
-    if (!acceptedTerms) errors.terms = t('auth.errors.accept_terms', lang);
+    if (isSignUp && !name.trim()) errors.name = 'auth.errors.name_required';
+    if (!trimmedEmail) errors.email = 'auth.errors.email_required';
+    else if (!validateEmail(trimmedEmail)) errors.email = 'auth.errors.invalid_email';
+    if (!password) errors.password = 'auth.errors.password_required';
+    else if (isSignUp && !isPasswordAllowed(password)) errors.password = 'auth.password_requirements';
+    if (!acceptedTerms) errors.terms = 'auth.errors.accept_terms';
 
     return errors;
   };
@@ -731,10 +746,10 @@ const AuthScreen = ({ onGuestLogin, onReturnToGuest, navigation, route }) => {
     } catch (error) {
       triggerHaptic("error");
       setManualLogin(false);
-      let msg = t('auth.errors.wrong_credentials', lang);
-      if (error.code === 'auth/too-many-requests') msg = t('auth.errors.too_many_requests', lang);
-      if (error.code === 'auth/network-request-failed') msg = t('auth.errors.network_failed', lang);
-      setFormError(msg);
+      let errorKey = 'auth.errors.wrong_credentials';
+      if (error.code === 'auth/too-many-requests') errorKey = 'auth.errors.too_many_requests';
+      if (error.code === 'auth/network-request-failed') errorKey = 'auth.errors.network_failed';
+      setFormError(errorKey);
     } finally {
       configureAuthLayoutAnimation(reduceMotion);
       setIsLoading(false);
@@ -759,23 +774,23 @@ const AuthScreen = ({ onGuestLogin, onReturnToGuest, navigation, route }) => {
       triggerHaptic("success");
     } catch (error) {
       if (error.code === 'auth/email-already-in-use') {
-        return showFieldErrors({ email: t('auth.errors.email_in_use', lang) });
+        return showFieldErrors({ email: 'auth.errors.email_in_use' });
       }
       if (error.code === 'auth/invalid-email') {
-        return showFieldErrors({ email: t('auth.errors.invalid_email', lang) });
+        return showFieldErrors({ email: 'auth.errors.invalid_email' });
       }
       if (error.code === 'auth/weak-password') {
-        return showFieldErrors({ password: getPasswordPolicyMessage(lang) });
+        return showFieldErrors({ password: 'auth.password_requirements' });
       }
       triggerHaptic("error");
-      let msg = t('auth.errors.signup_failed', lang);
-      if (error.code === 'auth/network-request-failed') msg = t('auth.errors.network_failed', lang);
-      if (error.code?.startsWith('account-email/')) msg = t('common.action_failed', lang);
+      let errorKey = 'auth.errors.signup_failed';
+      if (error.code === 'auth/network-request-failed') errorKey = 'auth.errors.network_failed';
+      if (error.code?.startsWith('account-email/')) errorKey = 'common.action_failed';
       if (error.code === 'account-email/too-many-requests') {
         setResendCooldown(60);
-        msg = t('auth.errors.too_many_requests', lang);
+        errorKey = 'auth.errors.too_many_requests';
       }
-      setFormError(msg);
+      setFormError(errorKey);
     } finally {
       configureAuthLayoutAnimation(reduceMotion);
       setIsLoading(false);
@@ -788,11 +803,11 @@ const AuthScreen = ({ onGuestLogin, onReturnToGuest, navigation, route }) => {
       return;
     }
     if (!trimmedEmail) {
-      showFieldErrors({ email: t('auth.forgot_password.req_email', lang) });
+      showFieldErrors({ email: 'auth.forgot_password.req_email' });
       return;
     }
     if (!validateEmail(trimmedEmail)) {
-      showFieldErrors({ email: t('auth.errors.invalid_email', lang) });
+      showFieldErrors({ email: 'auth.errors.invalid_email' });
       return;
     }
 
@@ -803,10 +818,10 @@ const AuthScreen = ({ onGuestLogin, onReturnToGuest, navigation, route }) => {
       await requestPasswordResetEmailForEmail({ email: trimmedEmail, lang });
       triggerHaptic("success");
       setPasswordResetCooldown(60);
-      setSuccessMessage(t('auth.forgot_password.success_msg', lang));
+      setSuccessMessage('auth.forgot_password.success_msg');
     } catch (error) {
       if (error.code === 'account-email/invalid-email') {
-        showFieldErrors({ email: t('auth.errors.invalid_email', lang) });
+        showFieldErrors({ email: 'auth.errors.invalid_email' });
         return;
       }
       triggerHaptic("error");
@@ -814,16 +829,17 @@ const AuthScreen = ({ onGuestLogin, onReturnToGuest, navigation, route }) => {
       if (isRateLimited) {
         setPasswordResetCooldown(60);
       }
-      setFormError(t(isRateLimited ? 'auth.errors.too_many_requests' : 'auth.errors.reset_failed', lang));
+      setFormError(isRateLimited ? 'auth.errors.too_many_requests' : 'auth.errors.reset_failed');
     } finally {
       setIsLoading(false);
     }
   };
 
-  const handleSocialAuthError = (error) => {
-    if (SOCIAL_AUTH_CANCEL_CODES.includes(error?.code)) return;
-    setFormError(t(error?.code === 'auth/network-request-failed' ? 'auth.errors.network_failed' : 'common.action_failed', lang));
-  };
+  const handleSocialAuthError = useCallback((error) => {
+    const errorKey = getSocialAuthErrorKey(error);
+    if (!errorKey) return;
+    setFormError(errorKey);
+  }, []);
 
   const handleCancelVerification = async () => {
     if (isLoading) return;
@@ -840,7 +856,7 @@ const AuthScreen = ({ onGuestLogin, onReturnToGuest, navigation, route }) => {
       setFormError('');
       setSuccessMessage('');
     } catch {
-      setFormError(t('common.action_failed', lang));
+      setFormError('common.action_failed');
     } finally {
       setIsLoading(false);
     }
@@ -863,13 +879,27 @@ const AuthScreen = ({ onGuestLogin, onReturnToGuest, navigation, route }) => {
         if (error.code === 'account-email/too-many-requests') {
           setResendCooldown(60);
         }
-        setFormError(t(error.code === 'account-email/too-many-requests'
+        setFormError(error.code === 'account-email/too-many-requests'
           ? 'auth.errors.too_many_requests'
-          : 'common.action_failed', lang));
+          : 'common.action_failed');
       } finally {
         setIsLoading(false);
       }
     }
+  };
+
+  const resolveMessage = (key) => {
+    if (!key) return '';
+    if (key === 'auth.password_requirements') return getPasswordPolicyMessage(lang);
+    return t(key, lang);
+  };
+  const resolvedFormError = resolveMessage(formError);
+  const resolvedSuccessMessage = resolveMessage(successMessage);
+  const resolvedFieldErrors = {
+    name: resolveMessage(fieldErrors.name),
+    email: resolveMessage(fieldErrors.email),
+    password: resolveMessage(fieldErrors.password),
+    terms: resolveMessage(fieldErrors.terms),
   };
 
   const currentConfigs = getIconConfig(vw, vh)[currentView] || getIconConfig(vw, vh).welcome;
@@ -913,7 +943,7 @@ const AuthScreen = ({ onGuestLogin, onReturnToGuest, navigation, route }) => {
             style={styles.resendButton}
             onPress={handleResendEmail}
           />
-          {!!formError && <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={[styles.errorText, { color: colors.dangerColor }]}>{formError}</Text>}
+          {!!resolvedFormError && <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={[styles.errorText, { color: colors.dangerColor }]}>{resolvedFormError}</Text>}
           <AppButton
             label={t('common.cancel', lang)}
             accessibilityLabel={t('common.cancel', lang)}
@@ -963,9 +993,10 @@ const AuthScreen = ({ onGuestLogin, onReturnToGuest, navigation, route }) => {
               textContentType="name"
               returnKeyType="next"
               onSubmitEditing={() => fieldRefs.email.current?.focus()}
-              error={fieldErrors.name}
+              error={resolvedFieldErrors.name}
               colors={colors}
               isDark={isDark}
+              reduceMotion={reduceMotion}
             />
           )}
           <InputField
@@ -979,9 +1010,10 @@ const AuthScreen = ({ onGuestLogin, onReturnToGuest, navigation, route }) => {
             textContentType="emailAddress"
             returnKeyType="next"
             onSubmitEditing={() => fieldRefs.password.current?.focus()}
-            error={fieldErrors.email}
+            error={resolvedFieldErrors.email}
             colors={colors}
             isDark={isDark}
+            reduceMotion={reduceMotion}
           />
           <InputField
             ref={fieldRefs.password}
@@ -1000,10 +1032,11 @@ const AuthScreen = ({ onGuestLogin, onReturnToGuest, navigation, route }) => {
             maxLength={MAX_PASSWORD_LENGTH}
             returnKeyType="go"
             onSubmitEditing={currentView === 'signin' ? handleSignIn : handleSignUp}
-            error={fieldErrors.password}
+            error={resolvedFieldErrors.password}
             hint={currentView === 'signup' ? getPasswordPolicyMessage(lang) : undefined}
             colors={colors}
             isDark={isDark}
+            reduceMotion={reduceMotion}
           >
             {currentView === 'signup' && (
               <PasswordStrengthBar password={password} isDark={isDark} />
@@ -1028,17 +1061,17 @@ const AuthScreen = ({ onGuestLogin, onReturnToGuest, navigation, route }) => {
             </TouchableOpacity>
           )}
 
-          <TermsCheckbox ref={termsRef} disabled={isLoading} acceptedTerms={acceptedTerms} onToggle={handleToggleTerms} error={fieldErrors.terms} colors={colors} lang={lang} onOpenDocument={openLegalDocument} />
+          <TermsCheckbox ref={termsRef} disabled={isLoading} acceptedTerms={acceptedTerms} onToggle={handleToggleTerms} error={resolvedFieldErrors.terms} colors={colors} lang={lang} onOpenDocument={openLegalDocument} />
 
-          {formError ? <FormErrorBox message={formError} colors={colors} /> : null}
+          {resolvedFormError ? <FormErrorBox message={resolvedFormError} colors={colors} /> : null}
 
-          {successMessage ? (
+          {resolvedSuccessMessage ? (
             <View
               accessibilityRole="alert"
               accessibilityLiveRegion="polite"
               style={styles.successBox}>
               <CheckCircle size={20} color="#10b981" weight="fill" />
-              <Text style={styles.successText}>{successMessage}</Text>
+              <Text style={styles.successText}>{resolvedSuccessMessage}</Text>
             </View>
           ) : null}
         </View>
@@ -1063,7 +1096,7 @@ const AuthScreen = ({ onGuestLogin, onReturnToGuest, navigation, route }) => {
       elements.push(
         <View key="social" style={styles.socialGroup}>
           <View style={{ opacity: acceptedTerms ? 1 : 0.6 }}>
-            <SocialAuthButtons disabled={isLoading} onBeforeAuth={() => beforeAuth()} onAuthError={handleSocialAuthError} />
+            <SocialAuthButtons disabled={isLoading} onBeforeAuth={beforeAuth} onAuthError={handleSocialAuthError} />
           </View>
           <View style={styles.footer}>
             <Text style={[styles.footerText, { color: colors.textColor2 }]}>
@@ -1092,7 +1125,8 @@ const AuthScreen = ({ onGuestLogin, onReturnToGuest, navigation, route }) => {
   }
 
   return (
-    <View style={[styles.container, { paddingLeft: insets.left, paddingRight: insets.right }]}>
+    <View style={[styles.container, { paddingLeft: insets.left, paddingRight: insets.right }]}
+      {...(currentView !== 'welcome' && currentView !== 'verify' ? edgeSwipeHandlers : undefined)}>
       {statusBar}
       <KeyboardAvoidingView behavior="padding" enabled={Platform.OS === 'ios'} style={styles.container}>
         
@@ -1139,9 +1173,9 @@ const AuthScreen = ({ onGuestLogin, onReturnToGuest, navigation, route }) => {
                 onToggleTerms={handleToggleTerms}
                 onTermsMissing={handleTermsMissing}
                 termsRef={termsRef}
-                termsError={fieldErrors.terms}
+                termsError={resolvedFieldErrors.terms}
                 isDark={isDark}
-                formError={formError}
+                formError={resolvedFormError}
                 onOpenLegalDocument={openLegalDocument}
                 notice={importNotice}
                 wide={supportsWideLayout && isWindowAtLeast(windowClass, 'expanded')}
@@ -1161,13 +1195,6 @@ const AuthScreen = ({ onGuestLogin, onReturnToGuest, navigation, route }) => {
           </View>
         </ScrollView>
         
-        {currentView !== 'welcome' && currentView !== 'verify' && (
-          <View 
-            style={styles.edgeSwipeArea} 
-            {...panResponder.panHandlers} 
-          />
-        )}
-
       </KeyboardAvoidingView>
     </View>
   );
@@ -1177,7 +1204,6 @@ const styles = StyleSheet.create({
   returnToGuest: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 14, borderRadius: 22, borderWidth: 1 },
   returnToGuestText: { flexShrink: 1, fontSize: 14, fontWeight: '700' },
   container: { flex: 1, overflow: 'hidden' },
-  edgeSwipeArea: { position: 'absolute', top: 0, bottom: 0, left: 0, width: 45, zIndex: 9999, elevation: 9999 },
   loadingWrapper: { flex: 1, justifyContent: 'center', alignItems: 'center' },
   backgroundIconWrapper: { position: 'absolute', top: 0, left: 0 },
   scrollContent: { flexGrow: 1, paddingHorizontal: 20, alignItems: 'center' },

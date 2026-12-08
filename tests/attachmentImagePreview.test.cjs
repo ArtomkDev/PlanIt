@@ -137,7 +137,19 @@ async function renderPreview(t, platform, options = {}) {
     '../ui/MorphingLoader': 'Loader', './AndroidPagerView': Pager,
     '../ui/GradientBackground': props => React.createElement(props.component, props),
     './StagedAttachmentImage': { __esModule: true, default: 'Thumbnail', AttachmentImageLoadingOverlay: 'ImageLoader' },
+    '../../config/layoutMetrics': {
+      getSafeBottomPadding: (bottomInset = 0, base = 16, insetExtra = 10) => {
+        const inset = Math.max(0, bottomInset || 0);
+        return inset > 0 ? inset + insetExtra : base;
+      },
+    },
     '../../utils/i18n': { t: key => key }, '../../utils/haptics': { triggerHaptic() {} },
+    '../../config/layoutMetrics': {
+      getSafeBottomPadding: (bottomInset = 0, base = 16, insetExtra = 10) => {
+        const inset = Math.max(0, bottomInset || 0);
+        return inset > 0 ? inset + insetExtra : base;
+      },
+    },
   };
   const loaded = new Module(filename, module);
   loaded.filename = filename;
@@ -202,6 +214,47 @@ async function renderPreview(t, platform, options = {}) {
     },
   };
 }
+
+test('web Escape closes the preview before the underlying sheet can handle it', async t => {
+  const originalDocument = global.document;
+  const listeners = [];
+  const sheetKeyDown = t.mock.fn();
+  listeners.push({ type: 'keydown', fn: sheetKeyDown, capture: false });
+  global.document = {
+    addEventListener: (type, fn, capture) => listeners.push({ type, fn, capture }),
+    removeEventListener: (type, fn, capture) => {
+      const index = listeners.findIndex(listener => listener.type === type && listener.fn === fn && listener.capture === capture);
+      if (index >= 0) listeners.splice(index, 1);
+    },
+  };
+
+  try {
+    const env = await renderPreview(t, 'web', { animate: true });
+    const event = {
+      key: 'Escape',
+      preventDefault: t.mock.fn(),
+      stopPropagation: t.mock.fn(),
+    };
+    await act(async () => {
+      // The sheet registered first. Document capture still runs before its bubble listener.
+      const keyListeners = listeners.filter(listener => listener.type === 'keydown');
+      const capture = keyListeners.filter(listener => listener.capture);
+      assert.equal(capture.length, 1);
+      capture[0].fn(event);
+      if (!event.stopPropagation.mock.callCount()) sheetKeyDown(event);
+    });
+    await env.advance(300);
+    assert.equal(event.preventDefault.mock.callCount(), 1);
+    assert.equal(event.stopPropagation.mock.callCount(), 1);
+    assert.equal(sheetKeyDown.mock.callCount(), 0);
+    assert.deepEqual(env.closed, [true]);
+
+    await env.update({ visible: false });
+    assert.deepEqual(listeners, [{ type: 'keydown', fn: sheetKeyDown, capture: false }]);
+  } finally {
+    global.document = originalDocument;
+  }
+});
 
 for (const platform of ['ios', 'android', 'web']) {
   test(`${platform}: close fades every gallery layer together and ignores late gesture cancellation`, async t => {
@@ -474,20 +527,67 @@ for (const platform of ['android', 'ios', 'web']) {
     assert.equal(preview.downloads.length, 1);
     assert.equal(preview.image().props.source.uri, 'file:///fresh/first.webp');
   });
+
+  test(`${platform}: replacing an open gallery starts a fresh session preload instead of stranding on a discarded promise`, async t => {
+    const remotePhoto = (id) => ({
+      id, name: `${id}.webp`, mimeType: 'image/webp', storagePath: `photos/${id}`,
+    });
+    const first = remotePhoto('first');
+    const second = remotePhoto('second');
+    const pendingById = new Map();
+    const preview = await renderPreview(t, platform, {
+      attachments: [first, second],
+      cacheState: (item) => new Promise(resolve => {
+        const list = pendingById.get(item.id) || [];
+        list.push(resolve);
+        pendingById.set(item.id, list);
+      }),
+    });
+    const initialResolvers = [...(pendingById.get('second') || [])];
+    // On iOS/web the neighbour preload starts immediately; on Android start a fresh session directly on second.
+    await preview.update({ attachment: second, attachments: [second] });
+    const sessionResolvers = pendingById.get('second') || [];
+    assert.ok(sessionResolvers.length > initialResolvers.length, 'the replacement session must start its own preload');
+
+    // Resolving the replacement session updates the active image; a late stale resolution from the first session is ignored.
+    const latestResolve = sessionResolvers.at(-1);
+    await act(async () => latestResolve({ status: 'local', uri: 'file:///fresh/second.webp' }));
+    assert.equal(preview.image('second').props.source.uri, 'file:///fresh/second.webp');
+    if (initialResolvers[0] && initialResolvers[0] !== latestResolve) {
+      await act(async () => initialResolvers[0]({ status: 'local', uri: 'file:///stale/second.webp' }));
+      assert.equal(preview.image('second').props.source.uri, 'file:///fresh/second.webp');
+    }
+  });
 }
 
-test('Android pager pages fill the native viewport and remain mounted while swiping', async t => {
-  const attachments = [photo('first'), photo('second'), photo('third'), photo('fourth')];
+test('Android pager pages fill the native viewport and window heavy image content around the active page', async t => {
+  const attachments = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth'].map(photo);
   const preview = await renderPreview(t, 'android', { attachments });
   const pager = () => preview.root().findByType('Pager');
+  const mountedImageIds = () => preview.root().findAllByType('ZoomImage').map(node => node.props.source.uri);
+  const pageKeys = () => pager().props.children.map(page => page.key);
+
+  assert.equal(pager().props.children.length, attachments.length);
+  const initialKeys = pageKeys();
   for (const page of pager().props.children) {
     assert.equal(page.props.collapsable, false);
     const style = flatten(page.props.style);
     assert.equal(style.width, '100%');
     assert.equal(style.height, '100%');
   }
+  assert.deepEqual(mountedImageIds(), [attachments[0].localUri, attachments[1].localUri]);
+
   await act(async () => pager().props.onPageSelected({ nativeEvent: { position: 3 } }));
+  assert.deepEqual(pageKeys(), initialKeys, 'pager page keys stay stable across swipes');
+  assert.deepEqual(mountedImageIds(), [attachments[2].localUri, attachments[3].localUri, attachments[4].localUri]);
   assert.ok(preview.image('fourth'));
+});
+
+test('Android pager windows directly around a non-zero initial index on open', async t => {
+  const attachments = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth'].map(photo);
+  const preview = await renderPreview(t, 'android', { attachments, initialIndex: 4 });
+  const mountedImageIds = preview.root().findAllByType('ZoomImage').map(node => node.props.source.uri);
+  assert.deepEqual(mountedImageIds, [attachments[3].localUri, attachments[4].localUri, attachments[5].localUri]);
 });
 
 test('iOS gallery pages keep their viewport dimensions after rotating the phone', async t => {

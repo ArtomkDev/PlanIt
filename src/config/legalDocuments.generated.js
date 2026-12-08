@@ -1400,11 +1400,11 @@ export const LEGAL_DOCUMENTS = {
     "navigationTitle": "Account Deletion",
     "summary": "Choose the path that matches your situation",
     "effectiveDateLabel": "Effective and last updated:",
-    "effectiveDate": "2026-07-24",
-    "effectiveDateDisplay": "July 24, 2026",
-    "version": "2.2",
+    "effectiveDate": "2026-12-06",
+    "effectiveDateDisplay": "December 6, 2026",
+    "version": "2.3",
     "type": "delete",
-    "effectiveDateLine": "Effective and last updated: July 24, 2026",
+    "effectiveDateLine": "Effective and last updated: December 6, 2026",
     "sourceFile": "content/legal/delete.mdx",
     "sections": [
       {
@@ -1413,11 +1413,11 @@ export const LEGAL_DOCUMENTS = {
         "blocks": [
           {
             "type": "bullet",
-            "text": "Email/password, Google, or Apple account with app access: use the in-app deletion flow and verify with a linked sign-in method. If Apple is linked, Apple verification is required so its authorization can be revoked."
+            "text": "Without the app (on this website): sign in to your PlanIt account in the deletion form above using email and password, Google, or Apple, then confirm permanent deletion. If Apple is linked, Apple verification is required so its authorization can be revoked."
           },
           {
             "type": "bullet",
-            "text": "No app access or support-assisted confirmation: send a verified email request. Support can investigate an incomplete deletion and check for provider-side residuals."
+            "text": "Inside the PlanIt app: open Settings, Account Settings, and Delete Account while signed in, verify with your linked sign-in method, and confirm permanent deletion."
           },
           {
             "type": "bullet",
@@ -1436,7 +1436,33 @@ export const LEGAL_DOCUMENTS = {
         ]
       },
       {
-        "title": "1. Delete an account in the app",
+        "title": "1. Delete an account on the website",
+        "kind": "section",
+        "blocks": [
+          {
+            "type": "bullet",
+            "text": "Open the account deletion page at planitflow.com/delete in any browser — the PlanIt app does not need to be installed."
+          },
+          {
+            "type": "bullet",
+            "text": "Sign in to the account you want to delete with your email and password, Google account, or Apple account. If you forgot your password, use the password reset option on the sign-in form first."
+          },
+          {
+            "type": "bullet",
+            "text": "If you were already signed in earlier or have Sign in with Apple linked, complete the recent verification prompt."
+          },
+          {
+            "type": "bullet",
+            "text": "Review the warning, check the confirmation box, and select Delete account permanently."
+          },
+          {
+            "type": "paragraph",
+            "text": "Website deletion uses the same server-side deletion pipeline as the app and requires recent Firebase authentication within the last five minutes. If Apple is linked to your account, Apple verification is required even when you signed in with email or Google so PlanIt can revoke the Apple access token before deleting your data."
+          }
+        ]
+      },
+      {
+        "title": "2. Delete an account in the app",
         "kind": "section",
         "blocks": [
           {
@@ -1469,15 +1495,15 @@ export const LEGAL_DOCUMENTS = {
           },
           {
             "type": "subheading",
-            "text": "How the current in-app flow works"
+            "text": "How automatic server-side deletion works"
           },
           {
             "type": "paragraph",
-            "text": "After verification, PlanIt creates a minimal irreversible deletion marker to block account access and start server-side cleanup. The server removes Firestore account data, owned shared schedules, Android restore credentials, and files under the account's Firebase Storage attachment path. The Firebase Authentication account is deleted after the required cloud steps succeed. The server can retry failed cloud steps after you close the app."
+            "text": "After verification on the website or in the app, PlanIt creates a minimal irreversible deletion marker to block account access immediately and start server-side cleanup. The server revokes active sessions and removes Firestore account data, owned shared schedules, Android restore credentials, and files under the account's Firebase Storage attachment path. The Firebase Authentication account is deleted after the required cloud steps succeed. The server automatically retries any failed cloud steps after you close the page or app."
           },
           {
             "type": "paragraph",
-            "text": "On the current device, PlanIt also attempts to clear the signed-in schedule cache, attachment cache, scheduled notifications, and widget schedule snapshot. This does not erase Guest Mode content, downloaded/exported files, another device's local storage, or recipient-controlled copies."
+            "text": "When started from the app, PlanIt also attempts to clear the current device's signed-in schedule cache, attachment cache, scheduled notifications, and widget schedule snapshot. Deletion does not remotely erase Guest Mode content, downloaded/exported files, another device's local storage, or recipient-controlled copies."
           },
           {
             "type": "subheading",
@@ -1485,77 +1511,17 @@ export const LEGAL_DOCUMENTS = {
           },
           {
             "type": "paragraph",
-            "text": "On web, PlanIt asks Firebase to revoke the Apple access token obtained during reauthentication before deletion starts. Native iOS returns an authorization code whose secure exchange requires a trusted server-side Apple credential. PlanIt sends that code to its configured secure revocation endpoint and does not begin deleting PlanIt data unless revocation is confirmed. If revocation cannot be confirmed, retry or contact support. You may separately remove PlanIt from your Apple ID sign-in settings, but that action alone does not delete the PlanIt account. Do not send an authorization code or token by email."
+            "text": "On the website and in the web app, PlanIt asks Firebase to revoke the Apple access token obtained during sign-in or reauthentication before deletion starts. Native iOS returns an authorization code whose secure exchange requires a trusted server-side Apple credential. PlanIt sends that code to its configured secure revocation endpoint and does not begin deleting PlanIt data unless revocation is confirmed. If revocation cannot be confirmed, retry the verification flow. You may separately remove PlanIt from your Apple ID sign-in settings, but that action alone does not delete the PlanIt account."
           }
         ]
       },
       {
-        "title": "2. Request deletion by email",
+        "title": "3. What deletion covers",
         "kind": "section",
         "blocks": [
           {
             "type": "paragraph",
-            "text": "Send the request from the email address linked to your PlanIt account whenever possible. For Sign in with Apple, this may be an Apple private-relay address. If you cannot access that address, explain the situation; we will use a reasonable alternative verification method where possible rather than automatically rejecting the request."
-          },
-          {
-            "type": "paragraph",
-            "text": "Email planit.app.support@gmail.com"
-          },
-          {
-            "type": "paragraph",
-            "text": "Your request should include:"
-          },
-          {
-            "type": "bullet",
-            "text": "the email address linked to PlanIt;"
-          },
-          {
-            "type": "bullet",
-            "text": "your sign-in method (email, Google, or Apple);"
-          },
-          {
-            "type": "bullet",
-            "text": "a clear request to delete the account and associated data;"
-          },
-          {
-            "type": "bullet",
-            "text": "known share codes or attachment details if you want us to locate residual records; and"
-          },
-          {
-            "type": "bullet",
-            "text": "an explanation if you cannot write from the linked email address."
-          },
-          {
-            "type": "paragraph",
-            "text": "Do not send your password, authentication token, full payment-card details, or an identity document unless we specifically explain why proportionate identity evidence is legally and operationally necessary."
-          }
-        ]
-      },
-      {
-        "title": "3. Verification and timing",
-        "kind": "section",
-        "blocks": [
-          {
-            "type": "paragraph",
-            "text": "Verification protects your account from malicious deletion requests. We normally verify control of the linked email address and may ask for limited account information that only the account holder is likely to know. We use verification information only to process and document the request."
-          },
-          {
-            "type": "paragraph",
-            "text": "We will acknowledge a valid request and aim to complete it without undue delay, generally within 30 days. Where the GDPR applies, we respond within one month unless a permitted extension is necessary because of complexity or the number of requests; if so, we will notify you within the initial month and explain the extension. Other laws may require a different period."
-          },
-          {
-            "type": "paragraph",
-            "text": "If we cannot verify the request or must retain limited data, we will explain the reason and available complaint options where required by law."
-          }
-        ]
-      },
-      {
-        "title": "4. What deletion covers",
-        "kind": "section",
-        "blocks": [
-          {
-            "type": "paragraph",
-            "text": "Subject to successful verification and applicable legal exceptions, a comprehensive request is intended to cover:"
+            "text": "Subject to applicable legal exceptions, account deletion removes:"
           },
           {
             "type": "bullet",
@@ -1571,11 +1537,11 @@ export const LEGAL_DOCUMENTS = {
           },
           {
             "type": "bullet",
-            "text": "cloud attachments and related Firebase Storage metadata that can be located under the account; and"
+            "text": "cloud attachments and related Firebase Storage metadata stored under the account; and"
           },
           {
             "type": "bullet",
-            "text": "active, expired, or stored shared-schedule records that can be located by owner ID or supplied share code."
+            "text": "active, expired, or stored shared-schedule records owned by the account."
           },
           {
             "type": "paragraph",
@@ -1583,12 +1549,12 @@ export const LEGAL_DOCUMENTS = {
           },
           {
             "type": "paragraph",
-            "text": "We may retain the minimum information needed to comply with law, resolve or defend legal claims, prevent fraud or repeated abuse, and document that a rights request was completed. Such retained data will not be used to continue the deleted account."
+            "text": "We may retain the minimum information needed to comply with law, resolve or defend legal claims, prevent fraud or repeated abuse, and document compliance with applicable privacy laws. Such retained data will not be used to continue the deleted account."
           }
         ]
       },
       {
-        "title": "5. What cannot be erased remotely",
+        "title": "4. What cannot be erased remotely",
         "kind": "section",
         "blocks": [
           {
@@ -1618,7 +1584,7 @@ export const LEGAL_DOCUMENTS = {
         ]
       },
       {
-        "title": "6. Clear local or Guest Mode data",
+        "title": "5. Clear local or Guest Mode data",
         "kind": "section",
         "blocks": [
           {
@@ -1667,12 +1633,12 @@ export const LEGAL_DOCUMENTS = {
           },
           {
             "type": "paragraph",
-            "text": "Guest Mode does not create a PlanIt cloud account, so support cannot remotely identify or erase the guest schedule stored on your device. Clearing app/browser data and uninstalling are the deletion method for that content. Technical data already held by advertising, analytics, crash, hosting, update, or network providers follows the rules described in the Privacy Policy."
+            "text": "Guest Mode does not create a PlanIt cloud account, so PlanIt cannot remotely identify or erase the guest schedule stored on your device. Clearing app/browser data and uninstalling are the deletion method for that content. Technical data already held by advertising, analytics, crash, hosting, update, or network providers follows the rules described in the Privacy Policy."
           }
         ]
       },
       {
-        "title": "7. After deletion",
+        "title": "6. After deletion",
         "kind": "section",
         "blocks": [
           {
@@ -1682,16 +1648,16 @@ export const LEGAL_DOCUMENTS = {
         ]
       },
       {
-        "title": "8. Contact and complaints",
+        "title": "7. Privacy questions and complaints",
         "kind": "section",
         "blocks": [
           {
             "type": "paragraph",
-            "text": "PlanIt deletion contact: planit.app.support@gmail.com Recommended subject: PlanIt Account and Data Deletion Request"
+            "text": "Privacy contact: planit.app.support@gmail.com"
           },
           {
             "type": "paragraph",
-            "text": "If you believe a request was mishandled, reply to the support thread with the details. You may also complain to the data-protection authority where you live or work. EEA authorities are listed by the European Data Protection Board (https://www.edpb.europa.eu/about-edpb/our-members_en); in Ukraine, the relevant supervisory body is the Ukrainian Parliament Commissioner for Human Rights (https://ombudsman.gov.ua/)."
+            "text": "Use this contact for privacy inquiries or data-protection complaints. You may also lodge a complaint with the data-protection authority where you live or work. EEA authorities are listed by the European Data Protection Board (https://www.edpb.europa.eu/about-edpb/our-members_en); in Ukraine, the relevant supervisory body is the Ukrainian Parliament Commissioner for Human Rights (https://ombudsman.gov.ua/)."
           },
           {
             "type": "paragraph",
@@ -3675,12 +3641,12 @@ export const LEGAL_DOCUMENTS_UK = {
     "navigationTitle": "Видалення облікового запису",
     "summary": "Виберіть спосіб, що відповідає вашій ситуації",
     "effectiveDateLabel": "Дата набрання чинності та останнього оновлення:",
-    "effectiveDate": "2026-07-24",
-    "effectiveDateDisplay": "24 липня 2026 року",
-    "version": "2.2",
-    "translationSourceHash": "2f0b8afd0339cc4edd0a1d498e8911ccdfced99ced531f9f8a7c56384f8d0f62",
+    "effectiveDate": "2026-12-06",
+    "effectiveDateDisplay": "6 грудня 2026 року",
+    "version": "2.3",
+    "translationSourceHash": "73d6649d8fff616b226a28b0af1b8400326bf0088c677c44ec6850926db9a59b",
     "type": "delete",
-    "effectiveDateLine": "Дата набрання чинності та останнього оновлення: 24 липня 2026 року",
+    "effectiveDateLine": "Дата набрання чинності та останнього оновлення: 6 грудня 2026 року",
     "sourceFile": "content/legal/uk/delete.mdx",
     "sections": [
       {
@@ -3689,11 +3655,11 @@ export const LEGAL_DOCUMENTS_UK = {
         "blocks": [
           {
             "type": "bullet",
-            "text": "Обліковий запис з електронною поштою та паролем, Google або Apple, якщо є доступ до застосунку: скористайтеся видаленням у застосунку та підтвердьте особу через пов’язаний спосіб входу. Якщо пов’язано Apple, потрібне підтвердження через Apple, щоб відкликати наданий дозвіл."
+            "text": "Без застосунку (на цьому сайті): увійдіть у свій акаунт PlanIt у формі видалення вище за допомогою електронної пошти й пароля, Google або Apple, а потім підтвердьте незворотне видалення. Якщо пов’язано Apple, потрібне підтвердження через Apple, щоб відкликати наданий дозвіл."
           },
           {
             "type": "bullet",
-            "text": "Немає доступу до застосунку або потрібна допомога служби підтримки: надішліть запит електронною поштою та підтвердьте особу. Підтримка може дослідити незавершене видалення та перевірити залишкові дані у постачальників послуг."
+            "text": "У застосунку PlanIt: відкрийте «Налаштування» → «Налаштування акаунта» → «Видалити акаунт», підтвердьте особу через пов’язаний спосіб входу та підтвердьте незворотне видалення."
           },
           {
             "type": "bullet",
@@ -3712,7 +3678,33 @@ export const LEGAL_DOCUMENTS_UK = {
         ]
       },
       {
-        "title": "1. Видалення облікового запису в застосунку",
+        "title": "1. Видалення облікового запису на сайті",
+        "kind": "section",
+        "blocks": [
+          {
+            "type": "bullet",
+            "text": "Відкрийте сторінку видалення акаунта за адресою planitflow.com/delete у будь-якому браузері — встановлювати застосунок PlanIt не потрібно."
+          },
+          {
+            "type": "bullet",
+            "text": "Увійдіть в акаунт, який потрібно видалити, за допомогою електронної пошти й пароля, облікового запису Google або Apple. Якщо пароль забуто, скористайтеся відновленням пароля у формі входу."
+          },
+          {
+            "type": "bullet",
+            "text": "Якщо вхід було виконано раніше або до акаунта прив’язано «Вхід з Apple», пройдіть повторне підтвердження особи."
+          },
+          {
+            "type": "bullet",
+            "text": "Прочитайте попередження, поставте позначку підтвердження та натисніть «Видалити акаунт назавжди»."
+          },
+          {
+            "type": "paragraph",
+            "text": "Видалення на сайті використовує той самий серверний механізм очищення, що й застосунок, і вимагає нещодавньої автентифікації Firebase протягом останніх п’яти хвилин. Якщо до акаунта прив’язано Apple, підтвердження через Apple потрібне навіть після входу через пошту або Google, щоб PlanIt міг відкликати токен доступу Apple перед видаленням даних."
+          }
+        ]
+      },
+      {
+        "title": "2. Видалення облікового запису в застосунку",
         "kind": "section",
         "blocks": [
           {
@@ -3745,15 +3737,15 @@ export const LEGAL_DOCUMENTS_UK = {
           },
           {
             "type": "subheading",
-            "text": "Як працює поточна процедура видалення"
+            "text": "Як працює автоматичне серверне видалення"
           },
           {
             "type": "paragraph",
-            "text": "Після підтвердження особи PlanIt створює незворотний запис про видалення з мінімальним набором даних. Він блокує доступ до акаунта й запускає очищення на сервері. Сервер видаляє дані акаунта з Firestore, поширені розклади, ключі відновлення Android та файли в каталозі вкладень Firebase Storage. Запис Firebase Authentication видаляється після завершення обов’язкових хмарних операцій. Сервер може повторити невдалі кроки після того, як ви закриєте застосунок."
+            "text": "Після підтвердження на сайті або в застосунку PlanIt створює незворотний запис про видалення з мінімальним набором даних. Він одразу блокує доступ до акаунта й запускає очищення на сервері. Сервер відкликає активні сеанси та видаляє дані акаунта з Firestore, поширені розклади, ключі відновлення Android і файли в каталозі вкладень Firebase Storage. Запис Firebase Authentication видаляється після завершення обов’язкових хмарних операцій. Сервер автоматично повторить невдалі кроки після того, як ви закриєте сторінку або застосунок."
           },
           {
             "type": "paragraph",
-            "text": "На поточному пристрої PlanIt також намагається очистити кеш розкладів облікового запису, кеш вкладень, заплановані сповіщення та знімок розкладу віджета. Це не видаляє вміст гостьового режиму, завантажені або експортовані файли, локальне сховище іншого пристрою чи копії під контролем одержувачів."
+            "text": "Під час запуску із застосунку PlanIt також намагається очистити на поточному пристрої кеш розкладів облікового запису, кеш вкладень, заплановані сповіщення та знімок розкладу віджета. Видалення не стирає віддалено вміст гостьового режиму, завантажені або експортовані файли, локальне сховище іншого пристрою чи копії під контролем одержувачів."
           },
           {
             "type": "subheading",
@@ -3761,77 +3753,17 @@ export const LEGAL_DOCUMENTS_UK = {
           },
           {
             "type": "paragraph",
-            "text": "У вебверсії перед початком видалення PlanIt просить Firebase відкликати токен доступу Apple, отриманий під час повторної автентифікації. Нативна версія iOS повертає код авторизації, безпечний обмін якого потребує довірених серверних облікових даних Apple. PlanIt надсилає цей код на налаштовану захищену серверну адресу відкликання й не починає видаляти дані PlanIt, доки відкликання не підтверджено. Якщо його не вдалося підтвердити, повторіть спробу або зверніться до підтримки. Ви можете окремо прибрати PlanIt у налаштуваннях входу Apple ID, але лише ця дія не видаляє обліковий запис PlanIt. Не надсилайте код авторизації чи токен електронною поштою."
+            "text": "На сайті та у вебверсії перед початком видалення PlanIt просить Firebase відкликати токен доступу Apple, отриманий під час входу або повторної автентифікації. Нативна версія iOS повертає код авторизації, безпечний обмін якого потребує довірених серверних облікових даних Apple. PlanIt надсилає цей код на налаштовану захищену серверну адресу відкликання й не починає видаляти дані PlanIt, доки відкликання не підтверджено. Якщо його не вдалося підтвердити, повторіть процедуру підтвердження. Ви можете окремо прибрати PlanIt у налаштуваннях входу Apple ID, але лише ця дія не видаляє обліковий запис PlanIt."
           }
         ]
       },
       {
-        "title": "2. Запит на видалення електронною поштою",
+        "title": "3. Що охоплює видалення",
         "kind": "section",
         "blocks": [
           {
             "type": "paragraph",
-            "text": "За можливості надішліть запит з адреси, пов’язаної з вашим обліковим записом PlanIt. Для входу з Apple це може бути приватна адреса ретрансляції Apple. Якщо доступу до неї немає, поясніть ситуацію: за можливості ми використаємо розумний альтернативний спосіб перевірки, а не відхилимо запит автоматично."
-          },
-          {
-            "type": "paragraph",
-            "text": "Електронна пошта: planit.app.support@gmail.com"
-          },
-          {
-            "type": "paragraph",
-            "text": "У запиті зазначте:"
-          },
-          {
-            "type": "bullet",
-            "text": "електронну адресу, пов’язану з PlanIt;"
-          },
-          {
-            "type": "bullet",
-            "text": "спосіб входу: електронна пошта, Google або Apple;"
-          },
-          {
-            "type": "bullet",
-            "text": "чітке прохання видалити обліковий запис і пов’язані дані;"
-          },
-          {
-            "type": "bullet",
-            "text": "відомі коди поширення або відомості про вкладення, якщо потрібно знайти залишкові записи;"
-          },
-          {
-            "type": "bullet",
-            "text": "пояснення, якщо не можете написати з пов’язаної адреси."
-          },
-          {
-            "type": "paragraph",
-            "text": "Не надсилайте пароль, токен автентифікації, повні реквізити платіжної картки чи документ, що посвідчує особу, якщо ми окремо не пояснили, чому пропорційне підтвердження особи потрібне з юридичних та операційних причин."
-          }
-        ]
-      },
-      {
-        "title": "3. Перевірка особи та строки",
-        "kind": "section",
-        "blocks": [
-          {
-            "type": "paragraph",
-            "text": "Перевірка захищає обліковий запис від зловмисних запитів на видалення. Зазвичай ми перевіряємо контроль над пов’язаною електронною адресою та можемо попросити обмежені відомості про обліковий запис, які, найімовірніше, знає лише його власник. Відомості для перевірки використовуються лише для опрацювання та документування запиту."
-          },
-          {
-            "type": "paragraph",
-            "text": "Ми підтвердимо отримання належного запиту й прагнемо виконати його без невиправданої затримки, зазвичай протягом 30 днів. Якщо застосовується GDPR, ми відповідаємо протягом одного місяця, крім випадків дозволеного продовження через складність або кількість запитів; тоді повідомимо про це протягом першого місяця та пояснимо причину продовження. Інше законодавство може встановлювати інший строк."
-          },
-          {
-            "type": "paragraph",
-            "text": "Якщо ми не можемо перевірити запит або повинні зберегти обмежені дані, пояснимо причину й доступні способи оскарження, коли цього вимагає закон."
-          }
-        ]
-      },
-      {
-        "title": "4. Що охоплює видалення",
-        "kind": "section",
-        "blocks": [
-          {
-            "type": "paragraph",
-            "text": "За умови успішного підтвердження особи та з урахуванням передбачених законом винятків повний запит має охоплювати:"
+            "text": "З урахуванням передбачених законом винятків видалення облікового запису охоплює:"
           },
           {
             "type": "bullet",
@@ -3847,11 +3779,11 @@ export const LEGAL_DOCUMENTS_UK = {
           },
           {
             "type": "bullet",
-            "text": "хмарні вкладення й пов’язані метадані Firebase Storage, які можна знайти в обліковому записі;"
+            "text": "хмарні вкладення й пов’язані метадані Firebase Storage, збережені в обліковому записі;"
           },
           {
             "type": "bullet",
-            "text": "активні, прострочені або збережені записи поширених розкладів, які можна знайти за ідентифікатором власника чи наданим кодом поширення."
+            "text": "активні, прострочені або збережені записи поширених розкладів, що належать цьому обліковому запису."
           },
           {
             "type": "paragraph",
@@ -3859,12 +3791,12 @@ export const LEGAL_DOCUMENTS_UK = {
           },
           {
             "type": "paragraph",
-            "text": "Ми можемо зберігати мінімум відомостей, необхідних для дотримання законодавства, врегулювання або захисту від правових вимог, запобігання шахрайству чи повторним зловживанням і підтвердження виконання запиту щодо прав. Такі дані не використовуватимуться для продовження роботи видаленого облікового запису."
+            "text": "Ми можемо зберігати мінімум відомостей, необхідних для дотримання законодавства, врегулювання або захисту від правових вимог, запобігання шахрайству чи повторним зловживанням і підтвердження дотримання вимог законодавства про захист даних. Такі дані не використовуватимуться для продовження роботи видаленого облікового запису."
           }
         ]
       },
       {
-        "title": "5. Що неможливо видалити віддалено",
+        "title": "4. Що неможливо видалити віддалено",
         "kind": "section",
         "blocks": [
           {
@@ -3894,7 +3826,7 @@ export const LEGAL_DOCUMENTS_UK = {
         ]
       },
       {
-        "title": "6. Очищення локальних даних або гостьового режиму",
+        "title": "5. Очищення локальних даних або гостьового режиму",
         "kind": "section",
         "blocks": [
           {
@@ -3943,12 +3875,12 @@ export const LEGAL_DOCUMENTS_UK = {
           },
           {
             "type": "paragraph",
-            "text": "Гостьовий режим не створює хмарного облікового запису PlanIt, тому підтримка не може віддалено визначити або стерти гостьовий розклад на вашому пристрої. Для видалення такого вмісту очистьте дані застосунку чи браузера та видаліть застосунок. Технічні дані, які вже перебувають у постачальників реклами, аналітики, звітів про збої, хостингу, оновлень або мережевих послуг, обробляються за правилами Політики конфіденційності."
+            "text": "Гостьовий режим не створює хмарного облікового запису PlanIt, тому PlanIt не може віддалено визначити або стерти гостьовий розклад на вашому пристрої. Для видалення такого вмісту очистьте дані застосунку чи браузера та видаліть застосунок. Технічні дані, які вже перебувають у постачальників реклами, аналітики, звітів про збої, хостингу, оновлень або мережевих послуг, обробляються за правилами Політики конфіденційності."
           }
         ]
       },
       {
-        "title": "7. Після видалення",
+        "title": "6. Після видалення",
         "kind": "section",
         "blocks": [
           {
@@ -3958,16 +3890,16 @@ export const LEGAL_DOCUMENTS_UK = {
         ]
       },
       {
-        "title": "8. Контакти та скарги",
+        "title": "7. Питання щодо приватності та скарги",
         "kind": "section",
         "blocks": [
           {
             "type": "paragraph",
-            "text": "Контакт PlanIt із питань видалення: planit.app.support@gmail.com Рекомендована тема листа: PlanIt Account and Data Deletion Request"
+            "text": "Контакт із питань приватності: planit.app.support@gmail.com"
           },
           {
             "type": "paragraph",
-            "text": "Якщо ви вважаєте, що запит опрацьовано неналежно, відповідайте в листуванні з підтримкою та наведіть подробиці. Ви також можете подати скаргу органу захисту даних за місцем проживання чи роботи. Перелік органів ЄЕЗ оприлюднено Європейською радою із захисту даних (https://www.edpb.europa.eu/about-edpb/our-members_en); в Україні відповідним наглядовим органом є Уповноважений Верховної Ради України з прав людини (https://ombudsman.gov.ua/)."
+            "text": "Використовуйте цю адресу для запитань щодо приватності або скарг стосовно обробки даних. Ви також можете подати скаргу органу захисту даних за місцем проживання чи роботи. Перелік органів ЄЕЗ оприлюднено Європейською радою із захисту даних (https://www.edpb.europa.eu/about-edpb/our-members_en); в Україні відповідним наглядовим органом є Уповноважений Верховної Ради України з прав людини (https://ombudsman.gov.ua/)."
           },
           {
             "type": "paragraph",

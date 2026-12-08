@@ -467,7 +467,8 @@ test('all session choices stay disabled until the legal checkbox is explicitly s
   const calls = [], documents = [];
   const Component = load('src/components/schedule/SharedScheduleAccessSheet.jsx', {
     '../ui/AppButton': 'Button',
-    'react-native': native,
+    'react-native': { ...native, useWindowDimensions: () => ({ width: 390, height: 844 }) },
+    'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) },
     '../ui/BottomSheet': { __esModule: true, default: 'Sheet', SheetScrollView: 'Scroll' },
     'phosphor-react-native': { CheckSquare: 'Check', Square: 'Square' },
     '../../utils/haptics': { triggerHaptic() {} },

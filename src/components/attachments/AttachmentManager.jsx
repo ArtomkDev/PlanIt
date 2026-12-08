@@ -112,10 +112,32 @@ export default function AttachmentManager({
     [normalizedFileLibrary]
   );
 
+  const mountedRef = useRef(true);
+  const latestAttachmentsRef = useRef(normalizedAttachments);
+  const latestFileLibraryRef = useRef(normalizedFileLibrary);
+  const displayAttachmentsRef = useRef(displayAttachments);
+  latestAttachmentsRef.current = normalizedAttachments;
+  latestFileLibraryRef.current = normalizedFileLibrary;
+  displayAttachmentsRef.current = displayAttachments;
+  useEffect(() => () => { mountedRef.current = false; }, []);
+
+  const displayAttachmentsCacheKey = useMemo(() => (
+    displayAttachments
+      .map((attachment) => [
+        attachment?.id || "",
+        attachment?.cacheKey || "",
+        attachment?.cloudRevision || "",
+        attachment?.storagePath || "",
+        attachment?.localUri || "",
+      ].join("|"))
+      .join("\n")
+  ), [displayAttachments]);
+
   const refreshAttachmentCacheState = useCallback(async (attachment) => {
     if (!attachment?.id) return;
     try {
       const nextState = await getAttachmentCacheState(attachment);
+      if (!mountedRef.current) return;
       setCacheStates((prev) => ({
         ...prev,
         [attachment.id]: nextState,
@@ -125,10 +147,11 @@ export default function AttachmentManager({
 
   useEffect(() => {
     let active = true;
+    const targets = displayAttachmentsRef.current;
 
     const loadCacheStates = async () => {
       const entries = await Promise.all(
-        displayAttachments.map(async (attachment) => {
+        targets.map(async (attachment) => {
           try {
             return [attachment.id, await getAttachmentCacheState(attachment)];
           } catch (error) {
@@ -145,7 +168,7 @@ export default function AttachmentManager({
     return () => {
       active = false;
     };
-  }, [displayAttachments]);
+  }, [displayAttachmentsCacheKey]);
 
   useEffect(() => {
     if (!renamingAttachmentId) return;
@@ -157,7 +180,7 @@ export default function AttachmentManager({
   }, [normalizedAttachments, renamingAttachmentId]);
 
   const updateUploadState = (nextState) => {
-    setInternalUploadState(nextState);
+    if (mountedRef.current) setInternalUploadState(nextState);
     onUploadStateChange?.(nextState);
   };
 
@@ -171,12 +194,29 @@ export default function AttachmentManager({
   };
 
   const addPickedAttachments = async (result) => {
+    if (!mountedRef.current) return;
     setErrorFromResult(result?.errors);
     const pickedAttachments = result?.attachments || [];
     if (!pickedAttachments.length) return;
 
-    const baseAttachments = normalizedAttachments;
-    onChange?.([...baseAttachments, ...pickedAttachments]);
+    const targetStorageMode = userId ? storageMode : "local";
+    if (onFileLibraryChange && storageLimitBytes > 0 && targetStorageMode === "cloud") {
+      const currentCloudUsed = getAttachmentLibraryUsage(latestFileLibraryRef.current);
+      const nonImageBytes = pickedAttachments.reduce((sum, item) => (
+        item?.kind === "image" ? sum : sum + Math.max(0, Number(item?.size) || 0)
+      ), 0);
+      if (currentCloudUsed >= storageLimitBytes || currentCloudUsed + nonImageBytes > storageLimitBytes) {
+        const limitError = new Error("storage_limit_reached");
+        limitError.attachmentCode = "storage_limit_reached";
+        const formattedError = formatAttachmentError(limitError, lang);
+        triggerHaptic("error");
+        setLocalError(formattedError);
+        return;
+      }
+    }
+
+    const pickedIds = new Set(pickedAttachments.map((item) => item.id));
+    onChange?.([...latestAttachmentsRef.current, ...pickedAttachments]);
     const attachmentProgress = {};
     const updateAttachmentProgress = (attachment, progress) => {
       attachmentProgress[attachment.id] = progress;
@@ -187,15 +227,25 @@ export default function AttachmentManager({
       updateUploadState({ uploading: true, attachmentId: null, progress: 0, error: "" });
       const uploadedAttachments = await storeAttachmentDrafts(pickedAttachments, {
         userId,
-        storageMode: userId ? storageMode : "local",
+        storageMode: targetStorageMode,
         onAttachmentStart: (attachment) => updateAttachmentProgress(attachment, 0),
         onAttachmentProgress: updateAttachmentProgress,
       });
 
+      if (!mountedRef.current) {
+        await deleteStoredAttachments(uploadedAttachments).catch(() => {});
+        updateUploadState({ uploading: false });
+        return;
+      }
+
+      const currentFileLibrary = latestFileLibraryRef.current;
+      const currentCloudUsed = getAttachmentLibraryUsage(currentFileLibrary);
+      const addedCloudUsage = getAttachmentLibraryUsage(uploadedAttachments);
       if (
         onFileLibraryChange
         && storageLimitBytes > 0
-        && cloudStorageUsed + getAttachmentLibraryUsage(uploadedAttachments) > storageLimitBytes
+        && addedCloudUsage > 0
+        && currentCloudUsed + addedCloudUsage > storageLimitBytes
       ) {
         await deleteStoredAttachments(uploadedAttachments);
         const limitError = new Error("storage_limit_reached");
@@ -203,31 +253,34 @@ export default function AttachmentManager({
         throw limitError;
       }
 
+      const remainingAttachments = latestAttachmentsRef.current.filter((item) => !pickedIds.has(item.id));
       onUploadedAttachments?.(uploadedAttachments);
       if (onFileLibraryChange) {
-        const nextLibrary = upsertAttachmentLibraryFiles(normalizedFileLibrary, uploadedAttachments);
+        const nextLibrary = upsertAttachmentLibraryFiles(currentFileLibrary, uploadedAttachments);
         onFileLibraryChange(nextLibrary);
         onChange?.([
-          ...baseAttachments,
+          ...remainingAttachments,
           ...uploadedAttachments.map((attachment) => createAttachmentReference(attachment)),
         ]);
       } else {
-        onChange?.([...baseAttachments, ...uploadedAttachments]);
+        onChange?.([...remainingAttachments, ...uploadedAttachments]);
       }
-      uploadedAttachments.forEach(refreshAttachmentCacheState);
+      if (mountedRef.current) uploadedAttachments.forEach(refreshAttachmentCacheState);
       updateUploadState({ uploading: false });
       triggerHaptic("success");
     } catch (error) {
       const formattedError = formatAttachmentError(error, lang);
       triggerHaptic("error");
-      onChange?.(baseAttachments);
+      if (mountedRef.current) {
+        onChange?.(latestAttachmentsRef.current.filter((item) => !pickedIds.has(item.id)));
+        setLocalError(formattedError);
+      }
       updateUploadState({
         uploading: false,
         attachmentId: null,
         progress: 0,
         error: formattedError,
       });
-      setLocalError(formattedError);
     }
   };
 
@@ -283,7 +336,7 @@ export default function AttachmentManager({
   };
 
   const saveRenamedAttachment = (attachment) => {
-    if (!attachment?.id) return;
+    if (disabled || activeUploadState?.uploading || !attachment?.id) return;
 
     const renamedAttachment = renameAttachmentDisplayName(attachment, renameValue);
     if (attachment.fileId && onFileLibraryChange) {
@@ -464,7 +517,7 @@ export default function AttachmentManager({
             <>
               <TouchableOpacity
                 activeOpacity={0.7}
-                disabled={isUploading || disabled}
+                disabled={isUploading || activeUploadState?.uploading || disabled}
                 onPress={(event) => {
                   event?.stopPropagation?.();
                   saveRenamedAttachment(attachment);
@@ -472,7 +525,7 @@ export default function AttachmentManager({
                 style={styles.iconButton}
                 accessibilityRole="button"
                 accessibilityLabel={t("attachments.rename_save", lang)}
-                accessibilityState={{ disabled: isUploading || disabled }} aria-disabled={isUploading || disabled}
+                accessibilityState={{ disabled: isUploading || activeUploadState?.uploading || disabled }} aria-disabled={isUploading || activeUploadState?.uploading || disabled}
               >
                 <Check size={18} color={themeColors.accentTextColor} weight="bold" />
               </TouchableOpacity>

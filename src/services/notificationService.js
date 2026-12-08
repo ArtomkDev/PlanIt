@@ -14,6 +14,8 @@ import {
   onSnapshot,
   orderBy,
   query,
+  runTransaction,
+  serverTimestamp,
   Timestamp,
   updateDoc,
   where,
@@ -28,7 +30,7 @@ import {
   NOTIFICATION_TYPES,
 } from "../config/notificationTypes";
 import { t, normalizeLanguage } from "../utils/i18n";
-import { buildLessonOccurrences } from "../utils/scheduleTime";
+import { buildLessonOccurrences, formatLocalDateKey, timestampToMs } from "../utils/scheduleTime";
 import { formatDurationLabel, formatLessonLocation } from "../utils/scheduleDisplay";
 import {
   getDailySummarySettings,
@@ -71,6 +73,7 @@ let launchNotificationUrl;
 let launchResponseKey = null;
 let localNotificationQueue = Promise.resolve();
 let notificationFeed = null;
+let pendingFeedClears = 0;
 const notificationFeedListeners = new Set();
 
 const runLocalNotificationOperation = (operation) => {
@@ -97,18 +100,9 @@ const notificationsCollection = (userId) => collection(db, "users", userId, "not
 const devicesCollection = (userId) => collection(db, "users", userId, "devices");
 
 const nowTimestamp = () => Timestamp.now();
-const timestampToMs = (value) => {
-  if (!value) return null;
-  if (typeof value === "number") return value;
-  if (typeof value === "string") {
-    const parsed = Date.parse(value);
-    return Number.isNaN(parsed) ? null : parsed;
-  }
-  if (typeof value.toMillis === "function") return value.toMillis();
-  if (value.seconds) return value.seconds * 1000;
-  return null;
-};
-
+const notificationWriteTimestamp = (localTimestamp) => (
+  typeof serverTimestamp === "function" ? serverTimestamp() : localTimestamp ?? nowTimestamp()
+);
 const boundedText = (value, fallback, maxLength) => {
   const normalized = typeof value === "string" && value.trim() ? value.trim() : fallback;
   return String(normalized || "").slice(0, maxLength);
@@ -383,49 +377,49 @@ const saveScheduleRecords = async (scheduleId, records) => {
   await writeLocalNotificationState(state);
 };
 
-export const clearAllLocalNotifications = () => runLocalNotificationOperation(async () => {
-  const failures = [];
+export const clearAllLocalNotifications = () => {
+  pendingFeedClears += 1;
+  publishNotificationFeed(emptyNotificationFeed());
+  return runLocalNotificationOperation(async () => {
+    const failures = [];
 
-  if (Notifications) {
-    const notificationResults = await Promise.allSettled([
-      Notifications.cancelAllScheduledNotificationsAsync(),
-      Notifications.dismissAllNotificationsAsync(),
-    ]);
-    notificationResults.forEach((result) => {
-      if (result.status === "rejected") failures.push(result.reason);
-    });
-  }
+    try {
+      if (Notifications) {
+        const notificationResults = await Promise.allSettled([
+          Notifications.cancelAllScheduledNotificationsAsync(),
+          Notifications.dismissAllNotificationsAsync(),
+        ]);
+        notificationResults.forEach((result) => {
+          if (result.status === "rejected") failures.push(result.reason);
+        });
+      }
 
-  try {
-    await AsyncStorage.multiRemove([
-      LOCAL_NOTIFICATION_STORAGE_KEY,
-      LEGACY_LESSON_REMINDER_STORAGE_KEY,
-      NOTIFICATION_FEED_STORAGE_KEY,
-    ]);
-    publishNotificationFeed(emptyNotificationFeed());
-  } catch (error) {
-    failures.push(error);
-  }
+      await AsyncStorage.multiRemove([
+        LOCAL_NOTIFICATION_STORAGE_KEY,
+        LEGACY_LESSON_REMINDER_STORAGE_KEY,
+        NOTIFICATION_FEED_STORAGE_KEY,
+      ]);
+    } catch (error) {
+      failures.push(error);
+    } finally {
+      pendingFeedClears -= 1;
+      publishNotificationFeed(emptyNotificationFeed());
+    }
 
-  if (failures.length > 0) {
-    const error = new Error("Local notification cleanup failed.");
-    error.code = "account-deletion/local-notification-cleanup-failed";
-    error.cause = failures[0];
-    throw error;
-  }
-});
+    if (failures.length > 0) {
+      const error = new Error("Local notification cleanup failed.");
+      error.code = "account-deletion/local-notification-cleanup-failed";
+      error.cause = failures[0];
+      throw error;
+    }
+  });
+};
 
 const safeIdentifierPart = (value) => (
   String(value || "unknown")
     .replace(/[^a-zA-Z0-9_-]/g, "_")
     .slice(0, 64)
 );
-
-const getLocalDateKey = (date) => [
-  date.getFullYear(),
-  String(date.getMonth() + 1).padStart(2, "0"),
-  String(date.getDate()).padStart(2, "0"),
-].join("-");
 
 const getExpoProjectId = () => (
   Constants.easConfig?.projectId
@@ -506,7 +500,6 @@ export const buildLessonReminderRequests = (schedule, options = {}) => {
     now = new Date(),
     lang = "en",
     horizonDays = LOCAL_NOTIFICATION_HORIZON_DAYS,
-    maxNotifications = MAX_LOCAL_NOTIFICATIONS,
   } = options;
 
   const nowDate = new Date(now);
@@ -573,8 +566,6 @@ export const buildLessonReminderRequests = (schedule, options = {}) => {
         }, schedule.id),
       },
     }));
-
-    if (requests.length >= maxNotifications) break;
   }
 
   return requests;
@@ -605,7 +596,7 @@ export const buildDailySummaryRequests = (schedule, options = {}) => {
     horizonDays: horizonDays + dayOffset,
     includePast: true,
   }).forEach((occurrence) => {
-    const dateKey = getLocalDateKey(occurrence.date);
+    const dateKey = formatLocalDateKey(occurrence.date);
     if (!lessonsByDay.has(dateKey)) lessonsByDay.set(dateKey, []);
     lessonsByDay.get(dateKey).push(occurrence);
   });
@@ -647,7 +638,7 @@ export const buildScheduleNotificationRequests = (schedule, options = {}) => {
   const maxNotifications = options.maxNotifications ?? MAX_LOCAL_NOTIFICATIONS;
   const requests = [
     ...(isNotificationTypeEnabled(preferences, NOTIFICATION_TYPES.LESSON_REMINDER)
-      ? buildLessonReminderRequests(schedule, { ...options, maxNotifications })
+      ? buildLessonReminderRequests(schedule, options)
       : []),
     ...(isNotificationTypeEnabled(preferences, NOTIFICATION_TYPES.DAILY_SUMMARY)
       ? buildDailySummaryRequests(schedule, options)
@@ -677,7 +668,9 @@ const readNotificationFeed = async () => {
 
 const publishNotificationFeed = (feed) => {
   notificationFeed = feed;
-  notificationFeedListeners.forEach((listener) => listener(feed));
+  // Operations ahead of a queued clear can still finish writing the previous account's feed.
+  const visibleFeed = pendingFeedClears ? emptyNotificationFeed() : feed;
+  notificationFeedListeners.forEach((listener) => listener(visibleFeed));
 };
 
 const writeNotificationFeed = async (feed) => {
@@ -719,7 +712,11 @@ const getNowMs = (now) => {
 export const subscribeToNotificationFeed = (listener) => {
   let active = true;
   notificationFeedListeners.add(listener);
-  readNotificationFeed().then((feed) => { if (active) listener(feed); });
+  runLocalNotificationOperation(async () => {
+    if (!active || pendingFeedClears) return;
+    const feed = await readNotificationFeed();
+    if (active && !pendingFeedClears) listener(feed);
+  }).catch(console.error);
   return () => {
     active = false;
     notificationFeedListeners.delete(listener);
@@ -862,6 +859,7 @@ const sendAccountLoginPushToOtherDevices = async (userId, notification, options 
     const messages = [];
     const targets = [];
     const seenTokens = new Set();
+    const createdAt = timestampToMs(notification.createdAt);
 
     devicesSnap.docs.forEach((deviceSnap) => {
       if (sourceDeviceId && deviceSnap.id === sourceDeviceId) return;
@@ -874,7 +872,7 @@ const sendAccountLoginPushToOtherDevices = async (userId, notification, options 
 
       const content = buildAccountLoginContent(notification, normalizeLanguage(device.language));
       seenTokens.add(token);
-      targets.push(deviceSnap.ref);
+      targets.push({ ref: deviceSnap.ref, token });
       messages.push({
         to: token,
         sound: "default",
@@ -886,9 +884,7 @@ const sendAccountLoginPushToOtherDevices = async (userId, notification, options 
           type: NOTIFICATION_TYPES.ACCOUNT_LOGIN,
           notificationId: notification.id,
           deviceId: notification.deviceId || null,
-          createdAt: timestampToMs(notification.createdAt)
-            ? new Date(timestampToMs(notification.createdAt)).toISOString()
-            : null,
+          createdAt: createdAt === null ? null : new Date(createdAt).toISOString(),
           url: ACCOUNT_DEVICES_URL,
         },
       });
@@ -899,7 +895,7 @@ const sendAccountLoginPushToOtherDevices = async (userId, notification, options 
     }
 
     const result = await sendExpoPushMessages(messages);
-    const invalidTargetRefs = (result.tickets || [])
+    const invalidTargets = (result.tickets || [])
       .map((ticket, index) => (
         ticket?.status === "error" && ticket?.details?.error === "DeviceNotRegistered"
           ? targets[index]
@@ -907,22 +903,24 @@ const sendAccountLoginPushToOtherDevices = async (userId, notification, options 
       ))
       .filter(Boolean);
 
-    for (
-      let offset = 0;
-      offset < invalidTargetRefs.length;
-      offset += NOTIFICATION_WRITE_BATCH_LIMIT
-    ) {
-      const batch = writeBatch(db);
-      invalidTargetRefs
-        .slice(offset, offset + NOTIFICATION_WRITE_BATCH_LIMIT)
-        .forEach((deviceRef) => {
-          batch.update(deviceRef, {
-            expoPushToken: deleteField(),
-            pushTokenError: "DeviceNotRegistered",
-            pushTokenUpdatedAt: nowTimestamp(),
-          });
+    for (const target of invalidTargets) {
+      const clearPatch = {
+        expoPushToken: deleteField(),
+        pushTokenError: "DeviceNotRegistered",
+        pushTokenUpdatedAt: nowTimestamp(),
+      };
+      if (typeof runTransaction === "function") {
+        await runTransaction(db, async (transaction) => {
+          const snap = await transaction.get(target.ref);
+          if (!snap?.exists?.() || snap.data()?.expoPushToken !== target.token) return;
+          transaction.update(target.ref, clearPatch);
         });
-      await batch.commit();
+      } else {
+        const snap = await getDoc(target.ref);
+        if (snap?.exists?.() && snap.data()?.expoPushToken === target.token) {
+          await updateDoc(target.ref, clearPatch);
+        }
+      }
     }
     return { ...result, status: "sent" };
   } catch (error) {
@@ -1002,7 +1000,10 @@ export async function createLoginNotification(userId, loginInfo = {}) {
     },
   };
 
-  const notificationRef = await addDoc(notificationsCollection(userId), payload);
+  const notificationRef = await addDoc(notificationsCollection(userId), {
+    ...payload,
+    createdAt: notificationWriteTimestamp(createdAt),
+  });
   const notification = { id: notificationRef.id, ...payload };
 
   await sendAccountLoginPushToOtherDevices(userId, notification, {
@@ -1046,7 +1047,7 @@ export async function markNotificationAsRead(userId, notificationId) {
 
   const notificationRef = doc(db, "users", userId, "notifications", notificationId);
   const batch = writeBatch(db);
-  batch.update(notificationRef, { readAt: nowTimestamp() });
+  batch.update(notificationRef, { readAt: notificationWriteTimestamp() });
   await batch.commit();
 }
 
@@ -1063,7 +1064,7 @@ export async function markAllNotificationsAsRead(userId) {
     if (snapshot.empty) return;
 
     const batch = writeBatch(db);
-    const readAt = nowTimestamp();
+    const readAt = notificationWriteTimestamp();
     snapshot.docs.forEach((docSnap) => batch.update(docSnap.ref, { readAt }));
     await batch.commit();
     if (snapshot.size < NOTIFICATION_WRITE_BATCH_LIMIT) return;

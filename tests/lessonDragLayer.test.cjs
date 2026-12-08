@@ -26,6 +26,7 @@ function createRuntime({ coarse = false, reduced = false, deferJS = false } = {}
   const jsQueue = [];
   const scrolls = [];
   const gestures = new Map();
+  const detectorRenders = [];
   const haptics = [];
   const frames = [];
   const reanimated = {
@@ -64,7 +65,10 @@ function createRuntime({ coarse = false, reduced = false, deferJS = false } = {}
         return pan;
       },
     },
-    GestureDetector: ({ gesture, children }) => React.createElement('Detector', { gesture }, children),
+    GestureDetector: ({ gesture, children }) => {
+      detectorRenders.push(gesture);
+      return React.createElement('Detector', { gesture }, children);
+    },
   };
   const filename = path.resolve(__dirname, '../src/pages/Schedule/components/LessonDragLayer.jsx');
   const mocks = {
@@ -91,7 +95,7 @@ function createRuntime({ coarse = false, reduced = false, deferJS = false } = {}
     plugins: ['@babel/plugin-transform-modules-commonjs', '@babel/plugin-transform-react-jsx'],
   }).code, filename);
   return {
-    ...mod.exports, pending, scrolls, gestures, haptics, frames, jsQueue,
+    ...mod.exports, pending, scrolls, gestures, detectorRenders, haptics, frames, jsQueue,
     flushJS({ reverse = false } = {}) {
       const calls = jsQueue.splice(0);
       (reverse ? calls.reverse() : calls).forEach((call) => call());
@@ -106,7 +110,7 @@ function createRuntime({ coarse = false, reduced = false, deferJS = false } = {}
 const monday = new Date(2026, 10, 9);
 const themeColors = { accentColor: '#0ac', accentSubtle: '#0ac1', dangerColor: '#c00', dangerSoft: '#c001', borderColor: '#333' };
 
-async function mountArea(t, runtime, { statuses = {}, rowHeights = [100, 100], getTargetHint, onReachEnd } = {}) {
+async function mountArea(t, runtime, { statuses = {}, rowHeights = [100, 100], getTargetHint, onReachEnd, includeNeighbor = false } = {}) {
   const listeners = new Map();
   global.window = {
     addEventListener: (type, listener) => listeners.set(type, listener),
@@ -134,14 +138,17 @@ async function mountArea(t, runtime, { statuses = {}, rowHeights = [100, 100], g
   };
   const element = () => React.createElement(runtime.LessonDragArea, props,
     React.createElement(runtime.DraggableLesson, { dragKey: '0:0', date: monday, lesson, rowIndex: 0, column: 0, index: 0, count: 1 },
-      React.createElement('Lesson')));
+      React.createElement('Lesson')),
+    includeNeighbor && React.createElement(runtime.DraggableLesson,
+      { dragKey: '1:0', date: monday, lesson, rowIndex: 0, column: 1, index: 0, count: 1 },
+      React.createElement('NeighborLesson')));
   let tree;
   // Host views answer contains() like DOM nodes: only the 'inside' marker lies inside the grid.
   await act(async () => { tree = create(element(), { createNodeMock: () => ({ contains: (node) => node === 'inside' }) }); });
   // The globals stay: a test may mount two areas, and each unmount removes its own window listeners.
   t.after(async () => act(async () => tree.unmount()));
   await act(async () => tree.root.findByType('AnimatedScroll').props.onLayout({ nativeEvent: { layout: { width: 400, height: 600 } } }));
-  const gesture = () => tree.root.findByType('Detector').props.gesture;
+  const gesture = () => tree.root.findAllByType('Detector')[0].props.gesture;
   const card = () => tree.root.findAll((node) => node.props.testID === 'lesson-drag-card')[0];
   const target = () => tree.root.findAll((node) => node.props.testID === 'lesson-drop-target')[0];
   const style = (node) => node.props.style.at(-1).readStyle();
@@ -162,6 +169,23 @@ test('a mouse lifts a card after a short move; a finger lifts it after a hold', 
   assert.deepEqual(mouse.gesture().config, { minDistance: 6 });
   const touch = await mountArea(t, createRuntime({ coarse: true }));
   assert.deepEqual(touch.gesture().config, { longPress: 300 });
+});
+
+test('only the dragged lesson wrapper renders when a drag starts and ends', async (t) => {
+  const runtime = createRuntime();
+  const area = await mountArea(t, runtime, { includeNeighbor: true });
+  assert.equal(area.tree.root.findAllByType('Detector').length, 2);
+  const gesture = area.gesture();
+  runtime.detectorRenders.length = 0;
+
+  await area.start();
+  assert.deepEqual(runtime.detectorRenders, [gesture]);
+  assert.ok(area.card());
+
+  await area.release();
+  await act(async () => runtime.finishAnimations());
+  assert.deepEqual(runtime.detectorRenders, [gesture, gesture]);
+  assert.equal(area.card(), undefined);
 });
 
 test('the lifted card follows the pointer, sticks into a free cell it is over, and that cell shows the time it would take', async (t) => {

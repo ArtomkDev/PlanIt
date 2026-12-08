@@ -74,7 +74,8 @@ export default function useTaskActions() {
       if (!removedTask) return schedule;
       return { ...schedule, tasks: schedule.tasks.filter(item => item?.id !== task.id) };
     });
-    const attachments = normalizeAttachmentDraftList(removedTask?.attachments).filter(attachment => !attachment.fileId);
+    const attachments = normalizeAttachmentDraftList(removedTask?.attachments)
+      .filter(attachment => !attachment.fileId && !attachment.libraryId);
     if (attachments.length) deleteLocalAttachmentCaches(attachments).catch(() => {});
   }, [updateSchedules]);
 

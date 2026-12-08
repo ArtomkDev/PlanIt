@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Platform, StyleSheet, Text, View } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, {
@@ -47,6 +47,30 @@ const GRID_BOTTOM_SLACK = 16;
 const LIFT_SHADOW = Platform.OS === "web" ? { boxShadow: SHADOW.popover.web } : SHADOW.popover.native;
 
 const DragContext = createContext(null);
+
+const createLiftedLessonStore = () => {
+  let activeKey = null;
+  const listeners = new Map();
+  return {
+    isLifted: (key) => activeKey === key,
+    subscribe(key, listener) {
+      const subscriptions = listeners.get(key) ?? new Set();
+      listeners.set(key, subscriptions);
+      subscriptions.add(listener);
+      return () => {
+        subscriptions.delete(listener);
+        if (subscriptions.size === 0) listeners.delete(key);
+      };
+    },
+    setKey(key) {
+      if (activeKey === key) return;
+      const previousKey = activeKey;
+      activeKey = key;
+      listeners.get(previousKey)?.forEach((listener) => listener());
+      listeners.get(key)?.forEach((listener) => listener());
+    },
+  };
+};
 
 const takesCard = (status) => status === "available" || status === "swap";
 // "blocked" and "outside" (a slot past the end of the day) refuse the card.
@@ -107,11 +131,16 @@ export function LessonDragArea({
   const hover = useSharedValue(NO_CELL);
   const [drag, setDrag] = useState(null);
   const [target, setTarget] = useState(null);
+  const [liftedLessonStore] = useState(createLiftedLessonStore);
   const areaRef = useRef(null);
   const dragRef = useRef(null);
   const targetRef = useRef(null);
   const callbacks = useRef(null);
   callbacks.current = { getTarget, getSwapPartner, onDrop, onDragChange, onHoverRow, onReachEnd };
+
+  const liftedKey = drag?.key ?? null;
+  // Update the source cell in the same paint as the drag overlay.
+  useLayoutEffect(() => { liftedLessonStore.setKey(liftedKey); }, [liftedKey, liftedLessonStore]);
 
   useEffect(() => { geometry.value = layout; }, [geometry, layout]);
   // Before the next frame, so a frame between the reshaped week and this value cannot pick a cell.
@@ -345,7 +374,14 @@ export function LessonDragArea({
       lift.value = 0;
     };
     // The gesture's own end comes from the same pointerup; this check runs after it.
-    const handlePointerUp = () => setTimeout(() => settle(false), 0);
+    let pointerUpTimer = null;
+    const handlePointerUp = () => {
+      if (pointerUpTimer) clearTimeout(pointerUpTimer);
+      pointerUpTimer = setTimeout(() => {
+        pointerUpTimer = null;
+        settle(false);
+      }, 0);
+    };
     const handleCancel = () => settle(true);
     const handleFocus = (event) => {
       if (!areaRef.current?.contains?.(event.target)) settle(true);
@@ -359,6 +395,7 @@ export function LessonDragArea({
     window.addEventListener("focusin", handleFocus);
     document.addEventListener("visibilitychange", handleVisibility);
     return () => {
+      if (pointerUpTimer) clearTimeout(pointerUpTimer);
       window.removeEventListener("pointerup", handlePointerUp);
       window.removeEventListener("pointercancel", handleCancel);
       window.removeEventListener("blur", handleCancel);
@@ -429,8 +466,8 @@ export function LessonDragArea({
   }, [cardX, cardY, coarse, geometry, grab, hover, lastCardX, lift, owner, phase, reduceMotion, release, scrollY,
     snap, startPointer, startScroll, tilt, track, translation]);
 
-  const context = useMemo(() => ({ begin, createGesture, draggingKey: drag?.key ?? null, themeColors }),
-    [begin, createGesture, drag?.key, themeColors]);
+  const context = useMemo(() => ({ begin, createGesture, liftedLessonStore, themeColors }),
+    [begin, createGesture, liftedLessonStore, themeColors]);
 
   const baseWidth = drag?.rect.width ?? 0;
   const baseHeight = drag?.rect.height ?? 0;
@@ -449,7 +486,7 @@ export function LessonDragArea({
         { rotate: `${reduceMotion ? 0 : (LIFT_TILT * lift.value + tilt.value) * free}deg` },
       ],
     };
-  }, [baseHeight, baseWidth, reduceMotion]);
+  });
   const targetRect = target && target.status !== "source"
     ? getWeekGridCardRect(layout, target.rowIndex, target.column)
     : null;
@@ -555,14 +592,16 @@ export function LessonDragArea({
 // The card itself stays mounted, only hidden: the browser keeps the dragging pointer on the element it was
 // pressed on, and removing that element would stop every later move and the release from arriving.
 export function DraggableLesson({ dragKey, date, lesson, rowIndex, column, index, count, style, onContextMenu, children }) {
-  const { begin, createGesture, draggingKey, themeColors } = useContext(DragContext);
+  const { begin, createGesture, liftedLessonStore, themeColors } = useContext(DragContext);
+  const subscribe = useCallback((listener) => liftedLessonStore.subscribe(dragKey, listener), [dragKey, liftedLessonStore]);
+  const getLifted = useCallback(() => liftedLessonStore.isLifted(dragKey), [dragKey, liftedLessonStore]);
+  const lifted = useSyncExternalStore(subscribe, getLifted, getLifted);
   const place = useSharedValue({ rowIndex, column, index, count });
   useEffect(() => { place.value = { rowIndex, column, index, count }; }, [column, count, index, place, rowIndex]);
   const gesture = useMemo(() => {
     const onLift = (rect) => begin(dragKey, { date, lesson }, rect, place);
     return createGesture(dragKey, place, onLift);
   }, [begin, createGesture, date, dragKey, lesson, place]);
-  const lifted = draggingKey === dragKey;
   return (
     <GestureDetector gesture={gesture} touchAction="pan-y">
       <View collapsable={false} style={[style, styles.handle]} onContextMenu={onContextMenu}>

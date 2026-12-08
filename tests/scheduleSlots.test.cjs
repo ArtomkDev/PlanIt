@@ -11,9 +11,12 @@ function load(relative) {
   mod.filename = filename;
   mod.paths = Module._nodeModulePaths(path.dirname(filename));
   const originalRequire = mod.require.bind(mod);
-  mod.require = request => request.startsWith('.')
-    ? load(path.relative(path.resolve(__dirname, '..'), path.resolve(path.dirname(filename), path.extname(request) ? request : request + '.js')))
-    : originalRequire(request);
+  mod.require = request => {
+    if (request === 'expo-crypto') return require('node:crypto');
+    return request.startsWith('.')
+      ? load(path.relative(path.resolve(__dirname, '..'), path.resolve(path.dirname(filename), path.extname(request) ? request : request + '.js')))
+      : originalRequire(request);
+  };
   mod._compile(babel.transformSync(fs.readFileSync(filename, 'utf8'), {
     filename, plugins: ['@babel/plugin-transform-modules-commonjs'],
   }).code, filename);
@@ -30,6 +33,45 @@ const schedule = lessons => ({
   schedule: [{ week1: lessons, week2: lessons }],
 });
 const times = (s, lessons = s.schedule[0].week1) => time.buildLessonTimes(s.start_time, s.duration, s.breaks, lessons, s.slotDurations);
+
+test('cycle anchors keep their calendar Monday across time zones', () => {
+  const originalTimeZone = process.env.TZ;
+  try {
+    for (const zone of ['Europe/Kyiv', 'America/Los_Angeles', 'Pacific/Auckland']) {
+      process.env.TZ = zone;
+      const monday = time.getLastMondayISODate(new Date(2026, 8, 23, 12));
+      assert.equal(monday, '2026-09-21', zone);
+
+      for (const starting_week of [monday, '2026-09-21T00:00:00.000Z', '2026-09-21T03:00:00.000Z',
+        new Date(2026, 8, 21).toISOString()]) {
+        const s = { repeat: 2, starting_week };
+        assert.equal(time.calculateScheduleWeek(s, '2026-09-20'), 2, `${zone}, ${starting_week}`);
+        assert.equal(time.calculateScheduleWeek(s, '2026-09-21'), 1, `${zone}, ${starting_week}`);
+        assert.equal(time.calculateScheduleWeek(s, '2026-09-28'), 2, `${zone}, ${starting_week}`);
+      }
+    }
+  } finally {
+    if (originalTimeZone === undefined) delete process.env.TZ;
+    else process.env.TZ = originalTimeZone;
+  }
+});
+
+test('a date-only occurrence window starts at local midnight', () => {
+  const originalTimeZone = process.env.TZ;
+  try {
+    process.env.TZ = 'America/Los_Angeles';
+    const s = schedule([slot(1)]);
+    s.starting_week = '2026-09-21';
+    const occurrences = time.buildLessonOccurrences(s, { from: '2026-09-21', horizonDays: 1 });
+
+    assert.deepEqual(occurrences.map(({ startAt, weekNumber }) => [startAt, weekNumber]), [
+      [new Date(2026, 8, 21, 8, 30), 1],
+    ]);
+  } finally {
+    if (originalTimeZone === undefined) delete process.env.TZ;
+    else process.env.TZ = originalTimeZone;
+  }
+});
 
 test('occupied slot preview excludes the edited series and detects custom overlaps in selected weeks', () => {
   const s = schedule([slot(1), { subjectId: 'other', timeMode: 'custom', startTime: '10:05', endTime: '10:40' }]);

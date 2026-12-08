@@ -588,6 +588,60 @@ test('an IndexedDB transaction aborted after put success does not acknowledge a 
   assert.equal((await service.getAttachmentCacheState({ id: 'aborted', name: 'file.pdf' })).status, 'missing');
 });
 
+test('a web image upload releases its temporary URLs when IndexedDB rejects the cache write', async t => {
+  const previous = { indexedDB: global.indexedDB, window: global.window, document: global.document };
+  t.after(() => Object.assign(global, previous));
+  global.indexedDB = new IDBFactory();
+  t.mock.method(IDBObjectStore.prototype, 'put', () => { throw new Error('Cache full'); });
+  const createUrl = t.mock.method(URL, 'createObjectURL');
+  const revokeUrl = t.mock.method(URL, 'revokeObjectURL');
+  global.window = { Image: class {
+    constructor() { this.naturalWidth = 400; this.naturalHeight = 300; }
+    set src(_value) { queueMicrotask(() => this.onload()); }
+  } };
+  global.document = { createElement: () => ({
+    getContext: () => ({ fillRect() {}, clearRect() {}, drawImage() {}, getImageData: () => ({ data: [] }) }),
+    toDataURL: () => 'data:image/jpeg;base64,cHJldmlldw==',
+    toBlob: (done, type) => done(new Blob(['compressed image'], { type })),
+  }) };
+  const env = environment('web');
+  env.mocks['firebase/storage'] = {
+    ref: (_storage, location) => location,
+    uploadBytesResumable: () => ({ on: (_event, _progress, _fail, complete) => complete() }),
+  };
+  const file = new Blob([Buffer.alloc(300 * 1024)], { type: 'image/png' });
+  const uploaded = await env.attachments().uploadAttachmentDraft({
+    id: 'photo', name: 'photo.png', mimeType: file.type, size: file.size, file,
+  }, { userId: 'owner', skipAuthRefresh: true });
+
+  assert.match(uploaded.storagePath, /^users\/owner\/attachments\//);
+  assert.equal(uploaded.localUri, undefined);
+  const temporaryUrls = createUrl.mock.calls.map(call => call.result);
+  assert.equal(temporaryUrls.length, 2);
+  assert.deepEqual(revokeUrl.mock.calls.map(call => call.arguments[0]), temporaryUrls);
+});
+
+test('account cleanup revokes cached web URLs whose IndexedDB records were removed by another tab', async t => {
+  const original = global.indexedDB;
+  global.indexedDB = new IDBFactory();
+  t.after(() => { global.indexedDB = original; });
+  const env = environment('web');
+  const service = env.attachments();
+  const otherTab = env.attachments();
+  const blob = new Blob(['cached PDF'], { type: 'application/pdf' });
+  const attachments = ['owner', 'other'].map(id => ({
+    id, name: 'notes.pdf', mimeType: blob.type, size: blob.size, file: blob,
+    storagePath: `users/${id}/attachments/notes/notes.pdf`,
+  }));
+  const cached = await Promise.all(attachments.map(attachment => service.cacheAttachmentFromLocalUri(attachment)));
+  for (const attachment of attachments) await otherTab.deleteLocalAttachmentCache(attachment);
+
+  const revokeUrl = t.mock.method(URL, 'revokeObjectURL');
+  await service.clearAllLocalAttachmentCaches({ ownerId: 'owner' });
+  assert.deepEqual(revokeUrl.mock.calls.map(call => call.arguments[0]), [cached[0].localUri]);
+  service.releaseAttachmentObjectUrls();
+});
+
 test('web PDF preview reserves its tab before async work; Word downloads without opening a tab', async t => {
   const originals = { indexedDB: global.indexedDB, window: global.window, document: global.document, location: global.location };
   const opened = [], downloaded = [];
@@ -1027,8 +1081,9 @@ test('combined layout pairs only selected weeks, supports one or an odd count, a
   const selected = exportsUtil.buildScheduleExport(input, 'en', { layout: 'combined', selectedWeeks: [2, 5] });
   const [selectedSection] = exportsUtil.getScheduleExportContent(selected).sections;
   assert.equal(selectedSection.title, 'Weeks 2 and 5');
-  assert.ok(exportsUtil.getScheduleExportCombinedRows(selectedSection)
-    .every(row => row.weeks.every(week => week === 2 || week === 5)));
+  const selectedRows = exportsUtil.getScheduleExportCombinedRows(selectedSection);
+  assert.ok(selectedRows.length > 0);
+  assert.ok(selectedRows.every(row => row.weeks.length > 0 && row.weeks.every(week => week === 2 || week === 5)));
   assert.equal((exportsUtil.scheduleExportToHtml(exportsUtil.buildScheduleExport(input, 'en', { layout: 'combined', selectedWeeks: [3] })).match(/<table /g) || []).length, 1);
   const empty = exportsUtil.buildScheduleExport({ repeat: 2 }, 'uk', { layout: 'combined' });
   assert.match(exportsUtil.scheduleExportToHtml(empty), /Тижні 1, 2 — занять немає/);
@@ -1524,10 +1579,31 @@ test('deferred cleanup recognizes legacy attachment paths and unresolved file re
   assert.equal(service.isCloudAttachmentReferenced(draft, intent), false);
   draft.global.fileLibrary = [];
   assert.equal(service.isCloudAttachmentReferenced(draft, intent), true);
+  assert.equal(service.isCloudAttachmentReferenced(draft, { fileId: 'file' }), true);
+  assert.equal(service.isCloudAttachmentReferenced(draft, { storagePath: { bad: 'path' } }), false);
   assert.equal(service.isCloudAttachmentReferenced(draft, { storagePath: newerPath, fileId: 'different-id' }), false);
 
   draft.global.fileLibrary = [{ id: 'file', storageMode: 'local' }];
   assert.equal(service.isCloudAttachmentReferenced(draft, intent), false);
+});
+
+test('deleting a task clears its own cached files and preserves both library reference formats', () => {
+  const inline = { id: 'inline' };
+  const task = { id: 'task', attachments: [inline, { fileId: 'shared' }, { libraryId: 'legacy' }] };
+  let data = { schedules: [{ id: 'schedule', tasks: [task] }] };
+  const cleared = [];
+  const { normalizeAttachmentDraftList } = environment().attachments();
+  const { default: useTaskActions } = load('src/hooks/useTaskActions.js', {
+    react: { useCallback: callback => callback },
+    '../context/ScheduleProvider': { useScheduleActions: () => ({ setData: update => { data = update(data); } }) },
+    '../services/attachmentService': {
+      normalizeAttachmentDraftList,
+      deleteLocalAttachmentCaches: async attachments => { cleared.push(...attachments); },
+    },
+  });
+  useTaskActions().deleteTask('schedule', task);
+  assert.deepEqual(data.schedules[0].tasks, []);
+  assert.deepEqual(cleared, [inline]);
 });
 
 test('transferring a schedule copies local bytes so deleting the source cannot erase the destination', async () => {
@@ -1581,8 +1657,11 @@ function shareUIEnvironment({ user = null, lang = 'uk', platform = 'android' } =
     '../schedule/ScheduleCodeReveal': props => React.createElement('Text', {}, props.code),
     '../../hooks/useGuestSignIn': { __esModule: true, default: () => intent => signIns.push(intent) },
     ...uiMocks,
-    'react-native': { ...uiMocks['react-native'], Platform: { OS: platform } },
+    'react-native': { ...uiMocks['react-native'], Platform: { OS: platform }, useWindowDimensions: () => ({ width: 390, height: 844 }) },
+    'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) },
+    '../../context/BottomSheetPresentationContext': { useBottomSheetPresentation: () => ({ usesDialogs: false }) },
     '../../context/ScheduleProvider': { useScheduleData: () => ({ global: {}, lang, user }) },
+    '../../hooks/useAppTheme': () => ({ colors: theme }),
     '../../config/themes': { getColors: () => theme }, '../../utils/i18n': i18n,
     '../../utils/haptics': { triggerHaptic() {} },
     '../../utils/analytics/crashlytics': { logCrashlyticsError() {} },
@@ -1982,4 +2061,293 @@ test('browser backup download restores the schedule and tasks through the normal
   assert.equal(restored.repeat, input.repeat);
   assert.equal(restored.tasks.filter(task => !task.completed).length, input.tasks.filter(task => !task.completed && !task.isDeleted && task.text.trim()).length);
   assert.notEqual(restored.id, input.id);
+});
+
+test('web getAttachmentCacheState is metadata-only by default and avoids creating object URLs', async t => {
+  const original = global.indexedDB;
+  global.indexedDB = new IDBFactory();
+  t.after(() => { global.indexedDB = original; });
+  const env = environment('web');
+  const service = env.attachments();
+  const blob = new Blob(['%PDF-1.7'], { type: 'application/pdf' });
+  const [saved] = await service.storeAttachmentDrafts([{
+    id: 'meta-check', name: 'notes.pdf', mimeType: 'application/pdf', size: blob.size, file: blob,
+  }]);
+  const [normalized] = service.normalizeAttachmentLibrary([saved]);
+  const reloaded = env.attachments();
+  const createUrlSpy = t.mock.method(URL, 'createObjectURL');
+
+  const state = await reloaded.getAttachmentCacheState(normalized);
+  assert.equal(state.status, 'local');
+  assert.equal(state.uri, '');
+  assert.equal(createUrlSpy.mock.callCount(), 0);
+
+  const prepared = await reloaded.ensureLocalAttachment(normalized);
+  assert.match(prepared.localUri, /^blob:/);
+  assert.equal(createUrlSpy.mock.callCount(), 1);
+  reloaded.releaseAttachmentObjectUrls();
+});
+
+for (const platform of ['android', 'web']) {
+  test(`${platform}: concurrent ensureLocalAttachment calls share one download without invalidating the first URI`, async t => {
+    if (platform === 'web') {
+      const original = global.indexedDB;
+      global.indexedDB = new IDBFactory();
+      t.after(() => { global.indexedDB = original; });
+    }
+    const env = environment(platform);
+    const bytes = Uint8Array.from(Buffer.from('shared-photo-bytes'));
+    let downloads = 0;
+    let releaseDownload;
+    const downloadGate = new Promise(resolve => { releaseDownload = resolve; });
+    env.mocks['firebase/storage'] = {
+      ref: (_storage, location) => location,
+      getBytes: async () => {
+        downloads += 1;
+        await downloadGate;
+        return bytes.buffer;
+      },
+    };
+    const revokedUrls = [];
+    if (platform === 'web') {
+      const originalRevoke = URL.revokeObjectURL;
+      t.mock.method(URL, 'revokeObjectURL', (url) => {
+        revokedUrls.push(url);
+        return originalRevoke.call(URL, url);
+      });
+    }
+
+    const service = env.attachments();
+    const libraryRecord = {
+      id: 'photo-1', fileId: 'photo-1', name: 'board.jpg', mimeType: 'image/jpeg',
+      size: bytes.byteLength, storageMode: 'cloud',
+      storagePath: 'users/account/attachments/photo-1/rev1/board.jpg',
+      cacheKey: 'photo-1-board', cloudRevision: 42,
+    };
+    const referenceRecord = { ...libraryRecord, id: 'ref-1' };
+
+    const first = service.ensureLocalAttachment(libraryRecord);
+    const second = service.ensureLocalAttachment(referenceRecord);
+    await new Promise(resolve => setImmediate(resolve));
+    releaseDownload();
+
+    const [firstResult, secondResult] = await Promise.all([first, second]);
+    assert.equal(downloads, 1);
+    assert.equal(firstResult.localUri, secondResult.localUri);
+    assert.equal(firstResult.id, 'photo-1');
+    assert.equal(secondResult.id, 'ref-1');
+    if (platform === 'android') {
+      assert.equal(env.files.has(firstResult.localUri), true);
+      assert.equal(env.removed.includes(firstResult.localUri), false);
+    } else {
+      assert.equal(revokedUrls.includes(firstResult.localUri), false);
+      service.releaseAttachmentObjectUrls();
+    }
+  });
+}
+
+test('native pickers delete rejected cache copies and preserve accepted and non-cache files', async () => {
+  const env = environment('android');
+  const acceptedUri = 'file:///cache/DocumentPicker/ok.pdf';
+  const oversizedUri = 'file:///cache/DocumentPicker/huge.pdf';
+  const badTypeUri = 'file:///cache/DocumentPicker/script.exe';
+  const outsideUri = 'file:///documents/external/outside.exe';
+  for (const uri of [acceptedUri, oversizedUri, badTypeUri, outsideUri]) {
+    env.files.set(uri, Buffer.from('data'));
+  }
+  env.mocks['expo-document-picker'] = {
+    getDocumentAsync: async () => ({
+      canceled: false,
+      assets: [
+        { uri: acceptedUri, name: 'ok.pdf', mimeType: 'application/pdf', size: 1024 },
+        { uri: oversizedUri, name: 'huge.pdf', mimeType: 'application/pdf', size: 25 * 1024 * 1024 },
+        { uri: badTypeUri, name: 'script.exe', mimeType: 'application/octet-stream', size: 512 },
+        { uri: outsideUri, name: 'outside.exe', mimeType: 'application/octet-stream', size: 512 },
+      ],
+    }),
+  };
+  const service = env.attachments();
+  const result = await service.pickAttachmentFiles();
+  assert.equal(result.attachments.length, 1);
+  assert.equal(result.attachments[0].localUri, acceptedUri);
+  assert.equal(result.errors.length, 3);
+  assert.equal(env.files.has(acceptedUri), true);
+  assert.equal(env.files.has(oversizedUri), false);
+  assert.equal(env.files.has(badTypeUri), false);
+  assert.equal(env.files.has(outsideUri), true);
+});
+
+test('ImportScheduleModal cleans up native picker cache copies and rejects missing or oversized file sizes', async t => {
+  const env = environment('android');
+  let nextAsset = null;
+  let reads = 0;
+  const fsMock = {
+    ...env.fs,
+    getInfoAsync: async (uri) => (env.files.has(uri) ? { exists: true, size: env.files.get(uri).length } : { exists: true }),
+    readAsStringAsync: async (uri) => {
+      reads += 1;
+      return env.files.get(uri).toString('utf8');
+    },
+  };
+  const { default: ImportModal } = load('src/components/modals/ImportScheduleModal.jsx', {
+    ...uiMocks,
+    'react-native': { ...uiMocks['react-native'], Keyboard: { dismiss() {} }, useWindowDimensions: () => ({ width: 390, height: 844 }) },
+    'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) },
+    '@gorhom/bottom-sheet': { BottomSheetTextInput: 'Input' },
+    'expo-document-picker': {
+      getDocumentAsync: async () => ({ canceled: false, assets: nextAsset ? [nextAsset] : [] }),
+    },
+    'expo-file-system/legacy': fsMock,
+    '../../context/ScheduleProvider': {
+      useScheduleData: () => ({ global: {}, lang: 'en', schedules: [] }),
+      useScheduleActions: () => ({ addSchedule: async () => {} }),
+    },
+    '../../hooks/useAppTheme': () => ({ colors: theme }),
+    '../../context/BottomSheetPresentationContext': { useBottomSheetPresentation: () => ({ usesDialogs: false }) },
+    '../../services/shareService': { fetchSharedSchedule: async () => ({}), getSharedScheduleErrorKey: () => 'share.error', MIN_SHARE_CODE_LENGTH: 6 },
+    '../../utils/scheduleValidation': { sanitizeImportedSchedule: (value) => ({ ...value, name: value.name || 'Imported', tasks: [] }) },
+    '../../utils/scheduleDisplay': { getScheduleCopyName: ({ name }) => name },
+    '../../config/themes': { getColors: () => theme },
+    '../../utils/i18n': i18n,
+    '../../utils/haptics': { triggerHaptic() {} },
+    '../ui/BottomSheet': { __esModule: true, default: 'Sheet', SheetScrollView: 'Scroll' },
+    '../ui/AppButton': 'Button',
+    '../ui/CloseButton': 'Button',
+    '../ui/AppTextInput': 'Input',
+    '../schedule/SharedSchedulePreview': 'Preview',
+    '../schedule/ScheduleCodeReveal': 'CodeReveal',
+  });
+
+  let tree;
+  await act(async () => { tree = create(React.createElement(ImportModal, { visible: true, onClose() {} })); });
+  t.after(async () => act(async () => tree.unmount()));
+
+  const pressPick = () => act(async () => {
+    const button = tree.root.findAllByType('Button').find(node => (
+      node.findAllByType('Text').some(text => text.props.children === i18n.t('share.import_file', 'en'))
+    ));
+    await button.props.onPress();
+  });
+
+  // 1. Missing/null size: rejected before reading, cache copy deleted.
+  const missingSizeUri = 'file:///cache/DocumentPicker/no-size.json';
+  nextAsset = { uri: missingSizeUri, size: null };
+  await pressPick();
+  assert.equal(reads, 0);
+  assert.ok(env.removed.includes(missingSizeUri));
+  assert.ok(tree.root.findAllByType('Text').some(node => node.props.children === i18n.t('share.import_file_invalid', 'en')));
+
+  // 2. Oversized file: rejected before reading, cache copy deleted.
+  const hugeUri = 'file:///cache/DocumentPicker/huge.json';
+  env.files.set(hugeUri, Buffer.from('{}'));
+  nextAsset = { uri: hugeUri, size: 9 * 1024 * 1024 };
+  await pressPick();
+  assert.equal(reads, 0);
+  assert.equal(env.files.has(hugeUri), false);
+  assert.ok(tree.root.findAllByType('Text').some(node => node.props.children === i18n.t('share.import_file_size', 'en')));
+
+  // 3. Invalid JSON: read once, error shown, cache copy deleted.
+  const brokenUri = 'file:///cache/DocumentPicker/broken.json';
+  env.files.set(brokenUri, Buffer.from('{broken'));
+  nextAsset = { uri: brokenUri, size: 7 };
+  await pressPick();
+  assert.equal(reads, 1);
+  assert.equal(env.files.has(brokenUri), false);
+  assert.ok(tree.root.findAllByType('Text').some(node => node.props.children === i18n.t('share.import_file_invalid', 'en')));
+
+  // 4. Valid JSON: preview shown, cache copy deleted.
+  const validUri = 'file:///cache/DocumentPicker/valid.json';
+  env.files.set(validUri, Buffer.from(JSON.stringify({ name: 'Spring Term', schedules: [] })));
+  nextAsset = { uri: validUri, size: env.files.get(validUri).length };
+  await pressPick();
+  assert.equal(reads, 2);
+  assert.equal(env.files.has(validUri), false);
+  assert.equal(tree.root.findAllByType('Preview').length, 1);
+});
+
+test('FileLibraryScreen limits photo preloading to visible slice, blocks double-tap, and checks latest cloud quota pre-upload', async t => {
+  const env = environment('android');
+  const service = env.attachments();
+  const photos = Array.from({ length: 35 }, (_, index) => ({
+    id: `photo-${index}`, fileId: `photo-${index}`, name: `photo-${index}.jpg`,
+    mimeType: 'image/jpeg', size: 100 * 1024, storageMode: 'cloud',
+    storagePath: `users/account/attachments/photo-${index}/rev/photo-${index}.jpg`,
+    cacheKey: `photo-${index}`, cloudRevision: 1, createdAt: 1000 - index,
+  }));
+  const loadedIds = [];
+  let pickerCalls = 0;
+  let releasePicker;
+  const pickerGate = new Promise(resolve => { releasePicker = resolve; });
+  let storeCalls = 0;
+  const largePdf = { ...nativeDraft(env, 'quota'), size: 19 * 1024 * 1024 };
+
+  const Context = React.createContext(null);
+  const { default: Library } = load('src/pages/Settings/components/FileLibraryScreen.jsx', {
+    ...uiMocks,
+    '../../../layouts/SettingsScreenLayout': 'Layout',
+    '../../../components/ui/SettingsKit/SettingsGroup': 'Group',
+    '../../../utils/scheduleDisplay': { getScheduleDisplayName: item => item.name },
+    '../../../components/attachments/StagedAttachmentImage': 'Photo',
+    '../../../components/ui/TabSwitcher': 'Tabs',
+    '../../../context/ScheduleProvider': {
+      useScheduleData: () => React.useContext(Context).data,
+      useScheduleActions: () => ({ setData: React.useContext(Context).setData }),
+    },
+    '../../../context/AttachmentImagePreviewContext': { useAttachmentImagePreview: () => ({ openImagePreview() {} }) },
+    '../../../context/AppDialogContext': { useAppDialog: () => ({ confirm: async () => false }) },
+    '../../../config/themes': { getColors: () => theme },
+    '../../../utils/i18n': i18n,
+    '../../../utils/haptics': { triggerHaptic() {} },
+    '../../../services/attachmentService': {
+      ...service,
+      getAttachmentCacheState: async (file) => {
+        loadedIds.push(file.id);
+        return { status: 'local', uri: `file:///documents/attachments/${file.id}/photo.jpg` };
+      },
+      ensureLocalAttachment: async (file) => ({ ...file, localUri: `file:///documents/attachments/${file.id}/photo.jpg` }),
+      pickAttachmentFiles: async () => {
+        pickerCalls += 1;
+        await pickerGate;
+        return { attachments: [largePdf], errors: [] };
+      },
+      storeAttachmentDrafts: async () => {
+        storeCalls += 1;
+        return [];
+      },
+    },
+  });
+
+  function Harness() {
+    const [data, setData] = React.useState({
+      global: { fileLibrary: photos }, schedules: [], lang: 'en', user: { uid: 'account' },
+    });
+    return React.createElement(Context.Provider, { value: { data, setData } }, React.createElement(Library));
+  }
+
+  let tree;
+  await act(async () => { tree = create(React.createElement(Harness)); });
+  t.after(async () => act(async () => tree.unmount()));
+
+  // Only the first 30 visible photos are preloaded, not all 35.
+  assert.equal(loadedIds.length, 30);
+  assert.equal(loadedIds.includes('photo-34'), false);
+
+  // Rapid double-tap on add button invokes picker only once and disables the button while active.
+  const filesButton = () => tree.root.findAllByType('Button').find(button => button.props.accessibilityLabel === i18n.t('settings.files.add_files', 'en'));
+  let firstPress;
+  await act(async () => {
+    firstPress = filesButton().props.onPress();
+    filesButton().props.onPress();
+  });
+  assert.equal(pickerCalls, 1);
+  assert.equal(filesButton().props.disabled, true);
+
+  // Release picker: 3.5MB existing cloud + 19MB PDF exceeds 20MB quota pre-upload -> never calls storeAttachmentDrafts.
+  await act(async () => {
+    releasePicker();
+    await firstPress;
+  });
+  assert.equal(storeCalls, 0);
+  const expectedQuotaError = service.formatAttachmentError({ attachmentCode: 'storage_limit_reached' }, 'en');
+  assert.ok(tree.root.findAllByType('Text').some(node => node.props.children === expectedQuotaError));
 });

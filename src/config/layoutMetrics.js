@@ -1,6 +1,6 @@
 export const APP_HEADER_SAFE_TOP_MIN = 8;
 export const APP_HEADER_BODY_HEIGHT = 92;
-export const SCHEDULE_HEADER_BODY_HEIGHT = 124;
+export const SCHEDULE_HEADER_BODY_HEIGHT = 104;
 // The schedule header without its week strip, used when the sidebar calendar picks the day instead.
 export const SCHEDULE_TOOLBAR_BODY_HEIGHT = 56;
 export const APP_HEADER_CONTENT_GAP = 10;
@@ -85,3 +85,51 @@ export const getAppHeaderHeight = (topInset = 0) => (
 export const getScheduleHeaderHeight = (topInset = 0, withWeekStrip = true) => (
   getAppHeaderTopInset(topInset) + (withWeekStrip ? SCHEDULE_HEADER_BODY_HEIGHT : SCHEDULE_TOOLBAR_BODY_HEIGHT)
 );
+
+export const SHEET_HANDLE_HEIGHT = 44;
+
+// Keeps pinned action buttons and the end of edge-to-edge scroll lists clear of the iOS Home
+// Indicator / Android gesture bar while allowing full-bleed surfaces to reach the bottom bezel.
+export const getSafeBottomPadding = (bottomInset = 0, base = 16, insetExtra = 10) => {
+  const inset = Math.max(0, bottomInset || 0);
+  return inset > 0 ? inset + insetExtra : base;
+};
+
+export const getSheetBackdropTop = (topInset = 0, stageHeight = 0) => {
+  const minTop = Math.max(topInset || 0, 8);
+  if (!stageHeight || stageHeight <= 0) return minTop;
+  return Math.min(minTop, Math.max(8, Math.round(stageHeight * 0.18)));
+};
+
+export const getSheetTopInset = (topInset = 0) => Math.max((topInset || 0) + 12, 20);
+
+export const getSheetUsableHeight = (windowHeight = 0, topInset = 0) => (
+  Math.max(280, Math.round(windowHeight - getSheetTopInset(topInset)))
+);
+
+export const getFittedSheetSnapPoints = ({
+  contentHeight,
+  windowHeight,
+  topInset = 0,
+  minHeight = 260,
+  initialMaxRatio = 0.72,
+  expandedRatio = 0.96,
+  alwaysExpandable = false,
+}) => {
+  const usable = getSheetUsableHeight(windowHeight, topInset);
+  const expanded = Math.max(minHeight, Math.round(usable * expandedRatio));
+  const initialCeiling = Math.max(minHeight, Math.round(usable * initialMaxRatio));
+  const requested = Math.max(minHeight, Math.round(contentHeight));
+  const overflows = requested > expanded;
+  const fitted = Math.min(requested, expanded);
+
+  if (!overflows && !alwaysExpandable) {
+    return { snapPoints: [fitted], initialSnapIndex: 0 };
+  }
+
+  const opening = overflows ? Math.min(initialCeiling, expanded) : Math.min(fitted, initialCeiling);
+  if (expanded - opening < 64) {
+    return { snapPoints: [expanded], initialSnapIndex: 0 };
+  }
+  return { snapPoints: [opening, expanded], initialSnapIndex: 0 };
+};

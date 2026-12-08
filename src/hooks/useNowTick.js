@@ -30,15 +30,61 @@ export const isTimerRelevantDate = (targetDate, nowValue = new Date()) => {
   return diffDays === 0 || diffDays === 1;
 };
 
+const MINUTE_MS = 60 * 1000;
+
 const createNowTickStore = () => {
   let nowMs = Date.now();
   let activeDay = 0;
   let intervalId = null;
-  const listeners = new Set();
+  let alignTimeoutId = null;
+  let currentIntervalMs = 0;
+  let running = false;
+  const listeners = new Map();
+
+  const getDesiredIntervalMs = () => {
+    for (const precision of listeners.values()) {
+      if (precision < MINUTE_MS) return 1000;
+    }
+    return MINUTE_MS;
+  };
+
+  const clearTimers = () => {
+    if (alignTimeoutId) {
+      clearTimeout(alignTimeoutId);
+      alignTimeoutId = null;
+    }
+    if (intervalId) {
+      clearInterval(intervalId);
+      intervalId = null;
+    }
+    currentIntervalMs = 0;
+  };
 
   const notify = () => {
     nowMs = Date.now();
-    listeners.forEach((listener) => listener());
+    listeners.forEach((_, listener) => listener());
+  };
+
+  const syncTimer = () => {
+    if (!running) {
+      clearTimers();
+      return;
+    }
+    const desired = getDesiredIntervalMs();
+    if (currentIntervalMs === desired && (intervalId || alignTimeoutId)) return;
+    clearTimers();
+    currentIntervalMs = desired;
+    if (desired < MINUTE_MS) {
+      intervalId = setInterval(notify, desired);
+      return;
+    }
+    const delayToBoundary = MINUTE_MS - (Date.now() % MINUTE_MS);
+    alignTimeoutId = setTimeout(() => {
+      alignTimeoutId = null;
+      if (!running || currentIntervalMs !== MINUTE_MS) return;
+      notify();
+      intervalId = setInterval(notify, MINUTE_MS);
+    }, Math.max(delayToBoundary, 50));
   };
 
   return {
@@ -49,23 +95,29 @@ const createNowTickStore = () => {
     setActiveDay: (day) => {
       if (day === activeDay) return;
       activeDay = day;
-      listeners.forEach((listener) => listener());
+      listeners.forEach((_, listener) => listener());
     },
-    subscribe: (listener) => {
-      listeners.add(listener);
+    subscribe: (listener, precisionMs = 1000) => {
+      listeners.set(listener, precisionMs);
+      if (running) {
+        const desired = getDesiredIntervalMs();
+        if (desired < currentIntervalMs) nowMs = Date.now();
+        syncTimer();
+      }
       return () => {
         listeners.delete(listener);
+        if (running) syncTimer();
       };
     },
     start: () => {
-      if (intervalId) return;
+      if (running) return;
+      running = true;
       notify();
-      intervalId = setInterval(notify, 1000);
+      syncTimer();
     },
     stop: () => {
-      if (!intervalId) return;
-      clearInterval(intervalId);
-      intervalId = null;
+      running = false;
+      clearTimers();
     },
   };
 };
@@ -122,8 +174,8 @@ export function useNowTick(targetDate, enabled = true, precisionMs = 1000) {
 
   const subscribe = useMemo(() => {
     if (!shouldSubscribe) return () => () => {};
-    return (listener) => store.subscribe(listener);
-  }, [shouldSubscribe, store]);
+    return (listener) => store.subscribe(listener, precisionMs);
+  }, [shouldSubscribe, store, precisionMs]);
 
   // The provider only activates a day that is timer-relevant, so matching it is enough.
   const getSnapshot = useMemo(() => {

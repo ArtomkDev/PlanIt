@@ -41,27 +41,46 @@ export default function ScheduleEditorScreen({ route: propsRoute, onFinish }) {
   const { width: windowWidth } = useWindowDimensions();
   const [mode, accent] = global?.theme || ['light', 'blue'];
   const themeColors = themes.getColors(mode, accent);
-  const targetSchedule = useMemo(() => isNew ? null
-    : schedules.find(s => s.id === scheduleId) || currentActiveSchedule,
-  [schedules, scheduleId, currentActiveSchedule, isNew]);
-  const [localData, setLocalData] = useState(() => ({
-    id: targetSchedule?.id || generateId(),
-    name: isDefaultScheduleName(targetSchedule?.name) ? '' : targetSchedule?.name || '',
-    icon: targetSchedule?.icon || null,
-    color: resolveScheduleColor(targetSchedule, themeColors.accentColor),
-    repeat: String(normalizeScheduleRepeat(targetSchedule?.repeat)),
-    ...createScheduleTimingDraft(targetSchedule),
-    starting_week: targetSchedule?.starting_week || getLastMondayISODate(),
-    reminder: normalizeScheduleReminder(targetSchedule?.reminder),
-    taskAutoLinkMode: getTaskAutoLinkMode(targetSchedule),
-  }));
+  const targetSchedule = useMemo(() => {
+    if (isNew) return null;
+    if (scheduleId) return schedules.find(s => s.id === scheduleId) || null;
+    return currentActiveSchedule;
+  }, [schedules, scheduleId, currentActiveSchedule, isNew]);
+  const buildDraft = useCallback((scheduleObj) => ({
+    id: scheduleObj?.id || generateId(),
+    name: isDefaultScheduleName(scheduleObj?.name) ? '' : scheduleObj?.name || '',
+    icon: scheduleObj?.icon || null,
+    color: resolveScheduleColor(scheduleObj, themeColors.accentColor),
+    repeat: String(normalizeScheduleRepeat(scheduleObj?.repeat)),
+    ...createScheduleTimingDraft(scheduleObj),
+    starting_week: scheduleObj?.starting_week || getLastMondayISODate(),
+    reminder: normalizeScheduleReminder(scheduleObj?.reminder),
+    taskAutoLinkMode: getTaskAutoLinkMode(scheduleObj),
+  }), [themeColors.accentColor]);
+  const [localData, setLocalData] = useState(() => buildDraft(targetSchedule));
   const initialDraft = useRef(JSON.stringify(localData));
+  const loadedRouteTargetKey = useRef(isNew ? '__new__' : (scheduleId || targetSchedule?.id || null));
   const discardConfirmed = useRef(false);
   const saveStarted = useRef(false);
   const [isSaved, setIsSaved] = useState(false);
   const [shareVisible, setShareVisible] = useState(false);
   const enterStyle = useSettingsScreenEnter();
   const hasUnsavedChanges = JSON.stringify(localData) !== initialDraft.current;
+  useEffect(() => {
+    if (saveStarted.current) return;
+    if (!isNew && !targetSchedule) return;
+    const nextRouteKey = isNew ? '__new__' : (scheduleId || targetSchedule?.id || null);
+    const switchedRouteTarget = nextRouteKey !== loadedRouteTargetKey.current;
+    if (!switchedRouteTarget && (isNew || hasUnsavedChanges)) return;
+    if (switchedRouteTarget && !scheduleId && hasUnsavedChanges) return;
+    const nextDraft = buildDraft(targetSchedule);
+    const serialized = JSON.stringify(nextDraft);
+    if (!switchedRouteTarget && serialized === initialDraft.current) return;
+    loadedRouteTargetKey.current = nextRouteKey;
+    initialDraft.current = serialized;
+    discardConfirmed.current = false;
+    setLocalData(nextDraft);
+  }, [buildDraft, hasUnsavedChanges, isNew, scheduleId, targetSchedule]);
   // The settings dialog saves or resets edits from its changes bar; creating a schedule keeps its own button.
   const usesChangesBar = !!settingsDialog && !isNew && !isInitialSetup;
   const changeActions = useRef(null);
@@ -78,13 +97,14 @@ export default function ScheduleEditorScreen({ route: propsRoute, onFinish }) {
     cancelLabel: t('common.cancel', lang),
   }), [dialog, lang]);
   usePreventRemove(hasUnsavedChanges && !isSaved, async ({ data }) => {
+    if (saveStarted.current) return;
     if (usesChangesBar) {
       warnUnsavedChanges();
       return;
     }
     const choice = discardConfirmed.current ? 'discard' : await askToLeave();
     if (choice === 'discard') navigation.dispatch(data.action);
-    else if (choice === 'save') finalSaveRef.current?.();
+    else if (choice === 'save') await finalSaveRef.current?.();
   });
   useFocusEffect(useCallback(() => {
     if (!embedded || !hasUnsavedChanges || isSaved) return undefined;
@@ -92,11 +112,9 @@ export default function ScheduleEditorScreen({ route: propsRoute, onFinish }) {
       return registerUnsavedChanges({ save: () => changeActions.current.save(), reset: () => changeActions.current.reset() });
     }
     return registerLeaveGuard(async () => {
+      if (saveStarted.current) return false;
       const choice = await askToLeave();
-      if (choice === 'save') {
-        finalSaveRef.current?.();
-        return saveStarted.current;
-      }
+      if (choice === 'save') return finalSaveRef.current?.();
       if (choice !== 'discard') return false;
       discardConfirmed.current = true;
       setLocalData(JSON.parse(initialDraft.current));
@@ -116,8 +134,8 @@ export default function ScheduleEditorScreen({ route: propsRoute, onFinish }) {
   const scrollY = useRef(new Animated.Value(0)).current;
   const headerHeight = getSettingsHeaderHeight(insets.top);
   const bottomBarHeight = getTabBarHeight(tabBarHeight, insets.bottom);
-  const handleFinalSave = () => {
-    if (saveStarted.current) return;
+  const handleFinalSave = async () => {
+    if (saveStarted.current) return false;
     const finalName = localData.name?.trim() || t(DEFAULT_SCHEDULE_NAME_KEY, lang);
     const finalRepeat = normalizeScheduleRepeat(localData.repeat);
     const finalBreaks = localData.breaks.map(Number);
@@ -137,13 +155,13 @@ export default function ScheduleEditorScreen({ route: propsRoute, onFinish }) {
     const slots = buildScheduleSlots(localData.start_time, localData.duration, localData.breaks, localData.slotDurations);
     if (slots.length === 0) {
       dialog.alert({ title: t('schedule.main_screen.time', lang), message: t('settings.schedule_editor.timing.invalid', lang) });
-      return;
+      return false;
     }
     const conflict = findScheduleTimingConflict(placedSchedule, scheduleData);
     if (conflict) {
       const day = new Date(2024, 0, 1 + conflict.dayIndex).toLocaleDateString(lang, { weekday: 'long' });
       dialog.alert({ title: t('schedule.main_screen.time', lang), message: t('settings.schedule_editor.timing.conflict', lang, { ...conflict, day }) });
-      return;
+      return false;
     }
     const reconciledSchedule = refreshScheduleTaskRefs(reconcileScheduleRepeat(
       scheduleData,
@@ -151,23 +169,29 @@ export default function ScheduleEditorScreen({ route: propsRoute, onFinish }) {
     ));
 
     saveStarted.current = true;
-    if (isNew) {
-      addSchedule(reconciledSchedule);
-      setGlobalDraft(prev => ({ ...prev, currentScheduleId: reconciledSchedule.id }));
-    } else {
-      setData(prev => {
-        if (!prev) return prev;
-        const nextSchedules = prev.schedules.map(s => 
-          s.id === reconciledSchedule.id
-            ? { ...s, ...reconciledSchedule, lastModified: Date.now() }
-            : s
-        );
-        return { ...prev, schedules: nextSchedules };
-      });
-      setGlobalDraft(prev => prev);
+    try {
+      if (isNew) {
+        await addSchedule(reconciledSchedule);
+        setGlobalDraft(prev => ({ ...prev, currentScheduleId: reconciledSchedule.id }));
+      } else {
+        await setData(prev => {
+          if (!prev) return prev;
+          const nextSchedules = prev.schedules.map(s => {
+            if (s.id !== reconciledSchedule.id) return s;
+            const next = { ...s, ...reconciledSchedule, lastModified: Date.now() };
+            if (!localData.icon) delete next.icon;
+            return next;
+          });
+          return { ...prev, schedules: nextSchedules };
+        });
+      }
+      setIsSaved(true);
+      return true;
+    } catch {
+      saveStarted.current = false;
+      dialog.alert({ title: t('common.error', lang), message: t('common.action_failed', lang) });
+      return false;
     }
-    
-    setIsSaved(true);
   };
   finalSaveRef.current = handleFinalSave;
   changeActions.current = { save: handleFinalSave, reset: () => setLocalData(JSON.parse(initialDraft.current)) };
@@ -196,18 +220,22 @@ export default function ScheduleEditorScreen({ route: propsRoute, onFinish }) {
   const openReminders = section === 'reminders';
   const remindersShown = useRef(false);
   useEffect(() => {
+    if (!openReminders) {
+      remindersShown.current = false;
+      return;
+    }
     const column = split ? stickyLayout.first : stickyLayout.second;
-    if (!openReminders || remindersShown.current || !column || !stickyLayout.preferences) return;
+    if (remindersShown.current || !column || !stickyLayout.preferences) return;
     remindersShown.current = true;
     scrollRef.current?.scrollTo({ y: Math.max(0, column.y + stickyLayout.preferences.y - 16), animated: false });
     navigation.setParams({ section: undefined });
   }, [openReminders, split, stickyLayout, navigation]);
 
   const overviewShift = useMemo(() => {
+    if (!split) return 0;
     const { first, second, overview, slots } = stickyLayout;
-    const column = split ? first : second;
-    if (!column || !second || !overview || !slots) return 0;
-    const top = column.y + overview.y;
+    if (!first || !second || !overview || !slots) return 0;
+    const top = first.y + overview.y;
     const travel = second.y + slots.y + slots.height - top - overview.height;
     if (travel <= 0) return 0;
     // The band reaches STICKY_GAP above the card, so its own top meets the header.
@@ -277,9 +305,8 @@ export default function ScheduleEditorScreen({ route: propsRoute, onFinish }) {
             {split && dayOverview}
           </View>
           <View style={split && styles.column} onLayout={measureSticky('second')}>
-            {!split && dayOverview}
             <View onLayout={measureSticky('slots')}>
-              <ScheduleTimeEditor {...timeProps} section="slots" title={t('settings.sections.time_management', lang)} />
+              <ScheduleTimeEditor {...timeProps} section={split ? 'slots' : 'all'} title={t('settings.sections.time_management', lang)} />
             </View>
             {!split && preferences}
           </View>
@@ -295,7 +322,7 @@ const styles = StyleSheet.create({
   content: { paddingHorizontal: 16 },
   split: { flexDirection: 'row', alignItems: 'flex-start', gap: SPLIT_GAP },
   column: { flex: 1, minWidth: 0 },
-  overview: { zIndex: 1, elevation: 1, paddingTop: STICKY_GAP, marginTop: -STICKY_GAP, paddingBottom: 8, marginBottom: -4 },
+  overview: { zIndex: 1, elevation: 1, paddingTop: STICKY_GAP, marginTop: -STICKY_GAP, paddingBottom: 8 },
   headerButtons: { flexDirection: 'row', alignItems: 'center' },
   saveButton: { minHeight: 44, paddingHorizontal: 12, paddingVertical: 6, justifyContent: 'center' },
   saveLabel: { fontSize: 17, fontWeight: '600' },

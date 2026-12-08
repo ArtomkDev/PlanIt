@@ -50,7 +50,19 @@ function setUpDocument() {
   };
 }
 
+let activeDocumentMounts = 0;
+let originalDocument;
+
 async function mount(t, { overrides, focused = true } = {}) {
+  if (activeDocumentMounts === 0) originalDocument = global.document;
+  activeDocumentMounts += 1;
+  const releaseDocument = () => {
+    activeDocumentMounts -= 1;
+    if (activeDocumentMounts === 0) {
+      if (originalDocument === undefined) delete global.document;
+      else global.document = originalDocument;
+    }
+  };
   const press = setUpDocument();
   const seen = [];
   const navigation = { isFocused: () => focused };
@@ -59,10 +71,21 @@ async function mount(t, { overrides, focused = true } = {}) {
     return null;
   }
   let tree;
-  await act(async () => {
-    tree = create(React.createElement(context.KeyBindingsProvider, { overrides }, React.createElement(Screen)));
+  try {
+    await act(async () => {
+      tree = create(React.createElement(context.KeyBindingsProvider, { overrides }, React.createElement(Screen)));
+    });
+  } catch (error) {
+    releaseDocument();
+    throw error;
+  }
+  t.after(async () => {
+    try {
+      await act(async () => tree.unmount());
+    } finally {
+      releaseDocument();
+    }
   });
-  t.after(() => act(async () => tree.unmount()));
   return { press, seen };
 }
 

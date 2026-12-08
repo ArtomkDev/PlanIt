@@ -16,7 +16,6 @@ import { auth } from "./config/firebase";
 import { trackScreenView } from "./utils/analytics/analytics";
 import { setCrashlyticsUser, initGlobalErrorHandling } from "./utils/analytics/crashlytics";
 import { ScheduleProvider, useScheduleData } from "./context/ScheduleProvider";
-import { EditorProvider } from "./context/EditorProvider";
 import { AttachmentImagePreviewProvider } from "./context/AttachmentImagePreviewContext";
 import { registerDevice, listenForDeviceRemoval } from "./utils/deviceService";
 import { consumeManualLogin, setManualLogin } from "./utils/authFlags";
@@ -30,6 +29,7 @@ import useSystemThemeColors from './hooks/useSystemThemeColors';
 import MorphingLoader from './components/ui/MorphingLoader';
 import { t } from './utils/i18n';
 import { createPasswordResetNavigationUrl } from './auth/accountEmailService';
+import { resolveWebAuthRedirectOnce } from './auth/authServices';
 import { getLocalSchedule } from './utils/storage';
 import { releaseAttachmentObjectUrls } from './services/attachmentService';
 import { resumePendingAccountDeletions } from './services/localAccountDataService';
@@ -40,7 +40,7 @@ import { clearWidgetScheduleData, syncWidgetPushSubscription } from './widgets/w
 import { readSharedScheduleImport, clearSharedScheduleImport, resolveSharedScheduleImportUrl } from './services/shareService';
 import { claimEntryLegalAcceptance, hasLegalAcceptance } from './services/legalAcceptanceService';
 import { clearRestoreCredential, restoreSignIn, syncRestoreCredential } from './services/restoreCredentialService';
-import { getLaunchNotificationUrl, subscribeToNotificationUrls } from './services/notificationService';
+import { clearAllLocalNotifications, getLaunchNotificationUrl, subscribeToNotificationUrls } from './services/notificationService';
 
 initGlobalErrorHandling();
 SplashScreen.preventAutoHideAsync().catch(() => {});
@@ -90,7 +90,7 @@ const SECTION_TITLE_KEYS = {
 };
 
 // Browser tabs name the open section, e.g. "Розклад · PlanIt" or "Теми · PlanIt".
-const getDocumentTitle = (routeName, lang) => {
+export const getDocumentTitle = (routeName, lang) => {
   const key = SECTION_TITLE_KEYS[routeName] || getSettingsRouteTitleKey(routeName, true);
   return key ? `${t(key, lang)} · ${APP_TITLE}` : APP_TITLE;
 };
@@ -121,6 +121,10 @@ const ThemedNavigationContainer = React.forwardRef(function ThemedNavigationCont
   const [navigationReady, setNavigationReady] = useState(false);
   const [hasFirstFrame, setHasFirstFrame] = useState(false);
   const canRenderNavigation = isDevicePrefsReady && !isLangLoading;
+  // Built inside ScheduleProvider so language switches update browser tab titles immediately.
+  const documentTitle = useMemo(() => ({
+    formatter: (_options, route) => getDocumentTitle(route?.name, lang),
+  }), [lang]);
   const navigationTheme = useMemo(() => {
     const base = colorScheme === 'dark' ? DarkTheme : DefaultTheme;
     return { ...base, colors: { ...base.colors, primary: colors.accentColor,
@@ -139,7 +143,7 @@ const ThemedNavigationContainer = React.forwardRef(function ThemedNavigationCont
   return (
     <View style={{ flex: 1, backgroundColor: colors.backgroundColor }}>
       {canRenderNavigation && (
-        <NavigationContainer {...props} ref={ref} theme={navigationTheme} onReady={() => {
+        <NavigationContainer {...props} ref={ref} theme={navigationTheme} documentTitle={documentTitle} onReady={() => {
           setNavigationReady(true);
           props.onReady?.();
         }} />
@@ -160,12 +164,10 @@ export default function RootApp() {
   const [authResolved, setAuthResolved] = useState(false);
   const [hasInitialLayout, setHasInitialLayout] = useState(false);
   const { lang, isLangLoading } = useAppLanguage();
-  const documentTitle = useMemo(() => ({
-    formatter: (_options, route) => getDocumentTitle(route?.name, lang),
-  }), [lang]);
+  const langRef = useRef(lang);
+  langRef.current = lang;
   const { colors: systemColors } = useSystemThemeColors();
 
-  const wasLoggedIn = useRef(false);
   const navigationRef = useRef();
   const routeNameRef = useRef();
   // Android keeps returning the launch link for the whole process, so a navigation remounted for a
@@ -198,15 +200,32 @@ export default function RootApp() {
     let deviceListenerUnsubscribe = () => {};
     let active = true;
     let sessionGeneration = 0;
+    let activeVerifiedUid = null;
+    let signedInUid = null;
     let startupResolved = false;
     const pendingCleanup = resumePendingAccountDeletions().catch(console.error);
+    const pendingRedirect = resolveWebAuthRedirectOnce().catch(() => null);
 
     const authUnsubscribe = onIdTokenChanged(auth, async (firebaseUser) => {
+      if (firebaseUser?.emailVerified && activeVerifiedUid === firebaseUser.uid) {
+        setUser(firebaseUser);
+        return;
+      }
+      activeVerifiedUid = null;
       const generation = ++sessionGeneration;
       const isCurrentSession = () => active && generation === sessionGeneration;
       deviceListenerUnsubscribe();
       deviceListenerUnsubscribe = () => {};
+      const signedOut = !firebaseUser && signedInUid !== null;
+      if (signedOut) {
+        signedInUid = null;
+        clearAllLocalNotifications().catch(console.error);
+        clearSharedScheduleImport().catch(console.error);
+        clearWidgetScheduleData().catch(console.error);
+        clearRestoreCredential().catch(console.error);
+      }
       await pendingCleanup;
+      await pendingRedirect;
       if (!isCurrentSession()) return;
 
       const handleSignOut = () => {
@@ -233,7 +252,11 @@ export default function RootApp() {
           if (!isCurrentSession()) return;
           await claimEntryLegalAcceptance(firebaseUser.uid).catch(console.error);
           if (!isCurrentSession()) return;
-          wasLoggedIn.current = true;
+          if (signedInUid && signedInUid !== firebaseUser.uid) {
+            clearAllLocalNotifications().catch(console.error);
+          }
+          signedInUid = firebaseUser.uid;
+          startupResolved = true;
           const shouldCreateLoginNotification = consumeManualLogin();
           setUser(firebaseUser);
           setGuest(false);
@@ -245,13 +268,14 @@ export default function RootApp() {
             await registerDevice(firebaseUser.uid, {
               createLoginNotification: shouldCreateLoginNotification,
               allowReactivation: shouldCreateLoginNotification,
-              lang,
+              lang: langRef.current,
             });
             if (isCurrentSession()) {
               syncRestoreCredential(firebaseUser).catch(console.error);
               syncWidgetPushSubscription();
             }
             await attachDeviceListener();
+            if (isCurrentSession()) activeVerifiedUid = firebaseUser.uid;
           } catch (error) {
             if (!isCurrentSession()) return;
             if (error?.code === 'device/revoked') {
@@ -262,6 +286,7 @@ export default function RootApp() {
             await attachDeviceListener().catch(console.error);
           }
         } else {
+          startupResolved = true;
           setManualLogin(false);
           setUser(null);
           setGuest(false); 
@@ -271,13 +296,8 @@ export default function RootApp() {
         setUser(null);
         setCrashlyticsUser('');
         
-        if (wasLoggedIn.current) {
-          clearSharedScheduleImport().catch(console.error);
-          clearWidgetScheduleData().catch(console.error);
-          clearRestoreCredential().catch(console.error);
+        if (signedOut) {
           setGuest(false);
-          wasLoggedIn.current = false;
-          setAuthResolved(true);
         } else if (!startupResolved) {
           // Only startup restores a session: leaving guest mode signs out again, and restoring the
           // guest then would undo the exit. A successful restore signs in, which emits the restored
@@ -350,11 +370,10 @@ export default function RootApp() {
                 hasInitialLayout={hasInitialLayout}
                 linking={navigationLinking}
                 initialState={initialNavigation.initialState}
-                documentTitle={documentTitle}
                 onReady={() => {
                   launchUrlHandledRef.current = true;
                   if (navigationRef.current) {
-                    routeNameRef.current = navigationRef.current.getCurrentRoute().name;
+                    routeNameRef.current = navigationRef.current.getCurrentRoute()?.name;
                   }
                 }}
                 onStateChange={async () => {
@@ -378,15 +397,13 @@ export default function RootApp() {
                       {(props) => {
                         const MainLayout = require('./layouts/MainLayout').default;
                         return (
-                          <EditorProvider>
-                            <MainLayout
-                              {...props}
-                              guest={guest}
-                              onExitGuest={handleExitGuest}
-                              pendingShareSchedule={pendingShareSchedule}
-                              onClosePendingShare={() => setPendingShareSchedule(null)}
-                            />
-                          </EditorProvider>
+                          <MainLayout
+                            {...props}
+                            guest={guest}
+                            onExitGuest={handleExitGuest}
+                            pendingShareSchedule={pendingShareSchedule}
+                            onClosePendingShare={() => setPendingShareSchedule(null)}
+                          />
                         );
                       }}
                     </Stack.Screen>

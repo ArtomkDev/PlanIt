@@ -2,8 +2,8 @@ const fs = require('fs');
 const path = require('path');
 const {
   AndroidConfig,
-  withAndroidManifest,
   withAppBuildGradle,
+  withBaseMod,
   withFinalizedMod,
   withMainApplication,
 } = require('@expo/config-plugins');
@@ -198,8 +198,9 @@ public final class WidgetUpdateScheduler {
         alarmManager.cancel(pendingIntent);
 
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-                && alarmManager.canScheduleExactAlarms()) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
+                && (Build.VERSION.SDK_INT < Build.VERSION_CODES.S
+                    || alarmManager.canScheduleExactAlarms())) {
                 alarmManager.setExactAndAllowWhileIdle(
                     AlarmManager.RTC_WAKEUP,
                     triggerAtMillis,
@@ -329,26 +330,43 @@ const withWidgetUpdateScheduler = (config) => {
           `dependencies {\n    ${dependency}`,
         );
       }
+      if (!gradleConfig.modResults.contents.includes(dependency)) {
+        throw new Error(`Unable to add ${dependency} in app/build.gradle`);
+      }
     }
     return gradleConfig;
   });
 
-  config = withAndroidManifest(config, (manifestConfig) => {
-    const manifest = manifestConfig.modResults.manifest;
-    manifest['uses-permission'] = manifest['uses-permission'] || [];
-    PERMISSIONS.forEach(({ name, maxSdkVersion }) => {
-      const existing = manifest['uses-permission'].find(
-        (entry) => entry.$?.['android:name'] === name,
-      );
-      const permission = existing || { $: { 'android:name': name } };
-      if (maxSdkVersion) {
-        permission.$['android:maxSdkVersion'] = maxSdkVersion;
-      }
-      if (!existing) manifest['uses-permission'].push(permission);
-    });
+  // Run after previously registered manifest mods (notably react-native-android-widget)
+  // so ScheduleWidget's receiver already exists in AndroidManifest.xml on clean prebuilds.
+  config = withBaseMod(config, {
+    platform: 'android',
+    mod: 'manifest',
+    isProvider: false,
+    isIntrospective: true,
+    action: async (incomingConfig) => {
+      const { nextMod, ...restModRequest } = incomingConfig.modRequest;
+      const manifestConfig = await nextMod({
+        ...incomingConfig,
+        modRequest: restModRequest,
+      });
+      const manifest = manifestConfig.modResults.manifest;
+      manifest['uses-permission'] = manifest['uses-permission'] || [];
+      PERMISSIONS.forEach(({ name, maxSdkVersion }) => {
+        const existing = manifest['uses-permission'].find(
+          (entry) => entry.$?.['android:name'] === name,
+        );
+        const permission = existing || { $: { 'android:name': name } };
+        if (maxSdkVersion) {
+          permission.$['android:maxSdkVersion'] = maxSdkVersion;
+        }
+        if (!existing) manifest['uses-permission'].push(permission);
+      });
 
-    const application = manifest.application?.[0];
-    if (application) {
+      const application = manifest.application?.[0];
+      if (!application) {
+        throw new Error('AndroidManifest.xml is missing an <application> element for the widget scheduler');
+      }
       application.service = application.service || [];
       const serviceName = `${packageName}.widget.ScheduleWidgetListService`;
       if (!application.service.some((entry) => entry.$?.['android:name'] === serviceName)) {
@@ -360,11 +378,12 @@ const withWidgetUpdateScheduler = (config) => {
           },
         });
       }
-    }
-    const receiver = application?.receiver?.find(
-      (entry) => entry.$?.['android:name']?.endsWith('.widget.ScheduleWidget'),
-    );
-    if (receiver) {
+      const receiver = application.receiver?.find(
+        (entry) => entry.$?.['android:name']?.endsWith('.widget.ScheduleWidget'),
+      );
+      if (!receiver) {
+        throw new Error('Unable to find ScheduleWidget receiver in AndroidManifest.xml');
+      }
       receiver['intent-filter'] = receiver['intent-filter'] || [{ action: [] }];
       const intentFilter = receiver['intent-filter'][0];
       intentFilter.action = intentFilter.action || [];
@@ -373,8 +392,8 @@ const withWidgetUpdateScheduler = (config) => {
           intentFilter.action.push({ $: { 'android:name': action } });
         }
       });
-    }
-    return manifestConfig;
+      return manifestConfig;
+    },
   });
 
   config = withMainApplication(config, (mainApplicationConfig) => {
@@ -383,11 +402,17 @@ const withWidgetUpdateScheduler = (config) => {
     if (!source.includes(importLine)) {
       source = source.replace(/(package\s+[^\r\n]+\r?\n)/, `$1\n${importLine}\n`);
     }
+    if (!source.includes(importLine)) {
+      throw new Error('Unable to import WidgetUpdateSchedulerPackage in MainApplication');
+    }
     if (!source.includes('add(WidgetUpdateSchedulerPackage())')) {
       source = source.replace(
         /(PackageList\(this\)\.packages\.apply\s*\{)/,
         '$1\n              add(WidgetUpdateSchedulerPackage())',
       );
+    }
+    if (!source.includes('add(WidgetUpdateSchedulerPackage())')) {
+      throw new Error('Unable to register WidgetUpdateSchedulerPackage in MainApplication');
     }
     mainApplicationConfig.modResults.contents = source;
     return mainApplicationConfig;
@@ -459,6 +484,9 @@ const withWidgetUpdateScheduler = (config) => {
     const provider = fs.readFileSync(providerPath, 'utf8')
       .replace(/import com\.reactnativeandroidwidget\.RNWidgetProvider;\r?\n\r?\n/, '')
       .replace('extends RNWidgetProvider', 'extends CoreWidgetProvider');
+    if (!provider.includes('extends CoreWidgetProvider')) {
+      throw new Error('Unable to update ScheduleWidget.java to extend CoreWidgetProvider');
+    }
     fs.writeFileSync(providerPath, provider);
 
     return finalizedConfig;

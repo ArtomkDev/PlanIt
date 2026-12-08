@@ -50,7 +50,7 @@ async function mountDialogs(t, {
 } = {}) {
   const { Animated, Easing, running } = animatedMock(manualAnimations);
   const native = {
-    View: 'View', Text: 'Text', Pressable: 'Pressable', ScrollView: 'ScrollView', Animated, Easing,
+    View: 'View', Text: 'Text', Pressable: 'Pressable', ScrollView: 'ScrollView', KeyboardAvoidingView: 'KeyboardAvoidingView', Animated, Easing,
     Modal: ({ children, ...props }) => React.createElement('Modal', props, props.visible ? children : null),
     Platform: { OS: platform, select: values => values[platform] ?? values.default },
     StyleSheet: { create: value => value, hairlineWidth: 1, absoluteFill: { position: 'absolute' } },
@@ -92,6 +92,7 @@ async function mountDialogs(t, {
     labels: () => buttons().map(node => node.props.accessibilityLabel),
     press: label => act(async () => buttons().find(node => node.props.accessibilityLabel === label).props.onPress()),
     dismiss: () => act(async () => modal().props.onRequestClose()),
+    backdrop: () => tree.root.findByProps({ testID: 'app-dialog-backdrop' }).findByType('Pressable'),
     tapBackdrop: () => act(async () => tree.root.findByProps({ testID: 'app-dialog-backdrop' }).props.onPress()),
     card: () => tree.root.findByProps({ testID: 'app-dialog' }),
     surface: () => flatten(tree.root.findByProps({ testID: 'app-dialog' }).findByType('AnimatedView').props.style),
@@ -113,7 +114,7 @@ test('confirmations resolve from the chosen button and every dismissal path canc
   assert.equal(ui.card().props.accessibilityViewIsModal, true);
   assert.deepEqual(ui.labels(), [i18n.t('common.cancel', 'uk'), 'Вийти']);
   const destructive = ui.buttons()[1];
-  assert.equal(flatten(destructive.props.style({ pressed: false })).backgroundColor, '#FF3B30');
+  assert.equal(flatten(destructive.props.style({ pressed: false })).backgroundColor, themes.getColors('light', 'blue').dangerFill);
   await ui.press('Вийти');
   assert.equal(await result, true);
   assert.equal(ui.state.visible, false);
@@ -202,20 +203,48 @@ test('the dialog enters and leaves with its own animation and stays up until it 
 
 test('on web the safe action receives initial focus', async t => {
   const frames = [];
+  const originalRaf = global.requestAnimationFrame;
+  const originalCancelRaf = global.cancelAnimationFrame;
+  const restore = () => {
+    if (originalRaf === undefined) delete global.requestAnimationFrame;
+    else global.requestAnimationFrame = originalRaf;
+    if (originalCancelRaf === undefined) delete global.cancelAnimationFrame;
+    else global.cancelAnimationFrame = originalCancelRaf;
+  };
   global.requestAnimationFrame = callback => frames.push(callback);
   global.cancelAnimationFrame = () => {};
-  const ui = await mountDialogs(t, { platform: 'web' });
-  t.after(() => { delete global.requestAnimationFrame; delete global.cancelAnimationFrame; });
+  let ui;
+  try {
+    ui = await mountDialogs(t, { platform: 'web' });
+  } catch (error) {
+    restore();
+    throw error;
+  }
+  t.after(restore);
   await act(async () => { ui.state.dialog.confirm({ title: 'Sign out?', confirmLabel: 'Sign out', destructive: true }); });
   frames.forEach(callback => callback());
   assert.deepEqual(ui.focused, [i18n.t('common.cancel', 'uk')]);
 });
 
 test('on web the dialog mounts a new modal layer each time it opens', async t => {
+  const originalRaf = global.requestAnimationFrame;
+  const originalCancelRaf = global.cancelAnimationFrame;
+  const restore = () => {
+    if (originalRaf === undefined) delete global.requestAnimationFrame;
+    else global.requestAnimationFrame = originalRaf;
+    if (originalCancelRaf === undefined) delete global.cancelAnimationFrame;
+    else global.cancelAnimationFrame = originalCancelRaf;
+  };
   global.requestAnimationFrame = () => 0;
   global.cancelAnimationFrame = () => {};
-  const ui = await mountDialogs(t, { platform: 'web' });
-  t.after(() => { delete global.requestAnimationFrame; delete global.cancelAnimationFrame; });
+  let ui;
+  try {
+    ui = await mountDialogs(t, { platform: 'web' });
+  } catch (error) {
+    restore();
+    throw error;
+  }
+  t.after(restore);
   await act(async () => { ui.state.dialog.confirm({ title: 'Не зберігати?', confirmLabel: 'Не зберігати', destructive: true }); });
   assert.equal(ui.modal().props.visible, true);
   await ui.press('Не зберігати');
@@ -227,20 +256,36 @@ test('on web the dialog mounts a new modal layer each time it opens', async t =>
 test('on web Escape closes the dialog before a sheet underneath can take the same key', async t => {
   const listeners = [];
   const originalDocument = global.document;
+  const originalRaf = global.requestAnimationFrame;
+  const originalCancelRaf = global.cancelAnimationFrame;
+  const restore = () => {
+    global.document = originalDocument;
+    if (originalRaf === undefined) delete global.requestAnimationFrame;
+    else global.requestAnimationFrame = originalRaf;
+    if (originalCancelRaf === undefined) delete global.cancelAnimationFrame;
+    else global.cancelAnimationFrame = originalCancelRaf;
+  };
   global.document = {
     addEventListener: (type, fn, capture) => listeners.push({ type, fn, capture }),
-    removeEventListener: (type, fn) => listeners.splice(listeners.findIndex(listener => listener.fn === fn), 1),
+    removeEventListener: (type, fn) => {
+      const index = listeners.findIndex(listener => listener.type === type && listener.fn === fn);
+      if (index !== -1) listeners.splice(index, 1);
+    },
   };
   global.requestAnimationFrame = () => 0;
   global.cancelAnimationFrame = () => {};
-  const ui = await mountDialogs(t, { platform: 'web' });
-  t.after(() => {
-    global.document = originalDocument;
-    delete global.requestAnimationFrame;
-    delete global.cancelAnimationFrame;
-  });
+  let ui;
+  try {
+    ui = await mountDialogs(t, { platform: 'web' });
+  } catch (error) {
+    restore();
+    throw error;
+  }
+  t.after(restore);
   let result;
   await act(async () => { result = ui.state.dialog.confirm({ title: 'Не зберігати?', confirmLabel: 'Не зберігати', destructive: true }); });
+  assert.equal(ui.backdrop().props.tabIndex, -1);
+  assert.equal(ui.backdrop().props['aria-hidden'], true);
   assert.equal(ui.modal().props.onRequestClose, undefined, 'a key release cannot also close the next queued dialog');
   const [escape] = listeners.filter(listener => listener.type === 'keydown');
   assert.equal(escape.capture, true);

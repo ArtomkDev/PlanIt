@@ -3,11 +3,48 @@
     "version": ">= 7.0.0"
   },
   "build": {
+    "ios-simulator": {
+      "environment": "preview",
+      "channel": "preview",
+      "ios": {
+        "simulator": true,
+        "env": {
+          "USE_FRAMEWORKS": "static"
+        }
+      },
+      "env": {
+        "NPM_CONFIG_LEGACY_PEER_DEPS": "true",
+        "EAS_BUILD_NPM_INSTALL_COMMAND": "npm install --legacy-peer-deps",
+        "EXPO_PUBLIC_FORCE_TEST_ADS": "true"
+      }
+    },
+    "testflight": {
+      "environment": "preview",
+      "channel": "ios-testflight",
+      "distribution": "store",
+      "ios": {
+        "buildConfiguration": "Release",
+        "env": {
+          "USE_FRAMEWORKS": "static"
+        }
+      },
+      "env": {
+        "NPM_CONFIG_LEGACY_PEER_DEPS": "true",
+        "EAS_BUILD_NPM_INSTALL_COMMAND": "npm install --legacy-peer-deps",
+        "EXPO_PUBLIC_FORCE_TEST_ADS": "false"
+      }
+    },
     "preview": {
+      "environment": "preview",
       "channel": "preview",
       "distribution": "internal",
       "android": {
         "buildType": "apk"
+      },
+      "ios": {
+        "env": {
+          "USE_FRAMEWORKS": "static"
+        }
       },
       "env": {
         "NPM_CONFIG_LEGACY_PEER_DEPS": "true",
@@ -16,15 +53,23 @@
       }
     },
     "production": {
+      "environment": "production",
       "channel": "production",
       "android": {
-        "buildType": "app-bundle"
+        "buildType": "app-bundle",
+        "env": {
+          "GOOGLE_SERVICES_FILE": "./google-services.json"
+        }
+      },
+      "ios": {
+        "env": {
+          "USE_FRAMEWORKS": "static"
+        }
       },
       "env": {
         "NPM_CONFIG_LEGACY_PEER_DEPS": "true",
         "EAS_BUILD_NPM_INSTALL_COMMAND": "npm install --legacy-peer-deps",
-        "EXPO_PUBLIC_FORCE_TEST_ADS": "false",
-        "GOOGLE_SERVICES_FILE": "./google-services.json"
+        "EXPO_PUBLIC_FORCE_TEST_ADS": "false"
       }
     }
   }

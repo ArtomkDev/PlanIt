@@ -1,6 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
-  KeyboardAvoidingView,
   Platform,
   StyleSheet,
   Text,
@@ -65,7 +64,9 @@ export default function TeacherEditor({
   const [color, setColor] = useState("#6366F1");
   const [contacts, setContacts] = useState([]);
   const [expandedContactId, setExpandedContactId] = useState(null);
+  const [nameError, setNameError] = useState(false);
   const [errors, setErrors] = useState({});
+  const nameInputRef = useRef(null);
   const initialForm = useRef(null);
 
   useEffect(() => {
@@ -86,8 +87,9 @@ export default function TeacherEditor({
       )
     ));
     setExpandedContactId(requestedContact?.id || null);
+    setNameError(false);
     setErrors({});
-  }, [initialContact, initialContactId, localTeacherData]);
+  }, [initialContact, initialContactId, localTeacherData, teacherId]);
 
   useEffect(() => {
     onDirtyChange?.(initialForm.current !== null && hasScheduleDataChanged(initialForm.current, [name, icon, color, contacts]));
@@ -141,6 +143,7 @@ export default function TeacherEditor({
   };
 
   const handleSave = () => {
+    const trimmedName = name.trim();
     const nextErrors = {};
     const preparedContacts = contacts.map((contact) => {
       const value = contact.value.trim();
@@ -162,9 +165,14 @@ export default function TeacherEditor({
       };
     }).filter(Boolean);
 
-    if (Object.keys(nextErrors).length > 0) {
+    if (!trimmedName || Object.keys(nextErrors).length > 0) {
+      setNameError(!trimmedName);
       setErrors(nextErrors);
-      setExpandedContactId(Object.keys(nextErrors)[0]);
+      if (!trimmedName) {
+        nameInputRef.current?.focus?.();
+      } else {
+        setExpandedContactId(Object.keys(nextErrors)[0]);
+      }
       return;
     }
 
@@ -172,7 +180,7 @@ export default function TeacherEditor({
     onSaveLocal({
       ...localTeacherData,
       id: teacherId,
-      name: name.trim() || t("schedule.lesson_editor.teacher_name_default", lang),
+      name: trimmedName,
       icon: normalizeContactIcon(icon, "user"),
       color,
       phone: cleanContacts.find((contact) => contact.type === "phone")?.value || "",
@@ -344,11 +352,7 @@ export default function TeacherEditor({
   };
 
   return (
-    <KeyboardAvoidingView
-      style={{ flex: 1 }}
-      behavior="padding"
-      enabled={Platform.OS === "ios"}
-    >
+    <View style={{ flex: 1 }}>
       <SheetScrollView
         style={{ flex: 1 }}
         contentContainerStyle={styles.container}
@@ -360,20 +364,42 @@ export default function TeacherEditor({
           <Text style={[styles.label, { color: themeColors.textColor2 }]}>
             {t("schedule.lesson_editor.teacher_name_label", lang)}
           </Text>
-          <View dataSet={{ planitField: "true" }} style={[styles.inputContainer, { backgroundColor: themeColors.backgroundColor2 }]}>
-            <User size={20} color={themeColors.textColor2} weight="bold" style={styles.inputIcon} />
+          <View
+            dataSet={{ planitField: "true" }}
+            style={[
+              styles.inputContainer,
+              {
+                backgroundColor: themeColors.backgroundColor2,
+                borderColor: nameError ? themeColors.dangerColor : "transparent",
+              },
+              nameError ? styles.inputErrorBorder : null,
+            ]}
+          >
+            <User size={20} color={nameError ? themeColors.dangerColor : themeColors.textColor2} weight="bold" style={styles.inputIcon} />
             <TextInput
+              ref={nameInputRef}
               style={[styles.input, { color: themeColors.textColor }]}
               accessibilityLabel={t("schedule.lesson_editor.teacher_name_label", lang)}
+              accessibilityHint={nameError ? t("schedule.lesson_editor.teacher_name_required", lang) : undefined}
+              accessibilityState={{ invalid: nameError }}
+              aria-invalid={nameError || undefined}
               placeholder={t("schedule.lesson_editor.teacher_name_placeholder", lang)}
               placeholderTextColor={themeColors.textColor2}
               value={name}
-              onChangeText={setName}
+              onChangeText={(next) => {
+                setName(next);
+                if (nameError && next.trim()) setNameError(false);
+              }}
               autoFocus={Platform.OS === "web"}
               textContentType="name"
               autoComplete="name"
             />
           </View>
+          {nameError ? (
+            <Text style={[styles.errorText, { color: themeColors.dangerColor }]} accessibilityRole="alert" accessibilityLiveRegion="polite">
+              {t("schedule.lesson_editor.teacher_name_required", lang)}
+            </Text>
+          ) : null}
         </View>
 
         <View style={styles.formGroup}>
@@ -421,7 +447,7 @@ export default function TeacherEditor({
         )}
       </SheetScrollView>
       <EditorFormActions themeColors={themeColors} onSave={handleSave} onCancel={onBack} saveLabel={saveLabel} />
-    </KeyboardAvoidingView>
+    </View>
   );
 }
 

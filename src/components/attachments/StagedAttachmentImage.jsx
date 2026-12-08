@@ -136,9 +136,12 @@ export function AttachmentImageLoadingOverlay({
         toValue: 1,
         duration: 120,
         easing: Easing.out(Easing.cubic),
-        useNativeDriver: true,
+        useNativeDriver: Platform.OS !== "web",
       }).start();
-      return;
+      return () => {
+        visibilityTokenRef.current += 1;
+        overlayOpacity.stopAnimation();
+      };
     }
 
     overlayOpacity.stopAnimation();
@@ -146,13 +149,17 @@ export function AttachmentImageLoadingOverlay({
       toValue: 0,
       duration: 260,
       easing: Easing.out(Easing.cubic),
-      useNativeDriver: true,
+      useNativeDriver: Platform.OS !== "web",
     }).start(({ finished }) => {
       if (finished && visibilityTokenRef.current === token) {
         scanStartedRef.current = false;
         setOverlayVisible(false);
       }
     });
+    return () => {
+      visibilityTokenRef.current += 1;
+      overlayOpacity.stopAnimation();
+    };
   }, [delayedActive, overlayOpacity]);
 
   useEffect(() => {
@@ -170,7 +177,7 @@ export function AttachmentImageLoadingOverlay({
         toValue: 1,
         duration: 1450,
         easing: Easing.inOut(Easing.cubic),
-        useNativeDriver: true,
+        useNativeDriver: Platform.OS !== "web",
       })
     );
 
@@ -324,16 +331,17 @@ export default function StagedAttachmentImage({
         toValue: 1,
         duration: 190,
         easing: Easing.out(Easing.cubic),
-        useNativeDriver: true,
+        useNativeDriver: Platform.OS !== "web",
       }).start();
     }
     onLoad?.(event);
   };
   const handleError = (event) => {
-    if (!loadedAttachmentImageKeys.has(imageLoadKey)) {
-      setFailedSignature(imageSignature);
-      setLoadVersion((value) => value + 1);
+    if (imageLoadKey) {
+      loadedAttachmentImageKeys.delete(imageLoadKey);
     }
+    setFailedSignature(imageSignature);
+    setLoadVersion((value) => value + 1);
     onError?.(event);
   };
 

@@ -40,7 +40,7 @@ function mount(os = 'ios', language = 'uk') {
   const haptics = [];
   const native = {
     Platform: { OS: os },
-    StyleSheet: { create: styles => styles, hairlineWidth: 1, absoluteFillObject: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 } },
+    StyleSheet: { create: styles => styles, hairlineWidth: 1, absoluteFill: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 } },
     View: 'View',
     Text: 'Text',
     Pressable: React.forwardRef((props, ref) => {
@@ -178,6 +178,22 @@ test('web buttons animate color changes', () => {
   const { WEB_TRANSITION } = mount('web').AppButton;
   assert.match(WEB_TRANSITION.transition, /background-color 120ms .*opacity 120ms/);
   assert.equal(mount('ios').AppButton.WEB_TRANSITION, null);
+});
+
+test('web buttons disable the shared transition under the reduced-motion media query', async t => {
+  const { WEB_TRANSITION } = mount('web').AppButton;
+  const WebThemeStyles = load('src/components/ui/WebThemeStyles.web.jsx', {
+    './WebTimePicker.css': {},
+    '../../hooks/useAppTheme': () => ({ colorScheme: 'light', colors: themes.getColors('light') }),
+    '../../context/ScheduleProvider': { useScheduleData: () => ({ lang: 'en' }) },
+  }).default;
+  const originalDocument = global.document;
+  global.document = { documentElement: {} };
+  t.after(() => { global.document = originalDocument; });
+  const tree = await render(t, React.createElement(WebThemeStyles));
+  const css = tree.root.findByType('style').props.children;
+  assert.match(WEB_TRANSITION.transition, /^var\(--planit-button-transition,/);
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\)\s*\{\s*:root \{ --planit-button-transition: none; \}/);
 });
 
 test('icon button colors per variant', () => {

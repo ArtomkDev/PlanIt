@@ -38,7 +38,6 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.Map;
@@ -46,6 +45,8 @@ import java.util.concurrent.Executor;
 
 public class RestoreCredentialsModule extends ReactContextBaseJavaModule {
     private static final String STATE_FILE = "planit_restore_credential_state.json";
+    private static final String STATE_TEMP_FILE = "planit_restore_credential_state.json.tmp";
+    private static final Object STATE_LOCK = new Object();
 
     public RestoreCredentialsModule(ReactApplicationContext context) {
         super(context);
@@ -71,6 +72,10 @@ public class RestoreCredentialsModule extends ReactContextBaseJavaModule {
         return new File(getReactApplicationContext().getNoBackupFilesDir(), STATE_FILE);
     }
 
+    private File tempStateFile() {
+        return new File(getReactApplicationContext().getNoBackupFilesDir(), STATE_TEMP_FILE);
+    }
+
     @Override
     public Map<String, Object> getConstants() {
         // Restore Credentials require Android 9; JavaScript skips every call below it.
@@ -82,28 +87,48 @@ public class RestoreCredentialsModule extends ReactContextBaseJavaModule {
 
     @ReactMethod
     public void readState(Promise promise) {
-        File file = stateFile();
-        if (!file.exists()) {
-            promise.resolve(null);
-            return;
-        }
-        try (InputStream input = new FileInputStream(file)) {
-            ByteArrayOutputStream state = new ByteArrayOutputStream();
-            byte[] buffer = new byte[1024];
-            for (int read; (read = input.read(buffer)) != -1; ) state.write(buffer, 0, read);
-            promise.resolve(new String(state.toByteArray(), StandardCharsets.UTF_8));
-        } catch (IOException error) {
-            promise.reject("RESTORE_STATE_UNAVAILABLE", error);
+        synchronized (STATE_LOCK) {
+            File file = stateFile();
+            if (!file.exists()) {
+                promise.resolve(null);
+                return;
+            }
+            try (InputStream input = new FileInputStream(file)) {
+                ByteArrayOutputStream state = new ByteArrayOutputStream();
+                byte[] buffer = new byte[1024];
+                for (int read; (read = input.read(buffer)) != -1; ) state.write(buffer, 0, read);
+                promise.resolve(new String(state.toByteArray(), StandardCharsets.UTF_8));
+            } catch (IOException error) {
+                promise.reject("RESTORE_STATE_UNAVAILABLE", error);
+            }
         }
     }
 
     @ReactMethod
     public void writeState(String state, Promise promise) {
-        try (OutputStream output = new FileOutputStream(stateFile())) {
-            output.write(state.getBytes(StandardCharsets.UTF_8));
-            promise.resolve(null);
-        } catch (IOException error) {
-            promise.reject("RESTORE_STATE_UNAVAILABLE", error);
+        synchronized (STATE_LOCK) {
+            File target = stateFile();
+            File temp = tempStateFile();
+            byte[] bytes = (state != null ? state : "").getBytes(StandardCharsets.UTF_8);
+            try {
+                try (FileOutputStream output = new FileOutputStream(temp)) {
+                    output.write(bytes);
+                    output.getFD().sync();
+                }
+                if (!temp.renameTo(target)) {
+                    try (FileOutputStream output = new FileOutputStream(target)) {
+                        output.write(bytes);
+                        output.getFD().sync();
+                    }
+                }
+                promise.resolve(null);
+            } catch (IOException error) {
+                promise.reject("RESTORE_STATE_UNAVAILABLE", error);
+            } finally {
+                if (temp.exists()) {
+                    temp.delete();
+                }
+            }
         }
     }
 
@@ -113,6 +138,10 @@ public class RestoreCredentialsModule extends ReactContextBaseJavaModule {
     }
 
     private void create(String requestJson, boolean cloudBackup, Promise promise) {
+        if (requestJson == null) {
+            promise.reject("RESTORE_CREDENTIAL_INVALID_REQUEST", "Missing restore credential request.");
+            return;
+        }
         CreateRestoreCredentialRequest request;
         try {
             request = new CreateRestoreCredentialRequest(requestJson, cloudBackup);
@@ -153,6 +182,10 @@ public class RestoreCredentialsModule extends ReactContextBaseJavaModule {
 
     @ReactMethod
     public void get(String requestJson, Promise promise) {
+        if (requestJson == null) {
+            promise.reject("RESTORE_CREDENTIAL_INVALID_REQUEST", "Missing restore credential request.");
+            return;
+        }
         GetCredentialRequest request;
         try {
             request = new GetCredentialRequest.Builder()

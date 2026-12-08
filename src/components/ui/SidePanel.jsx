@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Platform, StyleSheet, Text, View } from 'react-native';
-import Animated, { Easing, runOnJS, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import Animated, { cancelAnimation, Easing, runOnJS, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import CloseButton from './CloseButton';
 import useReducedMotionPreference from '../../hooks/useReducedMotionPreference';
 import { BAR_HEIGHT, EDITOR_PANEL_WIDTH, INSPECTOR_WIDTH } from '../../config/layoutMetrics';
@@ -51,13 +51,24 @@ export default function SidePanel({
   const focusedKeyRef = useRef(null);
   const onExitedRef = useRef(onExited);
   onExitedRef.current = onExited;
+  const mountedRef = useRef(true);
   // A panel that mounts closed has nothing to report when its first (empty) exit ends.
   const shownRef = useRef(visible);
   const finishExit = useCallback(() => {
+    if (!mountedRef.current) return;
     setPresent(false);
     if (shownRef.current) onExitedRef.current?.();
     shownRef.current = false;
   }, []);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      cancelAnimation?.(progress);
+      cancelAnimation?.(contentOpacity);
+    };
+  }, [contentOpacity, progress]);
 
   useEffect(() => {
     if (visible) {
@@ -133,6 +144,7 @@ export default function SidePanel({
       pointerEvents={visible ? 'auto' : 'none'}
       style={[
         floating ? [styles.floating, FLOATING_SHADOW, { width }] : styles.docked,
+        styles.focusTarget,
         { backgroundColor: themeColors.backgroundColor2, borderColor: themeColors.borderColor },
         frameStyle,
       ]}
@@ -173,6 +185,7 @@ export default function SidePanel({
 }
 
 const styles = StyleSheet.create({
+  focusTarget: Platform.select({ web: { outlineStyle: 'none' }, default: {} }),
   docked: { flexShrink: 0, alignSelf: 'stretch', overflow: 'hidden', borderLeftWidth: StyleSheet.hairlineWidth },
   floating: {
     position: 'absolute',

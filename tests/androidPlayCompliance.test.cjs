@@ -48,6 +48,10 @@ test('the root compiler uses the configured Kotlin version before native library
   const patched = patchProjectBuildGradle(source);
   assert.match(patched, /kotlin-gradle-plugin:\$\{findProperty\('android.kotlinVersion'\)\}/);
   assert.equal(patchProjectBuildGradle(patched), patched);
+
+  const sdk58Source = `buildscript {\n  dependencies {\n    def kotlinVersion = findProperty('android.kotlinVersion')\n    classpath(kotlinVersion ? "org.jetbrains.kotlin:kotlin-gradle-plugin:$kotlinVersion" : 'org.jetbrains.kotlin:kotlin-gradle-plugin')\n  }\n}`;
+  assert.equal(patchProjectBuildGradle(sdk58Source), sdk58Source);
+
   assert.throws(() => patchProjectBuildGradle('buildscript {}'), /root Kotlin Gradle plugin dependency/);
 });
 

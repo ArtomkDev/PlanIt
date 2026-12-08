@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { Platform, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { X } from "phosphor-react-native";
 
 import { ICON_CATEGORIES, getIconComponent } from "../../config/subjectIcons";
@@ -34,7 +34,7 @@ export default function AppIconPickerGrid({
     ? LARGE_SCREEN_COLUMNS
     : PHONE_COLUMNS;
   const itemSize = gridWidth > 0
-    ? (gridWidth - (columns - 1) * GRID_SPACING) / columns
+    ? Math.floor((gridWidth - (columns - 1) * GRID_SPACING) / columns)
     : FALLBACK_ITEM_SIZE;
   const normalizedSelectedIcon = getIconComponent(selectedIcon) ? selectedIcon : null;
 
@@ -56,9 +56,18 @@ export default function AppIconPickerGrid({
         key={iconKey || "none"}
         accessibilityRole="radio"
         accessibilityLabel={itemLabel}
-        accessibilityState={{ checked: isSelected, selected: isSelected }} aria-checked={isSelected} aria-selected={isSelected}
+        accessibilityState={{ checked: isSelected }}
+        aria-checked={isSelected}
         activeOpacity={0.6}
         onPress={() => handleSelect(iconKey)}
+        {...(Platform.OS === "web" ? {
+          onKeyDown: (event) => {
+            if (event.key !== " " || event.defaultPrevented) return;
+            event.preventDefault();
+            event.stopPropagation();
+            if (!event.repeat) handleSelect(iconKey);
+          },
+        } : {})}
         style={[
           styles.gridItem,
           { width: itemSize, height: itemSize },

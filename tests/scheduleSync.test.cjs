@@ -4,6 +4,10 @@ const Module = require('node:module');
 const path = require('node:path');
 const test = require('node:test');
 const babel = require('@babel/core');
+const React = require('react');
+const { act, create } = require('react-test-renderer');
+
+global.IS_REACT_ACT_ENVIRONMENT = true;
 
 const compileModule = (filePath, mocks = new Map()) => {
   const source = fs.readFileSync(filePath, 'utf8');
@@ -23,10 +27,14 @@ const compileModule = (filePath, mocks = new Map()) => {
 const fingerprintPath = path.resolve(__dirname, '../src/utils/scheduleDataFingerprint.js');
 const fingerprint = compileModule(fingerprintPath);
 const identity = compileModule(path.resolve(__dirname, '../src/utils/scheduleIdentity.js'));
+const i18n = compileModule(path.resolve(__dirname, '../src/utils/i18n.js'));
+const scheduleDisplay = compileModule(path.resolve(__dirname, '../src/utils/scheduleDisplay.js'), new Map([['./i18n', i18n]]));
 const syncPath = path.resolve(__dirname, '../src/utils/scheduleSync.js');
 const sync = compileModule(syncPath, new Map([
   ['./scheduleDataFingerprint', fingerprint],
   ['./scheduleIdentity', identity],
+  ['./scheduleDisplay', scheduleDisplay],
+  ['./i18n', i18n],
 ]));
 const createDefaultDataPath = path.resolve(__dirname, '../src/config/createDefaultData.js');
 const navigationMetrics = compileModule(path.resolve(__dirname, '../src/navigation/navigationMetrics.js'), new Map([
@@ -148,6 +156,264 @@ const data = (item, globalOverrides = {}) => ({
     ...globalOverrides,
   },
   schedules: item ? [item] : [],
+});
+
+async function mountSyncProvider(t, options = {}) {
+  const writes = [];
+  const noop = async () => {};
+  let onAppState;
+  const { ScheduleProvider, useSchedule } = compileModule(
+    path.resolve(__dirname, '../src/context/ScheduleProvider.jsx'),
+    new Map([
+      ['react-native', {
+        Platform: { OS: 'ios' },
+        useColorScheme: () => 'light',
+        AppState: { addEventListener: (_event, listener) => {
+          onAppState = listener;
+          return { remove() {} };
+        } },
+      }],
+      ['@react-native-community/netinfo', { addEventListener: (listener) => {
+        listener({ isConnected: options.online ?? false });
+        return () => {};
+      } }],
+      ['@react-native-async-storage/async-storage', { setItem: noop }],
+      ['firebase/auth', { signOut: options.signOut || noop }],
+      ['../config/firebase', { auth: {}, app: {} }],
+      ['../config/firestore', {
+        getScheduleFromServer: options.readCloud || noop,
+        saveSchedule: options.saveCloud || noop,
+        subscribeToSchedule: () => () => {},
+      }],
+      ['../utils/storage', {
+        getLocalSchedule: async (userId) => data(schedule({ name: userId }), { language: 'en' }),
+        getDevicePrefs: async () => ({}),
+        saveDevicePrefs: noop,
+        saveLocalSchedule: async (snapshot, userId) => {
+          writes.push([userId, snapshot.schedules[0]?.name]);
+          await options.writeLocal?.(snapshot, userId);
+        },
+        saveScheduleRecoverySnapshot: options.saveRecovery || noop,
+      }],
+      ['../config/createDefaultData', createDefaultData],
+      ['../hooks/useAppLanguage', () => ({ lang: 'en' })],
+      ['../utils/deviceService', { syncCurrentDeviceLanguage: noop }],
+      ['../widgets/widgetService', { getWidgetSelectedScheduleId: noop, syncScheduleToWidget: noop }],
+      ['../utils/scheduleDataFingerprint', fingerprint],
+      ['../services/notificationService', { reconcileScheduleNotifications: noop, cancelScheduleNotifications: noop }],
+      ['../utils/haptics', { setHapticsEnabled() {} }],
+      ['../services/attachmentService', {}],
+      ['../utils/analytics/crashlytics', {}],
+      ['../navigation/navigationMetrics', navigationMetrics],
+      ['../utils/idGenerator', {}],
+      ['../utils/scheduleDisplay', {}],
+      ['../utils/i18n', {}],
+      ['../utils/scheduleTime', {}],
+      ['../utils/scheduleSync', sync],
+      ['../utils/scheduleOwnership', {}],
+    ]),
+  );
+  let state, tree;
+  function Probe() { state = useSchedule(); return null; }
+  const render = (uid) => React.createElement(ScheduleProvider, {
+    user: uid ? { uid } : null,
+  }, React.createElement(Probe));
+  await act(async () => { tree = create(render('account-a')); });
+  t.after(async () => act(async () => tree.unmount()));
+  return {
+    state: () => state,
+    writes,
+    changeUser: (uid) => act(async () => tree.update(render(uid))),
+    background: () => onAppState('background'),
+    edit: (name, persistLocally = false) => state.setData(previous => ({
+      ...previous,
+      schedules: [{ ...previous.schedules[0], name }],
+    }), { persistLocally }),
+  };
+}
+
+test('queued local saves settle in account order and coalesce adjacent drafts', { timeout: 3000 }, async (t) => {
+  const disk = Promise.withResolvers();
+  const provider = await mountSyncProvider(t, {
+    writeLocal: (snapshot) => snapshot.schedules[0].name === 'First A draft' ? disk.promise : undefined,
+  });
+  let first, second, latest, other;
+  await act(async () => {
+    first = provider.edit('First A draft', true);
+    second = provider.edit('Second A draft', true);
+    latest = provider.edit('Latest A draft', true);
+  });
+  await provider.changeUser('account-b');
+  await act(async () => { other = provider.edit('B draft', true); });
+  assert.deepEqual(provider.writes, [['account-a', 'First A draft']]);
+
+  await act(async () => {
+    disk.resolve();
+    await Promise.all([first, second, latest, other]);
+  });
+  assert.deepEqual(provider.writes, [
+    ['account-a', 'First A draft'],
+    ['account-a', 'Latest A draft'],
+    ['account-b', 'B draft'],
+  ]);
+});
+
+test('an old cloud acknowledgement cannot replace or unlock a new account draft', async (t) => {
+  const oldCommit = Promise.withResolvers();
+  const newCommit = Promise.withResolvers();
+  const provider = await mountSyncProvider(t, {
+    saveCloud: (userId) => userId === 'account-a' ? oldCommit.promise : newCommit.promise,
+  });
+  let oldSave, newSave;
+  await act(async () => {
+    provider.edit('A draft');
+    oldSave = provider.state().saveNow();
+  });
+  await provider.changeUser('account-b');
+  await act(async () => {
+    provider.edit('B draft');
+    newSave = provider.state().saveNow();
+  });
+  const writesBeforeCommit = provider.writes.slice();
+  await act(async () => {
+    oldCommit.resolve({ schedules: [schedule({ name: 'A committed', version: 4, baseVersion: 4 })] });
+    assert.equal(await oldSave, false);
+  });
+  assert.equal(provider.state().schedules[0].name, 'B draft');
+  assert.equal(provider.state().isDirty, true);
+  assert.equal(provider.state().isCloudSaving, true);
+  assert.deepEqual(provider.writes, writesBeforeCommit);
+
+  await act(async () => {
+    newCommit.resolve({ schedules: [schedule({ name: 'B draft', version: 4, baseVersion: 4 })] });
+    assert.equal(await newSave, true);
+  });
+  assert.equal(provider.state().isCloudSaving, false);
+});
+
+test('signing out during recovery backup prevents the old cloud save from starting', async (t) => {
+  const recovery = Promise.withResolvers();
+  const recoveryStarted = Promise.withResolvers();
+  const cloudWrites = [];
+  const provider = await mountSyncProvider(t, {
+    saveRecovery: () => {
+      recoveryStarted.resolve();
+      return recovery.promise;
+    },
+    saveCloud: (userId) => cloudWrites.push(userId),
+  });
+  let saving;
+  await act(async () => {
+    provider.edit('A draft');
+    saving = provider.state().saveNow();
+    await recoveryStarted.promise;
+  });
+  await provider.changeUser(null);
+  await act(async () => {
+    recovery.resolve();
+    assert.equal(await saving, false);
+  });
+  assert.deepEqual(cloudWrites, []);
+  assert.deepEqual(provider.state().schedules, []);
+  assert.equal(provider.state().isDirty, false);
+});
+
+test('a refresh from before sign-out cannot resurrect data or block a new account refresh', async (t) => {
+  const oldRead = Promise.withResolvers();
+  const nextRead = Promise.withResolvers();
+  const reads = [];
+  const provider = await mountSyncProvider(t, {
+    readCloud: (userId) => {
+      reads.push(userId);
+      return userId === 'account-a' ? oldRead.promise : nextRead.promise;
+    },
+  });
+  let oldRefresh, nextRefresh;
+  await act(async () => { oldRefresh = provider.state().reloadAllSchedules(); });
+  await provider.changeUser(null);
+  await provider.changeUser('account-b');
+  await act(async () => { nextRefresh = provider.state().reloadAllSchedules(); });
+  assert.deepEqual(reads, ['account-a', 'account-b']);
+
+  const fromServer = (name) => data(
+    schedule({ name, version: 4, baseVersion: 4, lastModified: 200, lastSynced: 200 }),
+    { language: 'en' },
+  );
+  await act(async () => {
+    oldRead.resolve(fromServer('Old cloud schedule'));
+    await oldRefresh;
+  });
+  assert.equal(provider.state().schedules[0].name, 'account-b');
+  assert.equal(provider.state().cloudSyncState, 'syncing');
+  assert.deepEqual(provider.writes, []);
+
+  await act(async () => {
+    nextRead.resolve(fromServer('Current cloud schedule'));
+    await nextRefresh;
+  });
+  assert.equal(provider.state().schedules[0].name, 'Current cloud schedule');
+  assert.deepEqual(provider.writes, [['account-b', 'Current cloud schedule']]);
+});
+
+test('logout times out without signing out while a cloud write can still complete', { timeout: 3000 }, async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const commit = Promise.withResolvers();
+  let signOuts = 0;
+  const provider = await mountSyncProvider(t, {
+    online: true,
+    saveCloud: () => commit.promise,
+    signOut: async () => { signOuts += 1; },
+  });
+  let saving, logout;
+  await act(async () => {
+    provider.edit('Draft');
+    saving = provider.state().saveNow();
+  });
+  await act(async () => { logout = provider.state().safeLogout(); });
+  assert.equal(signOuts, 0);
+  await act(async () => {
+    t.mock.timers.tick(10_000);
+    assert.equal(await logout, false);
+  });
+  assert.equal(signOuts, 0);
+  assert.equal(provider.state().isCloudSaving, true);
+
+  await act(async () => { logout = provider.state().safeLogout(); });
+  await act(async () => {
+    commit.resolve({ schedules: [schedule({ name: 'Draft', version: 4, baseVersion: 4 })] });
+    assert.equal(await saving, true);
+    assert.equal(await logout, true);
+  });
+  assert.equal(signOuts, 1);
+});
+
+test('offline logout proceeds once the draft is durable locally', async (t) => {
+  const events = [];
+  const provider = await mountSyncProvider(t, {
+    writeLocal: async () => { events.push('saved locally'); },
+    saveCloud: async () => { events.push('sent to cloud'); },
+    signOut: async () => { events.push('signed out'); },
+  });
+  await act(async () => {
+    provider.edit('Offline draft');
+    assert.equal(await provider.state().safeLogout(), true);
+  });
+  assert.deepEqual(events, ['saved locally', 'signed out']);
+});
+
+test('backgrounding flushes online edits while waiting for the first server snapshot', async (t) => {
+  const cloudWrites = [];
+  const provider = await mountSyncProvider(t, {
+    online: true,
+    saveCloud: async (userId) => { cloudWrites.push(userId); },
+  });
+  assert.equal(provider.state().cloudSyncState, 'syncing');
+  await act(async () => {
+    provider.edit('Background draft');
+    provider.background();
+  });
+  assert.deepEqual(provider.writes, [['account-a', 'Background draft']]);
+  assert.deepEqual(cloudWrites, ['account-a']);
 });
 
 test('initial data never creates a schedule before onboarding finishes', () => {
@@ -307,6 +573,31 @@ test('compacted remote tombstone does not silently delete a returning device cop
   assert.equal(result.mergedData.schedules[0].name, 'Recovered after long offline period');
 });
 
+test('dirty previously synced schedule whose cloud tombstone was compacted becomes a remote-missing conflict', () => {
+  const localSchedule = schedule({ name: 'Edited offline after remote compaction', lastModified: 200, lastSynced: 100 });
+  const result = sync.resolveSyncConflict(data(localSchedule), data(null));
+  assert.equal(result.conflicts.length, 1);
+  assert.equal(result.conflicts[0].reason, 'remote-missing');
+  assert.equal(result.needsPushToCloud, false);
+
+  const resolved = sync.resolveConflictChoice(data(localSchedule), result.conflicts[0], 'local', () => 'unused', 250);
+  assert.equal(resolved.schedules[0].baseVersion, 0);
+  assert.equal(resolved.schedules[0].lastSynced, 0);
+});
+
+test('dirty local entity whose base version is ahead of cloud becomes a conflict instead of retrying forever', () => {
+  const localSchedule = schedule({ name: 'Local ahead', version: 5, baseVersion: 5, lastModified: 300, lastSynced: 200 });
+  const cloudSchedule = schedule({ name: 'Older cloud', version: 3, baseVersion: 3, lastModified: 100, lastSynced: 100 });
+  const localGlobal = { version: 4, baseVersion: 4, lastModified: 300, lastSynced: 200, language: 'uk' };
+  const cloudGlobal = { version: 2, baseVersion: 2, lastModified: 100, lastSynced: 100, language: 'en' };
+  const result = sync.resolveSyncConflict(data(localSchedule, localGlobal), data(cloudSchedule, cloudGlobal));
+
+  assert.equal(result.conflicts.length, 2);
+  assert.equal(result.conflicts.find(c => c.kind === 'schedule').reason, 'cloud-version-behind');
+  assert.equal(result.conflicts.find(c => c.kind === 'global').reason, 'cloud-version-behind');
+  assert.equal(result.needsPushToCloud, false);
+});
+
 test('a never-synced offline schedule is queued for upload when cloud is missing it', () => {
   const local = data(schedule({ version: 0, baseVersion: 0, lastSynced: 0, lastModified: 20 }));
   const result = sync.resolveSyncConflict(local, data(null));
@@ -352,7 +643,23 @@ test('keep-both resolution creates a new unsynced recovery copy', () => {
   assert.equal(resolved.schedules[0].name, 'Device B');
   assert.equal(resolved.schedules[1].id, 'recovered-id');
   assert.equal(resolved.schedules[1].lastSynced, 0);
-  assert.equal(resolved.schedules[1].name.includes('Recovered copy'), true);
+  assert.equal(resolved.schedules[1].name, 'Device A (Recovered copy)');
+});
+
+test('keep-both names a default schedule copy in the active device language', () => {
+  const localSchedule = schedule({
+    name: 'Main schedule',
+    nameKey: 'common.default_schedule',
+    lastModified: 150,
+  });
+  const cloudSchedule = schedule({ name: 'Device B', version: 4, baseVersion: 4, lastModified: 160, lastSynced: 160 });
+  const localData = data(localSchedule, { language: 'en' });
+  const conflict = sync.resolveSyncConflict(localData, data(cloudSchedule)).conflicts[0];
+  const recovered = sync.resolveConflictChoice(localData, conflict, 'both', () => 'recovered-id', 200, 'uk').schedules[1];
+
+  assert.equal(recovered.name, 'Основний розклад (відновлена копія)');
+  assert.equal(Object.hasOwn(recovered, 'nameKey'), false);
+  assert.equal(localSchedule.nameKey, 'common.default_schedule');
 });
 
 test('logical timestamps remain dirty when the device clock moves backwards', () => {
@@ -586,4 +893,23 @@ test('ordinary attachment edits never hard-delete the cloud blob before sync', (
     assert.match(source, /deleteLocalAttachmentCaches/);
     assert.doesNotMatch(source, /deleteStoredAttachments/);
   }
+});
+
+test('schedule fingerprinting handles cyclic arrays, deep nesting, and order-independent schedule equality', () => {
+  const fp = require('../src/utils/scheduleDataFingerprint.js');
+
+  const selfRef = [];
+  selfRef.push(selfRef);
+  assert.equal(typeof fp.getScheduleDataFingerprint(selfRef), 'string');
+  assert.equal(fp.hasScheduleDataChanged(selfRef, selfRef), false);
+
+  let deep = 1;
+  for (let i = 0; i < 15000; i += 1) deep = [deep];
+  assert.equal(typeof fp.getScheduleDataFingerprint(deep), 'string');
+  assert.equal(fp.hasScheduleDataChanged(deep, deep), false);
+
+  const s1 = schedule({ id: 'a', name: 'Alpha' });
+  const s2 = schedule({ id: 'b', name: 'Beta' });
+  assert.equal(fp.hasScheduleDataChanged({ global: { theme: ['light', 'blue'] }, schedules: [s1, s2] }, { global: { theme: ['light', 'blue'] }, schedules: [s2, s1] }), false);
+  assert.equal(fp.hasScheduleDataChanged({ global: { theme: ['light', 'blue'] }, schedules: [s1, s2] }, { global: { theme: ['light', 'blue'] }, schedules: [s2, { ...s1, name: 'Gamma' }] }), true);
 });

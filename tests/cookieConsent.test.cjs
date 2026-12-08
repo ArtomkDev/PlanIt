@@ -160,6 +160,8 @@ test('does not initialize web Analytics before consent and disables it on withdr
   );
   const calls = [];
   let consentListener = null;
+  let resolveSupport;
+  const support = new Promise(resolve => { resolveSupport = resolve; });
   const analyticsInstance = { name: 'analytics' };
   const firebaseAnalytics = {
     initializeAnalytics: (_app, options) => {
@@ -168,7 +170,7 @@ test('does not initialize web Analytics before consent and disables it on withdr
     },
     isSupported: async () => {
       calls.push(['isSupported']);
-      return true;
+      return support;
     },
     logEvent: (...args) => calls.push(['logEvent', ...args]),
     setAnalyticsCollectionEnabled: (...args) => {
@@ -202,7 +204,15 @@ test('does not initialize web Analytics before consent and disables it on withdr
     const analytics = compileCommonJsModule(analyticsPath, loadMock);
     assert.deepEqual(calls, []);
 
+    analytics.trackScreenView('BeforeConsent');
     consentListener({ analytics: 'granted' });
+    analytics.trackEvent('discard_after_withdrawal');
+    consentListener({ analytics: 'denied' });
+    consentListener({ analytics: 'granted' });
+    analytics.trackScreenView('Schedule');
+    analytics.trackEvent('opened_schedule', { source: 'navigation' });
+    assert.deepEqual(calls, [['isSupported']]);
+    resolveSupport(true);
     await new Promise((resolve) => setImmediate(resolve));
 
     assert.equal(calls[0][0], 'isSupported');
@@ -213,6 +223,10 @@ test('does not initialize web Analytics before consent and disables it on withdr
     assert.deepEqual(calls[2][1].config, {
       send_page_view: false, page_location: 'https://app.planitflow.com', page_referrer: '',
     });
+    assert.deepEqual(calls.filter(([name]) => name === 'logEvent'), [
+      ['logEvent', analyticsInstance, 'screen_view', { firebase_screen: 'Schedule', firebase_screen_class: 'Schedule' }],
+      ['logEvent', analyticsInstance, 'opened_schedule', { source: 'navigation' }],
+    ]);
 
     analytics.trackScreenView('Settings');
     assert.equal(calls.at(-1)[0], 'logEvent');
@@ -369,6 +383,7 @@ test('first visits show a banner and Settings opens a dismissible modal without 
   const tree = { get root() { return view.tree.root; }, toJSON: () => view.tree.toJSON() };
 
   assert.equal(banner().props.accessibilityRole, 'alert');
+  assert.equal(banner().findByProps({ accessibilityRole: 'header' }).props['aria-level'], 2);
   assert.equal(tree.root.findAllByType('Modal').length, 0);
   await requestPreferences();
   assert.equal(modal().props['aria-label'], 'cookie_consent.title');
@@ -415,6 +430,9 @@ test('both consent choices are the same shared secondary button and the preferen
   assert.equal(rejectRest.themeColors.textColor, '#18181b', 'the website palette, not the app theme');
   assert.equal(banner().props.style.find((item) => item?.position === 'fixed').borderRadius, tokens.RADIUS.surface);
   assert.equal(banner().props.style.find((item) => item?.position === 'fixed').boxShadow, tokens.SHADOW.popover.web);
+  const widePlacement = banner().props.style.find((item) => item?.width === tokens.SURFACE.popoverWidth.md);
+  assert.ok(widePlacement, 'wide desktop banner uses the compact 360px popover width');
+  assert.ok(widePlacement.left + widePlacement.width < (1280 - 440) / 2, 'leaves room beside the centered 440px auth card at 1280px');
 
   await requestPreferences();
   assert.deepEqual(presence.calls.at(-1), { enterDuration: motion.DURATION.slow, exitDuration: motion.EXIT_DURATION.slow, reduceMotion: true });

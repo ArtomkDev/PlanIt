@@ -33,7 +33,7 @@ function load(relative, mocks = {}) {
 
 const { createCollegeTestSchedule } = load('src/config/development/collegeSchedule.js');
 const { createUniversityContentSchedule } = load('src/config/development/universityContentSchedule.js');
-const { buildScheduleSlots } = load('src/utils/scheduleTime.js');
+const { buildScheduleSlots, normalizeScheduleDate } = load('src/utils/scheduleTime.js');
 const { getLocalISODate, resolveOccurrenceFromLessonRef } = load('src/utils/taskLessonLinking.js');
 const { sanitizeSharedSchedule } = load('src/utils/scheduleValidation.js');
 const { SUBJECT_ICONS } = load('src/config/subjectIcons.js', {
@@ -201,7 +201,7 @@ test('content tasks stay populated and linked to actual classes across weekends,
         const now = new Date(year, month, day, 23, 30);
         const schedule = createUniversityContentSchedule(now);
         const today = getLocalISODate(now);
-        assert.equal(new Date(schedule.starting_week).getDay(), 1);
+        assert.equal(normalizeScheduleDate(schedule.starting_week).getDay(), 1);
         assert.equal(schedule.tasks.length, 16);
         assert.equal(schedule.tasks.filter(task => !task.completed).length, 12);
         assert.equal(schedule.tasks.filter(task => task.completed).length, 4);

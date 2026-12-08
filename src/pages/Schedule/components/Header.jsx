@@ -9,7 +9,7 @@ import {
   View,
 } from "react-native";
 import Reanimated, { interpolateColor, useAnimatedStyle } from "react-native-reanimated";
-import { Bell, CaretDown, CaretLeft, CaretRight, Plus } from "phosphor-react-native";
+import { ArrowCounterClockwise, Bell, CaretDown, CaretLeft, CaretRight, Plus } from "phosphor-react-native";
 import { useNavigation } from "@react-navigation/native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -20,7 +20,6 @@ import { useNotificationDrawer } from "../../../context/NotificationDrawerContex
 import { t } from "../../../utils/i18n";
 import { triggerHaptic } from "../../../utils/haptics";
 import { getScheduleDisplayName } from "../../../utils/scheduleDisplay";
-import { calculateScheduleWeek, normalizeScheduleRepeat } from "../../../utils/scheduleTime";
 import {
   resolveScheduleColor,
   scheduleColorWithAlpha,
@@ -39,10 +38,10 @@ const SCHEDULE_ICON_SIZE = 24;
 const SCHEDULE_ICON_GAP = 8;
 const SCHEDULE_BUTTON_HORIZONTAL_PADDING = 10;
 const SCHEDULE_BUTTON_BORDER_WIDTH = 1;
-const DATE_ACTION_BUTTON_SIZE = 44;
-const DATE_ACTION_GAP = 6;
+const DATE_ACTION_BUTTON_SIZE = 38;
+const DATE_ACTION_GAP = 4;
 const DATE_CARET_WIDTH = 18;
-const DATE_ACTIONS_MARGIN = 12;
+const DATE_ACTIONS_MARGIN = 10;
 const MIN_READABLE_DATE_TEXT_WIDTH = 96;
 const MIN_DATE_FONT_SCALE = 0.8;
 
@@ -108,7 +107,9 @@ export default function Header({
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
   const [schedulePickerVisible, setSchedulePickerVisible] = useState(false);
+  const [importVisible, setImportVisible] = useState(false);
   const reduceMotion = useReducedMotionPreference();
+  const resetIconPress = useRef(new Animated.Value(0)).current;
   const bellPulse = useRef(new Animated.Value(0)).current;
   const seenUnreadIdsRef = useRef(new Set());
   const didLoadNotificationsRef = useRef(false);
@@ -130,7 +131,7 @@ export default function Header({
       [0, 1],
       [themeColors.backgroundColor2, themeColors.backgroundColor]
     ),
-  }), [themeColors.backgroundColor, themeColors.backgroundColor2]);
+  }));
   const scheduleColor = resolveScheduleColor(schedule, themeColors.accentColor);
   const locale = t("locale", lang);
   const isToday = showsToday ?? isSameDay(currentDate, new Date());
@@ -161,8 +162,8 @@ export default function Header({
   const measuredDateTextWidth = dateTextMeasurement.value === formattedDate
     ? dateTextMeasurement.width
     : 0;
-  // The bell is one button; "Today" is a labelled chip that takes about two and shows only away from today.
-  const dateActionCount = (notificationsEnabled ? 1 : 0) + (isToday ? 0 : 2);
+  // Bell (when enabled) + fixed Today icon keep the header width identical across every day.
+  const dateActionCount = (notificationsEnabled ? 1 : 0) + 1;
   const fixedDateActionsWidth = (
     dateActionCount * DATE_ACTION_BUTTON_SIZE
     + dateActionCount * DATE_ACTION_GAP
@@ -186,11 +187,36 @@ export default function Header({
     + SCHEDULE_BUTTON_HORIZONTAL_PADDING * 2
     + SCHEDULE_BUTTON_BORDER_WIDTH * 2
   );
+  // Show the schedule name only when it fits in full; otherwise fall back to the schedule icon alone.
   const isScheduleCompact = (
     topRowWidth === 0
     || measuredScheduleNameWidth === 0
     || expandedScheduleWidth > availableScheduleWidth
   );
+
+  const animateResetIcon = (pressed) => {
+    if (isToday) return;
+    if (reduceMotion) {
+      resetIconPress.setValue(0);
+      return;
+    }
+    resetIconPress.stopAnimation();
+    Animated.spring(resetIconPress, {
+      toValue: pressed ? 1 : 0,
+      speed: 32,
+      bounciness: pressed ? 0 : 4,
+      useNativeDriver: Platform.OS !== "web",
+    }).start();
+  };
+
+  const resetIconRotate = resetIconPress.interpolate({
+    inputRange: [0, 1],
+    outputRange: ["0deg", "-32deg"],
+  });
+  const resetIconScale = resetIconPress.interpolate({
+    inputRange: [0, 1],
+    outputRange: [1, 0.82],
+  });
 
   const bellIconScale = bellPulse.interpolate({
     inputRange: [0, 0.25, 0.5, 0.75, 1],
@@ -331,6 +357,10 @@ export default function Header({
     );
   }
 
+  const ImportScheduleModal = importVisible
+    ? require("../../../components/modals/ImportScheduleModal").default
+    : null;
+
   return (
     <>
       <View style={[styles.header, { paddingTop: Math.max(insets.top, 8) + 2 }]}>
@@ -418,6 +448,7 @@ export default function Header({
                 <ScaleTouchable
                   accessibilityRole="button"
                   accessibilityLabel={t("schedule.header.open_notifications", lang)}
+                  hitSlop={{ left: 3, right: 3 }}
                   onPress={openNotificationInbox}
                   style={styles.iconButton}
                 >
@@ -453,21 +484,41 @@ export default function Header({
                 </ScaleTouchable>
               )}
 
-              {!isToday && (
-                <ScaleTouchable
-                  accessibilityRole="button"
-                  accessibilityLabel={t("common.today", lang)}
-                  onPress={() => {
-                    triggerHaptic("success");
-                    onTodayPress?.();
+              <ScaleTouchable
+                accessibilityRole="button"
+                accessibilityLabel={t("common.today", lang)}
+                accessibilityState={{ disabled: isToday }}
+                disabled={isToday}
+                hitSlop={{ left: 3, right: 3 }}
+                onPressIn={() => animateResetIcon(true)}
+                onPressOut={() => animateResetIcon(false)}
+                onPress={() => {
+                  animateResetIcon(false);
+                  triggerHaptic("success");
+                  onTodayPress?.();
+                }}
+                style={[
+                  styles.iconButton,
+                  { opacity: isToday ? 0.45 : 1 },
+                ]}
+              >
+                <Animated.View
+                  style={{
+                    transform: [
+                      { rotate: resetIconRotate },
+                      { scale: resetIconScale },
+                    ],
                   }}
-                  style={[styles.todayChip, { backgroundColor: themeColors.accentColor + "1F" }]}
                 >
-                  <Text numberOfLines={1} style={[styles.todayText, { color: themeColors.accentTextColor }]}>
-                    {t("common.today", lang)}
-                  </Text>
-                </ScaleTouchable>
-              )}
+                  <ArrowCounterClockwise
+                    size={17}
+                    color={
+                      isToday ? themeColors.textColor2 : themeColors.accentTextColor
+                    }
+                    weight="bold"
+                  />
+                </Animated.View>
+              </ScaleTouchable>
           </View>
 
           <View
@@ -511,15 +562,6 @@ export default function Header({
             </Text>
           </View>
         </View>
-        <View style={styles.scheduleContext}>
-          {/* The name shows here only when the schedule button above has room for its icon alone. */}
-          <Text numberOfLines={1} style={[styles.scheduleContextName, { color: themeColors.textColor2 }]}>{isScheduleCompact ? scheduleName : ''}</Text>
-          {normalizeScheduleRepeat(schedule?.repeat) > 1 && (
-            <Text style={{ color: themeColors.textColor2, fontSize: 12 }}>{t('schedule.header.cycle_week', lang, {
-              week: calculateScheduleWeek(schedule, currentDate), total: normalizeScheduleRepeat(schedule?.repeat),
-            })}</Text>
-          )}
-        </View>
       </View>
 
       <SchedulePickerSheet
@@ -527,20 +569,22 @@ export default function Header({
         onClose={() => setSchedulePickerVisible(false)}
         onEditSchedule={openScheduleSettings}
         onAddSchedule={openNewSchedule}
+        onImportSchedule={() => setImportVisible(true)}
       />
+      {!!ImportScheduleModal && (
+        <ImportScheduleModal visible={importVisible} onClose={() => setImportVisible(false)} />
+      )}
     </>
   );
 }
 
 const styles = StyleSheet.create({
-  scheduleContext: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingTop: 2, minHeight: 20 },
-  scheduleContextName: { flex: 1, minWidth: 0, fontSize: 12 },
   header: {
     paddingHorizontal: 12,
     paddingBottom: 5,
   },
   topRow: {
-    minHeight: 32,
+    minHeight: 44,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
@@ -550,8 +594,8 @@ const styles = StyleSheet.create({
     flexShrink: 0,
     minHeight: 44,
     borderRadius: 14,
-    borderWidth: 1,
-    paddingHorizontal: 10,
+    borderWidth: SCHEDULE_BUTTON_BORDER_WIDTH,
+    paddingHorizontal: SCHEDULE_BUTTON_HORIZONTAL_PADDING,
     flexDirection: "row",
     alignItems: "center",
     overflow: "hidden",
@@ -565,7 +609,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   scheduleIcon: {
-    marginRight: 8,
+    marginRight: SCHEDULE_ICON_GAP,
   },
   scheduleName: {
     flexShrink: 1,
@@ -575,11 +619,11 @@ const styles = StyleSheet.create({
   dateActions: {
     flex: 1,
     minWidth: 0,
-    marginLeft: 12,
+    marginLeft: DATE_ACTIONS_MARGIN,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "flex-end",
-    gap: 6,
+    gap: DATE_ACTION_GAP,
   },
   // The wide toolbar keeps every control at the same corner radius.
   toolbarControl: {
@@ -604,19 +648,8 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 4,
   },
-  todayChip: {
-    minHeight: 36,
-    paddingHorizontal: 12,
-    borderRadius: 18,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  todayText: {
-    fontSize: 13,
-    fontWeight: "700",
-  },
   iconButton: {
-    width: 44,
+    width: DATE_ACTION_BUTTON_SIZE,
     height: 44,
     alignItems: "center",
     justifyContent: "center",

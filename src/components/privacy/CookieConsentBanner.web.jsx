@@ -162,7 +162,7 @@ export default function CookieConsentBanner({ lang = 'en', isDark = false }) {
         <View style={[styles.iconTile, { backgroundColor: palette.brandSoft }]}>
           <Cookie size={24} weight="duotone" color={palette.brand} />
         </View>
-        <Text style={[styles.title, { color: palette.text }]} accessibilityRole="header">
+        <Text style={[styles.title, { color: palette.text }]} accessibilityRole="header" aria-level={2}>
           {title}
         </Text>
         {preferences.mounted && (
@@ -292,9 +292,9 @@ const styles = StyleSheet.create({
   },
   dialog: { width: '100%', maxWidth: SURFACE.dialogWidth.sm, overscrollBehavior: 'contain' },
   bannerWide: {
-    left: 24,
-    bottom: 24,
-    width: SURFACE.popoverWidth.lg,
+    left: 20,
+    bottom: 20,
+    width: SURFACE.popoverWidth.md,
   },
   bannerNarrow: {
     left: 16,
@@ -371,7 +371,7 @@ const styles = StyleSheet.create({
   // The border keeps the muted fill readable on the white card of the website palette.
   choiceButton: {
     flexGrow: 1,
-    flexBasis: 180,
+    flexBasis: 140,
     borderWidth: 1,
   },
   policyLink: {

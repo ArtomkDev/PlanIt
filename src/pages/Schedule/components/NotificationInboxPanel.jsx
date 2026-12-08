@@ -3,7 +3,7 @@ import {
   LayoutAnimation,
   Platform,
   Pressable,
-  ScrollView,
+  SectionList,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -24,6 +24,7 @@ import { useNavigation } from "@react-navigation/native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import themes from "../../../config/themes";
+import { getSafeBottomPadding } from "../../../config/layoutMetrics";
 import { NOTIFICATION_TYPES } from "../../../config/notificationTypes";
 import { RADIUS, SPACE, TYPE } from "../../../config/uiTokens";
 import { useNotificationDrawer } from "../../../context/NotificationDrawerContext";
@@ -37,6 +38,7 @@ import MorphingLoader from "../../../components/ui/MorphingLoader";
 import TabSwitcher from "../../../components/ui/TabSwitcher";
 import { t, getLocale } from "../../../utils/i18n";
 import { triggerHaptic } from "../../../utils/haptics";
+import { formatCalendarDate } from "../../../utils/scheduleTime";
 import { getLocalISODate } from "../../../utils/taskLessonLinking";
 
 if (Platform.OS === "android" && UIManager.setLayoutAnimationEnabledExperimental && global._IS_FABRIC !== true) {
@@ -73,13 +75,49 @@ const TYPE_ICONS = {
   [NOTIFICATION_TYPES.ACCOUNT_LOGIN]: SignIn,
 };
 
+const LONG_DATE_OPTIONS = { weekday: "long", day: "numeric", month: "long" };
+const SHORT_TIME_OPTIONS = { hour: "2-digit", minute: "2-digit" };
+const dateFormatters = new Map();
+const timeFormatters = new Map();
+
+const getCachedFormatter = (cache, locale, options) => {
+  if (!cache.has(locale)) {
+    try {
+      cache.set(locale, new Intl.DateTimeFormat(locale, options));
+    } catch {
+      cache.set(locale, null);
+    }
+  }
+  return cache.get(locale);
+};
+
+const formatLongDate = (date, locale) => {
+  if (!date || Number.isNaN(date.getTime())) return "";
+  const formatter = getCachedFormatter(dateFormatters, locale, LONG_DATE_OPTIONS);
+  return formatter ? formatter.format(date) : date.toLocaleDateString(locale, LONG_DATE_OPTIONS);
+};
+
+const formatShortTime = (ms, locale) => {
+  if (!ms) return "";
+  const date = new Date(ms);
+  if (Number.isNaN(date.getTime())) return "";
+  const formatter = getCachedFormatter(timeFormatters, locale, SHORT_TIME_OPTIONS);
+  return formatter ? formatter.format(date) : date.toLocaleTimeString(locale, SHORT_TIME_OPTIONS);
+};
+
+const parseSummaryDate = (value) => {
+  if (typeof value !== "string") return null;
+  const date = new Date(`${value}T00:00:00`);
+  return !Number.isNaN(date.getTime()) && formatCalendarDate(date) === value ? date : null;
+};
+
 const startOfDay = (ms) => {
   const date = new Date(ms);
   date.setHours(0, 0, 0, 0);
   return date.getTime();
 };
 
-const groupByDay = (notifications, lang) => {
+const groupByDay = (notifications, lang, locale) => {
   const today = startOfDay(Date.now());
   const yesterday = startOfDay(today - 12 * 60 * 60 * 1000);
   const groups = [];
@@ -91,14 +129,161 @@ const groupByDay = (notifications, lang) => {
         ? t("common.today", lang)
         : day === yesterday
           ? t("common.yesterday", lang)
-          : new Date(day).toLocaleDateString(getLocale(lang), { weekday: "long", day: "numeric", month: "long" });
-      group = { day, label, items: [] };
+          : formatLongDate(new Date(day), locale);
+      group = { key: String(day), day, label, isFirst: groups.length === 0, data: [] };
       groups.push(group);
     }
-    group.items.push(notification);
+    group.data.push(notification);
   });
   return groups;
 };
+
+const getNotificationKey = (item) => item.id;
+const NotificationSeparator = () => <View style={styles.itemSeparator} />;
+
+// The center states what the notification was about; "in 15 min" would be wrong by the time it is read here.
+const getNotificationContent = (notification, lang, locale) => {
+  const data = notification.data || {};
+  if (notification.type === NOTIFICATION_TYPES.LESSON_REMINDER) {
+    return {
+      title: data.subject || t("common.class", lang),
+      message: [data.end ? `${data.start}–${data.end}` : data.start, data.location].filter(Boolean).join(" · "),
+    };
+  }
+  if (notification.type === NOTIFICATION_TYPES.DAILY_SUMMARY) {
+    const date = formatLongDate(parseSummaryDate(data.date), locale);
+    return {
+      title: date ? t("schedule.reminders.summary_feed_title", lang, {
+        count: data.count,
+        date: date.charAt(0).toUpperCase() + date.slice(1),
+      }) : t("settings.notifications.types.daily_summary.title", lang),
+      message: t("schedule.reminders.summary_body", lang, data),
+    };
+  }
+  if (notification.type === NOTIFICATION_TYPES.ACCOUNT_LOGIN) {
+    return {
+      title: t("settings.notifications.types.account_login.title", lang),
+      message: t("settings.notifications.account_login_message", lang, {
+        deviceName: notification.deviceName || t("settings.device_screen.unknown_device", lang),
+      }),
+    };
+  }
+  return {
+    title: notification.title || t("settings.menu.notifications.title", lang),
+    message: notification.message || "",
+  };
+};
+
+const NotificationCard = React.memo(function NotificationCard({
+  notification,
+  isExpanded,
+  lang,
+  locale,
+  themeColors,
+  onPress,
+  onOpenDevices,
+}) {
+  const isUnread = !notification.readAt;
+  const isAccount = notification.type === NOTIFICATION_TYPES.ACCOUNT_LOGIN;
+  const { title, message } = useMemo(
+    () => getNotificationContent(notification, lang, locale),
+    [lang, locale, notification],
+  );
+  const Icon = TYPE_ICONS[notification.type] || Bell;
+  const time = useMemo(
+    () => formatShortTime(notification.createdAt, locale),
+    [locale, notification.createdAt],
+  );
+  const handlePress = useCallback(() => onPress(notification), [notification, onPress]);
+
+  const deviceName = isAccount
+    ? notification.deviceName || t("settings.device_screen.unknown_device", lang)
+    : null;
+  const platform = isAccount
+    ? notification.platform || t("settings.notifications.unknown_platform", lang)
+    : null;
+  const ipAddress = isAccount
+    ? notification.ipAddress || t("settings.notifications.unknown_ip", lang)
+    : null;
+  const DeviceIcon = platform === "Web" ? Monitor : DeviceMobile;
+
+  return (
+    <View
+      style={[
+        styles.notificationCard,
+        {
+          backgroundColor: themeColors.backgroundColor2,
+          borderColor: isUnread ? themeColors.accentColor + "55" : themeColors.borderColor,
+        },
+      ]}
+    >
+      {isUnread && <View style={[styles.unreadRail, { backgroundColor: themeColors.accentColor }]} />}
+
+      <View style={styles.notificationBody}>
+        <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityLabel={[title, message, time].filter(Boolean).join(". ")}
+          accessibilityState={isAccount ? { expanded: isExpanded } : undefined}
+          aria-expanded={isAccount ? isExpanded : undefined}
+          activeOpacity={0.74}
+          onPress={handlePress}
+          style={styles.notificationMain}
+        >
+          <View style={[styles.iconContainer, { backgroundColor: themeColors.accentColor + "15" }]}>
+            <Icon size={19} color={themeColors.accentTextColor} weight={isUnread ? "fill" : "regular"} />
+          </View>
+
+          <View style={styles.notificationContent}>
+            <View style={styles.notificationHeader}>
+              <Text
+                style={[styles.notificationTitle, !isUnread && styles.notificationTitleRead, { color: themeColors.textColor }]}
+                numberOfLines={isExpanded ? undefined : 2}
+              >
+                {title}
+              </Text>
+              <Text style={[styles.time, { color: isUnread ? themeColors.accentTextColor : themeColors.textColor2 }]}>
+                {time}
+              </Text>
+            </View>
+
+            {!!message && (
+              <Text
+                style={[styles.message, { color: themeColors.textColor2 }]}
+                numberOfLines={isExpanded ? undefined : 2}
+              >
+                {message}
+              </Text>
+            )}
+          </View>
+        </TouchableOpacity>
+
+        {isAccount && isExpanded && (
+          <View style={styles.detailBlock}>
+            <View style={styles.detailLine}>
+              <DeviceIcon size={13} color={themeColors.textColor2} />
+              <Text style={[styles.detailText, { color: themeColors.textColor2 }]}>
+                {t("settings.notifications.device", lang)}: {deviceName}
+              </Text>
+            </View>
+            <Text style={[styles.detailText, styles.detailTextIndented, { color: themeColors.textColor2 }]}>
+              {t("settings.about_screen.platform", lang)}: {platform}
+            </Text>
+            <Text style={[styles.detailText, styles.detailTextIndented, { color: themeColors.textColor2 }]}>
+              {t("settings.notifications.ip_address", lang)}: {ipAddress}
+            </Text>
+            <AppButton
+              variant="tinted"
+              themeColors={themeColors}
+              label={t("settings.notifications.manage_devices", lang)}
+              onPress={onOpenDevices}
+              style={styles.cardAction}
+            />
+          </View>
+        )}
+      </View>
+    </View>
+  );
+});
 
 export default function NotificationInboxPanel({ backgroundColor, compact = false, onClose }) {
   const { global, lang } = useScheduleData();
@@ -121,7 +306,8 @@ export default function NotificationInboxPanel({ backgroundColor, compact = fals
   const reduceMotion = useReducedMotionPreference();
 
   const [mode, accent] = global?.theme || ["light", "blue"];
-  const themeColors = themes.getColors(mode, accent);
+  const themeColors = useMemo(() => themes.getColors(mode, accent), [mode, accent]);
+  const locale = getLocale(lang);
   const resolvedBackgroundColor = backgroundColor || themeColors.backgroundColor;
   const topPadding = compact ? SPACE.md : Math.max(insets.top, 8) + 8;
   const sidePadding = compact ? SPACE.lg : 24;
@@ -135,14 +321,10 @@ export default function NotificationInboxPanel({ backgroundColor, compact = fals
   ], [hasAccount, lang]);
   const activeFilter = filters.some((item) => item.id === filter) ? filter : "all";
 
-  const groups = useMemo(() => {
+  const sections = useMemo(() => {
     const filtered = notifications.filter(FILTERS[activeFilter]);
-    return groupByDay(newestFirst ? filtered : [...filtered].reverse(), lang);
-  }, [activeFilter, lang, newestFirst, notifications]);
-
-  const formatTime = useCallback((ms) => (
-    ms ? new Date(ms).toLocaleTimeString(getLocale(lang), { hour: "2-digit", minute: "2-digit" }) : ""
-  ), [lang]);
+    return groupByDay(newestFirst ? filtered : [...filtered].reverse(), lang, locale);
+  }, [activeFilter, lang, locale, newestFirst, notifications]);
 
   const handleMarkAllAsRead = useCallback(async () => {
     if (unreadCount === 0 || markingAll) return;
@@ -176,19 +358,33 @@ export default function NotificationInboxPanel({ backgroundColor, compact = fals
     openInTabs("SettingsTab", { screen: "NotificationsScreen", initial: false });
   }, [openInTabs]);
 
+  const actionStateRef = React.useRef(null);
+  actionStateRef.current = {
+    markOneRead,
+    openInTabs,
+    reduceMotion,
+    scheduleDate,
+  };
+
   const openDevices = useCallback(() => {
     triggerHaptic("open");
-    openInTabs("SettingsTab", { screen: "DeviceManagement", initial: false });
-  }, [openInTabs]);
+    actionStateRef.current.openInTabs("SettingsTab", { screen: "DeviceManagement", initial: false });
+  }, []);
 
   const handleNotificationPress = useCallback((notification) => {
     if (!notification?.id) return;
+    const {
+      markOneRead: markOne,
+      openInTabs: navigateToTab,
+      reduceMotion: prefersReducedMotion,
+      scheduleDate: currentScheduleDate,
+    } = actionStateRef.current;
     triggerHaptic(notification.readAt ? "selection" : "success");
-    markOneRead(notification);
+    markOne(notification);
 
     if (notification.type === NOTIFICATION_TYPES.LESSON_REMINDER) {
       const { scheduleId, startAt, lessonIndex } = notification.data || {};
-      openInTabs("ScheduleTab", {
+      navigateToTab("ScheduleTab", {
         lessonViewIntent: {
           requestId: `notification-${Date.now()}`,
           scheduleId,
@@ -198,158 +394,69 @@ export default function NotificationInboxPanel({ backgroundColor, compact = fals
       return;
     }
     if (notification.type === NOTIFICATION_TYPES.DAILY_SUMMARY) {
-      openInTabs("ScheduleTab");
-      scheduleDate?.requestDate(new Date(`${notification.data?.date}T00:00:00`));
+      navigateToTab("ScheduleTab");
+      const date = parseSummaryDate(notification.data?.date);
+      if (date) currentScheduleDate?.requestDate(date);
       return;
     }
 
-    if (!reduceMotion) configureCardLayoutAnimation();
+    if (!prefersReducedMotion) configureCardLayoutAnimation();
     setExpandedNotificationIds((currentIds) => {
       const nextIds = new Set(currentIds);
       if (nextIds.has(notification.id)) nextIds.delete(notification.id);
       else nextIds.add(notification.id);
       return nextIds;
     });
-  }, [markOneRead, openInTabs, reduceMotion, scheduleDate]);
-
-  // The center states what the notification was about; "in 15 min" would be wrong by the time it is read here.
-  const getContent = (notification) => {
-    const data = notification.data || {};
-    if (notification.type === NOTIFICATION_TYPES.LESSON_REMINDER) {
-      return {
-        title: data.subject || t("common.class", lang),
-        message: [data.end ? `${data.start}–${data.end}` : data.start, data.location].filter(Boolean).join(" · "),
-      };
-    }
-    if (notification.type === NOTIFICATION_TYPES.DAILY_SUMMARY) {
-      const date = new Date(`${data.date}T00:00:00`).toLocaleDateString(getLocale(lang), {
-        weekday: "long", day: "numeric", month: "long",
-      });
-      return {
-        title: t("schedule.reminders.summary_feed_title", lang, {
-          count: data.count,
-          date: date.charAt(0).toUpperCase() + date.slice(1),
-        }),
-        message: t("schedule.reminders.summary_body", lang, data),
-      };
-    }
-    if (notification.type === NOTIFICATION_TYPES.ACCOUNT_LOGIN) {
-      return {
-        title: t("settings.notifications.types.account_login.title", lang),
-        message: t("settings.notifications.account_login_message", lang, {
-          deviceName: notification.deviceName || t("settings.device_screen.unknown_device", lang),
-        }),
-      };
-    }
-    return {
-      title: notification.title || t("settings.menu.notifications.title", lang),
-      message: notification.message || "",
-    };
-  };
-
-  const renderAccountDetails = (notification, isExpanded) => {
-    const deviceName = notification.deviceName || t("settings.device_screen.unknown_device", lang);
-    const platform = notification.platform || t("settings.notifications.unknown_platform", lang);
-    const ipAddress = notification.ipAddress || t("settings.notifications.unknown_ip", lang);
-    const DeviceIcon = platform === "Web" ? Monitor : DeviceMobile;
-
-    if (!isExpanded) {
-      return (
-        <View style={styles.detailLine}>
-          <DeviceIcon size={13} color={themeColors.textColor2} />
-          <Text style={[styles.detailText, { color: themeColors.textColor2 }]} numberOfLines={1}>
-            {platform} · {ipAddress}
-          </Text>
-        </View>
-      );
-    }
-    return (
-      <>
-        <View style={styles.detailLine}>
-          <DeviceIcon size={13} color={themeColors.textColor2} />
-          <Text style={[styles.detailText, { color: themeColors.textColor2 }]}>
-            {t("settings.notifications.device", lang)}: {deviceName}
-          </Text>
-        </View>
-        <Text style={[styles.detailText, styles.detailTextIndented, { color: themeColors.textColor2 }]}>
-          {t("settings.about_screen.platform", lang)}: {platform}
-        </Text>
-        <Text style={[styles.detailText, styles.detailTextIndented, { color: themeColors.textColor2 }]}>
-          {t("settings.notifications.ip_address", lang)}: {ipAddress}
-        </Text>
-        <AppButton
-          variant="tinted"
-          themeColors={themeColors}
-          label={t("settings.notifications.manage_devices", lang)}
-          onPress={openDevices}
-          style={styles.cardAction}
-        />
-      </>
-    );
-  };
-
-  const renderNotification = (notification) => {
-    const isUnread = !notification.readAt;
-    const isAccount = notification.type === NOTIFICATION_TYPES.ACCOUNT_LOGIN;
-    const isExpanded = isAccount && expandedNotificationIds.has(notification.id);
-    const { title, message } = getContent(notification);
-    const Icon = TYPE_ICONS[notification.type] || Bell;
-    const time = formatTime(notification.createdAt);
-
-    return (
-      <TouchableOpacity
-        key={notification.id}
-        accessibilityRole="button"
-        accessibilityLabel={[title, message, time].filter(Boolean).join(". ")}
-        accessibilityState={isAccount ? { expanded: isExpanded } : undefined}
-        aria-expanded={isAccount ? isExpanded : undefined}
-        activeOpacity={0.74}
-        onPress={() => handleNotificationPress(notification)}
-        style={[
-          styles.notificationCard,
-          {
-            backgroundColor: themeColors.backgroundColor2,
-            borderColor: isUnread ? themeColors.accentColor + "55" : themeColors.borderColor,
-          },
-        ]}
-      >
-        {isUnread && <View style={[styles.unreadRail, { backgroundColor: themeColors.accentColor }]} />}
-
-        <View style={[styles.iconContainer, { backgroundColor: themeColors.accentColor + "15" }]}>
-          <Icon size={19} color={themeColors.accentTextColor} weight={isUnread ? "fill" : "regular"} />
-        </View>
-
-        <View style={styles.notificationContent}>
-          <View style={styles.notificationHeader}>
-            <Text
-              style={[styles.notificationTitle, !isUnread && styles.notificationTitleRead, { color: themeColors.textColor }]}
-              numberOfLines={isExpanded ? undefined : 2}
-            >
-              {title}
-            </Text>
-            <Text style={[styles.time, { color: isUnread ? themeColors.accentTextColor : themeColors.textColor2 }]}>
-              {time}
-            </Text>
-          </View>
-
-          {!!message && (
-            <Text
-              style={[styles.message, { color: themeColors.textColor2 }]}
-              numberOfLines={isExpanded ? undefined : 2}
-            >
-              {message}
-            </Text>
-          )}
-
-          {isAccount && <View style={styles.detailBlock}>{renderAccountDetails(notification, isExpanded)}</View>}
-        </View>
-      </TouchableOpacity>
-    );
-  };
+  }, []);
 
   const emptyKey = activeFilter === "unread"
     ? "settings.notifications.empty_unread"
     : "settings.notifications.empty";
+
+  const listExtraData = useMemo(
+    () => ({ expandedNotificationIds, themeColors }),
+    [expandedNotificationIds, themeColors],
+  );
+
+  const renderSectionHeader = useCallback(({ section }) => (
+    <Text
+      accessibilityRole="header"
+      style={[
+        styles.groupLabel,
+        !section.isFirst && styles.groupLabelSpaced,
+        { color: themeColors.textColor2 },
+      ]}
+    >
+      {section.label}
+    </Text>
+  ), [themeColors.textColor2]);
+
+  const renderNotificationItem = useCallback(({ item }) => (
+    <NotificationCard
+      notification={item}
+      isExpanded={item.type === NOTIFICATION_TYPES.ACCOUNT_LOGIN && expandedNotificationIds.has(item.id)}
+      lang={lang}
+      locale={locale}
+      themeColors={themeColors}
+      onPress={handleNotificationPress}
+      onOpenDevices={openDevices}
+    />
+  ), [expandedNotificationIds, handleNotificationPress, lang, locale, openDevices, themeColors]);
+
+  const listEmptyComponent = useMemo(() => (
+    loading && notifications.length === 0 ? (
+      <View style={styles.emptyState}>
+        <MorphingLoader size={42} />
+      </View>
+    ) : (
+      <View style={styles.emptyState}>
+        <Bell size={30} color={themeColors.textColor2} />
+        <Text style={[styles.emptyText, { color: themeColors.textColor2 }]}>
+          {t(emptyKey, lang)}
+        </Text>
+      </View>
+    )
+  ), [emptyKey, lang, loading, notifications.length, themeColors.textColor2]);
 
   return (
     <View style={[styles.container, { backgroundColor: resolvedBackgroundColor }]}>
@@ -435,39 +542,31 @@ export default function NotificationInboxPanel({ backgroundColor, compact = fals
         </Pressable>
       </View>
 
-      <ScrollView
+      <SectionList
+        sections={sections}
+        keyExtractor={getNotificationKey}
+        renderItem={renderNotificationItem}
+        renderSectionHeader={renderSectionHeader}
+        ItemSeparatorComponent={NotificationSeparator}
+        ListEmptyComponent={listEmptyComponent}
+        extraData={listExtraData}
+        stickySectionHeadersEnabled={false}
+        initialNumToRender={10}
+        maxToRenderPerBatch={8}
+        windowSize={7}
+        style={styles.list}
         contentContainerStyle={[
           styles.content,
+          sections.length === 0 && styles.emptyContent,
           {
             paddingLeft: leadingPadding,
             paddingRight: sidePadding,
+            paddingBottom: compact ? 20 : getSafeBottomPadding(insets.bottom, 24, 16),
           },
         ]}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
-      >
-        {loading && notifications.length === 0 ? (
-          <View style={styles.emptyState}>
-            <MorphingLoader size={42} />
-          </View>
-        ) : groups.length === 0 ? (
-          <View style={styles.emptyState}>
-            <Bell size={30} color={themeColors.textColor2} />
-            <Text style={[styles.emptyText, { color: themeColors.textColor2 }]}>
-              {t(emptyKey, lang)}
-            </Text>
-          </View>
-        ) : (
-          groups.map((group) => (
-            <View key={group.day} style={styles.group}>
-              <Text accessibilityRole="header" style={[styles.groupLabel, { color: themeColors.textColor2 }]}>
-                {group.label}
-              </Text>
-              {group.items.map(renderNotification)}
-            </View>
-          ))
-        )}
-      </ScrollView>
+      />
     </View>
   );
 }
@@ -533,17 +632,27 @@ const styles = StyleSheet.create({
     ...TYPE.caption,
     fontWeight: "700",
   },
+  list: {
+    flex: 1,
+  },
   content: {
     paddingTop: 4,
     paddingBottom: 28,
-    gap: SPACE.lg,
   },
-  group: {
-    gap: SPACE.sm,
+  emptyContent: {
+    flexGrow: 1,
+    justifyContent: "center",
   },
   groupLabel: {
     ...TYPE.section,
     paddingHorizontal: 2,
+    marginBottom: SPACE.sm,
+  },
+  groupLabelSpaced: {
+    marginTop: SPACE.lg,
+  },
+  itemSeparator: {
+    height: SPACE.sm,
   },
   notificationCard: {
     width: "100%",
@@ -578,6 +687,15 @@ const styles = StyleSheet.create({
   notificationContent: {
     flex: 1,
     minWidth: 0,
+  },
+  notificationBody: {
+    flex: 1,
+    minWidth: 0,
+  },
+  notificationMain: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 12,
   },
   notificationHeader: {
     flexDirection: "row",

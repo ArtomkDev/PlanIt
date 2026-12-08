@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from "react";
-import { View, Text, StyleSheet, KeyboardAvoidingView, Platform } from "react-native";
+import { View, Text, StyleSheet } from "react-native";
 import TextInput from '../../../../../components/ui/AppTextInput';
 import { Trash, XCircle, ArrowsCounterClockwise } from "phosphor-react-native";
 import AppButton from "../../../../../components/ui/AppButton";
@@ -15,6 +15,7 @@ export default function LessonEditorInputScreen({
   title,
   initialValue,
   placeholder,
+  inputPlaceholder,
   onSave,
   requiredMessage,
   onDirtyChange,
@@ -47,6 +48,8 @@ export default function LessonEditorInputScreen({
     return () => clearTimeout(timer);
   }, [autoFocusDelayMs]);
 
+  const isSubmitDisabled = Boolean(requiredMessage) && !value.trim();
+
   const handleSave = () => {
     if (requiredMessage && !value.trim()) {
       triggerHaptic("warning");
@@ -64,7 +67,7 @@ export default function LessonEditorInputScreen({
   };
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+    <View style={{ flex: 1 }}>
       <SheetScrollView style={{ flex: 1 }} contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
       {/* The sheet header already names the screen, so the field is labelled by what it holds. */}
       <Text style={[styles.label, { color: themeColors.textColor2 }]}>
@@ -76,6 +79,8 @@ export default function LessonEditorInputScreen({
           ref={inputRef}
           style={[styles.input, { color: themeColors.textColor }]}
           value={value}
+          placeholder={inputPlaceholder}
+          placeholderTextColor={themeColors.textColor3 || themeColors.textColor2}
           onChangeText={next => {
             setValue(next);
             if (next.trim()) setError(false);
@@ -129,8 +134,8 @@ export default function LessonEditorInputScreen({
         )}
       </View>
       </SheetScrollView>
-      {onSave && <EditorFormActions themeColors={themeColors} onSave={handleSave} saveLabel={saveLabel} />}
-    </KeyboardAvoidingView>
+      {onSave && <EditorFormActions themeColors={themeColors} onSave={handleSave} saveLabel={saveLabel} disabled={isSubmitDisabled} />}
+    </View>
   );
 }
 

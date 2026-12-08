@@ -24,6 +24,7 @@ export function DialogScrim({ progress, color, onPress, testID }) {
         accessible={false}
         focusable={false}
         importantForAccessibility="no"
+        {...(Platform.OS === 'web' && { tabIndex: -1, 'aria-hidden': true })}
         testID={testID}
       />
     </Animated.View>
@@ -31,8 +32,10 @@ export function DialogScrim({ progress, color, onPress, testID }) {
 }
 
 // `surface` gives the shared dialog look; callers set its backgroundColor and borderColor.
-export default forwardRef(function DialogCard({ as: Component = View, wide = true, surface = false, style, ...props }, ref) {
-  return <Component {...props} ref={ref} style={[wide && styles.wide, surface && styles.surface, style]} />;
+export default forwardRef(function DialogCard({ as: Component = View, wide = true, surface = false, modal = false, style, ...props }, ref) {
+  // On web the enclosing Modal owns the dialog role and aria-modal, including its focus trap.
+  return <Component accessibilityViewIsModal={modal && Platform.OS !== 'web' ? true : undefined}
+    {...props} ref={ref} style={[wide && styles.wide, surface && styles.surface, style]} />;
 });
 
 const styles = StyleSheet.create({

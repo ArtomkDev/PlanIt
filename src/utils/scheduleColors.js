@@ -1,7 +1,7 @@
 import tinycolor from "tinycolor2";
 
 import themes from "../config/themes";
-import { getGradientColor, resolveValidColor } from "./gradientColors";
+import { colorWithAlpha, getGradientColor, resolveValidColor } from "./gradientColors";
 
 export const getLessonColors = (lesson, schedule, fallback = themes.accentColors.grey) => {
   const subject = schedule?.subjects?.find((item) => item.id === lesson?.subjectId);
@@ -28,4 +28,4 @@ export const resolveScheduleColor =(schedule, fallback = themes.accentColors.blu
 };
 
 export const scheduleColorWithAlpha = (color, alpha = 0.14) =>
-  tinycolor(color).setAlpha(alpha).toRgbString();
+  colorWithAlpha(color, alpha);

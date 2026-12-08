@@ -8,6 +8,7 @@ const { act, create } = require('react-test-renderer');
 const layoutMetrics = require('../src/config/layoutMetrics.js');
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
+const formatBadge = count => count > 99 ? '99+' : String(count);
 const filename = path.resolve(__dirname, '../src/navigation/PlanItTabBar.jsx');
 const code = babel.transformFileSync(filename, {
   configFile: false, babelrc: false,
@@ -62,6 +63,7 @@ async function mountBar(t, platform = 'android') {
     '../context/ScheduleProvider': { useScheduleData: () => ({ global: { theme: ['dark', 'cyan'] } }) },
     '../config/themes': { __esModule: true, default: { getColors: () => colors } },
     '../components/ui/AppBlur': 'Blur',
+    '../components/ui/MenuItem': { formatBadge },
     './navigationMetrics': {
       resolveNavigationStyle: () => 'classic',
       NAVIGATION_METRICS: { classic: { heightWithLabels: 64, heightIconsOnly: 52, iconSize: 24, indicator: { width: 30, height: 3, radius: 2 } } },
@@ -98,8 +100,26 @@ async function mountBar(t, platform = 'android') {
     prevent: value => { prevented = value; },
     async focus(index) { state = { ...state, index }; await act(async () => tree.update(element())); },
     async reduceMotion() { reduced = true; await act(async () => tree.update(element())); },
+    async setTaskBadge(count) {
+      Object.assign(descriptors.tasks.options, {
+        tabBarBadge: count, tabBarAccessibilityLabel: count ? `Tasks, Open: ${count}` : 'Tasks',
+      });
+      await act(async () => tree.update(element()));
+    },
   };
 }
+
+test('the Tasks tab updates its numeric badge and accessible name as the count changes', async t => {
+  const bar = await mountBar(t);
+  const text = index => bar.button(index).findAllByType('Text').map(node => node.props.children);
+  await bar.setTaskBadge(104);
+  assert.deepEqual(text(1), ['99+', 'TasksTab']);
+  assert.equal(bar.button(1).props.accessibilityLabel, 'Tasks, Open: 104');
+  assert.deepEqual(text(0), ['ScheduleTab']);
+  await bar.setTaskBadge(0);
+  assert.deepEqual(text(1), ['TasksTab']);
+  assert.equal(bar.button(1).props.accessibilityLabel, 'Tasks');
+});
 
 test('tabs respond on touch down and dispatch navigation before secondary feedback', async t => {
   const bar = await mountBar(t);
@@ -215,7 +235,15 @@ async function mountSchedule(t, initialData = {}, initialIntent, {
   const originalCancelFrame = global.cancelAnimationFrame;
   global.requestAnimationFrame = callback => { frames.set(++frameId, callback); return frameId; };
   global.cancelAnimationFrame = id => frames.delete(id);
-  const navigation = { setParams: value => params.push(value) };
+  const navListeners = new Map();
+  const navigation = {
+    setParams: value => params.push(value),
+    addListener: (event, callback) => {
+      if (!navListeners.has(event)) navListeners.set(event, new Set());
+      navListeners.get(event).add(callback);
+      return () => navListeners.get(event)?.delete(callback);
+    },
+  };
   let route = { params: { lessonViewIntent: initialIntent } };
   const setGlobalDraft = update => selections.push(update({}));
   const shared = { value: 0 };
@@ -289,12 +317,14 @@ async function mountSchedule(t, initialData = {}, initialIntent, {
         date: new Date(weekStart.getFullYear(), weekStart.getMonth(), weekStart.getDate() + dayIndex), dayIndex, lessons: [],
       })),
       rows: [], hasLessons: false,
-    }), getWeekGridDayIndexes: schedule => schedule?.weekDays || [0, 1, 2, 3, 4, 5] },
+    }), getWeekGridDayIndexes: schedule => schedule?.weekDays || [0, 1, 2, 3, 4, 5],
+    getCycleWeekStart: (_schedule, week, start) => new Date(start.getFullYear(), start.getMonth(), start.getDate() + (week - 1) * 7) },
     '../../config/themes': { __esModule: true, default: { getColors: () => ({ backgroundColor: '#111', backgroundColor2: '#222' }) } },
     '../../utils/scheduleTime': { prepareScheduleDays: () => () => ({}), buildLessonTimes: () => [],
       getScheduleDayLessons: (schedule, date) => schedule?.dayLessons?.[date.getDay()] || [],
       getLastMondayDate: date => new Date(date.getFullYear(), date.getMonth(), date.getDate() - (date.getDay() + 6) % 7),
-      calculateScheduleWeek: () => 1, normalizeScheduleRepeat: () => 1,
+      calculateScheduleWeek: () => 1, normalizeScheduleRepeat: repeat => repeat || 1,
+      getScheduleWeekNumbers: repeat => Array.from({ length: repeat }, (_, index) => index + 1),
       getScheduleDayIndex: date => (date.getDay() + 6) % 7, getInitialScheduleDate: (_schedule, now) => now },
     '../../utils/taskLessonLinking': {
       normalizeLessonRef: ref => ref,
@@ -328,7 +358,13 @@ async function mountSchedule(t, initialData = {}, initialIntent, {
     shortcut: async name => { let handled; await act(async () => { handled = shortcuts.onShortcut(name); }); return handled; },
     shortcutOptions: () => shortcuts,
     counts: () => ({ headerRenders, calendarRenders }),
-    focus: async value => { await act(async () => { focused = value; listeners.forEach(listener => listener()); }); },
+    focus: async value => {
+      await act(async () => {
+        focused = value;
+        listeners.forEach(listener => listener());
+        if (!value) navListeners.get('blur')?.forEach(listener => listener());
+      });
+    },
     update: async changes => { Object.assign(data, changes); await act(async () => tree.update(element())); },
     intent: async value => { route = { params: { lessonViewIntent: value } }; await act(async () => tree.update(element())); },
     frame: async () => { const callbacks = [...frames.values()]; frames.clear(); await act(async () => callbacks.forEach(callback => callback())); },
@@ -343,6 +379,42 @@ test('tab focus updates the schedule clock without rendering the schedule header
     assert.equal(screen.tree.root.findByType('Clock').props.enabled, value);
     assert.deepEqual(screen.counts(), { headerRenders: 1, calendarRenders: 1 });
   }
+});
+
+test('leaving the Schedule tab closes open class details, move sheet, and context menu', async t => {
+  const screen = await mountSchedule(t, {}, undefined, { placement: 'sidebar', windowClass: 'large' });
+  const grid = () => screen.tree.root.findByType('WeekGrid');
+  const wednesday = grid().props.grid.days[2].date;
+  const lesson = { index: 2, subjectId: 'math', subject: { name: 'Math' } };
+
+  await act(async () => grid().props.onLessonMenu(wednesday, lesson, { x: 400, y: 200, width: 0, height: 0 }));
+  assert.equal(screen.tree.root.findByType('ContextMenu').props.visible, true);
+  await screen.focus(false);
+  assert.equal(screen.tree.root.findByType('ContextMenu').props.visible, false);
+
+  await screen.focus(true);
+  await act(async () => grid().props.onLessonPress(wednesday, lesson));
+  const panel = () => screen.tree.root.findAllByType('Viewer').find(viewer => viewer.props.presentation === 'panel');
+  assert.equal(panel().props.visible, true);
+  await screen.focus(false);
+  assert.equal(panel().props.visible, false);
+
+  await screen.focus(true);
+  await act(async () => grid().props.onLessonPress(wednesday, lesson));
+  await act(async () => panel().props.onMove());
+  assert.equal(screen.tree.root.findAllByType('MoveSheet').length, 1);
+  await screen.focus(false);
+  assert.equal(screen.tree.root.findAllByType('MoveSheet').length, 0);
+  assert.equal(panel().props.visible, false, 'blur closes move sheet without reopening the viewer');
+
+  // Day view modal viewer on wide desktop also closes on blur.
+  await screen.focus(true);
+  assert.equal(await screen.shortcut('day'), true);
+  await act(async () => screen.tree.root.findByType('DaySummaryPanel').props.onLessonPress(lesson));
+  const modalViewer = () => screen.tree.root.findAllByType('Viewer').find(viewer => !viewer.props.presentation);
+  assert.equal(modalViewer().props.visible, true);
+  await screen.focus(false);
+  assert.equal(modalViewer().props.visible, false);
 });
 
 test('lesson navigation waits for data, switches schedules once and commits the day before presenting the viewer', async t => {
@@ -409,6 +481,32 @@ test('wide windows show the week grid, move by weeks and add a class into the ch
   assert.equal(screen.tree.root.findAllByType('WeekGrid').length, 0);
   assert.equal(screen.tree.root.findAllByType('Pager').length, 1);
   assert.equal(header().props.viewSwitch.props.activeTab, 'day');
+});
+
+test('the week title uses the visible final column and returns to Saturday when the extra column closes', async t => {
+  const { tree } = await mountSchedule(t, {}, undefined, { placement: 'sidebar', windowClass: 'large' });
+  const header = () => tree.root.findByType('Header').props.title;
+  const { grid, onVisibleEndDateChange } = tree.root.findByType('WeekGrid').props;
+  const saturday = grid.days.at(-1).date;
+  const sunday = new Date(saturday);
+  sunday.setDate(saturday.getDate() + 1);
+  const baseTitle = header();
+  await act(async () => onVisibleEndDateChange(sunday));
+  assert.notEqual(header(), baseTitle);
+  assert.ok(header().split(' – ').at(-1).includes(String(sunday.getDate())));
+  await act(async () => onVisibleEndDateChange(saturday));
+  assert.equal(header(), baseTitle);
+});
+
+test('the Cycle shortcut selects all weeks when the schedule and layout support it', async t => {
+  const screen = await mountSchedule(t, { schedule: { id: 'current', repeat: 2 } }, undefined,
+    { placement: 'sidebar', windowClass: 'xlarge', width: 1760 });
+  assert.equal(await screen.shortcut('cycle'), true);
+  assert.equal(screen.tree.root.findByType('Header').props.viewSwitch.props.activeTab, 'cycle');
+  assert.equal(screen.tree.root.findAllByType('WeekGrid').length, 2);
+  await screen.resize({ placement: 'sidebar', windowClass: 'large', width: 1300 });
+  assert.equal(await screen.shortcut('cycle'), false);
+  assert.equal(screen.tree.root.findAllByType('WeekGrid').length, 1);
 });
 
 test('class details open in a panel beside the week, docked only while day columns stay wide enough', async t => {
@@ -672,9 +770,13 @@ async function mountNavigator(t, platform = 'android', { placement = 'bottom' } 
       useScheduleData: () => data, useScheduleLayout: () => ({ tabBarHeight: 80, setTabBarHeight: height => tabBarHeights.push(height) }),
     },
     '../context/NotificationDrawerContext': { NotificationDrawerProvider: 'Drawer' },
-    '../context/TaskScheduleFilterContext': { TaskScheduleFilterProvider: ({ children }) => children },
+    '../context/TaskScheduleFilterContext': {
+      TaskScheduleFilterProvider: ({ children }) => children,
+      useTaskScheduleFilter: () => ({ pendingTaskCount: 2 }),
+    },
     '../context/ScheduleDateContext': { ScheduleDateProvider: ({ children }) => children },
     '../components/ui/MorphingLoader': 'Loader', './PlanItTabBar': 'Bar', './PlanItSidebar': 'Sidebar',
+    '../components/ui/MenuItem': { formatBadge },
     '../components/ui/Popover': 'Popover',
     '../hooks/useNavigationPlacement': { __esModule: true, default: () => environment.placement },
     '../hooks/useWindowClass': { __esModule: true, default: () => ({ supportsWideLayout: environment.placement !== 'bottom', windowClass: environment.windowClass }) },
@@ -735,6 +837,23 @@ test('widget and schedule entry defer the inbox until first use and retain it ac
   await act(async () => drawer().openNotifications());
   assert.equal(tabs.root.findByType('Inbox').props.identity, identity, 'reopening preserves scroll and expanded notification state');
   assert.equal(inboxCounts().mounts, 1);
+});
+
+test('focusing Settings closes the notification drawer and its sidebar popover', async t => {
+  const { tabs, update } = await mountNavigator(t, 'web');
+  const drawer = () => tabs.root.findByType('Drawer').props.value;
+  const navigator = () => tabs.root.findByType('Tabs').props;
+  const openSettings = () => navigator().screenListeners({ route: { name: 'SettingsTab' } }).focus();
+  await act(async () => drawer().openNotifications());
+  assert.equal(drawer().isNotificationsOpen, true);
+  await act(async () => openSettings());
+  assert.equal(drawer().isNotificationsOpen, false);
+  await update({ placement: 'sidebar', windowClass: 'large' });
+  const sidebar = navigator().tabBar({ state: { routes: [], index: 0 }, descriptors: {}, navigation: {} });
+  await act(async () => sidebar.props.onOpenNotifications());
+  assert.equal(tabs.root.findByType('Popover').props.visible, true);
+  await act(async () => openSettings());
+  assert.equal(tabs.root.findByType('Popover').props.visible, false);
 });
 
 test('notification drawer hides banners until its closing animation finishes, including interrupted closes', async t => {
@@ -827,17 +946,20 @@ test('wide windows open settings as a dialog over the tab it was opened from', a
   const state = { index: 2, routes, history: ['s', 't', 'x'].map(key => ({ type: 'route', key })) };
   const options = name => navigator().props.screenOptions({ route: { name }, navigation: { getState: () => state } });
   const sidebar = () => navigator().props.tabBar({ state, descriptors: {}, navigation: {} });
+  const background = () => navigator().props.layout({ state, children: null });
   assert.deepEqual(options('SettingsTab').sceneStyle, { backgroundColor: 'transparent' });
   assert.equal(options('TasksTab').sceneStyle, undefined);
   assert.equal(options('TasksTab').lazy, false, 'the tab behind renders even when a link opened settings first');
   assert.deepEqual(options('ScheduleTab').sceneStyle, { display: 'none' });
   assert.equal(sidebar().props.hidden, false);
   assert.equal(sidebar().props.covered, true);
+  assert.equal(background().props.inert, true, 'the backdrop tabs cannot receive web focus or pointer input');
 
   await update({ placement: 'rail', windowClass: 'medium' });
   assert.equal(options('TasksTab').sceneStyle, undefined, 'narrower windows keep the full-screen settings');
   assert.equal(options('TasksTab').lazy, true);
   assert.equal(sidebar().props.hidden, true);
+  assert.equal(background().props.inert, false, 'full-screen settings stay interactive');
 });
 
 test('wide windows fade between tabs, except around the settings dialog that keeps a tab visible behind it', async t => {

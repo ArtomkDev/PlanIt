@@ -236,6 +236,10 @@ test('uses dark text when white fails and dark passes across the surface', () =>
   assert.equal(colors.getReadableForeground('#ffffff'), '#111827');
   assert.equal(colors.getReadableForeground('#f97316'), '#111827');
   assert.equal(colors.getReadableForeground('#06b6d4'), '#111827');
+  const blue = '#3b82f6';
+  const tinycolor = require('tinycolor2');
+  assert.ok(tinycolor.readability('#fff', blue) < 4.5);
+  assert.ok(tinycolor.readability(colors.getReadableForeground(blue), blue) >= 4.5);
   assert.equal(colors.getReadableForeground('#ffffff'), '#111827', 'cached results stay stable');
   assert.equal(colors.getReadableForeground('not-a-color', '#123456'), '#123456');
   assert.equal(colors.getReadableForeground('not-a-color', '#abcdef'), '#abcdef', 'the cache never keeps a caller fallback');
@@ -387,7 +391,7 @@ test('all UI gradient call sites use the shared surface component', () => {
   assert.match(lessonSource, /<GradientBackground[\s\S]*component=\{onPress \? TouchableOpacity : View\}[\s\S]*gradient=\{activeGrad\}[\s\S]*fallbackColor=\{subjectColor\}/);
   assert.doesNotMatch(lessonSource, /gradientOpacity=/);
   // Task cards keep the subject gradient on every screen width.
-  assert.match(taskSource, /<GradientBackground[\s\S]*component=\{AnimatedTouchableOpacity\}[\s\S]*gradient=\{activeGradient\}[\s\S]*fallbackColor=\{cardColor\}/);
+  assert.match(taskSource, /<GradientBackground[\s\S]*component=\{TouchableOpacity\}[\s\S]*gradient=\{activeGradient\}[\s\S]*fallbackColor=\{cardColor\}/);
   assert.doesNotMatch(taskSource, /tinted/);
   assert.match(lessonViewerSource, /headerBackground=\{\([\s\S]*<GradientBackground[\s\S]*gradient=\{headerGradient\}[\s\S]*fallbackColor=\{headerColor\}[\s\S]*style=\{StyleSheet\.absoluteFill\}/);
   assert.doesNotMatch(lessonViewerSource, /getHeaderBackground/);
@@ -404,12 +408,13 @@ test('all UI gradient call sites use the shared surface component', () => {
   assert.match(lessonSource, /const BackgroundPattern = React\.memo/);
   assert.match(lessonSource, /<BackgroundPattern[\s\S]*MainIcon=\{MainIcon\}[\s\S]*color=\{contentColor\}[\s\S]*width=\{cardSize\.width\}[\s\S]*height=\{cardSize\.height\}/);
   assert.match(lessonSource, /colorWithAlpha\(color, PATTERN_ICON_OPACITY, color\)/);
-  assert.match(lessonSource, /onLayout=\{handleCardLayout\}/);
+  assert.match(lessonSource, /const measuresCard = compact \|\| Platform\.OS !== 'android';/);
+  assert.match(lessonSource, /onLayout=\{measuresCard \? handleCardLayout : undefined\}/);
   assert.doesNotMatch(lessonSource, /backgroundWrapper/);
   assert.match(lessonSource, /patternLayer:[\s\S]*borderRadius: CARD_BORDER_RADIUS[\s\S]*overflow: 'hidden'/);
   assert.match(taskSource, /const TaskIconPattern = React\.memo/);
-  assert.match(taskSource, /<TaskIconPattern[\s\S]*Icon=\{SubjectIcon\}[\s\S]*color=\{withAlpha\(textOnCard, iconPatternOpacity\)\}[\s\S]*width=\{cardSize\.width\}[\s\S]*height=\{cardSize\.height\}/);
-  assert.match(taskSource, /onLayout=\{handleCardLayout\}/);
+  assert.match(taskSource, /<TaskIconPattern[\s\S]*Icon=\{SubjectIcon\}[\s\S]*color=\{withAlpha\(textOnCard, iconPatternOpacity\)\}/);
+  assert.match(taskSource, /onLayout=\{handlePatternLayout\}/);
   assert.doesNotMatch(lessonSource, /onLayout=\{handleLayout\}/);
   assert.doesNotMatch(taskSource, /onLayout=\{handleLayout\}/);
   assert.match(lessonSource, /importantForAccessibility="no-hide-descendants"/);
@@ -464,4 +469,55 @@ test('solid and gradient color editors share one accessible spectrum implementat
   );
   assert.match(spectrumSource, /accessibilityActions=\{\[\{ name: "increment" \}, \{ name: "decrement" \}\]\}/);
   assert.match(spectrumSource, /hueIndicator:[\s\S]*borderRadius: 8/);
+});
+
+test('subdued past-class fills preserve at least 4.5:1 foreground contrast on light and dark surfaces', () => {
+  const tinycolor = require('tinycolor2');
+  for (const surface of ['#F2F4F7', '#121214']) {
+    for (const color of ['#3B82F6', '#EF4444', '#10B981', '#F59E0B', '#8B5CF6', '#FBCFE8', '#1E3A8A']) {
+      const subdued = colors.subdueColor(color, surface, 0.42);
+      const fg = colors.getReadableForeground(subdued, surface === '#121214' ? '#ffffff' : '#111827');
+      assert.ok(
+        tinycolor.readability(fg, subdued) >= 4.5,
+        `expected >= 4.5:1 contrast for ${color} subdued on ${surface}, got ${tinycolor.readability(fg, subdued).toFixed(2)}`,
+      );
+    }
+  }
+});
+
+test('surface style cache evicts only the oldest entry at capacity instead of clearing unrelated entries', () => {
+  const web = loadGradientBackground('web');
+  const oldest = { colors: ['#112233', '#445566'], angle: 0 };
+  const retained = { colors: ['#778899', '#aabbcc'], angle: 45 };
+  const oldestStyle = web.getGradientSurfaceStyle(oldest);
+  const retainedStyle = web.getGradientSurfaceStyle(retained);
+
+  // Fill past the 256-entry cap by 1 entry so only `oldest` is evicted.
+  for (let index = 0; index < 255; index += 1) {
+    web.getGradientSurfaceStyle({ colors: ['#000000', '#ffffff'], angle: index + 1000 });
+  }
+
+  assert.equal(web.getGradientSurfaceStyle(retained), retainedStyle, 'unrelated cached entry survives FIFO eviction');
+  assert.notEqual(web.getGradientSurfaceStyle(oldest), oldestStyle, 'oldest entry was evicted at capacity');
+});
+
+test('perceptual gradient subdivision matches direct endpoint interpolation across multi-stop gradients', () => {
+  const stops = [
+    { color: '#2563eb', position: 0 },
+    { color: '#ec4899', position: 0.4 },
+    { color: 'rgba(16, 185, 129, 0.5)', position: 1 },
+  ];
+  const subdivisions = 6;
+  const actual = colors.createPerceptualGradientStops(stops, subdivisions);
+  const normalized = colors.normalizeGradientStops(stops);
+  const expected = [normalized[0]];
+  for (let step = 1; step < subdivisions; step += 1) {
+    const progress = step / subdivisions;
+    expected.push({
+      color: colors.interpolatePerceptualColor(normalized[0].color, normalized[1].color, progress),
+      position: normalized[0].position + (normalized[1].position - normalized[0].position) * progress,
+    });
+  }
+  expected.push(normalized[1], normalized[2]);
+  assert.deepEqual(actual, expected);
 });

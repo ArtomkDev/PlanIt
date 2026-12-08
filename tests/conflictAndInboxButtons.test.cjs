@@ -38,8 +38,35 @@ const colors = themes.getColors('light', 'blue');
 const flat = style => Object.assign({}, ...[].concat(style).flat(Infinity).filter(Boolean));
 const settle = () => act(async () => { await new Promise(resolve => setImmediate(resolve)); });
 const withChildren = name => props => React.createElement(name, props, props.header, props.children);
+const SectionList = (props) => {
+  const sections = Array.isArray(props.sections) ? props.sections : [];
+  const empty = sections.length === 0
+    ? (typeof props.ListEmptyComponent === 'function' ? React.createElement(props.ListEmptyComponent) : props.ListEmptyComponent)
+    : null;
+  return React.createElement(
+    'SectionList',
+    props,
+    empty || sections.map((section, sectionIndex) => (
+      React.createElement(
+        React.Fragment,
+        { key: section.key ?? section.day ?? sectionIndex },
+        props.renderSectionHeader?.({ section }),
+        (section.data || []).map((item, index) => (
+          React.createElement(
+            React.Fragment,
+            { key: props.keyExtractor ? props.keyExtractor(item, index) : index },
+            props.renderItem({ item, index, section }),
+            index < section.data.length - 1 && props.ItemSeparatorComponent
+              ? React.createElement(props.ItemSeparatorComponent)
+              : null,
+          )
+        )),
+      )
+    )),
+  );
+};
 const reactNative = {
-  View: 'View', Text: 'Text', ScrollView: 'ScrollView', TouchableOpacity: 'Touchable', BackHandler: { addEventListener: () => ({ remove() {} }) },
+  View: 'View', Text: 'Text', ScrollView: 'ScrollView', SectionList, TouchableOpacity: 'Touchable', BackHandler: { addEventListener: () => ({ remove() {} }) },
   StyleSheet: { create: value => value, absoluteFill: {}, hairlineWidth: 1 }, Platform: { OS: 'android' }, UIManager: {},
   LayoutAnimation: { configureNext() {} },
 };
@@ -57,7 +84,7 @@ async function mountConflict(t, { wide = true, resolve = async () => true } = {}
     'react-native': reactNative,
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) },
     'phosphor-react-native': new Proxy({}, { get: (_, key) => key }),
-    '../../hooks/useSystemThemeColors': () => ({ colors }),
+    '../../hooks/useAppTheme': () => ({ colors }),
     '../../components/ui/AppBlur': 'Blur',
     '../../components/ui/BottomSheet': { __esModule: true, default: withChildren('Sheet'), SheetScrollView: 'Scroll' },
     '../../hooks/useWindowClass': () => ({ windowClass: wide ? 'large' : 'compact', isShort: false, supportsWideLayout: true }),
@@ -102,6 +129,15 @@ test('the wide conflict dialog uses the large dialog width and three shared butt
   assert.deepEqual([flat(title.props.style).fontSize, flat(title.props.style).fontWeight], [tokens.TYPE.title.fontSize, tokens.TYPE.title.fontWeight]);
 });
 
+test('a close request leaves the mandatory conflict dialog open', async t => {
+  const { tree, resolutions } = await mountConflict(t);
+  const sheet = tree.root.findByType('Sheet');
+  await act(async () => sheet.props.onRequestClose());
+
+  assert.equal(tree.root.findByType('Sheet'), sheet);
+  assert.deepEqual(resolutions, []);
+});
+
 test('a conflict choice is resolved once, locks every choice meanwhile and reports a failure in the danger color', async t => {
   let finish;
   const { tree, alerts, resolutions } = await mountConflict(t, { resolve: () => new Promise(done => { finish = done; }) });
@@ -136,7 +172,7 @@ test('a phone shows the conflict as a full-screen overlay with the same shared b
   assert.deepEqual(resolutions, [['a', 'local']]);
 });
 
-async function mountInbox(t, { compact = false, unread = true, markAll = async () => {}, notifications } = {}) {
+async function mountInbox(t, { compact = false, unread = true, loading = false, markAll = async () => {}, notifications } = {}) {
   const calls = { markAll: [], read: [], navigate: [], dates: [], closed: 0 };
   const items = notifications || [{
     id: 'n1', source: 'account', type: 'account_login', readAt: unread ? null : 1,
@@ -153,7 +189,7 @@ async function mountInbox(t, { compact = false, unread = true, markAll = async (
     '../../../hooks/useNotifications': () => ({
       notifications: items,
       unreadCount: items.filter(item => !item.readAt).length,
-      loading: false,
+      loading,
       hasAccount: true,
       markRead: async (item) => { calls.read.push(item.id); },
       markAllRead: async () => { calls.markAll.push(true); await markAll(); },
@@ -181,7 +217,9 @@ test('the compact inbox takes the shared title role and 16px side spacing, the d
   );
   const bar = flat(compact.topBar().props.style);
   assert.deepEqual([bar.paddingLeft, bar.paddingRight, bar.paddingTop], [tokens.SPACE.lg, tokens.SPACE.lg, tokens.SPACE.md]);
-  const content = flat(compact.tree.root.findByType('ScrollView').props.contentContainerStyle);
+  const list = compact.tree.root.findByType('SectionList');
+  assert.equal(list.props.stickySectionHeadersEnabled, false);
+  const content = flat(list.props.contentContainerStyle);
   assert.deepEqual([content.paddingLeft, content.paddingRight], [tokens.SPACE.lg, tokens.SPACE.lg], 'the title lines up with the cards');
 
   const drawer = await mountInbox(t, { compact: false });
@@ -234,14 +272,16 @@ test('the three windows keep red in the theme and the two app windows keep white
 });
 
 test('the inbox groups by day, filters and reverses its order, and a class reminder opens that class', async t => {
-  const day = 24 * 60 * 60 * 1000;
-  const now = Date.now();
+  const nowDate = new Date();
+  const now = nowDate.getTime();
+  const yesterday = new Date(nowDate.getFullYear(), nowDate.getMonth(), nowDate.getDate() - 1, 12, 0).getTime();
+  const threeDaysAgo = new Date(nowDate.getFullYear(), nowDate.getMonth(), nowDate.getDate() - 3, 12, 0).getTime();
   const notifications = [
     { id: 'r1', source: 'local', type: 'lesson_reminder', createdAt: now, readAt: null,
       data: { scheduleId: 's1', startAt: new Date(now + 15 * 60000).toISOString(), lessonIndex: 2, subject: 'Physics', start: '10:00', end: '11:30', location: '204' } },
-    { id: 'd1', source: 'local', type: 'daily_summary', createdAt: now - day, readAt: 1,
+    { id: 'd1', source: 'local', type: 'daily_summary', createdAt: yesterday, readAt: 1,
       data: { scheduleId: 's1', date: '2026-11-24', count: 2, start: '08:30', end: '11:45', subject: 'Algebra' } },
-    { id: 'a1', source: 'account', type: 'account_login', createdAt: now - 3 * day, readAt: null, deviceName: 'Laptop', platform: 'Web' },
+    { id: 'a1', source: 'account', type: 'account_login', createdAt: threeDaysAgo, readAt: null, deviceName: 'Laptop', platform: 'Web' },
   ];
   const { tree, calls } = await mountInbox(t, { compact: true, notifications });
   const headers = () => tree.root.findAll(node => node.type === 'Text' && node.props.accessibilityRole === 'header').map(node => node.props.children);
@@ -271,52 +311,129 @@ test('the inbox groups by day, filters and reverses its order, and a class remin
   assert.equal(calls.dates[0].getDate(), 24);
 });
 
-test('notification settings wait for the changes bar before saving anything', async t => {
-  const registrations = [];
-  const globalDrafts = [];
-  const Screen = load('src/pages/Settings/components/NotificationsScreen.jsx', {
-    'react-native': { ...reactNative, Platform: { OS: 'ios' } },
-    'phosphor-react-native': new Proxy({}, { get: (_, key) => key }),
-    '@react-navigation/native': {
-      useNavigation: () => ({ navigate() {} }),
-      useFocusEffect: effect => React.useEffect(effect, [effect]),
-      usePreventRemove() {},
-    },
-    '../../../layouts/SettingsScreenLayout': props => React.createElement('View', null, props.children),
-    '../../../layouts/SettingsPresentationContext': { useSettingsPresentation: () => ({
-      embedded: false,
-      registerUnsavedChanges: (actions) => { registrations.push(actions); return () => registrations.push(null); },
-      warnUnsavedChanges() {},
-    }) },
-    '../../../components/ui/AppSwitch': 'Switch',
-    '../../../components/ui/AppDateTimePicker': 'Picker',
-    '../../../components/ui/TabSwitcher': 'Tabs',
-    '../../../components/ui/SettingsKit/SettingsGroup': props => React.createElement('View', null, props.children),
-    '../../../components/ui/SettingsKit/SettingsRow': 'Row',
-    '../../../context/ScheduleProvider': {
-      useScheduleData: () => ({ global: { theme: ['light', 'blue'], notificationPreferences: {} }, lang: 'uk', schedule: null }),
-      useScheduleActions: () => ({ setGlobalDraft: update => globalDrafts.push(update({})) }),
-    },
-    '../../../hooks/useNotificationAccess': () => ({ permission: { status: 'granted' }, enableNotifications: async () => true, openSystemSettings() {} }),
-    '../../../utils/i18n': { t: key => key },
-    '../../../utils/haptics': { triggerHaptic() {} },
-  }).default;
-  let tree;
-  await act(async () => { tree = create(React.createElement(Screen)); });
-  t.after(async () => act(async () => tree.unmount()));
-  const row = label => tree.root.findAllByType('Row').find(node => node.props.label === label);
+test('notification settings use the changes bar in wide settings dialogs and auto-save on phones', async t => {
+  const mountNotifications = async (dialog) => {
+    const registrations = [];
+    const globalDrafts = [];
+    let currentPreferences = {};
+    let preventRemoveEnabled = false;
+    const Screen = load('src/pages/Settings/components/NotificationsScreen.jsx', {
+      'react-native': { ...reactNative, Platform: { OS: 'ios' } },
+      'phosphor-react-native': new Proxy({}, { get: (_, key) => key }),
+      '@react-navigation/native': {
+        useNavigation: () => ({ navigate() {} }),
+        useFocusEffect: effect => React.useEffect(effect, [effect]),
+        usePreventRemove: (enabled) => { preventRemoveEnabled = enabled; },
+      },
+      '../../../layouts/SettingsScreenLayout': props => React.createElement('View', null, props.children),
+      '../../../layouts/SettingsPresentationContext': { useSettingsPresentation: () => ({
+        embedded: dialog,
+        dialog,
+        registerUnsavedChanges: (actions) => { registrations.push(actions); return () => registrations.push(null); },
+        warnUnsavedChanges() {},
+      }) },
+      '../../../components/ui/AppSwitch': 'Switch',
+      '../../../components/ui/AppDateTimePicker': 'Picker',
+      '../../../components/ui/TabSwitcher': 'Tabs',
+      '../../../components/ui/SettingsKit/SettingsGroup': props => React.createElement('View', null, props.children),
+      '../../../components/ui/SettingsKit/SettingsRow': 'Row',
+      '../../../context/ScheduleProvider': {
+        useScheduleData: () => ({ global: { theme: ['light', 'blue'], notificationPreferences: currentPreferences }, lang: 'uk', schedule: null }),
+        useScheduleActions: () => ({ setGlobalDraft: update => {
+          const next = update({ notificationPreferences: currentPreferences });
+          currentPreferences = next.notificationPreferences;
+          globalDrafts.push(next);
+          tree?.update(React.createElement(Screen));
+        } }),
+      },
+      '../../../hooks/useAppTheme': () => ({ colors }),
+      '../../../hooks/useNotificationAccess': () => ({ permission: { status: 'granted' }, enableNotifications: async () => true, openSystemSettings() {} }),
+      '../../../utils/i18n': { t: key => key },
+      '../../../utils/haptics': { triggerHaptic() {} },
+    }).default;
+    let tree;
+    await act(async () => { tree = create(React.createElement(Screen)); });
+    t.after(async () => act(async () => tree.unmount()));
+    return {
+      registrations,
+      globalDrafts,
+      preventRemove: () => preventRemoveEnabled,
+      row: label => tree.root.findAllByType('Row').find(node => node.props.label === label),
+    };
+  };
 
-  await act(async () => row('settings.notifications.types.daily_summary.title').props.onPress());
-  assert.equal(globalDrafts.length, 0, 'a toggle alone saves nothing');
-  assert.equal(row('settings.notifications.types.daily_summary.title').props.accessibilityState.checked, true);
-  const actions = registrations.at(-1);
+  const desktop = await mountNotifications(true);
+  await act(async () => desktop.row('settings.notifications.types.daily_summary.title').props.onPress());
+  assert.equal(desktop.globalDrafts.length, 0, 'in the desktop dialog a toggle waits for the changes bar');
+  assert.equal(desktop.row('settings.notifications.types.daily_summary.title').props.accessibilityState.checked, true);
+  assert.equal(desktop.preventRemove(), true);
+  const actions = desktop.registrations.at(-1);
   assert.ok(actions?.save);
 
   await act(async () => actions.save());
-  assert.deepEqual(globalDrafts, [{ notificationPreferences: { pushByType: { daily_summary: true } } }]);
+  assert.deepEqual(desktop.globalDrafts, [{ notificationPreferences: { pushByType: { daily_summary: true } } }]);
 
-  await act(async () => row('settings.notifications.types.lesson_reminder.title').props.onPress());
-  await act(async () => row('settings.notifications.types.lesson_reminder.title').props.onPress());
-  assert.equal(registrations.at(-1), null, 'undoing the only change clears the bar');
-  assert.equal(globalDrafts.length, 1);
+  await act(async () => desktop.row('settings.notifications.types.lesson_reminder.title').props.onPress());
+  await act(async () => desktop.row('settings.notifications.types.lesson_reminder.title').props.onPress());
+  assert.equal(desktop.registrations.at(-1), null, 'undoing the only change clears the bar');
+  assert.equal(desktop.globalDrafts.length, 1);
+
+  const phone = await mountNotifications(false);
+  await act(async () => phone.row('settings.notifications.types.daily_summary.title').props.onPress());
+  assert.deepEqual(phone.globalDrafts, [{ notificationPreferences: { pushByType: { daily_summary: true } } }], 'on phones notification toggles auto-save immediately');
+  assert.equal(phone.registrations.length, 0);
+  assert.equal(phone.preventRemove(), false);
+});
+
+test('expanding one notification card keeps sibling cards memoized', async t => {
+  const now = Date.now();
+  const notifications = [
+    { id: 'a1', source: 'account', type: 'account_login', createdAt: now, readAt: null, deviceName: 'Laptop', platform: 'Web', ipAddress: '1.1.1.1' },
+    { id: 'a2', source: 'account', type: 'account_login', createdAt: now - 60000, readAt: 1, deviceName: 'Phone', platform: 'iOS', ipAddress: '2.2.2.2' },
+  ];
+  const { tree } = await mountInbox(t, { compact: true, notifications });
+  const cards = () => tree.root.findAllByType('Touchable');
+  const secondPressBefore = cards()[1].props.onPress;
+
+  await act(async () => cards()[0].props.onPress());
+  assert.equal(cards()[0].props.accessibilityState.expanded, true);
+  assert.equal(cards()[0].props['aria-expanded'], true);
+  assert.equal(cards()[1].props.accessibilityState.expanded, false);
+  assert.equal(cards()[1].props['aria-expanded'], false);
+  assert.equal(cards()[1].props.onPress, secondPressBefore, 'unaffected sibling card stays memoized');
+});
+
+test('the virtualized inbox renders loading and empty states and keeps non-sticky day sections', async t => {
+  const loadingInbox = await mountInbox(t, { compact: true, loading: true, notifications: [] });
+  assert.equal(loadingInbox.tree.root.findAllByType('Loader').length, 1);
+  assert.equal(loadingInbox.tree.root.findAllByType('Touchable').length, 0);
+  const loadingStyle = flat(loadingInbox.tree.root.findByType('SectionList').props.contentContainerStyle);
+  assert.equal(loadingStyle.flexGrow, 1);
+  assert.equal(loadingStyle.justifyContent, 'center');
+
+  const emptyInbox = await mountInbox(t, { compact: true, loading: false, notifications: [] });
+  assert.ok(emptyInbox.tree.root.findAllByType('Text').some(node => node.props.children === 'settings.notifications.empty'));
+  const emptyStyle = flat(emptyInbox.tree.root.findByType('SectionList').props.contentContainerStyle);
+  assert.equal(emptyStyle.flexGrow, 1);
+  assert.equal(emptyStyle.justifyContent, 'center');
+  await act(async () => emptyInbox.tree.root.findByType('Tabs').props.onTabPress('unread'));
+  assert.ok(emptyInbox.tree.root.findAllByType('Text').some(node => node.props.children === 'settings.notifications.empty_unread'));
+
+  const nowDate = new Date();
+  const yesterday = new Date(nowDate.getFullYear(), nowDate.getMonth(), nowDate.getDate() - 1, 12, 0).getTime();
+  const grouped = await mountInbox(t, {
+    compact: true,
+    notifications: [
+      { id: 't1', source: 'local', type: 'lesson_reminder', createdAt: nowDate.getTime(), readAt: null, data: { subject: 'Math', start: '09:00' } },
+      { id: 'y1', source: 'local', type: 'lesson_reminder', createdAt: yesterday, readAt: 1, data: { subject: 'History', start: '11:00' } },
+    ],
+  });
+  const list = grouped.tree.root.findByType('SectionList');
+  assert.equal(list.props.stickySectionHeadersEnabled, false);
+  assert.ok(list.props.windowSize > 0);
+  assert.equal(flat(list.props.contentContainerStyle).flexGrow, undefined);
+  assert.deepEqual(list.props.sections.map(section => section.key), list.props.sections.map(section => String(section.day)));
+  const sectionHeaders = grouped.tree.root.findAll(node => node.type === 'Text' && node.props.accessibilityRole === 'header').slice(1);
+  assert.equal(flat(sectionHeaders[0].props.style).marginTop, undefined);
+  assert.equal(flat(sectionHeaders[1].props.style).marginTop, tokens.SPACE.lg);
 });

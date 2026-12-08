@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, Platform } from 'react-native';
 import TextInput from './ui/AppTextInput';
 import DateTimePicker from './ui/AppDateTimePicker';
+import { dateToTimeString, timeStringToDate } from './ui/TimeFieldPicker';
 import WebTimePicker from './ui/WebTimePicker';
 import { ArrowCounterClockwise, Clock, Hourglass, Plus, Minus, Trash, WarningCircle } from 'phosphor-react-native';
 import AppButton from './ui/AppButton';
@@ -183,17 +184,15 @@ export default function ScheduleTimeEditor({
   );
   const renderPicker = (index, field, header = false) => {
     if (!active || picker?.index !== index || picker.field !== field || picker.header !== header) return null;
-    const [hours, minute] = picker.time.split(':').map(Number);
-    const date = new Date();
-    date.setHours(hours, minute, 0, 0);
-    const formatDate = (selected) => `${String(selected.getHours()).padStart(2, '0')}:${String(selected.getMinutes()).padStart(2, '0')}`;
+    const date = timeStringToDate(picker.time);
     if (Platform.OS === 'android') return (
       <DateTimePicker
         value={date} mode="time" is24Hour
         positiveButton={{ textColor: themeColors.accentColor }}
         negativeButton={{ textColor: themeColors.textColor2 }}
         onChange={(event, selected) => {
-          if (event.type === 'set' && selected) commitTime(formatDate(selected));
+          const time = dateToTimeString(selected);
+          if (event.type === 'set' && time !== null) commitTime(time);
           setPicker(null);
         }}
       />
@@ -204,7 +203,8 @@ export default function ScheduleTimeEditor({
           themeVariant={mode === 'dark' || mode === 'oled' ? 'dark' : 'light'}
           textColor={themeColors.textColor} style={styles.iosPicker}
           onChange={(_, selected) => {
-            if (selected && commitTime(formatDate(selected))) setPicker({ ...picker, time: formatDate(selected) });
+            const time = dateToTimeString(selected);
+            if (time !== null && commitTime(time)) setPicker({ ...picker, time });
           }} />
         {renderPickerActions()}
       </View>
@@ -457,7 +457,7 @@ const styles = StyleSheet.create({
   meta: { fontSize: 13, lineHeight: 18 },
   hint: { fontSize: 13, lineHeight: 19, marginVertical: 10 },
   card: { borderWidth: StyleSheet.hairlineWidth, borderRadius: RADIUS.surface, padding: 12, gap: 10 },
-  overview: { marginTop: 12 },
+  overview: { marginTop: 0 },
   overviewHeading: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', justifyContent: 'space-between', gap: 8 },
   range: { fontSize: 22, fontWeight: '700', fontVariant: ['tabular-nums'] },
   track: { height: 14, borderRadius: RADIUS.pill, overflow: 'hidden' },

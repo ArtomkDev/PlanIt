@@ -1,4 +1,5 @@
 import React from "react";
+import SelectionButton from '../../../components/ui/SelectionButton';
 import {
   StyleSheet,
   Text,
@@ -14,7 +15,8 @@ import CloseButton from "../../../components/ui/CloseButton";
 import IconButton from "../../../components/ui/IconButton";
 import MenuItem from "../../../components/ui/MenuItem";
 import ScheduleIcon from "../../../components/ScheduleIcon";
-import themes from "../../../config/themes";
+import { getFittedSheetSnapPoints, getSafeBottomPadding, SHEET_HANDLE_HEIGHT } from "../../../config/layoutMetrics";
+import themes, { getTextOnAccent } from "../../../config/themes";
 import { SURFACE } from "../../../config/uiTokens";
 import { useBottomSheetPresentation } from "../../../context/BottomSheetPresentationContext";
 import { useScheduleActions, useScheduleData } from "../../../context/ScheduleProvider";
@@ -105,14 +107,29 @@ export default function SchedulePickerSheet({
     onManageSchedules();
   };
 
-  const snapPoints = [Math.min(height * 0.42, 360), Math.min(height * 0.72, 560)];
+  const actionCount = (onAddSchedule ? 1 : 0) + (onImportSchedule ? 1 : 0);
+  const scrollBottomPadding = getSafeBottomPadding(insets.bottom, 20, 16);
+  const phoneContentHeight = SHEET_HANDLE_HEIGHT
+    + 86
+    + schedules.length * 71
+    + actionCount * 67
+    + scrollBottomPadding
+    + 8;
+  const phoneSizing = getFittedSheetSnapPoints({
+    contentHeight: phoneContentHeight,
+    windowHeight: height,
+    topInset: insets.top,
+    minHeight: 280,
+  });
+  const snapPoints = popover ? [Math.min(height * 0.72, 560)] : phoneSizing.snapPoints;
+  const initialSnapIndex = popover ? 0 : phoneSizing.initialSnapIndex;
 
   return (
     <BottomSheet
       visible={visible}
       onClose={handleClose}
       snapPoints={snapPoints}
-      initialSnapIndex={1}
+      initialSnapIndex={initialSnapIndex}
       maxWidth={640}
       anchorRef={anchorRef}
       popoverWidth={SURFACE.popoverWidth.md}
@@ -122,10 +139,7 @@ export default function SchedulePickerSheet({
       accessibilityLabel={t(titleKey, lang)}
       closeAccessibilityLabel={t("common.close", lang)}
       testID={testID}
-      contentStyle={popover ? styles.popoverContent : [
-        styles.sheetContent,
-        { paddingBottom: Math.max(insets.bottom, 16) },
-      ]}
+      contentStyle={popover ? styles.popoverContent : styles.sheetContent}
     >
           {!popover && <View style={styles.header}>
             <View style={styles.headerCopy}>
@@ -147,7 +161,7 @@ export default function SchedulePickerSheet({
 
           <SheetScrollView
             style={styles.list}
-            contentContainerStyle={popover ? styles.popoverList : styles.listContent}
+            contentContainerStyle={popover ? styles.popoverList : [styles.listContent, { paddingBottom: scrollBottomPadding }]}
             showsVerticalScrollIndicator={false}
           >
             {schedules.map((item) => {
@@ -192,7 +206,7 @@ export default function SchedulePickerSheet({
               }
 
               return (
-                <TouchableOpacity
+                <SelectionButton
                   key={item.id}
                   accessibilityRole="radio"
                   accessibilityLabel={name}
@@ -200,7 +214,6 @@ export default function SchedulePickerSheet({
                   onPress={() => selectSchedule(item.id)}
                   onLongPress={onEditSchedule ? () => handleEditSchedule(item.id) : undefined}
                   delayLongPress={450}
-                  activeOpacity={0.75}
                   style={[
                     styles.scheduleRow,
                     {
@@ -219,7 +232,7 @@ export default function SchedulePickerSheet({
                     backgroundColor={isActive
                       ? itemColor
                       : scheduleColorWithAlpha(itemColor, 0.16)}
-                    color={isActive ? "#fff" : itemColor}
+                    color={isActive ? getTextOnAccent(itemColor) : itemColor}
                     style={styles.monogram}
                   />
 
@@ -232,10 +245,10 @@ export default function SchedulePickerSheet({
 
                   {isActive && (
                     <View style={[styles.check, { backgroundColor: itemColor }]}> 
-                      <Check size={15} color="#fff" weight="bold" />
+                      <Check size={15} color={getTextOnAccent(itemColor)} weight="bold" />
                     </View>
                   )}
-                </TouchableOpacity>
+                </SelectionButton>
               );
             })}
 
@@ -293,6 +306,34 @@ export default function SchedulePickerSheet({
                 </View>
                 <Text style={[styles.addText, { color: themeColors.accentTextColor }]}>
                   {t("settings.schedule_switcher.add_new", lang)}
+                </Text>
+              </TouchableOpacity>
+            )}
+
+            {!popover && !!onImportSchedule && (
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel={t("share.import_new", lang)}
+                onPress={handleImportSchedule}
+                activeOpacity={0.75}
+                style={[
+                  styles.importRow,
+                  {
+                    backgroundColor: themeColors.backgroundColor4,
+                    borderColor: themeColors.borderColor,
+                  },
+                ]}
+              >
+                <View
+                  style={[
+                    styles.addIcon,
+                    { backgroundColor: scheduleColorWithAlpha(themeColors.accentColor, 0.16) },
+                  ]}
+                >
+                  <DownloadSimple size={22} color={themeColors.accentTextColor} weight="bold" />
+                </View>
+                <Text style={[styles.importText, { color: themeColors.textColor }]}>
+                  {t("share.import_new", lang)}
                 </Text>
               </TouchableOpacity>
             )}
@@ -381,6 +422,19 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 16,
     fontWeight: "800",
+  },
+  importRow: {
+    minHeight: 58,
+    borderRadius: 18,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    flexDirection: "row",
+    alignItems: "center",
+  },
+  importText: {
+    flex: 1,
+    fontSize: 16,
+    fontWeight: "700",
   },
   popoverList: {
     gap: 2,

@@ -1,6 +1,6 @@
 import { createContext, useContext } from 'react';
 
-export const SettingsPresentationContext = createContext({ embedded: false, split: false });
+export const SettingsPresentationContext = createContext({ embedded: false, dialog: false, split: false });
 
 export const useSettingsPresentation = () => useContext(SettingsPresentationContext);
 

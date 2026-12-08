@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
-import { View, Text, TouchableOpacity, StyleSheet, Share, Platform, Linking } from "react-native";
+import { View, Text, TouchableOpacity, StyleSheet, Share, Platform, Linking, useWindowDimensions } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ShareNetwork, Copy, CheckCircle, FilePdf, FileDoc, Table, ChatText, Check, CalendarBlank,
   Stack, SquaresFour, ListBullets, ListChecks, Translate, SlidersHorizontal, CaretDown, CaretUp, FileArrowDown, ArrowCounterClockwise } from "phosphor-react-native";
 import * as Clipboard from "expo-clipboard";
@@ -13,7 +14,9 @@ import AppSwitch from "../ui/AppSwitch";
 import SettingsGroup from "../ui/SettingsKit/SettingsGroup";
 import SettingsRow from "../ui/SettingsKit/SettingsRow";
 import CalendarSheet from "../CalendarSheet/CalendarSheet";
-import themes from "../../config/themes";
+import { getFittedSheetSnapPoints, getSafeBottomPadding, SHEET_HANDLE_HEIGHT } from "../../config/layoutMetrics";
+import useAppTheme from "../../hooks/useAppTheme";
+import { useBottomSheetPresentation } from "../../context/BottomSheetPresentationContext";
 import { SUPPORTED_LANGUAGES, getLocale, t } from "../../utils/i18n";
 import { getScheduleWeekNumbers } from "../../utils/scheduleTime";
 import { SCHEDULE_EXPORT_DEFAULTS, SCHEDULE_EXPORT_CHOICES, SCHEDULE_EXPORT_CALENDAR_PRESETS,
@@ -58,9 +61,11 @@ function ExportSection({ title, icon, value, desc, expanded, onPress, disabled, 
 
 export default function ShareScheduleModal({ visible, onClose, scheduleToShare, initialMethod = 'document' }) {
   const signIn = useGuestSignIn();
-  const { user, global, lang } = useScheduleData();
-  const [mode, accent] = global?.theme || ["light", "blue"];
-  const themeColors = themes.getColors(mode, accent);
+  const { user, lang } = useScheduleData();
+  const { usesDialogs } = useBottomSheetPresentation();
+  const { height } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const { colors: themeColors } = useAppTheme();
   const [method, setMethod] = useState(initialMethod);
   const [duration, setDuration] = useState("7");
   const [loading, setLoading] = useState(false);
@@ -79,6 +84,7 @@ export default function ShareScheduleModal({ visible, onClose, scheduleToShare, 
   const documentSessionRef = useRef(null);
   const formatRowRef = useRef(null);
   const busyRef = useRef(false);
+  const sessionRef = useRef(0);
   const copyTimer = useRef(null);
   const shareUrl = generatedCode ? createSharedScheduleLink(generatedCode) : "";
   const preferenceScope = getScheduleExportPreferenceKey(user?.uid, scheduleToShare?.id);
@@ -87,7 +93,8 @@ export default function ShareScheduleModal({ visible, onClose, scheduleToShare, 
   const preferencesError = preferencesReady ? documentSession.error : null;
 
   useEffect(() => {
-    if (!visible) return;
+    sessionRef.current += 1;
+    if (!visible) return undefined;
     setGeneratedCode(null);
     setCopied(false);
     setErrorMessage("");
@@ -101,6 +108,7 @@ export default function ShareScheduleModal({ visible, onClose, scheduleToShare, 
     setShareAuthorName(false);
     setExpandedSection(null);
     setCalendarField(null);
+    return () => { sessionRef.current += 1; };
   }, [visible, scheduleToShare?.id, initialMethod]);
   useEffect(() => {
     setDocumentSession(null);
@@ -150,6 +158,7 @@ export default function ShareScheduleModal({ visible, onClose, scheduleToShare, 
 
   const handleCreate = async () => {
     if (!scheduleToShare || busyRef.current || (method === "document" ? !preferencesReady || !!calendarError : !user?.uid)) return;
+    const session = sessionRef.current;
     busyRef.current = true;
     setLoading(true);
     setErrorMessage("");
@@ -160,17 +169,20 @@ export default function ShareScheduleModal({ visible, onClose, scheduleToShare, 
           ...documentOptions, includeWeekCalendar: calendarAvailable && documentOptions.includeWeekCalendar,
           selectedWeeks, authorName: user?.displayName,
         });
+        if (session !== sessionRef.current) return;
         if (Platform.OS === "web" && format === "pdf") setSuccessMessage(t("share.pdf_download_ready", lang));
       } else {
         const code = await createSharedSchedule(
           { ...user, displayName: shareAuthorName ? user.displayName || t("share.anonymous", lang) : t("share.anonymous", lang) },
           sanitizeSharedSchedule(scheduleToShare, { shareTeachers, shareGradients, shareLinks, shareNotes, shareAuthorName }), Number(duration),
         );
+        if (session !== sessionRef.current) return;
         setGeneratedCode(code);
       }
       triggerHaptic("success");
     } catch (error) {
       logCrashlyticsError(error, method === "document" ? "schedule-export" : "schedule-share");
+      if (session !== sessionRef.current) return;
       triggerHaptic("error");
       setErrorMessage(t(method === "document" ? "share.export_failed" : "common.action_failed", lang));
     } finally {
@@ -243,9 +255,26 @@ export default function ShareScheduleModal({ visible, onClose, scheduleToShare, 
     setCalendarField(null);
   };
 
+  const footerBottomPadding = usesDialogs ? 16 : getSafeBottomPadding(insets.bottom, 16, 10);
+  const compactPhoneShare = !usesDialogs && (generatedCode || method === "code");
+  const phoneShareSizing = getFittedSheetSnapPoints({
+    contentHeight: SHEET_HANDLE_HEIGHT + (generatedCode ? 450 : 350) + footerBottomPadding,
+    windowHeight: height,
+    topInset: insets.top,
+    minHeight: 340,
+    expandedRatio: 0.92,
+    alwaysExpandable: true,
+  });
+  const snapPoints = compactPhoneShare ? phoneShareSizing.snapPoints : ["58%", "92%"];
+  const initialSnapIndex = compactPhoneShare
+    ? phoneShareSizing.initialSnapIndex
+    : (!usesDialogs && !expandedSection ? 0 : 1);
+
   return (
     <>
-    <BottomSheet visible={visible} onClose={close} snapPoints={["58%", "92%"]} initialSnapIndex={1} maxWidth={680}
+    <BottomSheet visible={visible} onClose={close} onRequestClose={loading ? () => {} : undefined}
+      closeOnBackdropPress={!loading} enablePanDownToClose={!loading}
+      snapPoints={snapPoints} initialSnapIndex={initialSnapIndex} maxWidth={680}
       backgroundColor={themeColors.backgroundColor} handleColor={themeColors.textColor3}
       accessibilityLabel={t("share.modal_title", lang)} closeAccessibilityLabel={t("common.close", lang)} testID="share-schedule-sheet">
       <View style={[styles.header, { borderBottomColor: themeColors.borderColor }]}>
@@ -255,7 +284,12 @@ export default function ShareScheduleModal({ visible, onClose, scheduleToShare, 
         </View>
         <CloseButton onPress={close} themeColors={themeColors} accessibilityLabel={t("common.close", lang)} disabled={loading} />
       </View>
-      <SheetScrollView style={styles.scrollView} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      <SheetScrollView style={styles.scrollView}
+        contentContainerStyle={[
+          styles.content,
+          generatedCode && !usesDialogs && { paddingBottom: getSafeBottomPadding(insets.bottom, 24, 16) },
+        ]}
+        keyboardShouldPersistTaps="handled">
         {!generatedCode ? <>
           <View style={styles.methodTabs}>
             <TabSwitcher tabs={[{ id: "document", label: t("share.document_tab", lang) }, { id: "code", label: t("share.code_tab", lang) }]}
@@ -463,7 +497,7 @@ export default function ShareScheduleModal({ visible, onClose, scheduleToShare, 
           </View>
         </View>}
       </SheetScrollView>
-      {(!generatedCode && (method === "document" || user?.uid) || errorMessage || successMessage) && <View style={[styles.footer, { borderColor: themeColors.borderColor }]}>
+      {(!generatedCode && (method === "document" || user?.uid) || errorMessage || successMessage) && <View style={[styles.footer, { borderColor: themeColors.borderColor, paddingBottom: footerBottomPadding }]}>
         {!!errorMessage && <Text accessibilityRole="alert" style={[styles.error, { color: themeColors.dangerColor }]}>{errorMessage}</Text>}
         {!!successMessage && <Text accessibilityLiveRegion="polite" style={[styles.fieldHint, { color: themeColors.textColor2 }]}>{successMessage}</Text>}
         {!generatedCode && (method === "document" || user?.uid) && <AppButton variant="primary" size="lg" fullWidth themeColors={themeColors}

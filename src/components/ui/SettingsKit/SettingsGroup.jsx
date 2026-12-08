@@ -24,7 +24,7 @@ export default function SettingsGroup({
       {(title || headerRight) && (
         <View style={styles.header}>
           {title ? (
-            <Text accessibilityRole="header" style={[
+            <Text accessibilityRole="header" aria-level={isWeb ? 2 : undefined} style={[
               styles.title, 
               { color: isAndroid ? themeColors.accentTextColor : themeColors.textColor2 }
             ]}>
@@ -50,8 +50,8 @@ export default function SettingsGroup({
       >
         {validChildren.map((child, index) => {
           const isLast = index === validChildren.length - 1;
-          // A row without an icon starts its text at the edge padding, so its separator does too.
-          const textOnlyRow = child.type === SettingsRow && !child.props.icon;
+          // Only rows with a leading icon indent their text past the icon slot; all other children align with the edge padding.
+          const hasLeadingIcon = child.type === SettingsRow && Boolean(child.props.icon);
 
           return (
             <Animated.View 
@@ -60,7 +60,7 @@ export default function SettingsGroup({
             >
               {child}
               {!isLast && !isAndroid && (
-                <View style={[styles.separator, textOnlyRow && styles.textOnlySeparator, { backgroundColor: themeColors.borderColor }]} />
+                <View style={[styles.separator, !hasLeadingIcon && styles.textOnlySeparator, { backgroundColor: themeColors.borderColor }]} />
               )}
             </Animated.View>
           );

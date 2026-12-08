@@ -1,17 +1,24 @@
 import React, { createContext, useCallback, useContext, useMemo, useRef, useState } from "react";
 import { Platform, StyleSheet, View } from "react-native";
+import { StatusBar } from "expo-status-bar";
 import { BottomSheetModalProvider } from "@gorhom/bottom-sheet";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Animated, { useAnimatedStyle } from "react-native-reanimated";
+import { getSheetBackdropTop } from "../config/layoutMetrics";
 import useReducedMotionPreference from "../hooks/useReducedMotionPreference";
 import useWindowClass from "../hooks/useWindowClass";
 
 const BottomSheetPresentationContext = createContext(null);
+const SCENE_SCALE_DELTA = 0.06;
+const SCENE_BORDER_RADIUS = 28;
 
 export function BottomSheetPresentationProvider({ children }) {
   const [sheets, setSheets] = useState([]);
+  const [stageHeight, setStageHeight] = useState(0);
   const sheetsRef = useRef([]);
   const reduceMotion = useReducedMotionPreference();
-  const { isCompact, isShort, supportsWideLayout } = useWindowClass();
+  const insets = useSafeAreaInsets();
+  const { height: windowHeight, isCompact, isShort, supportsWideLayout } = useWindowClass();
   const usesDialogs = supportsWideLayout && !isCompact && !isShort;
 
   const registerSheet = useCallback((id, animatedIndex) => {
@@ -35,6 +42,12 @@ export function BottomSheetPresentationProvider({ children }) {
     registerSheet, unregisterSheet, isTopSheet, sheets.length, usesDialogs,
   ]);
 
+  const effectiveStageHeight = stageHeight > 0 ? stageHeight : windowHeight;
+  const targetBackdropTop = getSheetBackdropTop(insets.top, effectiveStageHeight);
+  // Center-origin scaling moves the top edge down by (stageHeight * scaleDelta) / 2.
+  // Offset translateY so the top edge always lands cleanly below each device's status bar / cutout.
+  const targetTranslateY = targetBackdropTop - (effectiveStageHeight * SCENE_SCALE_DELTA) / 2;
+
   const sceneStyle = useAnimatedStyle(() => {
     let progress = 0;
     for (const sheet of sheets) {
@@ -42,14 +55,27 @@ export function BottomSheetPresentationProvider({ children }) {
     }
     if (reduceMotion || usesDialogs) progress = 0;
     return {
-      borderRadius: 28 * progress,
-      transform: [{ translateY: -8 * progress }, { scale: 1 - 0.06 * progress }],
+      borderRadius: SCENE_BORDER_RADIUS * progress,
+      transform: [
+        { translateY: targetTranslateY * progress },
+        { scale: 1 - SCENE_SCALE_DELTA * progress },
+      ],
     };
-  }, [sheets, reduceMotion, usesDialogs]);
+  });
+
+  const handleStageLayout = useCallback((event) => {
+    const measured = Math.round(event?.nativeEvent?.layout?.height || 0);
+    if (measured > 0 && Math.abs(measured - stageHeight) > 1) {
+      setStageHeight(measured);
+    }
+  }, [stageHeight]);
+
+  const showLightStatusBar = Platform.OS !== "web" && sheets.length > 0 && !usesDialogs && !reduceMotion;
 
   return (
     <BottomSheetPresentationContext.Provider value={value}>
-      <View style={styles.stage}>
+      <View style={styles.stage} onLayout={handleStageLayout}>
+        {showLightStatusBar && <StatusBar style="light" />}
         <BottomSheetModalProvider>
           {/* The portal host stays outside the transformed scene so sheets retain full-screen coordinates. */}
           <Animated.View

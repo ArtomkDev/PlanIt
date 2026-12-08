@@ -1,5 +1,5 @@
 import React, { useLayoutEffect, useRef, useState } from "react";
-import { View, Text, TouchableOpacity, StyleSheet, Animated, Easing, Platform } from "react-native";
+import { View, Text, Pressable, StyleSheet, Animated, Easing, Platform } from "react-native";
 import { triggerHaptic } from "../../utils/haptics";
 import { toAriaKeyShortcuts } from "../../utils/keyShortcuts";
 import { useHoverTip } from "./HoverTip";
@@ -7,10 +7,10 @@ import useReducedMotionPreference from "../../hooks/useReducedMotionPreference";
 import { CONTROL_HEIGHT, RADIUS } from "../../config/uiTokens";
 
 // A tab's `shortcut` names the key that picks it; on the web a hover shows it.
-function SwitcherTab({ tab, isActive, themeColors, children, ...props }) {
+function SwitcherTab({ tab, isActive, themeColors, style, children, ...props }) {
   const hoverTip = useHoverTip({ shortcut: tab.shortcut, themeColors });
   return (
-    <TouchableOpacity
+    <Pressable
       accessibilityRole="tab"
       accessibilityLabel={tab.label}
       accessibilityState={{ selected: isActive }}
@@ -19,10 +19,11 @@ function SwitcherTab({ tab, isActive, themeColors, children, ...props }) {
       {...(Platform.OS === "web" && !isActive ? { dataSet: { planitHover: "row" } } : {})}
       {...hoverTip.hoverProps}
       {...props}
+      style={({ pressed }) => [style, pressed && styles.pressedTab]}
     >
       {children}
       {hoverTip.tip}
-    </TouchableOpacity>
+    </Pressable>
   );
 }
 
@@ -46,6 +47,8 @@ export default function TabSwitcher({
   const reduceMotion = useReducedMotionPreference();
   const indicatorPosition = useRef(new Animated.Value(0)).current;
   const previousLayout = useRef(null);
+  const tabNodes = useRef([]);
+  const activeIndex = tabs.findIndex(tab => tab.id === activeTab);
   const activeLayout = measurements.key === tabsKey && tabs.some(tab => tab.id === activeTab)
     ? measurements.layouts[activeTab]
     : undefined;
@@ -89,6 +92,25 @@ export default function TabSwitcher({
     }
   };
 
+  const handleTabKeyDown = (event, index) => {
+    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
+    let nextIndex;
+    switch (event.key) {
+      case "ArrowLeft": nextIndex = (index - 1 + tabs.length) % tabs.length; break;
+      case "ArrowRight": nextIndex = (index + 1) % tabs.length; break;
+      case "Home": nextIndex = 0; break;
+      case "End": nextIndex = tabs.length - 1; break;
+      case " ":
+      case "Spacebar": nextIndex = index; break;
+      default: return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    if (nextIndex === index && event.repeat) return;
+    if (nextIndex !== index) tabNodes.current[nextIndex]?.focus({ preventScroll: true });
+    handlePress(tabs[nextIndex].id);
+  };
+
   const bgColorContainer = containerBackgroundColor || themeColors.backgroundColor2;
   const bgColorActive = activeTabBackgroundColor || themeColors.accentColor;
   const finalActiveTextColor = activeTextColor || (bgColorActive === themeColors.accentColor ? themeColors.textOnAccent : themeColors.textColor);
@@ -124,7 +146,7 @@ export default function TabSwitcher({
         />
       )}
 
-      {tabs.map((tab) => {
+      {tabs.map((tab, index) => {
         const isActive = activeTab === tab.id;
         return (
           <SwitcherTab
@@ -135,7 +157,11 @@ export default function TabSwitcher({
             onLayout={(event) => handleTabLayout(tab.id, event)}
             style={[styles.tab, toolbar && styles.toolbarTab, isActive && !activeLayout && { backgroundColor: bgColorActive }]}
             onPress={() => handlePress(tab.id)}
-            activeOpacity={0.9}
+            {...(Platform.OS === "web" && {
+              ref: (node) => { tabNodes.current[index] = node; },
+              tabIndex: index === Math.max(0, activeIndex) ? 0 : -1,
+              onKeyDown: (event) => handleTabKeyDown(event, index),
+            })}
           >
             <View style={styles.tabContent}>
               {tab.colorDot && (
@@ -191,6 +217,7 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     borderRadius: RADIUS.control,
   },
+  pressedTab: { opacity: 0.9 },
   tabContent: {
     flexDirection: "row",
     alignItems: "center",

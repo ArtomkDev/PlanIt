@@ -1,5 +1,5 @@
 import React, { useEffect, useId, useRef, useState } from "react";
-import { Platform, StyleSheet, Text, View } from "react-native";
+import { Platform, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import AppButton from "../../../components/ui/AppButton";
 import AppTextInput from "../../../components/ui/AppTextInput";
@@ -104,7 +104,7 @@ export default function TimeRangePopover({ request, themeColors, lang, onConfirm
     <Popover visible={!!request} anchor={request?.anchor} onClose={onClose} {...(inline ? INLINE_SIZE : COMPACT_SIZE)}
       themeColors={themeColors} accessibilityLabel={shown?.title}>
       {!!shown && (
-        <View style={styles.body}>
+        <ScrollView style={styles.scroll} contentContainerStyle={styles.body} bounces={false} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
           <View style={styles.heading}>
             <Text accessibilityRole="header" style={[styles.title, { color: themeColors.textColor }]}>{shown.title}</Text>
             {!!shown.subtitle && <Text style={[styles.subtitle, { color: themeColors.textColor2 }]}>{shown.subtitle}</Text>}
@@ -134,14 +134,15 @@ export default function TimeRangePopover({ request, themeColors, lang, onConfirm
             <AppButton variant="secondary" label={t("common.cancel", lang)} themeColors={themeColors} onPress={onClose} style={styles.action} />
             <AppButton label={shown.confirmLabel} themeColors={themeColors} disabled={!!error} onPress={confirm} style={styles.action} />
           </View>
-        </View>
+        </ScrollView>
       )}
     </Popover>
   );
 }
 
 const styles = StyleSheet.create({
-  body: { flex: 1, padding: 16, gap: 10 },
+  scroll: { flex: 1 },
+  body: { flexGrow: 1, padding: 16, gap: 10 },
   heading: { gap: 2 },
   title: { fontSize: 17, fontWeight: "700" },
   subtitle: { fontSize: 13 },

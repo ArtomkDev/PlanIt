@@ -44,6 +44,12 @@ const makeFakes = (initialDocuments = []) => {
       set(reference, value, options) {
         staged.push({ reference, value, options });
       },
+      update(reference, value) {
+        const resolved = Object.fromEntries(Object.entries(value).map(([key, field]) => [
+          key, field?.__serverTimestamp ? Date.now() : field,
+        ]));
+        staged.push({ reference, value: resolved, options: { merge: true } });
+      },
       delete(reference) {
         staged.push({ reference, deleted: true });
       },
@@ -499,7 +505,7 @@ test('compressed cloud documents are rejected instead of migrated', async () => 
   assert.equal(fakes.documents.get('users/user-legacy/schedules/legacy-id')._p, 'old-payload');
 });
 
-test('a conflict in one schedule does not block a different schedule document', async () => {
+test('a schedule conflict reports independent write failures and committed schedules', async () => {
   const fakes = makeFakes([
     {
       path: 'users/user-independent/schedules/a',
@@ -510,6 +516,15 @@ test('a conflict in one schedule does not block a different schedule document', 
       data: { version: 2, lastModified: 200, name: 'Old B' },
     },
   ]);
+  const failedWrite = new Error('Network unavailable for schedule C');
+  const runTransaction = fakes.api.runTransaction;
+  fakes.api.runTransaction = (db, operation) => runTransaction(db, transaction => operation({
+    ...transaction,
+    get(reference) {
+      if (reference.path.endsWith('/schedules/c')) throw failedWrite;
+      return transaction.get(reference);
+    },
+  }));
   const firestore = loadFirestore(fakes);
 
   await assert.rejects(
@@ -517,12 +532,14 @@ test('a conflict in one schedule does not block a different schedule document', 
       schedules: [
         { id: 'a', name: 'Stale A', version: 4, baseVersion: 4, lastModified: 600, lastSynced: 400 },
         { id: 'b', name: 'Updated B', version: 2, baseVersion: 2, lastModified: 300, lastSynced: 200 },
+        { id: 'c', name: 'New C' },
       ],
     }, true),
     (error) => {
       assert.equal(error.code, 'sync/conflict');
       assert.equal(error.committed.schedules.length, 1);
       assert.equal(error.committed.schedules[0].id, 'b');
+      assert.deepEqual(error.failures, [failedWrite]);
       return true;
     },
   );
@@ -768,6 +785,37 @@ test('cleanup cannot delete a schedule restored by another device after the tomb
   await firestore.updateDeviceSyncTimeAndCleanUp('cleanup-user', { force: true });
   assert.equal(fakes.documents.get(schedulePath)?.name, 'Restored by another device');
   assert.equal(fakes.documents.has('users/cleanup-user/schedules/expired'), false);
+});
+
+test('cleanup limits concurrent transactions and starts legacy tombstone versions at one', async () => {
+  const old = Date.now() - 100 * 86400000;
+  const tombstones = Array.from({ length: 25 }, (_, index) => ({
+    path: `users/owner/schedules/old-${index}`,
+    data: { isDeleted: true, deletedAt: old, lastModified: old, ...(index === 0 ? {} : { version: 7 }) },
+  }));
+  const fakes = makeFakes([
+    { path: 'users/owner/devices/device-1', data: { status: 'active' } },
+    ...tombstones,
+  ]);
+  let inFlight = 0;
+  let peak = 0;
+  const runTransaction = fakes.api.runTransaction;
+  fakes.api.runTransaction = async (...args) => {
+    peak = Math.max(peak, ++inFlight);
+    try {
+      return await runTransaction(...args);
+    } finally {
+      inFlight--;
+    }
+  };
+  await loadFirestore(fakes).updateDeviceSyncTimeAndCleanUp('owner', { force: true });
+
+  assert.equal(peak, 10);
+  for (const [index, { path: documentPath }] of tombstones.entries()) {
+    const stored = fakes.documents.get(documentPath);
+    assert.equal(stored.version, index === 0 ? 1 : 8);
+    assert.ok(stored.deletionCommittedAt > old);
+  }
 });
 
 test('cleanup uses the live device watermark and waits for a recently active unsynced device', async () => {

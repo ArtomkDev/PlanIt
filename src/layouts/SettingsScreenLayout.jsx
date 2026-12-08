@@ -4,7 +4,7 @@ import { Animated, KeyboardAvoidingView, Modal, Platform, StyleSheet, View, useW
 import { useIsFocused, useNavigation, useRoute } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useScheduleData, useScheduleLayout } from '../context/ScheduleProvider';
-import themes from '../config/themes';
+import useAppTheme from '../hooks/useAppTheme';
 import SettingsHeader from '../components/ui/SettingsHeader';
 import DialogCard, { getDialogMotionStyle } from '../components/ui/DialogCard';
 import { t } from '../utils/i18n';
@@ -19,7 +19,7 @@ import useSettingsScreenEnter from '../hooks/useSettingsScreenEnter';
 const DIALOG_PADDING = 16;
 
 export default function SettingsScreenLayout({ children, contentContainerStyle, title: titleOverride, wideContent = false, panes = false, rightButton, showBackButton, parentTitle }) {
-  const { global , lang } = useScheduleData();
+  const { lang } = useScheduleData();
   const { tabBarHeight } = useScheduleLayout();
   const route = useRoute();
   const navigation = useNavigation();
@@ -35,8 +35,7 @@ export default function SettingsScreenLayout({ children, contentContainerStyle, 
   const { width, height } = useWindowDimensions();
   const { embedded } = useSettingsPresentation();
   
-  const [mode, accent] = global?.theme || ['light', 'blue'];
-  const themeColors = themes.getColors(mode, accent);
+  const { colors: themeColors, colorScheme } = useAppTheme();
 
   const routeTitleKey = getSettingsRouteTitleKey(route.name, embedded);
   const title = titleOverride || (routeTitleKey && t(routeTitleKey, lang)) || route.name;
@@ -59,7 +58,7 @@ export default function SettingsScreenLayout({ children, contentContainerStyle, 
   const column = getSettingsColumnStyle(embedded && wideContent, width);
   const content = (
     <Animated.View style={[styles.container, accountForm && styles.dialogContent, { backgroundColor: themeColors.backgroundColor, paddingLeft: insets.left, paddingRight: insets.right }, !accountForm && enterStyle]}>
-      <StatusBar style={mode === 'light' ? 'dark' : 'light'} />
+      <StatusBar style={colorScheme === 'dark' ? 'light' : 'dark'} />
       <KeyboardAvoidingView style={[styles.container, accountForm && styles.dialogContent]} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <SettingsHeader title={title} scrollY={scrollY} embedded={embedded} parentTitle={parent}
           contentMaxWidth={accountForm ? undefined : column.maxWidth}
@@ -94,7 +93,7 @@ export default function SettingsScreenLayout({ children, contentContainerStyle, 
   // The settings dialog underneath already dims the app, so the form adds no scrim of its own.
   return (
     <Modal transparent visible={mounted} animationType="none" aria-label={title} onRequestClose={closeForm}>
-      <View style={styles.dialogBackdrop}>
+      <KeyboardAvoidingView style={styles.dialogBackdrop} behavior="padding" enabled={Platform.OS === 'ios'}>
         <DialogCard
           as={Animated.View}
           surface
@@ -107,7 +106,7 @@ export default function SettingsScreenLayout({ children, contentContainerStyle, 
         >
           {content}
         </DialogCard>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }

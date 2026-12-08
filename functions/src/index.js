@@ -25,6 +25,7 @@ import {
 import { restoreCredentials as restoreCredentialsHandler } from './restoreCredentials.js';
 import { syncScheduleWidgets as widgetSyncHandler } from './widgetSync.js';
 import { completeAccountDeletion as accountDeletionHandler } from './accountDeletion.js';
+import { getClientIp } from './httpUtils.js';
 import website from './website.generated.cjs';
 
 if (getApps().length === 0) {
@@ -132,11 +133,14 @@ const getVerifiedFirebaseIdentity = async (request) => {
 
 const getFirebaseIdentity = async (request) => {
   const identity = await getVerifiedFirebaseIdentity(request);
+  if (identity.firebase?.sign_in_provider === 'custom' || identity.restoreAuthTime != null) {
+    throw new PublicFunctionError(401, 'recent_reauthentication_required');
+  }
   const authAgeSeconds =
     Math.floor(Date.now() / 1000) - Number(identity.auth_time || 0);
   if (
     !Number.isFinite(authAgeSeconds) ||
-    authAgeSeconds < 0 ||
+    authAgeSeconds < -30 ||
     authAgeSeconds > MAX_FIREBASE_REAUTH_AGE_SECONDS
   ) {
     throw new PublicFunctionError(401, 'recent_reauthentication_required');
@@ -148,18 +152,28 @@ const exchangeAuthorizationCode = async (
   authorizationCode,
   clientSecret,
 ) => {
-  const response = await postAppleForm(APPLE_TOKEN_URL, {
-    client_id: APPLE_CLIENT_ID.value(),
-    client_secret: clientSecret,
-    code: authorizationCode,
-    grant_type: 'authorization_code',
-  });
+  let response;
+  try {
+    response = await postAppleForm(APPLE_TOKEN_URL, {
+      client_id: APPLE_CLIENT_ID.value(),
+      client_secret: clientSecret,
+      code: authorizationCode,
+      grant_type: 'authorization_code',
+    });
+  } catch {
+    throw new PublicFunctionError(502, 'apple_code_exchange_failed');
+  }
 
   if (!response.ok) {
     throw new PublicFunctionError(502, 'apple_code_exchange_failed');
   }
 
-  const tokenResponse = await response.json();
+  let tokenResponse;
+  try {
+    tokenResponse = await response.json();
+  } catch {
+    throw new PublicFunctionError(502, 'apple_token_response_invalid');
+  }
   if (
     typeof tokenResponse.id_token !== 'string' ||
     (
@@ -205,12 +219,17 @@ const revokeAppleToken = async (tokenResponse, clientSecret) => {
   const token = isRefreshToken
     ? tokenResponse.refresh_token
     : tokenResponse.access_token;
-  const response = await postAppleForm(APPLE_REVOKE_URL, {
-    client_id: APPLE_CLIENT_ID.value(),
-    client_secret: clientSecret,
-    token,
-    token_type_hint: isRefreshToken ? 'refresh_token' : 'access_token',
-  });
+  let response;
+  try {
+    response = await postAppleForm(APPLE_REVOKE_URL, {
+      client_id: APPLE_CLIENT_ID.value(),
+      client_secret: clientSecret,
+      token,
+      token_type_hint: isRefreshToken ? 'refresh_token' : 'access_token',
+    });
+  } catch {
+    throw new PublicFunctionError(502, 'apple_token_revocation_failed');
+  }
 
   if (!response.ok) {
     throw new PublicFunctionError(502, 'apple_token_revocation_failed');
@@ -440,16 +459,18 @@ export const revokeAccountSessions = onRequest(
       return;
     }
     try {
-      const identity = await verifyFirebaseIdToken(request);
+      const identity = await getVerifiedFirebaseIdentity(request);
       const { uid } = identity;
       const db = getFirestore();
       const reference = db.doc(`account_security/${uid}`);
+      await getAuth().revokeRefreshTokens(uid);
+      const cutoff = Math.max(Math.floor(Date.now() / 1000), identity.auth_time) + 1;
       await db.runTransaction(async (transaction) => {
         const snapshot = await transaction.get(reference);
-        assertSessionAtOrAfterCutoff(identity, snapshot.data()?.minAuthTime || 0);
-        transaction.set(reference, { minAuthTime: Math.floor(Date.now() / 1000) + 1 });
+        if (cutoff > (snapshot.data()?.minAuthTime || 0)) {
+          transaction.set(reference, { minAuthTime: cutoff }, { merge: true });
+        }
       });
-      await getAuth().revokeRefreshTokens(uid);
       response.status(204).send();
     } catch (error) {
       respondWithAccountEmailError(error, response, 'revokeAccountSessions');
@@ -462,6 +483,7 @@ const onAccountEmailRequest = (functionName, handler) => onRequest(
     region: 'europe-west1',
     timeoutSeconds: 30,
     memory: '256MiB',
+    maxInstances: 10,
     cors: isDevelopmentProject ? true : [website.WEB_APP_URL, ACCOUNT_ACTION_HANDLER_BASE_URL],
     secrets: [SMTP_APP_PASSWORD],
   },
@@ -513,7 +535,7 @@ export const sendPasswordResetEmail = onAccountEmailRequest('sendPasswordResetEm
     throw new PublicFunctionError(400, 'invalid_email');
   }
 
-  const ipHash = createHash('sha256').update(request.ip || 'unknown').digest('hex');
+  const ipHash = createHash('sha256').update(getClientIp(request)).digest('hex');
   await claimAccountEmailRateLimit('reset-ip-' + ipHash, {
     cooldownMs: 10 * 60 * 1000,
     maxRequests: 10,
@@ -591,6 +613,7 @@ export const revokeAppleAuthorization = onRequest(
     region: 'europe-west1',
     timeoutSeconds: 30,
     memory: '256MiB',
+    maxInstances: 10,
     secrets: [
       APPLE_CLIENT_ID,
       APPLE_KEY_ID,
@@ -635,13 +658,7 @@ export const revokeAppleAuthorization = onRequest(
 
       response.status(204).send();
     } catch (error) {
-      const status = error instanceof PublicFunctionError
-        ? error.status
-        : 500;
-      const publicCode = error instanceof PublicFunctionError
-        ? error.publicCode
-        : 'internal_error';
-      response.status(status).json({ error: publicCode });
+      respondWithAccountEmailError(error, response, 'revokeAppleAuthorization');
     }
   },
 );

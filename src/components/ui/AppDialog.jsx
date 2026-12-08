@@ -1,11 +1,9 @@
 import React, { useEffect, useRef } from "react";
-import { Animated, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Animated, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { DURATION, EXIT_DURATION } from "../../config/motion";
 import { SURFACE } from "../../config/uiTokens";
 import usePresence from "../../hooks/usePresence";
 import DialogCard, { DialogScrim, getDialogMotionStyle } from "./DialogCard";
-
-const DANGER_COLOR = "#FF3B30";
 
 export default function AppDialog({ dialog, visible, themeColors, reduceMotion, onAction, onDismiss }) {
   const initialFocusRef = useRef(null);
@@ -46,7 +44,7 @@ export default function AppDialog({ dialog, visible, themeColors, reduceMotion, 
 
   const getButtonColors = (style) => {
     if (style === "cancel") return { backgroundColor: themeColors.backgroundColor3, color: themeColors.textColor };
-    if (style === "destructive") return { backgroundColor: DANGER_COLOR, color: "#FFFFFF" };
+    if (style === "destructive") return { backgroundColor: themeColors.dangerFill || "#DC2626", color: themeColors.onDanger || "#FFFFFF" };
     if (style === "secondary") return { backgroundColor: themeColors.accentColor + "20", color: themeColors.accentTextColor };
     return { backgroundColor: themeColors.accentColor, color: themeColors.textOnAccent };
   };
@@ -60,7 +58,11 @@ export default function AppDialog({ dialog, visible, themeColors, reduceMotion, 
       statusBarTranslucent
       navigationBarTranslucent
     >
-      <View style={styles.root}>
+      <KeyboardAvoidingView
+        style={styles.root}
+        behavior="padding"
+        enabled={Platform.OS === "ios"}
+      >
         <DialogScrim progress={progress} color={themeColors.scrimColor} onPress={onDismiss} testID="app-dialog-backdrop" />
         <DialogCard
           as={Animated.View}
@@ -83,7 +85,7 @@ export default function AppDialog({ dialog, visible, themeColors, reduceMotion, 
             </Text>
           )}
           {!!dialog.message && (
-            <ScrollView style={styles.messageScroll} contentContainerStyle={styles.messageContent} bounces={false}>
+            <ScrollView style={styles.messageScroll} contentContainerStyle={styles.messageContent} bounces={false} keyboardShouldPersistTaps="handled">
               <Text style={[styles.message, { color: themeColors.textColor2 }]}>{dialog.message}</Text>
             </ScrollView>
           )}
@@ -111,7 +113,7 @@ export default function AppDialog({ dialog, visible, themeColors, reduceMotion, 
             })}
           </View>
         </DialogCard>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }

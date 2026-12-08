@@ -15,6 +15,7 @@ import android.util.TypedValue;
 import android.view.View;
 import android.widget.RemoteViews;
 
+import com.reactnativeandroidwidget.RNWidgetJsCommunication;
 import com.reactnativeandroidwidget.RNWidgetUtil;
 
 import org.json.JSONArray;
@@ -83,8 +84,12 @@ public final class ScheduleWidgetRenderer {
                 .apply();
             int offset = getDateOffset(context, model.optInt("dateOffset"));
             JSONObject selected = readCachedDay(context, offset);
-            if (selected != null) model = selected;
-            else if (offset != model.optInt("dateOffset")) return;
+            if (selected != null) {
+                model = selected;
+            } else if (offset != model.optInt("dateOffset")) {
+                RNWidgetJsCommunication.requestWidgetUpdate(context, "ScheduleWidget");
+                return;
+            }
         }
         model.remove("dayModels");
         storeAndRender(context, manager, widgetId, model);
@@ -273,11 +278,12 @@ public final class ScheduleWidgetRenderer {
         row.setTextViewText(R.id.planit_widget_now, label(model.optJSONObject("labels"), "now"));
         row.setContentDescription(R.id.planit_widget_row, item.optString("title") + ", "
             + item.optString("subtitle") + (current ? ", " + label(model.optJSONObject("labels"), "now") : ""));
-        if (lesson) {
+        int lessonIndex = item.optInt("lessonIndex", -1);
+        if (lesson && lessonIndex >= 0) {
             Map<String, Object> data = new LinkedHashMap<>();
             data.put("scheduleId", model.optString("scheduleId"));
-            data.put("targetDateStr", model.optString("targetDateIso"));
-            data.put("lessonIndex", item.optInt("lessonIndex"));
+            data.put("targetDateStr", model.optString("targetDateStr", model.optString("targetDateIso")));
+            data.put("lessonIndex", lessonIndex);
             Uri uri = new Uri.Builder().scheme("planit").authority("widget").path("/lesson")
                 .appendQueryParameter("lessonViewIntent", new JSONObject(data).toString()).build();
             row.setOnClickFillInIntent(R.id.planit_widget_row,

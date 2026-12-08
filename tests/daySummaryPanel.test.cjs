@@ -33,6 +33,7 @@ const panelModule = load('src/pages/Schedule/components/DaySummaryPanel.jsx', {
   },
   'phosphor-react-native': { CheckSquare: 'CheckSquare', Square: 'Square' },
   '../../../components/ui/SidePanel': { __esModule: true, default: 'SidePanel' },
+  '../../../config/themes': { getReadableTextColor: (color) => color },
   '../../../config/uiTokens': load('src/config/uiTokens.js', {}),
   '../../../hooks/useNowTick': { useNowTick: () => now },
   '../../../utils/scheduleTime': scheduleTime,

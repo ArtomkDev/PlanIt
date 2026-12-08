@@ -1,21 +1,23 @@
 import { useState, useMemo, useCallback, useEffect } from 'react';
 import { useScheduleData } from '../../context/ScheduleProvider';
 import { t } from '../../utils/i18n';
+import { normalizeScheduleDate, normalizeScheduleRepeat } from '../../utils/scheduleTime';
 
 export function useCalendarLogic(initialDate, schedule) {
   const { lang } = useScheduleData();
 
-  const [viewDate, setViewDate] = useState(new Date(initialDate));
+  const initialTime = initialDate ? new Date(initialDate).getTime() : NaN;
+  const [viewDate, setViewDate] = useState(() => (Number.isFinite(initialTime) ? new Date(initialTime) : new Date()));
 
   useEffect(() => {
-    setViewDate(new Date(initialDate));
-  }, [initialDate]);
+    if (Number.isFinite(initialTime)) {
+      setViewDate(new Date(initialTime));
+    }
+  }, [initialTime]);
 
-  const startingWeekDateStr = schedule?.starting_week || new Date().toISOString().split('T')[0];
-  const totalWeeks = schedule?.repeat || 1;
-
-  const startSemesterDate = useMemo(() => new Date(startingWeekDateStr), [startingWeekDateStr]);
-  const firstDayOfWeek = startSemesterDate.getDay(); 
+  const totalWeeks = normalizeScheduleRepeat(schedule?.repeat);
+  const startSemesterDate = useMemo(() => normalizeScheduleDate(schedule?.starting_week), [schedule?.starting_week]);
+  const firstDayOfWeek = startSemesterDate.getDay();
 
   const calendarDays = useMemo(() => {
     const year = viewDate.getFullYear();

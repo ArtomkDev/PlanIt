@@ -16,20 +16,14 @@ import useSettingsSections from './useSettingsSections';
 export default function Settings(props) {
   const { embedded } = useSettingsPresentation();
   const { schedule } = useScheduleData();
-  const [hasOpenedEditor, setHasOpenedEditor] = useState(embedded);
-  if (embedded && !hasOpenedEditor) setHasOpenedEditor(true);
-  const CurrentSchedule = hasOpenedEditor && (schedule?.id
+  if (!embedded) return <CompactSettings {...props} />;
+  const CurrentSchedule = schedule?.id
     ? require('./components/ScheduleEditorScreen').default
-    : require('./components/ScheduleSwitcher').default);
+    : require('./components/ScheduleSwitcher').default;
   return (
-    <>
-      {CurrentSchedule && (
-        <View style={embedded ? styles.overviewContent : styles.hiddenOverview}>
-          <CurrentSchedule key={schedule?.id} />
-        </View>
-      )}
-      {!embedded && <CompactSettings {...props} />}
-    </>
+    <View style={styles.overviewContent}>
+      <CurrentSchedule key={schedule?.id} />
+    </View>
   );
 }
 

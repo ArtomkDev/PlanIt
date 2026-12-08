@@ -64,13 +64,17 @@ export default function ResetDB() {
       try {
         if (await actionFn() === false) {
           triggerHaptic('error');
-          setErrorMsg(t('common.action_failed', lang));
+          const message = t('common.action_failed', lang);
+          setErrorMsg(message);
+          dialog.alert?.({ title: t('common.error', lang), message });
           return;
         }
         triggerHaptic("success");
       } catch (error) {
         triggerHaptic("error");
-        setErrorMsg(t('common.action_failed', lang));
+        const message = t('common.action_failed', lang);
+        setErrorMsg(message);
+        dialog.alert?.({ title: t('common.error', lang), message });
       } finally {
         resettingRef.current = false;
         setIsResetting(false);

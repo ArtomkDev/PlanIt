@@ -1,5 +1,6 @@
 import React, { useCallback, useRef, useState } from 'react';
-import { StyleSheet, Text, Pressable, View, Platform } from 'react-native';
+import SelectionButton from '../../../../components/ui/SelectionButton';
+import { StyleSheet, Text, View, Platform } from 'react-native';
 import { useFocusEffect, usePreventRemove } from '@react-navigation/native';
 import { PencilSimple, Check } from 'phosphor-react-native';
 import themes from '../../../../config/themes';
@@ -31,16 +32,17 @@ const getPaletteColumns = (width) => {
 
 export default function ThemeSettings() {
   const { global, lang, savedAccent, accentPreview } = useScheduleData();
-  const { registerUnsavedChanges, warnUnsavedChanges } = useSettingsPresentation();
+  const { dialog, registerUnsavedChanges, warnUnsavedChanges } = useSettingsPresentation();
   const { setGlobalDraft, setAccentPreview } = useScheduleActions();
   const { mode, colors } = useAppTheme();
+  const usesChangesBar = !!dialog;
   const accent = global?.theme?.[1] || 'blue';
   const blurEnabled = global?.blur ?? true;
   const [pickerVisible, setPickerVisible] = useState(false);
   const customColorRef = useRef(null);
   const [paletteWidth, setPaletteWidth] = useState(0);
   const paletteColumns = getPaletteColumns(paletteWidth);
-  const hasUnsavedChanges = accentPreview != null;
+  const hasUnsavedChanges = usesChangesBar && accentPreview != null;
   const accentValue = colors.accentColor;
   const isCustomColor = !COLOR_KEYS.includes(accent);
   const colorLabel = isCustomColor
@@ -58,10 +60,10 @@ export default function ThemeSettings() {
     resetColor();
   };
 
-  usePreventRemove(hasUnsavedChanges, () => warnUnsavedChanges());
+  usePreventRemove(hasUnsavedChanges, () => warnUnsavedChanges?.());
   useFocusEffect(useCallback(() => resetColor, [resetColor]));
   useFocusEffect(useCallback(() => {
-    if (!hasUnsavedChanges) return undefined;
+    if (!hasUnsavedChanges || !registerUnsavedChanges) return undefined;
     return registerUnsavedChanges({ save: () => saveColor.current(), reset: resetColor });
   }, [hasUnsavedChanges, registerUnsavedChanges, resetColor]));
 
@@ -72,6 +74,13 @@ export default function ThemeSettings() {
   };
   const selectColor = (nextColor) => {
     triggerHaptic(accent === nextColor ? 'selection' : 'success');
+    if (!usesChangesBar) {
+      setAccentPreview(null);
+      if (nextColor !== savedAccent) {
+        setGlobalDraft(prev => ({ ...prev, theme: [prev.theme?.[0] || mode, nextColor] }));
+      }
+      return;
+    }
     setAccentPreview(nextColor === savedAccent ? null : nextColor);
   };
   const previewCustomColor = (hex) => {
@@ -82,6 +91,15 @@ export default function ThemeSettings() {
       const currentHex = themes.accentColors[current] || current;
       return nextHex === currentHex?.toLowerCase() ? current : nextHex;
     });
+  };
+  const saveCustomColor = (hex) => {
+    const savedHex = themes.getColors(mode, savedAccent).accentColor.toLowerCase();
+    const nextHex = hex.toLowerCase();
+    setPickerVisible(false);
+    setAccentPreview(null);
+    if (nextHex !== savedHex) {
+      setGlobalDraft(prev => ({ ...prev, theme: [prev.theme?.[0] || mode, nextHex] }));
+    }
   };
   const toggleBlur = (enabled) => {
     triggerHaptic(enabled ? 'toggleOn' : 'toggleOff');
@@ -98,7 +116,7 @@ export default function ThemeSettings() {
               const selected = mode === key;
               const sample = themes.getColors(key, accent);
               return (
-                <Pressable key={key} accessibilityRole="radio"
+                <SelectionButton key={key} accessibilityRole="radio"
                   accessibilityLabel={t(`settings.theme_screen.modes.${key}`, lang)}
                   accessibilityState={{ checked: selected, selected }} aria-checked={selected} aria-selected={selected} onPress={() => selectMode(key)}
                   style={({ pressed, focused }) => [styles.modeOption, {
@@ -126,7 +144,7 @@ export default function ThemeSettings() {
                       {selected && <View style={[styles.radioDot, { backgroundColor: colors.accentColor }]} />}
                     </View>
                   </View>
-                </Pressable>
+                </SelectionButton>
               );
             })}
           </View>
@@ -144,7 +162,7 @@ export default function ThemeSettings() {
                   {COLOR_KEYS.slice(row * paletteColumns, (row + 1) * paletteColumns).map(key => {
                 const selected = accent === key;
                 return (
-                  <Pressable key={key} accessibilityRole="radio"
+                  <SelectionButton key={key} accessibilityRole="radio"
                     accessibilityLabel={t(`settings.theme_screen.colors.${key}`, lang)}
                     accessibilityState={{ checked: selected, selected }} aria-checked={selected} aria-selected={selected} onPress={() => selectColor(key)}
                     style={({ pressed, focused }) => [styles.colorOption, { opacity: pressed ? 0.6 : 1 },
@@ -154,7 +172,7 @@ export default function ThemeSettings() {
                         {selected && <Check size={18} color={colors.textOnAccent} weight="bold" />}
                       </View>
                     </View>
-                  </Pressable>
+                  </SelectionButton>
                 );
               })}
                 </View>
@@ -181,7 +199,9 @@ export default function ThemeSettings() {
       </View>
 
       <AdvancedColorPicker visible={pickerVisible} initialColor={accentValue} anchorRef={customColorRef}
-        onChange={previewCustomColor} onClose={() => setPickerVisible(false)} />
+        onChange={usesChangesBar ? previewCustomColor : undefined}
+        onSave={usesChangesBar ? undefined : saveCustomColor}
+        onClose={() => setPickerVisible(false)} />
     </SettingsScreenLayout>
   );
 }

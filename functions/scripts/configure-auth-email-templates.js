@@ -38,7 +38,7 @@ export const createAuthEmailTemplateConfig = (locale = 'en') => {
 
 const configureAuthEmailTemplates = async () => {
   const args = process.argv.slice(2);
-  const argument = (name) => args[args.indexOf(name) + 1];
+  const argument = (name) => args[args.indexOf(name) + 1] || '';
   const projectId = args.includes('--project') ? argument('--project') : '';
   if (!/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(projectId)) {
     throw new Error('Provide --project with the Firebase project ID.');

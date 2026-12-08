@@ -40,6 +40,7 @@ const reactNative = {
   Text: 'Text', View: 'View', TouchableOpacity: 'TouchableOpacity', Pressable: 'Pressable',
   Platform: { OS: 'android' },
   useWindowDimensions: () => ({ width: 1440, height: 900 }),
+  useColorScheme: () => 'light',
   PanResponder: { create: () => ({ panHandlers: {} }) },
   Animated: {
     Value: class { setValue() {} }, View: 'AnimatedView',
@@ -48,7 +49,7 @@ const reactNative = {
 };
 const icons = Object.fromEntries([
   'ArrowCounterClockwise', 'CalendarDots', 'CaretDown', 'CaretLeft', 'CaretRight', 'CaretUp', 'Check', 'CheckSquare',
-  'GearSix', 'Plus', 'PlusCircle', 'SlidersHorizontal', 'Square',
+  'DownloadSimple', 'GearSix', 'Plus', 'PlusCircle', 'SlidersHorizontal', 'Square',
 ].map(name => [name, name]));
 const state = {
   usesDialogs: true,
@@ -87,7 +88,7 @@ const realMenuItem = () => load('src/components/ui/MenuItem.jsx', {
   'react-native-reanimated': { View: 'AnimatedView' },
 });
 
-const themes = load('src/config/themes.js').default;
+const { default: themes, getTextOnAccent } = load('src/config/themes.js');
 const colors = themes.getColors('light', 'blue');
 
 async function mount(t, element) {
@@ -98,9 +99,10 @@ async function mount(t, element) {
 }
 const rows = tree => tree.root.findAllByType('MenuItem');
 
-function schedulePicker(props, realRows = false) {
+function schedulePicker(props, realRows = false, platform = 'android') {
   const Sheet = load('src/pages/Schedule/components/SchedulePickerSheet.jsx', {
     ...shared,
+    'react-native': { ...reactNative, Platform: { OS: platform } },
     '../../../components/ui/BottomSheet': { __esModule: true, default: 'BottomSheet', SheetScrollView: 'SheetScrollView' },
     '../../../components/ui/CloseButton': stub('CloseButton'),
     '../../../components/ui/IconButton': stub('IconButton'),
@@ -184,6 +186,34 @@ test('on a phone the switcher is a sheet with the shared close button and the wi
   assert.ok(texts.includes('schedule.header.widget_schedule') && texts.includes('schedule.header.widget_hint'));
 });
 
+test('Space selects a schedule in the compact web switcher', async t => {
+  state.usesDialogs = false;
+  state.drafts = [];
+  const tree = await mount(t, schedulePicker({}, false, 'web'));
+  const choice = tree.root.findAllByType('Pressable').find(node => node.props.accessibilityLabel === 'Art');
+  assert.equal(choice.props.accessibilityRole, 'radio');
+  assert.equal(choice.props['aria-checked'], false);
+  let prevented = false;
+  await act(async () => choice.props.onKeyDown({ key: ' ', preventDefault() { prevented = true; }, stopPropagation() {} }));
+  assert.equal(prevented, true);
+  assert.deepEqual(state.drafts, [{ currentScheduleId: 'art' }]);
+});
+
+test('on a phone the switcher offers importing a schedule by code alongside adding a new one', async t => {
+  state.usesDialogs = false;
+  const events = [];
+  const tree = await mount(t, schedulePicker({
+    onClose: () => events.push('close'),
+    onAddSchedule: () => events.push('add'),
+    onImportSchedule: () => events.push('import'),
+  }));
+  const buttons = tree.root.findAllByType('TouchableOpacity');
+  const importButton = buttons.find(node => node.props.accessibilityLabel === 'share.import_new');
+  assert.ok(importButton, 'phone switcher sheet should expose the import-by-code action');
+  await act(async () => importButton.props.onPress());
+  assert.deepEqual(events, ['close', 'import']);
+});
+
 function taskFilter(props) {
   const Sheet = load('src/pages/Tasks/components/TaskScheduleFilterSheet.jsx', {
     ...shared,
@@ -242,6 +272,18 @@ test('on a phone the filter is a sheet with the shared close button and card row
   assert.equal(tree.root.findAllByProps({ accessibilityRole: 'checkbox' }).length, 2);
 });
 
+test('a selected pastel schedule uses a contrasting icon in the task filter sheet', async t => {
+  const [math, art] = state.schedules;
+  state.schedules = [{ ...math, color: '#ffe2f2' }, art];
+  t.after(() => { state.schedules = [math, art]; });
+  const tree = await mount(t, taskFilter({ presentation: 'sheet', onChange() {} }));
+  const [selected, unselected] = tree.root.findAllByType('ScheduleIcon');
+  assert.equal(selected.props.backgroundColor, '#ffe2f2');
+  assert.equal(selected.props.color, getTextOnAccent('#ffe2f2'));
+  assert.notEqual(selected.props.color, '#fff');
+  assert.equal(unselected.props.color, art.color);
+});
+
 function iconPicker(props) {
   const Sheet = load('src/components/ScheduleIconPickerSheet.jsx', {
     ...shared,
@@ -280,6 +322,8 @@ function calendar(props) {
     '../ui/CloseButton': stub('CloseButton'),
     '../ui/IconButton': stub('IconButton'),
     '../../context/ScheduleProvider': { useScheduleData: () => ({ ...scheduleData(), schedule: {} }) },
+    '../context/ScheduleProvider': { useScheduleData: scheduleData },
+    '../ui/AppButton': stub('AppButton'),
     '../../context/BottomSheetPresentationContext': presentation,
     '../../utils/haptics': utils.haptics,
     '../../utils/i18n': { t: key => key },
@@ -296,6 +340,37 @@ function calendar(props) {
     visible: true, onClose() {}, onDateSelect() {}, currentDate: new Date(2026, 10, 12), ...props,
   });
 }
+
+test('web calendar dates use the full column as a touch target and keep the highlight compact', async t => {
+  const animations = [];
+  const Grid = load('src/components/CalendarSheet/CalendarGrid.jsx', {
+    ...shared,
+    'react-native': {
+      ...reactNative, Platform: { OS: 'web' }, Easing: { out: () => null },
+      Animated: {
+        ...reactNative.Animated,
+        Value: class { stopAnimation() {} },
+        timing: (_, options) => ({ start: () => animations.push(options) }),
+      },
+    },
+    '../../context/ScheduleProvider': { useScheduleData: scheduleData },
+    '../context/ScheduleProvider': { useScheduleData: scheduleData },
+    '../../hooks/useReducedMotionPreference': () => false,
+  }).default;
+  const date = new Date(2026, 10, 12);
+  const selected = [];
+  const tree = await mount(t, React.createElement(Grid, {
+    days: [{ date, isCurrentMonth: true }], currentSelectedDate: date, getWeekNumber: () => null,
+    weekDayNames: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'], onSelectDate: value => selected.push(value),
+  }));
+  const button = tree.root.findByType('TouchableOpacity');
+  assert.equal(flatten(button.props.style).flex, 1);
+  assert.ok(flatten(button.props.style).minHeight >= 44);
+  assert.equal(flatten(button.findAllByType('View')[0].props.style).maxWidth, 42);
+  assert.equal(animations[0].useNativeDriver, false);
+  button.props.onPress();
+  assert.deepEqual(selected, [date]);
+});
 test('the calendar popover is 420 wide and steps months with 44 px icon buttons', async t => {
   state.usesDialogs = true;
   const tree = await mount(t, calendar({ anchorRef: { current: {} } }));
@@ -322,4 +397,49 @@ test('on a phone the calendar header has the shared close button, or a back butt
   const back = embedded.root.findAllByType('IconButton').find(button => button.props.accessibilityLabel === 'common.back');
   back.props.onPress();
   assert.deepEqual(closes, ['close', 'back']);
+});
+
+test('phone schedule picker and task filter grow beyond the old 560/580 px caps and expose expansion for long lists', async t => {
+  state.usesDialogs = false;
+  const previousSchedules = state.schedules;
+  t.after(() => { state.schedules = previousSchedules; });
+
+  state.schedules = Array.from({ length: 2 }, (_, i) => ({ id: `s${i}`, name: `Schedule ${i}`, color: '#336699' }));
+  const shortPicker = await mount(t, schedulePicker({ onAddSchedule() {}, onImportSchedule() {} }));
+  const shortStops = shortPicker.root.findByType('BottomSheet').props.snapPoints;
+  assert.equal(shortStops.length, 1);
+  assert.ok(shortStops[0] < 520, 'a short list fits tightly');
+
+  state.schedules = Array.from({ length: 6 }, (_, i) => ({ id: `s${i}`, name: `Schedule ${i}`, color: '#336699' }));
+  const mediumPicker = await mount(t, schedulePicker({ onAddSchedule() {}, onImportSchedule() {} }));
+  const mediumStops = mediumPicker.root.findByType('BottomSheet').props.snapPoints;
+  assert.ok(Math.max(...mediumStops) > 650, 'six schedules grow taller than the old 560 px cap');
+
+  state.schedules = Array.from({ length: 12 }, (_, i) => ({ id: `s${i}`, name: `Schedule ${i}`, color: '#336699' }));
+  const longPicker = await mount(t, schedulePicker({ onAddSchedule() {}, onImportSchedule() {} }));
+  const longPickerProps = longPicker.root.findByType('BottomSheet').props;
+  assert.equal(longPickerProps.snapPoints.length, 2, 'overflowing lists offer an initial stop and an expanded stop');
+  assert.equal(longPickerProps.initialSnapIndex, 0);
+  assert.ok(longPickerProps.snapPoints[1] > 700);
+
+  const longFilter = await mount(t, taskFilter({ presentation: 'sheet', onChange() {} }));
+  const longFilterProps = longFilter.root.findByType('BottomSheet').props;
+  assert.equal(longFilterProps.snapPoints.length, 2);
+  assert.equal(longFilterProps.initialSnapIndex, 0);
+  assert.ok(longFilterProps.snapPoints[1] > 700, 'task filter expands past the old 580 px cap');
+});
+
+test('phone picker sheets scroll edge-to-edge instead of clipping above the bottom safe area', async t => {
+  state.usesDialogs = false;
+  const switcher = await mount(t, schedulePicker({ onAddSchedule() {} }));
+  assert.equal(flatten(switcher.root.findByType('BottomSheet').props.contentStyle).paddingBottom, undefined);
+  assert.ok(flatten(switcher.root.findByType('SheetScrollView').props.contentContainerStyle).paddingBottom >= 20);
+
+  const filter = await mount(t, taskFilter({ presentation: 'sheet', onChange() {} }));
+  assert.equal(flatten(filter.root.findByType('BottomSheet').props.contentStyle).paddingBottom, undefined);
+  assert.ok(flatten(filter.root.findByType('SheetScrollView').props.contentContainerStyle).paddingBottom >= 20);
+
+  const icons = await mount(t, iconPicker({}));
+  assert.equal(icons.root.findByType('BottomSheet').props.contentStyle, undefined);
+  assert.ok(flatten(icons.root.findByType('SheetScrollView').props.contentContainerStyle).paddingBottom >= 20);
 });

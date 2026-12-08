@@ -73,8 +73,8 @@ function createMocks(haptics = []) {
   };
 }
 
-async function render(t, file, props, haptics) {
-  const Component = load(`src/pages/Schedule/components/LessonEditor/${file}`, createMocks(haptics)).default;
+async function render(t, file, props, haptics, overrides = {}) {
+  const Component = load(`src/pages/Schedule/components/LessonEditor/${file}`, { ...createMocks(haptics), ...overrides }).default;
   let tree;
   await act(async () => { tree = create(React.createElement(Component, { themeColors: colors, ...props })); });
   t.after(async () => act(async () => tree.unmount()));
@@ -275,11 +275,20 @@ test('gradient grid and settings rows use shared buttons for add and edit', asyn
   await press(add); await press(edit);
   assert.deepEqual(events, ['add', 'edit:1']);
 
-  const row = await render(t, 'ui/SettingRow.jsx', { label: 'Викладач', value: 'Іваненко', onEdit: () => events.push('row'), themeColors: colors });
-  const pencil = byLabel(row, `${tr('common.edit')}: Іваненко`);
+  const rows = await render(t, 'screens/MainScreen.jsx', mainProps({
+    getArrayData: kind => ({ array: kind === 'teachers' ? ['teacher'] : [] }),
+    getLabel: (_, id) => id,
+    onDirectEdit: (...args) => events.push(args),
+    setActivePicker: (...args) => events.push(args),
+  }));
+  const teacher = byLabel(rows, `${tr('schedule.main_screen.teacher')}, teacher`);
+  const pencil = byLabel(rows, `${tr('common.edit')}: teacher`);
   assertIconButton(pencil, { icon: 'PencilSimple' });
   await press(pencil);
-  assert.equal(events.at(-1), 'row');
+  assert.deepEqual(events.at(-1), ['teacher', 'teacher', 0]);
+  assert.equal(teacher.findAllByType('Button').length, 1, 'the edit button is outside the main press target');
+  await press(teacher);
+  assert.deepEqual(events.at(-1), ['teacher', 0]);
 });
 
 test('contact appearance picker: custom color is a tinted button in the contact color; option buttons follow the control tokens', async t => {
@@ -333,6 +342,95 @@ test('choice chips in the main screen use the control tokens and the on-accent t
   for (const chip of chips) assert.deepEqual([flat(chip.props.style).minHeight, flat(chip.props.style).borderRadius], [CONTROL_HEIGHT.md, RADIUS.control]);
   const selected = chips.find(chip => chip.props.accessibilityState.selected);
   assert.equal(flat(selected.findByType('Text').props.style).color, colors.textOnAccent);
+});
+
+test('settings group separators and Android cards include independently clickable edit actions', async t => {
+  for (const platform of ['ios', 'web', 'android']) {
+    const mocks = createMocks();
+    mocks['react-native'].Platform = { OS: platform };
+    const Row = load('src/components/ui/SettingsKit/SettingsRow.jsx', mocks).default;
+    const Group = load('src/components/ui/SettingsKit/SettingsGroup.jsx', {
+      ...mocks,
+      './SettingsRow': Row,
+      '../../../hooks/useReducedMotionPreference': () => true,
+      'react-native-reanimated': {
+        __esModule: true, default: { View: 'AnimatedView' },
+        LinearTransition: { duration: () => ({ easing() {} }) }, Easing: { out() {} },
+      },
+    }).default;
+    const row = (label, extra = {}) => React.createElement(Row, {
+      key: label, label, onPress() {}, themeColors: colors, ...extra,
+    });
+    let tree;
+    await act(async () => {
+      tree = create(React.createElement(Group, { themeColors: colors },
+        row('Teacher', { icon: 'Person', trailingAction: React.createElement('Button', { accessibilityLabel: 'Edit' }) }),
+        row('Text only'),
+        row('Last'),
+      ));
+    });
+    t.after(async () => act(async () => tree.unmount()));
+    const edit = byLabel(tree.root, 'Edit');
+    const teacher = byLabel(tree.root, 'Teacher');
+    assert.equal(edit.parent.parent, teacher.parent);
+    const separators = tree.root.findAllByType('View').map(node => flat(node.props.style))
+      .filter(style => style.backgroundColor === colors.borderColor);
+    assert.deepEqual(separators.map(style => style.marginLeft), platform === 'android' ? [] : [56, 16]);
+    if (platform === 'android') {
+      const card = flat(teacher.parent.props.style);
+      assert.deepEqual([card.borderRadius, card.marginBottom, card.backgroundColor], [12, 6, colors.backgroundColor2]);
+    }
+  }
+});
+
+test('time-field conversions preserve midnight and reject missing or invalid values safely', () => {
+  const { dateToTimeString, timeStringToDate } = load('src/components/ui/TimeFieldPicker.jsx');
+  assert.equal(dateToTimeString(timeStringToDate('00:00')), '00:00');
+  assert.equal(dateToTimeString(timeStringToDate('23:59')), '23:59');
+  assert.equal(dateToTimeString(timeStringToDate(null)), '08:00');
+  assert.equal(dateToTimeString(timeStringToDate('25:00', '07:30')), '07:30');
+  assert.equal(dateToTimeString(undefined), null);
+  assert.equal(dateToTimeString(new Date(NaN)), null);
+});
+
+test('Space selects a web picker option once and leaves unavailable choices alone', async t => {
+  const selected = [];
+  const native = createMocks()['react-native'];
+  const root = await render(t, 'screens/PickerScreen.jsx', {
+    options: [{ key: 'available', label: 'Available' }, { key: 'taken', label: 'Taken' }],
+    alreadySelected: ['taken'],
+    onSave: key => selected.push(key),
+  }, [], { 'react-native': { ...native, Platform: { OS: 'web' } } });
+  let prevented = 0;
+  const space = { key: ' ', preventDefault: () => prevented++, stopPropagation() {} };
+  await act(async () => {
+    byLabel(root, 'Available').props.onKeyDown(space);
+    byLabel(root, 'Available').props.onKeyDown({ ...space, repeat: true });
+    byLabel(root, 'Taken').props.onKeyDown(space);
+  });
+  assert.deepEqual(selected, ['available']);
+  assert.equal(prevented, 2);
+});
+
+test('the latest subject reminder choice wins while notification permission is pending', async t => {
+  const updates = [];
+  let resolvePermission;
+  const root = await render(t, 'screens/MainScreen.jsx', mainProps({
+    onSubjectReminderChange: next => updates.push(next),
+  }), [], {
+    '../../../../../hooks/useNotificationAccess': () => ({
+      enableNotifications: () => new Promise(resolve => { resolvePermission = resolve; }),
+    }),
+  });
+  await press(byLabel(root, tr('schedule.lesson_editor.additional_details')));
+  const reminder = () => buttons(root).find(node => node.props.accessibilityLabel?.startsWith(tr('schedule.reminders.mode') + ','));
+  assert.equal(reminder().props.accessibilityState.expanded, false);
+  await press(reminder());
+  assert.equal(reminder().props.accessibilityState.expanded, true);
+  await act(async () => { byLabel(root, tr('common.custom')).props.onPress(); });
+  await press(byLabel(root, tr('schedule.reminders.off')));
+  await act(async () => resolvePermission(true));
+  assert.deepEqual(updates, [{ enabled: false }]);
 });
 
 test('the editor folder has no hard-coded danger reds and no leftover hand-made action button styles', () => {

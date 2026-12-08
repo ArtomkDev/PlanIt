@@ -37,19 +37,42 @@ if (process.env.NODE_ENV === 'development' && firebaseProjectId === FIREBASE_PRO
   );
 }
 
-const nativeFirebaseProjectIds = {
-  [androidGoogleServicesFile]: (contents) => JSON.parse(contents).project_info?.project_id,
-  [iosGoogleServicesFile]: (contents) => contents.match(/<key>PROJECT_ID<\/key>\s*<string>([^<]+)<\/string>/)?.[1],
-};
-for (const [file, readProjectId] of Object.entries(nativeFirebaseProjectIds)) {
+const iosBundleIdentifier = 'com.artomk.planit';
+const nativeFirebaseFiles = [
+  {
+    platform: 'android',
+    file: androidGoogleServicesFile,
+    readProjectId: (contents) => JSON.parse(contents).project_info?.project_id,
+  },
+  {
+    platform: 'ios',
+    file: iosGoogleServicesFile,
+    readProjectId: (contents) => contents.match(/<key>PROJECT_ID<\/key>\s*<string>([^<]+)<\/string>/)?.[1],
+    readBundleId: (contents) => contents.match(/<key>BUNDLE_ID<\/key>\s*<string>([^<]+)<\/string>/)?.[1],
+  },
+];
+for (const { platform, file, readProjectId, readBundleId } of nativeFirebaseFiles) {
+  if (activeBuildPlatform && activeBuildPlatform !== platform) continue;
   const filePath = path.resolve(__dirname, file);
-  if (!firebaseProjectId || !fs.existsSync(filePath)) continue;
-  const nativeProjectId = readProjectId(fs.readFileSync(filePath, 'utf8'));
-  if (nativeProjectId !== firebaseProjectId) {
-    throw new Error(
-      `${file} belongs to Firebase project "${nativeProjectId}", `
-      + `but EXPO_PUBLIC_FIREBASE_PROJECT_ID is "${firebaseProjectId}".`,
-    );
+  if (!fs.existsSync(filePath)) continue;
+  const contents = fs.readFileSync(filePath, 'utf8');
+  if (firebaseProjectId) {
+    const nativeProjectId = readProjectId(contents);
+    if (nativeProjectId !== firebaseProjectId) {
+      throw new Error(
+        `${file} belongs to Firebase project "${nativeProjectId}", `
+        + `but EXPO_PUBLIC_FIREBASE_PROJECT_ID is "${firebaseProjectId}".`,
+      );
+    }
+  }
+  if (readBundleId) {
+    const nativeBundleId = readBundleId(contents);
+    if (nativeBundleId !== iosBundleIdentifier) {
+      throw new Error(
+        `${file} belongs to iOS bundle "${nativeBundleId}", `
+        + `but ios.bundleIdentifier is "${iosBundleIdentifier}".`,
+      );
+    }
   }
 }
 
@@ -88,7 +111,9 @@ const shareLinkIntentFilters = [{
   category: ['BROWSABLE', 'DEFAULT'],
 }];
 
+const iosAdsEnabled = false;
 const resolveAdMobAppId = (platform, configuredId) => {
+  if (platform === 'ios' && !iosAdsEnabled) return undefined;
   if (forceTestAds) return googleDemoAppIds[platform];
   if (
     appIdPattern.test(configuredId || '') &&
@@ -127,7 +152,7 @@ export default {
     },
     version: pkg.version,
     scheme: "planit",
-    // iPhone stays in portrait; iPad allows every orientation through its device-specific Info.plist key.
+    // iPhone stays in portrait; first iOS release targets iPhone only (supportsTablet: false).
     // The Android compliance plugin removes this restriction from MainActivity, so Android tablets rotate
     // and get the wide layout (see isLargeScreenDevice).
     orientation: "portrait",
@@ -135,7 +160,7 @@ export default {
     userInterfaceStyle: "automatic",
     newArchEnabled: true,
     ios: {
-      supportsTablet: true,
+      supportsTablet: false,
       bundleIdentifier: "com.artomk.planit",
       userInterfaceStyle: "automatic",
       usesAppleSignIn: true,
@@ -146,13 +171,7 @@ export default {
       ],
       infoPlist: {
         CFBundleAllowMixedLocalizations: true,
-        'UISupportedInterfaceOrientations~ipad': [
-          'UIInterfaceOrientationPortrait',
-          'UIInterfaceOrientationPortraitUpsideDown',
-          'UIInterfaceOrientationLandscapeLeft',
-          'UIInterfaceOrientationLandscapeRight',
-        ],
-        UIRequiresFullScreen: false,
+        ITSAppUsesNonExemptEncryption: false,
       }
     },
     android: {
@@ -211,6 +230,14 @@ export default {
       [
         "expo-build-properties",
         {
+          "ios": {
+            "useFrameworks": "static",
+            "forceStaticLinking": [
+              "RNFBApp",
+              "RNFBAnalytics",
+              "RNFBCrashlytics"
+            ]
+          },
           "android": {
             "kotlinVersion": "2.3.20",
             "enableMinifyInReleaseBuilds": true,
@@ -221,13 +248,14 @@ export default {
       "expo-localization",
       "expo-notifications",
       ["expo-navigation-bar", { "enforceContrast": false }],
+      "expo-status-bar",
       "expo-image",
       [
         "expo-image-picker",
         {
           "photosPermission": nativeEnglish.ios.NSPhotoLibraryUsageDescription,
           "cameraPermission": nativeEnglish.ios.NSCameraUsageDescription,
-          "microphonePermission": nativeEnglish.ios.NSMicrophoneUsageDescription
+          "microphonePermission": false
         }
       ],
       "expo-document-picker",
@@ -235,15 +263,25 @@ export default {
       "@react-native-google-signin/google-signin",
       "expo-apple-authentication",
       "@react-native-community/datetimepicker",
+      ...(activeBuildPlatform === 'ios' && !iosAdsEnabled
+        ? []
+        : [[
+          "react-native-google-mobile-ads",
+          {
+            "androidAppId": androidAdMobAppId,
+            ...(iosAdsEnabled ? { "iosAppId": iosAdMobAppId } : {}),
+            "delayAppMeasurementInit": true
+          }
+        ]]),
+      "@react-native-firebase/app",
       [
-        "react-native-google-mobile-ads",
+        "@react-native-firebase/analytics",
         {
-          "androidAppId": androidAdMobAppId,
-          "iosAppId": iosAdMobAppId,
-          "delayAppMeasurementInit": true
+          "ios": {
+            "withoutAdIdSupport": true
+          }
         }
       ],
-      "@react-native-firebase/app",
       "@react-native-firebase/crashlytics",
       [
         "react-native-android-widget",
@@ -262,7 +300,8 @@ export default {
       ],
       "./plugins/withWidgetUpdateScheduler",
       "./plugins/withRestoreCredentials",
-      "./plugins/withAndroidPlayCompliance"
+      "./plugins/withAndroidPlayCompliance",
+      ["./plugins/withIosAppStoreCompliance", { "stripAdMobKeys": !iosAdsEnabled }]
     ]
   }
 };

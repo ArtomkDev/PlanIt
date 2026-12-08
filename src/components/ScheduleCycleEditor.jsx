@@ -5,13 +5,13 @@ import IconButton from './ui/IconButton';
 import SettingsGroup from './ui/SettingsKit/SettingsGroup';
 import SettingsRow from './ui/SettingsKit/SettingsRow';
 import CalendarSheet from './CalendarSheet/CalendarSheet';
-import { MAX_SCHEDULE_WEEKS, normalizeScheduleRepeat } from '../utils/scheduleTime';
+import { MAX_SCHEDULE_WEEKS, normalizeScheduleDate, normalizeScheduleRepeat } from '../utils/scheduleTime';
 import { t } from '../utils/i18n';
 
 export default function ScheduleCycleEditor({ value, onChange, themeColors, lang, active = true, title = t('onboarding.step2_title', lang) }) {
   const [calendarVisible, setCalendarVisible] = useState(false);
   useEffect(() => { if (!active) setCalendarVisible(false); }, [active]);
-  const date = new Date(value.starting_week);
+  const date = normalizeScheduleDate(value.starting_week);
   const repeat = normalizeScheduleRepeat(value.repeat);
   const changeRepeat = (delta) => onChange({ ...value, repeat: String(Math.min(MAX_SCHEDULE_WEEKS, Math.max(1, repeat + delta))) });
   const stepButton = (delta, Icon, labelKey) => {

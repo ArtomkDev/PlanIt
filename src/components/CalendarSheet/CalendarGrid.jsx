@@ -1,7 +1,7 @@
 import React, { useMemo, useRef, useEffect } from "react";
-import { StyleSheet, Text, TouchableOpacity, View, Animated, Easing } from "react-native";
+import { StyleSheet, Text, TouchableOpacity, View, Animated, Easing, Platform } from "react-native";
 
-import themes from "../../config/themes";
+import useAppTheme from "../../hooks/useAppTheme";
 import { useScheduleData } from "../../context/ScheduleProvider";
 import useReducedMotionPreference from "../../hooks/useReducedMotionPreference";
 
@@ -9,6 +9,19 @@ const sameDay = (left, right) =>
   left.getFullYear() === right.getFullYear() &&
   left.getMonth() === right.getMonth() &&
   left.getDate() === right.getDate();
+
+const dayLabelFormatters = new Map();
+const formatDayLabel = (date, locale) => {
+  if (typeof Intl !== "undefined" && typeof Intl.DateTimeFormat === "function") {
+    let formatter = dayLabelFormatters.get(locale);
+    if (!formatter) {
+      formatter = new Intl.DateTimeFormat(locale, { weekday: "long", day: "numeric", month: "long" });
+      dayLabelFormatters.set(locale, formatter);
+    }
+    return formatter.format(date);
+  }
+  return date.toLocaleDateString(locale, { weekday: "long", day: "numeric", month: "long" });
+};
 
 const DayCell = React.memo(({ day, today, currentSelectedDate, themeColors, onSelectDate, reduceMotion, locale }) => {
   const isToday = sameDay(day.date, today);
@@ -22,23 +35,26 @@ const DayCell = React.memo(({ day, today, currentSelectedDate, themeColors, onSe
       toValue: isSelected ? 1 : 0,
       duration: reduceMotion ? 0 : 150,
       easing: Easing.out(Easing.quad),
-      useNativeDriver: true,
+      useNativeDriver: Platform.OS !== "web",
     }).start();
   }, [isSelected, reduceMotion, selectionOpacity]);
 
   const baseTextColor = day.isCurrentMonth ? themeColors.textColor : themeColors.textColor3;
-  const dateLabel = day.date.toLocaleDateString(locale, { weekday: "long", day: "numeric", month: "long" });
+  const dateLabel = useMemo(() => formatDayLabel(day.date, locale), [day.date, locale]);
 
   return (
-    <View style={styles.daySlot}>
-      <TouchableOpacity
-        accessibilityRole="button"
-        accessibilityLabel={dateLabel}
-        accessibilityState={{ selected: isSelected }} aria-selected={isSelected}
-        onPress={() => onSelectDate(day.date)}
-        activeOpacity={0.68}
+    <TouchableOpacity
+      accessibilityRole="button"
+      accessibilityLabel={dateLabel}
+      accessibilityState={{ selected: isSelected }} aria-selected={isSelected}
+      onPress={() => onSelectDate(day.date)}
+      activeOpacity={0.68}
+      style={[styles.daySlot, styles.dayButton]}
+    >
+      <View
+        pointerEvents="none"
         style={[
-          styles.dayButton,
+          styles.dayHighlight,
           !isSelected && isToday && {
             borderColor: themeColors.accentColor,
             borderWidth: 1.5,
@@ -86,8 +102,8 @@ const DayCell = React.memo(({ day, today, currentSelectedDate, themeColors, onSe
             <View style={[styles.todayDot, { backgroundColor: themeColors.textOnAccent }]} />
           )}
         </Animated.View>
-      </TouchableOpacity>
-    </View>
+      </View>
+    </TouchableOpacity>
   );
 });
 
@@ -99,9 +115,8 @@ export default function CalendarGrid({
   weekDayNames,
   weekLabel,
 }) {
-  const { global, lang } = useScheduleData();
-  const [mode, accent] = global?.theme || ["light", "blue"];
-  const themeColors = themes.getColors(mode, accent);
+  const { lang } = useScheduleData();
+  const { colors: themeColors } = useAppTheme();
   const today = useMemo(() => new Date(), []);
   const reduceMotion = useReducedMotionPreference();
   const locale = lang === "uk" ? "uk-UA" : "en-US";
@@ -219,6 +234,10 @@ const styles = StyleSheet.create({
     textTransform: "uppercase",
   },
   dayButton: {
+    minHeight: 44,
+    alignSelf: "stretch",
+  },
+  dayHighlight: {
     width: "88%",
     maxWidth: 42,
     aspectRatio: 1,

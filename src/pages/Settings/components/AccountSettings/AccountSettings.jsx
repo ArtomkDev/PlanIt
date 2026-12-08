@@ -2,20 +2,29 @@ import React, { useState, useEffect } from 'react';
 import { View, Text, StyleSheet, Platform } from 'react-native';
 import { EnvelopeSimple, LockKey, Trash, User } from 'phosphor-react-native';
 import { useNavigation, useIsFocused } from '@react-navigation/native';
-import { GoogleAuthProvider, OAuthProvider, linkWithPopup } from 'firebase/auth';
 import Constants from 'expo-constants';
 
 import { auth } from '../../../../config/firebase';
 import { useScheduleData } from '../../../../context/ScheduleProvider';
 import { useAppDialog } from '../../../../context/AppDialogContext';
-import themes from '../../../../config/themes';
+import useAppTheme from '../../../../hooks/useAppTheme';
 import { t } from '../../../../utils/i18n';
 import AppButton from '../../../../components/ui/AppButton';
 import MorphingLoader from '../../../../components/ui/MorphingLoader';
 import { AppleIcon, GoogleIcon } from '../../../../components/ui/BrandIcons';
 import SettingsScreenLayout from '../../../../layouts/SettingsScreenLayout';
 import { useSettingsPresentation } from '../../../../layouts/SettingsPresentationContext';
-import { getLinkedProviders, unlinkProvider, linkGoogleAccount, linkAppleAccount } from '../../../../auth/authServices';
+import {
+  consumeWebAuthRedirect,
+  getLinkedProviders,
+  isAppleSignInAvailable,
+  linkGoogleAccount,
+  signInWithAppleNative,
+  signInWithAppleWeb,
+  signInWithGoogleWeb,
+  unlinkProvider,
+} from '../../../../auth/authServices';
+import { getSocialAuthErrorKey, isCancelledSocialAuthError } from '../../../../auth/appleAuthUtils';
 
 import SettingsGroup from '../../../../components/ui/SettingsKit/SettingsGroup';
 import SettingsRow from '../../../../components/ui/SettingsKit/SettingsRow';
@@ -32,23 +41,29 @@ if (Platform.OS !== 'web' && !isExpoGo) {
 }
 
 export default function AccountSettings() {
-  const { global, user: contextUser, lang } = useScheduleData();
+  const { user: contextUser, lang } = useScheduleData();
   const dialog = useAppDialog();
   const navigation = useNavigation();
   const isFocused = useIsFocused();
   const { embedded } = useSettingsPresentation();
 
-  const [mode, accent] = global?.theme || ['light', 'blue'];
-  const themeColors = themes.getColors(mode, accent);
+  const { colors: themeColors } = useAppTheme();
   const styles = getStyles(themeColors);
 
   const activeUser = isFocused ? auth.currentUser : contextUser;
 
   const [linkedProviders, setLinkedProviders] = useState([]);
   const [isProcessing, setIsProcessing] = useState(null);
+  const [appleAvailable, setAppleAvailable] = useState(Platform.OS !== 'android');
 
   const isNativeDisabled = isExpoGo && Platform.OS !== 'web';
   const isSocialOnly = activeUser?.providerData?.every(p => p.providerId !== 'password');
+
+  const getLinkErrorMessage = (error) => {
+    const key = getSocialAuthErrorKey(error);
+    if (!key) return null;
+    return t(key === 'common.action_failed' ? 'auth.errors.provider_link_failed' : key, lang);
+  };
 
   useEffect(() => {
     if (activeUser) {
@@ -56,7 +71,31 @@ export default function AccountSettings() {
     }
   }, [activeUser, isFocused]);
 
+  useEffect(() => {
+    let active = true;
+    if (Platform.OS === 'ios') {
+      isAppleSignInAvailable().then((available) => {
+        if (active) setAppleAvailable(available);
+      });
+    }
+    if (Platform.OS === 'web') {
+      consumeWebAuthRedirect('link', () => active).then((outcome) => {
+        if (!active || !outcome) return;
+        if (outcome.status === 'completed') {
+          setLinkedProviders(getLinkedProviders());
+        } else if (outcome.status === 'error' && !isCancelledSocialAuthError(outcome.error)) {
+          const message = getLinkErrorMessage(outcome.error);
+          if (message) {
+            dialog.alert({ title: t('common.error', lang), message });
+          }
+        }
+      });
+    }
+    return () => { active = false; };
+  }, [dialog, lang]);
+
   const handleLinkGoogle = async () => {
+    if (isProcessing || !activeUser) return;
     if (isNativeDisabled) {
       dialog.alert({
         title: t('auth.errors.expo_go_title', lang),
@@ -66,37 +105,41 @@ export default function AccountSettings() {
     }
 
     setIsProcessing('google.com');
+    let redirecting = false;
     try {
       if (Platform.OS === 'web') {
-        const provider = new GoogleAuthProvider();
-        await linkWithPopup(activeUser, provider);
+        const result = await signInWithGoogleWeb({ lang, isLinking: true, user: activeUser });
+        if (result.status === 'redirecting') {
+          redirecting = true;
+          return;
+        }
       } else {
         const { GoogleSignin } = require('@react-native-google-signin/google-signin');
 
         await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
         const response = await GoogleSignin.signIn();
+        if (response?.type === 'cancelled') return;
 
         const idToken = response?.data?.idToken || response?.idToken;
-
-        if (!idToken) {
-          throw new Error("No ID token returned");
-        }
+        if (!idToken) return;
 
         await linkGoogleAccount(idToken);
       }
       setLinkedProviders(getLinkedProviders());
     } catch (error) {
-      if (error.code !== 'ERR_REQUEST_CANCELED' && error.message !== 'Sign in action cancelled') {
-        dialog.alert({ title: t('common.error', lang), message: t(error.code === 'auth/credential-already-in-use'
-          ? 'auth.errors.provider_already_linked'
-          : 'auth.errors.provider_link_failed', lang) });
+      if (!isCancelledSocialAuthError(error)) {
+        const message = getLinkErrorMessage(error);
+        if (message) {
+          dialog.alert({ title: t('common.error', lang), message });
+        }
       }
     } finally {
-      setIsProcessing(null);
+      if (!redirecting) setIsProcessing(null);
     }
   };
 
   const handleLinkApple = async () => {
+    if (isProcessing || !activeUser) return;
     if (isNativeDisabled) {
       dialog.alert({
         title: t('auth.errors.expo_go_title', lang),
@@ -106,34 +149,33 @@ export default function AccountSettings() {
     }
 
     setIsProcessing('apple.com');
+    let redirecting = false;
     try {
       if (Platform.OS === 'web') {
-        const provider = new OAuthProvider('apple.com');
-        await linkWithPopup(activeUser, provider);
+        const result = await signInWithAppleWeb({ lang, isLinking: true, user: activeUser });
+        if (result.status === 'redirecting') {
+          redirecting = true;
+          return;
+        }
       } else {
-        const AppleAuthentication = require('expo-apple-authentication');
-        const credential = await AppleAuthentication.signInAsync({
-          requestedScopes: [
-            AppleAuthentication.AppleAuthenticationScope.FULL_NAME,
-            AppleAuthentication.AppleAuthenticationScope.EMAIL,
-          ],
-        });
-        await linkAppleAccount(credential.identityToken);
+        await signInWithAppleNative({ isLinking: true, user: activeUser });
       }
       setLinkedProviders(getLinkedProviders());
     } catch (error) {
-      if (error.code !== 'ERR_REQUEST_CANCELED') {
-        dialog.alert({ title: t('common.error', lang), message: t(error.code === 'auth/credential-already-in-use'
-          ? 'auth.errors.provider_already_linked'
-          : 'auth.errors.provider_link_failed', lang) });
+      if (!isCancelledSocialAuthError(error)) {
+        const message = getLinkErrorMessage(error);
+        if (message) {
+          dialog.alert({ title: t('common.error', lang), message });
+        }
       }
     } finally {
-      setIsProcessing(null);
+      if (!redirecting) setIsProcessing(null);
     }
   };
 
   const handleUnlink = async (providerId) => {
-    if (activeUser.providerData.length <= 1) {
+    if (isProcessing || !activeUser) return;
+    if ((activeUser.providerData?.length || 0) <= 1) {
       dialog.alert({ title: t('common.error', lang), message: t('auth.errors.cannot_unlink_only_provider', lang) });
       return;
     }
@@ -154,18 +196,19 @@ export default function AccountSettings() {
       return <View style={styles.providerAction}><MorphingLoader size={24} /></View>;
     }
 
+    const busy = Boolean(isProcessing);
     const providerName = providerId === 'apple.com' ? 'Apple' : 'Google';
     if (isLinked) {
       return (
         <AppButton variant="dangerSoft" themeColors={themeColors} style={styles.providerAction} label={t('settings.account_settings.unlink_btn', lang)}
-          accessibilityLabel={`${t('settings.account_settings.unlink_btn', lang)} ${providerName}`} onPress={() => handleUnlink(providerId)} />
+          accessibilityLabel={`${t('settings.account_settings.unlink_btn', lang)} ${providerName}`} disabled={busy} onPress={() => handleUnlink(providerId)} />
       );
     }
 
     return (
       <AppButton themeColors={themeColors} label={t('settings.account_settings.link_btn', lang)}
         accessibilityLabel={`${t('settings.account_settings.link_btn', lang)} ${providerName}`}
-        style={[styles.providerAction, isNativeDisabled && styles.unavailable]} onPress={onLink} />
+        disabled={busy} style={[styles.providerAction, isNativeDisabled && styles.unavailable]} onPress={onLink} />
     );
   };
 
@@ -230,7 +273,7 @@ export default function AccountSettings() {
           themeColors={themeColors}
           rightContent={renderProviderStatus(isGoogleLinked, 'google.com', handleLinkGoogle)}
         />
-        {Platform.OS !== 'android' && (
+        {(Platform.OS !== 'android' && (appleAvailable || isAppleLinked)) && (
           <SettingsRow
             icon={AppleIcon}
             iconColor={themeColors.textColor}

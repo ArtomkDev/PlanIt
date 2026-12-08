@@ -28,11 +28,42 @@ const HUE_COLORS = [
   "#ff00ff",
   "#ff0000",
 ];
-const HUE_MAX = 359.9;
+const IS_WEB = Platform.OS === "web";
+const HUE_MAX = 360;
+const HUE_DRAG_MAX = 359.9;
 const HUE_ACCESSIBILITY_STEP = 10;
 const VALUE_ACCESSIBILITY_STEP = 0.05;
+const LARGE_KEY_STEP = 10;
 const HUE_INDICATOR_SIZE = 30;
 const PICKER_INDICATOR_SIZE = 26;
+const WEB_SURFACE_PROPS = {
+  accessibilityRole: undefined,
+  dataSet: { planitColorSurface: true },
+};
+const VISUAL_LABEL_PROPS = IS_WEB
+  ? { "aria-hidden": true }
+  : { accessibilityElementsHidden: true, importantForAccessibility: "no-hide-descendants" };
+const WEB_SLIDER_STYLES = `
+  [data-planit-color-slider] {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    opacity: 0;
+    pointer-events: none;
+  }
+  [data-planit-color-surface]:has(> [data-planit-color-slider]:focus-visible) {
+    outline: 2px solid var(--planit-focus-ring, currentColor);
+    outline-offset: 2px;
+  }
+  @supports not selector(:has(*)) {
+    [data-planit-color-surface]:focus-within {
+      outline: 2px solid var(--planit-focus-ring, currentColor);
+      outline-offset: 2px;
+    }
+  }
+`;
 const INDICATOR_SHADOW = Platform.select({
   web: { boxShadow: "0 2px 8px rgba(0,0,0,0.32)" },
   default: {
@@ -53,9 +84,52 @@ const getAccessibleLabel = (prefix, label) => (
   prefix ? `${prefix}: ${label}` : label
 );
 
+const clamp = (value, max) => Math.max(0, Math.min(max, value));
+
+function getSliderKeyValue(event, value, max) {
+  if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return null;
+
+  switch (event.key) {
+    case "Home": return 0;
+    case "End": return max;
+    case "PageUp": return clamp(value + LARGE_KEY_STEP, max);
+    case "PageDown": return clamp(value - LARGE_KEY_STEP, max);
+    case "ArrowUp":
+    case "ArrowRight": return clamp(value + (event.shiftKey ? LARGE_KEY_STEP : 1), max);
+    case "ArrowDown":
+    case "ArrowLeft": return clamp(value - (event.shiftKey ? LARGE_KEY_STEP : 1), max);
+    default: return null;
+  }
+}
+
+// A range input exposes native increment and decrement gestures to web screen readers.
+// The gradient surface still owns pointer dragging and displays the keyboard focus ring.
+function WebColorSlider({ label, max, value, valueText, orientation, onKeyDown, onValueChange }) {
+  return (
+    <input
+      type="range"
+      role="slider"
+      tabIndex={0}
+      min={0}
+      max={max}
+      value={value}
+      aria-label={label}
+      aria-orientation={orientation}
+      aria-valuemin={0}
+      aria-valuemax={max}
+      aria-valuenow={value}
+      aria-valuetext={valueText}
+      data-planit-color-slider=""
+      onKeyDown={onKeyDown}
+      onChange={(event) => onValueChange(event.currentTarget.valueAsNumber)}
+    />
+  );
+}
+
 export default function ColorSpectrumPicker({
   color,
   onChange,
+  onInteractionChange,
   themeColors,
   lang,
   accessibilityLabelPrefix,
@@ -67,11 +141,17 @@ export default function ColorSpectrumPicker({
   const [hueSliderWidth, setHueSliderWidth] = useState(0);
   const hsvRef = useRef(hsv);
   const onChangeRef = useRef(onChange);
+  const onInteractionChangeRef = useRef(onInteractionChange);
   const lastEmittedColorRef = useRef(getValidColor(color).toHexString());
   const satValStart = useRef({ x: 0, y: 0 });
   const hueStart = useRef(0);
 
   onChangeRef.current = onChange;
+  onInteractionChangeRef.current = onInteractionChange;
+
+  useEffect(() => () => {
+    onInteractionChangeRef.current?.(false);
+  }, []);
 
   useEffect(() => {
     const nextColor = getValidColor(color);
@@ -118,8 +198,8 @@ export default function ColorSpectrumPicker({
   const updateSatVal = useCallback((x, y) => {
     if (pickerSize.width <= 0 || pickerSize.height <= 0) return;
 
-    const clampedX = Math.max(0, Math.min(x, pickerSize.width));
-    const clampedY = Math.max(0, Math.min(y, pickerSize.height));
+    const clampedX = clamp(x, pickerSize.width);
+    const clampedY = clamp(y, pickerSize.height);
     commitHsv({
       ...hsvRef.current,
       s: clampedX / pickerSize.width,
@@ -135,10 +215,11 @@ export default function ColorSpectrumPicker({
     onPanResponderTerminationRequest: () => false,
     onShouldBlockNativeResponder: () => true,
     onPanResponderGrant: (event) => {
+      onInteractionChangeRef.current?.(true);
       triggerHaptic("dragStart", { key: "color-spectrum-sv" });
       Keyboard.dismiss();
-      const x = Math.max(0, Math.min(event.nativeEvent.locationX, pickerSize.width));
-      const y = Math.max(0, Math.min(event.nativeEvent.locationY, pickerSize.height));
+      const x = clamp(event.nativeEvent.locationX, pickerSize.width);
+      const y = clamp(event.nativeEvent.locationY, pickerSize.height);
       satValStart.current = { x, y };
       updateSatVal(x, y);
     },
@@ -148,13 +229,19 @@ export default function ColorSpectrumPicker({
         satValStart.current.y + gestureState.dy,
       );
     },
+    onPanResponderRelease: () => {
+      onInteractionChangeRef.current?.(false);
+    },
+    onPanResponderTerminate: () => {
+      onInteractionChangeRef.current?.(false);
+    },
   }), [pickerSize, updateSatVal]);
 
   const updateHue = useCallback((x) => {
     if (hueSliderWidth <= 0) return;
 
-    const clampedX = Math.max(0, Math.min(x, hueSliderWidth));
-    const hue = Math.min(HUE_MAX, (clampedX / hueSliderWidth) * 360);
+    const clampedX = clamp(x, hueSliderWidth);
+    const hue = Math.min(HUE_DRAG_MAX, (clampedX / hueSliderWidth) * HUE_MAX);
     commitHsv({ ...hsvRef.current, h: hue });
   }, [commitHsv, hueSliderWidth]);
 
@@ -166,28 +253,39 @@ export default function ColorSpectrumPicker({
     onPanResponderTerminationRequest: () => false,
     onShouldBlockNativeResponder: () => true,
     onPanResponderGrant: (event) => {
+      onInteractionChangeRef.current?.(true);
       triggerHaptic("dragStart", { key: "color-spectrum-hue" });
       Keyboard.dismiss();
-      const x = Math.max(0, Math.min(event.nativeEvent.locationX, hueSliderWidth));
+      const x = clamp(event.nativeEvent.locationX, hueSliderWidth);
       hueStart.current = x;
       updateHue(x);
     },
     onPanResponderMove: (_, gestureState) => {
       updateHue(hueStart.current + gestureState.dx);
     },
+    onPanResponderRelease: () => {
+      onInteractionChangeRef.current?.(false);
+    },
+    onPanResponderTerminate: () => {
+      onInteractionChangeRef.current?.(false);
+    },
   }), [hueSliderWidth, updateHue]);
 
   const handleSatValAccessibilityAction = useCallback((event) => {
-    const actionName = event.nativeEvent.actionName;
-    if (actionName !== "increment" && actionName !== "decrement") return;
-
-    const direction = actionName === "increment" ? 1 : -1;
+    const { actionName } = event.nativeEvent;
+    let channel;
+    let direction;
+    switch (actionName) {
+      case "increment": channel = "v"; direction = 1; break;
+      case "decrement": channel = "v"; direction = -1; break;
+      case "increaseSaturation": channel = "s"; direction = 1; break;
+      case "decreaseSaturation": channel = "s"; direction = -1; break;
+      default: return;
+    }
+    const current = hsvRef.current;
     commitHsv({
-      ...hsvRef.current,
-      v: Math.max(
-        0,
-        Math.min(1, hsvRef.current.v + direction * VALUE_ACCESSIBILITY_STEP),
-      ),
+      ...current,
+      [channel]: clamp(current[channel] + direction * VALUE_ACCESSIBILITY_STEP, 1),
     });
   }, [commitHsv]);
 
@@ -198,27 +296,57 @@ export default function ColorSpectrumPicker({
     const direction = actionName === "increment" ? 1 : -1;
     commitHsv({
       ...hsvRef.current,
-      h: (hsvRef.current.h + direction * HUE_ACCESSIBILITY_STEP + 360) % 360,
+      h: (hsvRef.current.h + direction * HUE_ACCESSIBILITY_STEP + HUE_MAX) % HUE_MAX,
     });
   }, [commitHsv]);
+
+  const setSliderValue = (channel, value) => {
+    commitHsv({ ...hsvRef.current, [channel]: channel === "h" ? value : value / 100 });
+  };
+
+  const handleSliderKeyDown = (event, channel, usePlaneExtremes = false) => {
+    const current = hsvRef.current;
+    const max = channel === "h" ? HUE_MAX : 100;
+    const value = channel === "h" ? current.h : current[channel] * 100;
+    const next = getSliderKeyValue(event, value, max);
+    if (next === null) return;
+
+    event.preventDefault();
+    event.stopPropagation();
+    if (usePlaneExtremes && (event.key === "Home" || event.key === "End")) {
+      commitHsv({ ...current, s: next / 100, v: next / 100 });
+    } else {
+      setSliderValue(channel, next);
+    }
+  };
+
+  const handleSatValKeyDown = (event) => {
+    const horizontal = event.key === "ArrowLeft" || event.key === "ArrowRight";
+    handleSliderKeyDown(event, horizontal ? "s" : "v", true);
+  };
 
   const currentColor = tinycolor(hsv).toHexString();
   const saturation = Math.round(hsv.s * 100);
   const brightness = Math.round(hsv.v * 100);
   const hue = Math.round(hsv.h);
   const saturationBrightnessLabel = t("color_picker.saturation_brightness", lang);
+  const saturationLabel = t("color_picker.saturation", lang);
+  const brightnessLabel = t("color_picker.brightness", lang);
   const hueLabel = t("color_picker.hue", lang);
+  const saturationBrightnessValueText = `${saturationLabel} ${saturation}%, ${brightnessLabel} ${brightness}%`;
+  const hueValueText = `${hue}°`;
   const pickerIndicatorPosition = {
     top: (1 - hsv.v) * pickerSize.height - PICKER_INDICATOR_SIZE / 2,
     left: hsv.s * pickerSize.width - PICKER_INDICATOR_SIZE / 2,
   };
   const hueIndicatorPosition = {
-    left: (hsv.h / 360) * hueSliderWidth - HUE_INDICATOR_SIZE / 2,
+    left: (hsv.h / HUE_MAX) * hueSliderWidth - HUE_INDICATOR_SIZE / 2,
   };
 
   return (
     <View style={style}>
-      <View style={styles.sectionHeader}>
+      {IS_WEB && <style>{WEB_SLIDER_STYLES}</style>}
+      <View {...VISUAL_LABEL_PROPS} style={styles.sectionHeader}>
         <Text style={[styles.sectionLabel, { color: themeColors.textColor }]}>
           {saturationBrightnessLabel}
         </Text>
@@ -229,14 +357,19 @@ export default function ColorSpectrumPicker({
 
       <GradientBackground
         accessibilityRole="adjustable"
-        accessibilityLabel={getAccessibleLabel(
-          accessibilityLabelPrefix,
-          saturationBrightnessLabel,
-        )}
-        accessibilityHint={t("color_picker.saturation_brightness_hint", lang)}
-        accessibilityActions={[{ name: "increment" }, { name: "decrement" }]}
-        accessibilityValue={{ text: `${saturation}%, ${brightness}%` }}
-        onAccessibilityAction={handleSatValAccessibilityAction}
+        {...(IS_WEB ? WEB_SURFACE_PROPS : {
+          accessible: true,
+          accessibilityLabel: getAccessibleLabel(accessibilityLabelPrefix, saturationBrightnessLabel),
+          accessibilityHint: t("color_picker.saturation_brightness_hint", lang),
+          accessibilityActions: [
+            { name: "increment" },
+            { name: "decrement" },
+            { name: "increaseSaturation", label: t("color_picker.increase_saturation", lang) },
+            { name: "decreaseSaturation", label: t("color_picker.decrease_saturation", lang) },
+          ],
+          accessibilityValue: { min: 0, max: 100, now: brightness, text: saturationBrightnessValueText },
+          onAccessibilityAction: handleSatValAccessibilityAction,
+        })}
         onLayout={handlePickerLayout}
         {...satValPanResponder.panHandlers}
         style={[
@@ -254,6 +387,27 @@ export default function ColorSpectrumPicker({
           },
         ]}
       >
+        {IS_WEB && (
+          <>
+            <WebColorSlider
+              label={getAccessibleLabel(accessibilityLabelPrefix, saturationBrightnessLabel)}
+              max={100}
+              orientation="vertical"
+              value={brightness}
+              valueText={saturationBrightnessValueText}
+              onKeyDown={handleSatValKeyDown}
+              onValueChange={(value) => setSliderValue("v", value)}
+            />
+            <WebColorSlider
+              label={getAccessibleLabel(accessibilityLabelPrefix, saturationLabel)}
+              max={100}
+              value={saturation}
+              valueText={`${saturation}%`}
+              onKeyDown={(event) => handleSliderKeyDown(event, "s")}
+              onValueChange={(value) => setSliderValue("s", value)}
+            />
+          </>
+        )}
         {pickerSize.width > 0 && (
           <View
             pointerEvents="none"
@@ -266,7 +420,7 @@ export default function ColorSpectrumPicker({
         )}
       </GradientBackground>
 
-      <View style={[styles.sectionHeader, styles.hueHeader]}>
+      <View {...VISUAL_LABEL_PROPS} style={[styles.sectionHeader, styles.hueHeader]}>
         <Text style={[styles.sectionLabel, { color: themeColors.textColor }]}>
           {hueLabel}
         </Text>
@@ -277,14 +431,15 @@ export default function ColorSpectrumPicker({
 
       <View
         accessibilityRole="adjustable"
-        accessibilityLabel={getAccessibleLabel(accessibilityLabelPrefix, hueLabel)}
+        accessibilityLabel={IS_WEB ? undefined : getAccessibleLabel(accessibilityLabelPrefix, hueLabel)}
         accessibilityHint={t("color_picker.hue_hint", lang)}
         accessibilityActions={[{ name: "increment" }, { name: "decrement" }]}
-        accessibilityValue={{ min: 0, max: 360, now: hue }}
+        accessibilityValue={{ min: 0, max: HUE_MAX, now: hue, text: hueValueText }}
         onAccessibilityAction={handleHueAccessibilityAction}
+        {...(IS_WEB ? WEB_SURFACE_PROPS : { accessible: true })}
         onLayout={handleHueLayout}
         {...huePanResponder.panHandlers}
-        style={styles.hueSliderContainer}
+        style={[styles.hueSliderContainer, IS_WEB && styles.webHueSlider]}
       >
         <GradientBackground
           colors={HUE_COLORS}
@@ -292,6 +447,16 @@ export default function ColorSpectrumPicker({
           angle={0}
           smoothColors={false}
         />
+        {IS_WEB && (
+          <WebColorSlider
+            label={getAccessibleLabel(accessibilityLabelPrefix, hueLabel)}
+            max={HUE_MAX}
+            value={hue}
+            valueText={hueValueText}
+            onKeyDown={(event) => handleSliderKeyDown(event, "h")}
+            onValueChange={(value) => setSliderValue("h", value)}
+          />
+        )}
         {hueSliderWidth > 0 && (
           <View
             pointerEvents="none"
@@ -355,6 +520,9 @@ const styles = StyleSheet.create({
     height: 44,
     position: "relative",
     justifyContent: "center",
+  },
+  webHueSlider: {
+    borderRadius: 8,
   },
   hueSlider: {
     height: 14,

@@ -81,3 +81,18 @@ test('no new hard-coded reds appear outside themes.js', () => {
     assert.ok(count <= (HARDCODED_RED_ALLOWANCE[file] || 0), `${file}: ${count} hard-coded reds; use the theme's danger colors`);
   }
 });
+
+test('themes.getColors caches frozen palettes by mode and accent and guards invalid modes', () => {
+  const first = themes.getColors('light', 'blue');
+  const second = themes.getColors('light', '#3B82F6');
+  assert.strictEqual(first, second);
+  assert.equal(Object.isFrozen(first), true);
+  assert.strictEqual(themes.getColors('toString', 'blue'), first);
+  assert.strictEqual(themes.getColors('accentColors', 'blue'), first);
+
+  // Bounded eviction works cleanly across many distinct custom hex colors.
+  for (let i = 0; i < 140; i += 1) {
+    const hex = `#${i.toString(16).padStart(6, '0')}`;
+    assert.equal(themes.getColors('dark', hex).accentColor, hex);
+  }
+});

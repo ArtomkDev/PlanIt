@@ -29,12 +29,13 @@ function load(relative, mocks) {
 const THEME = { borderColor: '#2D2D33', scrimColor: 'rgba(0,0,0,0.5)' };
 
 function runtime({
-  reduceMotion = false, platform = 'web', isPad = false, width = 390, height = 844, screen, manualAnimations = false, openingSheet = false,
+  reduceMotion = false, platform = 'web', isPad = false, width = 390, height = 844, screen, insets = { top: 24, bottom: 16 }, manualAnimations = false, openingSheet = false,
 } = {}) {
   const modals = new Map();
   const nodes = new Map();
   const backHandlers = new Set();
   const keys = new Set();
+  const keyboardListeners = new Map();
   // Dialog animations finish as soon as they start unless the test finishes them by hand.
   const animations = [];
   class AnimatedValue {
@@ -87,7 +88,15 @@ function runtime({
     Platform: { OS: platform, isPad, select: (values) => values[platform] || values.default },
     useWindowDimensions: () => ({ width, height }),
     Dimensions: { get: () => screen || { width, height } },
-    Keyboard: { dismiss: () => {} },
+    Keyboard: {
+      dismiss: () => {},
+      addListener: (event, fn) => {
+        const set = keyboardListeners.get(event) || new Set();
+        set.add(fn);
+        keyboardListeners.set(event, set);
+        return { remove: () => set.delete(fn) };
+      },
+    },
     BackHandler: {
       addEventListener: (_, fn) => {
         backHandlers.add(fn);
@@ -117,7 +126,13 @@ function runtime({
       return React.createElement('Modal', props, props.children);
     }),
   };
-  const mocks = { 'react-native': native, 'react-native-reanimated': reanimated, '@gorhom/bottom-sheet': gorhom };
+  const mocks = {
+    'react-native': native,
+    'react-native-reanimated': reanimated,
+    '@gorhom/bottom-sheet': gorhom,
+    'react-native-safe-area-context': { useSafeAreaInsets: () => insets },
+    'expo-status-bar': { StatusBar: 'StatusBar' },
+  };
   const provider = load('src/context/BottomSheetPresentationContext.jsx', {
     ...mocks, '../hooks/useReducedMotionPreference': () => reduceMotion,
     '../hooks/useWindowClass': load('src/hooks/useWindowClass.js', { 'react-native': native }),
@@ -125,7 +140,6 @@ function runtime({
   const presence = load('src/hooks/usePresence.js', { 'react-native': native });
   const Sheet = load('src/components/ui/BottomSheet.jsx', {
     ...mocks,
-    'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 24, bottom: 16 }) },
     '../../context/BottomSheetPresentationContext': provider,
     '../../hooks/useAppTheme': () => ({ colors: THEME }),
     '../../hooks/usePresence': presence,
@@ -194,6 +208,12 @@ function runtime({
         for (const fn of [...backHandlers].reverse()) if (fn()) break;
       });
     },
+    async emitKeyboard(event, payload = {}) {
+      await act(async () => {
+        for (const fn of [...(keyboardListeners.get(event) || [])]) fn(payload);
+      });
+    },
+    root: () => renderer.root,
     async cleanup() {
       await act(async () => renderer?.unmount());
       global.document = originalDocument;
@@ -587,11 +607,14 @@ test('web, iPad and Android tablets use dialogs when there is room; compact wind
   ];
   for (const [options, dialog] of cases) {
     const app = runtime(options);
-    await app.render([{ testID: 'sheet' }]);
-    assert.equal(app.presentation().usesDialogs, dialog, JSON.stringify(options));
-    assert.equal(app.dialogs().length, dialog ? 1 : 0, JSON.stringify(options));
-    assert.equal(app.modals.get('sheet').presents, dialog ? 0 : 1, JSON.stringify(options));
-    await app.cleanup();
+    try {
+      await app.render([{ testID: 'sheet' }]);
+      assert.equal(app.presentation().usesDialogs, dialog, JSON.stringify(options));
+      assert.equal(app.dialogs().length, dialog ? 1 : 0, JSON.stringify(options));
+      assert.equal(app.modals.get('sheet').presents, dialog ? 0 : 1, JSON.stringify(options));
+    } finally {
+      await app.cleanup();
+    }
   }
 });
 
@@ -775,4 +798,155 @@ test('a sheet that learns its height while open moves to the new height once', a
   await app.render([{ testID: 'viewer', visible: true, snapPoints: [629] }]);
   await app.frame();
   assert.deepEqual(modal.snaps, [0], 'an unchanged height does not move the sheet');
+});
+
+test('AppTextInput selects BottomSheetTextInput inside a native sheet and TextInput in dialogs or web', async (t) => {
+  const surfaceContext = load('src/context/BottomSheetSurfaceContext.js', {});
+  const runCase = async ({ platform, presentation }) => {
+    const Input = load('src/components/ui/AppTextInput.jsx', {
+      'react-native': { Platform: { OS: platform }, TextInput: 'PlainTextInput' },
+      '@gorhom/bottom-sheet': { BottomSheetTextInput: 'SheetTextInput' },
+      '../../context/BottomSheetSurfaceContext': surfaceContext,
+      '../../hooks/useAppTheme': () => ({
+        colorScheme: 'dark',
+        colors: { textColor: '#fff', textColor2: '#999', accentColor: '#e11d48' },
+      }),
+    }).default;
+    let tree;
+    await act(async () => {
+      tree = create(
+        React.createElement(
+          surfaceContext.BottomSheetSurfaceContext.Provider,
+          { value: { presentation, keyboardOpen: false, keyboardHeight: 0 } },
+          React.createElement(Input, { value: 'Math' }),
+        ),
+      );
+    });
+    t.after(async () => act(async () => tree.unmount()));
+    return tree.root.children[0].type;
+  };
+
+  assert.equal(await runCase({ platform: 'ios', presentation: 'sheet' }), 'SheetTextInput');
+  assert.equal(await runCase({ platform: 'android', presentation: 'sheet' }), 'SheetTextInput');
+  assert.equal(await runCase({ platform: 'ios', presentation: 'dialog' }), 'PlainTextInput');
+  assert.equal(await runCase({ platform: 'web', presentation: 'sheet' }), 'PlainTextInput');
+  assert.equal(await runCase({ platform: 'ios', presentation: null }), 'PlainTextInput');
+});
+
+test('a user-expanded multi-stop sheet keeps its expanded index on snap-point updates and honors intentional index switches', async (t) => {
+  const app = runtime({ platform: 'ios', width: 390, height: 852 });
+  t.after(() => app.cleanup());
+  await app.render([{ testID: 'picker', visible: true, snapPoints: [520, 740], initialSnapIndex: 0 }]);
+  await app.frame();
+  const modal = app.modals.get('picker');
+  await act(async () => modal.props.onChange(1));
+
+  await app.render([{ testID: 'picker', visible: true, snapPoints: [540, 750], initialSnapIndex: 0 }]);
+  await app.frame();
+  assert.deepEqual(modal.snaps, [1], 'updating snap points preserves the user-selected expanded stop');
+
+  await app.render([{ testID: 'picker', visible: true, snapPoints: [420], initialSnapIndex: 0 }]);
+  await app.frame();
+  assert.deepEqual(modal.snaps, [1, 0], 'shrinking to one stop clamps cleanly');
+
+  await app.render([{ testID: 'picker', visible: true, snapPoints: ['62%', '92%'], initialSnapIndex: 1 }]);
+  await app.frame();
+  assert.deepEqual(modal.snaps, [1, 0, 1], 'changing initialSnapIndex moves to the new opening stop');
+});
+
+test('keyboard resize keeps Android tablet dialogs mounted and lifts iPad dialogs above the keyboard', async (t) => {
+  const tablet = runtime({ platform: 'android', width: 1280, height: 800, screen: { width: 1280, height: 800 } });
+  t.after(() => tablet.cleanup());
+  await tablet.render([{ testID: 'editor', visible: true, snapPoints: ['86%'] }]);
+  assert.equal(tablet.dialogs().length, 1);
+  await tablet.emitKeyboard('keyboardDidShow', { endCoordinates: { height: 340 } });
+  await tablet.resize({ height: 460 });
+  assert.equal(tablet.dialogs().length, 1, 'an IME height drop does not tear down a tablet dialog into a sheet');
+  await tablet.emitKeyboard('keyboardDidHide');
+
+  const ipad = runtime({ platform: 'ios', isPad: true, width: 1024, height: 768 });
+  t.after(() => ipad.cleanup());
+  await ipad.render([{ testID: 'ipad-editor', visible: true, snapPoints: ['86%'] }]);
+  const beforeCard = ipad.root().findByProps({ testID: 'ipad-editor-dialog' });
+  const beforeHeight = Object.assign({}, ...[].concat(beforeCard.props.style).flat(Infinity).filter(Boolean)).height;
+  await ipad.emitKeyboard('keyboardWillShow', { endCoordinates: { height: 320 } });
+  const afterCard = ipad.root().findByProps({ testID: 'ipad-editor-dialog' });
+  const afterHeight = Object.assign({}, ...[].concat(afterCard.props.style).flat(Infinity).filter(Boolean)).height;
+  assert.ok(afterHeight < beforeHeight, 'iPad dialog shrinks to stay above the keyboard');
+});
+
+test('scaled background clears the status bar on every iOS and Android device and switches to a light status bar', async (t) => {
+  const devices = [
+    { name: 'iPhone Dynamic Island', platform: 'ios', width: 393, height: 852, insets: { top: 59, bottom: 34 }, expectedTop: 59 },
+    { name: 'iPhone Notch', platform: 'ios', width: 390, height: 844, insets: { top: 47, bottom: 34 }, expectedTop: 47 },
+    { name: 'iPhone SE', platform: 'ios', width: 375, height: 667, insets: { top: 20, bottom: 0 }, expectedTop: 20 },
+    { name: 'Android punch-hole', platform: 'android', width: 412, height: 915, insets: { top: 34, bottom: 24 }, expectedTop: 34 },
+    { name: 'Android 3-button nav', platform: 'android', width: 412, height: 840, stageHeight: 792, insets: { top: 28, bottom: 0 }, expectedTop: 28 },
+    { name: 'Compact web', platform: 'web', width: 390, height: 844, insets: { top: 0, bottom: 0 }, expectedTop: 8 },
+  ];
+
+  for (const device of devices) {
+    const app = runtime({
+      platform: device.platform,
+      width: device.width,
+      height: device.height,
+      insets: device.insets,
+    });
+    try {
+      await app.render([{ testID: 'calendar' }]);
+      if (device.stageHeight) {
+        const stage = app.root().findAllByType('View').find(node => typeof node.props.onLayout === 'function');
+        await act(async () => stage.props.onLayout({ nativeEvent: { layout: { height: device.stageHeight } } }));
+      }
+      const modal = app.modals.get('calendar');
+      modal.props.animatedIndex.value = 0;
+      const style = app.style();
+      const translateY = style.transform[0].translateY;
+      const scale = style.transform[1].scale;
+      const effectiveHeight = device.stageHeight || device.height;
+      const actualTop = (effectiveHeight * (1 - scale)) / 2 + translateY;
+      assert.ok(
+        Math.abs(actualTop - device.expectedTop) < 0.01,
+        `${device.name}: expected top ${device.expectedTop}, got ${actualTop}`,
+      );
+      assert.equal(modal.props.topInset - device.expectedTop, 12, `${device.name}: keeps a 12 px stacked peek above the sheet`);
+      const statusBars = app.root().findAllByType('StatusBar');
+      assert.equal(statusBars.length, device.platform === 'web' ? 0 : 1, `${device.name}: light status bar on native phones`);
+      if (statusBars.length) assert.equal(statusBars[0].props.style, 'light');
+    } finally {
+      await app.cleanup();
+    }
+  }
+});
+
+test('growing snapPoints retries snapToIndex on the next frame if Gorhom detents have not updated yet', async (t) => {
+  const app = runtime({ platform: 'ios', width: 393, height: 852, insets: { top: 59, bottom: 34 } });
+  t.after(() => app.cleanup());
+  await app.render([{ testID: 'editor', visible: true, snapPoints: [364], initialSnapIndex: 0 }]);
+  await app.frame();
+  const modal = app.modals.get('editor');
+  let failOnce = true;
+  const originalSnap = modal.snapToIndex.bind(modal);
+  modal.snapToIndex = (index) => {
+    if (failOnce && index > 0) {
+      failOnce = false;
+      throw new Error("'index' was provided but out of the provided snap points range! expected value to be between -1, 0");
+    }
+    originalSnap(index);
+  };
+
+  await app.render([{ testID: 'editor', visible: true, snapPoints: ['62%', '92%'], initialSnapIndex: 1 }]);
+  await app.frame();
+  assert.deepEqual(modal.snaps, [], 'first frame absorbs the transient Gorhom detents lag');
+  await app.frame();
+  assert.deepEqual(modal.snaps, [1], 'next frame snaps cleanly once detents reflect the new stop count');
+});
+
+test('getSafeBottomPadding clears home indicators and gesture bars without bloating 0-inset devices', () => {
+  const { getSafeBottomPadding } = load('src/config/layoutMetrics.js', {});
+  assert.equal(getSafeBottomPadding(0, 16, 10), 16, '0-inset devices keep clean base padding');
+  assert.equal(getSafeBottomPadding(24, 16, 10), 34, 'Android gesture bar gets 10 px breathing room');
+  assert.equal(getSafeBottomPadding(34, 16, 10), 44, 'iPhone Home Indicator gets 10 px breathing room above the 34 px safe zone');
+  assert.equal(getSafeBottomPadding(48, 16, 10), 58, 'Android 3-button nav bar stays clear');
+  assert.equal(getSafeBottomPadding(34, 20, 16), 50, 'scrollable lists rest comfortably above the safe zone');
 });

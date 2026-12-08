@@ -82,11 +82,16 @@ export default function Popover({
   useEffect(() => {
     if (!visible || anchor) {
       setMeasuredAnchor(null);
-      return;
+      return undefined;
     }
-    anchorRef.current?.measureInWindow((x, y, anchorWidth, anchorHeight) => {
+    let active = true;
+    anchorRef?.current?.measureInWindow?.((x, y, anchorWidth, anchorHeight) => {
+      if (!active) return;
       setMeasuredAnchor({ x, y, width: anchorWidth, height: anchorHeight });
     });
+    return () => {
+      active = false;
+    };
   }, [anchor, anchorRef, visible, windowSize.width, windowSize.height]);
 
   const currentAnchor = anchor || measuredAnchor;

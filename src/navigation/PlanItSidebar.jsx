@@ -17,7 +17,6 @@ import MenuItem from '../components/ui/MenuItem';
 import PlanItWordmark from '../components/ui/PlanItWordmark';
 import ImportScheduleModal from '../components/modals/ImportScheduleModal';
 import SchedulePickerSheet from '../pages/Schedule/components/SchedulePickerSheet';
-import { useTaskScheduleFilter } from '../context/TaskScheduleFilterContext';
 import useCoarsePointer from '../hooks/useCoarsePointer';
 import useNotifications from '../hooks/useNotifications';
 import useReducedMotionPreference from '../hooks/useReducedMotionPreference';
@@ -139,7 +138,6 @@ export default function PlanItSidebar({
   const [schedulePickerVisible, setSchedulePickerVisible] = useState(false);
   const [importVisible, setImportVisible] = useState(false);
   const scheduleChipRef = useRef(null);
-  const taskFilter = useTaskScheduleFilter();
   const focusedRouteName = state.routes[state.index]?.name;
   const scheduleFocused = focusedRouteName === 'ScheduleTab';
   const settingsRef = useRef(null);
@@ -157,14 +155,6 @@ export default function PlanItSidebar({
     : t('common.schedule', lang);
   const scheduleColor = resolveScheduleColor(schedule, themeColors.accentColor);
   const scheduleList = Array.isArray(schedules) ? schedules.filter(Boolean) : [];
-  const pendingTaskCount = useMemo(() => {
-    const selectedIds = new Set(taskFilter?.selectedIds || []);
-    return scheduleList
-      .filter((item) => selectedIds.has(item.id))
-      .reduce((count, item) => count + (Array.isArray(item.tasks)
-        ? item.tasks.filter((task) => task && task.completed !== true).length
-        : 0), 0);
-  }, [scheduleList, taskFilter?.selectedIds]);
 
   const openRoute = (route) => {
     const focused = route.key === focusedKey;
@@ -251,7 +241,7 @@ export default function PlanItSidebar({
         id={route.key}
         label={label}
         shortcut={Platform.OS === 'web' ? routeShortcuts[route.name] : undefined}
-        badge={route.name === 'TasksTab' ? pendingTaskCount : 0}
+        badge={options.tabBarBadge}
         focused={route.key === focusedKey}
         onPress={() => openRoute(route)}
         renderIcon={({ color, size, selected }) => options.tabBarIcon?.({ color, size, focused: selected }) ?? null}

@@ -39,13 +39,14 @@ const i18n = load(path.join(root, 'src/utils/i18n.js'), {});
 
 async function mountTasks(t, platform = 'android', {
   placement = 'bottom', otherSchedules = [], width = 1440, windowClass = 'large', reduceMotion = false, taskCount = 3, taskList,
+  links = [], createNodeMock, deferAnimations = false, scheduleFields, scheduleTime,
 } = {}) {
   const layout = { placement, width, windowClass };
   let patternRenders = 0, savedData, updateCount = 0;
   const animations = [];
   const PatternIcon = props => { patternRenders++; return React.createElement('PatternIcon', props); };
   const schedule = {
-    id: 'schedule', name: 'Study', repeat: 1, schedule: [],
+    id: 'schedule', name: 'Study', repeat: 1, schedule: [], links, ...scheduleFields,
     subjects: [{ id: 'math', name: 'Math', color: '#3456ab', icon: 'math' }],
     tasks: taskList || Array.from({ length: taskCount }, (_, index) => ({ id: `task-${index}`, text: `Task ${index}`, subjectId: 'math', createdAt: 3 - index })),
   };
@@ -54,14 +55,15 @@ async function mountTasks(t, platform = 'android', {
   class Value {
     constructor(value) { this.value = value; }
     setValue(value) { this.value = value; }
-    interpolate() { return this.value; }
-    stopAnimation() {}
+    interpolate(config) { return { source: this, ...config }; }
+    stopAnimation() { this.animation?.stop(); }
   }
   const FlatList = React.forwardRef((props, ref) => {
     React.useImperativeHandle(ref, () => ({ scrollToIndex() {}, scrollToOffset() {} }), []);
     return React.createElement('List', props, props.data.map(item => React.cloneElement(props.renderItem({ item }), { key: item.key })));
   });
   const mocks = {
+    ...(scheduleTime && { './scheduleTime': scheduleTime }),
     'react-native-reanimated': {
       __esModule: true,
       default: { View: 'RowMotion', FlatList },
@@ -81,9 +83,31 @@ async function mountTasks(t, platform = 'android', {
       View: 'View', Text: 'Text', TouchableOpacity: 'Button', Pressable: 'Pressable', FlatList,
       StyleSheet: { create: value => value, hairlineWidth: 1 },
       Platform: { OS: platform, select: value => value[platform] || value.default },
-      Animated: { Value, View: 'AnimatedView', createAnimatedComponent: value => value, timing: (value, options) => ({
-        start(callback) { animations.push(options); value.setValue(options.toValue); callback?.({ finished: true }); },
-      }) },
+      Animated: {
+        Value, View: 'AnimatedView',
+        timing(value, options) {
+          const animation = { ...options, value };
+          let onEnd;
+          return {
+            start(callback) {
+              animations.push(animation);
+              if (deferAnimations) {
+                value.animation = this;
+                onEnd = callback;
+                return;
+              }
+              value.setValue(options.toValue);
+              callback?.({ finished: true });
+            },
+            stop() {
+              if (value.animation !== this) return;
+              value.animation = null;
+              animation.stopped = true;
+              onEnd?.({ finished: false });
+            },
+          };
+        },
+      },
       Easing: { out: fn => fn, cubic: value => value ** 3 },
     },
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 24, bottom: 20, left: 0, right: 0 }) },
@@ -114,23 +138,58 @@ async function mountTasks(t, platform = 'android', {
     '../../utils/idGenerator': { generateId: () => 'quick-task' },
   };
   const Tasks = load(path.join(root, 'src/pages/Tasks/Tasks.jsx'), mocks).default;
+  const clearedParams = [];
+  const navigation = { setParams: params => clearedParams.push(params) };
+  let route;
+  const screen = () => React.createElement(Tasks, { navigation, route });
   let tree;
-  await act(async () => { tree = create(React.createElement(Tasks, { navigation: {} })); });
+  await act(async () => { tree = create(screen(), { createNodeMock }); });
   t.after(async () => act(async () => tree.unmount()));
   return {
     tree, animations, patternRenders: () => patternRenders, savedSchedule: () => savedData.schedules[0],
-    savedData: () => savedData, updateCount: () => updateCount,
+    savedData: () => savedData, updateCount: () => updateCount, clearedParams,
+    async requestTask(createTaskIntent) {
+      route = { params: { createTaskIntent } };
+      await act(async () => tree.update(screen()));
+    },
+    async refreshSchedules() {
+      data.schedules = data.schedules.map(schedule => ({ ...schedule }));
+      await act(async () => tree.update(screen()));
+    },
     async resize(nextLayout) {
       Object.assign(layout, nextLayout);
-      await act(async () => tree.update(React.createElement(Tasks, { navigation: {} })));
+      await act(async () => tree.update(screen()));
     },
     async applySavedSchedule() {
       data.schedule = savedData.schedules[0];
       data.schedules = savedData.schedules;
-      await act(async () => tree.update(React.createElement(Tasks, { navigation: {} })));
+      await act(async () => tree.update(screen()));
     },
   };
 }
+
+test('a create-task request survives a schedule refresh while the discard prompt is open', async t => {
+  const tasks = await mountTasks(t, 'web', { placement: 'sidebar' });
+  await act(async () => tasks.tree.root.findAllByType('Gradient')[0].props.onPress());
+  const editor = () => tasks.tree.root.findByType('Editor');
+  const original = editor().props.task;
+  const decision = Promise.withResolvers();
+  let prompts = 0;
+  editor().props.onLeaveGuardChange(() => { prompts++; return decision.promise; });
+
+  await tasks.requestTask({ requestId: 1, scheduleId: 'schedule', subjectId: 'math', linkIds: ['class-link'] });
+  await tasks.refreshSchedules();
+  assert.equal(prompts, 1);
+  assert.equal(editor().props.task, original);
+  assert.deepEqual(tasks.clearedParams, []);
+
+  await act(async () => decision.resolve(true));
+  assert.deepEqual(editor().props.task, { subjectId: 'math', text: '', links: ['class-link'] });
+  assert.equal(editor().props.sourceSchedule.id, 'schedule');
+  assert.deepEqual(tasks.clearedParams, [{ createTaskIntent: undefined }]);
+  await tasks.refreshSchedules();
+  assert.equal(tasks.clearedParams.length, 1);
+});
 
 test('resizing between panel and sheet keeps the current task editor mounted', async t => {
   const tasks = await mountTasks(t, 'web', { placement: 'sidebar' });
@@ -154,7 +213,7 @@ test('task decorations reuse one icon per card and opening the editor preserves 
   const cards = () => tasks.tree.root.findAllByType('Gradient');
   assert.equal(cards().length, 3);
   await act(async () => {
-    for (const card of cards()) card.props.onLayout({ nativeEvent: { layout: { width: 360, height: 180 } } });
+    for (const card of cards()) measureTaskPattern(card, 360, 180);
   });
   assert.equal(tasks.tree.root.findAllByType('PatternIcon').length, 3);
   assert.ok(tasks.tree.root.findAllByType('Use').length > 30);
@@ -194,7 +253,7 @@ test('beside the sidebar task cards look as on a phone: the subject colour and i
   const tasks = await mountTasks(t, 'web', { placement: 'sidebar' });
   const cards = tasks.tree.root.findAllByType('Gradient');
   await act(async () => {
-    for (const card of cards) card.props.onLayout({ nativeEvent: { layout: { width: 420, height: 160 } } });
+    for (const card of cards) measureTaskPattern(card, 420, 160);
   });
   assert.ok(cards.every(card => card.props.fallbackColor === '#3456ab'));
   assert.equal(tasks.tree.root.findAllByType('PatternIcon').length, 3);
@@ -202,14 +261,141 @@ test('beside the sidebar task cards look as on a phone: the subject colour and i
 
 test('a task checkbox forwards its own entry to the schedule update', async t => {
   const tasks = await mountTasks(t);
-  assert.equal(tasks.animations.length, 0, 'mounting tasks must not run layout animations');
   const checkbox = tasks.tree.root.findAllByType('Pressable').find(button => button.props.accessibilityRole === 'checkbox');
   await act(async () => checkbox.props.onPress({ stopPropagation() {} }));
   assert.equal(tasks.savedSchedule().tasks[0].completed, true);
   assert.equal(tasks.savedSchedule().tasks[1].completed, undefined);
   assert.equal(tasks.savedSchedule().tasks[2].completed, undefined);
+});
+
+const flattenStyle = style => Object.assign({}, ...[style].flat(Infinity).filter(Boolean));
+
+test('the status filter shows open tasks and can restore completed cards', async t => {
+  const { tree } = await mountTasks(t, 'web', { taskList: [
+    { id: 'open', text: 'Open task', createdAt: 2 },
+    { id: 'done', text: 'Done task', createdAt: 1, completed: true },
+  ] });
+  const filter = () => tree.root.findAllByType('Pressable').filter(node => typeof node.props['aria-pressed'] === 'boolean');
+  const tasks = () => tree.root.findByType('List').props.data.filter(row => row.type === 'task').map(row => row.entry.task.id);
+  assert.deepEqual(tasks(), ['open', 'done']);
+  await act(async () => filter()[1].props.onPress());
+  assert.equal(filter()[1].props['aria-pressed'], true);
+  assert.deepEqual(tasks(), ['open']);
+  const card = tree.root.findByType('Gradient');
+  const checkbox = card.findByProps({ accessibilityRole: 'checkbox' });
+  assert.equal(flattenStyle(checkbox.props.style({ pressed: false })).alignSelf, 'center');
+  assert.equal(flattenStyle(getTaskDetails(card, false).props.style).marginTop, undefined);
+  await act(async () => filter()[0].props.onPress());
+  assert.deepEqual(tasks(), ['open', 'done']);
+});
+
+const getTaskCard = tasks => tasks.tree.root.findByType('Gradient');
+const getTaskDetails = (card, completed) => card.findByProps({
+  accessibilityElementsHidden: completed,
+  importantForAccessibility: completed ? 'no-hide-descendants' : 'auto',
+});
+const getOverlayOpacity = card => flattenStyle(card.findAllByType('AnimatedView')
+  .find(node => flattenStyle(node.props.style).backgroundColor === '#000').props.style).opacity;
+const getTaskPattern = card => card.findAllByType('View')
+  .find(node => node.props.accessibilityElementsHidden && node.props.onLayout);
+const measureTaskPattern = (card, width, height) => {
+  getTaskPattern(card).props.onLayout({ nativeEvent: { layout: { width, height } } });
+};
+const toggleTask = async tasks => {
+  const checkbox = getTaskCard(tasks).findByProps({ accessibilityRole: 'checkbox' });
+  await act(async () => checkbox.props.onPress());
   await tasks.applySavedSchedule();
-  assert.equal(tasks.animations.filter(animation => animation.duration === 230).length, 1, 'only the changed task animates its layout');
+};
+
+test('completion commits card layout immediately and only animates visual feedback', async t => {
+  for (const platform of ['android', 'web']) {
+    const tasks = await mountTasks(t, platform, { taskCount: 1, deferAnimations: true });
+    const card = () => getTaskCard(tasks);
+    const cardDimensions = () => {
+      const { minHeight, paddingVertical } = flattenStyle(card().props.style);
+      return [minHeight, paddingVertical];
+    };
+    const detailsDimensions = completed => {
+      const { maxHeight, marginTop } = flattenStyle(getTaskDetails(card(), completed).props.style);
+      return [maxHeight, marginTop];
+    };
+    const overlay = getOverlayOpacity(card());
+    assert.equal(tasks.animations.length, 0, 'mounting leaves the card at its final state');
+    assert.deepEqual(cardDimensions(), [104, 12]);
+    assert.deepEqual(detailsDimensions(false), [220, 8]);
+
+    await toggleTask(tasks);
+    const feedback = tasks.animations.filter(animation => animation.value === overlay.source);
+    assert.equal(feedback.length, 1);
+    assert.equal(feedback[0].useNativeDriver, platform !== 'web');
+    assert.equal(feedback[0].toValue, 1);
+    assert.equal(overlay.source.value, 0, 'the fade is still pending');
+    assert.deepEqual(cardDimensions(), [56, 10]);
+    assert.deepEqual(detailsDimensions(true), [0, 0]);
+    assert.equal(getTaskDetails(card(), true).props.pointerEvents, 'none');
+    assert.equal(getTaskPattern(card()), undefined);
+    const iconStyle = flattenStyle(card().findByType('PatternIcon').parent.parent.props.style);
+    assert.deepEqual([iconStyle.width, iconStyle.marginRight], [24, 8]);
+
+    await toggleTask(tasks);
+    assert.equal(feedback[0].stopped, true);
+    const reopening = tasks.animations.filter(animation => animation.value === overlay.source).at(-1);
+    assert.equal(reopening.toValue, 0);
+    assert.deepEqual(cardDimensions(), [104, 12]);
+    assert.deepEqual(detailsDimensions(false), [220, 8]);
+    await act(async () => tasks.tree.unmount());
+    assert.equal(reopening.stopped, true, 'unmount stops the active fade');
+  }
+});
+
+test('task decorations update only when expanded pattern dimensions change', async t => {
+  const tasks = await mountTasks(t, 'ios', { taskCount: 1, deferAnimations: true });
+  const card = () => getTaskCard(tasks);
+  const patternSize = () => card().findAllByType('Svg').map(({ props }) => [props.width, props.height]);
+
+  const measure = (width, height) => act(async () => measureTaskPattern(card(), width, height));
+  const cardStyle = card().props.style;
+  await measure(360, 104);
+  assert.deepEqual(patternSize(), [[360, 132]]);
+  assert.equal(card().props.style, cardStyle);
+  const renders = tasks.patternRenders();
+  await measure(360.2, 125);
+  await measure(359.8, 132.3);
+  assert.equal(tasks.patternRenders(), renders);
+
+  await toggleTask(tasks);
+  assert.deepEqual(patternSize(), []);
+  assert.equal(getTaskPattern(card()), undefined);
+
+  await toggleTask(tasks);
+  await measure(392, 176);
+  assert.deepEqual(patternSize(), [[392, 176]]);
+  await measure(392, 196);
+  assert.deepEqual(patternSize(), [[392, 196]]);
+});
+
+test('reduced motion applies completion and reopening without starting an animation', async t => {
+  const tasks = await mountTasks(t, 'web', {
+    reduceMotion: true,
+    taskList: [{ id: 'task', text: 'Read', subjectId: 'math', completed: true }],
+  });
+  const card = () => getTaskCard(tasks);
+  assert.equal(flattenStyle(card().props.style).minHeight, 56);
+  assert.equal(getOverlayOpacity(card()), 0.68);
+  assert.equal(card().findAllByType('CheckSquare').length, 1);
+
+  await toggleTask(tasks);
+  assert.equal(flattenStyle(card().props.style).minHeight, 104);
+  assert.equal(getOverlayOpacity(card()), 0);
+  assert.equal(card().findAllByType('Square').length, 1);
+  await act(async () => measureTaskPattern(card(), 360, 104));
+  assert.equal(card().findAllByType('Svg').length, 1);
+
+  await toggleTask(tasks);
+  assert.equal(flattenStyle(card().props.style).minHeight, 56);
+  assert.equal(getOverlayOpacity(card()), 0.68);
+  assert.equal(card().findAllByType('CheckSquare').length, 1);
+  assert.equal(tasks.animations.length, 0);
 });
 
 test('Space on the task checkbox updates the task once without activating its card', async t => {
@@ -226,14 +412,16 @@ test('Space on the task checkbox updates the task once without activating its ca
 
 test('Android tasks use the shared cached image pattern without mounting SVG decorations', async t => {
   const tasks = await mountTasks(t, 'android');
-  await act(async () => {
-    for (const card of tasks.tree.root.findAllByType('Gradient')) {
-      card.props.onLayout({ nativeEvent: { layout: { width: 360, height: 180 } } });
-    }
-  });
   const patterns = tasks.tree.root.findAllByType('SubjectPattern');
   assert.equal(patterns.length, 3);
-  assert.ok(patterns.every(pattern => pattern.props.icon === 'math'));
+  assert.ok(patterns.every(({ props }) => props.icon === 'math' && props.width === undefined && props.height === undefined));
+  const patternProps = patterns.map(pattern => pattern.props);
+  await act(async () => {
+    for (const card of tasks.tree.root.findAllByType('Gradient')) {
+      measureTaskPattern(card, 360, 180);
+    }
+  });
+  patterns.forEach((pattern, index) => assert.equal(pattern.props, patternProps[index]));
   assert.equal(tasks.patternRenders(), 0);
   assert.equal(tasks.tree.root.findAllByType('Svg').length, 0);
   await act(async () => tasks.tree.root.findAllByType('Gradient')[0].props.onPress());
@@ -257,10 +445,10 @@ test('side navigation replaces the corner add button with the quick-add field an
   const filter = desktop.tree.root.findByType('Filter');
   assert.equal(filter.props.presentation, 'popover');
 
-  // The wide header is the shared toolbar: the title, the summary beside it and the filter on the right.
+  // The wide header is the shared toolbar: the title on the left and the schedule filter on the right.
   const toolbar = desktop.tree.root.findByType('Toolbar');
   assert.deepEqual([toolbar.props.title, toolbar.props.topInset], ['Завдання', 24]);
-  assert.ok(toolbar.props.meta, 'the summary sits beside the title');
+  assert.equal(toolbar.props.meta, undefined, 'counts stay in the interactive status filter without repeating in the toolbar');
   const filterButton = toolbar.findByType('Pressable');
   assert.ok(filterButton.props.accessibilityLabel.startsWith('Фільтр розкладів'));
   const filterStyle = flatten(filterButton.props.style({ hovered: true, pressed: false }));
@@ -307,7 +495,7 @@ test('quick add creates a task in the filtered schedule and Shift+Enter transfer
 test('a linked edit keeps a task completion change made while its panel was open', async t => {
   const tasks = await mountTasks(t, 'web', { placement: 'sidebar' });
   await act(async () => tasks.tree.root.findAllByType('Gradient')[0].props.onPress());
-  const card = tasks.tree.root.findAllByType('Gradient')[0];
+  const card = tasks.tree.root.findAllByType('View').find(view => view.props.dataSet?.planitTaskCard);
   const target = {};
   await act(async () => card.props.onKeyDown({ key: ' ', target, currentTarget: target, preventDefault() {} }));
   await tasks.applySavedSchedule();
@@ -318,6 +506,41 @@ test('a linked edit keeps a task completion change made while its panel was open
   }));
   assert.equal(tasks.savedSchedule().tasks[0].completed, true);
   assert.equal(tasks.savedSchedule().tasks[0].lessonRef.lessonIndex, 0);
+});
+
+test('web task details use a real resource link and return focus to the card before going inert', async t => {
+  const focus = [];
+  const linkNode = {};
+  const details = {
+    ownerDocument: { activeElement: linkNode },
+    contains: target => target === linkNode,
+    set inert(value) { if (value) assert.deepEqual(focus, [{ preventScroll: true }]); this.isInert = value; },
+  };
+  const tasks = await mountTasks(t, 'web', {
+    placement: 'sidebar', reduceMotion: true,
+    taskList: [{ id: 'task', text: 'Read', subjectId: 'math', links: ['article'] }],
+    links: [{ id: 'article', name: 'Article', url: 'https://example.com/article' }],
+    createNodeMock(node) {
+      if (node.props.dataSet?.planitTaskCard) return { focus: options => focus.push(options) };
+      if (node.props.pointerEvents === 'auto') return details;
+      return null;
+    },
+  });
+  const card = tasks.tree.root.findAllByType('View').find(view => view.props.dataSet?.planitTaskCard);
+  const link = card.findByProps({ accessibilityRole: 'link' });
+  assert.equal(link.props.href, 'https://example.com/article');
+  assert.equal(details.isInert, false);
+
+  const event = { key: ' ', target: linkNode, currentTarget: {}, preventDefault() { this.defaultPrevented = true; } };
+  await act(async () => card.props.onKeyDown(event));
+  assert.equal(event.defaultPrevented, undefined);
+  assert.equal(tasks.updateCount(), 0);
+  const checkbox = card.findByProps({ accessibilityRole: 'checkbox' });
+  await act(async () => checkbox.props.onPress());
+  await tasks.applySavedSchedule();
+  assert.equal(details.isInert, true);
+  await toggleTask(tasks);
+  assert.equal(details.isInert, false);
 });
 
 test('moving a task writes both schedules together and keeps the original if the destination disappeared', async t => {
@@ -434,6 +657,48 @@ test('date groups run from past to future with Today between them', async t => {
   assert.ok(rows.findIndex(row => row.type === 'todayMarker') < rows.findIndex(row => row.type === 'task' && row.entry.task.id === '1'));
 });
 
+test('linked tasks share one occurrence lookup and heading per date, ordered by class time and creation time', async t => {
+  const scheduleTime = load(path.join(root, 'src/utils/scheduleTime.js'), {});
+  const { getLocalISODate } = load(path.join(root, 'src/utils/taskLessonLinking.js'), {});
+  const buildLessonOccurrences = t.mock.method(scheduleTime, 'buildLessonOccurrences');
+  const dayFormatting = t.mock.method(Date.prototype, 'toLocaleDateString');
+  const date = scheduleTime.getLastMondayDate();
+  date.setDate(date.getDate() + 14);
+  const monday = getLocalISODate(date);
+  date.setDate(date.getDate() + 1);
+  const tuesday = getLocalISODate(date);
+  const makeTask = (id, date, createdAt, lessonIndex) => ({
+    id, text: id, subjectId: 'math', createdAt,
+    lessonRef: { scheduleId: 'schedule', date, lessonIndex, ...(lessonIndex != null && { start: '12:00' }) },
+  });
+  const customClass = (startTime, endTime) => ({ subjectId: 'math', timeMode: 'custom', startTime, endTime });
+  const tasks = await mountTasks(t, 'web', {
+    scheduleTime,
+    scheduleFields: {
+      starting_week: monday,
+      schedule: [
+        { week1: [customClass('09:00', '09:45'), customClass('10:00', '10:45')] },
+        { week1: [customClass('11:00', '11:45')] },
+      ],
+    },
+    taskList: [
+      makeTask('later-class', monday, 5, 1),
+      makeTask('earlier-class-older', monday, 1, 0),
+      makeTask('date-only', monday, 6),
+      makeTask('earlier-class-newer', monday, 4, 0),
+      makeTask('next-day', tuesday, 3, 0),
+    ],
+  });
+  const rows = tasks.tree.root.findByType('List').props.data;
+  assert.deepEqual(
+    rows.filter(row => row.type === 'task').map(({ entry: { task } }) => [task.id, task.lessonRef.start]),
+    [['earlier-class-newer', '09:00'], ['earlier-class-older', '09:00'], ['later-class', '10:00'],
+      ['date-only', undefined], ['next-day', '11:00']],
+  );
+  assert.equal(buildLessonOccurrences.mock.callCount(), 2);
+  assert.equal(dayFormatting.mock.calls.filter(({ arguments: [, options] }) => options?.weekday === 'short').length, 2);
+});
+
 test('the desktop date and subject action opens a blank draft without entering text', async t => {
   const tasks = await mountTasks(t, 'web', { placement: 'sidebar' });
   const choose = tasks.tree.root.findAllByType('AppButton').find(node => node.props.label === 'Вибрати дату або предмет');
@@ -444,4 +709,43 @@ test('the desktop date and subject action opens a blank draft without entering t
   assert.equal(editor.props.visible, true);
   assert.equal(editor.props.presentation, 'panel');
   assert.equal(tasks.updateCount(), 0);
+});
+
+test('phone header houses the status filter with list clearance, avoids duplicate counts, and keeps title height stable', async t => {
+  const { tree } = await mountTasks(t, 'ios', {
+    otherSchedules: [{ id: 'other', name: 'Other', tasks: [] }],
+    taskList: [
+      { id: 'open', text: 'Open task', createdAt: 2 },
+      { id: 'done', text: 'Done task', createdAt: 1, completed: true },
+    ],
+  });
+  const blur = tree.root.findByType('Blur');
+  const headerContainer = blur.parent;
+  const headerHeight = flattenStyle(headerContainer.props.style).height;
+  // topInset(24) + top(10) + row1(44) + gap(12) + filter(44) + bottom(12) = 146
+  assert.equal(headerHeight, 146);
+
+  const filterButtons = headerContainer.findAllByType('Pressable').filter(node => typeof node.props['aria-pressed'] === 'boolean');
+  assert.equal(filterButtons.length, 3, 'status filter lives inside the blurred phone header');
+  assert.deepEqual(filterButtons.map(node => node.props.accessibilityLabel), ['Усі, 2', 'Активні, 1', 'Виконані, 1']);
+  assert.equal(
+    headerContainer.findAllByType('Text').some(node => String(node.props.children).includes('Не виконано:')),
+    false,
+    'no duplicate plain-text summary repeats the filter counts',
+  );
+
+  const listStyle = flattenStyle(tree.root.findByType('List').props.contentContainerStyle);
+  assert.equal(listStyle.paddingTop, headerHeight + 10, 'list content starts below the glass header with breathing room');
+
+  // Filtering to open when all tasks are completed shows a clear empty state while keeping the filter accessible.
+  const allDone = await mountTasks(t, 'ios', {
+    taskList: [{ id: 'done', text: 'Done task', createdAt: 1, completed: true }],
+  });
+  const doneFilters = allDone.tree.root.findAllByType('Pressable').filter(node => typeof node.props['aria-pressed'] === 'boolean');
+  await act(async () => doneFilters[1].props.onPress());
+  assert.equal(allDone.tree.root.findAllByType('List').length, 0);
+  assert.ok(allDone.tree.root.findAllByType('Text').some(node => node.props.children === i18n.t('tasks.all_done_title', 'uk')));
+  assert.equal(allDone.tree.root.findAllByType('Pressable').filter(node => typeof node.props['aria-pressed'] === 'boolean').length, 3);
+  await act(async () => doneFilters[2].props.onPress());
+  assert.equal(allDone.tree.root.findByType('List').props.data.filter(row => row.type === 'task').length, 1);
 });

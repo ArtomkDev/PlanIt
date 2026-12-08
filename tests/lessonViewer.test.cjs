@@ -34,7 +34,7 @@ async function renderViewer(t, {
     ...nativeOverrides,
   };
   const colors = load('src/utils/gradientColors.js');
-  const theme = { backgroundColor: '#fff', textColor: '#111', textColor2: '#555', accentColor: '#2458ad' };
+  const theme = { backgroundColor: '#fff', textColor: '#111', textColor2: '#555', accentColor: '#2458ad', dangerSoft: '#fee2e2', dangerColor: '#b91c1c' };
   const Viewer = load('src/pages/Schedule/components/LessonViewer.jsx', {
     'react-native': native,
     'phosphor-react-native': new Proxy({}, { get: (_, name) => name }),
@@ -48,10 +48,20 @@ async function renderViewer(t, {
     '../../../config/themes': { getColors: () => theme, accentColors: {} },
     '../../../components/ui/GradientBackground': 'GradientBackground',
     '../../../config/subjectIcons': { getIconComponent: () => null },
-    '../../../config/contactTypes': { getLinkTypeMeta: () => ({ color: '#2458ad', labelKey: 'common.link' }), getLinkIconComponent: () => null },
+    '../../../config/contactTypes': {
+      getLinkTypeMeta: () => ({ color: '#2458ad', labelKey: 'common.link' }),
+      getLinkIconComponent: () => null,
+      getContactIconComponent: () => 'ContactIcon',
+      getTeacherContactTypeMeta: () => ({ color: '#2458ad' }),
+    },
     '../../../utils/i18n': { t: (key) => key },
     '../../../utils/scheduleDisplay': { formatLessonLocation: (building, room) => [building, room].map(value => String(value ?? '').trim()).filter(Boolean).join(', ') },
-    '../../../utils/contactData': { getLinkOpenUrl: link => link.url },
+    '../../../utils/contactData': {
+      getLinkOpenUrl: link => link.url,
+      getTeacherAppearance: () => ({ color: '#2458ad' }),
+      getTeacherContactOpenUrl: contact => `mailto:${contact.value}`,
+      normalizeTeacherContacts: teacher => teacher.contacts,
+    },
     '../../../utils/scheduleTime': load('src/utils/scheduleTime.js'),
     '../../../components/ui/BottomSheet': {
       __esModule: true,
@@ -71,6 +81,7 @@ async function renderViewer(t, {
       __esModule: true,
       default: (buttonProps) => React.createElement('Button', { ...buttonProps, accessibilityLabel: buttonProps.accessibilityLabel || buttonProps.label }),
     },
+    '../../../components/ui/CloseButton': buttonProps => React.createElement('Button', buttonProps),
     '../../../components/ui/IconButton': { __esModule: true, default: (buttonProps) => React.createElement('Button', buttonProps) },
     '../../../context/AttachmentImagePreviewContext': { useAttachmentImagePreview: () => ({}) },
     '../../../context/AppDialogContext': { useAppDialog: () => dialog },
@@ -118,6 +129,21 @@ test('a native link failure is reported without an unhandled promise rejection',
   assert.deepEqual(opened, ['https://example.com/course']);
   assert.equal(alerts.length, 1);
   assert.match(alerts[0].message, /https:\/\/example.com\/course/);
+});
+
+test('teacher contacts and resources render browser links on web', async t => {
+  const viewer = await renderViewer(t, {
+    nativeOverrides: { Platform: { OS: 'web' } },
+    sourceSchedule: {
+      subjects: [{ id: 'subject', teachers: ['teacher'], links: ['course'] }],
+      teachers: [{ id: 'teacher', name: 'Teacher', contacts: [{ id: 'email', type: 'email', value: 'teacher@example.com' }] }],
+      links: [{ id: 'course', name: 'Course', url: 'https://example.com/course' }],
+    },
+  });
+  const links = viewer.root().findAllByType('Button').filter(button => button.props.accessibilityRole === 'link');
+  assert.deepEqual(links.map(link => link.props.href), ['mailto:teacher@example.com', 'https://example.com/course']);
+  assert.equal(links[0].props.hrefAttrs, undefined);
+  assert.deepEqual(links[1].props.hrefAttrs, { target: '_blank', rel: 'noopener noreferrer' });
 });
 
 test('missing place and time do not render placeholder information', async (t) => {

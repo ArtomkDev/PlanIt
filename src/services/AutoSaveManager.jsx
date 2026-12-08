@@ -1,83 +1,69 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Animated, StyleSheet } from "react-native";
+import { Animated, Platform, StyleSheet } from "react-native";
+import { getTextOnAccent } from "../config/themes";
 import { useScheduleData, useScheduleSync } from "../context/ScheduleProvider";
 import useAppTheme from "../hooks/useAppTheme";
+import useReducedMotionPreference from "../hooks/useReducedMotionPreference";
 import { t } from "../utils/i18n";
+
+const RECOVERY_BACKGROUND = "#34C759";
+const RECOVERY_TEXT = getTextOnAccent(RECOVERY_BACKGROUND);
 
 export default function AutoSaveManager() {
   const { isOnline } = useScheduleSync();
   const { user, lang } = useScheduleData();
   const { colors } = useAppTheme();
-  
-  const [statusMessage, setStatusMessage] = useState("");
-  
+  const reduceMotion = useReducedMotionPreference();
+  const [banner, setBanner] = useState(null);
   const prevOnlineRef = useRef(isOnline);
-  const uiTimeoutRef = useRef(null);
-  
   const heightAnim = useRef(new Animated.Value(0)).current;
   const textOpacityAnim = useRef(new Animated.Value(0)).current;
-  const colorAnim = useRef(new Animated.Value(0)).current;
+  const hasUser = Boolean(user);
 
   useEffect(() => {
-    let active = true;
-    if (uiTimeoutRef.current) {
-      clearTimeout(uiTimeoutRef.current);
+    if (!hasUser) {
+      setBanner(null);
+    } else if (!isOnline || prevOnlineRef.current === false) {
+      setBanner({ online: isOnline, expanded: true });
     }
-
-    if (!isOnline) {
-      setStatusMessage(t('autosave.no_internet', lang));
-      Animated.timing(colorAnim, { toValue: 0, duration: 300, useNativeDriver: false }).start();
-
-      Animated.parallel([
-        Animated.timing(heightAnim, { toValue: 64, duration: 300, useNativeDriver: false }),
-        Animated.timing(textOpacityAnim, { toValue: 1, duration: 300, useNativeDriver: false })
-      ]).start(({ finished }) => {
-        if (!active || !finished) return;
-        uiTimeoutRef.current = setTimeout(() => {
-          Animated.parallel([
-            Animated.timing(heightAnim, { toValue: 6, duration: 300, useNativeDriver: false }),
-            Animated.timing(textOpacityAnim, { toValue: 0, duration: 300, useNativeDriver: false })
-          ]).start();
-        }, 4000);
-      });
-    } else if (prevOnlineRef.current === false) {
-      setStatusMessage(t('autosave.internet_restored', lang));
-      Animated.timing(colorAnim, { toValue: 1, duration: 300, useNativeDriver: false }).start();
-
-      Animated.parallel([
-        Animated.timing(heightAnim, { toValue: 64, duration: 300, useNativeDriver: false }),
-        Animated.timing(textOpacityAnim, { toValue: 1, duration: 300, useNativeDriver: false })
-      ]).start(({ finished }) => {
-        if (!active || !finished) return;
-        uiTimeoutRef.current = setTimeout(() => {
-          Animated.parallel([
-            Animated.timing(heightAnim, { toValue: 0, duration: 300, useNativeDriver: false }),
-            Animated.timing(textOpacityAnim, { toValue: 0, duration: 300, useNativeDriver: false })
-          ]).start();
-        }, 4000);
-      });
-    }
-
     prevOnlineRef.current = isOnline;
+  }, [hasUser, isOnline]);
+
+  useEffect(() => {
+    if (!banner) {
+      heightAnim.setValue(0);
+      textOpacityAnim.setValue(0);
+      return undefined;
+    }
+    let active = true;
+    let timeout;
+    const { expanded, online } = banner;
+    const height = expanded ? 64 : online ? 0 : 6;
+    const opacity = expanded ? 1 : 0;
+    const scheduleCollapse = () => {
+      if (active && expanded) {
+        timeout = setTimeout(() => setBanner({ online, expanded: false }), 4000);
+      }
+    };
+
+    if (reduceMotion) {
+      heightAnim.setValue(height);
+      textOpacityAnim.setValue(opacity);
+      scheduleCollapse();
+    } else {
+      Animated.parallel([
+        Animated.timing(heightAnim, { toValue: height, duration: 300, useNativeDriver: false }),
+        Animated.timing(textOpacityAnim, { toValue: opacity, duration: 300, useNativeDriver: false }),
+      ]).start(({ finished }) => { if (finished) scheduleCollapse(); });
+    }
 
     return () => {
       active = false;
       heightAnim.stopAnimation();
       textOpacityAnim.stopAnimation();
-      colorAnim.stopAnimation();
-      if (uiTimeoutRef.current) clearTimeout(uiTimeoutRef.current);
+      clearTimeout(timeout);
     };
-  }, [isOnline, lang, heightAnim, textOpacityAnim, colorAnim]);
-
-  const backgroundColor = colorAnim.interpolate({
-    inputRange: [0, 1],
-    outputRange: [colors.dangerFill, "#34C759"]
-  });
-
-  const textColor = colorAnim.interpolate({
-    inputRange: [0, 1],
-    outputRange: [colors.onDanger, "#FFFFFF"]
-  });
+  }, [banner, reduceMotion, heightAnim, textOpacityAnim]);
 
   const dynamicPaddingTop = heightAnim.interpolate({
     inputRange: [0, 6, 64],
@@ -87,18 +73,25 @@ export default function AutoSaveManager() {
   if (!user) return null;
 
   return (
-    <Animated.View 
+    <Animated.View
+      accessibilityLiveRegion="polite"
+      role={Platform.OS === "web" ? "status" : undefined}
       style={[
         styles.container, 
         { 
           height: heightAnim, 
-          backgroundColor: backgroundColor,
+          backgroundColor: banner?.online ? RECOVERY_BACKGROUND : colors.dangerFill,
           paddingTop: dynamicPaddingTop,
         }
       ]}
     >
-      <Animated.Text style={[styles.text, { opacity: textOpacityAnim, color: textColor }]}>
-        {statusMessage}
+      <Animated.Text
+        accessibilityElementsHidden={!banner?.expanded}
+        importantForAccessibility={banner?.expanded ? "auto" : "no-hide-descendants"}
+        aria-hidden={!banner?.expanded}
+        style={[styles.text, { opacity: textOpacityAnim, color: banner?.online ? RECOVERY_TEXT : colors.onDanger }]}
+      >
+        {banner && t(banner.online ? "autosave.internet_restored" : "autosave.no_internet", lang)}
       </Animated.Text>
     </Animated.View>
   );

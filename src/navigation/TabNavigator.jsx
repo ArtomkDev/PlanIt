@@ -24,9 +24,10 @@ import Reanimated, {
 import themes from '../config/themes';
 import { useScheduleData, useScheduleLayout } from '../context/ScheduleProvider';
 import { NotificationDrawerProvider } from '../context/NotificationDrawerContext';
-import { TaskScheduleFilterProvider } from '../context/TaskScheduleFilterContext';
+import { TaskScheduleFilterProvider, useTaskScheduleFilter } from '../context/TaskScheduleFilterContext';
 import { ScheduleDateProvider } from '../context/ScheduleDateContext';
 import MorphingLoader from '../components/ui/MorphingLoader';
+import { formatBadge } from '../components/ui/MenuItem';
 import PlanItTabBar from './PlanItTabBar';
 import PlanItSidebar from './PlanItSidebar';
 import useGuestSignIn from '../hooks/useGuestSignIn';
@@ -57,7 +58,7 @@ const getNativeTabIcon = (name, selectedName = name) => ({ focused }) => ({
 });
 
 function SettingsStack({ screenProps, navigation, route }) {
-  const { global: globalSettings } = useScheduleData();
+  const { global: globalSettings, lang } = useScheduleData();
   const embedded = useNavigationPlacement() !== 'bottom';
   const { supportsWideLayout } = useWindowClass();
   const [mode, accent] = globalSettings?.theme || ["light", "blue"];
@@ -65,7 +66,7 @@ function SettingsStack({ screenProps, navigation, route }) {
   const SettingsLayer = require('../pages/Settings/SettingsLayer').default;
   const accountFormOptions = embedded ? { presentation: 'transparentModal', contentStyle: { backgroundColor: 'transparent' } } : undefined;
   return (
-    <SettingsLayer navigation={navigation} route={route} screenProps={screenProps} themeColors={themeColors} embedded={embedded}>
+    <SettingsLayer navigation={navigation} route={route} screenProps={screenProps} themeColors={themeColors} embedded={embedded} lang={lang}>
       <Stack.Navigator
         screenOptions={{
           headerShown: false,
@@ -107,8 +108,13 @@ function SettingsStack({ screenProps, navigation, route }) {
   );
 }
 
-export default function TabNavigator({ screenProps, onNotificationsVisibilityChange, onLayout }) {
+export default function TabNavigator(props) {
+  return <TaskScheduleFilterProvider><AppTabs {...props} /></TaskScheduleFilterProvider>;
+}
+
+function AppTabs({ screenProps, onNotificationsVisibilityChange, onLayout }) {
   const { global: globalSettings, lang, isLoading, accentPreview } = useScheduleData();
+  const { pendingTaskCount } = useTaskScheduleFilter();
   const { tabBarHeight, setTabBarHeight } = useScheduleLayout();
   const guestSignIn = useGuestSignIn(screenProps?.onExitGuest);
   const { windowClass } = useWindowClass();
@@ -152,7 +158,7 @@ export default function TabNavigator({ screenProps, onNotificationsVisibilityCha
         scale: interpolate(drawerProgress.value, [0, 1], [1, 0.975]),
       },
     ],
-  }), [drawerWidth]);
+  }));
   const appShellStyle = useAnimatedStyle(() => ({
     borderRadius: interpolate(drawerProgress.value, [0, 1], [0, 20]),
   }));
@@ -246,6 +252,12 @@ export default function TabNavigator({ screenProps, onNotificationsVisibilityCha
 
   // The tab that had focus before the one showing now; the focus event of the new tab updates it after the switch.
   const lastFocusedTab = useRef(null);
+  const rememberFocusedTab = (name) => {
+    lastFocusedTab.current = name;
+    if (name !== 'SettingsTab') return;
+    if (notificationsOpen) closeNotifications();
+    if (notificationsPopoverOpen) setNotificationsPopover(false);
+  };
   const screenPropsRef = useRef(screenProps);
   useEffect(() => {
     screenPropsRef.current = screenProps;
@@ -289,7 +301,6 @@ export default function TabNavigator({ screenProps, onNotificationsVisibilityCha
     : null;
 
   return (
-    <TaskScheduleFilterProvider>
     <ScheduleDateProvider>
     <NotificationDrawerProvider value={notificationDrawerValue}>
       <View
@@ -299,6 +310,7 @@ export default function TabNavigator({ screenProps, onNotificationsVisibilityCha
       >
         <View
           pointerEvents={notificationsOpen ? 'auto' : 'none'}
+          inert={Platform.OS === 'web' ? !notificationsOpen : undefined}
           style={[styles.notificationLayer, { width: drawerWidth, bottom: insets.bottom }]}
         >
           {notificationsMounted && <NotificationInboxPanel backgroundColor="transparent" onClose={closeNotifications} />}
@@ -321,6 +333,7 @@ export default function TabNavigator({ screenProps, onNotificationsVisibilityCha
           >
             {useLiquidGlassTabs ? (
               <NativeTab.Navigator
+                screenListeners={({ route }) => ({ focus: () => rememberFocusedTab(route.name) })}
                 screenOptions={{
                   lazy: true,
                   headerShown: false,
@@ -350,6 +363,7 @@ export default function TabNavigator({ screenProps, onNotificationsVisibilityCha
                     tabBarLabel: showLabels ? tasksTabLabel : '',
                     tabBarIcon: getNativeTabIcon('checkmark.square', 'checkmark.square.fill'),
                     tabBarSelectionEnabled: !hasAccentPreview,
+                    tabBarBadge: pendingTaskCount > 0 ? formatBadge(pendingTaskCount) : undefined,
                   }}
                 />
                 <NativeTab.Screen
@@ -366,13 +380,16 @@ export default function TabNavigator({ screenProps, onNotificationsVisibilityCha
               <Tab.Navigator
                 detachInactiveScreens={true}
                 backBehavior={usesSideNavigation ? 'history' : 'firstRoute'}
+                layout={Platform.OS === 'web' ? ({ state, children }) => (
+                  <View style={styles.navigationScene} inert={settingsDialog && state.routes[state.index]?.name === 'SettingsTab'}>
+                    {children}
+                  </View>
+                ) : undefined}
                 screenListeners={({ route }) => ({
                   tabPress: (event) => {
                     if (hasAccentPreview && route.name !== 'SettingsTab') event.preventDefault();
                   },
-                  focus: () => {
-                    lastFocusedTab.current = route.name;
-                  },
+                  focus: () => rememberFocusedTab(route.name),
                 })}
                 tabBar={(props) => (usesSideNavigation ? (
                   <PlanItSidebar
@@ -435,6 +452,9 @@ export default function TabNavigator({ screenProps, onNotificationsVisibilityCha
                   getComponent={() => require('../pages/Tasks/Tasks').default}
                   options={{
                     tabBarLabel: tasksTabLabel,
+                    tabBarBadge: pendingTaskCount,
+                    tabBarAccessibilityLabel: pendingTaskCount > 0
+                      ? `${tasksTabLabel}, ${t('tasks.pending_count', lang, { count: pendingTaskCount })}` : tasksTabLabel,
                     tabBarIcon: ({ color, size, focused }) => (
                       <CheckSquare size={size} color={color} weight={focused ? 'fill' : 'regular'} />
                     ),
@@ -506,11 +526,11 @@ export default function TabNavigator({ screenProps, onNotificationsVisibilityCha
       </View>
     </NotificationDrawerProvider>
     </ScheduleDateProvider>
-    </TaskScheduleFilterProvider>
   );
 }
 
 const styles = StyleSheet.create({
+  navigationScene: { flex: 1 },
   drawerRoot: {
     flex: 1,
     overflow: 'hidden',

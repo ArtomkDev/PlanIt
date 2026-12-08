@@ -54,6 +54,8 @@ export default function AboutApp() {
     navigation.navigate('LegalDocument', { documentType });
   };
 
+  const canShare = Platform.OS !== 'web' || typeof navigator?.share === 'function';
+
   const handleShare = async () => {
     try {
       await Share.share({
@@ -61,7 +63,9 @@ export default function AboutApp() {
         url: WEBSITE_URL,
       });
     } catch (error) {
-      console.error(error.message);
+      if (error?.name !== 'AbortError') {
+        dialog.alert({ title: t('common.error', lang), message: t('common.action_failed', lang) });
+      }
     }
   };
 
@@ -100,16 +104,18 @@ export default function AboutApp() {
           <SettingsRow 
             label={t('settings.about_screen.contact_support', lang)} 
             icon={EnvelopeSimple} 
-            onPress={() => openLink(`mailto:${SUPPORT_EMAIL}?subject=${appName} Support`)} 
+            onPress={() => openLink(`mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent(`${appName} Support`)}`)}
             themeColors={themeColors} 
           />
-          <SettingsRow 
-            label={t('settings.about_screen.share_app', lang)} 
-            icon={ShareNetwork} 
-            onPress={handleShare}
-            showCaret={false}
-            themeColors={themeColors}
-          />
+          {canShare && (
+            <SettingsRow
+              label={t('settings.about_screen.share_app', lang)}
+              icon={ShareNetwork}
+              onPress={handleShare}
+              showCaret={false}
+              themeColors={themeColors}
+            />
+          )}
         </SettingsGroup>
 
         {/* Store policies require their own billing for payments inside native apps, so donation links are web-only. */}

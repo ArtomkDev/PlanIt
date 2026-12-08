@@ -128,7 +128,9 @@ const readableForegroundCache = new Map();
 export const getReadableForeground = (background, fallback = LIGHT_FOREGROUND) => {
   const key = typeof background === "string" ? background : JSON.stringify(background);
   if (!readableForegroundCache.has(key)) {
-    if (readableForegroundCache.size >= READABLE_FOREGROUND_CACHE_LIMIT) readableForegroundCache.clear();
+    if (readableForegroundCache.size >= READABLE_FOREGROUND_CACHE_LIMIT) {
+      readableForegroundCache.delete(readableForegroundCache.keys().next().value);
+    }
     readableForegroundCache.set(key, computeReadableForeground(background));
   }
   return readableForegroundCache.get(key) ?? fallback;
@@ -194,16 +196,7 @@ const oklabToRgb = ({ l, a, b }) => {
   };
 };
 
-export const interpolatePerceptualColor = (leftColor, rightColor, amount) => {
-  const left = tinycolor(leftColor);
-  const right = tinycolor(rightColor);
-  if (!left.isValid() || !right.isValid()) return leftColor;
-
-  const progress = Math.max(0, Math.min(1, Number(amount) || 0));
-  const leftRgb = left.toRgb();
-  const rightRgb = right.toRgb();
-  const leftLab = rgbToOklab(leftRgb);
-  const rightLab = rgbToOklab(rightRgb);
+const mixOklabEndpoints = (leftLab, rightLab, leftAlpha, rightAlpha, progress) => {
   const mixedRgb = oklabToRgb({
     l: leftLab.l + (rightLab.l - leftLab.l) * progress,
     a: leftLab.a + (rightLab.a - leftLab.a) * progress,
@@ -212,8 +205,25 @@ export const interpolatePerceptualColor = (leftColor, rightColor, amount) => {
 
   return tinycolor({
     ...mixedRgb,
-    a: leftRgb.a + (rightRgb.a - leftRgb.a) * progress,
+    a: leftAlpha + (rightAlpha - leftAlpha) * progress,
   }).toRgbString();
+};
+
+export const interpolatePerceptualColor = (leftColor, rightColor, amount) => {
+  const left = tinycolor(leftColor);
+  const right = tinycolor(rightColor);
+  if (!left.isValid() || !right.isValid()) return leftColor;
+
+  const progress = Math.max(0, Math.min(1, Number(amount) || 0));
+  const leftRgb = left.toRgb();
+  const rightRgb = right.toRgb();
+  return mixOklabEndpoints(
+    rgbToOklab(leftRgb),
+    rgbToOklab(rightRgb),
+    leftRgb.a,
+    rightRgb.a,
+    progress,
+  );
 };
 
 export const createPerceptualGradientStops = (
@@ -224,28 +234,33 @@ export const createPerceptualGradientStops = (
   const safeSubdivisions = Math.max(1, Math.round(Number(subdivisions) || 1));
   if (stops.length < 2 || safeSubdivisions === 1) return stops;
 
-  const expanded = [];
+  const expanded = [stops[0]];
 
-  stops.slice(0, -1).forEach((left, index) => {
+  for (let index = 0; index < stops.length - 1; index += 1) {
+    const left = stops[index];
     const right = stops[index + 1];
-    const leftAlpha = tinycolor(left.color).getAlpha();
-    const rightAlpha = tinycolor(right.color).getAlpha();
-    const canInterpolatePerceptually = leftAlpha >= 0.999 && rightAlpha >= 0.999;
+    const leftParsed = tinycolor(left.color);
+    const rightParsed = tinycolor(right.color);
+    const leftRgb = leftParsed.toRgb();
+    const rightRgb = rightParsed.toRgb();
+    const canInterpolatePerceptually = leftRgb.a >= 0.999 && rightRgb.a >= 0.999;
 
-    if (index === 0) expanded.push(left);
+    if (canInterpolatePerceptually && leftParsed.isValid() && rightParsed.isValid()) {
+      const leftLab = rgbToOklab(leftRgb);
+      const rightLab = rgbToOklab(rightRgb);
+      const positionDelta = right.position - left.position;
 
-    if (canInterpolatePerceptually) {
       for (let step = 1; step < safeSubdivisions; step += 1) {
         const progress = step / safeSubdivisions;
         expanded.push({
-          color: interpolatePerceptualColor(left.color, right.color, progress),
-          position: left.position + (right.position - left.position) * progress,
+          color: mixOklabEndpoints(leftLab, rightLab, leftRgb.a, rightRgb.a, progress),
+          position: left.position + positionDelta * progress,
         });
       }
     }
 
     expanded.push(right);
-  });
+  }
 
   return expanded;
 };
@@ -259,4 +274,26 @@ export const multiplyColorAlpha = (color, opacity, fallback = color) => {
     : 1;
 
   return parsed.setAlpha(parsed.getAlpha() * safeOpacity).toRgbString();
+};
+
+export const subdueColor = (color, surfaceColor, amount = 0.42) => {
+  const parsed = tinycolor(color);
+  const surface = tinycolor(surfaceColor);
+  if (!parsed.isValid() || !surface.isValid()) return color;
+  const mixPercent = Math.max(0, Math.min(100, (Number(amount) || 0) * 100));
+  return tinycolor.mix(parsed, surface, mixPercent).toRgbString();
+};
+
+export const subdueGradient = (gradient, surfaceColor, amount = 0.42) => {
+  if (!gradient || !Array.isArray(gradient.colors) || gradient.colors.length === 0) return gradient;
+  return {
+    ...gradient,
+    colors: gradient.colors.map((stop) => (
+      typeof stop === "string"
+        ? subdueColor(stop, surfaceColor, amount)
+        : (stop && typeof stop === "object"
+          ? { ...stop, color: subdueColor(stop.color, surfaceColor, amount) }
+          : stop)
+    )),
+  };
 };

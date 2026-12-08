@@ -9,7 +9,8 @@ const isExpoGo = isRunningInExpoGo();
 // The development-only settings switch; release bundles drop the require together with the dead branch.
 const useDevAdsHidden = __DEV__ ? require('../../config/development/screenshotMode').useDevAdsHidden : () => false;
 
-export default function AdBanner({ visible = true, reserveSpace = false }) {
+export default function AdBanner({ visible = true, reserveSpace = false, onSpaceChange }) {
+  const isIosDisabled = Platform.OS === 'ios';
   const { canShowAds, isPrivacyOptionsLoading } = useAds();
   const isDialogVisible = useIsAppDialogVisible();
   const devAdsHidden = useDevAdsHidden();
@@ -20,6 +21,7 @@ export default function AdBanner({ visible = true, reserveSpace = false }) {
   const bannerVisible = visible && appActive && windowFocused && !keyboardVisible && !isPrivacyOptionsLoading && !isDialogVisible;
 
   useEffect(() => {
+    if (isIosDisabled) return undefined;
     const subscriptions = [
       AppState.addEventListener('change', (state) => setAppActive(state === 'active')),
       Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow', () => setKeyboardVisible(true)),
@@ -35,7 +37,7 @@ export default function AdBanner({ visible = true, reserveSpace = false }) {
   }, []);
 
   useEffect(() => {
-    if (!canShowAds) {
+    if (isIosDisabled || !canShowAds) {
       setRealAdComponent(null);
     } else if (!isExpoGo && bannerVisible && !RealAdComponent) {
       try {
@@ -49,7 +51,13 @@ export default function AdBanner({ visible = true, reserveSpace = false }) {
     }
   }, [canShowAds, bannerVisible, RealAdComponent]);
 
-  if (isExpoGo || !canShowAds || devAdsHidden || !RealAdComponent) return null;
+  const shouldMountBanner = !isIosDisabled && !isExpoGo && canShowAds && !devAdsHidden && Boolean(RealAdComponent);
 
-  return <RealAdComponent visible={bannerVisible} reserveSpace={reserveSpace} />;
+  useEffect(() => {
+    if (!shouldMountBanner) onSpaceChange?.(false);
+  }, [onSpaceChange, shouldMountBanner]);
+
+  if (!shouldMountBanner) return null;
+
+  return <RealAdComponent visible={bannerVisible} reserveSpace={reserveSpace} onSpaceChange={onSpaceChange} />;
 }

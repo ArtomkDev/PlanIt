@@ -191,7 +191,8 @@ export const exportSchedule = async (schedule, format, lang, options = {}) => {
     return;
   }
   const prefix = document.settings.showBranding || format === "csv" ? "PlanIt-" : "";
-  const fileName = `${prefix}${document.title.replace(/[<>:"/\\|?*\u0000-\u001f]/g, "_").slice(0, 80)}.${format}`;
+  const safeBaseName = document.title.replace(/[<>:"/\\|?*\u0000-\u001f]/g, "_").replace(/^\.+/, "_").slice(0, 80) || "schedule";
+  const fileName = `${prefix}${safeBaseName}.${format}`;
   if (format === "pdf") {
     await exportSchedulePdf(document, fileName);
     return;

@@ -1,4 +1,4 @@
-import React, { useCallback, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Platform, StyleSheet, Text, View } from "react-native";
 import { useFocusEffect, useNavigation, usePreventRemove } from "@react-navigation/native";
 import { Bell, BellSlash, CalendarDots, Clock, SignIn, Timer } from "phosphor-react-native";
@@ -8,14 +8,15 @@ import { useSettingsPresentation } from "../../../layouts/SettingsPresentationCo
 import AppButton from "../../../components/ui/AppButton";
 import AppSwitch from "../../../components/ui/AppSwitch";
 import DateTimePicker from "../../../components/ui/AppDateTimePicker";
+import { dateToTimeString, timeStringToDate } from "../../../components/ui/TimeFieldPicker";
 import WebTimePicker from "../../../components/ui/WebTimePicker";
 import TabSwitcher from "../../../components/ui/TabSwitcher";
 import SettingsGroup from "../../../components/ui/SettingsKit/SettingsGroup";
 import SettingsRow from "../../../components/ui/SettingsKit/SettingsRow";
 import { useScheduleActions, useScheduleData } from "../../../context/ScheduleProvider";
+import useAppTheme from "../../../hooks/useAppTheme";
 import useNotificationAccess from "../../../hooks/useNotificationAccess";
-import { DAILY_SUMMARY_DAYS, NOTIFICATION_TYPES } from "../../../config/notificationTypes";
-import themes from "../../../config/themes";
+import { DAILY_SUMMARY_DAYS, DEFAULT_DAILY_SUMMARY, NOTIFICATION_TYPES } from "../../../config/notificationTypes";
 import { RADIUS, TYPE } from "../../../config/uiTokens";
 import {
   areNotificationPreferencesEqual,
@@ -32,32 +33,23 @@ import { triggerHaptic } from "../../../utils/haptics";
 const isWeb = Platform.OS === "web";
 const isAndroid = Platform.OS === "android";
 
-const timeToDate = (time) => {
-  const [hours, minutes] = time.split(":").map(Number);
-  const date = new Date();
-  date.setHours(hours, minutes, 0, 0);
-  return date;
-};
-
-const dateToTime = (date) => (
-  `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`
-);
-
 export default function NotificationsScreen() {
   const navigation = useNavigation();
-  const { embedded, registerUnsavedChanges, warnUnsavedChanges } = useSettingsPresentation();
+  const { embedded, dialog, registerUnsavedChanges, warnUnsavedChanges } = useSettingsPresentation();
   const { user, global, lang, schedule } = useScheduleData();
   const { setGlobalDraft } = useScheduleActions();
   const { permission, enableNotifications, openSystemSettings } = useNotificationAccess();
   const [androidTimePickerOpen, setAndroidTimePickerOpen] = useState(false);
-  // Edits stay here until saved from the changes bar; nothing reaches the schedule or other devices before.
+  // Wide settings dialogs stage edits in the changes bar; phones and narrow screens auto-save immediately.
+  const usesChangesBar = !!dialog;
   const [draft, setDraft] = useState(null);
 
-  const [mode, accent] = global?.theme || ["light", "blue"];
-  const themeColors = themes.getColors(mode, accent);
+  const { colors: themeColors } = useAppTheme();
+  const pendingToggle = useRef(null);
+  useEffect(() => () => { pendingToggle.current = null; }, []);
   const savedPreferences = global?.notificationPreferences;
-  const preferences = draft ?? savedPreferences;
-  const hasUnsavedChanges = draft !== null;
+  const preferences = usesChangesBar ? (draft ?? savedPreferences) : savedPreferences;
+  const hasUnsavedChanges = usesChangesBar && draft !== null;
   const remindersEnabled = isNotificationTypeEnabled(preferences, NOTIFICATION_TYPES.LESSON_REMINDER);
   const summaryEnabled = isNotificationTypeEnabled(preferences, NOTIFICATION_TYPES.DAILY_SUMMARY);
   const loginAlertsEnabled = isNotificationTypeEnabled(preferences, NOTIFICATION_TYPES.ACCOUNT_LOGIN);
@@ -66,11 +58,19 @@ export default function NotificationsScreen() {
   const blocked = permission?.status === "denied" || permission?.status === "undetermined";
 
   const updatePreferences = useCallback((update) => {
+    if (!usesChangesBar) {
+      setGlobalDraft((previous) => {
+        const current = previous?.notificationPreferences;
+        const next = update(current);
+        return areNotificationPreferencesEqual(next, current) ? previous : { ...previous, notificationPreferences: next };
+      });
+      return;
+    }
     setDraft((current) => {
       const next = update(current ?? savedPreferences);
       return areNotificationPreferencesEqual(next, savedPreferences) ? null : next;
     });
-  }, [savedPreferences]);
+  }, [savedPreferences, setGlobalDraft, usesChangesBar]);
 
   const resetChanges = useCallback(() => setDraft(null), []);
   const saveChanges = useRef(null);
@@ -88,7 +88,17 @@ export default function NotificationsScreen() {
   }, [hasUnsavedChanges, registerUnsavedChanges, resetChanges]));
 
   const toggleType = useCallback(async (type, enabled) => {
-    if (enabled && !await enableNotifications()) return;
+    if (enabled) {
+      if (pendingToggle.current) return;
+      const request = Symbol();
+      pendingToggle.current = request;
+      try {
+        const allowed = await enableNotifications();
+        if (pendingToggle.current !== request || !allowed) return;
+      } finally {
+        if (pendingToggle.current === request) pendingToggle.current = null;
+      }
+    }
     triggerHaptic(enabled ? "toggleOn" : "toggleOff");
     updatePreferences((current) => setNotificationTypeEnabled(current, type, enabled));
   }, [enableNotifications, updatePreferences]);
@@ -147,12 +157,15 @@ export default function NotificationsScreen() {
     if (Platform.OS === "ios") {
       return (
         <DateTimePicker
-          value={timeToDate(summary.time)}
+          value={timeStringToDate(summary.time, DEFAULT_DAILY_SUMMARY.time)}
           mode="time"
           display="compact"
           is24Hour
           accessibilityLabel={t("settings.notifications.summary_time", lang)}
-          onChange={(_event, selected) => { if (selected) updateSummary({ time: dateToTime(selected) }); }}
+          onChange={(_, selected) => {
+            const time = dateToTimeString(selected);
+            if (time !== null) updateSummary({ time });
+          }}
         />
       );
     }
@@ -257,12 +270,13 @@ export default function NotificationsScreen() {
 
       {androidTimePickerOpen && (
         <DateTimePicker
-          value={timeToDate(summary.time)}
+          value={timeStringToDate(summary.time, DEFAULT_DAILY_SUMMARY.time)}
           mode="time"
           is24Hour
           onChange={(event, selected) => {
             setAndroidTimePickerOpen(false);
-            if (event.type === "set" && selected) updateSummary({ time: dateToTime(selected) });
+            const time = dateToTimeString(selected);
+            if (event.type === "set" && time !== null) updateSummary({ time });
           }}
         />
       )}

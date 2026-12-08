@@ -67,6 +67,7 @@ test('device screen groups sessions and preserves the current device; subscripti
     '../../../../layouts/SettingsScreenLayout': 'Layout',
     '../../../../config/firebase': {},
     '../../../../config/themes': { getColors: () => ({}), accentColors: { red: 'red' } },
+    '../../../../hooks/useAppTheme': () => ({ colors: {}, mode: 'light', colorScheme: 'light' }),
     '../../../../utils/i18n': load('src/utils/i18n.js'),
     '../../../../components/ui/MorphingLoader': 'Loader',
     '../../../../components/ui/AppButton': (props) => React.createElement('Button', props, React.createElement('Text', null, props.label)),

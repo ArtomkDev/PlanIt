@@ -6,7 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import AppBlur from './AppBlur';
 import AppButton from './AppButton';
 import AppToolbar from './AppToolbar';
-import themes from '../../config/themes';
+import useAppTheme from '../../hooks/useAppTheme';
 import { useScheduleData } from '../../context/ScheduleProvider';
 import { triggerHaptic } from '../../utils/haptics';
 import { t } from '../../utils/i18n';
@@ -18,11 +18,10 @@ export default function SettingsHeader({
 }) {
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
-  const { global, lang } = useScheduleData();
+  const { lang } = useScheduleData();
   const reduceMotion = useReducedMotionPreference();
   
-  const [mode, accent] = global?.theme || ['light', 'blue'];
-  const themeColors = themes.getColors(mode, accent);
+  const { colors: themeColors } = useAppTheme();
 
   const CONTENT_HEIGHT = SETTINGS_HEADER_BODY_HEIGHT;
   const HEADER_HEIGHT = getSettingsHeaderHeight(insets.top);
@@ -46,52 +45,79 @@ export default function SettingsHeader({
   }) : 0;
 
   const [displayedSubTitle, setDisplayedSubTitle] = useState(subTitle || "");
+  const displayedSubTitleRef = useRef(subTitle || "");
   const prevIndexRef = useRef(subTitleIndex);
   
   const textFade = useRef(new Animated.Value(1)).current;
   const textTranslate = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
-    if (subTitle && subTitle !== displayedSubTitle) {
-      if (reduceMotion) {
-        textFade.stopAnimation();
-        textTranslate.stopAnimation();
-        textFade.setValue(1);
-        textTranslate.setValue(0);
-        setDisplayedSubTitle(subTitle || "");
-        prevIndexRef.current = subTitleIndex;
-        return;
-      }
+    if (!subTitle || subTitle === displayedSubTitleRef.current) return undefined;
 
-      const isScrollingDown = subTitleIndex > prevIndexRef.current;
-      const exitTo = isScrollingDown ? -15 : 15;
-      const enterFrom = isScrollingDown ? 15 : -15;
-
+    if (reduceMotion) {
       textFade.stopAnimation();
       textTranslate.stopAnimation();
-
-      Animated.parallel([
-        Animated.timing(textFade, { toValue: 0, duration: 100, useNativeDriver: Platform.OS !== 'web' }),
-        Animated.timing(textTranslate, { toValue: exitTo, duration: 100, useNativeDriver: Platform.OS !== 'web' }),
-      ]).start(({ finished }) => {
-        if (!finished) return;
-        setDisplayedSubTitle(subTitle || "");
-        textTranslate.setValue(enterFrom); 
-        Animated.parallel([
-          Animated.timing(textFade, { toValue: 1, duration: 150, useNativeDriver: Platform.OS !== 'web' }),
-          Animated.timing(textTranslate, { toValue: 0, duration: 150, useNativeDriver: Platform.OS !== 'web' }),
-        ]).start();
-      });
-
+      textFade.setValue(1);
+      textTranslate.setValue(0);
+      displayedSubTitleRef.current = subTitle || "";
+      setDisplayedSubTitle(subTitle || "");
       prevIndexRef.current = subTitleIndex;
+      return undefined;
     }
-  }, [displayedSubTitle, reduceMotion, subTitle, subTitleIndex, textFade, textTranslate]);
+
+    let cancelled = false;
+    let enterAnim = null;
+    const isScrollingDown = subTitleIndex > prevIndexRef.current;
+    const exitTo = isScrollingDown ? -15 : 15;
+    const enterFrom = isScrollingDown ? 15 : -15;
+
+    textFade.stopAnimation();
+    textTranslate.stopAnimation();
+
+    const exitAnim = Animated.parallel([
+      Animated.timing(textFade, { toValue: 0, duration: 100, useNativeDriver: Platform.OS !== 'web' }),
+      Animated.timing(textTranslate, { toValue: exitTo, duration: 100, useNativeDriver: Platform.OS !== 'web' }),
+    ]);
+
+    exitAnim.start(({ finished }) => {
+      if (cancelled || !finished) return;
+      displayedSubTitleRef.current = subTitle || "";
+      setDisplayedSubTitle(subTitle || "");
+      textTranslate.setValue(enterFrom);
+      enterAnim = Animated.parallel([
+        Animated.timing(textFade, { toValue: 1, duration: 150, useNativeDriver: Platform.OS !== 'web' }),
+        Animated.timing(textTranslate, { toValue: 0, duration: 150, useNativeDriver: Platform.OS !== 'web' }),
+      ]);
+      enterAnim.start();
+    });
+
+    prevIndexRef.current = subTitleIndex;
+    return () => {
+      cancelled = true;
+      exitAnim.stop();
+      enterAnim?.stop();
+    };
+  }, [reduceMotion, subTitle, subTitleIndex, textFade, textTranslate]);
 
   const combinedOpacity = Animated.multiply(subTitleScrollOpacity, textFade);
   const combinedTranslateY = Animated.add(subTitleScrollTranslateY, textTranslate);
 
   const canGoBack = navigation.canGoBack();
   const shouldShowBack = canGoBack && showBackButton;
+  const [leftWidth, setLeftWidth] = useState(0);
+  const [rightWidth, setRightWidth] = useState(0);
+
+  useEffect(() => {
+    if (!shouldShowBack) setLeftWidth(0);
+  }, [shouldShowBack]);
+
+  useEffect(() => {
+    if (!rightButton) setRightWidth(0);
+  }, [rightButton]);
+
+  const effectiveLeftWidth = shouldShowBack ? Math.max(leftWidth, 44) : 0;
+  const effectiveRightWidth = rightButton ? Math.max(rightWidth, 44) : 0;
+  const titleSideInset = Math.max(effectiveLeftWidth, effectiveRightWidth) + 12;
 
   const handleGoBack = () => {
     triggerHaptic("navigateBack");
@@ -127,7 +153,13 @@ export default function SettingsHeader({
 
       <View style={[styles.content, { height: CONTENT_HEIGHT }]}>
         
-        <View style={styles.leftContainer}>
+        <View
+          style={styles.leftContainer}
+          onLayout={(event) => {
+            const measured = Math.ceil(event.nativeEvent.layout.width);
+            if (Math.abs(measured - leftWidth) > 1) setLeftWidth(measured);
+          }}
+        >
           {shouldShowBack && (
             <TouchableOpacity
               accessibilityRole="button"
@@ -140,7 +172,14 @@ export default function SettingsHeader({
           )}
         </View>
 
-        <View style={[styles.titleContainer, !subTitle && { paddingBottom: 0, paddingTop: 0 }]}>
+        <View
+          pointerEvents="none"
+          style={[
+            styles.titleContainer,
+            { left: titleSideInset, right: titleSideInset },
+            !subTitle && { paddingBottom: 0, paddingTop: 0 },
+          ]}
+        >
           <Text accessibilityRole="header" style={[styles.mainTitle, { color: themeColors.textColor, marginBottom: subTitle ? 2 : 0 }]} numberOfLines={1}>
             {title}
           </Text>
@@ -162,7 +201,13 @@ export default function SettingsHeader({
           )}
         </View>
 
-        <View style={styles.rightContainer}>
+        <View
+          style={styles.rightContainer}
+          onLayout={(event) => {
+            const measured = Math.ceil(event.nativeEvent.layout.width);
+            if (Math.abs(measured - rightWidth) > 1) setRightWidth(measured);
+          }}
+        >
           {rightButton}
         </View>
         
@@ -189,7 +234,7 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
+    justifyContent: 'space-between',
     paddingHorizontal: 8,
   },
   leftContainer: { 
@@ -205,9 +250,10 @@ const styles = StyleSheet.create({
     zIndex: 2 
   },
   titleContainer: {
-    flex: 1,
-    minWidth: 0,
-    paddingHorizontal: 8,
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    paddingHorizontal: 4,
     alignItems: 'center',
     justifyContent: 'center',
     flexDirection: 'column', 

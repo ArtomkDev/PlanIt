@@ -12,7 +12,7 @@ import Animated, {
 import useReducedMotionPreference from "../../../hooks/useReducedMotionPreference";
 import {
   createDayWindow, prepareDayWindow, settleDayWindow, normalizeCalendarDate, getCalendarDayNumber,
-  isRequiredDayPosition,
+  isRequiredDayPosition, isUrgentDayPosition,
 } from "../dayNavigation";
 
 const IDLE = 0;
@@ -29,8 +29,11 @@ const TRACK_PAGES = DAY_BUFFER_RADIUS * 2 + 1;
 // their native views once idle: every mounted view costs layout and ads SDK
 // viewability walks, and gestures can only reach required pages.
 const CONTENT_RELEASE_DELAY = 1500;
+// A commit mounts only the days one swipe away. The two-day and week neighbours follow once the pager is idle,
+// so a swipe does not mount several days of lesson cards while the next one starts.
+const CONTENT_PRELOAD_DELAY = 250;
 
-const PagerPage = memo(function PagerPage({ page, width, phase, moving, center, active, retained, renderDay, onPageLayout, weekTransition, weekProgress }) {
+const PagerPage = memo(function PagerPage({ page, width, phase, moving, center, active, retained, urgent, renderDay, onPageLayout, weekTransition, weekProgress }) {
   const { position, timestamp } = page;
   const day = getCalendarDayNumber(timestamp);
   const [decorationsReady, setDecorationsReady] = useState(false);
@@ -39,23 +42,36 @@ const PagerPage = memo(function PagerPage({ page, width, phase, moving, center, 
     clearTimeout(decorationsTimeout.current);
     if (idle) decorationsTimeout.current = setTimeout(() => setDecorationsReady(true), 140);
   }, []);
-  const [contentReleased, setContentReleased] = useState(!retained);
+  const [contentShown, setContentShown] = useState(urgent);
+  if (urgent && !contentShown) setContentShown(true);
   useAnimatedReaction(
     () => decorationsReady ? null : phase.value === IDLE && center.value === position,
     (next, previous) => { if (next !== null && next !== previous) runOnJS(prepareDecorations)(next); },
   );
+  // A week swipe that starts before the idle preload still brings in its day with the classes.
+  useAnimatedReaction(
+    () => !contentShown && retained && !!weekTransition?.value.active && (day - weekTransition.value.origin) % 7 === 0,
+    (needed, previous) => { if (needed && !previous) runOnJS(setContentShown)(true); },
+    [contentShown, retained],
+  );
   useEffect(() => () => clearTimeout(decorationsTimeout.current), []);
   useEffect(() => {
+    if (urgent) return undefined;
+    let timeout;
     if (retained) {
-      setContentReleased(false);
-      return undefined;
+      const preload = () => {
+        if (moving.value) timeout = setTimeout(preload, CONTENT_PRELOAD_DELAY);
+        else setContentShown(true);
+      };
+      timeout = setTimeout(preload, CONTENT_PRELOAD_DELAY);
+    } else {
+      timeout = setTimeout(() => {
+        setContentShown(false);
+        setDecorationsReady(false);
+      }, CONTENT_RELEASE_DELAY);
     }
-    const timeout = setTimeout(() => {
-      setContentReleased(true);
-      setDecorationsReady(false);
-    }, CONTENT_RELEASE_DELAY);
     return () => clearTimeout(timeout);
-  }, [retained]);
+  }, [moving, retained, urgent]);
   const date = useMemo(() => new Date(timestamp), [timestamp]);
   const style = useAnimatedStyle(() => {
     if (weekTransition?.value.active) {
@@ -80,7 +96,7 @@ const PagerPage = memo(function PagerPage({ page, width, phase, moving, center, 
       aria-hidden={!active}
       {...(Platform.OS === "web" ? { inert: !active } : {})}
     >
-      {retained || !contentReleased ? renderDay(date, decorationsReady, moving) : null}
+      {urgent || contentShown ? renderDay(date, decorationsReady, moving) : null}
     </Animated.View>
   );
 });
@@ -176,7 +192,7 @@ const DayPager = memo(forwardRef(function DayPager({ date, onDateChange, renderD
 
   useAnimatedReaction(
     () => weekTransition?.value.active && weekTransition.value.id !== readyWeekId.value
-      && (phase.value === IDLE || phase.value === SETTLING)
+      && phase.value === IDLE
       ? weekTransition.value : null,
     (next) => {
       if (!next) return;
@@ -283,7 +299,8 @@ const DayPager = memo(forwardRef(function DayPager({ date, onDateChange, renderD
       handledCommand.value = next.id;
       pendingSteps.value = 0;
       const prepared = mountedPages.value.find((page) => page.timestamp === next.timestamp);
-      if (prepared && Math.abs(prepared.position - center.value) <= DAY_BUFFER_RADIUS) {
+      // Only immediate neighbours are guaranteed to have their content mounted before idle preload.
+      if (prepared && Math.abs(prepared.position - center.value) <= 1) {
         if (prepared.position !== center.value) animateTo(prepared.position, next.animated, false);
         return;
       }
@@ -470,6 +487,7 @@ const DayPager = memo(forwardRef(function DayPager({ date, onDateChange, renderD
               center={center}
               active={page.position === window.center}
               retained={isRequiredDayPosition(window, page.position)}
+              urgent={isUrgentDayPosition(window, page.position)}
               renderDay={renderDay}
               onPageLayout={handlePageLayout}
               weekTransition={weekTransition}

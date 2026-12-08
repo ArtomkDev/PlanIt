@@ -4,6 +4,8 @@ const Module = require('node:module');
 const path = require('node:path');
 const test = require('node:test');
 const babel = require('@babel/core');
+const React = require('react');
+const { act, create } = require('react-test-renderer');
 
 const compileWithMocks = (filename, mocks) => {
   const source = fs.readFileSync(filename, 'utf8');
@@ -64,6 +66,138 @@ test('installation id is random, persistent, and independent of the account id',
   assert.equal(storage.get('planit_installation_id_v1'), first);
 });
 
+test('email-change revocation includes devices registered after the inactivity scan', async t => {
+  t.mock.method(global, 'fetch', async () => ({ ok: true, json: async () => ({ ip: '203.0.113.1' }) }));
+  const currentId = 'installation-12345678';
+  const devicesPath = 'users/owner/devices';
+  const userPath = 'users/owner';
+  const deleted = Symbol('delete');
+  const now = Date.now();
+  const old = now - 181 * 24 * 60 * 60 * 1000;
+
+  for (const { pendingEmail, failExpiry } of [
+    { pendingEmail: null },
+    { pendingEmail: 'TARGET@example.com' },
+    { pendingEmail: 'TARGET@example.com', failExpiry: true },
+  ]) {
+    const devices = new Map([
+      [currentId, { status: 'active', lastSeenAt: old }],
+      ['stale', { status: 'active', lastSeenAt: old }],
+      ['recent', { lastLogin: now }],
+      ['revoked', { status: 'revoked', lastSeenAt: old }],
+    ]);
+    const revoked = [];
+    let scans = 0;
+    let clearedEmail = false;
+    const ref = (_db, ...segments) => segments.join('/');
+    const { exports: service } = compileWithMocks(path.resolve(__dirname, '../src/utils/deviceService.js'), new Map([
+      ['firebase/firestore', {
+        doc: ref, collection: ref, deleteField: () => deleted,
+        serverTimestamp: () => now, Timestamp: { now: () => now },
+        getDoc: async path => {
+          if (path === userPath) {
+            assert.equal(scans, 1);
+            devices.set('just-registered', { status: 'active', lastSeenAt: now });
+          }
+          const data = path === userPath ? { pendingEmail } : devices.get(currentId);
+          return { exists: () => true, data: () => data };
+        },
+        getDocs: async path => {
+          assert.equal(path, devicesPath);
+          scans++;
+          return { docs: Array.from(devices, ([id, device]) => {
+            const data = { ...device };
+            return { id, ref: id, data: () => data };
+          }) };
+        },
+        setDoc: async (path, patch) => {
+          if (path === userPath) {
+            clearedEmail = patch.pendingEmail === deleted;
+            assert.equal(devices.get('just-registered').status, 'revoked');
+          } else assert.equal(path, `${devicesPath}/${currentId}`);
+        },
+        writeBatch: () => {
+          const writes = [];
+          return {
+            set: (id, patch) => writes.push([id, patch]),
+            commit: async () => {
+              if (failExpiry && writes[0][1].revokedReason === 'inactivity') throw new Error('Expiry failed');
+              for (const [id, patch] of writes) {
+                devices.set(id, { ...devices.get(id), ...patch });
+                revoked.push([id, patch.status, patch.revokedReason]);
+              }
+            },
+          };
+        },
+      }],
+      ['../config/firebase', { db: {}, auth: { currentUser: { email: 'target@example.com' } } }],
+      ['@react-native-async-storage/async-storage', { getItem: async () => currentId }],
+      ['expo-device', {}], ['expo-crypto', {}], ['react-native', { Platform: { OS: 'ios' } }],
+      ['firebase/auth', {}],
+      ['../services/notificationService', {
+        getUserNotificationContext: async () => ({}), getCurrentDevicePushRegistration: async () => null,
+      }],
+      ['./notificationPreferences', { hasEnabledNotificationType: () => false }],
+      ['./i18n', { normalizeLanguage: () => 'en' }], ['./storage', { getDevicePrefs: async () => ({}) }],
+    ]));
+
+    await service.registerDevice('owner');
+    assert.equal(scans, pendingEmail ? 2 : 1);
+    assert.equal(clearedEmail, !!pendingEmail);
+    assert.deepEqual(revoked, [
+      failExpiry ? ['stale', 'revoked', 'email_change'] : ['stale', 'expired', 'inactivity'],
+      ...(pendingEmail ? [['recent', 'revoked', 'email_change'], ['just-registered', 'revoked', 'email_change']] : []),
+    ]);
+  }
+});
+
+test('transient storage read failure does not overwrite an existing installation id', async () => {
+  const filename = path.resolve(__dirname, '../src/utils/deviceService.js');
+  const existingId = '12345678-1234-4123-8123-123456789abc';
+  const storage = new Map([['planit_installation_id_v1', existingId]]);
+  let failReads = true;
+  let writeCount = 0;
+  const asyncStorage = {
+    getItem: async (key) => {
+      if (failReads) throw new Error('Storage temporarily unavailable');
+      return storage.get(key) || null;
+    },
+    setItem: async (key, value) => {
+      writeCount += 1;
+      storage.set(key, value);
+    },
+  };
+  const { exports: deviceService } = compileWithMocks(filename, new Map([
+    ['firebase/firestore', {}],
+    ['../config/firebase', { db: {}, auth: {} }],
+    ['./storage', { getDevicePrefs: async () => ({}) }],
+    ['@react-native-async-storage/async-storage', { __esModule: true, default: asyncStorage }],
+    ['expo-device', { modelName: 'Same Phone', brand: 'Brand', deviceName: 'Phone' }],
+    ['react-native', { Platform: { OS: 'ios' } }],
+    ['expo-crypto', {
+      randomUUID: () => '99999999-9999-4999-8999-999999999999',
+      CryptoDigestAlgorithm: { SHA256: 'SHA-256' },
+      digestStringAsync: async () => 'fallback',
+    }],
+    ['firebase/auth', { signOut: async () => {} }],
+    ['../services/notificationService', {
+      createLoginNotification: async () => {},
+      getCurrentDevicePushRegistration: async () => null,
+      getUserNotificationContext: async () => ({ notificationPreferences: {}, language: 'en' }),
+      syncDevicePushRegistration: async () => null,
+    }],
+    ['./notificationPreferences', { hasEnabledNotificationType: () => false }],
+  ]));
+
+  await assert.rejects(() => deviceService.getDeviceId(), /Storage temporarily unavailable/);
+  assert.equal(writeCount, 0);
+  assert.equal(storage.get('planit_installation_id_v1'), existingId);
+
+  failReads = false;
+  assert.equal(await deviceService.getDeviceId(), existingId);
+  assert.equal(writeCount, 0);
+});
+
 class FakeTimestamp {
   constructor(ms) {
     this.ms = ms;
@@ -88,6 +222,18 @@ const i18n = compileWithMocks(path.resolve(__dirname, '../src/utils/i18n.js'), n
 ])).exports;
 
 const notificationTypes = compileWithMocks(path.resolve(__dirname, '../src/config/notificationTypes.js'), new Map()).exports;
+const scheduleTime = compileWithMocks(path.resolve(__dirname, '../src/utils/scheduleTime.js'), new Map()).exports;
+
+test('timestamp conversion retains epoch values and rejects invalid dates', () => {
+  const { timestampToMs } = scheduleTime;
+  for (const value of [0, new Date(0), { seconds: 0 }, { toMillis: () => 0 }, '1970-01-01T00:00:00Z']) {
+    assert.equal(timestampToMs(value), 0);
+  }
+  for (const value of [null, NaN, Number.MAX_VALUE, new Date(NaN), { toMillis: () => Infinity }, 'invalid']) {
+    assert.equal(timestampToMs(value), null);
+  }
+});
+
 const notificationPreferences = compileWithMocks(path.resolve(__dirname, '../src/utils/notificationPreferences.js'), new Map([
   ['../config/notificationTypes', notificationTypes],
 ])).exports;
@@ -176,7 +322,7 @@ test('widget push registration updates only an active current installation and d
   assert.equal(writes.length, 2);
 });
 
-const loadNotificationService = () => {
+const loadNotificationService = ({ serverTimestamp } = {}) => {
   const filename = path.resolve(__dirname, '../src/services/notificationService.js');
   const committedBatches = [];
   const addedDocuments = [];
@@ -185,6 +331,7 @@ const loadNotificationService = () => {
 
   const firestore = {
     Timestamp: FakeTimestamp,
+    serverTimestamp,
     addDoc: async (_collection, data) => {
       addedDocuments.push(data);
       return { id: `notification-${addedDocuments.length}` };
@@ -228,7 +375,7 @@ const loadNotificationService = () => {
     ['firebase/firestore', firestore],
     ['../config/firebase', { db: {} }],
     ['../utils/i18n', i18n],
-    ['../utils/scheduleTime', { buildLessonOccurrences: () => [] }],
+    ['../utils/scheduleTime', { ...scheduleTime, buildLessonOccurrences: () => [] }],
     ['../utils/reminderSettings', {
       normalizeScheduleReminder: () => ({ enabled: false }),
       normalizeSubjectReminder: () => null,
@@ -286,6 +433,24 @@ test('login notifications have a 90-day expiry and discard arbitrary metadata', 
   assert.equal(stored.readAt, null);
 });
 
+test('notification creation and read updates write server timestamps', async () => {
+  const timestamp = { type: 'serverTimestamp' };
+  const { service, addedDocuments, getDocsHandlers, committedBatches } = loadNotificationService({
+    serverTimestamp: () => timestamp,
+  });
+  const notification = await service.createLoginNotification('user-1', {
+    lang: 'en', notificationPreferences: { pushByType: { account_login: false } },
+  });
+  assert.equal(addedDocuments[0].createdAt, timestamp);
+  assert.equal(notification.expiresAt.toMillis() - notification.createdAt.toMillis(), 90 * 24 * 60 * 60 * 1000);
+
+  await service.markNotificationAsRead('user-1', notification.id);
+  getDocsHandlers.push(() => snapshotWith(1));
+  await service.markAllNotificationsAsRead('user-1');
+  assert.equal(committedBatches.length, 2);
+  assert.ok(committedBatches.flat().every(({ data }) => data.readAt === timestamp));
+});
+
 function reminderEnvironment(options = {}) {
   const values = new Map();
   const scheduled = new Map();
@@ -309,8 +474,8 @@ function reminderEnvironment(options = {}) {
     ['expo', { isRunningInExpoGo: () => false }],
     ['expo-constants', {}], ['firebase/firestore', {}], ['../config/firebase', {}],
     ['../utils/i18n', i18n],
-    ['../utils/reminderSettings', { normalizeScheduleReminder: () => ({ enabled: true, minutesBefore: options.minutesBefore ?? 5 }), normalizeSubjectReminder: () => null }],
-    ['../utils/scheduleTime', { buildLessonOccurrences: () => options.occurrences || Array.from({ length: options.count || 1 }, (_, index) => {
+    ['../utils/reminderSettings', { normalizeScheduleReminder: () => ({ enabled: true, minutesBefore: options.minutesBefore ?? 5 }), normalizeSubjectReminder: value => value || null }],
+    ['../utils/scheduleTime', { ...scheduleTime, buildLessonOccurrences: () => options.occurrences || Array.from({ length: options.count || 1 }, (_, index) => {
       const startAt = new Date(firstStart + 3600000 * index);
       const date = new Date(startAt);
       date.setHours(0, 0, 0, 0);
@@ -341,7 +506,7 @@ function reminderEnvironment(options = {}) {
         scheduled.delete(id);
       },
       cancelAllScheduledNotificationsAsync: async () => scheduled.clear(),
-      dismissAllNotificationsAsync: async () => {},
+      dismissAllNotificationsAsync: options.dismissAllNotifications || (async () => {}),
     }],
   ]));
   return {
@@ -432,6 +597,19 @@ test('local notifications stay under the iOS pending limit, earliest first', asy
   const fireTimes = env.dispatches.map((request) => request.trigger.date.getTime());
   assert.equal(env.scheduled.size, 60);
   assert.deepEqual(fireTimes, [...fireTimes].sort((left, right) => left - right));
+});
+
+test('the notification cap keeps the earliest reminder even when its class starts later', () => {
+  const first = occurrenceAt(1, '11:30', '12:15', 'Algebra');
+  const later = occurrenceAt(2, '08:00', '08:45', 'Biology');
+  later.subject.reminder = { enabled: true, minutesBefore: 24 * 60 };
+  const env = reminderEnvironment({ occurrences: [first, later] });
+  const requests = env.service.buildScheduleNotificationRequests({ id: 'one' }, {
+    now: dayAt(0, '00:00'), maxNotifications: 1,
+  });
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].content.data.subject, 'Biology');
+  assert.equal(requests[0].trigger.date.getTime(), later.startAt.getTime() - 24 * 60 * 60 * 1000);
 });
 
 test('turning a type off cancels its pending notifications', async () => {
@@ -635,6 +813,82 @@ test('the notification center records reminders when they come due and never inv
   await env.service.cancelScheduleNotifications('one');
   assert.deepEqual(feeds.at(-1).upcoming, [], 'switching schedules drops what the old one would announce');
   assert.equal(feeds.at(-1).delivered.length, 1);
+});
+
+test('clearing local notifications removes history for current and newly mounted listeners', async () => {
+  let finishDismissal;
+  const dismissing = new Promise(resolve => { finishDismissal = resolve; });
+  const { service, values } = reminderEnvironment({
+    occurrences: [occurrenceAt(1, '09:00', '10:30', 'Biology')],
+    dismissAllNotifications: () => dismissing,
+  });
+  const emptyFeed = { upcoming: [], delivered: [] };
+  const oldFeeds = [];
+  const nextFeeds = [];
+  const unsubscribeOld = service.subscribeToNotificationFeed(feed => oldFeeds.push(feed));
+  await service.reconcileScheduleNotifications({ id: 'one' }, { now: dayAt(0, '12:00') });
+  await service.refreshNotificationFeed({ now: dayAt(1, '08:59') });
+  assert.equal(oldFeeds.at(-1).delivered.length, 1);
+
+  const clearing = service.clearAllLocalNotifications();
+  try {
+    assert.deepEqual(oldFeeds.at(-1), emptyFeed);
+    unsubscribeOld();
+    const unsubscribeNext = service.subscribeToNotificationFeed(feed => nextFeeds.push(feed));
+    try {
+      await new Promise(resolve => setImmediate(resolve));
+      assert.ok(nextFeeds.every(feed => feed.delivered.length === 0));
+      finishDismissal();
+      await clearing;
+      await service.refreshNotificationFeed();
+      assert.ok(nextFeeds.length > 0);
+      assert.ok(nextFeeds.every(feed => feed.delivered.length === 0 && feed.upcoming.length === 0));
+      assert.equal(values.has('planit_notification_feed_v1'), false);
+    } finally {
+      unsubscribeNext();
+    }
+  } finally {
+    finishDismissal();
+    await clearing;
+  }
+});
+
+test('the local feed hook drops its cached history after the last consumer unmounts', async t => {
+  const originalActEnvironment = global.IS_REACT_ACT_ENVIRONMENT;
+  global.IS_REACT_ACT_ENVIRONMENT = true;
+  let tree;
+  t.after(async () => {
+    await act(async () => tree?.unmount());
+    global.IS_REACT_ACT_ENVIRONMENT = originalActEnvironment;
+  });
+
+  const listeners = new Set();
+  const { exports: { default: useNotifications } } = compileWithMocks(path.resolve(__dirname, '../src/hooks/useNotifications.js'), new Map([
+    ['react-native', { AppState: { addEventListener: () => ({ remove() {} }) } }],
+    ['../context/ScheduleProvider', { useScheduleData: () => ({ guest: true }) }],
+    ['../services/notificationService', {
+      refreshNotificationFeed: async () => {},
+      subscribeToNotificationFeed: listener => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+    }],
+  ]));
+  const Probe = () => React.createElement('feed', { count: useNotifications().notifications.length });
+  const counts = () => tree.root.findAllByType('feed').map(probe => probe.props.count);
+  await act(async () => { tree = create(React.createElement(Probe)); });
+  await act(async () => {
+    for (const listener of listeners) listener({ upcoming: [], delivered: [{ id: 'previous' }] });
+  });
+  assert.deepEqual(counts(), [1]);
+  await act(async () => tree.unmount());
+  assert.equal(listeners.size, 0);
+
+  await act(async () => {
+    tree = create(React.createElement(React.Fragment, null, React.createElement(Probe), React.createElement(Probe)));
+  });
+  assert.equal(listeners.size, 1);
+  assert.deepEqual(counts(), [0, 0]);
 });
 
 test('notification preferences compare by meaning, not by stored shape', () => {

@@ -90,3 +90,10 @@ test('the receipt remains available for local cleanup after Auth and data are go
   assert.deepEqual(Object.keys(receipt).sort(), ['accepted', 'expiresAt']);
   assert.equal(state.completedAt, 'completed');
 });
+
+test('accountDeletion runtime dependency @google-cloud/storage is declared and resolvable', async () => {
+  const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+  assert.ok(pkg.dependencies?.['@google-cloud/storage'], '@google-cloud/storage must be a direct dependency');
+  const storageModule = await import('@google-cloud/storage');
+  assert.equal(typeof storageModule.Storage, 'function');
+});

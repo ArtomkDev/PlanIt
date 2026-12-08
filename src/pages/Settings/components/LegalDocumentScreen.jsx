@@ -3,6 +3,7 @@ import React from "react";
 import {
   Animated,
   Linking,
+  Platform,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -178,7 +179,7 @@ export default function LegalDocumentScreen() {
         ]}
         onScroll={Animated.event(
           [{ nativeEvent: { contentOffset: { y: scrollY } } }],
-          { useNativeDriver: true }
+          { useNativeDriver: Platform?.OS !== 'web' }
         )}
         scrollEventThrottle={16}
       >

@@ -1,11 +1,14 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, Pressable, StyleSheet } from 'react-native';
+import { View, Text, StyleSheet } from 'react-native';
+import SelectionButton from '../../../../../components/ui/SelectionButton';
 import TextInput from '../../../../../components/ui/AppTextInput';
 import { Plus, PencilSimple, Check, MagnifyingGlass, X, MinusCircle, ArrowsCounterClockwise } from 'phosphor-react-native';
 import AppButton from '../../../../../components/ui/AppButton';
 import { SheetFlatList, SheetScrollView } from '../../../../../components/ui/BottomSheet';
 import AppIconPickerGrid from '../../../../../components/ui/AppIconPickerGrid';
 import IconButton from '../../../../../components/ui/IconButton';
+import { getSafeBottomPadding } from '../../../../../config/layoutMetrics';
+import { useBottomSheetSurface } from '../../../../../context/BottomSheetSurfaceContext';
 import { useScheduleData } from '../../../../../context/ScheduleProvider';
 import { t } from '../../../../../utils/i18n';
 import { triggerHaptic } from '../../../../../utils/haptics';
@@ -15,6 +18,8 @@ const EMPTY_SELECTION = Object.freeze([]);
 
 export default function LessonEditorPickerScreen({ options, selectedValues = EMPTY_SELECTION, alreadySelected = EMPTY_SELECTION, multiSelect = false, onSave, onReset, onEdit, onAdd, themeColors, layout = 'list' }) {
   const { lang } = useScheduleData();
+  const { bottomInset } = useBottomSheetSurface();
+  const scrollBottomPadding = multiSelect ? 24 : getSafeBottomPadding(bottomInset, 24, 16);
   const [selected, setSelected] = useState([]);
   const [query, setQuery] = useState('');
   useEffect(() => { setSelected(Array.isArray(selectedValues) ? selectedValues : [selectedValues]); }, [selectedValues]);
@@ -42,19 +47,19 @@ export default function LessonEditorPickerScreen({ options, selectedValues = EMP
         ? renderAction(t('schedule.picker_screen.create_named', lang, { name: query.trim() }), Plus, () => onAdd(query.trim()))
         : renderAction(t('schedule.picker_screen.add_new', lang), Plus, () => onAdd()))}
     </View>}
-    {isGrid ? <SheetScrollView contentContainerStyle={styles.grid} keyboardShouldPersistTaps="handled">
+    {isGrid ? <SheetScrollView contentContainerStyle={[styles.grid, { paddingBottom: scrollBottomPadding }]} keyboardShouldPersistTaps="handled">
       <AppIconPickerGrid iconKeys={options.map(item => item.key).filter(key => key !== 'none')}
         selectedIcon={selected[0] === 'none' ? null : selected[0]} onSelect={key => select(key || 'none')}
         themeColors={themeColors} showNone={options.some(item => item.key === 'none')}
         noneAccessibilityLabel={t('schedule.icon_categories.none', lang)} accessibilityLabelPrefix={t('schedule.lesson_editor.choose_icon', lang)} />
     </SheetScrollView> : <SheetFlatList
-      data={filtered} keyExtractor={item => String(item.key)} contentContainerStyle={styles.list} keyboardShouldPersistTaps="handled"
+      data={filtered} keyExtractor={item => String(item.key)} contentContainerStyle={[styles.list, { paddingBottom: scrollBottomPadding }]} keyboardShouldPersistTaps="handled"
       renderItem={({ item }) => {
         const checked = selected.includes(item.key);
         const unavailable = alreadySelected.includes(item.key);
         const Icon = item.iconComponent;
         return <View style={[styles.option, { backgroundColor: themeColors.backgroundColor2, borderColor: checked ? themeColors.accentColor : themeColors.borderColor }]}>
-          <Pressable accessibilityRole={multiSelect ? 'checkbox' : 'radio'} accessibilityLabel={item.label}
+          <SelectionButton accessibilityRole={multiSelect ? 'checkbox' : 'radio'} accessibilityLabel={item.label}
             accessibilityState={{ checked, disabled: unavailable }} aria-checked={checked} aria-disabled={unavailable} disabled={unavailable}
             onPress={() => select(item.key)} onLongPress={onEdit ? () => onEdit(item.key) : undefined}
             style={({ pressed }) => [styles.optionMain, { opacity: unavailable ? 0.45 : pressed ? 0.65 : 1 }]}>
@@ -66,7 +71,7 @@ export default function LessonEditorPickerScreen({ options, selectedValues = EMP
             <View style={[styles.selection, { borderColor: checked ? themeColors.accentColor : themeColors.borderColor, backgroundColor: checked ? themeColors.accentColor : 'transparent' }]}>
               {checked && <Check size={14} color={themeColors.textOnAccent} weight="bold" />}
             </View>
-          </Pressable>
+          </SelectionButton>
           {onEdit && <IconButton icon={PencilSimple} iconColor={themeColors.accentTextColor} themeColors={themeColors} onPress={() => onEdit(item.key)} accessibilityLabel={`${t('common.edit', lang)}: ${item.label}`} />}
         </View>;
       }}

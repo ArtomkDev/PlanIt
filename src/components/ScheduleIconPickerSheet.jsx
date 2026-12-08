@@ -11,6 +11,7 @@ import ScheduleIcon from "./ScheduleIcon";
 import BottomSheet, { SheetScrollView } from "./ui/BottomSheet";
 import AppIconPickerGrid from "./ui/AppIconPickerGrid";
 import CloseButton from "./ui/CloseButton";
+import { getSafeBottomPadding, getSheetUsableHeight } from "../config/layoutMetrics";
 import { SURFACE } from "../config/uiTokens";
 import { useBottomSheetPresentation } from "../context/BottomSheetPresentationContext";
 import { triggerHaptic } from "../utils/haptics";
@@ -32,7 +33,11 @@ export default function ScheduleIconPickerSheet({
   const { height } = useWindowDimensions();
   const { usesDialogs } = useBottomSheetPresentation();
   const popover = usesDialogs && !!anchorRef;
-  const snapPoints = [Math.min(height * 0.68, 560), Math.min(height * 0.9, 760)];
+  const usable = getSheetUsableHeight(height, insets.top);
+  const snapPoints = popover
+    ? [Math.min(height * 0.68, 560), Math.min(height * 0.9, 760)]
+    : [Math.round(usable * 0.66), Math.round(usable * 0.94)];
+  const initialSnapIndex = popover ? 1 : 0;
 
   const handleClose = () => {
     triggerHaptic("sheetClose");
@@ -49,7 +54,7 @@ export default function ScheduleIconPickerSheet({
       visible={visible}
       onClose={handleClose}
       snapPoints={snapPoints}
-      initialSnapIndex={1}
+      initialSnapIndex={initialSnapIndex}
       maxWidth={640}
       anchorRef={anchorRef}
       popoverWidth={SURFACE.popoverWidth.lg}
@@ -58,7 +63,7 @@ export default function ScheduleIconPickerSheet({
       accessibilityLabel={t("settings.schedule_editor.choose_icon", lang)}
       closeAccessibilityLabel={t("common.close", lang)}
       testID="schedule-icon-picker-sheet"
-      contentStyle={popover ? styles.popoverContent : { paddingBottom: Math.max(insets.bottom, 16) }}
+      contentStyle={popover ? styles.popoverContent : undefined}
     >
       {!popover && <View style={styles.header}>
         <View style={styles.headerCopy}>
@@ -80,7 +85,7 @@ export default function ScheduleIconPickerSheet({
 
       <SheetScrollView
         style={popover ? styles.popoverList : styles.list}
-        contentContainerStyle={popover ? undefined : styles.listContent}
+        contentContainerStyle={popover ? undefined : [styles.listContent, { paddingBottom: getSafeBottomPadding(insets.bottom, 20, 16) }]}
         showsVerticalScrollIndicator={popover}
       >
         <AppIconPickerGrid

@@ -53,8 +53,10 @@ export const createScheduleSpreadsheet = async (document) => {
         return stringCell(ref, value, 7 + stripe);
       }
       if (column.key === "start" || column.key === "end") {
-        const [hours, minutes] = value.split(":").map(Number);
-        return numberCell(ref, (hours * 60 + minutes) / 1440, 5 + stripe);
+        const [hours, minutes] = String(value).split(":").map(Number);
+        if (Number.isFinite(hours) && Number.isFinite(minutes)) {
+          return numberCell(ref, (hours * 60 + minutes) / 1440, 5 + stripe);
+        }
       }
       return typeof value === "number" ? numberCell(ref, value, 3 + stripe) : stringCell(ref, value, column.key === "subject" ? 10 + stripe : 3 + stripe);
     });

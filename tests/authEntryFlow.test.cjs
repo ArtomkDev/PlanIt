@@ -69,7 +69,11 @@ for (const name of ['handleGoogleAuth', 'handleAppleAuth']) {
     const context = { disabled: false, busyRef: { current: false }, isExpoGo: false, Platform: { OS: 'web' },
       triggerHaptic() {}, setLoadingProvider() {}, isLinking: false, setManualLogin() {},
       onBeforeAuth: () => new Promise(resolve => { release = resolve; }),
-      GoogleAuthProvider: class {}, OAuthProvider: class {}, auth: {}, signInWithPopup: async () => { popups++; },
+      lang: 'en',
+      auth: { currentUser: null },
+      signInWithGoogleWeb: async () => { popups++; return { status: 'completed' }; },
+      signInWithAppleWeb: async () => { popups++; return { status: 'completed' }; },
+      isCancelledSocialAuthError: () => false,
       onAuthError: error => errors.push(error), onAuthSuccess() {} };
     const enter = socialHandler(name, context);
     const pending = enter();

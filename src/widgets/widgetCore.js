@@ -2,7 +2,9 @@ import { t, getLocale, normalizeLanguage } from '../utils/i18n';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { NativeModules, Platform } from 'react-native';
 import { parseRealSchedule } from './scheduleCore';
+import { formatDurationLabel } from '../utils/scheduleDisplay';
 import { isSyncEntityDirty } from '../utils/scheduleSync';
+import { formatCalendarDate } from '../utils/scheduleTime';
 
 export const SCHEDULE_WIDGET_NAME = 'ScheduleWidget';
 export const WIDGET_SELECTED_SCHEDULE_ID_KEY = 'widget_selected_schedule_id';
@@ -91,9 +93,7 @@ export function buildScheduleWidgetModel({
       ...item,
       title: item.type === 'lesson'
         ? `${item.slotNumber ? `${item.slotNumber}. ` : ''}${item.subject}`
-        : item.isFree
-          ? `${t('schedule.day_schedule.free_time', lang)} · ${item.duration} ${t('schedule.main_screen.minutes', lang)}`
-          : t('widget.break_minutes', lang, { minutes: item.duration }),
+        : `${t(item.isFree ? 'schedule.day_schedule.free_time' : 'schedule.day_schedule.break', lang)} · ${formatDurationLabel(item.duration, lang)}`,
       subtitle: item.type === 'lesson'
         ? `${item.startTime} - ${item.endTime} • ${item.details}`
         : `${item.startTime} - ${item.endTime}`,
@@ -110,6 +110,7 @@ export function buildScheduleWidgetModel({
     headerText,
     dateInfo,
     isTodayActive: normalizedOffset === 0,
+    targetDateStr: formatCalendarDate(targetDate),
     targetDateIso: targetDate.toISOString(),
     nextRefreshAt,
   };
@@ -140,7 +141,7 @@ export async function readWidgetState() {
       lang: normalizeLanguage(values[LANGUAGE_KEY]),
     };
   } catch (_) {
-    return { schedule: null, dateOffset: 0, lang: 'en' };
+    return { failed: true, schedule: null, dateOffset: 0, lang: 'en' };
   }
 }
 
@@ -160,14 +161,12 @@ export function buildScheduleWidgetSnapshot({ now: nowInput = new Date(), ...sta
   const boundaries = [dayModels[0].nextRefreshAt, dayModels[offset].nextRefreshAt]
     .filter(Number.isFinite);
   const nextRefreshAt = boundaries.length ? Math.min(...boundaries) : null;
-  const baseDate = [now.getFullYear(), String(now.getMonth() + 1).padStart(2, '0'),
-    String(now.getDate()).padStart(2, '0')].join('-');
   return {
     ...dayModels[offset],
     nextRefreshAt,
     dateOffset: offset,
     dayModels,
-    baseDate,
+    baseDate: dayModels[0].targetDateStr,
     utcOffsetMinutes: -now.getTimezoneOffset(),
     cacheExpiresAt: nextRefreshAt,
     cacheGeneration: state.nativeCacheGeneration,
@@ -175,7 +174,9 @@ export function buildScheduleWidgetSnapshot({ now: nowInput = new Date(), ...sta
 }
 
 export async function getScheduleWidgetSnapshot(now = new Date(), state) {
-  return buildScheduleWidgetSnapshot({ ...(state || await readWidgetState()), now });
+  const resolved = state || await readWidgetState();
+  if (resolved?.failed) return null;
+  return buildScheduleWidgetSnapshot({ ...resolved, now });
 }
 
 const configureCloudSync = (schedule, userId) => {
@@ -255,12 +256,12 @@ export function updateWidgetOffset(clickAction) {
   });
 }
 
-export async function recordWidgetIntent(action, data = {}) {
-  await AsyncStorage.setItem(INTENT_KEY, JSON.stringify({
+export function recordWidgetIntent(action, data = {}) {
+  return runStorageMutation(() => AsyncStorage.setItem(INTENT_KEY, JSON.stringify({
     action,
     data,
     timestamp: Date.now(),
-  }));
+  })));
 }
 
 export async function getWidgetSelectedScheduleId() {
@@ -287,11 +288,12 @@ export function clearWidgetData() {
     await AsyncStorage.multiRemove([
       SCHEDULE_KEY,
       OFFSET_KEY,
+      INTENT_KEY,
       WIDGET_SELECTED_SCHEDULE_ID_KEY,
       LANGUAGE_KEY,
       WIDGET_CLOUD_CHECK_KEY,
     ]);
-    if (Platform.OS === 'android') await NativeModules.ScheduleWidget?.clearCache();
+    if (Platform.OS === 'android') await NativeModules.ScheduleWidget?.clearCache?.();
   });
 }
 

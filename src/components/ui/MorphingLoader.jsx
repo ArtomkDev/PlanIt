@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { AppState, StyleSheet, View } from 'react-native';
 import useReducedMotionPreference from '../../hooks/useReducedMotionPreference';
 import Svg, {
@@ -148,19 +148,20 @@ const createRandomFrame = (previousFrame = null) => {
   };
 };
 
-const createFrameQueue = (length = 4) => {
-  const queue = [];
-
-  while (queue.length < length) {
-    queue.push(createRandomFrame(queue[queue.length - 1]));
-  }
-
-  return queue;
+const createFrameWindow = () => {
+  const from = createRandomFrame(null);
+  return {
+    index: 0,
+    from,
+    to: createRandomFrame(from),
+  };
 };
 
-const ensureFrameQueue = (queue, requiredIndex) => {
-  while (queue.length <= requiredIndex) {
-    queue.push(createRandomFrame(queue[queue.length - 1]));
+const advanceFrameWindow = (frameWindow, targetIndex) => {
+  while (frameWindow.index < targetIndex) {
+    frameWindow.from = frameWindow.to;
+    frameWindow.to = createRandomFrame(frameWindow.from);
+    frameWindow.index += 1;
   }
 };
 
@@ -213,18 +214,18 @@ const buildPath = (fromFrame, toFrame, morphT, breathT, rotationOffset) => {
   ).toFixed(2)}, ${points[0].x.toFixed(2)} ${points[0].y.toFixed(2)} Z`;
 };
 
-const createRenderState = (elapsedMs = 0, frameQueue) => {
-  const frameIndex = Math.floor(elapsedMs / CYCLE_MS);
-  ensureFrameQueue(frameQueue, frameIndex + 1);
+const createRenderState = (elapsedMs = 0, frameWindow) => {
+  const safeElapsedMs = Math.max(0, elapsedMs);
+  const frameIndex = Math.floor(safeElapsedMs / CYCLE_MS);
+  advanceFrameWindow(frameWindow, frameIndex);
 
-  const rawMorphT = (elapsedMs % CYCLE_MS) / CYCLE_MS;
+  const rawMorphT = (safeElapsedMs % CYCLE_MS) / CYCLE_MS;
   const morphT = smootherStep(rawMorphT);
   const colorT = smootherStep(clamp01(rawMorphT * 1.18 - 0.06));
-  const breathT = (Math.sin((elapsedMs / BREATH_MS) * Math.PI * 2) + 1) / 2;
-  const shimmerT = (elapsedMs % SHIMMER_MS) / SHIMMER_MS;
-  const fromFrame = frameQueue[frameIndex];
-  const toFrame = frameQueue[frameIndex + 1];
-  const continuousRotation = (elapsedMs / CONTINUOUS_ROTATION_MS) * 360;
+  const breathT = (Math.sin((safeElapsedMs / BREATH_MS) * Math.PI * 2) + 1) / 2;
+  const shimmerT = (safeElapsedMs % SHIMMER_MS) / SHIMMER_MS;
+  const { from: fromFrame, to: toFrame } = frameWindow;
+  const continuousRotation = (safeElapsedMs / CONTINUOUS_ROTATION_MS) * 360;
   const transitionRotation = (frameIndex + morphT) * CHANGE_ROTATION_DEG;
   const rotationOffset = continuousRotation + transitionRotation;
   const gradient = gradientVector(
@@ -245,26 +246,32 @@ const MorphingLoader = ({ size = 60, style }) => {
   const resolvedSize = Math.max(18, Number(size) || 60);
   const reduceMotion = useReducedMotionPreference();
   const isTiny = resolvedSize < 38;
-  const ids = useRef({
-    gradient: `morphGradient${Math.random().toString(36).slice(2)}`,
-    shine: `morphShine${Math.random().toString(36).slice(2)}`,
-    clip: `morphClip${Math.random().toString(36).slice(2)}`,
-  }).current;
-  const startedAt = useRef(Date.now());
+  const uniqueId = useId().replace(/[^a-zA-Z0-9_-]/g, '');
+  const ids = useMemo(() => ({
+    gradient: `morphGradient${uniqueId}`,
+    shine: `morphShine${uniqueId}`,
+    clip: `morphClip${uniqueId}`,
+  }), [uniqueId]);
+  const elapsedMsRef = useRef(0);
   const frameRef = useRef(null);
-  const frameQueue = useRef(createFrameQueue()).current;
-  const [renderState, setRenderState] = useState(() => createRenderState(0, frameQueue));
+  const frameWindowRef = useRef(null);
+  if (!frameWindowRef.current) {
+    frameWindowRef.current = createFrameWindow();
+  }
+  const [renderState, setRenderState] = useState(() => createRenderState(0, frameWindowRef.current));
 
   useEffect(() => {
+    const frameWindow = frameWindowRef.current;
     if (reduceMotion) {
-      if (frameRef.current) cancelAnimationFrame(frameRef.current);
+      if (frameRef.current != null) cancelAnimationFrame(frameRef.current);
       frameRef.current = null;
-      setRenderState(createRenderState(0, frameQueue));
+      setRenderState(createRenderState(elapsedMsRef.current, frameWindow));
       return undefined;
     }
 
     let isActive = AppState.currentState === 'active';
-    let lastRenderedAt = 0;
+    let lastTimestamp = null;
+    let lastRenderedAt = null;
 
     const animate = (timestamp) => {
       if (!isActive) {
@@ -272,22 +279,29 @@ const MorphingLoader = ({ size = 60, style }) => {
         return;
       }
 
-      if (timestamp - lastRenderedAt >= TARGET_FRAME_MS) {
+      if (lastTimestamp !== null) {
+        const delta = Math.max(0, Math.min(timestamp - lastTimestamp, CYCLE_MS));
+        elapsedMsRef.current += delta;
+      }
+      lastTimestamp = timestamp;
+
+      if (lastRenderedAt === null || timestamp - lastRenderedAt >= TARGET_FRAME_MS) {
         lastRenderedAt = timestamp;
-        setRenderState(createRenderState(Date.now() - startedAt.current, frameQueue));
+        setRenderState(createRenderState(elapsedMsRef.current, frameWindow));
       }
       frameRef.current = requestAnimationFrame(animate);
     };
 
     const start = () => {
       if (frameRef.current == null) {
+        lastTimestamp = null;
+        lastRenderedAt = null;
         frameRef.current = requestAnimationFrame(animate);
       }
     };
     const appStateSubscription = AppState.addEventListener('change', (nextState) => {
       isActive = nextState === 'active';
       if (isActive) {
-        startedAt.current = Date.now();
         start();
       } else if (frameRef.current != null) {
         cancelAnimationFrame(frameRef.current);
@@ -302,7 +316,7 @@ const MorphingLoader = ({ size = 60, style }) => {
       if (frameRef.current != null) cancelAnimationFrame(frameRef.current);
       frameRef.current = null;
     };
-  }, [frameQueue, reduceMotion]);
+  }, [reduceMotion]);
 
   return (
     <View

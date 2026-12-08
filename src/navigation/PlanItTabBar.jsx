@@ -3,6 +3,7 @@ import { Animated, Easing, Keyboard, Platform, Pressable, StyleSheet, Text, View
 import { useScheduleData } from '../context/ScheduleProvider';
 import themes from '../config/themes';
 import AppBlur from '../components/ui/AppBlur';
+import { formatBadge } from '../components/ui/MenuItem';
 import { NAVIGATION_METRICS, resolveNavigationStyle } from './navigationMetrics';
 import { triggerHaptic } from '../utils/haptics';
 import useReducedMotionPreference from '../hooks/useReducedMotionPreference';
@@ -10,7 +11,7 @@ import useReducedMotionPreference from '../hooks/useReducedMotionPreference';
 const ACTIVE_TRANSITION = {
   duration: 160,
   easing: Easing.out(Easing.cubic),
-  useNativeDriver: true,
+  useNativeDriver: Platform.OS !== 'web',
 };
 
 const hexToRgba = (color, opacity) => {
@@ -144,6 +145,7 @@ function TabItem({
   const pressScale = useRef(new Animated.Value(1)).current;
   const previousFocused = useRef(focused);
   const { options } = descriptor;
+  const badge = options.tabBarBadge;
 
   useEffect(() => () => {
     pressScale.stopAnimation();
@@ -185,7 +187,7 @@ function TabItem({
     Animated.timing(pressScale, {
       toValue: pressed ? 0.96 : 1,
       duration: pressed ? 80 : 120,
-      useNativeDriver: true,
+      useNativeDriver: Platform.OS !== 'web',
     }).start();
   };
 
@@ -261,6 +263,14 @@ function TabItem({
         ]}
       >
         {icon}
+        {badge > 0 && (
+          <View aria-hidden accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
+            style={[styles.badge, { left: metrics.iconSize - 5, backgroundColor: themeColors.accentColor }]}>
+            <Text maxFontSizeMultiplier={1.25} style={[styles.badgeText, { color: themeColors.textOnAccent }]}>
+              {formatBadge(badge)}
+            </Text>
+          </View>
+        )}
       </Animated.View>
 
       {showLabels && (
@@ -472,6 +482,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  badge: {
+    position: 'absolute', top: -4, minWidth: 16, minHeight: 16, paddingHorizontal: 3,
+    borderRadius: 8, alignItems: 'center', justifyContent: 'center',
+  },
+  badgeText: { fontSize: 10, lineHeight: 13, fontWeight: '700' },
   label: {
     position: 'relative',
     zIndex: 2,

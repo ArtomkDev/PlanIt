@@ -120,7 +120,12 @@ const getProfilePart = (value, hosts) => {
     const parsed = new URL(url);
     const hostname = parsed.hostname.toLowerCase().replace(/^www\./, "");
     if (!hosts.includes(hostname)) return { handle: "", url: "" };
-    const handle = decodeURIComponent(parsed.pathname.split("/").filter(Boolean)[0] || "");
+    let handle = "";
+    try {
+      handle = decodeURIComponent(parsed.pathname.split("/").filter(Boolean)[0] || "");
+    } catch (_error) {
+      return { handle: "", url: "" };
+    }
     return { handle, url };
   }
 
@@ -141,15 +146,24 @@ const normalizeInstagramUrl = (value) => {
 };
 
 const normalizeFacebookUrl = (value) => {
-  const { handle } = getProfilePart(value, ["facebook.com", "fb.com"]);
+  const { handle, url } = getProfilePart(value, ["facebook.com", "fb.com"]);
+  if (url && handle.toLowerCase() === "profile.php") {
+    const profileId = new URL(url).searchParams.get("id") || "";
+    if (!/^\d{4,32}$/.test(profileId)) return "";
+    return `https://www.facebook.com/profile.php?id=${profileId}`;
+  }
   if (!/^[a-zA-Z0-9.]{5,80}$/.test(handle)) return "";
   return `https://www.facebook.com/${handle}`;
 };
 
 const normalizeWhatsAppUrl = (value) => {
-  const { handle, url } = getProfilePart(value, ["wa.me", "api.whatsapp.com"]);
+  const clean = cleanText(value);
+  const { handle, url } = getProfilePart(clean, ["wa.me", "api.whatsapp.com"]);
   if (url && new URL(url).hostname.toLowerCase().replace(/^www\./, "") === "api.whatsapp.com") return url;
-  const digits = (handle || cleanText(value)).replace(/\D/g, "");
+  if (!url && (/^[a-z][a-z0-9+.-]*:/i.test(clean) || /^(?:www\.)?[a-z0-9.-]+\//i.test(clean))) {
+    return "";
+  }
+  const digits = (handle || clean).replace(/\D/g, "");
   if (digits.length < 7 || digits.length > 15) return "";
   return `https://wa.me/${digits}`;
 };

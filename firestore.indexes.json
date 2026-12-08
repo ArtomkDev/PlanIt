@@ -7,6 +7,7 @@
     { "collectionGroup": "_internalRestoreCredentialChallenges", "fieldPath": "expiresAt", "ttl": true, "indexes": [] },
     { "collectionGroup": "_internalRestoreCredentials", "fieldPath": "expiresAt", "ttl": true, "indexes": [] },
     { "collectionGroup": "_internalPasswordEmailRateLimits", "fieldPath": "expiresAt", "ttl": true, "indexes": [] },
+    { "collectionGroup": "_internalWidgetSync", "fieldPath": "expiresAt", "ttl": true, "indexes": [] },
     {
       "collectionGroup": "notifications",
       "fieldPath": "expiresAt",

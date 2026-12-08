@@ -18,6 +18,7 @@ function load(relative, mocks = {}) {
   const original = mod.require.bind(mod);
   mod.require = name => {
     if (name in mocks) return mocks[name];
+    if (name === 'expo-crypto') return require('node:crypto');
     if (!name.startsWith('.')) return original(name);
     const target = path.resolve(path.dirname(filename), name);
     const file = [target, target + '.js', target + '.jsx'].find(item => fs.existsSync(item) && fs.statSync(item).isFile());
@@ -209,3 +210,236 @@ test(`deleting legacy repeating classes ${choice || 'can be cancelled'} uses exp
   }
 });
 }
+
+test('move sheet offers keyboard-accessible swap when the destination has a single eligible class in week scope', async t => {
+  const schedule = makeSchedule();
+  schedule.subjects.push({ id: 'physics', name: 'Physics' });
+  schedule.schedule[1].week1 = [{ subjectId: 'physics', timeMode: 'slot', slotNumber: 2 }];
+  const monday = new Date(2026, 10, 2);
+  const tuesday = new Date(2026, 10, 3);
+  const source = { date: monday, lesson: time.prepareScheduleDays(schedule)(monday).cards[0] };
+  const swaps = [];
+  let acceptSwap = false;
+  const Component = load('src/pages/Schedule/components/LessonMoveSheet.jsx', { ...mocks, './LessonScopeSelector': 'ScopeSelector', './WeekdayChoice': 'WeekdayChoice' }).default;
+  let tree;
+  await act(async () => {
+    tree = create(React.createElement(Component, {
+      draft: { source, date: tuesday, target: { slotNumber: 2 } },
+      schedule, themeColors, lang: 'en', onClose() {}, onMove() {},
+      onSwap: async (first, second) => { swaps.push([first, second]); return acceptSwap; },
+    }));
+  });
+  t.after(async () => act(async () => tree.unmount()));
+
+  const buttons = () => tree.root.findAllByType('Button');
+  assert.deepEqual(buttons().map(node => node.props.label), [tr('schedule.scope.move_anyway'), tr('schedule.lesson_editor.slot_swap')]);
+
+  // Cancelling the swap confirmation re-enables the buttons.
+  await act(async () => buttons()[1].props.onPress());
+  assert.equal(swaps.length, 1);
+  assert.equal(swaps[0][1].lesson.subjectId, 'physics');
+  assert.equal(buttons()[1].props.disabled, false);
+
+  // Confirming the swap succeeds and locks duplicate presses.
+  acceptSwap = true;
+  await act(async () => buttons()[1].props.onPress());
+  assert.equal(swaps.length, 2);
+  assert.equal(buttons()[1].props.disabled, true);
+
+  // Switching to series scope hides Swap and falls back to Move anyway.
+  await act(async () => tree.root.findByType('ScopeSelector').props.onChange('series'));
+  assert.deepEqual(buttons().map(node => node.props.label), [tr('schedule.scope.move_anyway')]);
+});
+
+test('planLessonMove selects the matching slot when the destination day has identical classes of the same subject', () => {
+  const schedule = makeSchedule();
+  schedule.subjects.push({ id: 'physics', name: 'Physics' });
+  schedule.schedule[1].week1 = [
+    { subjectId: 'physics', timeMode: 'slot', slotNumber: 1 },
+    { subjectId: 'physics', timeMode: 'slot', slotNumber: 2 },
+  ];
+  const monday = new Date(2026, 10, 2);
+  const tuesday = new Date(2026, 10, 3);
+  const source = { date: monday, lesson: time.prepareScheduleDays(schedule)(monday).cards[0] };
+  const { planLessonMove } = load('src/utils/scheduleLessonMove.js');
+  const plan = planLessonMove(schedule, source, tuesday, { slotNumber: 2 }, 'week');
+  assert.equal(plan.swapPartner?.lesson.subjectId, 'physics');
+  assert.equal(plan.swapPartner?.lesson.slotNumber, 2);
+  assert.equal(plan.swapPartner?.lesson.index, 1);
+});
+
+test('createLessonMoveCheck matches moveScheduleLesson across slots, custom times, spare slots, incomplete breaks, restored overrides, and invalid targets', () => {
+  const { createLessonMoveCheck, moveScheduleLesson } = load('src/utils/scheduleLessonMove.js');
+  const recurrence = load('src/utils/lessonRecurrence.js');
+  const monday = new Date(2026, 10, 2);
+  const tuesday = new Date(2026, 10, 3);
+  const wednesday = new Date(2026, 10, 4);
+  const thursday = new Date(2026, 10, 5);
+  const fullWeek = (days) => ({
+    id: 'main',
+    repeat: 2,
+    starting_week: '2026-11-02T00:00:00',
+    start_time: '08:30',
+    duration: 45,
+    slotDurations: [45, 45, 45],
+    breaks: [10, 10],
+    schedule: Array.from({ length: 7 }, (_, index) => days[index] || { week1: [], week2: [] }),
+  });
+
+  const assertMoveEquivalent = (schedule, check, source, targetDate, target, expected) => {
+    assert.equal(check(targetDate, target), expected);
+    const moved = moveScheduleLesson(schedule, source, targetDate, target, 'move-eq-id');
+    assert.equal(moved !== schedule, expected === 'available');
+  };
+
+  // Standard slots, custom times, overlapping slots, spare slots, and invalid targets.
+  const standard = fullWeek({
+    0: { week1: [{ subjectId: 'math', timeMode: 'slot', slotNumber: 1 }, { subjectId: 'lab', timeMode: 'custom', startTime: '12:00', endTime: '13:00' }], week2: [] },
+    1: { week1: [{ subjectId: 'phys', timeMode: 'custom', startTime: '09:30', endTime: '10:30' }], week2: [] },
+  });
+  const mathSource = { date: monday, lesson: time.prepareScheduleDays(standard)(monday).cards[0] };
+  const standardCheck = createLessonMoveCheck(standard, mathSource);
+  assertMoveEquivalent(standard, standardCheck, mathSource, monday, { slotNumber: 1 }, 'source');
+  assertMoveEquivalent(standard, standardCheck, mathSource, monday, { slotNumber: 2 }, 'available');
+  assertMoveEquivalent(standard, standardCheck, mathSource, monday, { startTime: '12:30', endTime: '13:15' }, 'blocked');
+  assertMoveEquivalent(standard, standardCheck, mathSource, tuesday, { slotNumber: 2 }, 'blocked');
+  assertMoveEquivalent(standard, standardCheck, mathSource, tuesday, { slotNumber: 3 }, 'blocked');
+  assertMoveEquivalent(standard, standardCheck, mathSource, tuesday, { slotNumber: 4 }, 'available');
+  assertMoveEquivalent(standard, standardCheck, mathSource, tuesday, { startTime: '14:00', endTime: '15:00' }, 'available');
+  assertMoveEquivalent(standard, standardCheck, mathSource, tuesday, { slotNumber: 99 }, 'blocked');
+  assertMoveEquivalent(standard, standardCheck, mathSource, tuesday, { startTime: '15:00', endTime: '14:00' }, 'blocked');
+  assertMoveEquivalent(standard, standardCheck, mathSource, new Date('invalid'), { slotNumber: 2 }, 'blocked');
+  assert.equal(createLessonMoveCheck(standard, { date: monday, lesson: { ...mathSource.lesson, subjectId: 'stale' } })(tuesday, { slotNumber: 1 }), 'blocked');
+
+  // Incomplete breaks list: original slot 3 is 10:10-10:55, while growing slot 4 fills breaks[1]=10 so slot 3 shifts to 10:20-11:05 and slot 4 is 11:15-12:00.
+  const incompleteBreaks = {
+    ...fullWeek({
+      0: { week1: [{ subjectId: 'math', timeMode: 'slot', slotNumber: 1 }], week2: [] },
+      1: { week1: [{ subjectId: 'custom-gap', timeMode: 'custom', startTime: '10:58', endTime: '11:10' }], week2: [] },
+      2: { week1: [{ subjectId: 'custom-spare', timeMode: 'custom', startTime: '11:10', endTime: '11:20' }], week2: [] },
+    }),
+    breaks: [10],
+  };
+  const breaksSource = { date: monday, lesson: time.prepareScheduleDays(incompleteBreaks)(monday).cards[0] };
+  const breaksCheck = createLessonMoveCheck(incompleteBreaks, breaksSource);
+  assertMoveEquivalent(incompleteBreaks, breaksCheck, breaksSource, tuesday, { slotNumber: 3 }, 'available');
+  assertMoveEquivalent(incompleteBreaks, breaksCheck, breaksSource, wednesday, { slotNumber: 4 }, 'blocked');
+  assertMoveEquivalent(incompleteBreaks, breaksCheck, breaksSource, thursday, { slotNumber: 4 }, 'available');
+
+  // Hidden weekly recurring class restored when the overriding class is removed.
+  const withWeekly = recurrence.applyLessonRecurrence(fullWeek({}), {
+    dayIndex: 0,
+    weekNumber: 1,
+    lessonIndex: null,
+    lesson: { subjectId: 'math', timeMode: 'slot', slotNumber: 1 },
+    selection: { id: 'weekly-math', mode: 'all', weeks: [1, 2] },
+  });
+  const withOverride = recurrence.applyLessonRecurrence(withWeekly, {
+    dayIndex: 0,
+    weekNumber: 1,
+    lessonIndex: null,
+    lesson: { subjectId: 'physics', timeMode: 'slot', slotNumber: 1 },
+    selection: { id: 'override-phys', mode: 'selected', weeks: [1] },
+  });
+  const overrideSource = { date: monday, lesson: time.prepareScheduleDays(withOverride)(monday).cards[0] };
+  const overrideCheck = createLessonMoveCheck(withOverride, overrideSource);
+  assertMoveEquivalent(withOverride, overrideCheck, overrideSource, monday, { slotNumber: 1 }, 'source');
+  assertMoveEquivalent(withOverride, overrideCheck, overrideSource, monday, { startTime: '08:40', endTime: '09:00' }, 'blocked');
+  assertMoveEquivalent(withOverride, overrideCheck, overrideSource, monday, { slotNumber: 2 }, 'available');
+});
+
+test('createLessonSwapCheck matches swapScheduleLessons across same-day, custom-time, overlapping, restored-override, series-week, memoized, and invalid targets', () => {
+  const { createLessonSwapCheck, swapScheduleLessons } = load('src/utils/scheduleLessonMove.js');
+  const recurrence = load('src/utils/lessonRecurrence.js');
+  const monday = new Date(2026, 10, 2);
+  const tuesday = new Date(2026, 10, 3);
+  const nextMonday = new Date(2026, 10, 9);
+
+  const base = {
+    id: 'main',
+    repeat: 2,
+    starting_week: '2026-11-02T00:00:00',
+    start_time: '08:30',
+    duration: 45,
+    slotDurations: [45, 45, 45, 45],
+    breaks: [10, 10, 10],
+    schedule: Array.from({ length: 7 }, () => ({ week1: [], week2: [] })),
+  };
+  base.schedule[0].week1 = [
+    { subjectId: 'math', timeMode: 'slot', slotNumber: 1, recurrence: { id: 'math-s', mode: 'all', weeks: [1, 2] } },
+    { subjectId: 'code', timeMode: 'slot', slotNumber: 3 },
+    { subjectId: 'early-lab', timeMode: 'custom', startTime: '13:00', endTime: '14:30' },
+    { subjectId: 'late-lab', timeMode: 'custom', startTime: '14:00', endTime: '15:30' },
+    { subjectId: 'evening-lab', timeMode: 'custom', startTime: '16:00', endTime: '17:00' },
+  ];
+  base.schedule[0].week2 = [
+    { subjectId: 'math', timeMode: 'slot', slotNumber: 1, recurrence: { id: 'math-s', mode: 'all', weeks: [1, 2] } },
+  ];
+  base.schedule[1].week1 = [
+    { subjectId: 'bio', timeMode: 'slot', slotNumber: 2 },
+    { subjectId: 'art', timeMode: 'custom', startTime: '09:00', endTime: '10:00' },
+    { subjectId: 'hist', timeMode: 'slot', slotNumber: 4 },
+  ];
+
+  const getCard = (schedule, date, index) => ({ date, lesson: time.prepareScheduleDays(schedule)(date).cards[index] });
+  const assertSwapEquivalent = (schedule, check, first, second, expected) => {
+    assert.equal(check(second), expected);
+    assert.equal(check(second), expected, 'memoized hover call returns identical result');
+    const swapped = swapScheduleLessons(schedule, first, second, 'swap-first', 'swap-second');
+    assert.equal(swapped !== schedule, expected);
+  };
+
+  const math = getCard(base, monday, 0);
+  const code = getCard(base, monday, 1);
+  const earlyLab = getCard(base, monday, 2);
+  const lateLab = getCard(base, monday, 3);
+  const eveningLab = getCard(base, monday, 4);
+  const mathWeek2 = getCard(base, nextMonday, 0);
+  const bio = getCard(base, tuesday, 0);
+  const art = getCard(base, tuesday, 1);
+  const hist = getCard(base, tuesday, 2);
+
+  const mathCheck = createLessonSwapCheck(base, math);
+  assertSwapEquivalent(base, mathCheck, math, code, true);
+  assertSwapEquivalent(base, mathCheck, math, mathWeek2, true);
+  assertSwapEquivalent(base, mathCheck, math, hist, true);
+  assertSwapEquivalent(base, mathCheck, math, bio, false);
+  assertSwapEquivalent(base, mathCheck, math, art, false);
+  assertSwapEquivalent(base, mathCheck, math, math, false);
+  assert.equal(mathCheck({ ...code, lesson: { ...code.lesson, data: { ...code.lesson.data, room: 'stale' } } }), false);
+  assert.equal(mathCheck({ date: new Date('invalid'), lesson: code.lesson }), false);
+  assert.equal(mathCheck(null), false);
+
+  // Same-day overlapping custom-time classes cannot trade places; non-overlapping custom <-> slot swaps succeed.
+  const labCheck = createLessonSwapCheck(base, earlyLab);
+  assertSwapEquivalent(base, labCheck, earlyLab, lateLab, false);
+  assertSwapEquivalent(base, labCheck, earlyLab, code, false);
+  const eveningCheck = createLessonSwapCheck(base, eveningLab);
+  assertSwapEquivalent(base, eveningCheck, eveningLab, code, true);
+  assertSwapEquivalent(base, eveningCheck, eveningLab, hist, true);
+
+  // Swapping when removing either first or second restores a hidden weekly class is blocked.
+  const withWeekly = recurrence.applyLessonRecurrence({
+    ...base,
+    schedule: Array.from({ length: 7 }, () => ({ week1: [], week2: [] })),
+  }, {
+    dayIndex: 0,
+    weekNumber: 1,
+    lessonIndex: null,
+    lesson: { subjectId: 'math', timeMode: 'slot', slotNumber: 1 },
+    selection: { id: 'weekly-math', mode: 'all', weeks: [1, 2] },
+  });
+  const withOverride = recurrence.applyLessonRecurrence(withWeekly, {
+    dayIndex: 0,
+    weekNumber: 1,
+    lessonIndex: null,
+    lesson: { subjectId: 'physics', timeMode: 'slot', slotNumber: 1 },
+    selection: { id: 'override-phys', mode: 'selected', weeks: [1] },
+  });
+  withOverride.schedule[1].week1 = [{ subjectId: 'chem', timeMode: 'slot', slotNumber: 2 }];
+
+  const overridePhys = getCard(withOverride, monday, 0);
+  const chem = getCard(withOverride, tuesday, 0);
+  assertSwapEquivalent(withOverride, createLessonSwapCheck(withOverride, overridePhys), overridePhys, chem, false);
+  assertSwapEquivalent(withOverride, createLessonSwapCheck(withOverride, chem), chem, overridePhys, false);
+});

@@ -15,7 +15,9 @@ const FILLED_HOVER_OPACITY = 0.9;
 const READABLE_ON_COLOR = ['#FFFFFF', '#111827'];
 export const TINT_FILL_ALPHA = 0.12;
 export const TINT_BORDER_ALPHA = 0.24;
-export const WEB_TRANSITION = Platform.OS === 'web' ? { transition: cssTransition(['background-color', 'opacity']) } : null;
+export const WEB_TRANSITION = Platform.OS === 'web'
+  ? { transition: `var(--planit-button-transition, ${cssTransition(['background-color', 'opacity'])})` }
+  : null;
 
 // Shared with IconButton. Hover only exists on the web: a tint is laid over the surface as an image layer so the
 // surface keeps its own color, while filled surfaces dim slightly because a tint hardly shows on them.
@@ -117,5 +119,5 @@ const styles = StyleSheet.create({
   content: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: SPACE.sm },
   hidden: { opacity: 0 },
   label: { flexShrink: 1, textAlign: 'center' },
-  loader: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center' },
+  loader: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center' },
 });

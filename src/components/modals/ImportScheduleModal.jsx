@@ -1,17 +1,19 @@
 import React, { useCallback, useEffect, useId, useRef, useState } from "react";
 import {
   View, Text, TouchableOpacity, StyleSheet,
-  Keyboard, Platform
+  Keyboard, Platform, useWindowDimensions,
 } from "react-native";
-import { BottomSheetTextInput } from "@gorhom/bottom-sheet";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
-import { DownloadSimple, FileArrowUp } from "phosphor-react-native";
+import { CaretRight, DownloadSimple, FileArrowUp } from "phosphor-react-native";
 import { useScheduleActions, useScheduleData } from "../../context/ScheduleProvider";
+import useCoarsePointer from "../../hooks/useCoarsePointer";
 import { fetchSharedSchedule, getSharedScheduleErrorKey, MIN_SHARE_CODE_LENGTH } from "../../services/shareService";
 import { sanitizeImportedSchedule } from "../../utils/scheduleValidation";
 import { getScheduleCopyName } from "../../utils/scheduleDisplay";
-import themes from "../../config/themes";
+import { getFittedSheetSnapPoints, getSafeBottomPadding, SHEET_HANDLE_HEIGHT } from "../../config/layoutMetrics";
+import useAppTheme from "../../hooks/useAppTheme";
 import { t } from "../../utils/i18n";
 import BottomSheet, { SheetScrollView } from "../ui/BottomSheet";
 import AppButton from "../ui/AppButton";
@@ -26,13 +28,12 @@ const MAX_IMPORT_FILE_BYTES = 8 * 1024 * 1024;
 const FORM_DIALOG_HEIGHT = 470;
 
 export default function ImportScheduleModal({ visible, onClose, initialCode = "" }) {
-  const { global, lang, schedules = [] } = useScheduleData();
+  const { lang, schedules = [] } = useScheduleData();
   const { addSchedule } = useScheduleActions();
   const { usesDialogs } = useBottomSheetPresentation();
-  // Dialogs render outside the bottom-sheet context, which BottomSheetTextInput requires.
-  const CodeInput = Platform.OS === 'web' || usesDialogs ? AppTextInput : BottomSheetTextInput;
-  const [mode, accent] = global?.theme || ["light", "blue"];
-  const themeColors = themes.getColors(mode, accent);
+  const { height } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const { colors: themeColors } = useAppTheme();
 
   const [code, setCode] = useState(initialCode);
   const [loading, setLoading] = useState(false);
@@ -40,6 +41,9 @@ export default function ImportScheduleModal({ visible, onClose, initialCode = ""
   const [fileError, setFileError] = useState(null);
   const [previewData, setPreviewData] = useState(null);
   const [fileOver, setFileOver] = useState(false);
+  const coarsePointer = useCoarsePointer();
+  const canDropFile = Platform.OS === "web" && !coarsePointer;
+  const importFileLabel = t(canDropFile ? "share.import_file_drop" : "share.import_file", lang);
   const codeInput = useRef(null);
   const codeErrorId = useId();
   const lastAutoFetchedCodeRef = useRef("");
@@ -126,7 +130,9 @@ export default function ImportScheduleModal({ visible, onClose, initialCode = ""
     setError(null);
     setFileError(null);
     try {
-      if (file.size > MAX_IMPORT_FILE_BYTES) throw new Error("file_size");
+      const fileSize = typeof file.size === "number" ? file.size : Number.NaN;
+      if (!Number.isFinite(fileSize) || fileSize < 0) throw new Error("file_invalid");
+      if (fileSize > MAX_IMPORT_FILE_BYTES) throw new Error("file_size");
       const input = JSON.parse(await file.text());
       const scheduleData = sanitizeImportedSchedule(input);
       if (requestId !== requestIdRef.current) return;
@@ -168,16 +174,32 @@ export default function ImportScheduleModal({ visible, onClose, initialCode = ""
     }
   };
 
+  const pickingFileRef = useRef(false);
+
   const pickFile = async () => {
+    if (pickingFileRef.current) return;
+    pickingFileRef.current = true;
     const requestId = requestIdRef.current;
+    let copiedUri = null;
     try {
       const result = await DocumentPicker.getDocumentAsync({ type: ['application/json', 'text/plain'], copyToCacheDirectory: true });
-      if (requestId !== requestIdRef.current || result.canceled || !result.assets?.[0]) return;
-      const file = result.assets[0];
-      await readFile({ size: file.size ?? (await FileSystem.getInfoAsync(file.uri)).size,
-        text: () => FileSystem.readAsStringAsync(file.uri, { encoding: FileSystem.EncodingType.UTF8 }) });
+      const file = !result?.canceled ? result?.assets?.[0] : null;
+      copiedUri = typeof file?.uri === 'string' && file.uri ? file.uri : null;
+      if (requestId !== requestIdRef.current || !file) return;
+      const resolvedSize = typeof file.size === 'number'
+        ? file.size
+        : (await FileSystem.getInfoAsync(file.uri))?.size;
+      await readFile({
+        size: resolvedSize,
+        text: () => FileSystem.readAsStringAsync(file.uri, { encoding: FileSystem.EncodingType.UTF8 }),
+      });
     } catch {
       if (requestId === requestIdRef.current) setFileError(t('share.import_file_invalid', lang));
+    } finally {
+      if (copiedUri) {
+        await Promise.resolve(FileSystem.deleteAsync?.(copiedUri, { idempotent: true })).catch(() => {});
+      }
+      pickingFileRef.current = false;
     }
   };
 
@@ -199,6 +221,21 @@ export default function ImportScheduleModal({ visible, onClose, initialCode = ""
     <Text nativeID={id} accessibilityRole="alert" accessibilityLiveRegion="polite" style={[styles.errorText, { color: themeColors.dangerColor }]}>{message}</Text>
   );
   const compactDialog = usesDialogs && !previewData;
+  const scrollBottomPadding = usesDialogs ? 24 : getSafeBottomPadding(insets.bottom, 24, 16);
+  const phoneEntrySizing = getFittedSheetSnapPoints({
+    contentHeight: SHEET_HANDLE_HEIGHT + 292 + (initialCode ? 0 : 108) + (error || fileError ? 32 : 0) + scrollBottomPadding,
+    windowHeight: height,
+    topInset: insets.top,
+    minHeight: 320,
+    expandedRatio: 0.92,
+    alwaysExpandable: true,
+  });
+  const snapPoints = previewData
+    ? ["72%", "94%"]
+    : compactDialog
+      ? [FORM_DIALOG_HEIGHT]
+      : phoneEntrySizing.snapPoints;
+  const initialSnapIndex = previewData ? 1 : compactDialog ? 0 : phoneEntrySizing.initialSnapIndex;
   const importing = loading && !!previewData;
 
   return (
@@ -207,10 +244,11 @@ export default function ImportScheduleModal({ visible, onClose, initialCode = ""
       onClose={resetAndClose}
       onRequestClose={importing ? () => {} : undefined}
       closeOnBackdropPress={!importing}
-      snapPoints={compactDialog ? [FORM_DIALOG_HEIGHT] : ["72%", "94%"]}
-      initialSnapIndex={compactDialog ? 0 : 1}
+      enablePanDownToClose={!importing}
+      snapPoints={snapPoints}
+      initialSnapIndex={initialSnapIndex}
       maxWidth={600}
-      keyboardBehavior="extend"
+      keyboardBehavior="interactive"
       backgroundColor={themeColors.backgroundColor}
       handleColor={themeColors.textColor3}
       accessibilityLabel={initialCode ? t("share.open_title", lang) : t("share.import_title", lang)}
@@ -228,7 +266,7 @@ export default function ImportScheduleModal({ visible, onClose, initialCode = ""
 
             <SheetScrollView
               style={styles.scrollView}
-              contentContainerStyle={styles.content}
+              contentContainerStyle={[styles.content, { paddingBottom: scrollBottomPadding }]}
               showsVerticalScrollIndicator={false}
               keyboardShouldPersistTaps="handled"
             >
@@ -239,7 +277,7 @@ export default function ImportScheduleModal({ visible, onClose, initialCode = ""
                   </Text>
                   
                   <View style={styles.inputWrapper}>
-                    <CodeInput
+                    <AppTextInput
                       ref={codeInput}
                       accessibilityLabel={t('share.enter_code', lang)}
                       aria-invalid={!!error || undefined}
@@ -274,6 +312,13 @@ export default function ImportScheduleModal({ visible, onClose, initialCode = ""
                     onPress={handleFetch}
                     style={styles.buttonSpacing}
                   />
+                  {!initialCode && (
+                    <View style={styles.dividerRow}>
+                      <View style={[styles.dividerLine, { backgroundColor: themeColors.borderColor }]} />
+                      <Text style={[styles.dividerText, { color: themeColors.textColor2 }]}>{t("common.or", lang)}</Text>
+                      <View style={[styles.dividerLine, { backgroundColor: themeColors.borderColor }]} />
+                    </View>
+                  )}
                   {Platform.OS === "web" && !initialCode && React.createElement("div", {
                     "data-planit-field": "true",
                     onDragOver: event => {
@@ -291,14 +336,15 @@ export default function ImportScheduleModal({ visible, onClose, initialCode = ""
                       if (!loading) readFile(event.dataTransfer.files[0]);
                     },
                     style: {
-                      position: "relative", marginTop: 20, borderRadius: 16,
-                      border: `1px dashed ${fileOver ? themeColors.accentColor : themeColors.borderColor}`,
+                      position: "relative", borderRadius: 16,
+                      border: `1px ${canDropFile ? "dashed" : "solid"} ${fileOver ? themeColors.accentColor : themeColors.borderColor}`,
                       backgroundColor: fileOver ? themeColors.accentColorLight : themeColors.backgroundColor2,
+                      opacity: loading ? 0.5 : 1,
                     },
                   },
                   React.createElement("input", {
                     type: "file", accept: ".json,application/json", disabled: loading,
-                    "aria-label": t("share.import_file", lang),
+                    "aria-label": importFileLabel,
                     style: { position: "absolute", inset: 0, width: "100%", height: "100%", opacity: 0, cursor: "pointer", zIndex: 1 },
                     onChange: event => {
                       readFile(event.currentTarget.files[0]);
@@ -309,14 +355,33 @@ export default function ImportScheduleModal({ visible, onClose, initialCode = ""
                     <View style={[styles.fileIcon, { backgroundColor: themeColors.accentSoft }]}>
                       <FileArrowUp size={20} color={themeColors.accentTextColor} weight="bold" />
                     </View>
-                    <Text style={[styles.fileText, { color: themeColors.textColor }]}>{t("share.import_file", lang)}</Text>
+                    <Text style={[styles.fileText, { color: themeColors.textColor }]}>{importFileLabel}</Text>
+                    {!canDropFile && <CaretRight size={18} color={themeColors.textColor2} weight="bold" />}
                   </View>)}
-                  {Platform.OS !== 'web' && !initialCode && <TouchableOpacity accessibilityRole="button" onPress={pickFile} disabled={loading} style={styles.fileButton}>
-                    <View style={[styles.fileIcon, { backgroundColor: themeColors.accentSoft }]}>
-                      <FileArrowUp size={20} color={themeColors.accentTextColor} weight="bold" />
-                    </View>
-                    <Text style={[styles.fileText, { color: themeColors.textColor }]}>{t('share.import_file', lang)}</Text>
-                  </TouchableOpacity>}
+                  {Platform.OS !== 'web' && !initialCode && (
+                    <TouchableOpacity
+                      accessibilityRole="button"
+                      accessibilityLabel={importFileLabel}
+                      onPress={pickFile}
+                      disabled={loading}
+                      activeOpacity={0.75}
+                      style={[
+                        styles.fileButton,
+                        styles.fileCard,
+                        {
+                          backgroundColor: themeColors.backgroundColor2,
+                          borderColor: themeColors.borderColor,
+                          opacity: loading ? 0.5 : 1,
+                        },
+                      ]}
+                    >
+                      <View style={[styles.fileIcon, { backgroundColor: themeColors.accentSoft }]}>
+                        <FileArrowUp size={20} color={themeColors.accentTextColor} weight="bold" />
+                      </View>
+                      <Text style={[styles.fileText, { color: themeColors.textColor }]}>{importFileLabel}</Text>
+                      <CaretRight size={18} color={themeColors.textColor2} weight="bold" />
+                    </TouchableOpacity>
+                  )}
                   {errorText(fileError)}
                 </>
               ) : (
@@ -360,11 +425,15 @@ const styles = StyleSheet.create({
   content: { padding: 20, paddingBottom: 40 },
   label: { fontSize: 14, fontWeight: "600", marginBottom: 12, textTransform: "uppercase", letterSpacing: 0.5 },
   inputWrapper: { position: "relative", justifyContent: "center", marginBottom: 8 },
-  codeExample: { ...StyleSheet.absoluteFillObject, alignItems: "center", justifyContent: "center", pointerEvents: "none" },
+  codeExample: { ...StyleSheet.absoluteFill, alignItems: "center", justifyContent: "center", pointerEvents: "none" },
   input: { height: 64, borderRadius: 16, borderWidth: 1, paddingHorizontal: 20, fontSize: 22, fontWeight: "800", letterSpacing: 3, textAlign: "center" },
-  fileButton: { minHeight: 64, padding: 12, gap: 12, flexDirection: "row", alignItems: "center" },
-  fileIcon: { width: 40, height: 40, borderRadius: 10, alignItems: "center", justifyContent: "center" },
-  fileText: { flex: 1, fontSize: 14, fontWeight: "600" },
+  dividerRow: { flexDirection: "row", alignItems: "center", marginVertical: 20 },
+  dividerLine: { flex: 1, height: StyleSheet.hairlineWidth },
+  dividerText: { marginHorizontal: 14, fontSize: 13, fontWeight: "500" },
+  fileButton: { minHeight: 60, paddingHorizontal: 14, paddingVertical: 12, gap: 12, flexDirection: "row", alignItems: "center" },
+  fileCard: { borderRadius: 16, borderWidth: 1 },
+  fileIcon: { width: 40, height: 40, borderRadius: 12, alignItems: "center", justifyContent: "center" },
+  fileText: { flex: 1, fontSize: 15, fontWeight: "600" },
   errorText: { fontSize: 14, textAlign: "center", marginTop: 8, fontWeight: "600" },
   buttonSpacing: { marginTop: 24 },
   previewContainer: { alignItems: "center" },

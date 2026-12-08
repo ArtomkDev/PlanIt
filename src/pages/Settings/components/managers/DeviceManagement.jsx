@@ -8,7 +8,7 @@ import { useAppDialog } from "../../../../context/AppDialogContext";
 import SettingsScreenLayout from "../../../../layouts/SettingsScreenLayout";
 import { useSettingsPresentation } from "../../../../layouts/SettingsPresentationContext";
 import { db } from "../../../../config/firebase";
-import themes from "../../../../config/themes";
+import useAppTheme from "../../../../hooks/useAppTheme";
 import { t } from "../../../../utils/i18n";
 import AppButton from "../../../../components/ui/AppButton";
 import IconButton from "../../../../components/ui/IconButton";
@@ -17,7 +17,7 @@ import SectionLabel from "../../../../components/ui/SectionLabel";
 import { formatDeviceActivity, getDeviceActivity, getDevicePresentation } from "./devicePresentation";
 
 export default function DeviceManager() {
-  const { user, global, lang } = useScheduleData();
+  const { user, lang } = useScheduleData();
   const { setData } = useScheduleActions();
   const dialog = useAppDialog();
   const [devices, setDevices] = useState([]);
@@ -28,8 +28,7 @@ export default function DeviceManager() {
   const [pending, setPending] = useState(null);
   const busy = useRef(false);
   const [now, setNow] = useState(Date.now);
-  const [mode, accent] = global?.theme || ["light", "blue"];
-  const colors = themes.getColors(mode, accent);
+  const { colors } = useAppTheme();
   const label = (key, params) => t(`settings.device_screen.${key}`, lang, params);
 
   useEffect(() => {
@@ -198,7 +197,7 @@ export default function DeviceManager() {
           <>
             {error && (
               <View style={styles.section}>
-                <Text accessibilityRole="alert" style={[styles.metadata, { color: colors.textColor }]}>{label(error)}</Text>
+                <Text accessibilityRole="alert" style={[styles.metadata, { color: colors.dangerColor }]}>{label(error)}</Text>
                 {error === "load_error" && <AppButton variant="ghost" themeColors={colors} label={label("retry")} accessibilityLabel={label('retry')}
                   onPress={() => setRetry((value) => value + 1)} />}
               </View>

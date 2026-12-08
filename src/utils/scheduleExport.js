@@ -1,4 +1,4 @@
-import { buildDayTimeline, getScheduleWeekNumbers, calculateScheduleWeek, getLastMondayDate } from "./scheduleTime";
+import { buildDayTimeline, calculateScheduleWeek, formatLocalDateKey, getLastMondayDate, getScheduleWeekNumbers, parseScheduleCycleStart } from "./scheduleTime";
 import { getLinkOpenUrl } from "./contactData";
 import { getLocale, normalizeLanguage, t } from "./i18n";
 import { getDocumentBranding } from "../config/documentBranding";
@@ -38,11 +38,10 @@ const PAGE_MARGINS = {
 
 export const SCHEDULE_EXPORT_CALENDAR_PRESETS = ["4", "8", "16", "26", "custom"];
 
-const calendarDateKey = (date) => [date.getFullYear(), String(date.getMonth() + 1).padStart(2, "0"), String(date.getDate()).padStart(2, "0")].join("-");
 const parseCalendarDate = (value) => {
   if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
   const date = new Date(`${value}T12:00:00`);
-  return !Number.isNaN(date.getTime()) && calendarDateKey(date) === value ? date : null;
+  return !Number.isNaN(date.getTime()) && formatLocalDateKey(date) === value ? date : null;
 };
 
 export const getSavedScheduleExportOptions = (saved) => {
@@ -61,12 +60,12 @@ export const getSavedScheduleExportOptions = (saved) => {
 };
 
 export const getScheduleExportCalendarRange = (schedule, weeks = 16, from) => {
-  const anchor = schedule?.starting_week ? new Date(schedule.starting_week) : null;
+  const anchor = parseScheduleCycleStart(schedule?.starting_week);
   const start = (from instanceof Date && !Number.isNaN(from.getTime()) ? from : parseCalendarDate(from))
-    || (anchor && !Number.isNaN(anchor.getTime()) ? anchor : getLastMondayDate());
+    || anchor || getLastMondayDate();
   const end = new Date(start);
   end.setDate(end.getDate() + weeks * 7 - 1);
-  return { calendarFrom: calendarDateKey(start), calendarTo: calendarDateKey(end) };
+  return { calendarFrom: formatLocalDateKey(start), calendarTo: formatLocalDateKey(end) };
 };
 
 export const buildScheduleWeekCalendar = (schedule, language, options = {}) => {
@@ -76,16 +75,16 @@ export const buildScheduleWeekCalendar = (schedule, language, options = {}) => {
   const to = parseCalendarDate(options.calendarTo ?? defaults.calendarTo);
   const span = from && to ? Math.round((to - from) / 86400000) : -1;
   if (span < 0 || span >= 366) throw new Error("invalid_week_calendar_range");
-  const anchor = schedule?.starting_week ? new Date(schedule.starting_week) : null;
-  if (!anchor || Number.isNaN(anchor.getTime())) throw new Error("week_calendar_missing_anchor");
+  const anchor = parseScheduleCycleStart(schedule?.starting_week);
+  if (!anchor) throw new Error("week_calendar_missing_anchor");
   const lang = normalizeLanguage(language);
   const dateFormat = new Intl.DateTimeFormat(getLocale(lang), { day: "2-digit", month: "short", year: "numeric" });
   const rows = [];
   for (let date = new Date(from); date <= to; date.setDate(date.getDate() + 1)) {
     if (!rows.length || date.getDay() === anchor.getDay()) {
       const week = calculateScheduleWeek(schedule, date);
-      rows.push({ number: rows.length + 1, from: calendarDateKey(date), to: calendarDateKey(date), week, weekTitle: t("common.week", lang, { week }) });
-    } else rows[rows.length - 1].to = calendarDateKey(date);
+      rows.push({ number: rows.length + 1, from: formatLocalDateKey(date), to: formatLocalDateKey(date), week, weekTitle: t("common.week", lang, { week }) });
+    } else rows[rows.length - 1].to = formatLocalDateKey(date);
   }
   rows.forEach(row => { row.period = `${dateFormat.format(parseCalendarDate(row.from))} — ${dateFormat.format(parseCalendarDate(row.to))}`; });
   const cycleDate = new Intl.DateTimeFormat(getLocale(lang), { dateStyle: "long" }).format(anchor);
@@ -131,8 +130,8 @@ export const buildScheduleExport = (schedule, language, options = {}) => {
   const teachers = new Map((schedule.teachers || []).map((item) => [item.id, item]));
   const links = new Map((schedule.links || []).map((item) => [item.id, item]));
   const weekday = new Intl.DateTimeFormat(getLocale(lang), { weekday: "long", timeZone: "UTC" });
-  const startDate = schedule.starting_week ? new Date(schedule.starting_week) : null;
-  const cycleStart = options.showCycleStart !== false && startDate && !Number.isNaN(startDate.getTime())
+  const startDate = parseScheduleCycleStart(schedule.starting_week);
+  const cycleStart = options.showCycleStart !== false && startDate
     ? t("share.cycle_start", lang, { date: new Intl.DateTimeFormat(getLocale(lang), { dateStyle: "long" }).format(startDate) }) : "";
   const weekNumbers = getScheduleWeekNumbers(schedule.repeat).filter((week) => (
     !Array.isArray(options.selectedWeeks) || options.selectedWeeks.includes(week)

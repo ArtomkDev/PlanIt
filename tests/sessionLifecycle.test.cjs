@@ -81,12 +81,16 @@ async function mountRoot(t, options = {}) {
     './context/BottomSheetPresentationContext': { BottomSheetPresentationProvider: wrapper },
     './context/AppDialogContext': { AppDialogProvider: wrapper },
     './context/ScheduleProvider': { ScheduleProvider: host('schedule-provider'), useScheduleData: () => scheduleState },
-    './context/EditorProvider': { EditorProvider: wrapper },
     './context/AttachmentImagePreviewContext': { AttachmentImagePreviewProvider: wrapper },
     './context/AdsContext': { AdsProvider: wrapper },
     './auth/accountEmailService': { createPasswordResetNavigationUrl: value => value },
+    './auth/authServices': { resolveWebAuthRedirectOnce: async () => null },
     './navigation/mainLayoutLinking': {},
-    './services/notificationService': { getLaunchNotificationUrl: () => null, subscribeToNotificationUrls: () => () => {} },
+    './services/notificationService': {
+      clearAllLocalNotifications: options.clearNotifications || (async () => {}),
+      getLaunchNotificationUrl: () => null,
+      subscribeToNotificationUrls: () => () => {},
+    },
     './services/shareService': { readSharedScheduleImport: async () => options.pending || null,
       clearSharedScheduleImport: async () => {}, resolveSharedScheduleImportUrl: options.resolveImportUrl || (url => url) },
     './services/legalAcceptanceService': { claimEntryLegalAcceptance: async () => {}, hasLegalAcceptance: options.readAcceptance || (async () => true) },
@@ -122,6 +126,7 @@ async function mountRoot(t, options = {}) {
 test('main layout renders a loaded schedule and retains the manual onboarding import', async t => {
   const noop = () => {};
   const item = { id: 'existing' };
+  const insets = { top: 0, right: 0, bottom: 0, left: 0 };
   let state = { user: { uid: 'owner' }, schedule: item, schedules: [item], isLoading: false, lang: 'uk' };
   class Value { stopAnimation() {} }
   const Layout = load('src/layouts/MainLayout.jsx', {
@@ -139,7 +144,11 @@ test('main layout renders a loaded schedule and retains the manual onboarding im
       Navigator: 'Stack', Screen: ({ children }) => children(),
     }) },
     '@react-navigation/native': { useNavigation: () => ({}), useNavigationState: selector => selector({ routes: [{ name: 'ScheduleTab' }] }) },
-    'react-native-safe-area-context': { SafeAreaProvider: 'SafeArea' },
+    'react-native-safe-area-context': {
+      SafeAreaProvider: 'SafeArea',
+      SafeAreaInsetsContext: React.createContext(insets),
+      useSafeAreaInsets: () => insets,
+    },
     '@react-native-async-storage/async-storage': { getItem: async () => null },
     '../services/AutoSaveManager': 'AutoSave',
     '../context/ScheduleProvider': {
@@ -316,15 +325,34 @@ test('a delayed guest read cannot replace a newly authenticated session', async 
   assert.equal(provider.props.guest, false);
 });
 
-test('leaving an authenticated session clears its widget without clearing a guest startup', async t => {
-  let clears = 0;
-  const env = await mountRoot(t, { clearWidget: async () => { clears++; } });
+test('leaving an authenticated session clears its widget and local notifications', async t => {
+  const clears = [];
+  const env = await mountRoot(t, {
+    clearWidget: async () => { clears.push('widget'); },
+    clearNotifications: async () => { clears.push('notifications'); },
+  });
   await act(async () => env.emit(null));
-  assert.equal(clears, 0);
+  assert.deepEqual(clears, []);
   await act(async () => env.emit(env.user('owner')));
   await act(async () => env.emit(null));
-  assert.equal(clears, 1);
+  assert.deepEqual(clears, ['notifications', 'widget']);
 });
+
+for (const emailVerified of [true, false]) {
+  test(`a ${emailVerified ? 'verified' : 'unverified'} startup does not restore sign-in after sign-out`, async t => {
+    let restores = 0;
+    const env = await mountRoot(t, {
+      restoreSignIn: async () => { restores++; return false; },
+      readGuest: async () => ({ schedules: [{ id: 'local' }] }),
+    });
+    await act(async () => env.emit({ ...env.user('owner'), emailVerified }));
+    await act(async () => env.emit(null));
+    await act(async () => env.emit(null));
+
+    assert.equal(restores, 0);
+    assert.equal(env.tree.root.findByType('schedule-provider').props.guest, false);
+  });
+}
 
 test('a just-verified email refreshes the stale ID token before the session starts', async t => {
   const events = [];
@@ -391,6 +419,27 @@ test('a registered installation retries the widget push subscription after accou
   assert.deepEqual(events, ['registered', 'widget']);
 });
 
+test('startup proceeds while device registration is pending and revocation clears local notifications', async t => {
+  const registration = gate();
+  let clears = 0;
+  const env = await mountRoot(t, {
+    register: () => registration.promise,
+    clearNotifications: async () => { clears++; },
+  });
+
+  let registering;
+  await act(async () => { registering = env.emit(env.user('owner')); });
+  assert.equal(env.tree.root.findByType('schedule-provider').props.user.uid, 'owner');
+  await act(async () => {
+    registration.reject(Object.assign(new Error('Revoked'), { code: 'device/revoked' }));
+    await registering;
+  });
+  assert.deepEqual(env.signouts, ['owner']);
+  await act(async () => env.emit(null));
+  assert.equal(clears, 1);
+  assert.equal(env.tree.root.findByType('schedule-provider').props.user, null);
+});
+
 test('device registration finishing after unmount cannot attach listeners', async t => {
   const registration = gate();
   const env = await mountRoot(t, { register: () => registration.promise });
@@ -421,12 +470,17 @@ test('late listener setup from the same account is disposed after a token refres
 
 test('revocation from an old registration cannot sign out a different account', async t => {
   const registration = gate();
-  const env = await mountRoot(t, { register: uid => uid === 'old' ? registration.promise : Promise.resolve() });
+  let clears = 0;
+  const env = await mountRoot(t, {
+    register: uid => uid === 'old' ? registration.promise : Promise.resolve(),
+    clearNotifications: async () => { clears++; },
+  });
   let first;
   await act(async () => { first = env.emit(env.user('old')); });
   await act(async () => env.emit(env.user('new')));
   await act(async () => { registration.reject(Object.assign(new Error('Revoked'), { code: 'device/revoked' })); await first; });
   assert.deepEqual(env.signouts, []);
+  assert.equal(clears, 1, 'switching accounts clears the old local feed once');
   assert.equal(env.tree.root.findByType('schedule-provider').props.user.uid, 'new');
 });
 

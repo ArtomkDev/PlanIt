@@ -3,6 +3,7 @@ import * as Crypto from "expo-crypto";
 import { db } from "../config/firebase";
 import { WEB_APP_URL } from "../config/website.cjs";
 import { sanitizeSharedScheduleForPreview } from "../utils/scheduleValidation";
+import { timestampToMs } from "../utils/scheduleTime";
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const SHARE_CODE_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
@@ -172,9 +173,9 @@ const readSharedSchedule = (docSnap) => {
     throw new Error("inactive");
   }
 
-  const expirationTime = data.expiresAt?.toMillis ? data.expiresAt.toMillis() : Number(data.expiresAt);
+  const expirationTime = timestampToMs(data.expiresAt);
 
-  if (!Number.isFinite(expirationTime) || Date.now() >= expirationTime) {
+  if (expirationTime === null || Date.now() >= expirationTime) {
     throw new Error("expired");
   }
 
@@ -217,19 +218,14 @@ export const getUserSharedSchedules = async (userId) => {
 
   return querySnapshot.docs
     .map(doc => ({ ...doc.data(), id: doc.id }))
-    .sort((a, b) => (getSharedScheduleTimestamp(b.createdAt) || 0) - (getSharedScheduleTimestamp(a.createdAt) || 0));
+    .sort((a, b) => (timestampToMs(b.createdAt) || 0) - (timestampToMs(a.createdAt) || 0));
 };
 
-export const getSharedScheduleTimestamp = (value) => {
-  if (value == null) return null;
-  const timestamp = typeof value?.toMillis === 'function' ? value.toMillis()
-    : typeof value?.seconds === 'number' ? value.seconds * 1000 : Number(value);
-  return Number.isFinite(timestamp) && Math.abs(timestamp) <= 8640000000000000 ? timestamp : null;
-};
+export { timestampToMs as getSharedScheduleTimestamp };
 
 export const getSharedScheduleStatus = (share, now = Date.now()) => {
   if (!share?.isActive) return 'inactive';
-  const expiresAt = getSharedScheduleTimestamp(share.expiresAt);
+  const expiresAt = timestampToMs(share.expiresAt);
   return expiresAt !== null && expiresAt > now ? 'active' : 'expired';
 };
 

@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
 import * as accountEmailConfig from '../src/accountEmailConfig.js';
+import { getClientIp } from '../src/httpUtils.js';
 
 import {
   createAccountActionEmailContent,
@@ -26,8 +27,9 @@ const loadHandlers = ({
   lookupError,
   smtpError,
   generationError,
-  revocationError,
+  onRevoke,
   authAgeSeconds = 0,
+  tokenClaims = {},
   invalidToken = false,
   actionLink = firebaseActionLink,
 } = {}) => {
@@ -40,12 +42,12 @@ const loadHandlers = ({
   const firebaseAuth = {
     verifyIdToken: async () => {
       if (invalidToken) throw new Error('Invalid token');
-      return { uid: defaultUser.uid, auth_time: Math.floor(now / 1000) - authAgeSeconds };
+      return { uid: defaultUser.uid, auth_time: Math.floor(now / 1000) - authAgeSeconds, ...tokenClaims };
     },
     getUser: async () => userRecord,
     revokeRefreshTokens: async (uid) => {
       revoked.push(uid);
-      if (revocationError) throw revocationError;
+      await onRevoke?.(uid);
     },
     getUserByEmail: async (email) => {
       lookups.push(email);
@@ -82,6 +84,7 @@ const loadHandlers = ({
     website: { WEB_APP_URL: 'https://app.planitflow.com' },
     console: { error: () => {} },
     createHash,
+    getClientIp,
     Timestamp: { fromMillis: (millis) => millis },
     widgetSyncHandler: () => {},
     accountDeletionHandler: () => {},
@@ -121,6 +124,7 @@ const loadHandlers = ({
     body = { email: defaultUser.email, locale: 'uk' },
     method = 'POST',
     ip = '192.0.2.1',
+    headers = {},
     authorization,
   } = {}) => {
     const result = { status: null, body: null, headers: {} };
@@ -130,7 +134,7 @@ const loadHandlers = ({
       json: (body) => { result.body = JSON.parse(JSON.stringify(body)); },
       send: () => {},
     };
-    await context.handlers[name]({ method, body, ip, get: () => authorization }, response);
+    await context.handlers[name]({ method, body, ip, headers, get: () => authorization }, response);
     return result;
   };
 
@@ -162,17 +166,32 @@ test('session revocation updates the caller’s access cutoff and revokes Fireba
   assert.ok(Number.isInteger(app.limits.get('account_security/' + defaultUser.uid)?.minAuthTime));
 });
 
-test('the server cutoff applies to authenticated actions even if Firebase Auth revocation fails', async () => {
-  const app = loadHandlers({ revocationError: new Error('Unavailable') });
+test('a failed Firebase Auth revocation leaves the session able to retry', async () => {
+  let attempts = 0;
+  const app = loadHandlers({ onRevoke: () => {
+    if (++attempts === 1) throw new Error('Unavailable');
+  } });
   const options = { authorization: 'Bearer valid-token' };
+  const securityKey = 'account_security/' + defaultUser.uid;
+  const existingCutoff = { minAuthTime: 1 };
+  app.limits.set(securityKey, existingCutoff);
   assert.equal((await app.invoke('revokeAccountSessions', options)).status, 500);
-  const cutoff = app.limits.get('account_security/' + defaultUser.uid);
-  assert.ok(Number.isInteger(cutoff.minAuthTime));
+  assert.equal(app.limits.get(securityKey), existingCutoff);
+  assert.equal((await app.invoke('revokeAccountSessions', options)).status, 204);
+  assert.ok(app.limits.get(securityKey).minAuthTime > existingCutoff.minAuthTime);
   assert.equal((await app.invoke('sendAddPasswordEmail', options)).status, 401);
   assert.equal((await app.invoke('revokeAccountSessions', options)).status, 401);
-  assert.equal(app.limits.get('account_security/' + defaultUser.uid), cutoff);
-  assert.deepEqual(app.revoked, [defaultUser.uid]);
+  assert.deepEqual(app.revoked, [defaultUser.uid, defaultUser.uid]);
   assert.equal(app.mail.length, 0);
+});
+
+test('session revocation preserves a newer cutoff written by another request', async () => {
+  const securityKey = 'account_security/' + defaultUser.uid;
+  const newerCutoff = { minAuthTime: Math.floor(Date.now() / 1000) + 60 };
+  const app = loadHandlers({ onRevoke: () => app.limits.set(securityKey, newerCutoff) });
+  const result = await app.invoke('revokeAccountSessions', { authorization: 'Bearer valid-token' });
+  assert.equal(result.status, 204);
+  assert.equal(app.limits.get(securityKey), newerCutoff);
 });
 
 test('add-password mail keeps the branded template, website, and action context', async () => {
@@ -351,6 +370,24 @@ test('email change requires recent reauthentication and a verified account', asy
   }
 });
 
+test('public reset uses the rightmost X-Forwarded-For IP so spoofed prefixes cannot bypass rate limits', async () => {
+  const app = loadHandlers({ lookupError: { code: 'auth/user-not-found' } });
+  for (let index = 0; index < 10; index += 1) {
+    const result = await app.invoke('sendPasswordResetEmail', {
+      body: { email: `spoof${index}@example.com` },
+      ip: `198.51.100.${index}`,
+      headers: { 'x-forwarded-for': `198.51.100.${index}, 203.0.113.9` },
+    });
+    assert.equal(result.status, 204);
+  }
+  const blocked = await app.invoke('sendPasswordResetEmail', {
+    body: { email: 'spoof10@example.com' },
+    ip: '198.51.100.99',
+    headers: { 'x-forwarded-for': '198.51.100.99, 203.0.113.9' },
+  });
+  assert.equal(blocked.status, 429);
+});
+
 test('email change sends a confirmation only to the normalized new address', async () => {
   const app = loadHandlers();
   const result = await app.invoke('sendEmailChangeEmail', {
@@ -381,4 +418,20 @@ test('email change rejects invalid or unchanged addresses and normalizes conflic
   });
   assert.equal(result.status, 409);
   assert.equal(result.body.error, 'email_already_in_use');
+});
+
+test('restored custom-token sessions are rejected by sensitive account endpoints', async () => {
+  const app = loadHandlers({
+    tokenClaims: {
+      restoreAuthTime: Math.floor(Date.now() / 1000),
+      firebase: { sign_in_provider: 'custom' },
+    },
+  });
+  const result = await app.invoke('sendEmailChangeEmail', {
+    authorization: 'Bearer valid-token',
+    body: { newEmail: 'new@example.com', locale: 'en' },
+  });
+  assert.equal(result.status, 401);
+  assert.equal(result.body.error, 'recent_reauthentication_required');
+  assert.equal(app.mail.length, 0);
 });

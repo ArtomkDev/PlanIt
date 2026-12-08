@@ -16,6 +16,7 @@ const SettingsRow = forwardRef(function SettingsRow({
   onLongPress,
   themeColors,
   rightContent,
+  trailingAction,
   danger = false,
   showCaret = true,
   disabled = false,
@@ -55,7 +56,12 @@ const SettingsRow = forwardRef(function SettingsRow({
     onLongPress();
   };
 
-  return (
+  const platformStyle = isAndroid ? {
+    backgroundColor: themeColors.backgroundColor2,
+    borderRadius: 12,
+    marginBottom: 6,
+  } : { backgroundColor: "transparent" };
+  const row = (
     <Component
       ref={ref}
       accessibilityRole={resolvedAccessibilityRole}
@@ -74,13 +80,7 @@ const SettingsRow = forwardRef(function SettingsRow({
         styles.row,
         wrapRightContent && styles.wrappingRow,
         disabled && styles.disabled,
-        isAndroid ? {
-          backgroundColor: themeColors.backgroundColor2,
-          borderRadius: 12,
-          marginBottom: 6,
-        } : {
-          backgroundColor: 'transparent',
-        }
+        trailingAction ? styles.rowWithAction : platformStyle,
       ]}
       onPress={onPress ? handlePress : undefined}
       onLongPress={onLongPress ? handleLongPress : undefined}
@@ -108,6 +108,14 @@ const SettingsRow = forwardRef(function SettingsRow({
       </View>
     </Component>
   );
+  if (!trailingAction) return row;
+
+  return (
+    <View style={[styles.actionRow, platformStyle]}>
+      {row}
+      <View style={styles.trailingAction}>{trailingAction}</View>
+    </View>
+  );
 });
 
 export default SettingsRow;
@@ -125,6 +133,9 @@ const styles = StyleSheet.create({
   textContainer: { flex: 1, minWidth: 0 },
   right: { flexShrink: 0, maxWidth: "44%", flexDirection: "row", alignItems: "center", justifyContent: 'flex-end' },
   wrappingRow: { flexWrap: "wrap", columnGap: 12, rowGap: 8 },
+  actionRow: { flexDirection: "row", alignItems: "center" },
+  rowWithAction: { flex: 1, minWidth: 0, paddingRight: 4 },
+  trailingAction: { marginRight: 8 },
   wrappingLabel: { flexBasis: 184, maxWidth: "100%", marginRight: 0 },
   wrappingControls: { maxWidth: "100%", marginLeft: "auto" },
   iconContainer: { width: 32, height: 32, borderRadius: 8, justifyContent: "center", alignItems: "center", marginRight: 12 },

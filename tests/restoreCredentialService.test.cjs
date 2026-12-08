@@ -46,7 +46,12 @@ function loadService(t, { supported = true, state = null, keyExists = true, crea
     }[body.action]];
     return { ok: status < 400, status, json: async () => payload };
   });
+  const previousProjectId = process.env.EXPO_PUBLIC_FIREBASE_PROJECT_ID;
   process.env.EXPO_PUBLIC_FIREBASE_PROJECT_ID = 'planit-hub';
+  t.after(() => {
+    if (previousProjectId === undefined) delete process.env.EXPO_PUBLIC_FIREBASE_PROJECT_ID;
+    else process.env.EXPO_PUBLIC_FIREBASE_PROJECT_ID = previousProjectId;
+  });
 
   const mocks = {
     'react-native': { NativeModules: { RestoreCredentials: native } },
@@ -124,11 +129,29 @@ test('an account sign-in waits for the previous account to finish clearing its r
   assert.ok(env.events.indexOf('clear') < env.events.findLastIndex(event => event.startsWith('create:')));
 });
 
-test('devices without a restore provider remember the check without registering a key', async t => {
+test('a temporarily unavailable restore provider is retried without another restore probe', async t => {
   const env = loadService(t, { created: null });
   await env.service.syncRestoreCredential(user('owner'));
   assert.deepEqual(env.requests.map(request => request.body.action), ['registrationOptions']);
-  assert.equal(JSON.parse(env.native.state).uid, 'owner');
+  assert.deepEqual(JSON.parse(env.native.state), { uid: 'owner' });
+  assert.equal(await env.service.restoreSignIn(), false);
+  env.native.create = async () => '{"id":"new-key"}';
+  await env.service.syncRestoreCredential(user('owner'));
+  assert.deepEqual(env.requests.map(request => request.body.action), ['registrationOptions', 'registrationOptions', 'register']);
+  assert.ok(Number.isFinite(JSON.parse(env.native.state).syncedAt));
+});
+
+test('restore sign-in waits for credential registration before reading native state', async t => {
+  const options = gate();
+  const env = loadService(t, { responses: { registrationOptions: () => options.promise } });
+  const registration = env.service.syncRestoreCredential(user('owner'));
+  const restore = env.service.restoreSignIn();
+  await new Promise(setImmediate);
+  assert.deepEqual(env.events, []);
+  options.resolve([200, { options: { challenge: 'register-challenge' } }]);
+  await registration;
+  assert.equal(await restore, false);
+  assert.deepEqual(env.requests.map(request => request.body.action), ['registrationOptions', 'register']);
 });
 
 test('a transferred key signs in once with a server challenge and a new-device login', async t => {
@@ -181,4 +204,30 @@ test('devices below Android 9 never touch Credential Manager', async t => {
   assert.equal(await env.service.restoreSignIn(), false);
   assert.deepEqual(env.events, []);
   assert.equal(env.requests.length, 0);
+});
+
+test('monthly renewal proves possession of the existing restore key when sign-in is older than the initial window', async t => {
+  let regCalls = 0;
+  const env = loadService(t, {
+    state: JSON.stringify({ uid: 'owner', syncedAt: Date.now() - 31 * 24 * 60 * 60 * 1000 }),
+    responses: {
+      registrationOptions: () => {
+        regCalls += 1;
+        if (regCalls === 1) return [403, { error: 'recent_sign_in_required' }];
+        return [200, { options: { challenge: 'renew-challenge' } }];
+      },
+    },
+  });
+  await env.service.syncRestoreCredential(user('owner'));
+  assert.deepEqual(env.requests.map(request => request.body.action), [
+    'registrationOptions',
+    'authenticationOptions',
+    'registrationOptions',
+    'register',
+  ]);
+  assert.deepEqual(env.requests[2].body.renewalAssertion, {
+    id: 'restored-key',
+    response: { clientDataJSON: 'server-challenge' },
+  });
+  assert.equal(env.requests[3].body.deviceId, 'installation-0001');
 });

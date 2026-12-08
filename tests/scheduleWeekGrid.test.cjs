@@ -11,9 +11,12 @@ function load(relative) {
   mod.filename = filename;
   mod.paths = Module._nodeModulePaths(path.dirname(filename));
   const originalRequire = mod.require.bind(mod);
-  mod.require = request => request.startsWith('.')
-    ? load(path.relative(path.resolve(__dirname, '..'), path.resolve(path.dirname(filename), path.extname(request) ? request : request + '.js')))
-    : originalRequire(request);
+  mod.require = request => {
+    if (request === 'expo-crypto') return require('node:crypto');
+    return request.startsWith('.')
+      ? load(path.relative(path.resolve(__dirname, '..'), path.resolve(path.dirname(filename), path.extname(request) ? request : request + '.js')))
+      : originalRequire(request);
+  };
   mod._compile(babel.transformSync(fs.readFileSync(filename, 'utf8'), {
     filename, plugins: ['@babel/plugin-transform-modules-commonjs'],
   }).code, filename);

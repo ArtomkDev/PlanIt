@@ -14,6 +14,7 @@ import {
 
 let webAnalytics = null;
 let analyticsInitializationPromise = null;
+const pendingAnalyticsEvents = [];
 let analyticsAllowed =
   readCookieConsent()?.analytics === 'granted';
 
@@ -49,6 +50,7 @@ const deleteAnalyticsCookies = () => {
 
 const disableAnalytics = () => {
   analyticsAllowed = false;
+  pendingAnalyticsEvents.length = 0;
   if (webAnalytics) {
     setConsent(DENIED_CONSENT);
     setAnalyticsCollectionEnabled(webAnalytics, false);
@@ -77,12 +79,16 @@ const initializeAnalyticsIfAllowed = async () => {
     } });
     setAnalyticsCollectionEnabled(analytics, true);
     webAnalytics = analytics;
+    for (const [eventName, params] of pendingAnalyticsEvents.splice(0)) {
+      logEvent(analytics, eventName, params);
+    }
     return analytics;
   })().catch((error) => {
     console.error('Firebase Analytics initialization failed:', error);
     return null;
   }).finally(() => {
     analyticsInitializationPromise = null;
+    pendingAnalyticsEvents.length = 0;
   });
 
   return analyticsInitializationPromise;
@@ -103,17 +109,19 @@ subscribeToCookieConsent((consent) => {
   }
 });
 
-export const trackScreenView = (routeName) => {
-  if (analyticsAllowed && webAnalytics && routeName) {
-    logEvent(webAnalytics, 'screen_view', {
-      firebase_screen: routeName,
-      firebase_screen_class: routeName,
-    });
+export const trackEvent = (eventName, params = {}) => {
+  if (!analyticsAllowed) return;
+  if (webAnalytics) {
+    logEvent(webAnalytics, eventName, params);
+  } else if (analyticsInitializationPromise) {
+    pendingAnalyticsEvents.push([eventName, params]);
   }
 };
 
-export const trackEvent = (eventName, params = {}) => {
-  if (analyticsAllowed && webAnalytics) {
-    logEvent(webAnalytics, eventName, params);
-  }
+export const trackScreenView = (routeName) => {
+  if (!routeName) return;
+  trackEvent('screen_view', {
+    firebase_screen: routeName,
+    firebase_screen_class: routeName,
+  });
 };

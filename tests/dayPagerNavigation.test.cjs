@@ -246,6 +246,8 @@ const mountPager = async (initialDay = 7, reducedMotion = false, initialLayout =
   return {
     ...runtime, ref, commits, layout, resize, dayProgress, weekTransition, weekProgress,
     flush, measurePages, flushWithoutLayout: runtime.flush,
+    // The two-day and week neighbours mount once the pager has been idle for a moment.
+    preload: async () => { await act(async () => new Promise((resolve) => setTimeout(resolve, 300))); },
     commitCount: () => commitCount,
     animatedStyles: () => renderer.root.findAllByType('AnimatedView').map((node) => node.props.style.at(-1).readStyle()),
     trackBounds() {
@@ -254,7 +256,7 @@ const mountPager = async (initialDay = 7, reducedMotion = false, initialLayout =
     },
     page(number) {
       const instance = renderer.root.findAllByType('AnimatedView').find((page) => (
-        page.props.onLayout && page.findByType('Day').props.timestamp === day(number).getTime()
+        page.props.onLayout && page.findAllByType('Day')[0]?.props.timestamp === day(number).getTime()
       ));
       if (!instance) return null;
       const trackWidth = resolve(trackStyle()[0].width, measuredWidth);
@@ -574,6 +576,7 @@ test('week scrubbing holds both pages halfway, reverses and commits only after r
   for (const finish of [0, 1, -1]) {
     const pager = await mountPager();
     try {
+      await pager.preload();
       pager.weekTransition.value = { id: 1, active: true, origin: model.getCalendarDayNumber(day(7)), finished: false };
       pager.weekProgress.value = 0.5;
       await pager.flush();
@@ -601,6 +604,7 @@ test('week scrubbing holds both pages halfway, reverses and commits only after r
 test('week dragging uses already mounted pages before any JS work or layout acknowledgement', async () => {
   const pager = await mountPager();
   try {
+    await pager.preload();
     const identities = [0, 7, 14].map((number) => pager.page(number).identity);
     const mounts = pager.mountCount();
     pager.weekTransition.value = { id: 1, active: true, origin: model.getCalendarDayNumber(day(7)), finished: false };
@@ -642,6 +646,7 @@ test('returning to the previous week preserves its page while distant history is
       pager.ui();
       pager.weekTransition.value = { ...pager.weekTransition.value, finished: true };
       await pager.flush();
+      await pager.preload();
       current += direction * 7;
     };
     for (let cycle = 0; cycle < 5; cycle++) {
@@ -661,6 +666,48 @@ test('returning to the previous week preserves its page while distant history is
   } finally { await pager.close(); }
 });
 
+test('a swipe builds only the days one swipe away and the rest of the buffer once the pager is idle', async () => {
+  const pager = await mountPager();
+  try {
+    await pager.flush();
+    assert.equal(pager.pageCount(), 3);
+    await pager.preload();
+    assert.equal(pager.pageCount(), 7, 'the two-day and week neighbours follow on an idle pager');
+    const mounts = pager.mountCount();
+    pager.gesture('onStart');
+    pager.gesture('onUpdate', { translationX: -160 });
+    pager.gesture('onEnd', { velocityX: -500 });
+    pager.animate();
+    await pager.flush();
+    assert.deepEqual(pager.commits, [8]);
+    assert.equal(pager.mountCount(), mounts, 'the commit reuses the prepared day that is now one swipe away');
+    pager.gesture('onStart');
+    pager.gesture('onUpdate', { translationX: -40 });
+    await pager.preload();
+    assert.equal(pager.mountCount(), mounts, 'nothing is built while a finger moves the pager');
+    pager.gesture('onEnd', { velocityX: 0 });
+    pager.gesture('onFinalize');
+    pager.animate();
+    await pager.flush();
+    await pager.preload();
+    assert.equal(pager.mountCount(), mounts + 3, 'the new edge day and both week neighbours');
+  } finally { await pager.close(); }
+});
+
+test('a week swipe before the idle preload brings in its day with the classes', async () => {
+  const pager = await mountPager();
+  try {
+    await pager.flush();
+    assert.equal(pager.page(14), null);
+    pager.weekTransition.value = { id: 1, active: true, origin: model.getCalendarDayNumber(day(7)), finished: false };
+    pager.weekProgress.value = 0.3;
+    await pager.flushWithoutLayout();
+    assert.ok(pager.page(14), 'the next week day is built as soon as the week swipe starts');
+    assert.ok(pager.page(0), 'and so is the previous one');
+    assert.deepEqual(pager.commits, []);
+  } finally { await pager.close(); }
+});
+
 test('idle cached history drops its lesson views while required pages stay rendered', async () => {
   const pager = await mountPager();
   try {
@@ -675,6 +722,7 @@ test('idle cached history drops its lesson views while required pages stay rende
       pager.ui();
       pager.weekTransition.value = { ...pager.weekTransition.value, finished: true };
       await pager.flush();
+      await pager.preload();
       current += direction * 7;
     };
     await visit(1);
@@ -786,6 +834,30 @@ test('a prepared day starts moving on UI before React processes any queued work'
     await pager.flush();
     assert.deepEqual(pager.commits, [8]);
   } finally { await pager.close(); }
+});
+
+test('a two-day jump before idle preload mounts the target day before starting the slide animation', async () => {
+  for (const target of [9, 5]) {
+    const pager = await mountPager();
+    try {
+      await pager.flush();
+      assert.equal(pager.page(target), null, 'two-day neighbour is not mounted before idle preload');
+      pager.ref.current.navigateToDate(day(target));
+      pager.ui();
+      assert.equal(pager.pendingAnimations(), 0, 'slide must wait until target content is mounted');
+      await pager.flush();
+      const prepared = pager.page(target);
+      assert.ok(prepared, 'target day content is mounted synchronously before sliding');
+      assert.equal(pager.pendingAnimations(), 1);
+      pager.animate(0.5);
+      assert.ok(Math.abs(pager.page(target).x) > 0 && Math.abs(pager.page(target).x) < 800);
+      pager.animate();
+      await pager.flush();
+      assert.deepEqual(pager.commits, [target]);
+      assert.equal(pager.page(target).identity, prepared.identity);
+      assert.equal(pager.page(target).x, 0);
+    } finally { await pager.close(); }
+  }
 });
 
 test('Today commits exactly 10 from both sides and repeating it is a no-op', async () => {
@@ -957,7 +1029,7 @@ test('the shown day renders before the first layout and its neighbours wait for 
     assert.deepEqual([pager.page(7).x, pager.page(7).width, pager.page(7).opacity], [0, 400, 1]);
     const identity = pager.page(7).identity;
     await pager.layout(400);
-    assert.equal(pager.pageCount(), 7);
+    assert.equal(pager.pageCount(), 3, 'only the days one swipe away are built with the shown day');
     assert.deepEqual([pager.page(7).x, pager.page(7).opacity], [0, 1]);
     assert.equal(pager.page(8).opacity, 0, 'neighbours mounted before the UI knows the width cannot cover the shown day');
     await pager.flush();
@@ -1166,6 +1238,7 @@ test('day dragging updates one native transform regardless of the cached page co
       pager.gesture('onEnd', { velocityX: -500 });
       pager.animate();
       await pager.flush();
+      await pager.preload();
     }
     assert.equal(pager.pageCount(), 12);
     pager.gesture('onStart');
@@ -1702,8 +1775,11 @@ test('card patterns reuse one icon and keep every rotated instance inside safe m
     assert.equal(renderer.root.findAllByType('Mask').length, 0);
     assert.equal(renderer.root.findAllByType('PatternIcon').length, 0);
     assert.equal(renderer.root.findAllByType('Svg').length, 0, 'Android never mounts a vector decoration');
-    assert.equal(renderer.root.findByType('SubjectPattern').props.width, 1440);
+    const androidPattern = renderer.root.findByType('SubjectPattern');
+    assert.equal(androidPattern.props.width, undefined, 'an Android day pattern fills the card without a measured size');
+    assert.equal(androidPattern.props.height, undefined);
     const card = renderer.root.findByType('GradientBackground');
+    assert.equal(card.props.onLayout, undefined, 'an Android day card is not measured and rendered again');
     const touch = (pageX, pageY) => ({ nativeEvent: { pageX, pageY, identifier: 0 } });
     await act(async () => {
       card.props.onPressIn(touch(880, 1100));

@@ -74,7 +74,7 @@ const makeFirebaseFakes = ({
         );
       })
       .slice(0, limitConstraint?.count || Number.MAX_SAFE_INTEGER)
-      .map(([documentPath]) => ({ ref: { path: documentPath } }));
+      .map(([documentPath, data]) => ({ id: documentPath.split('/').pop(), ref: { path: documentPath }, data: () => data }));
 
     return {
       docs: matches,
@@ -205,10 +205,18 @@ test('deletes every known account resource in multiple batches', async () => {
     { path: `users/${userId}/devices/d-1` },
     {
       path: 'shared_schedules/OWNED',
+      data: { ownerId: userId, publicProjection: true },
+    },
+    {
+      path: 'public_shared_schedules/OWNED',
       data: { ownerId: userId },
     },
     {
       path: 'shared_schedules/OTHER',
+      data: { ownerId: 'another-user', publicProjection: true },
+    },
+    {
+      path: 'public_shared_schedules/OTHER',
       data: { ownerId: 'another-user' },
     },
     { path: `schedules/${userId}` },
@@ -247,7 +255,9 @@ test('deletes every known account resource in multiple batches', async () => {
     false,
   );
   assert.equal(fakes.state.firestore.has('shared_schedules/OWNED'), false);
+  assert.equal(fakes.state.firestore.has('public_shared_schedules/OWNED'), false);
   assert.equal(fakes.state.firestore.has('shared_schedules/OTHER'), true);
+  assert.equal(fakes.state.firestore.has('public_shared_schedules/OTHER'), true);
   assert.equal(fakes.state.firestore.has(`schedules/${userId}`), false);
   assert.equal(
     fakes.state.firestore.has(`deleted_accounts/${userId}`),
@@ -347,7 +357,7 @@ test('account deletion keeps authentication available when local cleanup fails, 
   const errors = [];
   let failCleanup = true;
   const handler = vm.runInNewContext('(' + handlerSource + ')', {
-    auth: { currentUser: { uid: 'account' } },
+    auth: { currentUser: { uid: 'account' } }, mountedRef: { current: true },
     isAccountDeletionVerificationValid: () => true,
     setVerification() {}, setDeleting() {}, setErrorMsg() {}, setIgnoreDeviceRemoval() {},
     setLocalizedError: error => errors.push(error), logCrashlyticsError() {},
@@ -386,7 +396,7 @@ test('account screens say when sign-in attempts are blocked or the network is do
     const errors = [];
     const t = value => value;
     const changePassword = extractHandler('src/pages/Settings/components/AccountSettings/components/ChangePasswordScreen.jsx', 'handleChangePassword', {
-      loading: false, user: { email: 'a@example.test' }, currentPassword: 'old', newPassword: 'NewPassword1!', confirmPassword: 'NewPassword1!',
+      loading: false, user: { email: 'a@example.test' }, email: 'a@example.test', mountedRef: { current: true }, currentPassword: 'old', newPassword: 'NewPassword1!', confirmPassword: 'NewPassword1!',
       isPasswordAllowed: () => true, setLoading() {}, setErrorMsg: value => value && errors.push(value), t, lang: 'uk',
       EmailAuthProvider: { credential: () => ({}) },
       reauthenticateWithCredential: async () => { throw Object.assign(new Error('blocked'), { code }); },
@@ -394,7 +404,7 @@ test('account screens say when sign-in attempts are blocked or the network is do
     await changePassword();
     const deletionErrors = [];
     extractHandler('src/pages/Settings/components/AccountSettings/components/DeleteAccountScreen.jsx', 'setLocalizedError', {
-      t, lang: 'uk', setErrorMsg: value => deletionErrors.push(value), getDeletionErrorKey: () => 'generic_error',
+      t, lang: 'uk', langRef: { current: 'uk' }, useCallback: fn => fn, setErrorMsg: value => deletionErrors.push(value), getDeletionErrorKey: () => 'generic_error',
     })({ code });
     assert.deepEqual([errors, deletionErrors], [[key], [key]]);
   }

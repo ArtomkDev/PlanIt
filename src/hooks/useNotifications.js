@@ -10,21 +10,107 @@ import {
   subscribeToNotificationFeed,
   subscribeToNotifications,
 } from "../services/notificationService";
+import { timestampToMs } from "../utils/scheduleTime";
 
 // Timers longer than this drift on sleeping devices; the feed is simply re-read then.
 const MAX_FEED_TIMER_MS = 60 * 60 * 1000;
 
-const timestampToMs = (value) => {
-  if (!value) return null;
-  if (typeof value === "number") return value;
-  if (typeof value === "string") {
-    const parsed = Date.parse(value);
-    return Number.isNaN(parsed) ? null : parsed;
+// Shared per-account subscription store so multiple consumers (badge + drawer) reuse one Firestore listener.
+const accountStores = new Map();
+const acquireAccountNotifications = (userId, listener) => {
+  let store = accountStores.get(userId);
+  if (!store) {
+    store = {
+      items: [],
+      loading: true,
+      listeners: new Set(),
+      unsubscribe: null,
+    };
+    accountStores.set(userId, store);
+    store.unsubscribe = subscribeToNotifications(userId, (items) => {
+      store.items = items;
+      store.loading = false;
+      store.listeners.forEach((cb) => cb(store.items, store.loading));
+    });
   }
-  if (value instanceof Date) return value.getTime();
-  if (typeof value.toMillis === "function") return value.toMillis();
-  if (value.seconds) return value.seconds * 1000;
-  return null;
+  store.listeners.add(listener);
+  listener(store.items, store.loading);
+  return () => {
+    store.listeners.delete(listener);
+    if (store.listeners.size === 0) {
+      store.unsubscribe?.();
+      accountStores.delete(userId);
+    }
+  };
+};
+
+// Shared local feed subscription + refresh timer across all mounted useNotifications consumers.
+const localFeedStore = {
+  feed: null,
+  listeners: new Set(),
+  unsubscribeFeed: null,
+  appStateSubscription: null,
+  timeoutId: null,
+  refreshing: false,
+};
+
+const getNextUpcomingAt = (feed) => (
+  feed?.upcoming?.reduce((earliest, item) => (earliest === null || item.createdAt < earliest ? item.createdAt : earliest), null) ?? null
+);
+
+const runLocalFeedRefresh = () => {
+  if (localFeedStore.refreshing || localFeedStore.listeners.size === 0) return;
+  localFeedStore.refreshing = true;
+  refreshNotificationFeed()
+    .catch(() => {})
+    .finally(() => {
+      localFeedStore.refreshing = false;
+      scheduleLocalFeedRefresh();
+    });
+};
+
+const scheduleLocalFeedRefresh = () => {
+  if (localFeedStore.timeoutId) {
+    clearTimeout(localFeedStore.timeoutId);
+    localFeedStore.timeoutId = null;
+  }
+  if (localFeedStore.listeners.size === 0 || localFeedStore.refreshing) return;
+  const nextAt = getNextUpcomingAt(localFeedStore.feed);
+  const delay = nextAt ? Math.min(Math.max(nextAt - Date.now(), 0) + 500, MAX_FEED_TIMER_MS) : MAX_FEED_TIMER_MS;
+  localFeedStore.timeoutId = setTimeout(() => {
+    localFeedStore.timeoutId = null;
+    runLocalFeedRefresh();
+  }, delay);
+};
+
+const acquireLocalFeed = (listener) => {
+  const firstListener = localFeedStore.listeners.size === 0;
+  localFeedStore.listeners.add(listener);
+  if (firstListener) {
+    localFeedStore.unsubscribeFeed = subscribeToNotificationFeed((nextFeed) => {
+      localFeedStore.feed = nextFeed;
+      localFeedStore.listeners.forEach((cb) => cb(nextFeed));
+      scheduleLocalFeedRefresh();
+    });
+    localFeedStore.appStateSubscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") runLocalFeedRefresh();
+    });
+    runLocalFeedRefresh();
+  } else if (localFeedStore.feed !== null) {
+    listener(localFeedStore.feed);
+  }
+
+  return () => {
+    localFeedStore.listeners.delete(listener);
+    if (localFeedStore.listeners.size > 0) return;
+    clearTimeout(localFeedStore.timeoutId);
+    localFeedStore.timeoutId = null;
+    localFeedStore.appStateSubscription?.remove?.();
+    localFeedStore.appStateSubscription = null;
+    localFeedStore.unsubscribeFeed?.();
+    localFeedStore.unsubscribeFeed = null;
+    localFeedStore.feed = null;
+  };
 };
 
 // One list for the notification center: account notifications from the cloud and the reminders and daily
@@ -43,40 +129,16 @@ export default function useNotifications({ enabled = true } = {}) {
       return () => {};
     }
 
-    let isMounted = true;
-    setAccountLoading(true);
-    const unsubscribe = subscribeToNotifications(userId, (items) => {
-      if (!isMounted) return;
+    return acquireAccountNotifications(userId, (items, loading) => {
       setAccountNotifications(items);
-      setAccountLoading(false);
+      setAccountLoading(loading);
     });
-
-    return () => {
-      isMounted = false;
-      unsubscribe();
-    };
   }, [enabled, userId]);
 
-  useEffect(() => (enabled ? subscribeToNotificationFeed(setFeed) : undefined), [enabled]);
-
-  const nextAt = useMemo(() => (
-    feed?.upcoming.reduce((earliest, item) => (earliest === null || item.createdAt < earliest ? item.createdAt : earliest), null) ?? null
-  ), [feed]);
-
   useEffect(() => {
-    if (!enabled) return undefined;
-    const refresh = () => { refreshNotificationFeed().catch(() => {}); };
-    refresh();
-    const delay = nextAt ? Math.min(Math.max(nextAt - Date.now(), 0) + 500, MAX_FEED_TIMER_MS) : MAX_FEED_TIMER_MS;
-    const timeoutId = setTimeout(refresh, delay);
-    const subscription = AppState.addEventListener("change", (state) => {
-      if (state === "active") refresh();
-    });
-    return () => {
-      clearTimeout(timeoutId);
-      subscription.remove();
-    };
-  }, [enabled, nextAt]);
+    if (enabled) return acquireLocalFeed(setFeed);
+    setFeed(null);
+  }, [enabled]);
 
   const notifications = useMemo(() => [
     ...accountNotifications.map((notification) => ({

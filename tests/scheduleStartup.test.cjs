@@ -165,5 +165,6 @@ test('startup mounts header and pager only after hydration, already on the chose
   await act(async () => tree.unmount());
   seen.length = 0;
   await act(async () => { tree = create(React.createElement(Schedule)); });
+  assert.ok(seen.length > 0, 'disabled startup must render the pager at least once');
   assert.ok(seen.every(value => value === +date(25)), 'disabled startup opens today immediately');
 });

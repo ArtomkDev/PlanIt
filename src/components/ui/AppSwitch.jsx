@@ -44,7 +44,7 @@ export default function AppSwitch({
   const colors = useMemo(() => {
     const inactiveTrack = themeColors?.backgroundColor3 || themeColors?.borderColor || "#D1D5DB";
     const activeTrack = themeColors?.accentColor || "#3B82F6";
-    const thumb = themeColors?.backgroundColor2 || "#FFFFFF";
+    const thumb = "#FFFFFF";
 
     return {
       inactiveTrack,
@@ -56,12 +56,14 @@ export default function AppSwitch({
   }, [themeColors]);
 
   useEffect(() => {
-    Animated.timing(progress, {
+    const animation = Animated.timing(progress, {
       toValue: isOn ? 1 : 0,
       duration: reduceMotion ? 0 : 190,
       easing: Easing.out(Easing.cubic),
-      useNativeDriver: true,
-    }).start();
+      useNativeDriver: Platform.OS !== "web",
+    });
+    animation.start();
+    return () => animation.stop();
   }, [isOn, progress, reduceMotion]);
 
   const translateX = progress.interpolate({
@@ -87,13 +89,24 @@ export default function AppSwitch({
       toValue,
       speed: 26,
       bounciness: 6,
-      useNativeDriver: true,
+      useNativeDriver: Platform.OS !== "web",
     }).start();
+  };
+
+  const { onKeyDown, ...restPressableProps } = pressableProps;
+
+  const handleKeyDown = (event) => {
+    onKeyDown?.(event);
+    if (event.key !== " " || event.defaultPrevented || disabled || !interactive) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (!event.repeat) handlePress(event);
   };
 
   return (
     <Pressable
-      {...pressableProps}
+      {...restPressableProps}
+      {...(Platform.OS === "web" ? { onKeyDown: handleKeyDown } : {})}
       accessibilityElementsHidden={!interactive}
       accessibilityLabel={interactive ? accessibilityLabel : undefined}
       accessibilityRole={interactive ? "switch" : undefined}

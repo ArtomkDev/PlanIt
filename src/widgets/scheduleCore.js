@@ -1,8 +1,25 @@
+import tinycolor from 'tinycolor2';
+import themes from '../config/themes';
 import { t } from '../utils/i18n';
+import { getGradientColor } from '../utils/gradientColors';
+import { getLessonColors } from '../utils/scheduleColors';
+import { formatLessonLocation } from '../utils/scheduleDisplay';
 import { normalizeScheduleRepeat, buildLessonTimes, buildScheduleSlots, getLessonSlotNumber, buildDayTimeline } from '../utils/scheduleTime';
 
-export const formatTime = (mins) =>
-  `${String(Math.floor(mins / 60)).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`;
+const DEFAULT_WIDGET_COLOR = '#0A84FF';
+
+export const formatTime = (mins) => {
+  const wrapped = ((Math.floor(mins) % 1440) + 1440) % 1440;
+  return `${String(Math.floor(wrapped / 60)).padStart(2, '0')}:${String(wrapped % 60).padStart(2, '0')}`;
+};
+
+const resolveWidgetHexColor = (rawColor, fallback = DEFAULT_WIDGET_COLOR) => {
+  const color = Array.isArray(rawColor) ? rawColor[0] : rawColor;
+  if (!color || typeof color !== 'string') return fallback;
+  const mapped = themes.accentColors?.[color] || color;
+  const parsed = tinycolor(mapped);
+  return parsed.isValid() ? parsed.toHexString().toUpperCase() : fallback;
+};
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const WEEK_MS = 7 * DAY_MS;
@@ -26,7 +43,7 @@ const toUtcDay = (date) => Date.UTC(
 
 const parseUtcCalendarDay = (value) => {
   if (typeof value === 'string') {
-    const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value.trim());
     if (match) {
       return Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
     }
@@ -117,6 +134,7 @@ export function parseRealSchedule(scheduleData, targetDate, dateOffset, nowInput
         if (nextLesson) {
           const realBreakStart = timeline[i].actualEnd;
           const realBreakEnd = nextLesson.actualStart;
+          if (realBreakEnd <= realBreakStart) continue;
           if (nowMins >= realBreakStart && nowMins < realBreakEnd) {
             targetBreakIndex = i;
             break;
@@ -128,12 +146,13 @@ export function parseRealSchedule(scheduleData, targetDate, dateOffset, nowInput
     }
 
     const items = [];
-    const intervals = buildDayTimeline(scheduleData, rawLessons, lessonTimes).filter((entry) => entry.type !== 'lesson');
+    const normalizedTimingSchedule = { ...scheduleData, start_time: formatTime(baseMins), duration };
+    const intervals = buildDayTimeline(normalizedTimingSchedule, rawLessons, lessonTimes).filter((entry) => entry.type !== 'lesson');
     const firstLesson = timeline.find((entry) => entry.isLesson);
     const leading = firstLesson && intervals.find((entry) => entry.end === formatTime(firstLesson.actualStart));
-    if (leading && (!isToday || nowMins < parseTime(leading.end, 0))) {
+    if (leading && isToday && nowMins < parseTime(leading.end, 0)) {
       items.push({ type: 'break', isFree: true, startTime: leading.start, endTime: leading.end,
-        duration: leading.duration, color: '#0A84FF', isCurrent: isToday && nowMins >= parseTime(leading.start, 0) });
+        duration: leading.duration, color: DEFAULT_WIDGET_COLOR, isCurrent: nowMins >= parseTime(leading.start, 0) });
     }
 
     for (let i = 0; i < timeline.length; i++) {
@@ -143,34 +162,41 @@ export function parseRealSchedule(scheduleData, targetDate, dateOffset, nowInput
       const { lessonData, subjectId } = tInfo;
       const subjectObj = subjects.find(s => s.id === subjectId) || {};
 
-      let color = '#0A84FF';
-      if (lessonData.color) {
-        color = lessonData.color;
-      } else if (subjectObj.typeColor === 'gradient' && subjectObj.colorGradient) {
-        const activeGrad = gradients.find(g => g.id === subjectObj.colorGradient);
-        if (activeGrad?.colors?.length > 0) {
-          color = activeGrad.colors[0].color || activeGrad.colors[0];
+      const lessonGradient = typeof lessonData.gradient === 'string'
+        ? gradients.find(gradient => gradient.id === lessonData.gradient)
+        : lessonData.gradient;
+      const { subjectColor } = getLessonColors({ subjectId }, scheduleData, resolveWidgetHexColor(subjectObj.color));
+      const color = resolveWidgetHexColor(lessonData.color, null)
+        || resolveWidgetHexColor(getGradientColor(lessonGradient, subjectColor));
+
+      let teacherName = lessonData.teacherName || '';
+      if (!teacherName) {
+        let teacherIds;
+        if (Array.isArray(lessonData.teachers)) {
+          teacherIds = lessonData.teachers;
+        } else if (lessonData.teacherId || lessonData.teacher) {
+          const singleId = lessonData.teacherId || lessonData.teacher;
+          const found = teachersList.find(t => t.id === singleId);
+          if (found) teacherIds = [singleId];
+          else if (!lessonData.teacherId && typeof lessonData.teacher === 'string') teacherName = lessonData.teacher;
+        } else if (Array.isArray(subjectObj.teachers)) {
+          teacherIds = subjectObj.teachers;
+        } else if (subjectObj.teacher) {
+          teacherIds = [subjectObj.teacher];
         }
-      } else if (subjectObj.color) {
-        color = subjectObj.color;
-      }
-      if (Array.isArray(color)) color = color[0];
-
-      let teacherName = lessonData.teacherName || lessonData.teacher;
-      if (!teacherName && lessonData.teacherId) {
-        teacherName = teachersList.find(t => t.id === lessonData.teacherId)?.name;
-      }
-      if (!teacherName && subjectObj.teachers?.length > 0) {
-        teacherName = subjectObj.teachers
-          .map(tId => teachersList.find(t => t.id === tId)?.name)
-          .filter(Boolean)
-          .join(', ');
+        if (!teacherName && teacherIds?.length > 0) {
+          teacherName = teacherIds
+            .map(tId => teachersList.find(t => t.id === tId)?.name)
+            .filter(Boolean)
+            .join(', ');
+        }
       }
 
-      const room = lessonData.room || lessonData.cabinet || subjectObj.room || subjectObj.cabinet || '';
-      const extraInfo = lessonData.info || lessonData.notes || '';
+      const location = formatLessonLocation(lessonData.building ?? subjectObj.building, lessonData.room ?? subjectObj.room, lang)
+        || lessonData.cabinet || subjectObj.cabinet || '';
+      const extraInfo = lessonData.note || lessonData.info || lessonData.notes || '';
       const detailsArray = [];
-      if (room) detailsArray.push(room);
+      if (location) detailsArray.push(location);
       if (teacherName) detailsArray.push(teacherName);
       if (extraInfo) detailsArray.push(extraInfo);
 
@@ -218,10 +244,14 @@ export function parseRealSchedule(scheduleData, targetDate, dateOffset, nowInput
       }
     }
 
+    const leadingStart = leading ? parseTime(leading.start, null) : null;
     const nextBoundaryMinutes = isToday
-      ? timeline
-        .filter(({ isLesson }) => isLesson)
-        .flatMap(({ actualStart, actualEnd }) => [actualStart, actualEnd])
+      ? [
+        ...(leadingStart !== null ? [leadingStart] : []),
+        ...timeline
+          .filter(({ isLesson }) => isLesson)
+          .flatMap(({ actualStart, actualEnd }) => [actualStart, actualEnd]),
+      ]
         .filter((minutes) => minutes > nowMins)
         .sort((left, right) => left - right)[0]
       : undefined;

@@ -20,8 +20,12 @@ export default function useCoarsePointer() {
     if (!mediaQuery) return undefined;
     const handleChange = (event) => setCoarse(event.matches);
     setCoarse(mediaQuery.matches);
-    mediaQuery.addEventListener('change', handleChange);
-    return () => mediaQuery.removeEventListener('change', handleChange);
+    if (typeof mediaQuery.addEventListener === 'function') {
+      mediaQuery.addEventListener('change', handleChange);
+      return () => mediaQuery.removeEventListener('change', handleChange);
+    }
+    mediaQuery.addListener?.(handleChange);
+    return () => mediaQuery.removeListener?.(handleChange);
   }, []);
 
   return coarse;

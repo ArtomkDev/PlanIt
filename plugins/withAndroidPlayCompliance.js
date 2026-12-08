@@ -93,7 +93,8 @@ const patchAppBuildGradle = (source) => {
 
 const patchProjectBuildGradle = (source) => {
   const configuredKotlin = 'classpath("org.jetbrains.kotlin:kotlin-gradle-plugin:${findProperty(\'android.kotlinVersion\')}")';
-  if (source.includes(configuredKotlin)) return source;
+  const sdkManagedKotlin = /findProperty\(['"]android\.kotlinVersion['"]\)[\s\S]*org\.jetbrains\.kotlin:kotlin-gradle-plugin:\$?\{?kotlinVersion\}?/;
+  if (source.includes(configuredKotlin) || sdkManagedKotlin.test(source)) return source;
   const defaultKotlin = /classpath\((["'])org\.jetbrains\.kotlin:kotlin-gradle-plugin\1\)/;
   if (!defaultKotlin.test(source)) throw new Error('Unable to find the root Kotlin Gradle plugin dependency.');
   return source.replace(defaultKotlin, configuredKotlin);

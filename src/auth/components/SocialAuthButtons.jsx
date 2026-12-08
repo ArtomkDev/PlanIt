@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, Platform } from 'react-native';
 import Constants from 'expo-constants';
 import { AppleIcon, GoogleIcon } from '../../components/ui/BrandIcons';
@@ -12,12 +12,16 @@ import { setManualLogin } from '../../utils/authFlags';
 import { triggerHaptic } from '../../utils/haptics';
 
 import { auth } from '../../config/firebase';
-import { GoogleAuthProvider, signInWithCredential, signInWithPopup, OAuthProvider, linkWithPopup } from 'firebase/auth';
+import { GoogleAuthProvider, signInWithCredential } from 'firebase/auth';
 import {
-  createAppleSignInNonce,
+  consumeWebAuthRedirect,
+  isAppleSignInAvailable,
   linkGoogleAccount,
-  linkAppleAccount,
+  signInWithAppleNative,
+  signInWithAppleWeb,
+  signInWithGoogleWeb,
 } from '../authServices';
+import { isCancelledSocialAuthError } from '../appleAuthUtils';
 
 const isExpoGo = Constants.appOwnership === 'expo';
 const AppleAuthentication = Platform.OS === 'ios'
@@ -38,10 +42,39 @@ const SocialAuthButtons = ({ onAuthSuccess, onAuthError, onBeforeAuth, disabled 
   const { lang } = useScheduleData();
   const dialog = useAppDialog();
   const [loadingProvider, setLoadingProvider] = useState(null);
+  const [appleAvailable, setAppleAvailable] = useState(
+    Platform.OS === 'web' || (Platform.OS === 'ios' && Boolean(AppleAuthentication)),
+  );
   const busyRef = useRef(false);
+  const authCallbacksRef = useRef({ onAuthError, onAuthSuccess });
+  authCallbacksRef.current = { onAuthError, onAuthSuccess };
   const providerPrefix = isLinking ? t('auth.settings.link_with', lang) : t('auth.common.continue_with', lang);
   const googleAccessibilityLabel = `${providerPrefix} Google`;
   const appleAccessibilityLabel = `${providerPrefix} Apple`;
+
+  useEffect(() => {
+    let active = true;
+    if (Platform.OS === 'ios') {
+      isAppleSignInAvailable().then((available) => {
+        if (active) setAppleAvailable(available);
+      });
+    }
+    if (Platform.OS === 'web') {
+      consumeWebAuthRedirect(isLinking ? 'link' : 'sign-in', () => active).then((outcome) => {
+        if (!active || !outcome) return;
+        if (outcome.status === 'error') {
+          if (!isCancelledSocialAuthError(outcome.error)) {
+            triggerHaptic("error");
+            authCallbacksRef.current.onAuthError?.(outcome.error);
+          }
+        } else if (outcome.status === 'completed') {
+          triggerHaptic("success");
+          authCallbacksRef.current.onAuthSuccess?.();
+        }
+      });
+    }
+    return () => { active = false; };
+  }, [isLinking]);
 
   const handleGoogleAuth = async () => {
     if (disabled || busyRef.current) return;
@@ -58,25 +91,29 @@ const SocialAuthButtons = ({ onAuthSuccess, onAuthError, onBeforeAuth, disabled 
     busyRef.current = true;
     setLoadingProvider('google');
     const shouldTrackLogin = !isLinking;
+    let redirecting = false;
     try {
       if (await onBeforeAuth?.() === false) return;
       if (shouldTrackLogin) setManualLogin(true);
 
       if (Platform.OS === 'web') {
-        const provider = new GoogleAuthProvider();
-        if (isLinking) {
-          await linkWithPopup(auth.currentUser, provider);
-        } else {
-          await signInWithPopup(auth, provider);
+        const result = await signInWithGoogleWeb({
+          lang,
+          isLinking,
+          user: auth.currentUser,
+        });
+        if (result.status === 'redirecting') {
+          redirecting = true;
+          return;
         }
       } else {
         const { GoogleSignin } = require('@react-native-google-signin/google-signin');
-        
+
         await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
         const response = await GoogleSignin.signIn();
-        
+
         const idToken = response?.data?.idToken || response?.idToken;
-        
+
         if (!idToken) {
           if (shouldTrackLogin) setManualLogin(false);
           setLoadingProvider(null);
@@ -93,12 +130,16 @@ const SocialAuthButtons = ({ onAuthSuccess, onAuthError, onBeforeAuth, disabled 
       triggerHaptic("success");
       onAuthSuccess?.();
     } catch (error) {
-      triggerHaptic("error");
       if (shouldTrackLogin) setManualLogin(false);
-      onAuthError?.(error);
+      if (!isCancelledSocialAuthError(error)) {
+        triggerHaptic("error");
+        onAuthError?.(error);
+      }
     } finally {
-      busyRef.current = false;
-      setLoadingProvider(null);
+      if (!redirecting) {
+        busyRef.current = false;
+        setLoadingProvider(null);
+      }
     }
   };
 
@@ -117,56 +158,37 @@ const SocialAuthButtons = ({ onAuthSuccess, onAuthError, onBeforeAuth, disabled 
     busyRef.current = true;
     setLoadingProvider('apple');
     const shouldTrackLogin = !isLinking;
+    let redirecting = false;
     try {
       if (await onBeforeAuth?.() === false) return;
       if (shouldTrackLogin) setManualLogin(true);
 
       if (Platform.OS === 'web') {
-        const provider = new OAuthProvider('apple.com');
-        if (isLinking) {
-          await linkWithPopup(auth.currentUser, provider);
-        } else {
-          await signInWithPopup(auth, provider);
+        const result = await signInWithAppleWeb({
+          lang,
+          isLinking,
+          user: auth.currentUser,
+        });
+        if (result.status === 'redirecting') {
+          redirecting = true;
+          return;
         }
       } else {
-        const AppleAuthentication = require('expo-apple-authentication');
-        const { rawNonce, hashedNonce } = await createAppleSignInNonce();
-        const credential = await AppleAuthentication.signInAsync({
-          nonce: hashedNonce,
-          requestedScopes: [
-            AppleAuthentication.AppleAuthenticationScope.FULL_NAME,
-            AppleAuthentication.AppleAuthenticationScope.EMAIL,
-          ],
-        });
-
-        if (!credential.identityToken) {
-          const tokenError = new Error('Apple did not return an identity token.');
-          tokenError.code = 'auth/missing-apple-identity-token';
-          throw tokenError;
-        }
-        
-        if (isLinking) {
-          await linkAppleAccount(credential.identityToken, rawNonce);
-        } else {
-          const provider = new OAuthProvider('apple.com');
-          const firebaseCredential = provider.credential({
-            idToken: credential.identityToken,
-            rawNonce,
-          });
-          await signInWithCredential(auth, firebaseCredential);
-        }
+        await signInWithAppleNative({ isLinking });
       }
       triggerHaptic("success");
       onAuthSuccess?.();
     } catch (error) {
       if (shouldTrackLogin) setManualLogin(false);
-      if (error.code !== 'ERR_REQUEST_CANCELED') {
+      if (!isCancelledSocialAuthError(error)) {
         triggerHaptic("error");
         onAuthError?.(error);
       }
     } finally {
-      busyRef.current = false;
-      setLoadingProvider(null);
+      if (!redirecting) {
+        busyRef.current = false;
+        setLoadingProvider(null);
+      }
     }
   };
 
@@ -185,7 +207,7 @@ const SocialAuthButtons = ({ onAuthSuccess, onAuthError, onBeforeAuth, disabled 
       <View style={styles.buttonsRow}>
         <TouchableOpacity
           style={[
-            styles.socialButton, 
+            styles.socialButton,
             { backgroundColor: isDark ? '#131314' : '#fff', borderColor: colors.borderColor },
             isNativeDisabled && { opacity: 0.5 }
           ]}
@@ -209,7 +231,7 @@ const SocialAuthButtons = ({ onAuthSuccess, onAuthError, onBeforeAuth, disabled 
           )}
         </TouchableOpacity>
 
-        {Platform.OS === 'ios' && AppleAuthentication ? (
+        {Platform.OS === 'ios' && AppleAuthentication && appleAvailable ? (
           <View
             pointerEvents={disabled || loadingProvider || isNativeDisabled ? 'none' : 'auto'}
             style={[
@@ -245,10 +267,10 @@ const SocialAuthButtons = ({ onAuthSuccess, onAuthError, onBeforeAuth, disabled 
               />
             )}
           </View>
-        ) : Platform.OS === 'web' ? (
+        ) : Platform.OS === 'web' && appleAvailable ? (
           <TouchableOpacity
             style={[
-              styles.socialButton, 
+              styles.socialButton,
               { backgroundColor: isDark ? '#fff' : '#000', borderColor: isDark ? '#fff' : '#000' },
               isNativeDisabled && { opacity: 0.5 }
             ]}

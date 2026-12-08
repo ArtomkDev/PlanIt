@@ -1,6 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
-  KeyboardAvoidingView,
   Platform,
   StyleSheet,
   Text,
@@ -64,7 +63,7 @@ export default function LinkEditor({
     setColor(initialColor);
     setAppearanceEdited(Boolean(localLinkData.icon || localLinkData.color));
     setErrorKey("");
-  }, [localLinkData]);
+  }, [linkId, localLinkData]);
 
   useEffect(() => {
     onDirtyChange?.(initialForm.current !== null && hasScheduleDataChanged(initialForm.current, [name, url, type, icon, color]));
@@ -106,11 +105,7 @@ export default function LinkEditor({
   };
 
   return (
-    <KeyboardAvoidingView
-      style={{ flex: 1 }}
-      behavior="padding"
-      enabled={Platform.OS === "ios"}
-    >
+    <View style={{ flex: 1 }}>
       <SheetScrollView
         style={{ flex: 1 }}
         contentContainerStyle={styles.container}
@@ -249,7 +244,7 @@ export default function LinkEditor({
         )}
       </SheetScrollView>
       <EditorFormActions themeColors={themeColors} onSave={handleSave} onCancel={onBack} saveLabel={saveLabel} />
-    </KeyboardAvoidingView>
+    </View>
   );
 }
 

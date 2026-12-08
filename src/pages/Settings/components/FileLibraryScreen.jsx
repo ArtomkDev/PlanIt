@@ -202,6 +202,7 @@ export default function FileLibraryScreen() {
   const [selectedFileId, setSelectedFileId] = useState(null);
   const photoPreviewLoadsRef = useRef(new Set());
   const photoPreviewCacheRef = useRef({});
+  const addingRef = useRef(false);
   const webDropDepthRef = useRef(0);
   const webDropZoneRef = useRef(null);
   const [webDropActive, setWebDropActive] = useState(false);
@@ -215,7 +216,17 @@ export default function FileLibraryScreen() {
     () => normalizeAttachmentLibrary(global?.fileLibrary),
     [global?.fileLibrary]
   );
+  const latestFilesRef = useRef(files);
+  latestFilesRef.current = files;
   const basePhotoFiles = useMemo(() => files.filter(isImageAttachment), [files]);
+  const normalizedSearch = search.trim().toLocaleLowerCase();
+  const visiblePhotoTargets = useMemo(() => {
+    if (activeFileTab !== "photos") return [];
+    const filtered = normalizedSearch
+      ? basePhotoFiles.filter((file) => file.name.toLocaleLowerCase().includes(normalizedSearch))
+      : basePhotoFiles;
+    return filtered.slice(0, visibleLimit);
+  }, [activeFileTab, basePhotoFiles, normalizedSearch, visibleLimit]);
   const filesWithPreviewUris = useMemo(() => (
     files.map((file) => {
       const cachedPreview = photoPreviewCache[file.id];
@@ -228,7 +239,7 @@ export default function FileLibraryScreen() {
   const photoFiles = useMemo(() => filesWithPreviewUris.filter(isImageAttachment), [filesWithPreviewUris]);
   const otherFiles = useMemo(() => filesWithPreviewUris.filter((file) => !isImageAttachment(file)), [filesWithPreviewUris]);
   const visibleFiles = (activeFileTab === "photos" ? photoFiles : otherFiles)
-    .filter((file) => file.name.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()));
+    .filter((file) => file.name.toLocaleLowerCase().includes(normalizedSearch));
   const selectedFile = visibleFiles.find(file => file.id === selectedFileId) || visibleFiles[0];
   const fileUsage = useMemo(() => {
     const byFile = new Map();
@@ -283,6 +294,9 @@ export default function FileLibraryScreen() {
     });
   }, []);
 
+  const mountedRef = useRef(true);
+  useEffect(() => () => { mountedRef.current = false; }, []);
+
   useEffect(() => {
     photoPreviewCacheRef.current = photoPreviewCache;
   }, [photoPreviewCache]);
@@ -291,10 +305,33 @@ export default function FileLibraryScreen() {
     let active = true;
 
     const loadPhotoPreviewsFromCache = async () => {
-      if (activeFileTab !== "photos") return;
+      if (activeFileTab !== "photos" || !visiblePhotoTargets.length) return;
 
-      for (const file of basePhotoFiles) {
-        if (!active || !file?.id) return;
+      const pendingUpdates = {};
+      let pendingCount = 0;
+      const flushPendingUpdates = () => {
+        if (!active || !mountedRef.current || !pendingCount) return;
+        const batch = { ...pendingUpdates };
+        Object.keys(pendingUpdates).forEach((key) => { delete pendingUpdates[key]; });
+        pendingCount = 0;
+        const latestRevisions = new Map(
+          latestFilesRef.current.map((item) => [item?.id, getAttachmentRevision(item)]),
+        );
+        setPhotoPreviewCache((currentCache) => {
+          let nextCache = null;
+          for (const [id, nextEntry] of Object.entries(batch)) {
+            if (latestRevisions.has(id) && latestRevisions.get(id) !== nextEntry.revision) continue;
+            const current = currentCache[id];
+            if (current?.uri === nextEntry.uri && current?.revision === nextEntry.revision) continue;
+            if (!nextCache) nextCache = { ...currentCache };
+            nextCache[id] = nextEntry;
+          }
+          return nextCache || currentCache;
+        });
+      };
+
+      for (const file of visiblePhotoTargets) {
+        if (!active || !file?.id) break;
 
         const revision = getAttachmentRevision(file);
         const currentEntry = photoPreviewCacheRef.current[file.id];
@@ -305,7 +342,7 @@ export default function FileLibraryScreen() {
         photoPreviewLoadsRef.current.add(loadKey);
 
         try {
-          const cacheState = await getAttachmentCacheState(file);
+          const cacheState = await getAttachmentCacheState(file, { includeUri: true });
           const prepared = (
             (cacheState.status === "local" || cacheState.status === "source")
             && cacheState.uri
@@ -313,33 +350,31 @@ export default function FileLibraryScreen() {
             ? { ...file, localUri: cacheState.uri, openUri: cacheState.uri }
             : await ensureLocalAttachment(file);
           const previewUri = getAttachmentPreviewUri(prepared);
-          if (!active || !previewUri) continue;
-
-          setPhotoPreviewCache((currentCache) => {
-            const nextEntry = { uri: previewUri, revision };
-            const current = currentCache[file.id];
-            if (current?.uri === nextEntry.uri && current?.revision === nextEntry.revision) return currentCache;
-            return { ...currentCache, [file.id]: nextEntry };
-          });
+          if (mountedRef.current && previewUri) {
+            pendingUpdates[file.id] = { uri: previewUri, revision };
+            pendingCount += 1;
+            if (pendingCount >= 6) flushPendingUpdates();
+          }
         } catch (error) {
           const fallbackUri = file.localUri || file.uri || (!file.storagePath && (file.downloadURL || file.url)) || "";
-          if (active && fallbackUri) {
-            setPhotoPreviewCache((currentCache) => ({
-              ...currentCache,
-              [file.id]: { uri: fallbackUri, revision },
-            }));
+          if (mountedRef.current && fallbackUri) {
+            pendingUpdates[file.id] = { uri: fallbackUri, revision };
+            pendingCount += 1;
+            if (pendingCount >= 6) flushPendingUpdates();
           }
         } finally {
           photoPreviewLoadsRef.current.delete(loadKey);
         }
       }
+
+      flushPendingUpdates();
     };
 
     loadPhotoPreviewsFromCache();
     return () => {
       active = false;
     };
-  }, [activeFileTab, basePhotoFiles]);
+  }, [activeFileTab, visiblePhotoTargets]);
 
   const setLibraryFiles = useCallback((updater, deletedCloudFile = null) => {
     return setData((prev) => {
@@ -440,17 +475,30 @@ export default function FileLibraryScreen() {
       return;
     }
 
+    const targetStorageMode = user?.uid ? storageMode : "local";
+    if (targetStorageMode === "cloud") {
+      const currentCloudUsage = getAttachmentLibraryUsage(latestFilesRef.current);
+      const nonImageBytes = pickedFiles.reduce((total, file) => (
+        isImageAttachment(file) ? total : total + (Number(file?.size) || 0)
+      ), 0);
+      if (
+        currentCloudUsage >= MAX_ACCOUNT_ATTACHMENT_STORAGE_BYTES
+        || (nonImageBytes > 0 && currentCloudUsage + nonImageBytes > MAX_ACCOUNT_ATTACHMENT_STORAGE_BYTES)
+      ) {
+        throw makeFileLibraryAttachmentError("storage_limit_reached");
+      }
+    }
+
     const uploadedFiles = await storeAttachmentDrafts(pickedFiles, {
       userId: user?.uid,
-      storageMode: user?.uid ? storageMode : "local",
+      storageMode: targetStorageMode,
     });
-    const nextCloudUsage = cloudUsage + getAttachmentLibraryUsage(uploadedFiles);
+    const addedCloudUsage = getAttachmentLibraryUsage(uploadedFiles);
+    const nextCloudUsage = getAttachmentLibraryUsage(latestFilesRef.current) + addedCloudUsage;
 
-    if (nextCloudUsage > MAX_ACCOUNT_ATTACHMENT_STORAGE_BYTES) {
+    if (addedCloudUsage > 0 && nextCloudUsage > MAX_ACCOUNT_ATTACHMENT_STORAGE_BYTES) {
       await deleteStoredAttachments(uploadedFiles);
-      const limitError = new Error("storage_limit_reached");
-      limitError.attachmentCode = "storage_limit_reached";
-      throw limitError;
+      throw makeFileLibraryAttachmentError("storage_limit_reached");
     }
 
     setLibraryFiles((currentFiles) => upsertAttachmentLibraryFiles(currentFiles, uploadedFiles));
@@ -466,8 +514,9 @@ export default function FileLibraryScreen() {
   };
 
   const handleAddLibraryFiles = async (picker, sourceId, fallbackTab = "files") => {
-    if (addingSource) return;
+    if (addingRef.current || addingSource || busyFileId) return;
 
+    addingRef.current = true;
     setAddingSource(sourceId);
     setError("");
 
@@ -477,6 +526,7 @@ export default function FileLibraryScreen() {
     } catch (addError) {
       setFileError(formatAttachmentError(addError, lang));
     } finally {
+      addingRef.current = false;
       setAddingSource(null);
     }
   };
@@ -499,7 +549,7 @@ export default function FileLibraryScreen() {
     if (!isWebLayout) return;
     stopWebDropEvent(event);
     webDropDepthRef.current += 1;
-    if (!addingSource) setWebDropActive(true);
+    if (!addingSource && !busyFileId) setWebDropActive(true);
   };
 
   const handleWebDropLeave = (event) => {
@@ -515,11 +565,12 @@ export default function FileLibraryScreen() {
     webDropDepthRef.current = 0;
     setWebDropActive(false);
 
-    if (addingSource) return;
+    if (addingRef.current || addingSource || busyFileId) return;
 
     const droppedFiles = getWebDroppedFiles(event);
     if (!droppedFiles.length) return;
 
+    addingRef.current = true;
     setAddingSource("drop");
     setError("");
 
@@ -529,9 +580,13 @@ export default function FileLibraryScreen() {
     } catch (dropError) {
       setFileError(formatAttachmentError(dropError, lang));
     } finally {
+      addingRef.current = false;
       setAddingSource(null);
     }
   };
+
+  const webDropHandlersRef = useRef({ handleWebDropEnter, handleWebDropLeave, handleWebDrop });
+  webDropHandlersRef.current = { handleWebDropEnter, handleWebDropLeave, handleWebDrop };
 
   useEffect(() => {
     if (!isWebLayout || typeof window === "undefined") return undefined;
@@ -561,18 +616,22 @@ export default function FileLibraryScreen() {
 
     if (!dropNode || typeof dropNode.addEventListener !== "function") return undefined;
 
-    dropNode.addEventListener("dragenter", handleWebDropEnter);
+    const onDragEnter = (event) => webDropHandlersRef.current.handleWebDropEnter(event);
+    const onDragLeave = (event) => webDropHandlersRef.current.handleWebDropLeave(event);
+    const onDrop = (event) => webDropHandlersRef.current.handleWebDrop(event);
+
+    dropNode.addEventListener("dragenter", onDragEnter);
     dropNode.addEventListener("dragover", stopWebDropEvent);
-    dropNode.addEventListener("dragleave", handleWebDropLeave);
-    dropNode.addEventListener("drop", handleWebDrop);
+    dropNode.addEventListener("dragleave", onDragLeave);
+    dropNode.addEventListener("drop", onDrop);
 
     return () => {
-      dropNode.removeEventListener("dragenter", handleWebDropEnter);
+      dropNode.removeEventListener("dragenter", onDragEnter);
       dropNode.removeEventListener("dragover", stopWebDropEvent);
-      dropNode.removeEventListener("dragleave", handleWebDropLeave);
-      dropNode.removeEventListener("drop", handleWebDrop);
+      dropNode.removeEventListener("dragleave", onDragLeave);
+      dropNode.removeEventListener("drop", onDrop);
     };
-  }, [handleWebDrop, handleWebDropEnter, handleWebDropLeave, isWebLayout]);
+  }, [isWebLayout]);
 
   const renderAddLibraryButton = ({ id, icon: Icon, label, picker, fallbackTab }) => {
     const isAdding = addingSource === id;
@@ -586,7 +645,7 @@ export default function FileLibraryScreen() {
         themeColors={themeColors}
         label={isAdding ? t("settings.files.adding_file", lang) : label}
         accessibilityLabel={label}
-        disabled={isDisabled && !isAdding}
+        disabled={isDisabled}
         onPress={() => handleAddLibraryFiles(picker, id, fallbackTab)}
         style={styles.addLibraryButton}
       />
@@ -643,7 +702,7 @@ export default function FileLibraryScreen() {
         prepared.localUri || prepared.openUri,
         { required: true },
       );
-      const cacheState = await getAttachmentCacheState(localFile);
+      const cacheState = await getAttachmentCacheState(localFile, { includeUri: true });
       if (!cacheState?.uri || (cacheState.status !== "local" && cacheState.status !== "source")) {
         throw makeFileLibraryAttachmentError("cache_unavailable", { name: file.name });
       }
@@ -678,6 +737,15 @@ export default function FileLibraryScreen() {
     setBusyFileId(file.id);
     setError("");
     try {
+      const currentCloudUsageBeforeUpload = getAttachmentLibraryUsage(latestFilesRef.current);
+      const fileSize = Number(file.size) || 0;
+      if (
+        currentCloudUsageBeforeUpload >= MAX_ACCOUNT_ATTACHMENT_STORAGE_BYTES
+        || (!isImageAttachment(file) && fileSize > 0 && currentCloudUsageBeforeUpload + fileSize > MAX_ACCOUNT_ATTACHMENT_STORAGE_BYTES)
+      ) {
+        throw makeFileLibraryAttachmentError("storage_limit_reached");
+      }
+
       const prepared = await ensureLocalAttachment(file);
       const uploadSource = { ...file };
       delete uploadSource.cacheKey;
@@ -698,13 +766,11 @@ export default function FileLibraryScreen() {
         status: "pending",
       };
       const uploaded = await uploadAttachmentDraft(draft, { userId: user.uid });
-      const nextCloudUsage = cloudUsage + (Number(uploaded.size) || 0);
+      const nextCloudUsage = getAttachmentLibraryUsage(latestFilesRef.current) + (Number(uploaded.size) || 0);
 
       if (nextCloudUsage > MAX_ACCOUNT_ATTACHMENT_STORAGE_BYTES) {
         await deleteCloudAttachmentObject(uploaded);
-        const limitError = new Error("storage_limit_reached");
-        limitError.attachmentCode = "storage_limit_reached";
-        throw limitError;
+        throw makeFileLibraryAttachmentError("storage_limit_reached");
       }
 
       const cloudFile = {

@@ -2,29 +2,29 @@ import {
   // Точні та Природничі науки (Science & Math)
   MathOperations, PlusMinus, Radical, Calculator, Sigma, Pi, Angle, 
   LineSegments, Polygon, Graph, Atom, Flask, Magnet, Biohazard, 
-  Radioactive, Microscope, Ruler, Shapes, Dna, Lightning, Thermometer, Fire,
+  Radioactive, Microscope, Ruler, Shapes, Lightning,
 
   // IT та Технології (Dev & Tech)
   Binary, Code, CodeSimple, Cube, GitPullRequest, GitDiff, 
   Terminal, Keyboard, Browsers, Bug, Network, Broadcast, Waveform, 
-  Cpu, Database, Laptop, Brain, WifiHigh, HardDrives, DeviceMobile, GlobeHemisphereWest,
+  Cpu, Database, Laptop, Brain,
 
   // Гуманітарні науки та Офіс (Humanities & Office)
   Article, Book, BookBookmark, BookOpenText, Books, BookmarksSimple, 
-  Translate, TextColumns, TextSuperscript, AlignBottom, Paperclip, 
-  Folders, Scroll, Feather, ChatCircleText, Quotes, PenNib, Gavel, Bank, Scales,
+  Translate, TextColumns, TextSuperscript, Paperclip,
+  Folders, Scroll, Feather, Quotes, Gavel, Bank, Scales,
 
   // Бізнес та Управління (Business & Strategy)
   Briefcase, BriefcaseMetal, ChartDonut, ChartPieSlice, Kanban, 
-  Strategy, Stack, Money, TrendUp, PresentationChart, Users, Target,
+  Strategy, Stack, Money, Users, Target,
 
   // Мистецтво та Музика (Arts & Music)
   Palette, PaintBrush, PaintBrushHousehold, Guitar, MusicNote, MusicNotes, 
-  VinylRecord, Playlist, Microphone, Headphones, Camera, FilmSlate,
+  VinylRecord, Playlist, Camera, FilmSlate,
 
   // Спорт та Здоров'я (Sport & Health)
   Barbell, Basketball, Baseball, PersonSimpleBike, PersonSimpleHike, 
-  Asclepius, Trophy, Medal, Heartbeat, Timer, Sneaker, Bicycle,
+  Asclepius, Trophy, Medal, Sneaker,
 
   // Навчання та Організація (Edu & Org)
   GraduationCap, Student, Chalkboard, ClipboardText, Calendar, CalendarDots, 
@@ -33,7 +33,7 @@ import {
   // Природа, Розваги та Інше (Misc & Fun)
   Ghost, PuzzlePiece, FlowerTulip, Grains, Snowflake, Waves, Spiral, 
   YinYang, Star, StarFour, StarAndCrescent, Tent, MapTrifold, MapPin, 
-  BowlSteam, Warning, WarningDiamond, SealWarning, Airplane, PaperPlaneTilt
+  BowlSteam, Warning, WarningDiamond, SealWarning, Airplane
 } from 'phosphor-react-native';
 
 export const SUBJECT_ICONS = {
@@ -190,7 +190,7 @@ export const ICON_CATEGORIES = [
   },
   {
     id: 'art',
-    icons: ['art', 'draw', 'guitar', 'music', 'music_single', 'cleaning', 'vinyl', 'playlist', 'photo']
+    icons: ['art', 'draw', 'guitar', 'music', 'music_single', 'cleaning', 'vinyl', 'playlist', 'photo', 'film']
   },
   {
     id: 'sport',

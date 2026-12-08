@@ -86,21 +86,38 @@ const registerRestoreCredential = async (user) => {
   const state = await readState();
   if (state?.uid === user.uid && Date.now() - state.syncedAt < REFRESH_INTERVAL_MS) return;
 
+  const deviceId = await getDeviceId();
   let options;
   try {
-    ({ options } = await requestRestoreCredentials({ action: 'registrationOptions' }, user));
+    ({ options } = await requestRestoreCredentials({ action: 'registrationOptions', deviceId }, user));
   } catch (error) {
-    if (error?.code === 'restore-credentials/recent-sign-in-required') return;
-    throw error;
+    if (error?.code !== 'restore-credentials/recent-sign-in-required') throw error;
+    if (state?.uid !== user.uid) return;
+    // Renew an enrolled key after the initial sign-in window by proving possession of the existing key.
+    const { options: authOptions } = await requestRestoreCredentials({ action: 'authenticationOptions' });
+    const assertionJson = await RestoreCredentials.get(JSON.stringify(authOptions));
+    if (!assertionJson) return;
+    try {
+      ({ options } = await requestRestoreCredentials({
+        action: 'registrationOptions',
+        deviceId,
+        renewalAssertion: JSON.parse(assertionJson),
+      }, user));
+    } catch (renewalError) {
+      if (renewalError?.code === 'restore-credentials/recent-sign-in-required') return;
+      throw renewalError;
+    }
   }
   const registrationJson = await RestoreCredentials.create(JSON.stringify(options));
-  if (registrationJson) {
-    await requestRestoreCredentials({
-      action: 'register',
-      deviceId: await getDeviceId(),
-      response: JSON.parse(registrationJson),
-    }, user);
+  if (!registrationJson) {
+    await writeState({ uid: user.uid });
+    return;
   }
+  await requestRestoreCredentials({
+    action: 'register',
+    deviceId,
+    response: JSON.parse(registrationJson),
+  }, user);
   await writeState({ uid: user.uid, syncedAt: Date.now() });
 };
 
@@ -123,8 +140,8 @@ export const clearRestoreCredential = async () => {
   });
 };
 
-export const restoreSignIn = async () => {
-  if (!isSupported || (await readState()) !== null) return false;
+const restoreSignInFromCredential = async () => {
+  if ((await readState()) !== null) return false;
 
   const hasRestoreKey = await RestoreCredentials.get(JSON.stringify({
     challenge: PROBE_CHALLENGE,
@@ -151,10 +168,14 @@ export const restoreSignIn = async () => {
     return true;
   } catch (error) {
     setManualLogin(false);
-    if (error.rejected) {
+    if (error?.rejected) {
       await writeState({});
       await RestoreCredentials.clear().catch(() => {});
     }
     throw error;
   }
 };
+
+export const restoreSignIn = () => (
+  isSupported ? runCredentialOperation(restoreSignInFromCredential) : Promise.resolve(false)
+);

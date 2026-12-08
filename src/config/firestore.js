@@ -21,6 +21,7 @@ import { logCrashlyticsError } from '../utils/analytics/crashlytics';
 import { getDeviceId } from '../utils/deviceService';
 import { getScheduleDataFingerprint } from '../utils/scheduleDataFingerprint';
 import { getScheduleAttachmentLists } from '../utils/scheduleAttachments';
+import { timestampToMs } from '../utils/scheduleTime';
 
 let isAccountBeingDeleted = false;
 let accountDeletionLockCount = 0;
@@ -30,6 +31,7 @@ const TOMBSTONE_MIN_RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
 const TOMBSTONE_WATERMARK_SAFETY_MS = 5 * 60 * 1000;
 const ACCOUNT_DELETION_PENDING_WRITES_TIMEOUT_MS = 15 * 1000;
 const MAX_SYNC_TRANSACTION_ENTITIES = 450;
+const TOMBSTONE_CLEANUP_CONCURRENCY = 10;
 const cleanupStateByUser = new Map();
 
 export class ScheduleSyncConflictError extends Error {
@@ -55,21 +57,9 @@ export const beginAccountDeletion = () => {
   };
 };
 
-const parseTimestamp = (ts) => {
-  if (!ts) return null;
-  if (typeof ts === 'number') return ts;
-  if (typeof ts === 'string') {
-    const parsed = Date.parse(ts);
-    return Number.isNaN(parsed) ? null : parsed;
-  }
-  if (typeof ts.toMillis === 'function') return ts.toMillis();
-  if (ts.seconds) return ts.seconds * 1000;
-  return null;
-};
-
 const ensureVersioning = (data) => {
   const now = Date.now();
-  const lastMod = parseTimestamp(data.lastModified) || now;
+  const lastMod = timestampToMs(data.lastModified) || now;
   const version = Number(data.version) || 1;
   const normalized = {
     ...data,
@@ -78,7 +68,7 @@ const ensureVersioning = (data) => {
     lastModified: lastMod,
     lastSynced: lastMod, 
   };
-  if (data.deletedAt) normalized.deletedAt = parseTimestamp(data.deletedAt) || data.deletedAt;
+  if (data.deletedAt) normalized.deletedAt = timestampToMs(data.deletedAt) || data.deletedAt;
   return normalized;
 };
 
@@ -141,9 +131,9 @@ const getDeviceSyncWatermark = (devices, now) => {
   for (const docSnap of devices) {
     const deviceData = docSnap.data() || {};
     if ((deviceData.status || 'active') !== 'active') continue;
-    const syncTime = parseTimestamp(deviceData.lastSyncTime) || 0;
+    const syncTime = timestampToMs(deviceData.lastSyncTime) || 0;
     const activityTime = Math.max(syncTime, ...['lastSeenAt', 'lastLogin', 'createdAt']
-      .map((field) => parseTimestamp(deviceData[field]) || 0));
+      .map((field) => timestampToMs(deviceData[field]) || 0));
     if (!activityTime || now - activityTime < DEAD_DEVICE_MS) {
       watermark = Math.min(watermark, syncTime <= now ? syncTime : 0);
     }
@@ -153,8 +143,8 @@ const getDeviceSyncWatermark = (devices, now) => {
 
 export const isTombstoneSafeToDelete = (data, watermark, now = Date.now()) => {
   if (!data?.isDeleted) return false;
-  const deletedAt = parseTimestamp(data.deletionCommittedAt)
-    || parseTimestamp(data.deletedAt) || parseTimestamp(data.lastModified) || 0;
+  const deletedAt = timestampToMs(data.deletionCommittedAt)
+    || timestampToMs(data.deletedAt) || timestampToMs(data.lastModified) || 0;
   if (deletedAt <= 0 || now - deletedAt < TOMBSTONE_MIN_RETENTION_MS) return false;
   const safeWatermark = Math.max(0, (Number(watermark) || 0) - TOMBSTONE_WATERMARK_SAFETY_MS);
   return deletedAt <= safeWatermark;
@@ -183,29 +173,32 @@ const runDeviceSyncTimeAndCleanUp = async (userId, isActive, acknowledgeSync) =>
     // Derive both clocks from current server state before attempting permanent cleanup.
     const devices = (await getDocsFromServer(collection(db, 'users', userId, 'devices'))).docs;
     const heartbeat = devices.find((snapshot) => snapshot.id === deviceId)?.data();
-    const now = parseTimestamp(heartbeat?.lastSyncTime);
+    const now = timestampToMs(heartbeat?.lastSyncTime);
     if (!now || heartbeat?.status !== 'active' || !isActive()) return;
     const watermark = getDeviceSyncWatermark(devices, now);
 
     const candidates = schedulesSnap.docs
       .filter(snapshot => isTombstoneSafeToDelete(snapshot.data(), watermark, now))
       .slice(0, MAX_SYNC_TRANSACTION_ENTITIES);
-    await Promise.all(candidates.map(snapshot => runTransaction(db, async transaction => {
-      const current = await transaction.get(snapshot.ref);
-      // A different device can restore a schedule after the collection scan.
-      // Recheck inside the transaction so cleanup cannot erase that restoration.
-      if (isActive() && current.exists() && isTombstoneSafeToDelete(current.data(), watermark, now)) {
-        const committedAt = parseTimestamp(current.data().deletionCommittedAt);
-        if (!committedAt) {
-          transaction.update(snapshot.ref, {
-            version: current.data().version + 1,
-            deletionCommittedAt: serverTimestamp(),
-          });
-        } else {
+    for (let start = 0; isActive() && start < candidates.length; start += TOMBSTONE_CLEANUP_CONCURRENCY) {
+      const batch = candidates.slice(start, start + TOMBSTONE_CLEANUP_CONCURRENCY);
+      const results = await Promise.allSettled(batch.map(snapshot => runTransaction(db, async transaction => {
+        const data = (await transaction.get(snapshot.ref)).data();
+        // A different device may have restored the schedule after the collection scan.
+        if (!isActive() || !data || !isTombstoneSafeToDelete(data, watermark, now)) return;
+        if (timestampToMs(data.deletionCommittedAt)) {
           transaction.delete(snapshot.ref);
+          return;
         }
+        transaction.update(snapshot.ref, {
+          version: Number.isInteger(data.version) ? data.version + 1 : 1,
+          deletionCommittedAt: serverTimestamp(),
+        });
+      })));
+      for (const result of results) {
+        if (result.status === 'rejected') console.error(result.reason);
       }
-    })));
+    }
   } catch (error) {
     console.error(error);
   }
@@ -377,67 +370,59 @@ export const getWidgetScheduleFromServer = async (userId, scheduleId) => {
 };
 
 export const getSchedule = async (userId) => {
-  try {
-    const globalRef = doc(db, 'users', userId, 'global', 'settings');
-    const schedulesRef = collection(db, 'users', userId, 'schedules');
-    const [globalSnap, schedulesSnap] = await Promise.all([
-      getDoc(globalRef),
-      getDocs(schedulesRef),
-    ]);
-    
-    let globalData = null;
-    if (globalSnap.exists()) {
-      globalData = fromCloudDocument(globalSnap.data());
-    }
+  const globalRef = doc(db, 'users', userId, 'global', 'settings');
+  const schedulesRef = collection(db, 'users', userId, 'schedules');
+  const [globalSnap, schedulesSnap] = await Promise.all([
+    getDoc(globalRef),
+    getDocs(schedulesRef),
+  ]);
 
-    const schedulesList = schedulesSnap.docs.map((docSnap) => (
-      fromCloudDocument(docSnap.data(), docSnap.id)
-    ));
-
-    if (!globalData && schedulesList.length === 0) {
-      return createDefaultData(); 
-    }
-
-    if (!globalData) {
-      globalData = createMissingGlobalData();
-    }
-
-    return { global: globalData, schedules: schedulesList };
-  } catch (error) {
-    throw error;
+  let globalData = null;
+  if (globalSnap.exists()) {
+    globalData = fromCloudDocument(globalSnap.data());
   }
+
+  const schedulesList = schedulesSnap.docs.map((docSnap) => (
+    fromCloudDocument(docSnap.data(), docSnap.id)
+  ));
+
+  if (!globalData && schedulesList.length === 0) {
+    return createDefaultData();
+  }
+
+  if (!globalData) {
+    globalData = createMissingGlobalData();
+  }
+
+  return { global: globalData, schedules: schedulesList };
 };
 
 export const getScheduleFromServer = async (userId) => {
-  try {
-    const globalRef = doc(db, 'users', userId, 'global', 'settings');
-    const schedulesRef = collection(db, 'users', userId, 'schedules');
-    const [globalSnap, schedulesSnap] = await Promise.all([
-      getDocFromServer(globalRef),
-      getDocsFromServer(schedulesRef),
-    ]);
-    
-    let globalData = null;
-    if (globalSnap.exists()) {
-      globalData = fromCloudDocument(globalSnap.data());
-    }
+  const globalRef = doc(db, 'users', userId, 'global', 'settings');
+  const schedulesRef = collection(db, 'users', userId, 'schedules');
+  const [globalSnap, schedulesSnap] = await Promise.all([
+    getDocFromServer(globalRef),
+    getDocsFromServer(schedulesRef),
+  ]);
 
-    const schedulesList = schedulesSnap.docs.map((docSnap) => (
-      fromCloudDocument(docSnap.data(), docSnap.id)
-    ));
-
-    if (!globalData && schedulesList.length === 0) {
-      return null; 
-    }
-
-    if (!globalData) {
-      globalData = createMissingGlobalData();
-    }
-
-    return { global: globalData, schedules: schedulesList };
-  } catch (error) {
-    throw error;
+  let globalData = null;
+  if (globalSnap.exists()) {
+    globalData = fromCloudDocument(globalSnap.data());
   }
+
+  const schedulesList = schedulesSnap.docs.map((docSnap) => (
+    fromCloudDocument(docSnap.data(), docSnap.id)
+  ));
+
+  if (!globalData && schedulesList.length === 0) {
+    return null;
+  }
+
+  if (!globalData) {
+    globalData = createMissingGlobalData();
+  }
+
+  return { global: globalData, schedules: schedulesList };
 };
 
 const writeCloudEntity = (transaction, { kind, id, entity, ref }, snapshot, now) => {
@@ -475,6 +460,7 @@ const writeCloudEntity = (transaction, { kind, id, entity, ref }, snapshot, now)
   const nextVersion = remoteVersion + 1;
   const committed = {
     ...localEntity,
+    lastModified: acknowledgedAt,
     version: nextVersion,
     baseVersion: nextVersion,
     lastSynced: acknowledgedAt,
@@ -650,6 +636,7 @@ export const saveSchedule = async (userId, data, isPartialUpdate = false) => {
 
   if (conflicts.length > 0) {
     const error = new ScheduleSyncConflictError(conflicts, committed);
+    error.failures = failures;
     logCrashlyticsError(error, 'saveSchedule_Firestore');
     throw error;
   }
@@ -680,7 +667,7 @@ export const deleteUserSchedule = async (userId, scheduleId) => {
         version: Number(data.version) || 0,
         baseVersion: Number(data.version) || 0,
         lastModified: now,
-        lastSynced: parseTimestamp(data.lastModified) || 0,
+        lastSynced: timestampToMs(data.lastModified) || 0,
         deletedAt: now,
       }],
     }, true);

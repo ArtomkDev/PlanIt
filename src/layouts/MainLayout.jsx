@@ -1,11 +1,11 @@
 import { StatusBar } from 'expo-status-bar';
 import { requireOptionalNativeModule } from 'expo';
 import * as SystemUI from 'expo-system-ui';
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { StyleSheet, View, Text, Animated, AppState, Appearance, Platform } from 'react-native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { useNavigation, useNavigationState } from '@react-navigation/native';
-import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { SafeAreaInsetsContext, useSafeAreaInsets } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import AutoSaveManager from '../services/AutoSaveManager';
@@ -118,19 +118,17 @@ export default function MainLayout({ guest, onExitGuest, pendingShareSchedule, o
   const overlayOpacity = useRef(new Animated.Value(1)).current;
 
   useEffect(() => {
+    let active = true;
     const checkIntent = async () => {
       try {
         const intentStr = await AsyncStorage.getItem('widget_intent');
-        if (!intentStr) return;
+        if (!intentStr || !active) return;
 
-        const intent = JSON.parse(intentStr);
-        if (Date.now() - intent.timestamp < 5000) {
-          if (intent.action === 'OPEN_SCHEDULE_SELECTOR') {
-            setShowWidgetConfig(true);
-            await AsyncStorage.removeItem('widget_intent');
-          }
-        }
         await AsyncStorage.removeItem('widget_intent');
+        const intent = JSON.parse(intentStr);
+        if (active && Date.now() - intent.timestamp < 5000 && intent.action === 'OPEN_SCHEDULE_SELECTOR') {
+          setShowWidgetConfig(true);
+        }
       } catch (e) {}
     };
 
@@ -142,7 +140,10 @@ export default function MainLayout({ guest, onExitGuest, pendingShareSchedule, o
       }
     });
 
-    return () => subscription.remove();
+    return () => {
+      active = false;
+      subscription.remove();
+    };
   }, []);
 
   useEffect(() => {
@@ -203,6 +204,12 @@ export default function MainLayout({ guest, onExitGuest, pendingShareSchedule, o
   };
 
   const { colors: themeColors, colorScheme } = useAppTheme();
+  const parentInsets = useSafeAreaInsets();
+  const [bannerOccupiesTop, setBannerOccupiesTop] = useState(false);
+  const contentInsets = useMemo(
+    () => (bannerOccupiesTop ? { ...parentInsets, top: 0 } : parentInsets),
+    [bannerOccupiesTop, parentInsets],
+  );
   const isLightMode = colorScheme === 'light';
   const shouldShowBanner = hasSchedules && isBannerRoute && !isBlocking && !showOverlay && conflictQueue.length === 0;
   const bannerVisible = shouldShowBanner && !hasPresentedSheets && !isImagePreviewOpen
@@ -233,38 +240,42 @@ export default function MainLayout({ guest, onExitGuest, pendingShareSchedule, o
     <View style={{ flex: 1, backgroundColor: themeColors.backgroundColor }}>
       <StatusBar style={isLightMode ? 'dark' : 'light'} />
 
-      <AdBanner visible={bannerVisible} reserveSpace={shouldShowBanner} />
+      <AdBanner visible={bannerVisible} reserveSpace={shouldShowBanner} onSpaceChange={setBannerOccupiesTop} />
 
-      <SafeAreaProvider style={styles.container} accessibilityElementsHidden={showOverlay || conflictQueue.length > 0}
-        importantForAccessibility={showOverlay || conflictQueue.length > 0 ? 'no-hide-descendants' : 'auto'}>
-        <View style={{ flex: 1 }}>
-          <MainStack.Navigator
-            screenOptions={{ headerShown: false, animation: reduceMotion ? 'none' : 'fade', animationDuration: 220 }}
-          >
-            {showOnboarding ? (
-              <MainStack.Screen name="Onboarding">
-                {() => {
-                  const OnboardingWizard = require('../pages/Onboarding/OnboardingWizard').default;
-                  return <OnboardingWizard
-                    onLayout={() => setHasContentLayout(true)}
-                    onImportSchedule={() => {
-                      setImportModalVisible(true);
-                    }}
-                  />;
-                }}
-              </MainStack.Screen>
-            ) : (
-              <MainStack.Screen name="Tabs">
-                {() => {
-                  const TabNavigator = require('../navigation/TabNavigator').default;
-                  return <TabNavigator screenProps={{ guest, onExitGuest }} onNotificationsVisibilityChange={setNotificationsVisible}
-                    onLayout={() => setHasContentLayout(true)} />;
-                }}
-              </MainStack.Screen>
-            )}
-          </MainStack.Navigator>
+      {/* Reuse the root safe-area insets instead of nesting a native SafeAreaProvider inside the
+          transformed sheet backdrop, which causes iOS to report shrunk/zero insets during sheet animations. */}
+      <SafeAreaInsetsContext.Provider value={contentInsets}>
+        <View style={styles.container} accessibilityElementsHidden={showOverlay || conflictQueue.length > 0}
+          importantForAccessibility={showOverlay || conflictQueue.length > 0 ? 'no-hide-descendants' : 'auto'}>
+          <View style={{ flex: 1 }}>
+            <MainStack.Navigator
+              screenOptions={{ headerShown: false, animation: reduceMotion ? 'none' : 'fade', animationDuration: 220 }}
+            >
+              {showOnboarding ? (
+                <MainStack.Screen name="Onboarding">
+                  {() => {
+                    const OnboardingWizard = require('../pages/Onboarding/OnboardingWizard').default;
+                    return <OnboardingWizard
+                      onLayout={() => setHasContentLayout(true)}
+                      onImportSchedule={() => {
+                        setImportModalVisible(true);
+                      }}
+                    />;
+                  }}
+                </MainStack.Screen>
+              ) : (
+                <MainStack.Screen name="Tabs">
+                  {() => {
+                    const TabNavigator = require('../navigation/TabNavigator').default;
+                    return <TabNavigator screenProps={{ guest, onExitGuest }} onNotificationsVisibilityChange={setNotificationsVisible}
+                      onLayout={() => setHasContentLayout(true)} />;
+                  }}
+                </MainStack.Screen>
+              )}
+            </MainStack.Navigator>
+          </View>
         </View>
-      </SafeAreaProvider>
+      </SafeAreaInsetsContext.Provider>
 
       <SchedulePickerSheet
         visible={showWidgetConfig}

@@ -5,6 +5,7 @@ import {
   StyleSheet,
   Animated,
   Easing,
+  Platform,
 } from "react-native";
 import {
   Check,
@@ -34,14 +35,14 @@ import IconButton from "../../../components/ui/IconButton";
 import SelectionButton from "../../../components/ui/SelectionButton";
 import MorphingLoader from "../../../components/ui/MorphingLoader";
 import ScheduleIcon from "../../../components/ScheduleIcon";
-import themes from "../../../config/themes";
+import useAppTheme from "../../../hooks/useAppTheme";
 import { TYPE } from "../../../config/uiTokens";
 import { t } from "../../../utils/i18n";
 import { generateId } from "../../../utils/idGenerator";
 import { createScheduleCopy } from "../../../utils/scheduleCopy";
 import { assignScheduleId } from "../../../utils/scheduleIdentity";
-import { copyScheduleAttachments, upsertAttachmentLibraryFiles } from "../../../services/attachmentService";
-import { getLocalSchedule, saveLocalSchedule } from "../../../utils/storage";
+import { copyScheduleAttachments, deleteLocalAttachmentCaches, upsertAttachmentLibraryFiles } from "../../../services/attachmentService";
+import { getLocalSchedule, getLocalScheduleCopies, saveLocalSchedule } from "../../../utils/storage";
 import { triggerHaptic } from "../../../utils/haptics";
 import { getScheduleDisplayName } from "../../../utils/scheduleDisplay";
 import {
@@ -85,8 +86,7 @@ const ScheduleSwitcher = () => {
   const dialog = useAppDialog();
 
   const navigation = useNavigation();
-  const [mode, accent] = global?.theme || ["light", "blue"];
-  const themeColors = themes.getColors(mode, accent);
+  const { colors: themeColors } = useAppTheme();
 
   const [activeTab, setActiveTab] = useState('account');
   const [guestSchedulesList, setGuestSchedulesList] = useState([]);
@@ -115,7 +115,7 @@ const ScheduleSwitcher = () => {
       toValue: 1,
       duration: 140,
       easing: Easing.out(Easing.quad),
-      useNativeDriver: true,
+      useNativeDriver: Platform.OS !== 'web',
     });
     animation.start();
     return () => animation.stop();
@@ -129,6 +129,8 @@ const ScheduleSwitcher = () => {
   useEffect(() => {
     schedulesRef.current = schedules;
   }, [schedules]);
+  const mountedRef = useRef(true);
+  useEffect(() => () => { mountedRef.current = false; }, []);
 
   useEffect(() => {
     if (!guest) {
@@ -141,11 +143,11 @@ const ScheduleSwitcher = () => {
     setLocalError(false);
     try {
       const data = await getLocalSchedule(null);
-      setGuestSchedulesList((data?.schedules || []).filter(s => !s.isDeleted));
+      if (mountedRef.current) setGuestSchedulesList((data?.schedules || []).filter(s => !s.isDeleted));
     } catch {
-      setLocalError(true);
+      if (mountedRef.current) setLocalError(true);
     } finally {
-      setLocalLoading(false);
+      if (mountedRef.current) setLocalLoading(false);
     }
   };
 
@@ -188,6 +190,11 @@ const ScheduleSwitcher = () => {
     });
     if (!confirmed) return;
     enqueueOperation(scheduleId, async () => {
+      if (schedulesRef.current.filter(schedule => !schedule.isDeleted).length <= 1) {
+        triggerHaptic("warning");
+        dialog.alert({ title: t('common.warning', lang), message: t('settings.schedule_switcher.last_schedule_error', lang) });
+        return;
+      }
       await removeSchedule(scheduleId);
       triggerHaptic("success");
     });
@@ -207,10 +214,10 @@ const ScheduleSwitcher = () => {
     setOperationError(false);
     storageOperationQueue = storageOperationQueue.then(operation).catch(() => {
       triggerHaptic("error");
-      setOperationError(true);
+      if (mountedRef.current) setOperationError(true);
     }).finally(() => {
       processingRef.current.delete(id);
-      stopProcessing(id);
+      if (mountedRef.current) stopProcessing(id);
     });
   };
 
@@ -232,26 +239,45 @@ const ScheduleSwitcher = () => {
     });
   };
 
+  const cleanupTransferredIfNotPersisted = async (scopeUserId, targetScheduleId, files) => {
+    if (!files?.length || !targetScheduleId) return;
+    try {
+      const copies = await getLocalScheduleCopies(scopeUserId);
+      const isRecoverable = Array.isArray(copies) && copies.some((copy) => (
+        Array.isArray(copy?.schedules) && copy.schedules.some((item) => item?.id === targetScheduleId)
+      ));
+      if (!isRecoverable) {
+        await deleteLocalAttachmentCaches(files).catch(() => {});
+      }
+    } catch {}
+  };
+
   const handleMoveToCloud = (guestSchedule) => {
     triggerHaptic("selection");
     enqueueOperation(guestSchedule.id, async () => {
+      let transferred = null;
+      let addedToAccount = false;
+      let targetScheduleId = null;
       try {
         const guestData = await getLocalSchedule(null);
-        const transferred = await copyScheduleAttachments(guestSchedule, guestData?.global?.fileLibrary);
+        transferred = await copyScheduleAttachments(guestSchedule, guestData?.global?.fileLibrary);
         let scheduleCopy = markScheduleAsAccountOwned(
           transferred.schedule,
         );
 
         const oldId = scheduleCopy.id;
         scheduleCopy = assignScheduleId(scheduleCopy, generateId());
+        targetScheduleId = scheduleCopy.id;
         scheduleCopy.lastModified = Date.now();
         scheduleCopy.lastSynced = 0;
 
-        setGlobalDraft((prev) => ({ ...prev, fileLibrary: upsertAttachmentLibraryFiles(prev.fileLibrary, transferred.files) }));
         await addSchedule(scheduleCopy, { persistLocally: true });
+        addedToAccount = true;
+        if (transferred.files?.length) {
+          setGlobalDraft((prev) => ({ ...prev, fileLibrary: upsertAttachmentLibraryFiles(prev.fileLibrary, transferred.files) }));
+        }
 
         if (guestData) {
-
           guestData.schedules = guestData.schedules.map(s => {
             if (s.id === oldId) {
               const movedAt = Date.now();
@@ -268,12 +294,15 @@ const ScheduleSwitcher = () => {
           await saveLocalSchedule(guestData, null);
 
           const filtered = guestData.schedules.filter(s => !s.isDeleted);
-          setGuestSchedulesList(filtered);
+          if (mountedRef.current) setGuestSchedulesList(filtered);
           triggerHaptic("success");
         }
       } catch {
+        if (!addedToAccount && transferred?.files?.length) {
+          await cleanupTransferredIfNotPersisted(guest ? null : user?.uid || null, targetScheduleId, transferred.files);
+        }
         triggerHaptic("error");
-        setOperationError(true);
+        if (mountedRef.current) setOperationError(true);
       }
     });
   };
@@ -281,6 +310,9 @@ const ScheduleSwitcher = () => {
   const handleMoveToLocal = (accountSchedule) => {
     triggerHaptic("selection");
     enqueueOperation(accountSchedule.id, async () => {
+      let transferred = null;
+      let savedToGuest = false;
+      let targetScheduleId = null;
       try {
         if (schedulesRef.current.filter(schedule => !schedule.isDeleted).length <= 1) {
           triggerHaptic("warning");
@@ -288,7 +320,7 @@ const ScheduleSwitcher = () => {
           return;
         }
 
-        const transferred = await copyScheduleAttachments(accountSchedule, global?.fileLibrary);
+        transferred = await copyScheduleAttachments(accountSchedule, global?.fileLibrary);
         let scheduleCopy = markScheduleAsDeviceLocal(
           transferred.schedule,
           { offerCloudMigration: false },
@@ -296,6 +328,7 @@ const ScheduleSwitcher = () => {
 
         const oldId = scheduleCopy.id;
         scheduleCopy = assignScheduleId(scheduleCopy, generateId());
+        targetScheduleId = scheduleCopy.id;
         scheduleCopy.lastModified = Date.now();
         scheduleCopy.lastSynced = 0;
 
@@ -309,15 +342,19 @@ const ScheduleSwitcher = () => {
         };
 
         await saveLocalSchedule(guestData, null);
+        savedToGuest = true;
 
         const filtered = guestData.schedules.filter(s => !s.isDeleted);
-        setGuestSchedulesList(filtered);
+        if (mountedRef.current) setGuestSchedulesList(filtered);
 
         await removeSchedule(oldId);
         triggerHaptic("success");
       } catch {
+        if (!savedToGuest && transferred?.files?.length) {
+          await cleanupTransferredIfNotPersisted(null, targetScheduleId, transferred.files);
+        }
         triggerHaptic("error");
-        setOperationError(true);
+        if (mountedRef.current) setOperationError(true);
       }
     });
   };
@@ -448,13 +485,13 @@ const ScheduleSwitcher = () => {
             <AppButton variant="tinted" icon={SignIn} label={t('settings.menu.login.title', lang)} themeColors={themeColors}
               style={styles.guestSignIn} onPress={() => guestSignIn()} />
           )}
-          {operationError && <Text accessibilityRole="alert" style={[styles.description, { color: themeColors.textColor }]}>{label('operation_error')}</Text>}
+          {operationError && <Text accessibilityRole="alert" style={[styles.description, { color: themeColors.dangerColor }]}>{label('operation_error')}</Text>}
           <Animated.View style={[{ opacity: listOpacity }, embedded && displaySchedules.length > 0 && styles.cardGrid]}>
             {!isAccountTab && localLoading ? (
               <View style={styles.emptyState}><MorphingLoader size={36} /></View>
             ) : !isAccountTab && localError ? (
               <View style={styles.emptyState}>
-                <Text accessibilityRole="alert" style={[styles.emptyDescription, { color: themeColors.textColor }]}>{label('load_error')}</Text>
+                <Text accessibilityRole="alert" style={[styles.emptyDescription, { color: themeColors.dangerColor }]}>{label('load_error')}</Text>
                 <AppButton variant="ghost" label={label('retry')} accessibilityLabel={t('common.retry', lang)} themeColors={themeColors}
                   style={styles.retryButton} onPress={loadGuestSchedules} />
               </View>

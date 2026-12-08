@@ -4,8 +4,9 @@ import { getStorage } from 'firebase-admin/storage';
 import { onDocumentCreated } from 'firebase-functions/v2/firestore';
 
 const deleteQuery = async (db, query, projectionCollection) => {
+  const projected = typeof query.select === 'function' ? query.select() : query;
   while (true) {
-    const page = await query.limit(200).get();
+    const page = await projected.limit(200).get();
     if (page.empty) return;
     const batch = db.batch();
     for (const document of page.docs) {

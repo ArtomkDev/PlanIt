@@ -1,14 +1,12 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Platform } from 'react-native';
-import { getWidgetInfo } from 'react-native-android-widget';
 import { isSyncEntityDirty } from '../utils/scheduleSync';
 import {
   applyWidgetCloudSchedule,
   readWidgetState,
-  SCHEDULE_WIDGET_NAME,
   WIDGET_CLOUD_CHECK_KEY,
 } from './widgetCore';
-import { refreshScheduleWidgets } from './widgetRenderer';
+import { getScheduleWidgetInfos, refreshScheduleWidgets } from './widgetRenderer';
 
 const CHECK_THROTTLE_MS = 60_000;
 const REQUEST_TIMEOUT_MS = 12_000;
@@ -36,26 +34,27 @@ const withTimeout = async (operation, duration = REQUEST_TIMEOUT_MS) => {
 
 export const syncWidgetPushSubscription = async () => {
   const operation = subscriptionQueue.catch(() => {}).then(async () => {
-    if (Platform.OS !== 'android') return;
+    const widgets = await getScheduleWidgetInfos();
+    if (!widgets) return;
     const state = await readWidgetState();
-    if (!state.userId) return;
+    if (state.failed) return;
     const { auth } = require('../config/firebase');
     await withTimeout(auth.authStateReady());
-    if (auth.currentUser?.uid !== state.userId || !auth.currentUser.emailVerified) return;
+    const targetUserId = state.userId || auth.currentUser?.uid || null;
+    if (!targetUserId || auth.currentUser?.uid !== targetUserId || !auth.currentUser.emailVerified) return;
 
-    const widgets = await getWidgetInfo(SCHEDULE_WIDGET_NAME);
-    const scheduleId = widgets.length > 0 ? state.schedule?.id || null : null;
+    const scheduleId = widgets.length > 0 && state.userId === targetUserId ? state.schedule?.id || null : null;
     const Notifications = require('expo-notifications');
     const token = scheduleId
       ? await withTimeout(Notifications.getDevicePushTokenAsync(), 4500)
       : null;
     const latest = await readWidgetState();
-    if (latest.snapshot !== state.snapshot) return;
-    const key = JSON.stringify([state.userId, scheduleId, token?.data || null]);
+    if (latest.failed || latest.snapshot !== state.snapshot) return;
+    const key = JSON.stringify([targetUserId, scheduleId, token?.data || null]);
     const elapsed = Date.now() - Number(lastPushRegistration?.at);
     if (lastPushRegistration?.key === key && elapsed >= 0 && elapsed < 60 * 60 * 1000) return;
     const { syncWidgetPushRegistration } = require('../utils/deviceService');
-    if (await syncWidgetPushRegistration(state.userId, scheduleId, token?.data || null)) {
+    if (await syncWidgetPushRegistration(targetUserId, scheduleId, token?.data || null)) {
       lastPushRegistration = { key, at: Date.now() };
     }
   });
@@ -82,36 +81,50 @@ const refreshFromCloud = async ({ force, userId, scheduleId, version }) => {
   } catch (_) {
     await AsyncStorage.removeItem(WIDGET_CLOUD_CHECK_KEY);
   }
+  const FAILURE_BACKOFF_MS = 5 * 1000;
   const requestedVersion = Number(version) || 0;
   const elapsed = Date.now() - Number(last?.at);
+  const throttleWindow = last?.failed ? FAILURE_BACKOFF_MS : CHECK_THROTTLE_MS;
   const duplicatePush = requestedVersion > 0 && Number(last?.requestedVersion) >= requestedVersion;
-  if (last?.key === checkKey && elapsed >= 0 && elapsed < CHECK_THROTTLE_MS
+  if (last?.key === checkKey && elapsed >= 0 && elapsed < throttleWindow
     && (!force || duplicatePush)) return false;
-  await AsyncStorage.setItem(WIDGET_CLOUD_CHECK_KEY, JSON.stringify({
-    key: checkKey, at: Date.now(), requestedVersion,
-  }));
 
   // Firebase stays lazy: navigation and cached widget rendering never wait for it.
   const { auth } = require('../config/firebase');
-  await withTimeout(auth.authStateReady());
-  const currentUser = auth.currentUser;
   let schedule = null;
-  let revoked = currentUser?.uid !== state.userId || !currentUser?.emailVerified;
-  if (currentUser?.uid === state.userId && currentUser.emailVerified) {
-    const { getWidgetScheduleFromServer } = require('../config/firestore');
-    try {
-      schedule = await withTimeout(getWidgetScheduleFromServer(state.userId, state.schedule.id));
-    } catch (error) {
-      if (error?.code !== 'device/revoked') throw error;
-      revoked = true;
+  let revoked = false;
+  try {
+    await withTimeout(auth.authStateReady());
+    const currentUser = auth.currentUser;
+    revoked = currentUser?.uid !== state.userId || !currentUser?.emailVerified;
+    if (currentUser?.uid === state.userId && currentUser.emailVerified) {
+      const { getWidgetScheduleFromServer } = require('../config/firestore');
+      try {
+        schedule = await withTimeout(getWidgetScheduleFromServer(state.userId, state.schedule.id));
+      } catch (error) {
+        if (error?.code !== 'device/revoked') throw error;
+        revoked = true;
+      }
+      if (auth.currentUser !== currentUser) return false;
     }
-    if (auth.currentUser !== currentUser) return false;
+  } catch (error) {
+    await AsyncStorage.setItem(WIDGET_CLOUD_CHECK_KEY, JSON.stringify({
+      key: checkKey, at: Date.now(), requestedVersion, failed: true,
+    })).catch(() => {});
+    throw error;
   }
+
+  await AsyncStorage.setItem(WIDGET_CLOUD_CHECK_KEY, JSON.stringify({
+    key: checkKey, at: Date.now(), requestedVersion, failed: false,
+  }));
 
   if (isSyncEntityDirty(state.schedule) && !revoked) return false;
   if (schedule && Number(schedule.version) <= (Number(state.schedule.version) || 0)) return false;
   const changed = await applyWidgetCloudSchedule(state, schedule);
-  if (changed) await refreshScheduleWidgets();
+  if (changed) {
+    await refreshScheduleWidgets();
+    if (!schedule) syncWidgetPushSubscription().catch(() => {});
+  }
   return changed;
 };
 

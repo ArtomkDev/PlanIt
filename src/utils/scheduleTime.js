@@ -122,8 +122,8 @@ export const extendScheduleSlots = (schedule, total) => {
   let breaks = schedule.breaks || [];
   while (slotDurations.length < wanted) {
     const grown = growSlotList(slotDurations, breaks, gap);
-    breaks = grown.breaks;
     if (buildScheduleSlots(schedule.start_time, schedule.duration, grown.breaks, grown.slotDurations).length < grown.slotDurations.length) break;
+    breaks = grown.breaks;
     slotDurations = grown.slotDurations;
   }
   return slotDurations === schedule.slotDurations ? schedule : { ...schedule, slotDurations, breaks };
@@ -270,8 +270,13 @@ export const normalizeScheduleTiming = (schedule) => {
 };
 
 export const findScheduleTimingConflict = (original, updated) => {
-  const getTimes = (schedule, lessons) => buildLessonTimes(schedule?.start_time, schedule?.duration,
-    schedule?.breaks, lessons, schedule?.slotDurations);
+  const getTimes = (schedule, lessons) => buildLessonTimes(
+    schedule?.start_time || "08:30",
+    Number(schedule?.duration) > 0 ? Number(schedule.duration) : 45,
+    schedule?.breaks,
+    lessons,
+    schedule?.slotDurations,
+  );
   for (const [dayIndex, day] of (updated.schedule || []).entries()) {
     for (const week of getScheduleWeekNumbers(updated.repeat)) {
       const lessons = day?.[`week${week}`] || [];
@@ -279,9 +284,9 @@ export const findScheduleTimingConflict = (original, updated) => {
       const before = getTimes(original, original?.schedule?.[dayIndex]?.[`week${week}`] || []);
       const after = getTimes(updated, lessons);
       for (let index = 0; index < lessons.length; index += 1) {
-        if (!lessons[index]) continue;
+        if (!lessons[index] || !after[index]?.start || !after[index]?.end) continue;
         for (let other = index + 1; other < lessons.length; other += 1) {
-          if (!lessons[other]) continue;
+          if (!lessons[other] || !after[other]?.start || !after[other]?.end) continue;
           const unchanged = [index, other].every(i => before[i]?.start === after[i]?.start && before[i]?.end === after[i]?.end);
           if (unchanged) continue;
           const start = Math.max(parseTimeToMinutes(after[index].start), parseTimeToMinutes(after[other].start));
@@ -299,37 +304,105 @@ export const buildDayTimeline = (schedule, lessons, lessonTimes) => {
   const start = schedule?.start_time || "08:30";
   const duration = Number(schedule?.duration) || 45;
   const breaks = schedule?.breaks || [];
+  const hasExplicitSlots = Array.isArray(schedule?.slotDurations);
   const slots = buildScheduleSlots(start, duration, breaks, schedule?.slotDurations);
   const times = lessonTimes || buildLessonTimes(start, duration, breaks, lessons, schedule?.slotDurations);
-  const cards = lessons.flatMap((item, index) => !item ? [] : [{
+  const cards = lessons.flatMap((item, index) => !item || !times[index]?.start || !times[index]?.end ? [] : [{
     subjectId: getLessonSubjectId(item), index, timeInfo: times[index],
     slotNumber: getLessonSlotNumber(item, times[index], slots),
     data: typeof item === "object" ? item : {},
-  }]).sort((left, right) => left.timeInfo.start.localeCompare(right.timeInfo.start) || left.index - right.index);
+  }]).sort((left, right) => (left.timeInfo.start || "").localeCompare(right.timeInfo.start || "") || left.index - right.index);
   const timeline = [];
-  let cursor = Math.min(parseTimeToMinutes(start), parseTimeToMinutes(cards[0]?.timeInfo.start) ?? Number.POSITIVE_INFINITY);
+  const parsedStart = parseTimeToMinutes(start);
+  const firstCardStart = parseTimeToMinutes(cards[0]?.timeInfo?.start);
+  let cursor = Math.min(
+    parsedStart ?? Number.POSITIVE_INFINITY,
+    firstCardStart ?? Number.POSITIVE_INFINITY,
+  );
   let previousCard = null;
   for (const card of cards) {
     const from = parseTimeToMinutes(card.timeInfo.start);
     const to = parseTimeToMinutes(card.timeInfo.end);
-    if (from > cursor) {
+    if (from === null || to === null) continue;
+    if (Number.isFinite(cursor) && from > cursor) {
       const missingSlots = slots.filter((slot) => parseTimeToMinutes(slot.start) >= cursor && parseTimeToMinutes(slot.end) <= from).map((slot) => slot.number);
+      const breakIndex = previousCard ? (previousCard.slotNumber || previousCard.index + 1) - 1 : 0;
+      const expectedBreak = hasExplicitSlots
+        ? (Number(breaks?.[breakIndex]) || 0)
+        : getBreakDuration(breaks, breakIndex);
       timeline.push({
-        type: !previousCard || missingSlots.length || from - cursor > getBreakDuration(breaks, (previousCard.slotNumber || previousCard.index + 1) - 1) ? "free" : "break",
+        type: !previousCard || missingSlots.length || from - cursor > expectedBreak ? "free" : "break",
         start: formatMinutesToTime(cursor), end: card.timeInfo.start,
         duration: from - cursor, missingSlots,
       });
     }
     timeline.push({ type: "lesson", lesson: card });
     const end = to < from ? to + 24 * 60 : to;
-    if (end >= cursor) previousCard = card;
-    cursor = Math.max(cursor, end);
+    if (!Number.isFinite(cursor) || end >= cursor) previousCard = card;
+    cursor = Number.isFinite(cursor) ? Math.max(cursor, end) : end;
   }
   return timeline;
 };
 
+export const timestampToMs = (value) => {
+  let timestamp;
+  if (typeof value === "number") timestamp = value;
+  else if (typeof value === "string" && value.trim()) {
+    const numeric = Number(value);
+    timestamp = Number.isNaN(numeric) ? Date.parse(value) : numeric;
+  } else if (value instanceof Date) timestamp = value.getTime();
+  else if (typeof value?.toMillis === "function") timestamp = value.toMillis();
+  else if (typeof value?.seconds === "number") timestamp = value.seconds * 1000;
+
+  return Number.isFinite(timestamp) && Math.abs(timestamp) <= 8.64e15 ? timestamp : null;
+};
+
+export const formatLocalDateKey = (value = new Date()) => {
+  if (typeof value === "string") {
+    const key = value.trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(key)) return key;
+  }
+  const input = value instanceof Date ? value : new Date(value);
+  const date = Number.isNaN(input.getTime()) ? new Date() : input;
+  return [
+    String(date.getFullYear()).padStart(4, "0"),
+    String(date.getMonth() + 1).padStart(2, "0"),
+    String(date.getDate()).padStart(2, "0"),
+  ].join("-");
+};
+
+export { formatLocalDateKey as formatCalendarDate };
+
+const parseCalendarDateInput = (dateInput) => {
+  if (typeof dateInput === "string") {
+    const value = dateInput.trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+      const date = new Date(`${value}T00:00:00`);
+      return formatLocalDateKey(date) === value ? date : new Date(NaN);
+    }
+  }
+  return new Date(dateInput);
+};
+
+export const parseScheduleCycleStart = (value) => {
+  if (!value) return null;
+  let date = parseCalendarDateInput(value);
+
+  // A serialized midnight can land on the previous evening west of UTC.
+  if (
+    typeof value === "string"
+    && date.getTimezoneOffset() > 0 && date.getDate() !== date.getUTCDate()
+    && date.getUTCMinutes() % 15 === 0 && date.getUTCSeconds() === 0 && date.getUTCMilliseconds() === 0
+  ) {
+    const match = /^(\d{4}-\d{2}-\d{2})T.+(?:Z|\+00:00)$/i.exec(value.trim());
+    if (match) date = parseCalendarDateInput(match[1]);
+  }
+
+  return Number.isNaN(date.getTime()) ? null : date;
+};
+
 export const normalizeScheduleDate = (dateInput = new Date()) => {
-  const date = new Date(dateInput);
+  const date = parseCalendarDateInput(dateInput);
   const normalized = Number.isNaN(date.getTime()) ? new Date() : date;
   normalized.setHours(0, 0, 0, 0);
   return normalized;
@@ -343,22 +416,24 @@ export const getLastMondayDate = (dateInput = new Date()) => {
 };
 
 export const getLastMondayISODate = (dateInput = new Date()) => (
-  getLastMondayDate(dateInput).toISOString()
+  formatLocalDateKey(getLastMondayDate(dateInput))
 );
 
 export const getScheduleDayIndex = (dateInput = new Date()) => {
-  const date = new Date(dateInput);
+  const date = parseCalendarDateInput(dateInput);
   const day = date.getDay();
   return day === 0 ? 6 : day - 1;
 };
 
 export const calculateScheduleWeek = (schedule, dateInput = new Date()) => {
   const repeatWeeks = normalizeScheduleRepeat(schedule?.repeat);
-  if (!schedule?.starting_week || repeatWeeks <= 1) return 1;
+  if (repeatWeeks <= 1) return 1;
 
-  const firstWeekDate = normalizeScheduleDate(schedule.starting_week);
+  const parsedStart = parseScheduleCycleStart(schedule?.starting_week);
+  if (!parsedStart) return 1;
+  parsedStart.setHours(0, 0, 0, 0);
   const targetDate = normalizeScheduleDate(dateInput);
-  const diffDays = Math.round((targetDate.getTime() - firstWeekDate.getTime()) / DAY_MS);
+  const diffDays = Math.round((targetDate.getTime() - parsedStart.getTime()) / DAY_MS);
   let mod = Math.floor(diffDays / 7) % repeatWeeks;
   if (mod < 0) mod += repeatWeeks;
   return mod + 1;
@@ -451,9 +526,12 @@ export const buildLessonOccurrences = (schedule, options = {}) => {
     horizonDays = 21,
     maxOccurrences = Number.POSITIVE_INFINITY,
     includePast = false,
+    subjectId: filterSubjectId = null,
   } = options;
 
-  const fromDate = new Date(from);
+  if (maxOccurrences <= 0) return [];
+
+  const fromDate = parseCalendarDateInput(from);
   const fromTime = Number.isNaN(fromDate.getTime()) ? Date.now() : fromDate.getTime();
   const startDate = normalizeScheduleDate(fromDate);
   const result = [];
@@ -461,6 +539,14 @@ export const buildLessonOccurrences = (schedule, options = {}) => {
   const startTime = schedule.start_time || "08:30";
   const breaks = Array.isArray(schedule.breaks) ? schedule.breaks : [];
   const subjects = Array.isArray(schedule.subjects) ? schedule.subjects : [];
+  const subjectById = new Map();
+  for (const subject of subjects) {
+    if (subject && !subjectById.has(subject.id)) {
+      subjectById.set(subject.id, subject);
+    }
+  }
+  const hasSubjectFilter = filterSubjectId !== null && filterSubjectId !== undefined;
+  const dayCache = new Map();
 
   for (let offset = 0; offset < horizonDays && result.length < maxOccurrences; offset += 1) {
     const date = new Date(startDate);
@@ -472,15 +558,27 @@ export const buildLessonOccurrences = (schedule, options = {}) => {
     const lessons = Array.isArray(schedule.schedule?.[dayIndex]?.[weekKey])
       ? schedule.schedule[dayIndex][weekKey]
       : [];
-    const lessonTimes = buildLessonTimes(startTime, duration, breaks, lessons, schedule.slotDurations);
-    const orderedIndices = lessons.map((_, index) => index).sort((left, right) => (
-      lessonTimes[left].start.localeCompare(lessonTimes[right].start) || left - right
-    ));
+    if (!lessons.length) continue;
+    if (hasSubjectFilter && !lessons.some((lesson) => getLessonSubjectId(lesson) === filterSubjectId)) {
+      continue;
+    }
+
+    let preparedDay = dayCache.get(lessons);
+    if (!preparedDay) {
+      const lessonTimes = buildLessonTimes(startTime, duration, breaks, lessons, schedule.slotDurations);
+      const orderedIndices = lessons.map((_, index) => index).sort((left, right) => (
+        (lessonTimes[left]?.start || "").localeCompare(lessonTimes[right]?.start || "") || left - right
+      ));
+      preparedDay = { lessonTimes, orderedIndices };
+      dayCache.set(lessons, preparedDay);
+    }
+    const { lessonTimes, orderedIndices } = preparedDay;
 
     for (const index of orderedIndices) {
       if (result.length >= maxOccurrences) break;
       const lesson = lessons[index];
       const subjectId = getLessonSubjectId(lesson);
+      if (hasSubjectFilter && subjectId !== filterSubjectId) continue;
       const timeInfo = lessonTimes[index];
       if ((!subjectId && lesson?.subjectDeleted !== true) || !timeInfo?.start) continue;
 
@@ -493,6 +591,7 @@ export const buildLessonOccurrences = (schedule, options = {}) => {
         endAt.setDate(endAt.getDate() + 1);
       }
 
+      const lessonData = getLessonData(lesson);
       result.push({
         date,
         startAt,
@@ -502,14 +601,16 @@ export const buildLessonOccurrences = (schedule, options = {}) => {
         weekNumber,
         lessonIndex: index,
         lesson,
-        lessonData: getLessonData(lesson),
-        seriesId: getLessonData(lesson)?.recurrence?.id || null,
+        lessonData,
+        seriesId: lessonData?.recurrence?.id || null,
         subjectId,
-        subject: subjects.find((subject) => subject.id === subjectId) || {},
+        subject: subjectById.get(subjectId) || {},
         timeInfo,
       });
     }
   }
 
-  return result.sort((left, right) => left.startAt.getTime() - right.startAt.getTime());
+  return result.length > 1
+    ? result.sort((left, right) => left.startAt.getTime() - right.startAt.getTime())
+    : result;
 };

@@ -34,7 +34,7 @@ function load(relative, mocks = {}) {
 
 const themes = load('src/config/themes.js').default;
 
-async function mountAutoSave(t, online = true) {
+async function mountAutoSave(t, online = true, { platform = 'android', reduceMotion = false } = {}) {
   const timers = new Set(), animations = [];
   const nativeSet = global.setTimeout, nativeClear = global.clearTimeout;
   t.mock.method(global, 'setTimeout', (callback, delay, ...args) => {
@@ -47,12 +47,15 @@ async function mountAutoSave(t, online = true) {
   let saves = 0;
   let saveNow = () => { saves++; };
   class Value {
+    constructor(value) { this.value = value; }
     interpolate() { return 0; }
+    setValue(value) { this.value = value; }
     stopAnimation() {}
   }
   const AutoSave = load('src/services/AutoSaveManager.jsx', {
     'react-native': {
       StyleSheet: { create: value => value },
+      Platform: { OS: platform },
       useColorScheme: () => 'light',
       Animated: {
         Value, View: 'view', Text: 'text',
@@ -66,6 +69,7 @@ async function mountAutoSave(t, online = true) {
       useScheduleSync: () => ({ isDirty: true, isOnline: online, isCloudSaving: false, cloudSyncState: 'synced', conflictQueue: [] }),
     },
     '../utils/i18n': { t: value => value },
+    '../hooks/useReducedMotionPreference': () => reduceMotion,
   }).default;
   let tree;
   await act(async () => { tree = create(React.createElement(AutoSave)); });
@@ -75,6 +79,10 @@ async function mountAutoSave(t, online = true) {
     async replaceSaveAction() {
       saveNow = () => { saves += 10; };
       await act(async () => tree.update(React.createElement(AutoSave, { revision: 1 })));
+    },
+    async setOnline(value) {
+      online = value;
+      await act(async () => tree.update(React.createElement(AutoSave)));
     },
   };
 }
@@ -92,6 +100,26 @@ test('an animation finishing after autosave UI unmount cannot leave a timer', as
   await act(async () => ui.tree.unmount());
   ui.animations[0]({ finished: true });
   assert.equal(ui.timers.size, 0);
+});
+
+test('the web connectivity status snaps to each height with reduced motion and uses readable recovery text', async t => {
+  const ui = await mountAutoSave(t, false, { platform: 'web', reduceMotion: true });
+  const banner = () => ui.tree.root.findByType('view').props;
+  const message = () => ui.tree.root.findByType('text').props;
+  assert.equal(banner().role, 'status');
+  assert.equal(banner().accessibilityLiveRegion, 'polite');
+  assert.equal(message().children, 'autosave.no_internet');
+  assert.equal(banner().style[1].height.value, 64);
+  await act(async () => [...ui.timers][0].callback());
+  assert.equal(banner().style[1].height.value, 6);
+  assert.equal(message()['aria-hidden'], true);
+  await ui.setOnline(true);
+  assert.equal(banner().style[1].height.value, 64);
+  assert.equal(message().children, 'autosave.internet_restored');
+  assert.ok(tinycolor.readability(message().style[1].color, banner().style[1].backgroundColor) >= 4.5);
+  await act(async () => [...ui.timers][0].callback());
+  assert.equal(banner().style[1].height.value, 0);
+  assert.equal(ui.animations.length, 0);
 });
 
 test('a schedule colour on its own tint stays readable as text in every theme', () => {
@@ -185,7 +213,7 @@ async function mountProvider(t, options = {}) {
   t.after(async () => act(async () => tree.unmount()));
   return {
     state: () => snapshot, writes, prefsWrites, appState: value => appStateListener(value),
-    async refreshUser() { await act(async () => tree.update(render({ uid: 'user-1' }))); },
+    async refreshUser(uid = 'user-1') { await act(async () => tree.update(render({ uid }))); },
   };
 }
 
@@ -542,6 +570,53 @@ const newerCloudData = () => {
   return data;
 };
 
+test('foreground refresh only reuses a recent authoritative snapshot for the active account', async t => {
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  const subscriptions = new Map();
+  const serverReads = [];
+  const provider = await mountProvider(t, {
+    online: true,
+    readLocal: async () => fixture(),
+    readCloud: async uid => { serverReads.push(uid); return fixture(); },
+    subscribe: (uid, deliver) => { subscriptions.set(uid, deliver); return () => {}; },
+  });
+  const foreground = () => act(async () => provider.appState('active'));
+  const deliver = subscriptions.get('user-1');
+  await act(async () => provider.appState('background'));
+  await act(async () => deliver(fixture(), false));
+  await foreground();
+  assert.deepEqual(serverReads, []);
+
+  await act(async () => deliver(fixture(), false));
+  now += 100;
+  await act(async () => provider.appState('inactive'));
+  now += 1_000;
+  await foreground();
+  assert.deepEqual(serverReads, ['user-1'], 'a snapshot received before leaving the foreground is stale on resume');
+
+  await act(async () => provider.appState('background'));
+  await act(async () => deliver(fixture(), false));
+  now += 30_000;
+  await foreground();
+  assert.deepEqual(serverReads, ['user-1', 'user-1']);
+
+  await act(async () => deliver(fixture(), false));
+  await act(async () => deliver(fixture(), true));
+  await foreground();
+  assert.deepEqual(serverReads, ['user-1', 'user-1', 'user-1']);
+
+  await act(async () => deliver(fixture(), false, { hasPendingWrites: true }));
+  await foreground();
+  assert.deepEqual(serverReads, ['user-1', 'user-1', 'user-1', 'user-1']);
+
+  await act(async () => deliver(fixture(), false));
+  await provider.refreshUser('user-2');
+  await act(async () => deliver(fixture(), false));
+  await foreground();
+  assert.deepEqual(serverReads, ['user-1', 'user-1', 'user-1', 'user-1', 'user-2']);
+});
+
 test('manual refresh preserves edits made while the recovery snapshot is being written', async t => {
   const recovery = gate();
   const provider = await mountProvider(t, {
@@ -709,6 +784,7 @@ test('transaction conflict refresh cannot overwrite an edit made while preservin
   await act(async () => provider.state().setScheduleDraft(prev => ({ ...prev, name: 'Edit during conflict refresh' })));
   await act(async () => { recovery.resolve(); await saving; });
   assert.equal(provider.state().schedule.name, 'Edit during conflict refresh');
+  assert.equal(provider.state().conflictQueue.length, 1);
   assert.ok(provider.state().conflictQueue.every(conflict => conflict.local.name === 'Edit during conflict refresh'));
 });
 
@@ -823,11 +899,13 @@ async function mountImport(t, fetchSharedSchedule, initialCode = '', platform = 
   let closed = 0, focused = 0, tree;
   const Component = load('src/components/modals/ImportScheduleModal.jsx', {
     '../ui/CloseButton': 'Button',
-    'react-native': { View: 'View', Text: 'Text', TouchableOpacity: 'Button', Platform: { OS: platform }, StyleSheet: { create: x => x }, Keyboard: { dismiss() {} } },
+    '../../hooks/useAppTheme': () => ({ colors: themes.getColors('light', 'blue') }),
+    'react-native': { View: 'View', Text: 'Text', TouchableOpacity: 'Button', Platform: { OS: platform }, StyleSheet: { create: x => x }, Keyboard: { dismiss() {} }, useWindowDimensions: () => ({ width: 390, height: 844 }) },
+    'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) },
     '@gorhom/bottom-sheet': { BottomSheetTextInput: 'Input' },
     'expo-document-picker': fileMocks.picker || { getDocumentAsync: async () => ({ canceled: true }) },
     'expo-file-system/legacy': fileMocks.files || {},
-    'phosphor-react-native': { DownloadSimple: 'Download', FileArrowUp: 'FileArrowUp', X: 'Close' },
+    'phosphor-react-native': { CaretRight: 'CaretRight', DownloadSimple: 'Download', FileArrowUp: 'FileArrowUp', X: 'Close' },
     '../../context/ScheduleProvider': {
       useScheduleData: () => ({ global: {}, lang: 'uk', schedules: fileMocks.schedules }),
       useScheduleActions: () => ({ addSchedule: async (value, options) => {
@@ -998,7 +1076,7 @@ class AnimatedValue {
 
 test('segmented controls use readable labels for both default and explicitly supplied accent backgrounds', async t => {
   const Component = load('src/components/ui/TabSwitcher.jsx', {
-    'react-native': { View: 'View', Text: 'Text', TouchableOpacity: 'Button', StyleSheet: { create: x => x }, Platform: { OS: 'android', select: options => options.android ?? options.default }, Animated: { Value: AnimatedValue }, Easing: {} },
+    'react-native': { View: 'View', Text: 'Text', Pressable: 'Button', StyleSheet: { create: x => x }, Platform: { OS: 'android', select: options => options.android ?? options.default }, Animated: { Value: AnimatedValue }, Easing: {} },
     '../../utils/haptics': { triggerHaptic() {} }, '../../hooks/useReducedMotionPreference': () => true,
   }).default;
   const colors = themes.getColors('dark', 'pastelYellow');
@@ -1015,16 +1093,94 @@ test('segmented controls use readable labels for both default and explicitly sup
   t.after(async () => act(async () => tree.unmount()));
 });
 
+test('the web tab switcher keeps a single Tab stop and selects tabs from the keyboard', async t => {
+  const focus = [];
+  const Component = load('src/components/ui/TabSwitcher.jsx', {
+    'react-native': {
+      View: 'View', Text: 'Text', Pressable: 'Pressable', StyleSheet: { create: x => x },
+      Platform: { OS: 'web', select: options => options.web ?? options.default },
+      Animated: { Value: AnimatedValue }, Easing: {},
+    },
+    '../../utils/haptics': { triggerHaptic() {} }, '../../hooks/useReducedMotionPreference': () => true,
+  }).default;
+  const tabs = [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }, { id: 'c', label: 'C' }];
+  const selections = [];
+  function Controlled() {
+    const [activeTab, setActiveTab] = React.useState(null);
+    return React.createElement(Component, {
+      tabs, activeTab, themeColors: themes.getColors('dark', 'blue'),
+      onTabPress(id) { selections.push(id); setActiveTab(id); },
+    });
+  }
+  let tree;
+  await act(async () => {
+    tree = create(React.createElement(Controlled), {
+      createNodeMock: node => ({ focus: options => focus.push([node.props.accessibilityLabel, options]) }),
+    });
+  });
+  t.after(async () => act(async () => tree.unmount()));
+  const buttons = () => tree.root.findAllByType('Pressable');
+  const tabIndices = () => buttons().map(button => button.props.tabIndex);
+  const key = async (index, value, repeat = false) => {
+    let prevented = false;
+    await act(async () => buttons()[index].props.onKeyDown({
+      key: value, repeat, preventDefault() { prevented = true; }, stopPropagation() {},
+    }));
+    assert.equal(prevented, true);
+  };
+  assert.deepEqual(tabIndices(), [0, -1, -1]);
+  await key(0, ' ');
+  await key(0, 'ArrowLeft');
+  assert.deepEqual(tabIndices(), [-1, -1, 0]);
+  await key(2, 'ArrowRight');
+  await key(0, 'End');
+  await key(2, 'Home');
+  await key(0, ' ', true);
+  assert.deepEqual(selections, ['a', 'c', 'a', 'c', 'a']);
+  assert.deepEqual(focus, ['C', 'A', 'C', 'A'].map(label => [label, { preventScroll: true }]));
+});
+
+test('web consent links open their documents with Enter or Space', async t => {
+  const opened = [];
+  const TermsCheckbox = load('src/components/privacy/TermsCheckbox.jsx', {
+    'react-native': { View: 'View', Text: 'Text', Platform: { OS: 'web' }, StyleSheet: { create: x => x } },
+    'phosphor-react-native': { Square: 'Square', CheckSquare: 'CheckSquare' },
+    '../ui/SelectionButton': 'Checkbox', '../../utils/haptics': { triggerHaptic() {} },
+  }).default;
+  let tree;
+  await act(async () => {
+    tree = create(React.createElement(TermsCheckbox, {
+      lang: 'en', colors: themes.getColors('light', 'blue'), onOpenDocument: value => opened.push(value),
+      onToggle: () => assert.fail('a document link should leave consent unchanged'),
+    }));
+  });
+  t.after(async () => act(async () => tree.unmount()));
+  const links = tree.root.findAllByType('Text').filter(node => node.props.accessibilityRole === 'link');
+  assert.deepEqual(links.map(link => link.props.tabIndex), [0, 0]);
+  let prevented = 0;
+  const key = (value, repeat = false) => ({
+    key: value, repeat, preventDefault() { prevented++; }, stopPropagation() {},
+  });
+  links[0].props.onKeyDown(key('Enter'));
+  links[1].props.onKeyDown(key(' '));
+  links[1].props.onKeyDown(key(' ', true));
+  assert.deepEqual(opened, ['privacy', 'terms']);
+  assert.equal(prevented, 3);
+});
+
 async function mountOnboarding(t, platform = 'android', options = {}) {
-  const added = [], alerts = [], scrolls = [], restored = [];
+  const added = [], alerts = [], scrolls = [], restored = [], announcements = [], focusedHeadings = [];
   let gestures, back, tree;
   const Component = load('src/pages/Onboarding/OnboardingWizard.jsx', {
     '../Schedule/components/WeekGrid': 'WeekGrid',
+    './PlanItWordmark': {},
+    '../../hooks/useAppTheme': () => ({ mode: 'light', colorScheme: 'light', colors: themes.getColors('light', 'blue') }),
     'react-native': {
-      View: 'View', Text: 'Text', TextInput: 'Input', TouchableOpacity: 'Button', KeyboardAvoidingView: 'Keyboard',
+      View: 'View', Text: 'Text', TextInput: 'Input', Pressable: 'Button', TouchableOpacity: 'Button', KeyboardAvoidingView: 'Keyboard',
       StyleSheet: { create: x => x }, Platform: { OS: platform }, useWindowDimensions: () => ({ width: 390 }), useColorScheme: () => 'light',
       Dimensions: { get: () => ({ width: 390, height: 844 }) },
       Keyboard: { dismiss() {} },
+      AccessibilityInfo: { announceForAccessibility: value => announcements.push(value) },
       BackHandler: { addEventListener(_, callback) { back = callback; return { remove() {} }; } },
       PanResponder: { create(callbacks) { gestures = callbacks; return { panHandlers: {} }; } },
       Animated: { Value: AnimatedValue, View: 'AnimatedView', ScrollView: 'Scroll', createAnimatedComponent: x => x, event: () => () => {} },
@@ -1034,12 +1190,17 @@ async function mountOnboarding(t, platform = 'android', options = {}) {
     'phosphor-react-native': new Proxy({}, { get: (_, key) => key }),
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 24, bottom: 20, left: 0, right: 0 }) },
     '../../context/ScheduleProvider': {
-      useScheduleData: () => ({ lang: 'uk', global: {}, deletedSchedules: options.deleted || [] }),
+      useScheduleData: () => ({ lang: 'uk', global: {}, guest: Boolean(options.guest), deletedSchedules: options.deleted || [] }),
       useScheduleActions: () => ({ addSchedule: data => added.push(data), setGlobalDraft() {}, restoreSchedule: async id => {
         restored.push(id);
         if (options.failRestore) throw new Error('Disk full');
       } }),
     },
+    '../context/ScheduleProvider': {
+      useScheduleData: () => ({ lang: 'uk', global: {}, guest: Boolean(options.guest), deletedSchedules: options.deleted || [] }),
+      useScheduleActions: () => ({ setGlobalDraft() {} }),
+    },
+    '../../hooks/useGuestSignIn': () => options.onExitGuest || null,
     '../../context/AppDialogContext': { useAppDialog: () => ({ alert: async (options) => alerts.push(options) }) },
     '../context/AppDialogContext': { useAppDialog: () => ({ alert: async (options) => alerts.push(options) }) },
     '../../components/ui/GradientBackground': props => React.createElement(props.component || 'View', props),
@@ -1054,9 +1215,17 @@ async function mountOnboarding(t, platform = 'android', options = {}) {
     '../../utils/haptics': { triggerHaptic() {} },
     '../../hooks/useReducedMotionPreference': () => true,
   }).default;
-  await act(async () => { tree = create(React.createElement(Component), { createNodeMock: node => node.type === 'Scroll' ? { scrollTo: options => scrolls.push(options) } : null }); });
+  await act(async () => {
+    tree = create(React.createElement(Component), {
+      createNodeMock(node) {
+        if (node.type === 'Scroll') return { scrollTo: options => scrolls.push(options) };
+        if (node.props.tabIndex === -1) return { focus: options => focusedHeadings.push([node.props.children, options]) };
+        return null;
+      },
+    });
+  });
   t.after(async () => act(async () => tree.unmount()));
-  return { root: () => tree.root, gestures: () => gestures, back: () => back(), added, alerts, scrolls, restored };
+  return { root: () => tree.root, gestures: () => gestures, back: () => back(), added, alerts, scrolls, restored, announcements, focusedHeadings };
 }
 
 test('after every schedule was deleted, onboarding offers the deleted ones back, newest first', async t => {
@@ -1086,6 +1255,19 @@ function advanceOnboarding(wizard) {
   }
   return action.props.onPress();
 }
+
+test('onboarding focuses the new heading on web and announces it on Android', async t => {
+  const web = await mountOnboarding(t, 'web');
+  const android = await mountOnboarding(t, 'android');
+  assert.deepEqual(web.focusedHeadings, []);
+  assert.deepEqual(android.announcements, []);
+  await act(async () => advanceOnboarding(web));
+  await act(async () => advanceOnboarding(android));
+  const heading = i18n.t('onboarding.welcome_title', 'uk');
+  assert.deepEqual(web.focusedHeadings, [[heading, { preventScroll: true }]]);
+  assert.deepEqual(web.announcements, []);
+  assert.deepEqual(android.announcements, [heading]);
+});
 
 test('leaving a long timing step resets scrolling and restores the next step’s own height on Android', async t => {
   const wizard = await mountOnboarding(t);
@@ -1165,7 +1347,7 @@ test(`onboarding refuses an invalid lesson duration: ${duration || 'empty'}`, as
 });
 }
 
-async function mountThemeScreen(t, platform = 'ios', initial = { theme: ['light', 'blue'] }, lang = 'uk') {
+async function mountThemeScreen(t, platform = 'ios', initial = { theme: ['light', 'blue'] }, lang = 'uk', { dialog = true } = {}) {
   const updates = [];
   let value = initial, accentPreview = null, tree, changes, guard, warnings = 0;
   const setAccentPreview = next => {
@@ -1174,6 +1356,8 @@ async function mountThemeScreen(t, platform = 'ios', initial = { theme: ['light'
   };
   const previewTheme = () => [value.theme[0], accentPreview ?? value.theme[1]];
   const presentation = {
+    dialog,
+    embedded: dialog,
     registerUnsavedChanges: actions => { changes = actions; return () => { changes = null; }; },
     warnUnsavedChanges: () => { warnings++; },
   };
@@ -1224,11 +1408,14 @@ test('custom color preview and save controls use the same foreground as the appl
   let usesDialogs = false;
   let anchorRef;
   const Picker = load('src/components/ui/AdvancedColorPicker.jsx', {
-    'react-native': { View: 'View', Text: 'Text', TouchableOpacity: 'Button', Keyboard: { dismiss() {} },
+    'react-native': { View: 'View', Text: 'Text', Pressable: 'Button', Platform: { OS: 'android' }, Keyboard: { dismiss() {} },
       StyleSheet: { create: value => value }, useWindowDimensions: () => ({ height: 900 }) },
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ bottom: 0 }) },
     'phosphor-react-native': { Check: 'Check', Palette: 'Palette', X: 'X' },
     './AppTextInput': 'Input', './ColorSpectrumPicker': 'Spectrum',
+    './CloseButton': 'Button',
+    './MorphingLoader': 'Loader', './HoverTip': { useHoverTip: () => ({}) },
+    '../../hooks/useAppTheme': () => ({ colors: themes.getColors('dark', '#1FA4BC') }),
     './BottomSheet': { __esModule: true, default: 'Sheet', SheetScrollView: 'ScrollView' },
     '../../context/ScheduleProvider': { useScheduleData: () => ({ global: { theme: ['dark', '#1FA4BC'] }, lang: 'uk' }) },
     '../../context/BottomSheetPresentationContext': { useBottomSheetPresentation: () => ({ usesDialogs: React.useContext(Presentation) }) },
@@ -1239,7 +1426,16 @@ test('custom color preview and save controls use the same foreground as the appl
     React.createElement(Picker, { visible: true, initialColor: '#1FA4BC', anchorRef, onSave: color => saved.push(color) }));
   await act(async () => { tree = create(renderPicker()); });
   t.after(async () => act(async () => tree.unmount()));
-  assert.ok(button(tree.root.findByType('ScrollView'), 'color_picker.save'));
+  assert.ok(!button(tree.root.findByType('ScrollView'), 'color_picker.save'), 'phone save action stays pinned in the footer outside scroll');
+  assert.ok(!button(tree.root.findByType('ScrollView'), 'common.close'), 'phone header stays pinned outside scroll');
+  assert.ok(button(tree.root, 'color_picker.save'));
+  assert.equal(tree.root.findByType('Sheet').props.snapPoints.length, 1, 'phone picker opens tall enough to fit without scrolling');
+  assert.ok(tree.root.findByType('Sheet').props.snapPoints[0] >= 660);
+  assert.equal(tree.root.findByType('ScrollView').props.scrollEnabled, true);
+  await act(async () => tree.root.findByType('Spectrum').props.onInteractionChange(true));
+  assert.equal(tree.root.findByType('ScrollView').props.scrollEnabled, false, 'dragging the spectrum locks sheet scrolling');
+  await act(async () => tree.root.findByType('Spectrum').props.onInteractionChange(false));
+  assert.equal(tree.root.findByType('ScrollView').props.scrollEnabled, true);
   const assertForeground = color => {
     const expected = themes.getColors('dark', color).textOnAccent;
     assert.ok(tree.root.findAllByType('Check').every(icon => icon.props.color === expected));
@@ -1288,11 +1484,14 @@ test('beside its settings row the color picker applies colors live and closes on
     removeEventListener: type => { delete listeners[type]; },
   };
   const Picker = load('src/components/ui/AdvancedColorPicker.jsx', {
-    'react-native': { View: 'View', Text: 'Text', TouchableOpacity: 'Button', Keyboard: { dismiss() {} }, Platform: { OS: 'web' },
+    'react-native': { View: 'View', Text: 'Text', Pressable: 'Button', Keyboard: { dismiss() {} }, Platform: { OS: 'web' },
       StyleSheet: { create: value => value }, useWindowDimensions: () => ({ height: 900 }) },
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ bottom: 0 }) },
     'phosphor-react-native': { Check: 'Check', Palette: 'Palette', X: 'X' },
     './AppTextInput': 'Input', './ColorSpectrumPicker': 'Spectrum',
+    './CloseButton': 'Button',
+    './MorphingLoader': 'Loader', './HoverTip': { useHoverTip: () => ({}) },
+    '../../hooks/useAppTheme': () => ({ colors: themes.getColors('dark', '#1FA4BC') }),
     './BottomSheet': { __esModule: true, default: 'Sheet', SheetScrollView: 'ScrollView' },
     '../../context/ScheduleProvider': { useScheduleData: () => ({ global: { theme: ['dark', '#1FA4BC'] }, lang: 'uk' }) },
     '../../context/BottomSheetPresentationContext': { useBottomSheetPresentation: () => ({ usesDialogs: true }) },
@@ -1413,6 +1612,23 @@ test('the custom picker previews immediately and leaves the save decision to the
   assert.equal(screen.root().findByType('Picker').props.initialColor, '#987654');
 });
 
+test('on phones and narrow settings theme colors auto-save immediately without a changes bar or leave guard', async t => {
+  const screen = await mountThemeScreen(t, 'ios', { theme: ['dark', 'blue'], blur: true }, 'uk', { dialog: false });
+  await screen.press('colors.red');
+  assert.deepEqual(screen.value(), { theme: ['dark', 'red'], blur: true });
+  assert.equal(screen.guard().enabled, false, 'leaving is never blocked after tapping a color on a phone');
+  assert.equal(screen.changes(), undefined);
+
+  await screen.openCustom();
+  const picker = screen.root().findByType('Picker');
+  assert.equal(picker.props.onChange, undefined, 'phone custom picker commits through its own Save button');
+  assert.equal(typeof picker.props.onSave, 'function');
+  await act(async () => picker.props.onSave('#123456'));
+  assert.deepEqual(screen.value(), { theme: ['dark', '#123456'], blur: true });
+  assert.equal(screen.root().findByType('Picker').props.visible, false);
+  assert.equal(screen.guard().enabled, false);
+});
+
 test('the theme screen removes emoji and the result demo, labels all colors, and preserves platform blur controls', async t => {
   const screen = await mountThemeScreen(t, 'android');
   const labels = screen.root().findAllByType('Button').map(node => node.props.accessibilityLabel);
@@ -1429,7 +1645,7 @@ test('the theme screen removes emoji and the result demo, labels all colors, and
 function loadScheduleEditor({ navigation, route, dialog, schedules = [], actions, presentation, onPreventRemove }) {
   return load('src/pages/Settings/components/ScheduleEditorScreen.jsx', {
     'react-native': {
-      View: 'View', Text: 'Text', TouchableOpacity: 'Button', TextInput: 'Input', KeyboardAvoidingView: 'Keyboard',
+      View: 'View', Text: 'Text', Pressable: 'Button', TouchableOpacity: 'Button', TextInput: 'Input', KeyboardAvoidingView: 'Keyboard',
       StyleSheet: { create: x => x }, Platform: { OS: 'ios' }, LayoutAnimation: {}, UIManager: {},
       useWindowDimensions: () => ({ height: 844 }),
       Animated: { Value: AnimatedValue, View: 'AnimatedView', ScrollView: 'Scroll', event: () => () => {} },
@@ -1446,6 +1662,10 @@ function loadScheduleEditor({ navigation, route, dialog, schedules = [], actions
       useScheduleData: () => ({ schedules, global: {}, lang: 'uk' }),
       useScheduleActions: () => actions,
       useScheduleLayout: () => ({ tabBarHeight: 80 }),
+    },
+    '../context/ScheduleProvider': {
+      useScheduleData: () => ({ schedules, global: {}, lang: 'uk', guest: false }),
+      useScheduleActions: () => actions,
     },
     '../../../context/AppDialogContext': { useAppDialog: () => dialog },
     '../context/AppDialogContext': { useAppDialog: () => dialog },
@@ -1592,6 +1812,24 @@ test('a confirmed slot removal deletes the classes in that slot when the schedul
   assert.deepEqual(result.slotDurations, [45, 60]);
   assert.deepEqual(result.schedule[0].week1.map(item => item.slotNumber), [1]);
   assert.deepEqual(result.schedule[0].week2, []);
+});
+
+test('narrow schedule editor keeps the day overview inline inside time management instead of floating over rows', () => {
+  const editorSource = fs.readFileSync(path.resolve(__dirname, '../src/pages/Settings/components/ScheduleEditorScreen.jsx'), 'utf8');
+  assert.match(editorSource, /if \(!split\) return 0;/);
+  assert.match(editorSource, /section=\{split \? 'slots' : 'all'\}/);
+  assert.doesNotMatch(editorSource, /!split && dayOverview/);
+  assert.doesNotMatch(editorSource, /marginBottom:\s*-4/);
+});
+
+test('narrow schedule header keeps one stable row without a cycle-week subtitle and wires import-by-code', () => {
+  const headerSource = fs.readFileSync(path.resolve(__dirname, '../src/pages/Schedule/components/Header.jsx'), 'utf8');
+  const metricsSource = fs.readFileSync(path.resolve(__dirname, '../src/config/layoutMetrics.js'), 'utf8');
+  assert.match(metricsSource, /SCHEDULE_HEADER_BODY_HEIGHT = 104;/);
+  assert.doesNotMatch(headerSource, /scheduleContext|cycle_week|todayChip/);
+  assert.match(headerSource, /const dateActionCount = \(notificationsEnabled \? 1 : 0\) \+ 1;/);
+  assert.match(headerSource, /expandedScheduleWidth > availableScheduleWidth/);
+  assert.match(headerSource, /onImportSchedule=\{\(\) => setImportVisible\(true\)\}/);
 });
 
 test('web onboarding hides inactive steps from focus and preserves input focus during scrolling', async t => {
@@ -1868,7 +2106,7 @@ async function mountScheduleControl(t, name, initialValue, options = {}) {
   const globalDrafts = [];
   const Component = load('src/components/' + name + '.jsx', {
     'react-native': {
-      View: 'View', Text: 'Text', TextInput: 'Input', TouchableOpacity: 'Button', StyleSheet: { create: x => x },
+      View: 'View', Text: 'Text', TextInput: 'Input', Pressable: 'Button', TouchableOpacity: 'Button', StyleSheet: { create: x => x },
       AppState: { addEventListener: () => ({ remove() {} }) }, Linking: { openSettings: async () => {} },
       Platform: { OS: 'android' },
     },
@@ -2019,4 +2257,37 @@ test('native backup picker previews the copied JSON and preserves the imported t
   assert.deepEqual(modal.added, []);
   await act(async () => button(modal.root(), 'share.add_to_account_btn').props.onPress());
   assert.equal(modal.added[0].tasks[0].text, 'Read');
+});
+
+test('schedule file import copy mentions drag-and-drop only on desktop web, not touch or native devices', async t => {
+  const previousWindow = global.window;
+  t.after(() => { global.window = previousWindow; });
+
+  global.window = { matchMedia: () => ({ matches: false }) };
+  const desktopWeb = await mountImport(t, () => {}, '', 'web', false);
+  const desktopTexts = desktopWeb.root().findAllByType('Text').map(node => node.props.children);
+  assert.ok(desktopTexts.includes(tr('share.import_file_drop')));
+  assert.ok(!desktopTexts.includes(tr('share.import_file')));
+
+  global.window = { matchMedia: () => ({ matches: true }) };
+  const mobileWeb = await mountImport(t, () => {}, '', 'web', false);
+  const mobileWebTexts = mobileWeb.root().findAllByType('Text').map(node => node.props.children);
+  assert.ok(mobileWebTexts.includes(tr('share.import_file')));
+  assert.ok(!mobileWebTexts.includes(tr('share.import_file_drop')));
+
+  const nativePhone = await mountImport(t, () => {}, '', 'ios', false);
+  const nativeTexts = nativePhone.root().findAllByType('Text').map(node => node.props.children);
+  assert.ok(nativeTexts.includes(tr('share.import_file')));
+  assert.ok(!nativeTexts.includes(tr('share.import_file_drop')));
+});
+
+test('on a phone import opens fitted to the entry form with interactive keyboard behavior and expands for preview', async t => {
+  const modal = await mountImport(t, async () => ({ scheduleName: 'Shared', scheduleData: {} }), '', 'ios', false);
+  const sheet = () => modal.root().findByType('Sheet').props;
+  assert.equal(sheet().keyboardBehavior, 'interactive');
+  assert.equal(sheet().initialSnapIndex, 0);
+  assert.ok(typeof sheet().snapPoints[0] === 'number' && sheet().snapPoints[0] < 540, 'entry sheet opens compact instead of wasting half the screen');
+  await act(async () => modal.root().findByType('Input').props.onChangeText('ABCDEFGH'));
+  await act(async () => button(modal.root(), 'share.find_btn').props.onPress());
+  assert.deepEqual([sheet().snapPoints, sheet().initialSnapIndex], [['72%', '94%'], 1]);
 });

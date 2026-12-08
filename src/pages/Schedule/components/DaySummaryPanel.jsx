@@ -3,6 +3,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { CheckSquare, Square } from "phosphor-react-native";
 
 import SidePanel from "../../../components/ui/SidePanel";
+import { getReadableTextColor } from "../../../config/themes";
 import { SPACE, TYPE } from "../../../config/uiTokens";
 import { useNowTick } from "../../../hooks/useNowTick";
 import { createDateAtTime } from "../../../utils/scheduleTime";
@@ -69,6 +70,11 @@ export default function DaySummaryPanel({
     const detail = state === "now" ? t("common.remaining_time", lang, { time })
       : state === "next" && minutes <= COUNTDOWN_LIMIT_MINUTES ? t("schedule.day_panel.starts_in", lang, { time })
         : null;
+    const focusLabelColor = getReadableTextColor(
+      subjectColor,
+      [themeColors.backgroundColor2, themeColors.backgroundColor3],
+      themeColors.textColor,
+    );
     return (
       <Pressable
         accessibilityRole="button"
@@ -78,7 +84,7 @@ export default function DaySummaryPanel({
           { borderLeftColor: subjectColor, backgroundColor: hovered ? themeColors.backgroundColor3 : themeColors.backgroundColor2 },
         ]}
       >
-        <Text style={[styles.focusLabel, { color: subjectColor }]}>{t(`schedule.day_panel.${state}`, lang)}</Text>
+        <Text style={[styles.focusLabel, { color: focusLabelColor }]}>{t(`schedule.day_panel.${state}`, lang)}</Text>
         <Text style={[styles.focusTitle, { color: themeColors.textColor }]} numberOfLines={2}>
           {subject.name || t("common.untitled", lang)}
         </Text>

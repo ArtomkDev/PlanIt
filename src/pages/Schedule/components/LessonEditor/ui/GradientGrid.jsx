@@ -5,13 +5,17 @@ import AppButton from '../../../../../components/ui/AppButton';
 import { SheetFlatList } from '../../../../../components/ui/BottomSheet';
 import GradientBackground from '../../../../../components/ui/GradientBackground';
 import IconButton from '../../../../../components/ui/IconButton';
+import { getSafeBottomPadding } from '../../../../../config/layoutMetrics';
+import { useBottomSheetSurface } from '../../../../../context/BottomSheetSurfaceContext';
 import { useScheduleData } from '../../../../../context/ScheduleProvider';
 import { t } from '../../../../../utils/i18n';
 import { triggerHaptic } from '../../../../../utils/haptics';
 
 export default function GradientGrid({ gradients, selected, onSelect, onEdit, onAddGradient, themeColors }) {
   const { lang } = useScheduleData();
-  return <SheetFlatList data={gradients || []} keyExtractor={item => String(item.id)} numColumns={2} contentContainerStyle={styles.list}
+  const { bottomInset } = useBottomSheetSurface();
+  return <SheetFlatList data={gradients || []} keyExtractor={item => String(item.id)} numColumns={2}
+    contentContainerStyle={[styles.list, { paddingBottom: getSafeBottomPadding(bottomInset, 24, 16) }]}
     ListHeaderComponent={onAddGradient && <AppButton variant="secondary" icon={Plus} label={t('schedule.lesson_editor.add_gradient', lang)} onPress={onAddGradient} themeColors={themeColors} fullWidth style={styles.add} />}
     ListEmptyComponent={<Text style={[styles.empty, { color: themeColors.textColor2 }]}>{t('schedule.lesson_editor.empty_gradients', lang)}</Text>}
     renderItem={({ item, index }) => {

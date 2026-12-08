@@ -11,6 +11,7 @@ const ICONS = {
 };
 
 export default function CardIcon({ name, size, color }) {
+  if (!Object.hasOwn(ICONS, name)) return null;
   const [Icon, weight] = ICONS[name];
   return <Icon size={size} color={color} weight={weight} />;
 }

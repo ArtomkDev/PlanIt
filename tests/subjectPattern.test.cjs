@@ -38,6 +38,11 @@ test('Android patterns share a PNG source across card sizes, colors and opacity'
     assert.equal(tree.toJSON(), null, 'unknown icons do not fall back to runtime SVG');
     await act(async () => tree.update(render({ width: 0 })));
     assert.equal(tree.toJSON(), null);
+    await act(async () => tree.update(render({ width: undefined, height: undefined })));
+    const fillStyle = Object.assign({}, ...tree.root.findByType('Image').props.style);
+    assert.deepEqual([fillStyle.top, fillStyle.right, fillStyle.bottom, fillStyle.left], [0, 0, 0, 0],
+      'without a size the pattern fills its card');
+    assert.equal(fillStyle.width, undefined);
   } finally {
     await act(async () => tree.unmount());
   }

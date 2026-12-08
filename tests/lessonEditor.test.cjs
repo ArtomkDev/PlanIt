@@ -18,6 +18,7 @@ function load(relative, mocks = {}) {
   const original = mod.require.bind(mod);
   mod.require = name => {
     if (name in mocks) return mocks[name];
+    if (name === 'expo-crypto') return require('node:crypto');
     if (name.endsWith('/ui/AppTextInput')) return 'Input';
     if (name.endsWith('/ui/AppDateTimePicker')) return mocks['@react-native-community/datetimepicker'];
     if (!name.startsWith('.')) return original(name);
@@ -122,7 +123,7 @@ async function mountWideEditor(t, { sourceSchedule, initialLesson, realDays = fa
     },
     '../../../components/ui/BottomSheet': { __esModule: true, default: Sheet, SheetScrollView: 'Scroll' },
     '../../../components/ScheduleTimeEditor': 'TimingEditor',
-    '../../../components/ui/AppBlur': 'Blur',
+    './AppBlur': 'Blur',
     '../../../components/ui/AdvancedColorPicker': 'AdvancedPicker',
     '../../Settings/components/UnsavedChangesBar': 'ChangesBar',
     './LessonEditor/screens/MainScreen': 'MainForm',
@@ -328,7 +329,7 @@ test('picker searches labels and hints; editing, resetting and removing do not s
   const saves = [], edits = []; let resets = 0;
   const root = await render(t, 'screens/PickerScreen.jsx', { options: [{ key: 'a', label: 'Алгебра', hint: 'Кімната 25' }, { key: 'b', label: 'Фізика' }, { key: 'none', label: 'None' }], onSave: x => saves.push(x), onEdit: x => edits.push(x), onReset: () => resets++ });
   await act(async () => root.findByType('Input').props.onChangeText('25'));
-  assert.equal(root.findAllByProps({ accessibilityRole: 'radio' }).length, 1);
+  assert.equal(root.findAllByType('Button').filter(node => node.props.accessibilityRole === 'radio').length, 1);
   await press(button(root, tr('common.edit') + ': Алгебра'));
   assert.deepEqual(edits, ['a']); assert.deepEqual(saves, []);
   await press(button(root, tr('schedule.lesson_editor.restore_subject')));
@@ -376,14 +377,17 @@ test('the subject name form rejects whitespace before creating a subject', async
     title: tr('common.subject_name'), requiredMessage, onSave: value => saves.push(value),
   });
   const input = () => root.findByType('Input');
+  assert.equal(button(root, tr('common.save')).props.disabled, true);
   await press(button(root, tr('common.save')));
   assert.equal(input().props['aria-invalid'], true);
   await act(async () => input().props.onChangeText('   '));
+  assert.equal(button(root, tr('common.save')).props.disabled, true);
   await act(async () => input().props.onSubmitEditing());
   assert.deepEqual(saves, []);
   assert.equal(input().props.accessibilityHint, requiredMessage);
 
   await act(async () => input().props.onChangeText('Math'));
+  assert.equal(button(root, tr('common.save')).props.disabled, false);
   assert.equal(input().props['aria-invalid'], undefined);
   await press(button(root, tr('common.save')));
   assert.deepEqual(saves, ['Math']);
@@ -498,6 +502,30 @@ test('teacher form retains contacts and appearance when changing a name', async 
   assert.equal(saved[0].name, 'New name'); assert.equal(saved[0].id, 'teacher-1');
   assert.equal(saved[0].color, '#123456'); assert.equal(saved[0].email, 'teacher@example.com');
   assert.equal(saved[0].contacts[0].id, 'email-1'); assert.equal(saved[0].contacts[0].color, '#654321');
+});
+
+test('teacher form requires a non-empty trimmed name before saving', async t => {
+  const saved = [];
+  const root = await render(t, 'forms/TeacherForm.jsx', {
+    teacherId: 'teacher-new',
+    localTeacherData: { name: '' },
+    onSaveLocal: x => saved.push(x),
+  });
+  const nameInput = () => root.findAllByType('Input').find(x => x.props.accessibilityLabel === tr('schedule.lesson_editor.teacher_name_label'));
+  await press(button(root, tr('common.save')));
+  assert.equal(saved.length, 0);
+  assert.equal(nameInput().props['aria-invalid'], true);
+  assert.ok(root.findAllByType('Text').some(node => node.props.accessibilityRole === 'alert' && node.props.children === tr('schedule.lesson_editor.teacher_name_required')));
+
+  await act(async () => nameInput().props.onChangeText('   '));
+  await press(button(root, tr('common.save')));
+  assert.equal(saved.length, 0);
+
+  await act(async () => nameInput().props.onChangeText('  Іван Петренко  '));
+  assert.equal(nameInput().props['aria-invalid'], undefined);
+  await press(button(root, tr('common.save')));
+  assert.equal(saved.length, 1);
+  assert.equal(saved[0].name, 'Іван Петренко');
 });
 
 function editorHandler(name, context) {

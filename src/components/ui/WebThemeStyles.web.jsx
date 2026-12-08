@@ -28,6 +28,9 @@ export default function WebThemeStyles() {
         background-color: var(--planit-hover) !important;
       }
     }
+    @media (prefers-reduced-motion: reduce) {
+      :root { --planit-button-transition: none; }
+    }
     @media (prefers-reduced-motion: no-preference) {
       [role="button"], [role="tab"], [role="link"], [role="menuitem"], [data-planit-hover] {
         transition: ${cssTransition(['background-color', 'border-color', 'color', 'box-shadow'], 'fast')};

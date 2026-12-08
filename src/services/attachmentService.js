@@ -375,16 +375,18 @@ export const getScheduleAttachmentFiles = (schedule, fileLibrary = []) => {
 };
 
 export const isCloudAttachmentReferenced = (draft, { storagePath, fileId }) => {
-  const targetFileId = fileId || storagePath.split("/")[3];
+  const path = typeof storagePath === "string" && storagePath ? storagePath : null;
+  const targetFileId = fileId || path?.split("/")[3];
+  if (!path && !targetFileId) return false;
   const library = draft?.global?.fileLibrary || [];
-  if (library.some((file) => file?.storagePath === storagePath)) return true;
+  if (path && library.some((file) => file?.storagePath === path)) return true;
 
   const hasReplacement = targetFileId && library.some((file) => (
     (file?.fileId || file?.libraryId || file?.id) === targetFileId && (file.storageMode === "local" || file.storagePath)
   ));
   return (draft?.schedules || []).some((schedule) => getScheduleAttachmentLists(schedule).some((attachments) => (
     normalizeAttachmentDraftList(attachments).some((reference) => (
-      reference.storagePath === storagePath
+      (path && reference.storagePath === path)
       || (targetFileId && !hasReplacement && (reference.fileId || reference.libraryId || reference.id) === targetFileId)
     ))
   )));
@@ -671,6 +673,7 @@ const canUseWebAttachmentCache = () => (
 
 let webAttachmentCacheDbPromise = null;
 const webAttachmentObjectUrls = new Map();
+const inFlightAttachmentDownloads = new Map();
 
 const openWebAttachmentCacheDb = () => {
   if (!canUseWebAttachmentCache()) return Promise.resolve(null);
@@ -726,7 +729,7 @@ const getWebAttachmentObjectUrlKey = (entry = {}) => (
   ].join("|")
 );
 
-const revokeWebAttachmentObjectUrl = (objectUrl) => {
+const revokeWebObjectUrl = (objectUrl) => {
   if (!objectUrl || typeof URL === "undefined" || typeof URL.revokeObjectURL !== "function") return;
   try {
     URL.revokeObjectURL(objectUrl);
@@ -736,15 +739,15 @@ const revokeWebAttachmentObjectUrl = (objectUrl) => {
 const revokeWebAttachmentObjectUrlsForCacheKey = (cacheKey) => {
   if (!cacheKey) return;
 
-  Array.from(webAttachmentObjectUrls.entries()).forEach(([objectUrlKey, objectUrl]) => {
+  Array.from(webAttachmentObjectUrls.entries()).forEach(([objectUrlKey, { uri }]) => {
     if (!objectUrlKey.startsWith(`${cacheKey}|`)) return;
-    revokeWebAttachmentObjectUrl(objectUrl);
+    revokeWebObjectUrl(uri);
     webAttachmentObjectUrls.delete(objectUrlKey);
   });
 };
 
 export const releaseAttachmentObjectUrls = () => {
-  webAttachmentObjectUrls.forEach(revokeWebAttachmentObjectUrl);
+  webAttachmentObjectUrls.forEach(({ uri }) => revokeWebObjectUrl(uri));
   webAttachmentObjectUrls.clear();
 };
 
@@ -765,10 +768,10 @@ const getWebAttachmentCachedObjectUrl = (entry) => {
 
   const objectUrlKey = getWebAttachmentObjectUrlKey(entry);
   const cachedObjectUrl = webAttachmentObjectUrls.get(objectUrlKey);
-  if (cachedObjectUrl) return cachedObjectUrl;
+  if (cachedObjectUrl) return cachedObjectUrl.uri;
 
   const objectUrl = URL.createObjectURL(withSafeWebAttachmentMimeType(entry.blob, entry));
-  webAttachmentObjectUrls.set(objectUrlKey, objectUrl);
+  webAttachmentObjectUrls.set(objectUrlKey, { uri: objectUrl, storagePath: entry.storagePath });
   return objectUrl;
 };
 
@@ -978,7 +981,7 @@ const canUseCachedAttachment = (attachment, cacheState) => (
   || (!attachment?.storagePath && cacheState?.status === "stale")
 );
 
-export const getAttachmentCacheState = async (attachment) => {
+export const getAttachmentCacheState = async (attachment, { includeUri = false } = {}) => {
   const localSourceUri = attachment?.storagePath ? null : attachment?.localUri || attachment?.uri || null;
   const remoteUri = attachment?.storagePath ? null : attachment?.downloadURL || attachment?.url || null;
   if (localSourceUri && attachment?.storageMode !== "local" && !attachment?.storagePath) {
@@ -992,7 +995,7 @@ export const getAttachmentCacheState = async (attachment) => {
         const fresh = isCacheEntryFresh(attachment, webEntry);
         return {
           status: fresh ? "local" : "stale",
-          uri: getWebAttachmentCachedObjectUrl(webEntry),
+          uri: includeUri ? getWebAttachmentCachedObjectUrl(webEntry) : "",
           stale: !fresh,
           cachedAt: webEntry.cachedAt || null,
         };
@@ -1108,18 +1111,25 @@ export const cacheAttachmentFromLocalUri = async (attachment, sourceUri, { requi
   }
 };
 
-export const ensureLocalAttachment = async (attachment, { forceDownload = false } = {}) => {
-  const localSourceUri = attachment?.localUri || attachment?.uri || null;
-  if (localSourceUri && attachment?.storageMode !== "local" && !attachment?.storagePath && !forceDownload) {
-    return {
-      ...attachment,
-      localUri: localSourceUri,
-      openUri: localSourceUri,
-      cacheState: "source",
-    };
-  }
+const getAttachmentDownloadKey = (attachment) => [
+  getAttachmentCacheKey(attachment),
+  attachment?.storagePath || "",
+  attachment?.storagePath ? "" : (attachment?.downloadURL || attachment?.url || ""),
+  getAttachmentRevision(attachment),
+].join("|");
 
-  const cacheState = await getAttachmentCacheState(attachment);
+const mergePreparedAttachment = (attachment, prepared) => ({
+  ...attachment,
+  ...(prepared.downloadURL && !attachment?.downloadURL ? { downloadURL: prepared.downloadURL } : {}),
+  ...(prepared.localUri !== undefined ? { localUri: prepared.localUri } : {}),
+  openUri: prepared.openUri,
+  cacheState: prepared.cacheState,
+  ...(prepared.cacheRevision !== undefined ? { cacheRevision: prepared.cacheRevision } : {}),
+});
+
+const runEnsureLocalAttachment = async (attachment, { forceDownload = false } = {}, inFlightEntry = null) => {
+  const localSourceUri = attachment?.localUri || attachment?.uri || null;
+  const cacheState = await getAttachmentCacheState(attachment, { includeUri: true });
   if ((!forceDownload || !attachment?.storagePath) && canUseCachedAttachment(attachment, cacheState) && cacheState.uri) {
     return {
       ...attachment,
@@ -1132,6 +1142,7 @@ export const ensureLocalAttachment = async (attachment, { forceDownload = false 
   if (attachment?.storageMode === "local") throw makeAttachmentError("local_missing", { name: attachment?.name });
 
   if (attachment?.storagePath) {
+    if (inFlightEntry) inFlightEntry.downloading = true;
     try {
       const bytes = await getAuthorizedAttachmentBytes(attachment);
       let localUri;
@@ -1166,6 +1177,7 @@ export const ensureLocalAttachment = async (attachment, { forceDownload = false 
   if (canUseWebAttachmentCache()) {
     if (!remoteUri) throw makeAttachmentError("open_failed", { name: attachment?.name });
 
+    if (inFlightEntry) inFlightEntry.downloading = true;
     try {
       const blob = await getWebAttachmentSourceBlob(attachment, remoteUri);
       if (blob?.size) {
@@ -1222,6 +1234,7 @@ export const ensureLocalAttachment = async (attachment, { forceDownload = false 
     throw makeAttachmentError("cache_unavailable", { name: attachment?.name });
   }
 
+  if (inFlightEntry) inFlightEntry.downloading = true;
   try {
     await ensureDirectory(ATTACHMENT_CACHE_DIR);
     const downloadedUri = await writeNativeAttachmentCache(attachment, async (uri) => {
@@ -1252,6 +1265,38 @@ export const ensureLocalAttachment = async (attachment, { forceDownload = false 
       name: attachment?.name,
       originalError: error,
     });
+  }
+};
+
+export const ensureLocalAttachment = async (attachment, { forceDownload = false } = {}) => {
+  const localSourceUri = attachment?.localUri || attachment?.uri || null;
+  if (localSourceUri && attachment?.storageMode !== "local" && !attachment?.storagePath && !forceDownload) {
+    return {
+      ...attachment,
+      localUri: localSourceUri,
+      openUri: localSourceUri,
+      cacheState: "source",
+    };
+  }
+
+  const downloadKey = getAttachmentDownloadKey(attachment);
+  while (inFlightAttachmentDownloads.has(downloadKey)) {
+    const existing = inFlightAttachmentDownloads.get(downloadKey);
+    if (!forceDownload || existing.forceDownload || existing.downloading) {
+      return mergePreparedAttachment(attachment, await existing.promise);
+    }
+    await existing.promise.catch(() => {});
+  }
+
+  const entry = { forceDownload, downloading: false, promise: null };
+  entry.promise = runEnsureLocalAttachment(attachment, { forceDownload }, entry);
+  inFlightAttachmentDownloads.set(downloadKey, entry);
+  try {
+    return await entry.promise;
+  } finally {
+    if (inFlightAttachmentDownloads.get(downloadKey) === entry) {
+      inFlightAttachmentDownloads.delete(downloadKey);
+    }
   }
 };
 
@@ -1298,9 +1343,9 @@ export const clearAllLocalAttachmentCaches = async ({ preserve = [], ownerId, ow
         request.onerror = () => reject(request.error);
         return null;
       });
-      webAttachmentObjectUrls.forEach((objectUrl, key) => {
-        if (!shouldClear(key.split("|")[0])) return;
-        revokeWebAttachmentObjectUrl(objectUrl);
+      webAttachmentObjectUrls.forEach(({ uri, storagePath }, key) => {
+        if (!shouldClear(key.split("|")[0], storagePath)) return;
+        revokeWebObjectUrl(uri);
         webAttachmentObjectUrls.delete(key);
       });
     } catch (error) {
@@ -1378,9 +1423,38 @@ const validateAsset = (asset, source, { allowCompressionCandidate = true } = {})
   return null;
 };
 
-const buildPickResult = (assets, source, currentCount = 0) => {
+const isInsideNativeCacheDirectory = (uri) => {
+  const cacheDirectory = FileSystem.cacheDirectory;
+  if (Platform.OS === "web" || typeof uri !== "string" || !cacheDirectory) return false;
+  const normalizedCacheDir = cacheDirectory.endsWith("/") ? cacheDirectory : `${cacheDirectory}/`;
+  if (!uri.startsWith(normalizedCacheDir) || uri.length <= normalizedCacheDir.length) return false;
+  const relativePath = uri.slice(normalizedCacheDir.length);
+  if (/\\/.test(relativePath)) return false;
+  let decodedPath = relativePath;
+  try {
+    decodedPath = decodeURIComponent(relativePath);
+  } catch (_) {}
+  return !decodedPath.split("/").some((segment) => segment === "..");
+};
+
+const cleanupRejectedNativePickerAssets = async (rejectedAssets = [], acceptedAttachments = []) => {
+  if (Platform.OS === "web" || !rejectedAssets.length) return;
+  const acceptedUris = new Set(acceptedAttachments.map((item) => item?.localUri).filter(Boolean));
+  const uris = Array.from(new Set(
+    rejectedAssets
+      .map((asset) => asset?.uri)
+      .filter((uri) => uri && !acceptedUris.has(uri) && isInsideNativeCacheDirectory(uri))
+  ));
+  if (!uris.length) return;
+  await Promise.allSettled(
+    uris.map((uri) => FileSystem.deleteAsync?.(uri, { idempotent: true }))
+  );
+};
+
+const partitionPickAssets = (assets, source, currentCount = 0) => {
   const attachments = [];
   const errors = [];
+  const rejectedAssets = [];
 
   (Array.isArray(assets) ? assets : []).forEach((asset) => {
     if (currentCount + attachments.length >= MAX_ATTACHMENTS_PER_ENTITY) {
@@ -1388,18 +1462,31 @@ const buildPickResult = (assets, source, currentCount = 0) => {
         max: MAX_ATTACHMENTS_PER_ENTITY,
         name: getAssetName(asset),
       }));
+      rejectedAssets.push(asset);
       return;
     }
 
     const validationError = validateAsset(asset, source);
     if (validationError) {
       errors.push(validationError);
+      rejectedAssets.push(asset);
       return;
     }
 
     attachments.push(createDraftAttachment(asset, source));
   });
 
+  return { attachments, errors, rejectedAssets };
+};
+
+const buildPickResult = (assets, source, currentCount = 0) => {
+  const { attachments, errors } = partitionPickAssets(assets, source, currentCount);
+  return { attachments, errors };
+};
+
+const buildNativePickResult = async (assets, source, currentCount = 0) => {
+  const { attachments, errors, rejectedAssets } = partitionPickAssets(assets, source, currentCount);
+  await cleanupRejectedNativePickerAssets(rejectedAssets, attachments);
   return { attachments, errors };
 };
 
@@ -1428,7 +1515,7 @@ export const pickAttachmentFiles = async ({ currentCount = 0 } = {}) => {
     });
 
     if (result?.canceled) return { attachments: [], errors: [] };
-    return buildPickResult(result?.assets, "file", currentCount);
+    return await buildNativePickResult(result?.assets, "file", currentCount);
   } catch (error) {
     throw makeAttachmentError("picker_failed", { originalError: error });
   }
@@ -1452,7 +1539,7 @@ export const pickAttachmentPhotos = async ({ currentCount = 0 } = {}) => {
     });
 
     if (result?.canceled) return { attachments: [], errors: [] };
-    return buildPickResult(result?.assets, "photo", currentCount);
+    return await buildNativePickResult(result?.assets, "photo", currentCount);
   } catch (error) {
     if (error?.attachmentCode) throw error;
     throw makeAttachmentError("picker_failed", { originalError: error });
@@ -1484,7 +1571,7 @@ export const captureAttachmentPhoto = async ({ currentCount = 0 } = {}) => {
     });
 
     if (result?.canceled) return { attachments: [], errors: [] };
-    return buildPickResult(result?.assets, "camera", currentCount);
+    return await buildNativePickResult(result?.assets, "camera", currentCount);
   } catch (error) {
     if (error?.attachmentCode) throw error;
     throw makeAttachmentError("camera_unavailable", { originalError: error });
@@ -1901,13 +1988,6 @@ const getWebObjectUrl = (blob) => {
   return URL.createObjectURL(blob);
 };
 
-const revokeWebObjectUrl = (uri) => {
-  if (!uri || typeof URL === "undefined" || typeof URL.revokeObjectURL !== "function") return;
-  try {
-    URL.revokeObjectURL(uri);
-  } catch (error) {}
-};
-
 const loadWebImageElement = (uri) => new Promise((resolve, reject) => {
   if (typeof window === "undefined" || typeof window.Image !== "function") {
     reject(makeAttachmentError("file_read_failed"));
@@ -2143,76 +2223,72 @@ export const uploadAttachmentDraft = async (attachment, {
     size: Number(attachment.size) || 0,
   };
   const normalized = await prepareAttachmentForUpload(draft);
-  const validationError = validateAsset(normalized, normalized.source || "file", {
-    allowCompressionCandidate: false,
-  });
-  if (validationError) throw validationError;
-
-  const storagePath = getStoragePath(uploadUserId, normalized);
-  const storageRef = ref(storage, storagePath);
   const compression = normalizeAttachmentCompression(normalized.compression);
-  const imagePreview = normalizeAttachmentImagePreview(normalized.imagePreview);
-  const metadata = {
-    contentType: normalized.mimeType,
-    contentDisposition: getAttachmentContentDisposition(normalized.name),
-    customMetadata: {
-      planitAttachment: "true",
-      privacySanitized: normalized.privacySanitized ? "true" : "false",
-      ...(imagePreview ? {
-        imagePreview: "true",
-        ...(imagePreview.colors ? { imagePreviewColors: imagePreview.colors.join(",") } : {}),
-      } : {}),
-      ...(compression ? {
-        imageProcessed: "true",
-        imageCodec: compression.codec,
-        imageMetadataStripped: compression.metadataStripped ? "true" : "false",
-      } : {}),
-    },
-  };
+  let keepNormalizedTempUri = false;
+  try {
+    const validationError = validateAsset(normalized, normalized.source || "file", {
+      allowCompressionCandidate: false,
+    });
+    if (validationError) throw validationError;
 
-  if (Platform.OS === "web") {
-    await uploadWebAttachment(storageRef, normalized, metadata, onProgress);
-  } else {
-    await uploadNativeAttachment(storageRef, normalized, metadata, onProgress);
-  }
+    const storagePath = getStoragePath(uploadUserId, normalized);
+    const storageRef = ref(storage, storagePath);
+    const imagePreview = normalizeAttachmentImagePreview(normalized.imagePreview);
+    const metadata = {
+      contentType: normalized.mimeType,
+      contentDisposition: getAttachmentContentDisposition(normalized.name),
+      customMetadata: {
+        planitAttachment: "true",
+        privacySanitized: normalized.privacySanitized ? "true" : "false",
+        ...(imagePreview ? {
+          imagePreview: "true",
+          ...(imagePreview.colors ? { imagePreviewColors: imagePreview.colors.join(",") } : {}),
+        } : {}),
+        ...(compression ? {
+          imageProcessed: "true",
+          imageCodec: compression.codec,
+          imageMetadataStripped: compression.metadataStripped ? "true" : "false",
+        } : {}),
+      },
+    };
 
-  const uploadedAt = Date.now();
-  const uploadedAttachment = {
-    id: normalized.id,
-    fileId: normalized.fileId || normalized.id,
-    name: normalized.name,
-    mimeType: normalized.mimeType,
-    size: normalized.size,
-    storagePath,
-    cacheKey: getAttachmentCacheKey({ ...normalized, storagePath }),
-    cloudRevision: uploadedAt,
-    createdAt: Number(normalized.createdAt) || Date.now(),
-    uploadedAt,
-    privacySanitized: normalized.privacySanitized === true,
-    ...(compression ? { compression } : {}),
-    ...(imagePreview ? { imagePreview } : {}),
-  };
+    if (Platform.OS === "web") {
+      await uploadWebAttachment(storageRef, normalized, metadata, onProgress);
+    } else {
+      await uploadNativeAttachment(storageRef, normalized, metadata, onProgress);
+    }
 
-  const cachedAttachment = await cacheAttachmentFromLocalUri(uploadedAttachment, normalized.localUri || normalized.uri);
-  if (
-    compression
-    && Platform.OS === "web"
-    && normalized.localUri
-    && cachedAttachment?.localUri
-    && cachedAttachment.localUri !== normalized.localUri
-  ) {
-    revokeWebObjectUrl(normalized.localUri);
+    const uploadedAt = Date.now();
+    const uploadedAttachment = {
+      id: normalized.id,
+      fileId: normalized.fileId || normalized.id,
+      name: normalized.name,
+      mimeType: normalized.mimeType,
+      size: normalized.size,
+      storagePath,
+      cacheKey: getAttachmentCacheKey({ ...normalized, storagePath }),
+      cloudRevision: uploadedAt,
+      createdAt: Number(normalized.createdAt) || Date.now(),
+      uploadedAt,
+      privacySanitized: normalized.privacySanitized === true,
+      ...(compression ? { compression } : {}),
+      ...(imagePreview ? { imagePreview } : {}),
+    };
+
+    const cachedAttachment = await cacheAttachmentFromLocalUri(uploadedAttachment, normalized.localUri || normalized.uri);
+    keepNormalizedTempUri = Boolean(
+      normalized.localUri && cachedAttachment.localUri === normalized.localUri
+    );
+    return cachedAttachment;
+  } finally {
+    if (compression && normalized.localUri && !keepNormalizedTempUri) {
+      if (Platform.OS === "web") {
+        revokeWebObjectUrl(normalized.localUri);
+      } else {
+        await deleteNativeCompressionCandidate({ uri: normalized.localUri });
+      }
+    }
   }
-  if (
-    compression
-    && Platform.OS !== "web"
-    && normalized.localUri
-    && cachedAttachment?.localUri
-    && cachedAttachment.localUri !== normalized.localUri
-  ) {
-    await deleteNativeCompressionCandidate({ uri: normalized.localUri });
-  }
-  return cachedAttachment;
 };
 
 export const storeAttachmentDrafts = async (attachments, {
@@ -2232,25 +2308,30 @@ export const storeAttachmentDrafts = async (attachments, {
       }
       options.onAttachmentStart?.(attachment);
       const prepared = await prepareAttachmentForUpload(attachment);
-      const validationError = validateAsset(prepared, prepared.source || "file", { allowCompressionCandidate: false });
-      if (validationError) throw validationError;
+      let keepPreparedTempUri = false;
+      try {
+        const validationError = validateAsset(prepared, prepared.source || "file", { allowCompressionCandidate: false });
+        if (validationError) throw validationError;
 
-      const [file] = normalizeAttachmentLibrary([{
-        ...prepared,
-        storageMode: "local",
-        cloudRevision: Date.now(),
-      }]);
-      created.push(file);
-      const cached = await cacheAttachmentFromLocalUri(
-        { ...file, file: prepared.file },
-        prepared.localUri || prepared.uri,
-        { required: true },
-      );
-      stored.push({ ...file, localUri: cached.localUri });
-      options.onAttachmentProgress?.(attachment, 1);
-      if (prepared.localUri && prepared.localUri !== cached.localUri && prepared.compression) {
-        if (Platform.OS === "web") revokeWebObjectUrl(prepared.localUri);
-        else await deleteNativeCompressionCandidate({ uri: prepared.localUri });
+        const [file] = normalizeAttachmentLibrary([{
+          ...prepared,
+          storageMode: "local",
+          cloudRevision: Date.now(),
+        }]);
+        created.push(file);
+        const cached = await cacheAttachmentFromLocalUri(
+          { ...file, file: prepared.file },
+          prepared.localUri || prepared.uri,
+          { required: true },
+        );
+        keepPreparedTempUri = Boolean(prepared.localUri && prepared.localUri === cached.localUri);
+        stored.push({ ...file, localUri: cached.localUri });
+        options.onAttachmentProgress?.(attachment, 1);
+      } finally {
+        if (prepared.localUri && !keepPreparedTempUri && prepared.compression) {
+          if (Platform.OS === "web") revokeWebObjectUrl(prepared.localUri);
+          else await deleteNativeCompressionCandidate({ uri: prepared.localUri });
+        }
       }
     }
     return stored;
@@ -2330,7 +2411,7 @@ export const deleteCloudAttachmentObject = async (attachment) => {
   }
 };
 
-export const deleteStoredAttachments = async (attachments) => {
+const getUniqueAttachments = (attachments) => {
   const uniqueAttachments = new Map();
   normalizeAttachmentDraftList(attachments).forEach((attachment) => {
     const key = attachment?.storagePath
@@ -2340,28 +2421,15 @@ export const deleteStoredAttachments = async (attachments) => {
       || attachment?.name;
     if (key) uniqueAttachments.set(key, attachment);
   });
+  return [...uniqueAttachments.values()];
+};
 
-  await Promise.allSettled(
-    Array.from(uniqueAttachments.values()).map((attachment) => deleteStoredAttachment(attachment))
-  );
+export const deleteStoredAttachments = async (attachments) => {
+  await Promise.allSettled(getUniqueAttachments(attachments).map(deleteStoredAttachment));
 };
 
 export const deleteLocalAttachmentCaches = async (attachments) => {
-  const uniqueAttachments = new Map();
-  normalizeAttachmentDraftList(attachments).forEach((attachment) => {
-    const key = attachment?.storagePath
-      || attachment?.localUri
-      || attachment?.uri
-      || attachment?.id
-      || attachment?.name;
-    if (key) uniqueAttachments.set(key, attachment);
-  });
-
-  await Promise.allSettled(
-    Array.from(uniqueAttachments.values()).map((attachment) => (
-      deleteLocalAttachmentCache(attachment)
-    )),
-  );
+  await Promise.allSettled(getUniqueAttachments(attachments).map(deleteLocalAttachmentCache));
 };
 
 const parseWebAttachmentUrl = (value) => {
@@ -2666,7 +2734,7 @@ export const openAttachment = async (attachment, { download = false } = {}) => {
       const webUrl = parseWebAttachmentUrl(prepared.openUri || prepared.localUri || url);
       if (!webUrl) throw makeAttachmentError("open_failed", { name: attachment?.name });
       const isCachedObjectUrl = webUrl.protocol === "blob:"
-        && Array.from(webAttachmentObjectUrls.values()).includes(webUrl.href);
+        && Array.from(webAttachmentObjectUrls.values()).some(({ uri }) => uri === webUrl.href);
       if (previewWindow && isCachedObjectUrl) {
         previewWindow.location.replace(webUrl.href);
       } else {

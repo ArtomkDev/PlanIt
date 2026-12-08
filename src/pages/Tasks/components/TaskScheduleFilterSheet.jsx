@@ -15,7 +15,8 @@ import MenuItem from "../../../components/ui/MenuItem";
 import SelectionButton from "../../../components/ui/SelectionButton";
 import Popover from "../../../components/ui/Popover";
 import ScheduleIcon from "../../../components/ScheduleIcon";
-import themes from "../../../config/themes";
+import { getFittedSheetSnapPoints, getSafeBottomPadding, SHEET_HANDLE_HEIGHT } from "../../../config/layoutMetrics";
+import themes, { getTextOnAccent } from "../../../config/themes";
 import { CONTROL_HEIGHT, SURFACE } from "../../../config/uiTokens";
 import { useScheduleData } from "../../../context/ScheduleProvider";
 import { t } from "../../../utils/i18n";
@@ -90,7 +91,13 @@ export default function TaskScheduleFilterSheet({
     onClose();
   };
 
-  const snapPoints = [Math.min(height * 0.46, 380), Math.min(height * 0.74, 580)];
+  const scrollBottomPadding = getSafeBottomPadding(insets.bottom, 20, 16);
+  const sheetSizing = getFittedSheetSnapPoints({
+    contentHeight: SHEET_HANDLE_HEIGHT + 186 + schedules.length * 71 + scrollBottomPadding,
+    windowHeight: height,
+    topInset: insets.top,
+    minHeight: 300,
+  });
   const inline = presentation === "inline";
   const popover = presentation === "popover";
   const menuRows = inline || popover;
@@ -161,7 +168,7 @@ export default function TaskScheduleFilterSheet({
 
       <SheetScrollView
         style={styles.list}
-        contentContainerStyle={menuRows ? styles.menuListContent : styles.listContent}
+        contentContainerStyle={menuRows ? styles.menuListContent : [styles.listContent, { paddingBottom: scrollBottomPadding }]}
         showsVerticalScrollIndicator={false}
       >
         {schedules.map((item) => {
@@ -222,7 +229,7 @@ export default function TaskScheduleFilterSheet({
                 backgroundColor={isSelected
                   ? itemColor
                   : scheduleColorWithAlpha(itemColor, 0.16)}
-                color={isSelected ? "#fff" : itemColor}
+                color={isSelected ? getTextOnAccent(itemColor) : itemColor}
                 style={styles.monogram}
               />
 
@@ -259,10 +266,10 @@ export default function TaskScheduleFilterSheet({
     );
   }
   return (
-    <BottomSheet visible={visible} onClose={handleClose} snapPoints={snapPoints} initialSnapIndex={1}
+    <BottomSheet visible={visible} onClose={handleClose} snapPoints={sheetSizing.snapPoints} initialSnapIndex={sheetSizing.initialSnapIndex}
       maxWidth={640} backgroundColor={themeColors.backgroundColor2} handleColor={themeColors.textColor3}
       accessibilityLabel={t("tasks.filter.title", lang)} closeAccessibilityLabel={t("common.close", lang)}
-      testID="task-schedule-filter-sheet" contentStyle={[styles.sheetContent, { paddingBottom: Math.max(insets.bottom, 16) }]}>
+      testID="task-schedule-filter-sheet" contentStyle={styles.sheetContent}>
       {content}
     </BottomSheet>
   );

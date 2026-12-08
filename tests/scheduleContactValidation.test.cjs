@@ -26,6 +26,7 @@ Module._extensions['.js'] = (targetModule, filename) => {
 };
 
 const { createScheduleBackup, sanitizeSharedSchedule, sanitizeImportedSchedule, sanitizeSharedScheduleForPreview } = require('../src/utils/scheduleValidation.js');
+const { buildScheduleExport, getScheduleExportCalendarRange } = require('../src/utils/scheduleExport.js');
 Module._extensions['.js'] = originalLoader;
 Module._load = originalModuleLoad;
 
@@ -40,6 +41,37 @@ const baseSchedule = {
   gradients: [],
   schedule: [],
 };
+
+test('sharing, backups, imports and exports preserve calendar cycle dates', () => {
+  const originalTimeZone = process.env.TZ;
+  try {
+    process.env.TZ = 'America/Los_Angeles';
+    for (const starting_week of ['2026-09-21', '2026-09-21T00:00:00.000Z']) {
+      const input = { ...baseSchedule, id: 'source', repeat: 2, starting_week };
+      const shared = sanitizeSharedSchedule(input);
+      const backup = createScheduleBackup(input);
+
+      assert.equal(shared.starting_week, '2026-09-21');
+      assert.equal(sanitizeSharedScheduleForPreview(shared).starting_week, '2026-09-21');
+      assert.equal(backup.starting_week, '2026-09-21');
+      assert.equal(sanitizeImportedSchedule(backup).starting_week, '2026-09-21');
+      assert.deepEqual(getScheduleExportCalendarRange(input, 2), {
+        calendarFrom: '2026-09-21', calendarTo: '2026-10-04',
+      });
+      const document = buildScheduleExport(input, 'en', {
+        includeWeekCalendar: true, calendarFrom: '2026-09-21', calendarTo: '2026-10-04',
+      });
+      assert.match(document.cycleStart, /September 21, 2026/);
+      assert.deepEqual(document.weekCalendar.rows.map(({ from, to, week }) => [from, to, week]), [
+        ['2026-09-21', '2026-09-27', 1],
+        ['2026-09-28', '2026-10-04', 2],
+      ]);
+    }
+  } finally {
+    if (originalTimeZone === undefined) delete process.env.TZ;
+    else process.env.TZ = originalTimeZone;
+  }
+});
 
 test('sharing preserves individual slot lengths, zero gaps and lesson bindings', () => {
   const input = { ...baseSchedule, subjects: [{ id: 'math', name: 'Math' }], slotDurations: [45, 60, 80], breaks: [0, 20],
@@ -278,4 +310,47 @@ test('backup sanitization remaps compacted lesson indices and never links foreig
   assert.equal(restored.tasks[1].lessonRef.lessonIndex, undefined);
   assert.equal(restored.tasks[2].lessonRef, undefined);
   assert.equal(restored.tasks[3].lessonRef, undefined);
+});
+
+test('backup sanitization stays fast with oversized raw lesson arrays and 5000 linked tasks on repeated dates', () => {
+  const oversizedWeek = [
+    { subjectId: 'math', timeMode: 'slot', slotNumber: 1 },
+    { subjectId: 'physics', timeMode: 'custom', startTime: '11:00', endTime: '11:45' },
+    { subjectId: 'physics', timeMode: 'custom', startTime: '11:00', endTime: '11:45' },
+    ...Array.from({ length: 397 }, () => ({ subjectId: 'math', timeMode: 'custom', startTime: '14:00', endTime: '14:45' })),
+  ];
+  const dates = ['2026-08-24', '2026-08-31', '2026-09-07'];
+  const tasks = Array.from({ length: 5000 }, (_, index) => {
+    const date = dates[index % dates.length];
+    if (index === 0) {
+      return { id: 'ambiguous', text: 'Ambiguous', subjectId: 'physics', lessonRef: { scheduleId: 'source', subjectId: 'physics', date, weekKey: 'week1', dayIndex: 0, lessonIndex: 1 } };
+    }
+    if (index === 1) {
+      return { id: 'capped', text: 'Beyond cap', subjectId: 'math', lessonRef: { scheduleId: 'source', subjectId: 'math', date, weekKey: 'week1', dayIndex: 0, lessonIndex: 250 } };
+    }
+    return { id: `task-${index}`, text: `Task ${index}`, subjectId: 'math', lessonRef: { scheduleId: 'source', subjectId: 'math', date, weekKey: 'week1', dayIndex: 0, lessonIndex: 0 } };
+  });
+
+  const input = {
+    ...baseSchedule,
+    id: 'source',
+    planitBackupVersion: 1,
+    subjects: [{ id: 'math', name: 'Math' }, { id: 'physics', name: 'Physics' }],
+    schedule: [{ week1: oversizedWeek }],
+    tasks,
+  };
+
+  const startedAt = Date.now();
+  const restored = sanitizeImportedSchedule(input, 500);
+  const elapsedMs = Date.now() - startedAt;
+
+  assert.equal(restored.tasks.length, 5000);
+  assert.equal(restored.schedule[0].week1.length, 40);
+  assert.equal(restored.tasks[0].lessonRef.date, '2026-08-24');
+  assert.equal(restored.tasks[0].lessonRef.lessonIndex, undefined, 'duplicate subject/time match stays date-only');
+  assert.equal(restored.tasks[1].lessonRef.date, '2026-08-31');
+  assert.equal(restored.tasks[1].lessonRef.lessonIndex, undefined, 'lesson beyond cap stays date-only');
+  assert.equal(restored.tasks[2].lessonRef.lessonIndex, 0);
+  assert.equal(restored.tasks[2].lessonRef.start, '08:30');
+  assert.ok(elapsedMs < 1500, `expected fast backup sanitization, took ${elapsedMs}ms`);
 });

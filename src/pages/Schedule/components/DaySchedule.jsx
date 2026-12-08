@@ -116,7 +116,7 @@ export default function DaySchedule({
               />
             </TimelineRow>
           ) : showAllGaps || index === collapsedGapIndex ? (
-            <TimelineRow key={'gap-' + index} collapsable={false}
+            <TimelineRow key={`gap-${entry.start}-${entry.end}`} collapsable={false}
               layout={reduceMotion ? undefined : timelineTransition}
               entering={reduceMotion ? undefined : gapEnter} exiting={reduceMotion ? undefined : gapExit}>
               <BreakCard interval={entry} previousLesson={timeline[index - 1]?.lesson} schedule={schedule}

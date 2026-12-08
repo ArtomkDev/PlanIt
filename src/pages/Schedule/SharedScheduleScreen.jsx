@@ -222,6 +222,14 @@ export default function SharedScheduleScreen({ route, navigation, fallbackRoute,
     disabled={saving || saved || !shared || (!!(user || guest) && isLoading)} onPress={saveCopy} />;
   const DetailCaret = detailsVisible ? CaretUp : CaretDown;
   const isDark = colorScheme === 'dark';
+  const androidIntentUrl = useMemo(() => {
+    if (!isAndroidBrowser || !code) return null;
+    try {
+      return createSharedScheduleAndroidIntentUrl(code);
+    } catch {
+      return null;
+    }
+  }, [code, isAndroidBrowser]);
 
   return <View style={[styles.screen, { backgroundColor: colors.backgroundColor, paddingTop: insets.top }]}>
     <StatusBar style={isDark ? 'light' : 'dark'} />
@@ -240,19 +248,19 @@ export default function SharedScheduleScreen({ route, navigation, fallbackRoute,
         <Text accessibilityRole="header" style={[styles.title, { color: colors.textColor }]}>{shared?.scheduleData.name || t('share.open_title', lang)}</Text>
         <Text style={[styles.meta, { color: colors.textColor2 }]}>{t('share.preview_short', lang)}</Text>
       </View>
-      {isAndroidBrowser && <View style={[styles.appBanner, { backgroundColor: colors.backgroundColor2, borderColor: colors.borderColor }]}>
+      {androidIntentUrl && <View style={[styles.appBanner, { backgroundColor: colors.backgroundColor2, borderColor: colors.borderColor }]}>
         <View style={styles.appBannerText}>
           <Text style={[styles.buttonText, { color: colors.textColor }]}>{t('share.app_banner_title', lang)}</Text>
           <Text style={[styles.meta, { color: colors.textColor2 }]}>{t('share.app_banner_hint', lang)}</Text>
         </View>
-        <TouchableOpacity accessibilityRole="link" href={createSharedScheduleAndroidIntentUrl(code)}
+        <TouchableOpacity accessibilityRole="link" href={androidIntentUrl}
           style={[styles.button, { borderColor: colors.accentColor }]}>
           <Text style={[styles.buttonText, { color: colors.accentTextColor }]}>{t('share.app_banner_open', lang)}</Text>
         </TouchableOpacity>
       </View>}
-      {saveError && <Text accessibilityRole="alert" style={[styles.meta, { color: colors.textColor }]}>{t(saveError, lang)}</Text>}
+      {saveError && <Text accessibilityRole="alert" style={[styles.meta, { color: colors.dangerColor }]}>{t(saveError, lang)}</Text>}
       {errorKey ? <View style={styles.state}>
-        <Text accessibilityRole="alert" style={[styles.meta, { color: colors.textColor }]}>{t(errorKey, lang)}</Text>
+        <Text accessibilityRole="alert" style={[styles.meta, { color: colors.dangerColor }]}>{t(errorKey, lang)}</Text>
         <AppButton variant="secondary" size="md" themeColors={colors} label={t('common.retry', lang)} accessibilityLabel={t('common.retry', lang)}
           onPress={() => setAttempt(value => value + 1)} />
       </View> : !shared ? <View accessibilityRole="progressbar" accessibilityLabel={t('schedule.loading', lang)} style={styles.state}>
@@ -281,7 +289,7 @@ export default function SharedScheduleScreen({ route, navigation, fallbackRoute,
           <Text style={[styles.meta, { color: colors.textColor2 }]}>{t(documentType === 'privacy' ? 'settings.about_screen.privacy_policy' : 'settings.about_screen.terms_of_use', lang)}</Text>
         </TouchableOpacity>)}
       </View>
-      {legalLinkError && <Text accessibilityRole="alert" style={[styles.meta, { color: colors.textColor }]}>{t('settings.about_screen.link_open_failed', lang)}</Text>}
+      {legalLinkError && <Text accessibilityRole="alert" style={[styles.meta, { color: colors.dangerColor }]}>{t('settings.about_screen.link_open_failed', lang)}</Text>}
     </ScrollView>
     {!desktop && <View style={[styles.footer, { paddingBottom: insets.bottom + 12, backgroundColor: colors.backgroundColor, borderColor: colors.borderColor }]}>{saveButton}</View>}
     <SharedScheduleAccessSheet visible={accessVisible && !user && !guest} onClose={closeAccess} onContinue={continueAccess}

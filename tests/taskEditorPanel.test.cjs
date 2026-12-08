@@ -38,7 +38,7 @@ const schedule = {
   links: [{ id: 'docs', name: 'Docs', url: 'https://example.com' }],
 };
 
-async function mount(t, { presentation = 'panel', task = { id: 't1', text: 'Read chapter', subjectId: 'math' }, platform = 'web', subjects, leaveDecisions = [], ...props } = {}) {
+async function mount(t, { presentation = 'panel', task = { id: 't1', text: 'Read chapter', subjectId: 'math' }, platform = 'web', usesDialogs = false, subjects, leaveDecisions = [], ...props } = {}) {
   const haptics = [];
   const source = subjects ? { ...schedule, subjects } : schedule;
   const calls = { saved: [], deleted: [], closed: [], confirms: [], choices: [], navigation: [] };
@@ -49,7 +49,7 @@ async function mount(t, { presentation = 'panel', task = { id: 't1', text: 'Read
   }
   const Editor = load('src/pages/Tasks/components/TaskEditor.jsx', {
     'react-native': {
-      Animated: { Value, View: 'AnimatedView', timing: () => ({ start() {} }) },
+      Animated: { Value, View: 'AnimatedView', spring: () => ({ start() {}, stop() {} }), timing: () => ({ start: onComplete => onComplete?.({ finished: true }), stop() {} }) },
       KeyboardAvoidingView: 'Keyboard',
       Platform: { OS: platform, select: options => options[platform] ?? options.default },
       StyleSheet: { create: styles => styles, hairlineWidth: 1, absoluteFill: {} },
@@ -63,10 +63,17 @@ async function mount(t, { presentation = 'panel', task = { id: 't1', text: 'Read
     'expo-crypto': { randomUUID: () => 'generated' },
     '../../../components/ui/AppTextInput': 'Input',
     '../../../components/CalendarSheet/CalendarSheet': 'Calendar',
-    '../../../components/ui/AppBlur': 'Blur',
+    './AppBlur': 'Blur',
     '../../../components/ui/AppButton': host('AppButton'),
     '../../../components/attachments/AttachmentManager': 'Attachments',
-    '../../../components/ui/BottomSheet': { __esModule: true, default: host('Sheet'), SheetScrollView: host('Scroll') },
+    '../../../components/ui/BottomSheet': {
+      __esModule: true,
+      default: React.forwardRef((props, ref) => {
+        React.useImperativeHandle(ref, () => ({ close: props.onClose }), [props.onClose]);
+        return React.createElement('Sheet', props, props.children);
+      }),
+      SheetScrollView: host('Scroll'),
+    },
     '../../../components/ui/GradientBackground': host('Gradient'),
     '../../../components/ui/IconButton': host('IconButton'),
     '../../../components/ui/SidePanel': host('SidePanel'),
@@ -78,6 +85,7 @@ async function mount(t, { presentation = 'panel', task = { id: 't1', text: 'Read
       useScheduleActions: () => ({ setGlobalDraft() {} }),
     },
     '../../../context/AppDialogContext': { useAppDialog: () => ({ confirm: async options => { calls.confirms.push(options); return true; }, choose: async options => { calls.choices.push(options); return leaveDecisions.shift() ?? null; }, alert() {} }) },
+    '../../../context/BottomSheetPresentationContext': { useBottomSheetPresentation: () => ({ usesDialogs }) },
     '../../../config/subjectIcons': { getIconComponent: () => null },
     '../../../utils/haptics': { triggerHaptic: name => haptics.push(name) },
     '../../../hooks/useReducedMotionPreference': () => false,
@@ -148,6 +156,7 @@ test('an existing task offers a soft-danger delete and a primary save in the foo
   assert.equal(remove.props.accessibilityLabel, tr('tasks.editor.delete_task'));
   assert.equal(save.props.variant, undefined, 'save is the default primary button');
   assert.equal(save.props.disabled, false);
+  assert.equal(flat(save.props.style).opacity, 0.45, 'save stays visually muted until an edit is made');
   assert.equal(save.props.loading, false);
   assert.ok(footer.some(element => !element.props.label && flat(element.props.style).flex === 1), 'a spacer pushes save to the end');
   await act(async () => remove.props.onPress());
@@ -266,6 +275,37 @@ test('the phone sheet keeps its own header, save control and bottom sheet', asyn
   assert.equal(ui.tree.root.findAllByType('ActionRow').length, 1, 'the sheet still offers delete as a settings row');
 });
 
+test('a clean task sheet can minimize and reopen, while edits require a close decision', async t => {
+  const ui = await mount(t, { presentation: 'sheet', platform: 'android' });
+  const sheet = () => ui.tree.root.findByType('Sheet');
+  const input = () => ui.tree.root.findAllByType('Input').find(node => node.props.multiline);
+  assert.equal(sheet().props.onRequestClose, undefined);
+  await act(async () => sheet().props.onMinimize());
+  assert.equal(sheet().props.visible, false);
+  assert.ok(ui.haptics.includes('minimize'));
+  const minimized = ui.tree.root.findAllByType('Touchable').find(node => node.props.accessibilityLabel === `${tr('tasks.editor.edit_task')}: Math`);
+  await act(async () => minimized.props.onPress());
+  assert.equal(sheet().props.visible, true);
+  assert.equal(input().props.value, 'Read chapter');
+
+  await act(async () => input().props.onChangeText('Updated chapter'));
+  assert.equal(sheet().props.onMinimize, undefined);
+  await act(async () => sheet().props.onRequestClose());
+  assert.equal(ui.calls.choices.length, 1);
+  assert.equal(input().props.value, 'Updated chapter');
+  assert.deepEqual(ui.calls.closed, []);
+});
+
+test('dialog and non-minimizable task editors keep their close handlers', async t => {
+  for (const props of [{ usesDialogs: true }, { allowMinimize: false }]) {
+    const ui = await mount(t, { presentation: 'sheet', ...props });
+    const { onMinimize, onRequestClose } = ui.tree.root.findByType('Sheet').props;
+    assert.equal(onMinimize, undefined);
+    await act(async () => onRequestClose());
+    assert.deepEqual(ui.calls.closed, ['close']);
+  }
+});
+
 test('the lesson shortcuts are shared buttons: primary to pick a class, secondary for the date', async t => {
   const ui = await mount(t, { task: null });
   const buttons = ui.tree.root.findAllByType('AppButton').filter(node => node.props.label);
@@ -288,4 +328,127 @@ test('with a linked class the shortcuts take the color of its subject', async t 
   for (const button of buttons) assert.equal(tinycolor(button.props.color).toHexString(), tinycolor(subject).toHexString());
   assert.ok(buttons.some(node => node.props.variant === 'tinted'));
   assert.notEqual(buttons[0].props.color, ui.theme.accentColor);
+  assert.ok(ui.tree.root.findAllByType('Text').some(node => node.props.children === tr('tasks.editor.linked_lesson_ready')));
+  assert.equal(ui.tree.root.findAllByType('Text').some(node => node.props.children === tr('tasks.editor.linked_lesson_auto_ready')), false);
+
+  const created = await mount(t, { task: { text: '', subjectId: 'math', lessonRef: task.lessonRef }, subjects: [{ id: 'math', name: 'Math', color: 'red' }] });
+  assert.ok(created.tree.root.findAllByType('Text').some(node => node.props.children === tr('tasks.editor.linked_lesson_auto_ready')));
+});
+
+test('CalendarSheet stays unmounted until the date picker is opened', async t => {
+  const ui = await mount(t, { presentation: 'sheet', task: null });
+  assert.equal(ui.tree.root.findAllByType('Calendar').length, 0);
+  const dateButton = ui.tree.root.findAllByType('AppButton').find(
+    node => node.props.label === tr('tasks.editor.choose_same_subject_date'),
+  );
+  await act(async () => dateButton.props.onPress());
+  const calendar = ui.tree.root.findByType('Calendar');
+  assert.equal(calendar.props.visible, true);
+  await act(async () => calendar.props.onClose());
+  assert.equal(ui.tree.root.findAllByType('Calendar').length, 0);
+});
+
+test('resolveOccurrenceFromLessonRef skips date-only refs and next-occurrence helpers return exact filtered matches', () => {
+  const linking = load('src/utils/taskLessonLinking.js');
+  const multiWeek = {
+    id: 's-multi',
+    repeat: 2,
+    start_time: '08:30',
+    duration: 45,
+    breaks: [10],
+    starting_week: '2026-08-24',
+    subjects: [
+      { id: 'math', name: 'Math' },
+      { id: 'phys', name: 'Physics' },
+    ],
+    schedule: [
+      {
+        week1: [
+          { subjectId: 'phys', timeMode: 'slot', slotNumber: 1 },
+          { subjectId: 'math', timeMode: 'slot', slotNumber: 2, recurrence: { id: 'math-mon', mode: 'all', weeks: [1, 2] } },
+        ],
+        week2: [
+          { subjectId: 'phys', timeMode: 'slot', slotNumber: 1 },
+          { subjectId: 'math', timeMode: 'slot', slotNumber: 2, recurrence: { id: 'math-mon', mode: 'all', weeks: [1, 2] } },
+        ],
+      },
+      { week1: [], week2: [] },
+      {
+        week1: [{ subjectId: 'math', timeMode: 'slot', slotNumber: 1 }],
+        week2: [],
+      },
+      { week1: [], week2: [] },
+      { week1: [], week2: [] },
+      { week1: [], week2: [] },
+      { week1: [], week2: [] },
+    ],
+  };
+
+  assert.equal(
+    linking.resolveOccurrenceFromLessonRef(multiWeek, { scheduleId: 's-multi', subjectId: 'math', date: '2026-08-24' }),
+    null,
+    'date-only refs must return null without matching a class',
+  );
+  const resolved = linking.resolveOccurrenceFromLessonRef(multiWeek, {
+    scheduleId: 's-multi',
+    subjectId: 'math',
+    date: '2026-08-24',
+    weekKey: 'week1',
+    dayIndex: 0,
+    lessonIndex: 1,
+  });
+  assert.equal(resolved.subjectId, 'math');
+  assert.equal(resolved.subject.name, 'Math');
+  assert.equal(resolved.timeInfo.start, '09:25');
+
+  const nextGroup = linking.findNextLessonGroupOccurrence(multiWeek, 'math', new Date(2026, 7, 24, 9, 30));
+  assert.equal(linking.getLocalISODate(nextGroup.date), '2026-08-26');
+  assert.equal(nextGroup.subjectId, 'math');
+  assert.equal(nextGroup.timeInfo.start, '08:30');
+
+  const nextSame = linking.findNextSameLessonOccurrence(
+    multiWeek,
+    { subjectId: 'math', index: 0, timeInfo: { start: '08:30', end: '09:15' } },
+    new Date(2026, 7, 26),
+    new Date(2026, 7, 26, 8, 0),
+  );
+  assert.equal(linking.getLocalISODate(nextSame.date), '2026-08-31');
+  assert.equal(nextSame.weekKey, 'week2');
+  assert.equal(nextSame.subjectId, 'math');
+  assert.equal(nextSame.timeInfo.start, '09:25');
+});
+
+test('the shared minimized bar cancels an active animation when the editor unmounts', async () => {
+  const active = [];
+  const animation = () => {
+    const state = {
+      start(callback) { state.finish = callback; },
+      stop() { state.stopped = true; },
+    };
+    active.push(state);
+    return state;
+  };
+  const Bar = load('src/components/ui/MinimizedEditorBar.jsx', {
+    'react-native': {
+      Animated: { Value: class { interpolate() {} }, View: 'AnimatedView', spring: animation, timing: animation },
+      Platform: { OS: 'android', select: values => values.default },
+      StyleSheet: { create: styles => styles, absoluteFill: {} },
+      Text: 'Text', TouchableOpacity: 'Touchable', View: 'View',
+    },
+    'phosphor-react-native': { CheckCircle: 'Check', XCircle: 'Close' },
+    './AppBlur': 'Blur',
+  }).default;
+  const ref = React.createRef();
+  let tree, dismissals = 0;
+  await act(async () => {
+    tree = create(React.createElement(Bar, {
+      ref, spring: true, title: 'Task', subtitle: 'Math', closeLabel: 'Close', icon: 'Pencil', themeColors: themes.getColors('light', 'blue'),
+    }));
+  });
+  await act(async () => ref.current.dismiss(() => dismissals++));
+  assert.equal(active[0].stopped, true);
+  await act(async () => tree.unmount());
+  assert.equal(active[1].stopped, true);
+  active[1].finish({ finished: true });
+  assert.equal(dismissals, 0);
 });

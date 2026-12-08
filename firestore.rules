@@ -24,8 +24,9 @@ service cloud.firestore {
 
     function recentlyAuthenticated() {
       return signedIn()
+        && !('restoreAuthTime' in request.auth.token)
         && request.auth.token.auth_time is int
-        && request.auth.token.auth_time * 1000 <= request.time.toMillis()
+        && request.auth.token.auth_time * 1000 <= request.time.toMillis() + 30 * 1000
         && request.time.toMillis() - request.auth.token.auth_time * 1000
           <= 5 * 60 * 1000;
     }
@@ -326,7 +327,7 @@ service cloud.firestore {
     }
 
     function isMonotonicVersionUpdate() {
-      return resource.data.version is int
+      return resource.data.get('version', null) is int
         && request.resource.data.version == resource.data.version + 1;
     }
 
@@ -337,6 +338,15 @@ service cloud.firestore {
       return currentCommit == null
         || (data.get('isDeleted', false) == true
           && (currentCommit == previousCommit || (previousCommit == null && currentCommit == request.time)));
+    }
+
+    function initializesLegacyTombstoneVersion() {
+      return !(resource.data.get('version', null) is int)
+        && resource.data.get('isDeleted', false) == true
+        && resource.data.get('deletionCommittedAt', null) == null
+        && request.resource.data.version == 1
+        && request.resource.data.deletionCommittedAt == request.time
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['version', 'deletionCommittedAt']);
     }
 
     function scheduleRetentionElapsed() {
@@ -402,8 +412,6 @@ service cloud.firestore {
       allow read: if isOwnerAndVerified(userId)
         || canDeleteOwnAccountData(userId);
       allow delete: if canDeleteOwnAccountData(userId);
-      allow create, update: if isOwnerAndVerified(userId)
-        && !deletionRequested(userId);
     }
 
     match /users/{userId} {
@@ -427,7 +435,7 @@ service cloud.firestore {
         && !deletionRequested(userId)
         && validScheduleDocument(request.resource.data)
         && validScheduleDeletionClock(resource.data)
-        && isMonotonicVersionUpdate();
+        && (isMonotonicVersionUpdate() || initializesLegacyTombstoneVersion());
     }
 
     match /users/{userId}/global/{documentId} {

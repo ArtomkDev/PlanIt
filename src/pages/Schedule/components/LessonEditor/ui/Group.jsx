@@ -8,7 +8,7 @@ import { CONTROL_HEIGHT, RADIUS } from "../../../../../config/uiTokens";
 import { useScheduleData } from "../../../../../context/ScheduleProvider";
 import { t } from "../../../../../utils/i18n";
 
-export default function Group({ title, children, onAdd, onReset, themeColors, showScopeToggle, scope, onScopeChange }) {
+export default function Group({ title, children, onAdd, onReset, actionLabel, onAction, themeColors, showScopeToggle, scope, onScopeChange }) {
   const { lang } = useScheduleData();
   const [scopeOpen, setScopeOpen] = useState(false);
   return (
@@ -23,6 +23,14 @@ export default function Group({ title, children, onAdd, onReset, themeColors, sh
           >
             <Text style={[styles.scopeText, { color: themeColors.accentTextColor }]}>{t(scope === 'local' ? 'schedule.lesson_editor.scope_local' : 'schedule.lesson_editor.scope_global', lang)}</Text>
             <CaretDown size={14} color={themeColors.accentTextColor} />
+          </Pressable>}
+          {onAction && actionLabel && <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`${actionLabel}: ${title}`}
+            onPress={onAction}
+            style={({ pressed }) => [styles.scopeButton, { backgroundColor: pressed ? themeColors.backgroundColor2 : 'transparent' }]}
+          >
+            <Text style={[styles.scopeText, { color: themeColors.accentTextColor }]}>{actionLabel}</Text>
           </Pressable>}
           {onAdd && <IconButton
             icon={Plus}

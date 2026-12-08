@@ -4,15 +4,21 @@ import Animated, {
   Easing, interpolateColor, runOnJS, useAnimatedStyle, useSharedValue, withSequence, withTiming,
 } from 'react-native-reanimated';
 import AppButton from '../../../components/ui/AppButton';
+import { getSafeBottomPadding } from '../../../config/layoutMetrics';
+import { useBottomSheetSurface } from '../../../context/BottomSheetSurfaceContext';
 import { useScheduleData } from '../../../context/ScheduleProvider';
+import useAppTheme from '../../../hooks/useAppTheme';
 import { t } from '../../../utils/i18n';
 
 const SHAKE_OFFSETS = [-12, 10, -8, 6, -3, 0];
 const WARNING_HOLD_MS = 1800;
 
-export default function UnsavedChangesBar({ changes, alertCount, themeColors, reduceMotion, inline, bottomOffset, compact, summary, saveLabel, saveShortcut }) {
-  const { global: globalSettings, lang } = useScheduleData();
-  const dark = (globalSettings?.theme?.[0] || 'light') !== 'light';
+export default function UnsavedChangesBar({ changes, alertCount, themeColors, reduceMotion, inline, pinned, bottomOffset, compact, summary, saveLabel, saveShortcut }) {
+  const { lang } = useScheduleData();
+  const { keyboardOpen } = useBottomSheetSurface();
+  const effectiveBottomOffset = keyboardOpen ? 0 : (bottomOffset || 0);
+  const { colorScheme } = useAppTheme();
+  const dark = colorScheme === 'dark';
   const [mounted, setMounted] = useState(!!changes);
   const [warning, setWarning] = useState(false);
   const actions = useRef(changes);
@@ -59,19 +65,45 @@ export default function UnsavedChangesBar({ changes, alertCount, themeColors, re
     }, WARNING_HOLD_MS);
   }, [alertCount, changes, danger, reduceMotion, shake]);
 
-  const surface = dark ? themeColors.backgroundColor3 : themeColors.backgroundColor2;
+  const surface = pinned ? themeColors.backgroundColor : (dark ? themeColors.backgroundColor3 : themeColors.backgroundColor2);
   const warningSurface = dark ? '#5A1218' : '#FDECEC';
   const barStyle = useAnimatedStyle(() => ({
     opacity: presence.value,
-    transform: [{ translateY: (1 - presence.value) * 28 }, { translateX: shake.value }],
+    transform: [{ translateY: pinned ? (1 - presence.value) * 16 : (1 - presence.value) * 28 }, { translateX: shake.value }],
     backgroundColor: interpolateColor(danger.value, [0, 1], [surface, warningSurface]),
     borderColor: interpolateColor(danger.value, [0, 1], [themeColors.borderColor, themeColors.dangerFill]),
   }));
 
   if (!mounted) return null;
   const textColor = warning ? (dark ? '#FFFFFF' : '#7F1D1D') : themeColors.textColor;
+  if (pinned) {
+    return (
+      <Animated.View
+        accessibilityLiveRegion="polite"
+        role="status"
+        style={[
+          styles.pinnedBar,
+          compact && styles.pinnedBarCompact,
+          { paddingBottom: getSafeBottomPadding(effectiveBottomOffset, compact ? 8 : 12, 10) },
+          barStyle,
+          { pointerEvents: changes ? 'auto' : 'none' },
+        ]}
+      >
+        <Text numberOfLines={compact ? 1 : 2} style={[styles.message, styles.pinnedMessage, { color: textColor }]}>
+          {warning ? t('settings.layer.unsaved_changes_blocked', lang) : summary || t('settings.layer.unsaved_changes', lang)}
+        </Text>
+        <View style={styles.pinnedActions}>
+          {!!actions.current?.reset && (
+            <AppButton variant="ghost" label={t('common.reset', lang)} themeColors={themeColors} onPress={() => actions.current.reset()} />
+          )}
+          <AppButton label={saveLabel || t('settings.layer.save_changes', lang)} themeColors={themeColors} shortcut={saveShortcut}
+            onPress={() => actions.current?.save()} />
+        </View>
+      </Animated.View>
+    );
+  }
   return (
-    <View style={[styles.dock, inline ? { marginBottom: bottomOffset } : styles.overlay, compact && styles.compactDock,
+    <View style={[styles.dock, inline ? { marginBottom: effectiveBottomOffset } : styles.overlay, compact && styles.compactDock,
       { pointerEvents: changes ? 'box-none' : 'none' }]}>
       <Animated.View accessibilityLiveRegion="polite" role="status" style={[styles.bar, inline && styles.inlineBar, compact && styles.compactBar, barStyle]}>
         <Text numberOfLines={compact ? 1 : 3} style={[styles.message, { color: textColor }]}>
@@ -102,4 +134,20 @@ const styles = StyleSheet.create({
   compactBar: { flexDirection: 'row', alignItems: 'center', paddingVertical: 4, minHeight: 52, gap: 8 },
   message: { flexGrow: 1, flexShrink: 1, minWidth: 0, fontSize: 14, fontWeight: '600' },
   actions: { flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', flexWrap: 'wrap', gap: 6 },
+  pinnedBar: {
+    width: '100%',
+    minHeight: 60,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    columnGap: 12,
+    rowGap: 8,
+    paddingHorizontal: 16,
+    paddingTop: 12,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  pinnedBarCompact: { minHeight: 52, paddingTop: 8, columnGap: 8, rowGap: 6 },
+  pinnedMessage: { flexBasis: 140 },
+  pinnedActions: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', marginLeft: 'auto', flexShrink: 0, gap: 6 },
 });

@@ -7,6 +7,14 @@ export const CUSTOM_REMINDER_FALLBACK_MINUTES = 45;
 export const DEFAULT_SCHEDULE_REMINDER = Object.freeze({ enabled: false });
 
 export const clampReminderMinutes = (value, fallback = DEFAULT_REMINDER_MINUTES) => {
+  if (
+    value === null
+    || value === undefined
+    || typeof value === "boolean"
+    || (typeof value === "string" && !value.trim())
+  ) {
+    return fallback;
+  }
   const number = Number(value);
   if (!Number.isFinite(number)) return fallback;
   return Math.min(REMINDER_MINUTES_MAX, Math.max(REMINDER_MINUTES_MIN, Math.round(number)));

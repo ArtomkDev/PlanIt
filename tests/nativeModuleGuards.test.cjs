@@ -307,7 +307,7 @@ test('uses the standard WebP decoder for iOS attachment images', () => {
   const previewSource = fs.readFileSync(attachmentPreviewPath, 'utf8');
   const stagedSource = fs.readFileSync(stagedAttachmentImagePath, 'utf8');
 
-  assert.match(packageJson.dependencies['expo-image'], /^~57\.0\./);
+  assert.match(packageJson.dependencies['expo-image'], /^~58\.0\./);
   assert.match(previewSource, /import \{ Image as ExpoImage \} from "expo-image";/);
   assert.match(previewSource, /IS_IOS[\s\S]*?<ExpoImage[\s\S]*?useAppleWebpCodec=\{false\}/);
   assert.match(stagedSource, /import \{ Image as ExpoImage \} from "expo-image";/);
@@ -333,6 +333,13 @@ test('keeps settled Reanimated values in the commit registry while JavaScript is
   const packageJson = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../package.json'), 'utf8'));
 
   assert.equal(packageJson.reanimated.staticFeatureFlags.FORCE_REACT_RENDER_FOR_SETTLED_ANIMATIONS, false);
+});
+
+test('moves Android transforms and opacity without a shadow tree commit on every frame', () => {
+  // Without it every pager frame clones, lays out and mounts the tree, which drops weak phones to ~20 fps.
+  const packageJson = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../package.json'), 'utf8'));
+
+  assert.equal(packageJson.reanimated.staticFeatureFlags.ANDROID_SYNCHRONOUSLY_UPDATE_UI_PROPS, true);
 });
 
 test('does not shadow the runtime global in components with Reanimated worklets', () => {
@@ -390,4 +397,52 @@ test('matches Tasks colors exactly and only swaps colors on the main interface',
   assert.match(weekStripSource, /\[themeColors\.backgroundColor2,\s*themeColors\.backgroundColor\]/);
   assert.match(blurSource, /interpolateColor/);
   assert.doesNotMatch(notificationPanelSource, /interpolateColor|drawerProgress/);
+});
+
+test('AppBlur on web applies backdropFilter and high overlay opacity across routes', () => {
+  const React = require('react');
+  const { act, create } = require('react-test-renderer');
+  const babel = require('@babel/core');
+  global.IS_REACT_ACT_ENVIRONMENT = true;
+  const compiled = babel.transformFileSync(appBlurPath, {
+    configFile: false, babelrc: false,
+    plugins: ['@babel/plugin-transform-modules-commonjs', '@babel/plugin-transform-react-jsx'],
+  }).code;
+  const themesFile = path.resolve(__dirname, '../src/config/themes.js');
+  const themesMod = new Module(themesFile, module);
+  themesMod.filename = themesFile;
+  themesMod.paths = Module._nodeModulePaths(path.dirname(themesFile));
+  themesMod._compile(babel.transformFileSync(themesFile, {
+    configFile: false, babelrc: false, plugins: ['@babel/plugin-transform-modules-commonjs'],
+  }).code, themesFile);
+
+  const mocks = {
+    react: React,
+    'react-native': { Platform: { OS: 'web' }, StyleSheet: { absoluteFill: { position: 'absolute' } }, useColorScheme: () => 'dark' },
+    'react-native-reanimated': {
+      __esModule: true,
+      default: { View: 'AnimatedView' },
+      interpolateColor: (_p, _r, colors) => colors[0],
+      useAnimatedStyle: fn => fn(),
+    },
+    'expo-blur': { BlurView: 'BlurView' },
+    '@react-navigation/native': { useNavigationState: selector => selector({ index: 0, routes: [{ name: 'SettingsOverview' }] }) },
+    '../../context/ScheduleProvider': { useScheduleData: () => ({ global: { blur: true, theme: ['dark', 'blue'] } }) },
+    '../../config/themes': themesMod.exports,
+  };
+  const loaded = new Module(appBlurPath, module);
+  loaded.filename = appBlurPath;
+  loaded.require = name => { assert.ok(name in mocks, name); return mocks[name]; };
+  loaded._compile(compiled, appBlurPath);
+  const AppBlur = loaded.exports.default;
+
+  let tree;
+  act(() => { tree = create(React.createElement(AppBlur, { intensity: 80 })); });
+  const views = tree.root.findAllByType('AnimatedView');
+  const outerStyle = Object.assign({}, ...views[0].props.style.flat(Infinity).filter(Boolean));
+  const overlayStyle = Object.assign({}, ...views[1].props.style.flat(Infinity).filter(Boolean));
+  assert.match(outerStyle.backdropFilter, /blur\(\d+(?:\.\d+)?px\)/);
+  assert.equal(outerStyle.WebkitBackdropFilter, outerStyle.backdropFilter);
+  assert.ok(overlayStyle.opacity >= 0.85, `expected readable dark web opacity, got ${overlayStyle.opacity}`);
+  act(() => tree.unmount());
 });

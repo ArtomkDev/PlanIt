@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, Easing, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Animated, Easing, KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { CommonActions, useIsFocused, useNavigationState } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CaretLeft } from 'phosphor-react-native';
@@ -9,12 +9,11 @@ import useWindowClass from '../../hooks/useWindowClass';
 import { useIsAppDialogVisible } from '../../context/AppDialogContext';
 import { useAttachmentImagePreview } from '../../context/AttachmentImagePreviewContext';
 import { useBottomSheetPresentation } from '../../context/BottomSheetPresentationContext';
-import { useScheduleLayout } from '../../context/ScheduleProvider';
-import { getTabBarHeight } from '../../config/layoutMetrics';
 import { isSettingsDialog, SETTINGS_PARENT_SECTIONS, SettingsPresentationContext } from '../../layouts/SettingsPresentationContext';
 import { CURVES, DURATION, EXIT_DURATION } from '../../config/motion';
-import { CONTROL_HEIGHT, RADIUS, SPACE, TYPE } from '../../config/uiTokens';
+import { RADIUS, SPACE, TYPE } from '../../config/uiTokens';
 import CloseButton from '../../components/ui/CloseButton';
+import AppButton from "../../components/ui/AppButton";
 import DialogCard, { DIALOG_WINDOW_MARGIN, DialogScrim, getDialogMotionStyle } from '../../components/ui/DialogCard';
 import MenuItem from '../../components/ui/MenuItem';
 import MorphingLoader from '../../components/ui/MorphingLoader';
@@ -27,9 +26,8 @@ import useSettingsSections from './useSettingsSections';
 // Old links to the language and sidebar pages still open; the menu marks General, which now holds both.
 const LAYER_SECTION_ALIASES = Object.freeze({ Language: 'General', Navigation: 'General' });
 
-export default function SettingsLayer({ children, navigation, route, screenProps, themeColors, embedded }) {
+export default function SettingsLayer({ children, navigation, route, screenProps, themeColors, embedded, lang }) {
   const { windowClass } = useWindowClass();
-  const { tabBarHeight } = useScheduleLayout();
   const insets = useSafeAreaInsets();
   const focused = useIsFocused();
   const reduceMotion = useReducedMotionPreference();
@@ -106,7 +104,7 @@ export default function SettingsLayer({ children, navigation, route, screenProps
 
   const layer = (
     <DialogCard
-      as={Animated.View} wide={dialog} surface={dialog} dataSet={dialog ? { planitSettings: 'true' } : undefined}
+      as={Animated.View} wide={dialog} surface={dialog} modal={dialog} dataSet={dialog ? { planitSettings: 'true' } : undefined}
       style={[styles.layer, { backgroundColor: themeColors.backgroundColor },
         dialog ? [{ borderColor: themeColors.borderColor }, getDialogMotionStyle(progress, reduceMotion)] : styles.fullPage]}
     >
@@ -114,9 +112,10 @@ export default function SettingsLayer({ children, navigation, route, screenProps
         onClose={close} dialog={dialog} />}
       <Animated.View key="settings-stack" style={[styles.content, embedded && { opacity: pageFade }]}>
         {children}
-        <UnsavedChangesBar changes={unsavedChanges} alertCount={changesAlerts} themeColors={themeColors}
-          reduceMotion={reduceMotion} inline={!dialog}
-          bottomOffset={embedded ? insets.bottom : getTabBarHeight(tabBarHeight, insets.bottom)} />
+        {dialog && (
+          <UnsavedChangesBar changes={unsavedChanges} alertCount={changesAlerts} themeColors={themeColors}
+            reduceMotion={reduceMotion} bottomOffset={insets.bottom} />
+        )}
       </Animated.View>
     </DialogCard>
   );
@@ -124,11 +123,12 @@ export default function SettingsLayer({ children, navigation, route, screenProps
   // The scene underneath stays transparent, so the tab the settings came from shows behind the backdrop.
   const renderShell = (content) => dialog ? (
     <Modal transparent visible={mounted} animationType="none"
+      aria-modal={Platform.OS === 'web' ? true : undefined} aria-label={t('common.settings', lang)}
       onRequestClose={Platform.OS === 'web' ? undefined : close}>
-      <View style={styles.dialogBackdrop}>
+      <KeyboardAvoidingView style={styles.dialogBackdrop} behavior="padding" enabled={Platform.OS === 'ios'}>
         <DialogScrim progress={progress} color={themeColors.scrimColor} onPress={close} />
         {content}
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   ) : content;
 
@@ -167,6 +167,7 @@ function SettingsMenu({ navigation, active, screenProps, leaveGuard, onClose: cl
       || isImagePreviewOpen || isLoggingOut) return undefined;
     const onKeyDown = (event) => {
       if (event.key !== 'Escape' || event.defaultPrevented || event.repeat) return;
+      if (document.querySelector('dialog[open]')) return;
       // Escape belongs to a popover or menu opened above the settings; the settings dialog itself is fine.
       const owner = event.target?.closest?.('[role="dialog"], [role="alertdialog"], [role="menu"]');
       if (owner && !owner.querySelector?.('[data-planit-settings="true"]')) return;
@@ -194,12 +195,9 @@ function SettingsMenu({ navigation, active, screenProps, leaveGuard, onClose: cl
         </View>
       ) : (
       <View style={styles.menuHeader}>
-        <Pressable ref={closeRef} accessibilityRole="button" accessibilityLabel={t('settings.layer.close', lang)}
-          aria-keyshortcuts="Escape" disabled={isLoggingOut} onPress={close}
-          style={({ hovered }) => [styles.back, hovered && { backgroundColor: themeColors.hoverColor }]}>
-          <CaretLeft size={16} color={themeColors.textColor2} weight="bold" />
-          <Text style={[styles.backText, { color: themeColors.textColor2 }]}>{t('common.back', lang)}</Text>
-        </Pressable>
+        <AppButton ref={closeRef} label={t('common.back', lang)} accessibilityLabel={t('settings.layer.close', lang)}
+          variant="ghost" themeColors={themeColors} icon={CaretLeft} shortcut="Escape"
+          disabled={isLoggingOut} onPress={close} style={styles.back} />
         <Text accessibilityRole="header" numberOfLines={1} style={[styles.heading, { color: themeColors.textColor }]}>
           {t('common.settings', lang)}
         </Text>
@@ -237,9 +235,7 @@ const styles = StyleSheet.create({
   content: { flex: 1, minWidth: 0 },
   menu: { width: '28%', minWidth: 176, maxWidth: 264, borderRightWidth: StyleSheet.hairlineWidth },
   menuHeader: { paddingTop: 10, paddingHorizontal: 10, gap: 6 },
-  back: { alignSelf: 'flex-start', minHeight: CONTROL_HEIGHT.md, flexDirection: 'row', alignItems: 'center', gap: 6,
-    paddingLeft: 6, paddingRight: 10, borderRadius: RADIUS.control },
-  backText: { ...TYPE.label },
+  back: { paddingLeft: 6, paddingRight: 10, borderRadius: RADIUS.control },
   heading: { paddingHorizontal: SPACE.md, ...TYPE.title },
   dialogBackdrop: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: DIALOG_WINDOW_MARGIN },
   dialogMenuHeader: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingLeft: 18, paddingRight: 8, minHeight: 60 },

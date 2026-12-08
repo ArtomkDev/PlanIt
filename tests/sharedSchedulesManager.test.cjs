@@ -10,9 +10,11 @@ const { getStateFromPath, getPathFromState } = require('@react-navigation/core')
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
 const compiled = new Map();
-function load(relative, mocks = {}) {
+function load(relative, mocks = {}, loaded = new Map()) {
   const filename = path.resolve(__dirname, '..', relative);
+  if (loaded.has(filename)) return loaded.get(filename).exports;
   const mod = new Module(filename, module);
+  loaded.set(filename, mod);
   mod.filename = filename;
   mod.paths = Module._nodeModulePaths(path.dirname(filename));
   const original = mod.require.bind(mod);
@@ -22,7 +24,7 @@ function load(relative, mocks = {}) {
     const target = path.resolve(path.dirname(filename), name);
     const resolved = [target, target + '.js', target + '.jsx', target + '.cjs'].find(file => fs.existsSync(file) && fs.statSync(file).isFile());
     if (resolved.endsWith('.json') || resolved.endsWith('.cjs')) return original(name);
-    return load(path.relative(path.resolve(__dirname, '..'), resolved), mocks);
+    return load(path.relative(path.resolve(__dirname, '..'), resolved), mocks, loaded);
   };
   if (!compiled.has(filename)) compiled.set(filename, babel.transformFileSync(filename).code);
   mod._compile(compiled.get(filename), filename);
@@ -97,7 +99,7 @@ async function mount(t, options = {}) {
   };
   const translate = key => key;
   const mocks = {
-    'react-native': { View: 'View', Text: 'Text', TouchableOpacity: 'Button', Platform: { OS: options.platform || 'ios' },
+    'react-native': { View: 'View', Text: 'Text', TouchableOpacity: 'Button', Platform: { OS: options.platform || 'ios' }, useColorScheme: () => 'light',
       StyleSheet: { create: x => x, hairlineWidth: 1 },
       Share: { share: async value => { shares.push(value); await options.share?.(value); } },
       AppState: { addEventListener: (_type, listener) => { appListeners.push(listener); return { remove() {} }; } } },
@@ -105,6 +107,7 @@ async function mount(t, options = {}) {
     '@react-navigation/native': { useFocusEffect: callback => React.useEffect(() => focused ? callback() : undefined, [callback, focused]) },
     'phosphor-react-native': new Proxy({}, { get: (_target, name) => name }),
     '../../../context/ScheduleProvider': { useScheduleData: () => state },
+    '../context/ScheduleProvider': { useScheduleTheme: () => ({ theme: state.global.theme }) },
     '../context/AppDialogContext': { useAppDialog: () => ({ confirm: async value => { confirmations.push(value); return options.confirm ? options.confirm(value) : true; } }) },
     '../../../services/shareService': service, '../services/shareService': service,
     '../../../layouts/SettingsScreenLayout': 'Layout', '../../../components/ui/MorphingLoader': 'Loader',
@@ -116,7 +119,7 @@ async function mount(t, options = {}) {
     '../utils/haptics': { triggerHaptic() {} },
   };
   const filename = 'src/pages/Settings/components/' + (options.detail ? 'SharedScheduleDetails' : 'SharedSchedulesManager') + '.jsx';
-  const Component = load(filename, mocks).default;
+  const { default: Component, removeCachedSharedSchedule } = load(filename, mocks);
   const navigation = { navigate: (...args) => navigations.push(args), canGoBack: () => true,
     goBack: () => navigations.push(['back']), replace: (...args) => navigations.push(['replace', ...args]) };
   let tree, code = 'SHARED123';
@@ -125,7 +128,7 @@ async function mount(t, options = {}) {
   t.after(async () => act(async () => tree.unmount()));
   const button = label => tree.root.findAllByType('Button').find(node => node.props.accessibilityLabel === label
     || node.findAllByType('Text').some(text => text.props.children === label));
-  return { tree, state, copies, shares, deletes, confirmations, navigations, requests, appListeners, button,
+  return { tree, state, copies, shares, deletes, confirmations, navigations, requests, appListeners, button, removeCachedSharedSchedule,
     async update(patch, nextCode = code) { Object.assign(state, patch); code = nextCode; await act(async () => tree.update(element())); },
     async focus(value) { focused = value; await act(async () => tree.update(element())); },
     rows: () => tree.root.findAllByType('Row'),
@@ -152,6 +155,36 @@ test('long share histories render one page at a time and refresh on returning fr
   assert.doesNotMatch(env.text(), /Course 0/);
   await env.focus(false); await env.focus(true);
   assert.equal(env.requests.length, 2);
+});
+
+test('a refresh that started before revocation cannot restore the revoked row', async t => {
+  const reading = gate();
+  const items = [share(), share({ id: 'SECOND123', scheduleName: 'Second Course' })];
+  let reads = 0;
+  const env = await mount(t, { fetchList: () => ++reads === 1 ? items : reading.promise });
+  assert.match(env.text(), /University/);
+  await act(async () => env.button('share.manager_refresh').props.onPress());
+  assert.equal(reads, 2);
+
+  await act(async () => env.removeCachedSharedSchedule('owner', 'SHARED123'));
+  assert.doesNotMatch(env.text(), /University/);
+  await act(async () => reading.resolve(items));
+  assert.doesNotMatch(env.text(), /University/);
+  assert.match(env.text(), /Second Course/);
+  assert.equal(env.button('share.manager_refresh').props.disabled, false);
+});
+
+test('revocation during the first list read starts a fresh read', async t => {
+  const reading = gate();
+  const remaining = share({ id: 'SECOND123', scheduleName: 'Second Course' });
+  let reads = 0;
+  const env = await mount(t, { fetchList: () => ++reads === 1 ? reading.promise : [remaining] });
+
+  await act(async () => env.removeCachedSharedSchedule('owner', 'SHARED123'));
+  assert.equal(reads, 2);
+  assert.match(env.text(), /Second Course/);
+  await act(async () => reading.resolve([share(), remaining]));
+  assert.doesNotMatch(env.text(), /University/);
 });
 
 test('a failed refresh retains the loaded list and exposes retry', async t => {
@@ -321,4 +354,110 @@ test('the private details URL round-trips by code without embedding snapshot dat
   assert.equal(route.params.code, 'SHARED123');
   assert.equal(route.params.scheduleData, undefined);
   assert.equal(getPathFromState(state, config), '/settings/shared/SHARED123');
+});
+
+test('concurrent and split mounts share one list fetch and deleting updates the list without refetching', async t => {
+  const initialFetch = gate();
+  const listRequests = [];
+  const deletes = [];
+  const navigations = [];
+  const state = { user: { uid: 'owner' }, global: { theme: ['dark', 'blue'] }, lang: 'en' };
+  const items = [
+    share({ id: 'FIRST123', scheduleName: 'First Course' }),
+    share({ id: 'SECOND123', scheduleName: 'Second Course' }),
+  ];
+  const actual = serviceHarness().service;
+  const service = {
+    ...actual,
+    getUserSharedSchedules: async uid => {
+      listRequests.push(uid);
+      return listRequests.length === 1 ? initialFetch.promise : items;
+    },
+    getOwnedSharedSchedule: async (_uid, code) => items.find(item => item.id === code) || share({ id: code }),
+    deleteSharedSchedule: async code => { deletes.push(code); },
+  };
+  const FocusContext = React.createContext(true);
+  const mocks = {
+    'react-native': {
+      View: 'View', Text: 'Text', TouchableOpacity: 'Button', Pressable: 'Button', ScrollView: 'ScrollView',
+      Platform: { OS: 'web' }, useColorScheme: () => 'light', StyleSheet: { create: x => x, hairlineWidth: 1 },
+      Share: { share: async () => {} },
+      AppState: { addEventListener: () => ({ remove() {} }) },
+    },
+    'expo-clipboard': { setStringAsync: async () => true },
+    '@react-navigation/native': {
+      useFocusEffect: callback => {
+        const focused = React.useContext(FocusContext);
+        React.useEffect(() => (focused ? callback() : undefined), [callback, focused]);
+      },
+    },
+    'phosphor-react-native': new Proxy({}, { get: (_target, name) => name }),
+    '../../../context/ScheduleProvider': { useScheduleData: () => state },
+    '../context/ScheduleProvider': { useScheduleTheme: () => ({ theme: state.global.theme }) },
+    '../context/AppDialogContext': { useAppDialog: () => ({ confirm: async () => true }) },
+    '../../../layouts/SettingsPresentationContext': { useSettingsPresentation: () => ({ embedded: true, split: true }) },
+    '../../../services/shareService': service, '../services/shareService': service,
+    '../../../layouts/SettingsScreenLayout': 'Layout', '../../../components/ui/MorphingLoader': 'Loader',
+    '../../../components/ui/AppButton': props => React.createElement('Button', props, React.createElement('Text', null, props.label)),
+    '../../../components/ui/IconButton': 'Button',
+    '../../../components/ui/TabSwitcher': 'Tabs', '../../../components/ui/SettingsKit/SettingsGroup': 'Group',
+    '../../../components/ui/SettingsKit/SettingsRow': 'Row', '../../../components/schedule/SharedSchedulePreview': 'Preview',
+    '../../../utils/i18n': { t: key => key, getLocale: () => 'en-US' }, '../utils/i18n': { t: key => key },
+    '../utils/haptics': { triggerHaptic() {} },
+  };
+  const loaded = new Map();
+  const Manager = load('src/pages/Settings/components/SharedSchedulesManager.jsx', mocks, loaded).default;
+  const Details = load('src/pages/Settings/components/SharedScheduleDetails.jsx', mocks, loaded).default;
+  const navigation = {
+    navigate: (...args) => navigations.push(['navigate', ...args]),
+    popTo: (...args) => navigations.push(['popTo', ...args]),
+    setParams: (...args) => navigations.push(['setParams', ...args]),
+    canGoBack: () => true,
+    goBack: () => navigations.push(['back']),
+    replace: (...args) => navigations.push(['replace', ...args]),
+  };
+
+  // Mount two sibling managers concurrently (e.g. split stack while initial list fetch is in-flight).
+  let managerTree, detailsTree;
+  await act(async () => {
+    managerTree = create(React.createElement(FocusContext.Provider, { value: true },
+      React.createElement(Manager, { navigation })));
+    detailsTree = create(React.createElement(FocusContext.Provider, { value: true },
+      React.createElement(Details, { navigation, route: { params: { code: 'FIRST123' } } })));
+  });
+  t.after(async () => act(async () => { managerTree?.unmount(); detailsTree?.unmount(); }));
+  assert.equal(listRequests.length, 1, 'concurrent mounts must deduplicate in-flight list fetches');
+
+  await act(async () => { initialFetch.resolve(items); await initialFetch.promise; });
+  const textOf = tree => tree.root.findAllByType('Text').map(node => String(node.props.children)).join('\n');
+  assert.match(textOf(managerTree), /First Course/);
+  assert.match(textOf(detailsTree), /Second Course/);
+
+  // Blur list screen as split details takes focus, then open another details screen (cached hit).
+  await act(async () => {
+    managerTree.update(React.createElement(FocusContext.Provider, { value: false },
+      React.createElement(Manager, { navigation })));
+  });
+  assert.equal(listRequests.length, 1);
+
+  // Delete from details, pop back to the list screen -> deleted share disappears with zero redundant list refetches.
+  const revokeRow = detailsTree.root.findAllByType('Row').find(row => row.props.label === 'share.deactivate_btn');
+  await act(async () => revokeRow.props.onPress());
+  assert.deepEqual(deletes, ['FIRST123']);
+  assert.deepEqual(navigations, [['popTo', 'SharedSchedulesManager']]);
+
+  await act(async () => {
+    detailsTree.unmount();
+    detailsTree = null;
+    managerTree.update(React.createElement(FocusContext.Provider, { value: true },
+      React.createElement(Manager, { navigation })));
+  });
+  assert.equal(listRequests.length, 1, 'returning after deletion must not trigger a redundant full refetch');
+  assert.doesNotMatch(textOf(managerTree), /First Course/);
+  assert.match(textOf(managerTree), /Second Course/);
+
+  // Manual refresh still forces a fresh Firestore collection read.
+  const refreshButton = managerTree.root.findAllByType('Button').find(node => node.props.accessibilityLabel === 'share.manager_refresh');
+  await act(async () => refreshButton.props.onPress());
+  assert.equal(listRequests.length, 2);
 });

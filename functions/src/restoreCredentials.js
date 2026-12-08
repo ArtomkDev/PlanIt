@@ -9,14 +9,17 @@ import {
   verifyRegistrationResponse,
 } from '@simplewebauthn/server';
 
+import { getClientIp } from './httpUtils.js';
 import website from './website.generated.cjs';
 
 const RP_ID = new URL(website.WEBSITE_URL).hostname;
 const PLAY_SIGNING_CERT = '88:14:E0:C8:18:35:85:57:C2:BD:12:82:9F:A4:11:B6:E1:F2:E5:07:38:2B:7D:D2:0B:4E:4E:D6:B6:BE:DA:5E';
 const DEV_SIGNING_CERT = 'C2:42:8E:CF:D7:6A:86:EC:5E:95:70:EC:AF:EC:70:EE:36:6A:E2:3A:59:AE:A4:23:8F:82:D4:C5:6A:46:F6:16';
-const signingCert = process.env.GCLOUD_PROJECT === 'planitflow-dev' ? DEV_SIGNING_CERT : PLAY_SIGNING_CERT;
-const EXPECTED_ORIGIN = 'android:apk-key-hash:'
-  + Buffer.from(signingCert.replaceAll(':', ''), 'hex').toString('base64url');
+const defaultSigningCert = process.env.GCLOUD_PROJECT === 'planitflow-dev' ? DEV_SIGNING_CERT : PLAY_SIGNING_CERT;
+const EXPECTED_ORIGINS = [defaultSigningCert, ...(process.env.RESTORE_CREDENTIAL_SIGNING_CERTS || '').split(',')]
+  .map(cert => cert.trim().replaceAll(':', ''))
+  .filter(cert => /^[0-9a-f]{64}$/i.test(cert))
+  .map(cert => 'android:apk-key-hash:' + Buffer.from(cert, 'hex').toString('base64url'));
 const SUPPORTED_ALGORITHM_IDS = [-7, -257];
 const CHALLENGES_COLLECTION = '_internalRestoreCredentialChallenges';
 const CREDENTIALS_COLLECTION = '_internalRestoreCredentials';
@@ -41,7 +44,7 @@ class RestoreCredentialError extends Error {
 
 const hashChallenge = (challenge) => createHash('sha256').update(challenge).digest('hex');
 
-const getBearerIdentity = async (request) => {
+const getBearerIdentity = async (request, { allowExpiredAuthAge = false } = {}) => {
   const match = String(request.get('Authorization') || '').match(/^Bearer ([A-Za-z0-9._~-]+)$/);
   if (!match) throw new RestoreCredentialError(401, 'unauthenticated');
   let identity;
@@ -54,10 +57,10 @@ const getBearerIdentity = async (request) => {
     throw new RestoreCredentialError(403, 'verified_email_required');
   }
   const authAge = Math.floor(Date.now() / 1000) - identity.auth_time;
-  if (authAge < 0 || authAge > MAX_ENROLLMENT_AUTH_AGE_SECONDS) {
+  if (authAge < -30 || (!allowExpiredAuthAge && authAge > MAX_ENROLLMENT_AUTH_AGE_SECONDS)) {
     throw new RestoreCredentialError(403, 'recent_sign_in_required');
   }
-  return identity;
+  return { ...identity, authAge };
 };
 
 const limitRequests = async (scope, limit) => {
@@ -77,10 +80,11 @@ const limitRequests = async (scope, limit) => {
   });
 };
 
-const storeChallenge = async (challenge, purpose, uid = null) => {
+const storeChallenge = async (challenge, purpose, uid = null, metadata = {}) => {
   await getFirestore().collection(CHALLENGES_COLLECTION).doc(hashChallenge(challenge)).set({
     purpose,
     uid,
+    ...metadata,
     expiresAt: Timestamp.fromMillis(Date.now() + CHALLENGE_TTL_MS),
   });
 };
@@ -117,10 +121,11 @@ const consumeChallenge = async (challenge, purpose, uid = null) => {
   ) {
     throw new RestoreCredentialError(400, 'challenge_invalid');
   }
+  return stored;
 };
 
-const readCredentialResponse = (body) => {
-  const response = body?.response;
+const readCredentialResponse = (body, field = 'response') => {
+  const response = body?.[field];
   if (
     !response
     || typeof response.id !== 'string'
@@ -146,7 +151,7 @@ const verifyOrReject = async (verify) => {
   throw new RestoreCredentialError(400, 'restore_credential_invalid');
 };
 
-const createRegistrationOptions = async (uid) => {
+const createRegistrationOptions = async (uid, metadata = {}) => {
   const userId = Buffer.from(uid, 'utf8');
   if (userId.length > MAX_WEBAUTHN_USER_ID_BYTES) {
     throw new RestoreCredentialError(409, 'restore_credential_unsupported');
@@ -160,22 +165,97 @@ const createRegistrationOptions = async (uid) => {
     authenticatorSelection: { residentKey: 'required', userVerification: 'required' },
     supportedAlgorithmIDs: SUPPORTED_ALGORITHM_IDS,
   });
-  await storeChallenge(options.challenge, 'registration', uid);
+  await storeChallenge(options.challenge, 'registration', uid, metadata);
   return options;
 };
 
-const registerCredential = async ({ uid, auth_time: authTime, restoreAuthTime = authTime }, body) => {
+const verifyRenewalAssertion = async (uid, deviceId, body) => {
+  if (!DEVICE_ID_RE.test(deviceId) || !body?.renewalAssertion) {
+    throw new RestoreCredentialError(403, 'recent_sign_in_required');
+  }
+  const response = readCredentialResponse(body, 'renewalAssertion');
+  const challenge = readClientChallenge(response);
+  await consumeChallenge(challenge, 'authentication');
+
+  const db = getFirestore();
+  const reference = db.collection(CREDENTIALS_COLLECTION).doc(response.id);
+  const snapshot = await reference.get();
+  const stored = snapshot.data();
+  if (!snapshot.exists || stored.uid !== uid || stored.deviceId !== deviceId
+    || !(stored.expiresAt?.toMillis() > Date.now())) {
+    throw new RestoreCredentialError(403, 'recent_sign_in_required');
+  }
+  const userHandle = typeof response.response.userHandle === 'string'
+    ? Buffer.from(response.response.userHandle, 'base64url').toString('utf8')
+    : '';
+  if (userHandle !== uid) {
+    throw new RestoreCredentialError(403, 'recent_sign_in_required');
+  }
+
+  const { authenticationInfo } = await verifyOrReject(() => verifyAuthenticationResponse({
+    response,
+    expectedChallenge: challenge,
+    expectedOrigin: EXPECTED_ORIGINS,
+    expectedRPID: RP_ID,
+    credential: {
+      id: snapshot.id,
+      publicKey: new Uint8Array(Buffer.from(stored.publicKey, 'base64url')),
+      counter: stored.counter,
+    },
+    requireUserVerification: false,
+    advancedFIDOConfig: { userVerification: 'discouraged' },
+  }));
+
+  const user = await getRestorableUser(uid);
+  if (!user?.emailVerified || user.disabled) {
+    throw new RestoreCredentialError(403, 'recent_sign_in_required');
+  }
+  const enrolledAt = stored.enrolledAuthTime == null
+    ? stored.createdAt?.toMillis()
+    : stored.enrolledAuthTime * 1000;
+  const validAfter = Date.parse(user.tokensValidAfterTime);
+  const accepted = await db.runTransaction(async (transaction) => {
+    const [current, device, deleted, security] = await Promise.all([
+      transaction.get(reference),
+      transaction.get(db.doc(`users/${uid}/devices/${deviceId}`)),
+      transaction.get(db.doc(`deleted_accounts/${uid}`)),
+      transaction.get(db.doc(`account_security/${uid}`)),
+    ]);
+    const currentKey = current.data();
+    if (!currentKey || currentKey.uid !== uid || currentKey.deviceId !== deviceId
+      || currentKey.publicKey !== stored.publicKey || currentKey.counter !== stored.counter
+      || deleted.exists || device.data()?.status !== 'active'
+      || !Number.isFinite(enrolledAt)
+      || (Number.isFinite(validAfter) && enrolledAt < validAfter)
+      || enrolledAt < (security.data()?.minAuthTime || 0) * 1000
+      || !(currentKey.expiresAt?.toMillis() > Date.now())) {
+      return false;
+    }
+    transaction.update(reference, {
+      counter: authenticationInfo.newCounter,
+      lastUsedAt: Timestamp.now(),
+    });
+    return true;
+  });
+  if (!accepted) throw new RestoreCredentialError(403, 'recent_sign_in_required');
+};
+
+const registerCredential = async ({ uid, auth_time: authTime, restoreAuthTime = authTime, authAge = 0 }, body) => {
   const response = readCredentialResponse(body);
   const deviceId = typeof body.deviceId === 'string' ? body.deviceId : '';
   if (!DEVICE_ID_RE.test(deviceId)) {
     throw new RestoreCredentialError(400, 'device_id_invalid');
   }
   const challenge = readClientChallenge(response);
-  await consumeChallenge(challenge, 'registration', uid);
+  const storedChallenge = await consumeChallenge(challenge, 'registration', uid);
+  if (authAge > MAX_ENROLLMENT_AUTH_AGE_SECONDS
+    && !(storedChallenge.renewed === true && storedChallenge.deviceId === deviceId)) {
+    throw new RestoreCredentialError(403, 'recent_sign_in_required');
+  }
   const { registrationInfo } = await verifyOrReject(() => verifyRegistrationResponse({
     response,
     expectedChallenge: challenge,
-    expectedOrigin: EXPECTED_ORIGIN,
+    expectedOrigin: EXPECTED_ORIGINS,
     expectedRPID: RP_ID,
     // Restore keys are created silently, without a user gesture.
     requireUserPresence: false,
@@ -261,7 +341,7 @@ const signInWithCredential = async (body) => {
   const { authenticationInfo } = await verifyOrReject(() => verifyAuthenticationResponse({
     response,
     expectedChallenge: challenge,
-    expectedOrigin: EXPECTED_ORIGIN,
+    expectedOrigin: EXPECTED_ORIGINS,
     expectedRPID: RP_ID,
     credential: {
       id: snapshot.id,
@@ -333,19 +413,25 @@ export const restoreCredentials = onRequest(
       const action = request.body?.action;
       let result;
       if (action === 'registrationOptions') {
-        const { uid } = await getBearerIdentity(request);
-        await limitRequests(`registration:${uid}`, 12);
-        result = { options: await createRegistrationOptions(uid) };
+        const deviceId = typeof request.body?.deviceId === 'string' ? request.body.deviceId : '';
+        const identity = await getBearerIdentity(request, { allowExpiredAuthAge: true });
+        await limitRequests(`registration:${identity.uid}`, 12);
+        let metadata = {};
+        if (identity.authAge > MAX_ENROLLMENT_AUTH_AGE_SECONDS) {
+          await verifyRenewalAssertion(identity.uid, deviceId, request.body);
+          metadata = { renewed: true, deviceId };
+        }
+        result = { options: await createRegistrationOptions(identity.uid, metadata) };
       } else if (action === 'register') {
-        const identity = await getBearerIdentity(request);
+        const identity = await getBearerIdentity(request, { allowExpiredAuthAge: true });
         await limitRequests(`registration:${identity.uid}`, 12);
         await registerCredential(identity, request.body);
         result = { registered: true };
       } else if (action === 'authenticationOptions') {
-        await limitRequests(`authentication:${request.ip || 'unknown'}`, 40);
+        await limitRequests(`authentication:${getClientIp(request)}`, 40);
         result = { options: await createAuthenticationOptions() };
       } else if (action === 'signIn') {
-        await limitRequests(`authentication:${request.ip || 'unknown'}`, 40);
+        await limitRequests(`authentication:${getClientIp(request)}`, 40);
         result = await signInWithCredential(request.body);
       } else {
         throw new RestoreCredentialError(400, 'action_invalid');

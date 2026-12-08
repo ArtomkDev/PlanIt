@@ -9,6 +9,7 @@ import { clearAllLocalNotifications } from './notificationService';
 import { clearWidgetScheduleData } from '../widgets/widgetService';
 import { clearLegalAcceptance } from './legalAcceptanceService';
 import { clearAccountScheduleExportPreferences } from './scheduleExportPreferences';
+import { clearAccountTaskViewPreferences } from './taskViewPreferences';
 
 const LOCAL_ACCOUNT_KEYS = [
   'app_device_settings',
@@ -49,6 +50,7 @@ export const clearLocalAccountData = async (userId) => {
     clearLegalAcceptance(userId),
     clearAccountSchedulesAndFiles(userId),
     clearAccountScheduleExportPreferences(userId),
+    clearAccountTaskViewPreferences(userId),
     clearSharedFileCache(),
     clearAllLocalNotifications(),
     clearWidgetScheduleData(),

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Platform,
   StyleSheet,
@@ -14,8 +14,10 @@ import {
   deleteAllUserData,
 } from '../../../../../config/firestore';
 import {
+  consumeWebAuthRedirect,
   getAccountDeletionProviders,
   isAccountDeletionVerificationValid,
+  isAppleSignInAvailable,
   reauthenticateForAccountDeletion,
   revokeAppleAuthorizationForDeletion,
 } from '../../../../../auth/authServices';
@@ -26,7 +28,8 @@ import { useScheduleData } from '../../../../../context/ScheduleProvider';
 import { useAppDialog } from '../../../../../context/AppDialogContext';
 import AppButton from '../../../../../components/ui/AppButton';
 import MorphingLoader from '../../../../../components/ui/MorphingLoader';
-import themes from '../../../../../config/themes';
+import useAppTheme from '../../../../../hooks/useAppTheme';
+import { getAccountFormStyles } from './accountFormStyles';
 import { CONTROL_HEIGHT, TYPE } from '../../../../../config/uiTokens';
 import { t } from '../../../../../utils/i18n';
 import SettingsScreenLayout from '../../../../../layouts/SettingsScreenLayout';
@@ -47,11 +50,16 @@ const getDeletionErrorKey = (error) => {
   if (
     error?.code === 'auth/popup-closed-by-user' ||
     error?.code === 'auth/cancelled-popup-request' ||
-    error?.code === 'ERR_REQUEST_CANCELED'
+    error?.code === 'ERR_REQUEST_CANCELED' ||
+    error?.code === 'ERR_CANCELED'
   ) {
     return 'verification_cancelled';
   }
+  if (error?.code === 'auth/user-mismatch') {
+    return 'wrong_account';
+  }
   if (
+    error?.code === 'auth/operation-not-allowed' ||
     error?.code === 'account-deletion/provider-unavailable' ||
     error?.code === 'account-deletion/unsupported-provider'
   ) {
@@ -70,17 +78,28 @@ const getDeletionErrorKey = (error) => {
 };
 
 export default function DeleteAccountScreen() {
-  const { global, lang } = useScheduleData();
+  const { lang } = useScheduleData();
   const dialog = useAppDialog();
-  const [mode, accent] = global?.theme || ['light', 'blue'];
-  const themeColors = themes.getColors(mode, accent);
-  const styles = getStyles(themeColors);
+  const { colors: themeColors, colorScheme } = useAppTheme();
+  const styles = useMemo(() => getStyles(themeColors), [themeColors]);
 
   const [password, setPassword] = useState('');
   const [verification, setVerification] = useState(null);
   const [verifyingProvider, setVerifyingProvider] = useState(null);
   const [deleting, setDeleting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [appleAvailable, setAppleAvailable] = useState(
+    Platform.OS === 'web' || Platform.OS === 'ios',
+  );
+  const langRef = useRef(lang);
+  langRef.current = lang;
+  const mountedRef = useRef(false);
+  const deleteInFlightRef = useRef(false);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
 
   const user = auth.currentUser;
   const providers = useMemo(
@@ -94,14 +113,12 @@ export default function DeleteAccountScreen() {
     [providers],
   );
   const hasAvailableProvider = verificationProviders.some(
-    (providerId) =>
-      providerId !== 'apple.com' ||
-      Platform.OS === 'web' ||
-      Platform.OS === 'ios',
+    (providerId) => providerId !== 'apple.com' || appleAvailable,
   );
   const busy = Boolean(verifyingProvider) || deleting;
 
-  const setLocalizedError = (error) => {
+  const setLocalizedError = useCallback((error) => {
+    const lang = langRef.current;
     if (error?.code === 'auth/too-many-requests') {
       setErrorMsg(t('auth.errors.too_many_requests', lang));
       return;
@@ -114,9 +131,31 @@ export default function DeleteAccountScreen() {
     setErrorMsg(
       t(`settings.account_settings.delete_screen.${key}`, lang),
     );
-  };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    if (Platform.OS === 'ios') {
+      isAppleSignInAvailable().then((available) => {
+        if (active) setAppleAvailable(available);
+      });
+    }
+    if (Platform.OS === 'web') {
+      consumeWebAuthRedirect('reauth', () => active).then((outcome) => {
+        if (!active || !outcome) return;
+        if (outcome.status === 'completed' && outcome.verification) {
+          setVerification(outcome.verification);
+          setErrorMsg('');
+        } else if (outcome.status === 'error') {
+          setLocalizedError(outcome.error);
+        }
+      });
+    }
+    return () => { active = false; };
+  }, [setLocalizedError]);
 
   const handleVerify = async (providerId) => {
+    if (busy || deleteInFlightRef.current) return;
     if (providerId === 'password' && !password.trim()) {
       setErrorMsg(
         t(
@@ -130,19 +169,26 @@ export default function DeleteAccountScreen() {
     setVerifyingProvider(providerId);
     setVerification(null);
     setErrorMsg('');
+    let redirecting = false;
 
     try {
       const nextVerification = await reauthenticateForAccountDeletion({
         providerId,
         password,
+        lang,
         user: auth.currentUser,
       });
+      if (!mountedRef.current) return;
+      if (nextVerification?.redirecting) {
+        redirecting = true;
+        return;
+      }
       setVerification(nextVerification);
       setPassword('');
     } catch (error) {
-      setLocalizedError(error);
+      if (mountedRef.current) setLocalizedError(error);
     } finally {
-      setVerifyingProvider(null);
+      if (mountedRef.current && !redirecting) setVerifyingProvider(null);
     }
   };
 
@@ -173,7 +219,7 @@ export default function DeleteAccountScreen() {
           confirmedVerification,
           currentUser,
         );
-      if (appleRevocation.status === 'revoked') {
+      if (mountedRef.current && appleRevocation.status === 'revoked') {
         setVerification({
           ...confirmedVerification,
           appleAuthorizationRevoked: true,
@@ -194,6 +240,7 @@ export default function DeleteAccountScreen() {
       }
     } catch (error) {
       logCrashlyticsError(error, 'deleteAccount_Orchestration');
+      if (!mountedRef.current) return;
       if (
         error?.code === 'auth/requires-recent-login' ||
         error?.code?.startsWith('account-deletion/apple-revocation')
@@ -204,11 +251,12 @@ export default function DeleteAccountScreen() {
     } finally {
       releaseDeletionLock();
       setIgnoreDeviceRemoval(false);
-      setDeleting(false);
+      if (mountedRef.current) setDeleting(false);
     }
   };
 
   const handleDelete = async () => {
+    if (busy || deleteInFlightRef.current) return;
     const currentUser = auth.currentUser;
     if (!isAccountDeletionVerificationValid(verification, currentUser)) {
       const error = new Error('Account deletion verification expired.');
@@ -218,13 +266,18 @@ export default function DeleteAccountScreen() {
       return;
     }
 
-    const confirmed = await dialog.confirm({
-      title: t('settings.account_settings.delete_screen.alert_title', lang),
-      message: t('settings.account_settings.delete_screen.alert_msg', lang),
-      confirmLabel: t('settings.account_settings.delete_screen.confirm_btn', lang),
-      destructive: true,
-    });
-    if (confirmed) executeDeletion(verification);
+    deleteInFlightRef.current = true;
+    try {
+      const confirmed = await dialog.confirm({
+        title: t('settings.account_settings.delete_screen.alert_title', lang),
+        message: t('settings.account_settings.delete_screen.alert_msg', lang),
+        confirmLabel: t('settings.account_settings.delete_screen.confirm_btn', lang),
+        destructive: true,
+      });
+      if (confirmed && mountedRef.current) await executeDeletion(verification);
+    } finally {
+      deleteInFlightRef.current = false;
+    }
   };
 
   const renderProviderButton = (providerId) => {
@@ -240,9 +293,7 @@ export default function DeleteAccountScreen() {
           ? 'Apple'
           : providerId;
     const isAppleUnavailable =
-      providerId === 'apple.com' &&
-      Platform.OS !== 'web' &&
-      Platform.OS !== 'ios';
+      providerId === 'apple.com' && !appleAvailable;
 
     if (providerId === 'apple.com' && Platform.OS === 'ios') {
       const AppleAuthentication = require('expo-apple-authentication');
@@ -262,7 +313,7 @@ export default function DeleteAccountScreen() {
                 AppleAuthentication.AppleAuthenticationButtonType.CONTINUE
               }
               buttonStyle={
-                mode === 'dark'
+                colorScheme === 'dark'
                   ? AppleAuthentication.AppleAuthenticationButtonStyle.WHITE
                   : AppleAuthentication.AppleAuthenticationButtonStyle.BLACK
               }
@@ -289,6 +340,8 @@ export default function DeleteAccountScreen() {
       />
     );
   };
+
+  if (!user) return null;
 
   return (
     <SettingsScreenLayout contentContainerStyle={styles.contentContainer}>
@@ -397,110 +450,93 @@ export default function DeleteAccountScreen() {
   );
 }
 
-const getStyles = (themeColors) => StyleSheet.create({
-  contentContainer: {
-    paddingHorizontal: 16,
-    paddingTop: 20,
-    paddingBottom: 32,
-  },
-  warningBox: {
-    backgroundColor: themeColors.dangerSoft,
-    padding: 16,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: themeColors.dangerColor + '4D',
-    marginBottom: 24,
-  },
-  warningTitle: {
-    ...TYPE.title,
-    color: themeColors.dangerColor,
-    marginBottom: 8,
-  },
-  warningText: {
-    fontSize: 14,
-    color: themeColors.textColor,
-    lineHeight: 20,
-  },
-  scopeText: {
-    fontSize: 13,
-    color: themeColors.textColor2,
-    lineHeight: 19,
-    marginTop: 10,
-  },
-  sectionTitle: {
-    ...TYPE.subtitle,
-    color: themeColors.textColor,
-    marginBottom: 6,
-  },
-  sectionDescription: {
-    fontSize: 14,
-    color: themeColors.textColor2,
-    lineHeight: 20,
-    marginBottom: 18,
-  },
-  inputLabel: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: themeColors.textColor2,
-    marginBottom: 8,
-    marginLeft: 4,
-  },
-  input: {
-    backgroundColor: themeColors.backgroundColor2,
-    borderWidth: 1,
-    borderColor: themeColors.borderColor,
-    borderRadius: 12,
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-    fontSize: 16,
-    color: themeColors.textColor,
-    marginBottom: 12,
-  },
-  providerList: {
-    gap: 10,
-  },
-  appleButtonWrapper: {
-    height: CONTROL_HEIGHT.lg,
-    borderRadius: 12,
-    overflow: 'hidden',
-  },
-  nativeAppleButton: {
-    width: '100%',
-    height: CONTROL_HEIGHT.lg,
-  },
-  appleLoadingOverlay: {
-    height: CONTROL_HEIGHT.lg,
-    backgroundColor: themeColors.backgroundColor2,
-    borderWidth: 1,
-    borderColor: themeColors.borderColor,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  verifiedBox: {
-    backgroundColor: 'rgba(52, 199, 89, 0.12)',
-    borderColor: 'rgba(52, 199, 89, 0.35)',
-    borderWidth: 1,
-    borderRadius: 12,
-    padding: 12,
-    marginTop: 16,
-  },
-  verifiedText: {
-    color: '#2FA84F',
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  errorText: {
-    color: themeColors.dangerColor,
-    fontSize: 14,
-    marginTop: 14,
-    marginHorizontal: 4,
-    lineHeight: 20,
-  },
-  deleteButton: {
-    marginTop: 20,
-  },
-  disabled: {
-    opacity: 0.5,
-  },
-});
+const getStyles = (themeColors) => {
+  const { contentContainer, inputLabel, input, errorText } = getAccountFormStyles(themeColors);
+  return StyleSheet.create({
+    contentContainer: { ...contentContainer, paddingBottom: 32 },
+    warningBox: {
+      backgroundColor: themeColors.dangerSoft,
+      padding: 16,
+      borderRadius: 12,
+      borderWidth: 1,
+      borderColor: themeColors.dangerColor + '4D',
+      marginBottom: 24,
+    },
+    warningTitle: {
+      ...TYPE.title,
+      color: themeColors.dangerColor,
+      marginBottom: 8,
+    },
+    warningText: {
+      fontSize: 14,
+      color: themeColors.textColor,
+      lineHeight: 20,
+    },
+    scopeText: {
+      fontSize: 13,
+      color: themeColors.textColor2,
+      lineHeight: 19,
+      marginTop: 10,
+    },
+    sectionTitle: {
+      ...TYPE.subtitle,
+      color: themeColors.textColor,
+      marginBottom: 6,
+    },
+    sectionDescription: {
+      fontSize: 14,
+      color: themeColors.textColor2,
+      lineHeight: 20,
+      marginBottom: 18,
+    },
+    inputLabel,
+    input: { ...input, marginBottom: 12 },
+    providerList: {
+      gap: 10,
+    },
+    appleButtonWrapper: {
+      height: CONTROL_HEIGHT.lg,
+      borderRadius: 12,
+      overflow: 'hidden',
+    },
+    nativeAppleButton: {
+      width: '100%',
+      height: CONTROL_HEIGHT.lg,
+    },
+    appleLoadingOverlay: {
+      height: CONTROL_HEIGHT.lg,
+      backgroundColor: themeColors.backgroundColor2,
+      borderWidth: 1,
+      borderColor: themeColors.borderColor,
+      borderRadius: 12,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    verifiedBox: {
+      backgroundColor: 'rgba(52, 199, 89, 0.12)',
+      borderColor: 'rgba(52, 199, 89, 0.35)',
+      borderWidth: 1,
+      borderRadius: 12,
+      padding: 12,
+      marginTop: 16,
+    },
+    verifiedText: {
+      color: '#2FA84F',
+      fontSize: 14,
+      fontWeight: '700',
+    },
+    errorText: {
+      color: errorText.color,
+      fontSize: errorText.fontSize,
+      marginTop: 14,
+      marginHorizontal: 4,
+      lineHeight: 20,
+    },
+    deleteButton: {
+      marginTop: 20,
+    },
+    disabled: {
+      opacity: 0.5,
+    },
+  });
+};

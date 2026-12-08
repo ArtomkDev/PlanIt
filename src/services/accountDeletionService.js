@@ -92,14 +92,38 @@ const deleteUserSubcollection = (userId, collectionName) =>
     ),
   );
 
-const deleteOwnedShares = (userId) =>
-  deleteQueryInBatches(() =>
-    query(
-      collection(db, "shared_schedules"),
-      where("ownerId", "==", userId),
-      limit(FIRESTORE_DELETE_BATCH_SIZE),
-    ),
-  );
+const PUBLIC_SHARE_DELETE_BATCH_SIZE = 10;
+
+const deleteOwnedShares = async (userId) => {
+  let deletedCount = 0;
+
+  while (true) {
+    const snapshot = await getDocsFromServer(
+      query(
+        collection(db, "shared_schedules"),
+        where("ownerId", "==", userId),
+        // Each public projection delete triggers one get() in Firestore rules (max 20 per batch).
+        limit(PUBLIC_SHARE_DELETE_BATCH_SIZE),
+      ),
+    );
+    if (snapshot.empty) {
+      return deletedCount;
+    }
+
+    const batch = writeBatch(db);
+    snapshot.docs.forEach((snapshotDoc) => {
+      if (snapshotDoc.data?.()?.publicProjection === true) {
+        const shareCode = snapshotDoc.id || snapshotDoc.ref?.path?.split("/").pop();
+        if (shareCode) {
+          batch.delete(doc(db, "public_shared_schedules", shareCode));
+        }
+      }
+      batch.delete(snapshotDoc.ref);
+    });
+    await batch.commit();
+    deletedCount += snapshot.size;
+  }
+};
 
 const ensureDeletionTombstone = async (userId, serverManaged = false, receiptId = null) => {
   const tombstoneReference = doc(db, "deleted_accounts", userId);

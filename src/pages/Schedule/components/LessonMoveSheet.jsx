@@ -6,6 +6,7 @@ import BottomSheet, { SheetScrollView } from '../../../components/ui/BottomSheet
 import CloseButton from '../../../components/ui/CloseButton';
 import AppButton from '../../../components/ui/AppButton';
 import AppDateTimePicker from '../../../components/ui/AppDateTimePicker';
+import { dateToTimeString, timeStringToDate } from '../../../components/ui/TimeFieldPicker';
 import WebTimePicker from '../../../components/ui/WebTimePicker';
 import TabSwitcher from '../../../components/ui/TabSwitcher';
 import SettingsGroup from '../../../components/ui/SettingsKit/SettingsGroup';
@@ -16,12 +17,12 @@ import { getLessonSeriesContext } from '../../../utils/lessonRecurrence';
 import { planLessonMove } from '../../../utils/scheduleLessonMove';
 import { t } from '../../../utils/i18n';
 import useWindowClass from '../../../hooks/useWindowClass';
-import { isWindowAtLeast } from '../../../config/layoutMetrics';
+import { getFittedSheetSnapPoints, getSafeBottomPadding, isWindowAtLeast, SHEET_HANDLE_HEIGHT } from '../../../config/layoutMetrics';
 import { SURFACE } from '../../../config/uiTokens';
 import LessonScopeSelector from './LessonScopeSelector';
 import WeekdayChoice from './WeekdayChoice';
 
-export default function LessonMoveSheet({ draft, schedule, themeColors, lang, onClose, onMove }) {
+export default function LessonMoveSheet({ draft, schedule, themeColors, lang, onClose, onMove, onSwap }) {
   const { source } = draft;
   const [date, setDate] = useState(draft.date || source.date);
   const originalTarget = source.lesson.slotNumber != null ? { slotNumber: source.lesson.slotNumber }
@@ -40,7 +41,7 @@ export default function LessonMoveSheet({ draft, schedule, themeColors, lang, on
   const [slotsVisible, setSlotsVisible] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const insets = useSafeAreaInsets();
-  const { windowClass, supportsWideLayout } = useWindowClass();
+  const { height: windowHeight, windowClass, supportsWideLayout } = useWindowClass();
   const split = supportsWideLayout && isWindowAtLeast(windowClass, 'expanded');
   const submissionStarted = useRef(false);
   const weekNumber = calculateScheduleWeek(schedule, source.date);
@@ -53,11 +54,26 @@ export default function LessonMoveSheet({ draft, schedule, themeColors, lang, on
   const targetTime = target.slotNumber != null ? slots.find(slot => slot.number === target.slotNumber)
     : { start: target.startTime, end: target.endTime };
   const dateLabel = `${date.toLocaleDateString(t('locale', lang), { weekday: 'long' })} · ${t('common.week', lang, { week: calculateScheduleWeek(schedule, date) })}`;
+  const canSwap = Boolean(onSwap && plan.swapPartner);
   const submit = () => {
     if (submissionStarted.current || (plan.status !== 'available' && !plan.canOverlap)) return;
     submissionStarted.current = true;
     setSubmitting(true);
     if (onMove(source, date, target, scope, plan.canOverlap ? 'overlap' : undefined) === false) {
+      submissionStarted.current = false;
+      setSubmitting(false);
+    }
+  };
+  const submitSwap = async () => {
+    if (submissionStarted.current || !canSwap) return;
+    submissionStarted.current = true;
+    setSubmitting(true);
+    try {
+      if (await onSwap(source, plan.swapPartner) === false) {
+        submissionStarted.current = false;
+        setSubmitting(false);
+      }
+    } catch {
       submissionStarted.current = false;
       setSubmitting(false);
     }
@@ -73,16 +89,15 @@ export default function LessonMoveSheet({ draft, schedule, themeColors, lang, on
       <WebTimePicker label={label} value={value} lang={lang} themeColors={themeColors} invalid={timeError}
         onChange={(time) => setCustomTime(previous => ({ ...previous, [field]: time }))} />
     </View>;
-    const dateValue = new Date();
-    const [hours, minutes] = value.split(':').map(Number);
-    dateValue.setHours(hours, minutes, 0, 0);
     return <View key={field}>
       <SettingsRow label={label} value={value} onPress={() => setPickerField(pickerField === field ? null : field)} themeColors={themeColors} />
-      {pickerField === field && <AppDateTimePicker value={dateValue} mode="time" is24Hour display={Platform.OS === 'ios' ? 'spinner' : 'default'}
+      {pickerField === field && <AppDateTimePicker value={timeStringToDate(value)} mode="time" is24Hour display={Platform.OS === 'ios' ? 'spinner' : 'default'}
         style={{ height: 160 }} onChange={(event, selected) => {
           if (Platform.OS === 'android') setPickerField(null);
-          if (selected && event.type !== 'dismissed') setCustomTime(previous => ({ ...previous,
-            [field]: `${String(selected.getHours()).padStart(2, '0')}:${String(selected.getMinutes()).padStart(2, '0')}` }));
+          const time = dateToTimeString(selected);
+          if (time !== null && event.type !== 'dismissed' && (Platform.OS !== 'android' || event.type === 'set')) {
+            setCustomTime(previous => ({ ...previous, [field]: time }));
+          }
         }} />}
     </View>;
   };
@@ -97,8 +112,21 @@ export default function LessonMoveSheet({ draft, schedule, themeColors, lang, on
       {t(plan.canOverlap ? 'schedule.scope.move_overlap_hint' : plan.status === 'source' ? 'schedule.scope.same_place' : 'schedule.scope.move_blocked', lang)}
     </Text>}
   </SettingsGroup>;
+  const footerBottomPadding = split ? 16 : getSafeBottomPadding(insets.bottom, 16, 10);
+  const phoneSizing = getFittedSheetSnapPoints({
+    contentHeight: SHEET_HANDLE_HEIGHT + 476 + (context.selection.weeks.length > 1 ? 86 : 0) + (slotsVisible ? 200 : 0) + (pickerField ? 170 : 0) + footerBottomPadding,
+    windowHeight,
+    topInset: insets.top,
+    minHeight: 420,
+    initialMaxRatio: 0.72,
+    expandedRatio: 0.92,
+    alwaysExpandable: true,
+  });
   return <>
-    <BottomSheet visible onClose={onClose} maxWidth={split ? SURFACE.dialogWidth.xl : SURFACE.dialogWidth.lg}
+    <BottomSheet visible onClose={onClose}
+      snapPoints={split ? ['48%', '90%'] : phoneSizing.snapPoints}
+      initialSnapIndex={split ? 1 : phoneSizing.initialSnapIndex}
+      maxWidth={split ? SURFACE.dialogWidth.xl : SURFACE.dialogWidth.lg}
       backgroundColor={themeColors.backgroundColor2} handleColor={themeColors.textColor3} accessibilityLabel={t('schedule.scope.move_title', lang)}
       header={<View style={{ flexDirection: 'row', alignItems: 'center', padding: 16, gap: 12 }}>
         <View style={{ flex: 1 }}>
@@ -138,11 +166,31 @@ export default function LessonMoveSheet({ draft, schedule, themeColors, lang, on
       {split && <SheetScrollView testID="lesson-move-preview" style={[styles.column, { borderLeftWidth: StyleSheet.hairlineWidth, borderLeftColor: themeColors.borderColor }]}
         contentContainerStyle={styles.scrollContent}>{preview}</SheetScrollView>}
       </View>
-      <View style={[styles.footer, { paddingBottom: Math.max(16, insets.bottom), borderTopColor: themeColors.borderColor }]}>
+      <View style={[styles.footer, { paddingBottom: footerBottomPadding, borderTopColor: themeColors.borderColor }]}>
         {/* The scope choice above already explains the cycle. */}
         {cycle && context.selection.weeks.length <= 1 && <Text style={[styles.cycleHint, { color: themeColors.textColor2 }]}>{t('schedule.scope.cycle_hint', lang)}</Text>}
-        <AppButton fullWidth={!split} label={t(plan.canOverlap ? 'schedule.scope.move_anyway' : 'schedule.lesson_viewer.move', lang)} themeColors={themeColors}
-          style={split ? styles.wideAction : undefined} disabled={(plan.status !== 'available' && !plan.canOverlap) || submitting} onPress={submit} />
+        {canSwap ? (
+          <View style={[styles.footerActions, split && styles.wideActions]}>
+            <AppButton
+              variant="secondary"
+              label={t('schedule.scope.move_anyway', lang)}
+              themeColors={themeColors}
+              style={styles.footerActionButton}
+              disabled={submitting}
+              onPress={submit}
+            />
+            <AppButton
+              label={t('schedule.lesson_editor.slot_swap', lang)}
+              themeColors={themeColors}
+              style={styles.footerActionButton}
+              disabled={submitting}
+              onPress={submitSwap}
+            />
+          </View>
+        ) : (
+          <AppButton fullWidth={!split} label={t(plan.canOverlap ? 'schedule.scope.move_anyway' : 'schedule.lesson_viewer.move', lang)} themeColors={themeColors}
+            style={split ? styles.wideAction : undefined} disabled={(plan.status !== 'available' && !plan.canOverlap) || submitting} onPress={submit} />
+        )}
       </View>
     </BottomSheet>
     {calendarVisible && <CalendarSheet visible currentDate={date} customSchedule={schedule} onClose={() => setCalendarVisible(false)}
@@ -161,6 +209,9 @@ const styles = StyleSheet.create({
   previewLine: { padding: 16, fontSize: 14, lineHeight: 21 },
   message: { padding: 12, fontSize: 14, lineHeight: 20 },
   footer: { padding: 16, borderTopWidth: 1, alignItems: 'flex-end' },
+  footerActions: { flexDirection: 'row', gap: 10, alignSelf: 'stretch' },
+  wideActions: { alignSelf: 'flex-end', minWidth: 320 },
+  footerActionButton: { flex: 1 },
   cycleHint: { alignSelf: 'stretch', fontSize: 13, lineHeight: 18, marginBottom: 8 },
   wideAction: { minWidth: 260, alignSelf: 'flex-end' },
 });

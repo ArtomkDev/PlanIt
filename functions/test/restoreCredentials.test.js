@@ -12,12 +12,13 @@ import {
 import { isoCBOR } from '@simplewebauthn/server/helpers';
 
 import website from '../src/website.generated.cjs';
+import { getClientIp } from '../src/httpUtils.js';
 
 const source = fs.readFileSync(new URL('../src/restoreCredentials.js', import.meta.url), 'utf8');
 const RP_ID = 'planitflow.com';
-const DEV_ORIGIN = 'android:apk-key-hash:'
-  + Buffer.from('C2428ECFD76A86EC5E9570ECAFEC70EE366AE23A59AEA4238F82D4C56A46F616', 'hex')
-    .toString('base64url');
+const originForCert = cert => 'android:apk-key-hash:' + Buffer.from(cert.replaceAll(':', ''), 'hex').toString('base64url');
+const DEV_ORIGIN = originForCert('C2428ECFD76A86EC5E9570ECAFEC70EE366AE23A59AEA4238F82D4C56A46F616');
+const PLAY_ORIGIN = originForCert('8814E0C818358557C2BD12829FA411B6E1F2E507382B7DD20B4E4ED6B6BEDA5E');
 const DEVICE_ID = 'installation-0001';
 
 const createFirestore = () => {
@@ -59,7 +60,7 @@ const createFirestore = () => {
   };
 };
 
-const loadEndpoint = (project = 'planitflow-dev') => {
+const loadEndpoint = (project = 'planitflow-dev', signingCerts) => {
   let handler;
   const db = createFirestore();
   const user = { uid: 'user-1', disabled: false, emailVerified: true };
@@ -89,9 +90,10 @@ const loadEndpoint = (project = 'planitflow-dev') => {
     URL,
     Uint8Array,
     Promise,
-    process: { env: { GCLOUD_PROJECT: project } },
+    process: { env: { GCLOUD_PROJECT: project, RESTORE_CREDENTIAL_SIGNING_CERTS: signingCerts } },
     console: { error: () => {} },
     createHash,
+    getClientIp,
     website,
     getAuth: () => auth,
     getFirestore: () => db,
@@ -128,7 +130,7 @@ const loadEndpoint = (project = 'planitflow-dev') => {
   return { call, db, users, claims };
 };
 
-const createAuthenticator = () => {
+const createAuthenticator = (signingOrigin = DEV_ORIGIN) => {
   const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
   const jwk = publicKey.export({ format: 'jwk' });
   const credentialId = Buffer.from(`restore-key-${Math.random()}`);
@@ -139,7 +141,7 @@ const createAuthenticator = () => {
 
   return {
     id: credentialId.toString('base64url'),
-    register(options, { origin = DEV_ORIGIN } = {}) {
+    register(options, { origin = signingOrigin } = {}) {
       const coseKey = isoCBOR.encode(new Map([
         [1, 2], [3, -7], [-1, 1],
         [-2, Buffer.from(jwk.x, 'base64url')],
@@ -170,7 +172,7 @@ const createAuthenticator = () => {
       const counterBytes = Buffer.alloc(4);
       counterBytes.writeUInt32BE(counter);
       const authenticatorData = Buffer.concat([rpIdHash, Buffer.from([0x00]), counterBytes]);
-      const clientDataJSON = clientData('webauthn.get', options.challenge, DEV_ORIGIN);
+      const clientDataJSON = clientData('webauthn.get', options.challenge, signingOrigin);
       const signature = sign('sha256', Buffer.concat([
         authenticatorData,
         createHash('sha256').update(Buffer.from(clientDataJSON, 'base64url')).digest(),
@@ -366,4 +368,79 @@ test('production enrollment accepts only the production signing origin', async (
   const endpoint = loadEndpoint('planit-hub');
   const result = await register(endpoint, createAuthenticator());
   assert.deepEqual([result.statusCode, result.body.error], [400, 'restore_credential_invalid']);
+});
+
+test('monthly credential renewal requires proof of possession of the active key after the initial sign-in window', async () => {
+  const endpoint = loadEndpoint();
+  const initial = createAuthenticator();
+  const renewed = createAuthenticator();
+  assert.equal((await register(endpoint, initial)).statusCode, 200);
+
+  const oldAuthTime = Math.floor(Date.now() / 1000) - 31 * 24 * 60 * 60;
+  endpoint.claims.set('user-1', { auth_time: oldAuthTime });
+
+  const withoutAssertion = await endpoint.call(
+    { action: 'registrationOptions', deviceId: DEVICE_ID },
+    'token-user-1',
+  );
+  assert.deepEqual([withoutAssertion.statusCode, withoutAssertion.body.error], [403, 'recent_sign_in_required']);
+
+  const authOptions = await endpoint.call({ action: 'authenticationOptions' });
+  assert.equal(authOptions.statusCode, 200);
+  const wrongDevice = await endpoint.call({
+    action: 'registrationOptions',
+    deviceId: 'installation-0002',
+    renewalAssertion: initial.assert(authOptions.body.options),
+  }, 'token-user-1');
+  assert.deepEqual([wrongDevice.statusCode, wrongDevice.body.error], [403, 'recent_sign_in_required']);
+
+  const renewalAuthOptions = await endpoint.call({ action: 'authenticationOptions' });
+  assert.equal(renewalAuthOptions.statusCode, 200);
+  const optionsResponse = await endpoint.call({
+    action: 'registrationOptions',
+    deviceId: DEVICE_ID,
+    renewalAssertion: initial.assert(renewalAuthOptions.body.options),
+  }, 'token-user-1');
+  assert.equal(optionsResponse.statusCode, 200);
+  const renewal = await endpoint.call({
+    action: 'register',
+    deviceId: DEVICE_ID,
+    response: renewed.register(optionsResponse.body.options),
+  }, 'token-user-1');
+  assert.equal(renewal.statusCode, 200);
+  assert.equal(endpoint.db.docs.get(`_internalRestoreCredentials/${renewed.id}`).enrolledAuthTime, oldAuthTime);
+  assert.deepEqual(credentialPaths(endpoint), [`_internalRestoreCredentials/${renewed.id}`]);
+});
+
+test('production accepts its Play cert and configured signing certs', async () => {
+  const releaseCert = 'a1:'.repeat(31) + 'a1';
+  const rotatedCert = 'b2'.repeat(32);
+  const endpoint = loadEndpoint('planit-hub', ` ${releaseCert},invalid,${rotatedCert} `);
+  for (const origin of [PLAY_ORIGIN, originForCert(releaseCert), originForCert(rotatedCert)]) {
+    const authenticator = createAuthenticator(origin);
+    assert.equal((await register(endpoint, authenticator)).statusCode, 200);
+    assert.equal((await restore(endpoint, authenticator)).statusCode, 200);
+  }
+  assert.equal((await register(endpoint, createAuthenticator())).statusCode, 400);
+});
+
+test('monthly renewal rejects a key enrolled before Firebase Auth revoked tokens', async () => {
+  const endpoint = loadEndpoint();
+  const authenticator = createAuthenticator();
+  const now = Math.floor(Date.now() / 1000);
+  const day = 24 * 60 * 60;
+  assert.equal((await register(endpoint, authenticator)).statusCode, 200);
+  const stored = endpoint.db.docs.get(`_internalRestoreCredentials/${authenticator.id}`);
+  stored.enrolledAuthTime = now - 40 * day;
+  endpoint.users.get('user-1').tokensValidAfterTime = new Date((now - 35 * day) * 1000).toISOString();
+  endpoint.claims.set('user-1', { auth_time: now - 31 * day });
+
+  const { body: { options } } = await endpoint.call({ action: 'authenticationOptions' });
+  const renewal = await endpoint.call({
+    action: 'registrationOptions',
+    deviceId: DEVICE_ID,
+    renewalAssertion: authenticator.assert(options),
+  }, 'token-user-1');
+  assert.deepEqual([renewal.statusCode, renewal.body.error], [403, 'recent_sign_in_required']);
+  assert.equal(endpoint.db.docs.get(`_internalRestoreCredentials/${authenticator.id}`).lastUsedAt, undefined);
 });
