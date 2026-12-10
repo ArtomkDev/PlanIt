@@ -51,6 +51,7 @@ function mount(os = 'ios', language = 'uk') {
   const mocks = {
     'react-native': native,
     './MorphingLoader': 'Loader',
+    './AppGlass': { __esModule: true, default: props => React.createElement('AppGlass', props, props.children) },
     '../../utils/haptics': { triggerHaptic: name => haptics.push(name) },
     '../../context/ScheduleProvider': { useScheduleData: () => ({ lang: language }) },
     'phosphor-react-native': { X: 'CloseIcon' },
@@ -380,4 +381,52 @@ test('IconButton takes a context color for the tinted wash and the plain icon', 
   const resting = flat(tree.root.findByType('Pressable').props.style({}));
   assert.equal(resting.borderWidth, 1);
   assert.equal(tree.root.findByType('Tag').props.color, '#0D9488');
+});
+
+test('AppButton and IconButton glass variant renders interactive iOS glass with scale press feedback and falls back cleanly off iOS', async t => {
+  const colors = themes.getColors('dark', 'blue');
+  const mountWithGlass = os => {
+    const glassProps = [];
+    const native = {
+      Platform: { OS: os },
+      StyleSheet: { create: styles => styles, hairlineWidth: 1, absoluteFill: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 } },
+      View: 'View',
+      Text: 'Text',
+      Pressable: React.forwardRef((props, ref) => React.createElement('Pressable', { ...props, ref }, props.children)),
+    };
+    const mocks = {
+      'react-native': native,
+      './MorphingLoader': 'Loader',
+      './AppGlass': { __esModule: true, default: props => { glassProps.push(props); return React.createElement('AppGlass', props); } },
+      '../../utils/haptics': { triggerHaptic() {} },
+      '../../context/ScheduleProvider': { useScheduleData: () => ({ lang: 'en' }) },
+    };
+    return {
+      glassProps,
+      AppButton: load('src/components/ui/AppButton.jsx', mocks).default,
+      IconButton: load('src/components/ui/IconButton.jsx', mocks).default,
+    };
+  };
+
+  const ios = mountWithGlass('ios');
+  const btnTree = await render(t, React.createElement(ios.AppButton, { label: 'Filter', variant: 'glass', themeColors: colors, onPress() {} }));
+  const btn = btnTree.root.findByType('Pressable');
+  assert.equal(flat(btn.props.style({})).backgroundColor, 'transparent');
+  assert.equal(flat(btn.props.style({})).borderRadius, RADIUS.pill);
+  assert.deepEqual(flat(btn.props.style({ pressed: true })).transform, [{ scale: 0.97 }], 'glass press uses scale rather than dimming GlassView opacity');
+  assert.equal(flat(btn.props.style({ pressed: true })).opacity, undefined);
+  assert.equal(ios.glassProps[0].pointerEvents, 'none');
+  assert.equal(ios.glassProps[0].interactive, true);
+
+  const iconTree = await render(t, React.createElement(ios.IconButton, { icon: 'Gear', accessibilityLabel: 'Settings', variant: 'glass', themeColors: colors, onPress() {} }));
+  const iconBtn = iconTree.root.findByType('Pressable');
+  assert.equal(flat(iconBtn.props.style({})).backgroundColor, 'transparent');
+  assert.deepEqual(flat(iconBtn.props.style({ pressed: true })).transform, [{ scale: 0.94 }]);
+  assert.equal(flat(iconBtn.props.style({ pressed: true })).opacity, undefined);
+  assert.equal(ios.glassProps[1].pointerEvents, 'none');
+
+  const android = mountWithGlass('android');
+  const fallbackTree = await render(t, React.createElement(android.AppButton, { label: 'Filter', variant: 'glass', themeColors: colors, onPress() {} }));
+  assert.equal(android.glassProps.length, 0);
+  assert.equal(flat(fallbackTree.root.findByType('Pressable').props.style({})).backgroundColor, colors.backgroundColor3);
 });

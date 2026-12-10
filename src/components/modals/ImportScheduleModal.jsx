@@ -227,11 +227,11 @@ export default function ImportScheduleModal({ visible, onClose, initialCode = ""
     windowHeight: height,
     topInset: insets.top,
     minHeight: 320,
-    expandedRatio: 0.92,
+    initialMaxRatio: 1,
     alwaysExpandable: true,
   });
   const snapPoints = previewData
-    ? ["72%", "94%"]
+    ? ["72%", usesDialogs ? "94%" : "100%"]
     : compactDialog
       ? [FORM_DIALOG_HEIGHT]
       : phoneEntrySizing.snapPoints;

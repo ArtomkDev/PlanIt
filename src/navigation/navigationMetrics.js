@@ -25,8 +25,25 @@ const isExpoGo = () => (
   Constants.executionEnvironment === ExecutionEnvironment.StoreClient
 );
 
+const isNativeLiquidGlassDisabled = () => {
+  try {
+    const { requireOptionalNativeModule } = require('expo');
+    const mod = typeof requireOptionalNativeModule === 'function'
+      ? requireOptionalNativeModule('ExpoGlassEffect')
+      : null;
+    if (mod && mod.isLiquidGlassAvailable === false) return true;
+  } catch {
+    // Ignore when optional Expo native helper is absent in minimal test mocks.
+  }
+  return false;
+};
+
 export const isLiquidGlassNavigationSupported = () => (
-  Platform.OS === 'ios' && !Platform.isPad && !isExpoGo() && getIOSMajorVersion() >= 26
+  Platform.OS === 'ios'
+  && !Platform.isPad
+  && !isExpoGo()
+  && getIOSMajorVersion() >= 26
+  && !isNativeLiquidGlassDisabled()
 );
 
 export const getDefaultNavigationStyle = () => (
@@ -49,6 +66,30 @@ export const resolveNavigationStyle = (style, fallback = getDefaultNavigationSty
   }
 
   return fallback;
+};
+
+// On first launch on an iOS 26+ iPhone, default to Liquid Glass even when the user's
+// cloud profile carries an Android/Web style, without overwriting that cross-platform choice.
+export const resolveInitialDeviceNavigationStyle = (cloudStyle) => (
+  isLiquidGlassNavigationSupported()
+    ? LIQUID_GLASS_NAVIGATION_STYLE
+    : resolveNavigationStyle(cloudStyle)
+);
+
+export const resolveCloudNavigationStyle = (nextStyle, previousCloudStyle) => {
+  if (
+    nextStyle === LIQUID_GLASS_NAVIGATION_STYLE
+    && previousCloudStyle
+    && previousCloudStyle !== LIQUID_GLASS_NAVIGATION_STYLE
+  ) {
+    return previousCloudStyle;
+  }
+  return nextStyle;
+};
+
+export const usesFloatingBottomNavigation = (style) => {
+  const resolved = resolveNavigationStyle(style);
+  return resolved === 'floating' || resolved === LIQUID_GLASS_NAVIGATION_STYLE;
 };
 
 export const getNavigationPlacement = (windowClass, supportsWideLayout, sidebarPreference = 'auto') => {

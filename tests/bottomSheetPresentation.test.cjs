@@ -29,7 +29,7 @@ function load(relative, mocks) {
 const THEME = { borderColor: '#2D2D33', scrimColor: 'rgba(0,0,0,0.5)' };
 
 function runtime({
-  reduceMotion = false, platform = 'web', isPad = false, width = 390, height = 844, screen, insets = { top: 24, bottom: 16 }, manualAnimations = false, openingSheet = false,
+  reduceMotion = false, platform = 'web', isPad = false, width = 390, height = 844, screen, insets = { top: 24, bottom: 16 }, manualAnimations = false, openingSheet = false, sheetMotion,
 } = {}) {
   const modals = new Map();
   const nodes = new Map();
@@ -84,7 +84,10 @@ function runtime({
   const native = {
     View: 'View', ScrollView: 'ScrollView', FlatList: 'FlatList', Pressable: 'Pressable', Modal: DialogModal,
     Animated, Easing: { bezier: (...points) => points },
-    StyleSheet: { create: (styles) => styles, absoluteFill: { position: 'absolute' }, hairlineWidth: 1 },
+    StyleSheet: {
+      create: (styles) => styles, absoluteFill: { position: 'absolute' }, hairlineWidth: 1,
+      flatten: (style) => Object.assign({}, ...[style].flat(Infinity).filter(Boolean)),
+    },
     Platform: { OS: platform, isPad, select: (values) => values[platform] || values.default },
     useWindowDimensions: () => ({ width, height }),
     Dimensions: { get: () => screen || { width, height } },
@@ -105,10 +108,20 @@ function runtime({
     },
   };
   const gorhom = {
+    ANIMATION_SOURCE: { KEYBOARD: 'keyboard' },
     BottomSheetModalProvider: ({ children }) => children,
     BottomSheetBackdrop: 'Backdrop',
     BottomSheetHandle: 'Handle',
     useBottomSheetSpringConfigs: (config) => config,
+    useBottomSheetGestureHandlers: () => ({
+      handlePanGestureHandler: { handleOnStart: 'start', handleOnChange: 'change', handleOnEnd: 'end', handleOnFinalize: 'finalize' },
+    }),
+    useBottomSheetInternal: sheetMotion && (() => ({
+      animatedPosition: { get: () => sheetMotion.position },
+      animatedDetentsState: { get: () => sheetMotion.detents },
+      animatedAnimationState: { get: () => ({ source: sheetMotion.source }) },
+      isInTemporaryPosition: { get: () => sheetMotion.temporary },
+    })),
     BottomSheetModal: React.forwardRef((props, ref) => {
       const instance = React.useRef(null);
       if (!instance.current) {
@@ -126,8 +139,15 @@ function runtime({
       return React.createElement('Modal', props, props.children);
     }),
   };
+  const panCalls = [];
+  const pan = new Proxy({}, { get: (_, method) => (...args) => { panCalls.push([method, ...args]); return pan; } });
   const mocks = {
     'react-native': native,
+    'react-native-gesture-handler': {
+      Gesture: { Pan: () => pan },
+      GestureDetector: ({ gesture, children }) => React.createElement('GestureDetector', { gesture }, children),
+    },
+    './AppBlur': { BlurSurface: 'BlurSurface' },
     'react-native-reanimated': reanimated,
     '@gorhom/bottom-sheet': gorhom,
     'react-native-safe-area-context': { useSafeAreaInsets: () => insets },
@@ -138,7 +158,7 @@ function runtime({
     '../hooks/useWindowClass': load('src/hooks/useWindowClass.js', { 'react-native': native }),
   });
   const presence = load('src/hooks/usePresence.js', { 'react-native': native });
-  const Sheet = load('src/components/ui/BottomSheet.jsx', {
+  const sheetModule = load('src/components/ui/BottomSheet.jsx', {
     ...mocks,
     '../../context/BottomSheetPresentationContext': provider,
     '../../hooks/useAppTheme': () => ({ colors: THEME }),
@@ -147,9 +167,11 @@ function runtime({
     './DialogCard': load('src/components/ui/DialogCard.jsx', { 'react-native': native }),
     './Popover': load('src/components/ui/Popover.jsx', {
       react: React, 'react-native': native, '../../hooks/usePresence': presence,
+      'react-native-safe-area-context': { SafeAreaInsetsContext: React.createContext(insets) },
       '../../hooks/useReducedMotionPreference': () => reduceMotion,
     }),
-  }).default;
+  });
+  const Sheet = sheetModule.default;
   let renderer;
   let presentation;
   let renderedSheets = [];
@@ -159,6 +181,9 @@ function runtime({
   }
   return {
     modals,
+    panCalls,
+    SheetScrollView: sheetModule.SheetScrollView,
+    root: () => renderer.root,
     modalNames: () => renderer.root.findAllByType('Modal').map(node => node.props.name),
     nodes,
     animations,
@@ -246,6 +271,39 @@ test('background follows the drag, clamps overshoot, and restores after dismissa
   assert.equal(app.scene().pointerEvents, 'auto');
   assert.equal(app.scene().accessibilityElementsHidden, false);
   assert.equal(app.scene().inert, false);
+});
+
+test('dragging above the highest stop reveals more sheet content at the bottom', async (t) => {
+  const motion = { position: 40, detents: {} };
+  const app = runtime({ platform: 'ios', sheetMotion: motion });
+  t.after(() => app.cleanup());
+  await app.render([{ testID: 'editor' }]);
+  const viewport = app.root().findByType('Modal').findByType('AnimatedScene');
+  const viewportMargin = () => viewport.props.style[1].read().marginBottom;
+
+  assert.equal(viewportMargin(), 0, 'detents have yet to be measured');
+  assert.equal(viewport.findByProps({ testID: 'editor' }).type, 'View');
+  motion.detents = { detents: [320, 72], highestDetentPosition: 72 };
+  assert.equal(viewportMargin(), -32, 'the content grows by the distance pulled beyond the highest stop');
+  motion.position = 72;
+  assert.equal(viewportMargin(), 0, 'the viewport returns to its regular height at the highest stop');
+  motion.position = 200;
+  assert.equal(viewportMargin(), 128, 'the viewport shrinks between stops');
+  motion.position = 780;
+  assert.equal(viewportMargin(), 248, 'dragging down to dismiss keeps the lowest stop’s viewport height');
+
+  motion.detents = { detents: [72], highestDetentPosition: 72 };
+  motion.position = 40;
+  assert.equal(viewportMargin(), -32, 'single-stop sheets also reveal more content');
+  motion.position = 780;
+  assert.equal(viewportMargin(), 0, 'single-stop sheets keep their content height while closing');
+
+  motion.position = 0;
+  motion.temporary = true;
+  assert.equal(viewportMargin(), 0, 'the keyboard can lift the sheet without expanding the viewport');
+  motion.temporary = false;
+  motion.source = 'keyboard';
+  assert.equal(viewportMargin(), 0, 'the viewport does not expand during keyboard restoration');
 });
 
 test('closing or unmounting a nested sheet keeps the underlying sheet depth', async (t) => {
@@ -382,6 +440,37 @@ test('the header belongs to the drag handle on phones', async (t) => {
   assert.ok(modal.props.handleComponent({}).props.children.includes(header));
   assert.equal(modal.props.enablePanDownToClose, true);
   assert.equal(app.dialogs().length, 0);
+});
+
+test('a floating header lies over the content on a blurred surface and still drags the sheet', async (t) => {
+  const app = runtime({ platform: 'ios', sheetMotion: { position: 0, detents: [0], source: null, temporary: false } });
+  t.after(() => app.cleanup());
+  const header = React.createElement('EditorHeader');
+  const children = React.createElement(React.Fragment, null,
+    React.createElement(app.SheetScrollView, { underHeader: true, testID: 'form', contentContainerStyle: { padding: 16 } }),
+    React.createElement(app.SheetScrollView, { testID: 'plain' }));
+  await app.render([{ testID: 'editor', header, floatingHeader: true, children }]);
+  assert.equal(app.root().findByType('Modal').props.handleComponent, null);
+  const floating = app.root().findAll(node => node.type === 'View' && node.props.onLayout).at(-1);
+  assert.ok(floating.findByType('EditorHeader'));
+  assert.equal(floating.findByType('BlurSurface').props.pointerEvents, 'none');
+  const corners = Object.assign({}, ...floating.props.style.flat(Infinity).filter(Boolean));
+  assert.deepEqual([corners.overflow, corners.borderTopLeftRadius, corners.borderTopRightRadius, corners.borderCurve], ['hidden', 34, 34, 'continuous'],
+    'the blurred header is clipped to the sheet corners, not the drag handle ones');
+  assert.deepEqual(app.panCalls.filter(([method]) => method.startsWith('on')).slice(0, 4).map(([method, handler]) => [method, handler]),
+    [['onStart', 'start'], ['onChange', 'change'], ['onEnd', 'end'], ['onFinalize', 'finalize']]);
+  await act(async () => floating.props.onLayout({ nativeEvent: { layout: { height: 120.4 } } }));
+  const content = app.root().findAll(node => node.type === 'View' && node.props.testID === 'editor')[0];
+  assert.equal(content.props.style[1].paddingTop, 121, 'content that does not opt in starts below the header');
+  const contentCorners = Object.assign({}, ...content.props.style.flat(Infinity).filter(Boolean));
+  assert.deepEqual([contentCorners.overflow, contentCorners.borderTopLeftRadius, contentCorners.borderTopRightRadius], ['hidden', 34, 34],
+    'content reaching the sheet top is clipped to its rounded corners');
+  const form = app.root().findAll(node => node.type === 'ScrollView' && node.props.testID === 'form')[0];
+  assert.equal(form.props.style[1].marginTop, -121);
+  assert.equal(form.props.contentContainerStyle[1].paddingTop, 137);
+  assert.deepEqual(form.props.scrollIndicatorInsets, { top: 121 });
+  const plain = app.root().findAll(node => node.type === 'ScrollView' && node.props.testID === 'plain')[0];
+  assert.equal(plain.props.scrollIndicatorInsets, undefined);
 });
 
 test('wide web windows show sheets as centered dialogs over a still page', async (t) => {
@@ -922,9 +1011,13 @@ test('scaled background clears the status bar on every iOS and Android device an
 test('growing snapPoints retries snapToIndex on the next frame if Gorhom detents have not updated yet', async (t) => {
   const app = runtime({ platform: 'ios', width: 393, height: 852, insets: { top: 59, bottom: 34 } });
   t.after(() => app.cleanup());
-  await app.render([{ testID: 'editor', visible: true, snapPoints: [364], initialSnapIndex: 0 }]);
-  await app.frame();
+  await app.render([{ testID: 'editor', visible: true, snapPoints: ['62%', '100%'], initialSnapIndex: 1 }]);
   const modal = app.modals.get('editor');
+  assert.equal(modal.props.index, 1, 'a fresh editor opens at the expanded stop');
+  await app.render([{ testID: 'editor', visible: true, snapPoints: [364], initialSnapIndex: 0 }]);
+  assert.equal(modal.props.index, 0, 'the opening prop clamps when the second stop disappears');
+  await app.frame();
+  modal.snaps.length = 0;
   let failOnce = true;
   const originalSnap = modal.snapToIndex.bind(modal);
   modal.snapToIndex = (index) => {
@@ -935,7 +1028,8 @@ test('growing snapPoints retries snapToIndex on the next frame if Gorhom detents
     originalSnap(index);
   };
 
-  await app.render([{ testID: 'editor', visible: true, snapPoints: ['62%', '92%'], initialSnapIndex: 1 }]);
+  await app.render([{ testID: 'editor', visible: true, snapPoints: ['62%', '100%'], initialSnapIndex: 1 }]);
+  assert.equal(modal.props.index, 0, 'the opening prop cannot jump ahead of Gorhom’s detents');
   await app.frame();
   assert.deepEqual(modal.snaps, [], 'first frame absorbs the transient Gorhom detents lag');
   await app.frame();
@@ -949,4 +1043,21 @@ test('getSafeBottomPadding clears home indicators and gesture bars without bloat
   assert.equal(getSafeBottomPadding(34, 16, 10), 44, 'iPhone Home Indicator gets 10 px breathing room above the 34 px safe zone');
   assert.equal(getSafeBottomPadding(48, 16, 10), 58, 'Android 3-button nav bar stays clear');
   assert.equal(getSafeBottomPadding(34, 20, 16), 50, 'scrollable lists rest comfortably above the safe zone');
+});
+
+test('a sheet opens high enough for content that fits within the phone safe area', () => {
+  const { getFittedSheetSnapPoints } = load('src/config/layoutMetrics.js', {});
+  const size = { windowHeight: 844, topInset: 48 };
+  assert.deepEqual(getFittedSheetSnapPoints({ ...size, contentHeight: 640, alwaysExpandable: true }), {
+    snapPoints: [640, 784], initialSnapIndex: 0,
+  });
+  assert.deepEqual(getFittedSheetSnapPoints({ ...size, contentHeight: 763.2, alwaysExpandable: true }), {
+    snapPoints: [764], initialSnapIndex: 0,
+  });
+  assert.deepEqual(getFittedSheetSnapPoints({ ...size, contentHeight: 900, initialMaxRatio: 1 }), {
+    snapPoints: [784], initialSnapIndex: 0,
+  });
+  assert.deepEqual(getFittedSheetSnapPoints({ windowHeight: 240, topInset: 24, contentHeight: 500 }), {
+    snapPoints: [204], initialSnapIndex: 0,
+  });
 });

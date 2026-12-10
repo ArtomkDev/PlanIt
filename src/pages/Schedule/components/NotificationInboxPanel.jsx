@@ -33,6 +33,7 @@ import { useScheduleData } from "../../../context/ScheduleProvider";
 import useNotifications from "../../../hooks/useNotifications";
 import useReducedMotionPreference from "../../../hooks/useReducedMotionPreference";
 import AppButton from "../../../components/ui/AppButton";
+import EdgeGradientScrim from "../../../components/ui/EdgeGradientScrim";
 import IconButton from "../../../components/ui/IconButton";
 import MorphingLoader from "../../../components/ui/MorphingLoader";
 import TabSwitcher from "../../../components/ui/TabSwitcher";
@@ -312,6 +313,9 @@ export default function NotificationInboxPanel({ backgroundColor, compact = fals
   const topPadding = compact ? SPACE.md : Math.max(insets.top, 8) + 8;
   const sidePadding = compact ? SPACE.lg : 24;
   const leadingPadding = compact ? sidePadding : drawerContentInset + 24;
+  const isIosDrawer = Platform.OS === "ios" && !compact;
+  const useIosEdgeFade = isIosDrawer && (global?.blur ?? true);
+  const [headerHeight, setHeaderHeight] = useState(() => topPadding + 138);
 
   const filters = useMemo(() => [
     { id: "all", label: t("settings.notifications.filter_all", lang) },
@@ -458,8 +462,8 @@ export default function NotificationInboxPanel({ backgroundColor, compact = fals
     )
   ), [emptyKey, lang, loading, notifications.length, themeColors.textColor2]);
 
-  return (
-    <View style={[styles.container, { backgroundColor: resolvedBackgroundColor }]}>
+  const headerContent = (
+    <>
       <View
         style={[
           styles.topBar,
@@ -504,6 +508,7 @@ export default function NotificationInboxPanel({ backgroundColor, compact = fals
           <IconButton
             icon={GearSix}
             iconSize={21}
+            variant={isIosDrawer ? "glass" : "plain"}
             themeColors={themeColors}
             accessibilityLabel={t("settings.notifications.settings_title", lang)}
             tooltip={t("settings.notifications.settings_title", lang)}
@@ -541,32 +546,86 @@ export default function NotificationInboxPanel({ backgroundColor, compact = fals
           </Text>
         </Pressable>
       </View>
+    </>
+  );
 
-      <SectionList
-        sections={sections}
-        keyExtractor={getNotificationKey}
-        renderItem={renderNotificationItem}
-        renderSectionHeader={renderSectionHeader}
-        ItemSeparatorComponent={NotificationSeparator}
-        ListEmptyComponent={listEmptyComponent}
-        extraData={listExtraData}
-        stickySectionHeadersEnabled={false}
-        initialNumToRender={10}
-        maxToRenderPerBatch={8}
-        windowSize={7}
-        style={styles.list}
-        contentContainerStyle={[
-          styles.content,
-          sections.length === 0 && styles.emptyContent,
-          {
-            paddingLeft: leadingPadding,
-            paddingRight: sidePadding,
-            paddingBottom: compact ? 20 : getSafeBottomPadding(insets.bottom, 24, 16),
-          },
-        ]}
-        keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}
-      />
+  const list = (
+    <SectionList
+      sections={sections}
+      keyExtractor={getNotificationKey}
+      renderItem={renderNotificationItem}
+      renderSectionHeader={renderSectionHeader}
+      ItemSeparatorComponent={NotificationSeparator}
+      ListEmptyComponent={listEmptyComponent}
+      extraData={listExtraData}
+      stickySectionHeadersEnabled={false}
+      initialNumToRender={10}
+      maxToRenderPerBatch={8}
+      windowSize={7}
+      style={styles.list}
+      contentContainerStyle={[
+        styles.content,
+        sections.length === 0 && styles.emptyContent,
+        {
+          paddingTop: isIosDrawer ? headerHeight : 4,
+          paddingLeft: leadingPadding,
+          paddingRight: sidePadding,
+          paddingBottom: compact
+            ? 20
+            : isIosDrawer
+              ? getSafeBottomPadding(insets.bottom, 28, 28)
+              : getSafeBottomPadding(insets.bottom, 24, 16),
+        },
+      ]}
+      keyboardShouldPersistTaps="handled"
+      showsVerticalScrollIndicator={false}
+    />
+  );
+
+  return (
+    <View style={[styles.container, { backgroundColor: resolvedBackgroundColor }]}>
+      {isIosDrawer ? (
+        <>
+          {list}
+          <View
+            pointerEvents="box-none"
+            style={[
+              styles.iosFloatingHeader,
+              !useIosEdgeFade && { backgroundColor: themeColors.backgroundColor },
+            ]}
+            onLayout={(event) => {
+              const nextHeight = Math.ceil(event.nativeEvent.layout.height);
+              if (nextHeight > 0 && Math.abs(nextHeight - headerHeight) > 1) {
+                setHeaderHeight(nextHeight);
+              }
+            }}
+          >
+            {useIosEdgeFade && (
+              <EdgeGradientScrim
+                edge="top"
+                color={themeColors.backgroundColor}
+                height={headerHeight + 28}
+                intensity="header"
+              />
+            )}
+            {headerContent}
+          </View>
+          {useIosEdgeFade && (
+            <EdgeGradientScrim
+              edge="bottom"
+              color={themeColors.backgroundColor}
+              height={Math.max(insets.bottom, 16) + 36}
+              intensity="medium"
+              style={styles.iosBottomFade}
+            />
+          )}
+        </>
+      ) : (
+        <>
+          {headerContent}
+          {list}
+        </>
+      )}
     </View>
   );
 }
@@ -574,6 +633,17 @@ export default function NotificationInboxPanel({ backgroundColor, compact = fals
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+    position: "relative",
+  },
+  iosFloatingHeader: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    zIndex: 10,
+  },
+  iosBottomFade: {
+    zIndex: 10,
   },
   topBar: {
     minHeight: 70,

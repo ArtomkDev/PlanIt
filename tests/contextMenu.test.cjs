@@ -15,11 +15,11 @@ function loadMenu(platform) {
   const mocks = {
     react: React,
     'react-native': {
-      Platform: { OS: platform }, View: 'View', StyleSheet: { create: value => value },
+      Platform: { OS: platform }, ScrollView: 'ScrollView', View: 'View', StyleSheet: { create: value => value },
     },
     '../../config/uiTokens': require('../src/config/uiTokens.js'),
     './MenuItem': 'MenuItem',
-    './Popover': 'Popover',
+    './Popover': ({ children, ...props }) => React.createElement('Popover', props, children({ height: props.height })),
   };
   mod.require = name => {
     assert.ok(name in mocks, name);

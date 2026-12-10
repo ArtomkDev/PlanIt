@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from "react";
-import { Platform, StyleSheet, View } from "react-native";
+import { Platform, ScrollView, StyleSheet, View } from "react-native";
 import { CONTROL_HEIGHT, SURFACE } from "../../config/uiTokens";
 import MenuItem from "./MenuItem";
 import Popover from "./Popover";
@@ -51,43 +51,53 @@ export default function ContextMenu({ visible, anchor, items, onClose, themeColo
     event.preventDefault();
     moveFocus(event, event.key === "ArrowDown" ? 1 : -1);
   };
+  const isWeb = Platform.OS === "web";
+  const menuHeight = shown.items.length * ITEM_HEIGHT + MENU_PADDING * 2;
+  const rows = shown.items.map((item) => {
+    const Icon = item.icon;
+    return (
+      <MenuItem
+        key={item.key}
+        accessibilityRole="menuitem"
+        label={item.label}
+        danger={item.destructive}
+        themeColors={themeColors}
+        onPress={() => choose(item)}
+        renderIcon={Icon && (({ color, size }) => <Icon size={size} color={color} />)}
+      />
+    );
+  });
 
   return (
     <Popover
       visible={visible}
       anchor={anchor}
       width={MENU_WIDTH}
-      height={shown.items.length * ITEM_HEIGHT + MENU_PADDING * 2}
+      height={menuHeight}
       onClose={onClose}
       onDismiss={runPendingAction}
       themeColors={themeColors}
       accessibilityLabel={shown.accessibilityLabel}
     >
-      <View
-        role="menu"
-        aria-label={shown.accessibilityLabel}
-        style={styles.menu}
-        onKeyDown={Platform.OS === "web" ? handleKeyDown : undefined}
-      >
-        {shown.items.map((item) => {
-          const Icon = item.icon;
-          return (
-            <MenuItem
-              key={item.key}
-              accessibilityRole="menuitem"
-              label={item.label}
-              danger={item.destructive}
-              themeColors={themeColors}
-              onPress={() => choose(item)}
-              renderIcon={Icon && (({ color, size }) => <Icon size={size} color={color} />)}
-            />
-          );
-        })}
-      </View>
+      {({ height }) => (
+        <View
+          role="menu"
+          aria-label={shown.accessibilityLabel}
+          style={styles.menu}
+          onKeyDown={isWeb ? handleKeyDown : undefined}
+        >
+          {!isWeb || height < menuHeight ? (
+            <ScrollView contentContainerStyle={styles.rows} keyboardShouldPersistTaps="handled">
+              {rows}
+            </ScrollView>
+          ) : <View style={styles.rows}>{rows}</View>}
+        </View>
+      )}
     </Popover>
   );
 }
 
 const styles = StyleSheet.create({
-  menu: { padding: MENU_PADDING },
+  menu: { flex: 1, minHeight: 0 },
+  rows: { padding: MENU_PADDING },
 });

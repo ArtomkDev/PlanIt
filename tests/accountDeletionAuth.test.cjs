@@ -28,8 +28,9 @@ test('only one account deletion confirmation runs at a time and leaving the scre
   const deletions = [];
   const verification = { token: 'proof' };
   const mountedRef = { current: true };
-  const handleDelete = vm.runInNewContext(`(${handler})`, {
+  const context = {
     busy: false, mountedRef, deleteInFlightRef: { current: false }, verification, lang: 'en',
+    needsManualAppleRevocation: false,
     auth: { currentUser: { uid: 'account' } }, isAccountDeletionVerificationValid: () => true,
     t: key => key,
     dialog: { confirm: options => {
@@ -40,11 +41,13 @@ test('only one account deletion confirmation runs at a time and leaving the scre
       deletions.push(result);
       return new Promise(resolve => { finishDeletion = resolve; });
     },
-  });
+  };
+  const handleDelete = vm.runInNewContext(`(${handler})`, context);
 
   let pending = handleDelete();
   await handleDelete();
   assert.equal(confirmations.length, 1);
+  assert.equal(confirmations[0].message, 'settings.account_settings.delete_screen.alert_msg');
   resolveConfirmation(false);
   await pending;
 
@@ -63,6 +66,13 @@ test('only one account deletion confirmation runs at a time and leaving the scre
   resolveConfirmation(true);
   await pending;
   assert.deepEqual(deletions, [verification]);
+
+  mountedRef.current = true;
+  context.needsManualAppleRevocation = true;
+  pending = handleDelete();
+  assert.match(confirmations[3].message, /\n\nsettings\.account_settings\.delete_screen\.apple_manual_revoke$/);
+  resolveConfirmation(false);
+  await pending;
 });
 
 const loadAuthService = ({

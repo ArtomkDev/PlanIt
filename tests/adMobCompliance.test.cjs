@@ -498,6 +498,7 @@ test(`MainLayout scopes screen safe areas without reserving a missing banner on 
     '../hooks/useAppTheme': () => () => ({ colorScheme: 'light', colors: { backgroundColor: '#fff' } }),
     '../hooks/useGuestSignIn': () => ({ __esModule: true, default: () => () => {}, GuestSignInContext: React.createContext(null) }),
     '../utils/i18n': () => ({ t: key => key }),
+    '../utils/iosGlass': () => ({ getIOSBlurTint: () => 'systemChromeMaterialLight' }),
     '../hooks/useReducedMotionPreference': () => () => true,
     '../components/AdBanner/AdBanner': () => Banner,
   };

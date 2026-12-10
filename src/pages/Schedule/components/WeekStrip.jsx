@@ -7,6 +7,7 @@ import Reanimated, {
 } from "react-native-reanimated";
 
 import themes from "../../../config/themes";
+import AppGlass from "../../../components/ui/AppGlass";
 import { useNotificationDrawer } from "../../../context/NotificationDrawerContext";
 import { useScheduleData } from "../../../context/ScheduleProvider";
 import { triggerHaptic } from "../../../utils/haptics";
@@ -377,23 +378,40 @@ const WeekStrip = React.memo(({ currentDate, onSelectDate, dayProgress, weekTran
     dragging.value = false;
   }, [camera, dragging, queuedGesture, queuedWeeks, weekProgress, weekTransition]);
 
+  const isIos = Platform.OS === "ios";
+  const weekViewport = (
+    <View collapsable={false} style={styles.viewport} onLayout={handleLayout}>
+      {[-1, 0, 1].map((relative) => {
+        const week = renderedWeek + relative;
+        const firstDay = week * 7 + offset;
+        const selectedOffset = selected >= firstDay && selected < firstDay + 7
+          ? selected - firstDay
+          : -1;
+        return (
+          <WeekRow key={week} week={week} offset={offset} camera={camera} width={width} progress={progress} weekTransition={weekTransition} weekProgress={weekProgress} names={names} locale={locale} today={today} selectedOffset={selectedOffset} hasClassesOn={hasClassesOn} colors={themeColors} onSelect={selectDay} active={relative === 0} />
+        );
+      })}
+    </View>
+  );
+
   return (
     <View style={styles.container}>
       <GestureDetector gesture={pan} touchAction="pan-y">
-        <Reanimated.View collapsable={false} style={[styles.surface, { borderColor: themeColors.borderColor }, surfaceStyle]}>
-          <View collapsable={false} style={styles.viewport} onLayout={handleLayout}>
-            {[-1, 0, 1].map((relative) => {
-              const week = renderedWeek + relative;
-              const firstDay = week * 7 + offset;
-              const selectedOffset = selected >= firstDay && selected < firstDay + 7
-                ? selected - firstDay
-                : -1;
-              return (
-                <WeekRow key={week} week={week} offset={offset} camera={camera} width={width} progress={progress} weekTransition={weekTransition} weekProgress={weekProgress} names={names} locale={locale} today={today} selectedOffset={selectedOffset} hasClassesOn={hasClassesOn} colors={themeColors} onSelect={selectDay} active={relative === 0} />
-              );
-            })}
-          </View>
-        </Reanimated.View>
+        {isIos ? (
+          <AppGlass
+            variant="chrome"
+            borderRadius={18}
+            themeColors={themeColors}
+            mode={mode}
+            style={styles.iosSurface}
+          >
+            {weekViewport}
+          </AppGlass>
+        ) : (
+          <Reanimated.View collapsable={false} style={[styles.surface, { borderColor: themeColors.borderColor }, surfaceStyle]}>
+            {weekViewport}
+          </Reanimated.View>
+        )}
       </GestureDetector>
     </View>
   );
@@ -403,13 +421,47 @@ export default WeekStrip;
 
 const styles = StyleSheet.create({
   container: { alignSelf: "stretch", flexShrink: 0, paddingHorizontal: 12, paddingTop: 2, paddingBottom: 4 },
-  surface: { alignSelf: "stretch", flexShrink: 0, borderWidth: 1, borderRadius: 15, padding: 2, overflow: "hidden" },
+  surface: {
+    alignSelf: "stretch",
+    flexShrink: 0,
+    borderWidth: Platform.OS === "ios" ? StyleSheet.hairlineWidth : 1,
+    borderRadius: Platform.OS === "ios" ? 16 : 15,
+    ...(Platform.OS === "ios" ? { borderCurve: "continuous" } : null),
+    padding: 2,
+    overflow: "hidden",
+  },
+  iosSurface: {
+    alignSelf: "stretch",
+    flexShrink: 0,
+    padding: 2,
+  },
   viewport: { width: "100%", height: 40, flexShrink: 0, overflow: "hidden" },
   row: { width: "100%", height: 40, flexShrink: 0, flexDirection: "row" },
   currentRow: { position: "relative" },
   bufferRow: { position: "absolute", top: 0, left: 0 },
-  accent: { position: "absolute", top: 0, bottom: 0, borderRadius: 12 },
-  day: { flex: 1, minWidth: 0, height: 40, marginHorizontal: 1, borderRadius: 12, alignItems: "center", justifyContent: "center" },
+  accent: {
+    position: "absolute",
+    top: 0,
+    bottom: 0,
+    borderRadius: Platform.OS === "ios" ? 13 : 12,
+    ...(Platform.OS === "ios" ? {
+      borderCurve: "continuous",
+      shadowColor: "#000",
+      shadowOffset: { width: 0, height: 2 },
+      shadowOpacity: 0.16,
+      shadowRadius: 4,
+    } : null),
+  },
+  day: {
+    flex: 1,
+    minWidth: 0,
+    height: 40,
+    marginHorizontal: 1,
+    borderRadius: Platform.OS === "ios" ? 13 : 12,
+    ...(Platform.OS === "ios" ? { borderCurve: "continuous" } : null),
+    alignItems: "center",
+    justifyContent: "center",
+  },
   name: { fontSize: 8, lineHeight: 10, marginBottom: 1, fontWeight: "800", letterSpacing: 0.25, textTransform: "uppercase" },
   number: { fontSize: 15, lineHeight: 18, fontWeight: "800" },
   dot: { position: "absolute", bottom: 2, width: 3, height: 3, borderRadius: 2 },

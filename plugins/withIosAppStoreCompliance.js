@@ -1,4 +1,6 @@
-const { withAppDelegate, withInfoPlist } = require('@expo/config-plugins');
+const fs = require('node:fs');
+const path = require('node:path');
+const { withAppDelegate, withDangerousMod, withInfoPlist } = require('@expo/config-plugins');
 
 // expo-task-manager is used only by the Android widget push task in PlanIt, but
 // its config plugin unconditionally adds `fetch` to iOS UIBackgroundModes.
@@ -57,7 +59,37 @@ const ensureIosFirebaseConfigured = (contents) => {
   );
 };
 
+// RNFB 24 embeds the JSON in Ruby source, which breaks on Hosting's quoted CSP.
+// Backport the file-based reads from invertase/react-native-firebase@d333ab3.
+const patchIosFirebaseConfigScript = (script) => {
+  const readConfig = 'JSON.parse(File.read(ARGV[0]))["react-native"]';
+  const encodeConfig = 'import base64,json,sys; config=json.load(open(sys.argv[1], "rb")); '
+    + 'print(base64.b64encode(json.dumps(config["react-native"]).encode()).decode())';
+  return script
+    .replace(/^_JSON_ROOT="'react-native'"\r?\n/m, '')
+    .replace(/^[ \t]*_JSON_OUTPUT_RAW=\$\(cat .*\r?\n/m, '')
+    .replaceAll('getFirebaseJsonKeyValue "$_JSON_OUTPUT_RAW" ', 'getFirebaseJsonKeyValue ')
+    .replace(/^([ \t]*)ruby -Ku -e .*JSON\.parse\('\$1'\).*$/m,
+      (_line, indent) => `${indent}ruby -rjson -e 'puts ${readConfig}[ARGV[1]]' "$_SEARCH_RESULT" "$1"`)
+    .replace(/^([ \t]*)if ! _RN_ROOT_EXISTS=\$\(ruby -Ku -e .*JSON\.parse\('\$_JSON_OUTPUT_RAW'\).*$/m,
+      `$1if ! _RN_ROOT_EXISTS=$(ruby -rjson -e 'puts ${readConfig}' "$_SEARCH_RESULT"); then`)
+    .replace(/^([ \t]*)_JSON_OUTPUT_BASE64=\$\(python3 -c .*\$\{_SEARCH_RESULT\}.*$/m,
+      `$1_JSON_OUTPUT_BASE64=$(python3 -c '${encodeConfig}' "$_SEARCH_RESULT" || echo "e30=")`);
+};
+
 const withIosAppStoreCompliance = (config, options = {}) => {
+  config = withDangerousMod(config, ['ios', (modConfig) => {
+    const { projectRoot } = modConfig.modRequest;
+    const firebasePackage = require.resolve('@react-native-firebase/app/package.json', { paths: [projectRoot] });
+    const scriptPath = path.join(path.dirname(firebasePackage), 'ios_config.sh');
+    const script = fs.readFileSync(scriptPath, 'utf8');
+    const patched = patchIosFirebaseConfigScript(script);
+    if (patched !== script) {
+      fs.writeFileSync(scriptPath, patched);
+    }
+    return modConfig;
+  }]);
+
   config = withInfoPlist(config, (plistConfig) => {
     stripUnusedIosBackgroundFetch(plistConfig.modResults);
     if (options.stripAdMobKeys !== false) {
@@ -82,3 +114,4 @@ module.exports = withIosAppStoreCompliance;
 module.exports.stripUnusedIosBackgroundFetch = stripUnusedIosBackgroundFetch;
 module.exports.stripIosAdMobPlistKeys = stripIosAdMobPlistKeys;
 module.exports.ensureIosFirebaseConfigured = ensureIosFirebaseConfigured;
+module.exports.patchIosFirebaseConfigScript = patchIosFirebaseConfigScript;

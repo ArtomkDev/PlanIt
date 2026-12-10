@@ -7,6 +7,7 @@ const test = require('node:test');
 const { runEasBuildPreInstall } = require('../scripts/eas-build-pre-install.cjs');
 const {
   ensureIosFirebaseConfigured,
+  patchIosFirebaseConfigScript,
   stripIosAdMobPlistKeys,
   stripUnusedIosBackgroundFetch,
 } = require('../plugins/withIosAppStoreCompliance.js');
@@ -139,12 +140,24 @@ class AppDelegate: ExpoAppDelegate, ExpoReactNativeFactoryProvider {
   );
 });
 
+test('the iOS Firebase build script reads Hosting config from a file instead of Ruby source', () => {
+  const firebasePackage = require.resolve('@react-native-firebase/app/package.json');
+  const script = fs.readFileSync(path.join(path.dirname(firebasePackage), 'ios_config.sh'), 'utf8');
+  const patched = patchIosFirebaseConfigScript(script);
+
+  assert.doesNotMatch(patched, /_JSON_OUTPUT_RAW|JSON\.parse\('\$/);
+  assert.match(patched, /JSON\.parse\(File\.read\(ARGV(?:\[0\]|\.fetch\(0\))\)\)/);
+  assert.match(patched, /getFirebaseJsonKeyValue "app_data_collection_default_enabled"/);
+  assert.match(patched, /python3 -c .*sys\.argv\[1\].*"\$_SEARCH_RESULT"/);
+  assert.equal(patchIosFirebaseConfigScript(patched), patched);
+});
+
 test('react-native.config.js excludes react-native-google-mobile-ads on iOS only', () => {
   assert.equal(reactNativeConfig.dependencies['react-native-google-mobile-ads'].platforms.ios, null);
   assert.equal(reactNativeConfig.dependencies['react-native-google-mobile-ads'].platforms.android, undefined);
 });
 
-test('app.config.js, package.json, and eas.json maintain iOS v1.0 readiness without AdMob or iPad', () => {
+test('app.config.js, package.json, and eas.json maintain iOS release readiness without AdMob or iPad', () => {
   const appConfigSource = fs.readFileSync(path.resolve(__dirname, '../app.config.js'), 'utf8');
   const pkg = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../package.json'), 'utf8'));
   const eas = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../eas.json'), 'utf8'));
@@ -164,7 +177,10 @@ test('app.config.js, package.json, and eas.json maintain iOS v1.0 readiness with
   assert.equal(eas.build['ios-simulator'].ios.simulator, true);
   assert.equal(eas.build['ios-simulator'].ios.env.USE_FRAMEWORKS, 'static');
   assert.equal(eas.build['ios-simulator'].env.EXPO_PUBLIC_FORCE_TEST_ADS, 'true');
-  assert.equal(eas.build.testflight.environment, 'preview');
+  assert.equal(eas.build.testflight.environment, 'production');
+  assert.equal(eas.build.testflight.autoIncrement, true);
+  assert.equal(eas.cli.appVersionSource, 'remote');
+  assert.equal(eas.submit.testflight.ios.ascAppId, '6844766017');
   assert.equal(eas.build.testflight.channel, 'ios-testflight');
   assert.equal(eas.build.testflight.distribution, 'store');
   assert.equal(eas.build.testflight.ios.buildConfiguration, 'Release');

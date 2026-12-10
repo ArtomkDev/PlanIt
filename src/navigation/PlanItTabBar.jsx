@@ -3,6 +3,7 @@ import { Animated, Easing, Keyboard, Platform, Pressable, StyleSheet, Text, View
 import { useScheduleData } from '../context/ScheduleProvider';
 import themes from '../config/themes';
 import AppBlur from '../components/ui/AppBlur';
+import AppGlass from '../components/ui/AppGlass';
 import { formatBadge } from '../components/ui/MenuItem';
 import { NAVIGATION_METRICS, resolveNavigationStyle } from './navigationMetrics';
 import { triggerHaptic } from '../utils/haptics';
@@ -60,7 +61,7 @@ const TAB_BAR_VARIANTS = {
     }),
   },
   floating: {
-    blurIntensity: 88,
+    blurIntensity: Platform.OS === 'web' ? 88 : 84,
     activeIconScale: 1.04,
     activeIconLift: 0,
     getSurfaceFillColor: ({ themeColors }) => (
@@ -78,11 +79,19 @@ const TAB_BAR_VARIANTS = {
     ],
     getActiveColor: ({ themeColors }) => themeColors.accentTextColor,
     getIndicatorSlotStyle: () => styles.floatingIndicatorSlot,
-    getIndicatorStyle: ({ metrics, showLabels, themeColors }) => ({
+    getIndicatorStyle: ({ metrics, showLabels, themeColors, isDark }) => ({
       width: metrics.indicator.width,
       height: showLabels ? metrics.indicator.heightWithLabels : metrics.indicator.heightIconsOnly,
-      borderRadius: metrics.indicator.radius,
-      backgroundColor: hexToRgba(themeColors.accentColor, Platform.OS === 'android' ? 0.18 : 0.22),
+      borderRadius: Platform.OS === 'ios' ? 999 : metrics.indicator.radius,
+      backgroundColor: hexToRgba(
+        themeColors.accentColor,
+        Platform.OS === 'android' ? 0.18 : Platform.OS === 'ios' ? (isDark ? 0.24 : 0.16) : 0.22,
+      ),
+      ...(Platform.OS === 'ios' ? {
+        borderCurve: 'continuous',
+        borderWidth: StyleSheet.hairlineWidth,
+        borderColor: hexToRgba(themeColors.accentColor, isDark ? 0.34 : 0.22),
+      } : null),
     }),
   },
   dot: {
@@ -113,9 +122,24 @@ const TAB_BAR_VARIANTS = {
   },
 };
 
-function SurfaceBackground({ fallbackColor, strategy }) {
+function SurfaceBackground({ fallbackColor, strategy, mode, themeColors }) {
   if (Platform.OS === 'android') {
     return null;
+  }
+
+  if (Platform.OS === 'ios') {
+    const isOled = mode === 'oled';
+    const isDark = mode === 'dark' || isOled;
+    return (
+      <AppBlur
+        intensity={strategy.blurIntensity}
+        material="chrome"
+        backgroundColor={themeColors.backgroundColor2}
+        overlayColor={isOled ? '#0B0B0D' : themeColors.backgroundColor2}
+        overlayOpacity={isOled ? 0.56 : isDark ? 0.42 : 0.38}
+        style={[StyleSheet.absoluteFill, styles.surfaceBackground]}
+      />
+    );
   }
 
   return (
@@ -138,6 +162,7 @@ function TabItem({
   showLabels,
   animationsEnabled,
   themeColors,
+  isDark,
   metrics,
   strategy,
 }) {
@@ -248,7 +273,7 @@ function TabItem({
           },
         ]}
       >
-        <View style={strategy.getIndicatorStyle({ metrics, showLabels, themeColors })} />
+        <View style={strategy.getIndicatorStyle({ metrics, showLabels, themeColors, isDark })} />
       </Animated.View>
 
       <Animated.View
@@ -332,6 +357,7 @@ export default function PlanItTabBar({ state, descriptors, navigation, insets, o
   const reduceMotion = useReducedMotionPreference();
   const [mode, accent] = global?.theme || ['light', 'blue'];
   const themeColors = themes.getColors(mode, accent);
+  const isDark = mode === 'dark' || mode === 'oled';
   const styleVariant = resolveNavigationStyle(global?.navigationStyle, 'classic');
   const showLabels = global?.navigationLabels ?? true;
   const animationsEnabled = (global?.navigationAnimations ?? true) && !reduceMotion;
@@ -339,6 +365,7 @@ export default function PlanItTabBar({ state, descriptors, navigation, insets, o
   const strategy = TAB_BAR_VARIANTS[styleVariant] || TAB_BAR_VARIANTS.classic;
   const contentHeight = showLabels ? metrics.heightWithLabels : metrics.heightIconsOnly;
   const isFloating = metrics.placement === 'floating';
+  const isIosFloatingGlass = Platform.OS === 'ios' && isFloating;
   const bottomInset = Math.max(insets?.bottom || 0, 0);
   const barHeight = isFloating ? contentHeight : contentHeight + bottomInset;
   const surfaceBottomGap = isFloating ? metrics.bottomGap + bottomInset : 0;
@@ -348,58 +375,85 @@ export default function PlanItTabBar({ state, descriptors, navigation, insets, o
 
   if (keyboardVisible) return null;
 
+  const itemsRow = (
+    <View style={[styles.itemsRow, { paddingHorizontal: rowPadding }]}>
+      {state.routes.map((route, index) => (
+        <TabItem
+          key={`${styleVariant}-${showLabels ? 'labels' : 'icons'}-${route.key}`}
+          route={route}
+          descriptor={descriptors[route.key]}
+          navigation={navigation}
+          focused={state.index === index}
+          showLabels={showLabels}
+          animationsEnabled={animationsEnabled}
+          themeColors={themeColors}
+          isDark={isDark}
+          metrics={metrics}
+          strategy={strategy}
+        />
+      ))}
+    </View>
+  );
+
   return (
     <View key={`tabbar-${configKey}`} style={[styles.root, { paddingLeft: insets?.left || 0, paddingRight: insets?.right || 0 }]} onLayout={onLayout}>
-      <View
-        key={`surface-${configKey}`}
-        collapsable={false}
-        renderToHardwareTextureAndroid={Platform.OS === 'android'}
-        style={[
-          styles.surfaceOuter,
-          {
-            height: barHeight,
-            marginHorizontal: metrics.horizontalMargin,
-            marginBottom: surfaceBottomGap,
-            borderRadius: metrics.radius,
-          },
-          strategy.getSurfaceOuterStyle({ fallbackColor, themeColors }),
-        ]}
-      >
-        <View
-          key={`clip-${configKey}`}
-          collapsable={false}
-          needsOffscreenAlphaCompositing={Platform.OS === 'android'}
-          renderToHardwareTextureAndroid={Platform.OS === 'android'}
+      {isIosFloatingGlass ? (
+        <AppGlass
+          key={`surface-${configKey}`}
+          variant="chrome"
+          glassStyle="regular"
+          borderRadius={metrics.radius}
+          elevated
+          blurIntensity={strategy.blurIntensity}
+          themeColors={themeColors}
+          mode={mode}
           style={[
-            styles.surfaceClip,
+            styles.surfaceOuter,
             {
-              borderRadius: metrics.radius,
-              backgroundColor: fallbackColor,
-              paddingBottom: isFloating ? 0 : bottomInset,
+              height: barHeight,
+              marginHorizontal: metrics.horizontalMargin,
+              marginBottom: surfaceBottomGap,
             },
-            strategy.getSurfaceClipStyle({ themeColors }),
           ]}
         >
-          <SurfaceBackground fallbackColor={fallbackColor} strategy={strategy} />
-
-          <View style={[styles.itemsRow, { paddingHorizontal: rowPadding }]}>
-            {state.routes.map((route, index) => (
-              <TabItem
-                key={`${styleVariant}-${showLabels ? 'labels' : 'icons'}-${route.key}`}
-                route={route}
-                descriptor={descriptors[route.key]}
-                navigation={navigation}
-                focused={state.index === index}
-                showLabels={showLabels}
-                animationsEnabled={animationsEnabled}
-                themeColors={themeColors}
-                metrics={metrics}
-                strategy={strategy}
-              />
-            ))}
+          {itemsRow}
+        </AppGlass>
+      ) : (
+        <View
+          key={`surface-${configKey}`}
+          collapsable={false}
+          renderToHardwareTextureAndroid={Platform.OS === 'android'}
+          style={[
+            styles.surfaceOuter,
+            {
+              height: barHeight,
+              marginHorizontal: metrics.horizontalMargin,
+              marginBottom: surfaceBottomGap,
+              borderRadius: metrics.radius,
+            },
+            strategy.getSurfaceOuterStyle({ fallbackColor, themeColors }),
+          ]}
+        >
+          <View
+            key={`clip-${configKey}`}
+            collapsable={false}
+            needsOffscreenAlphaCompositing={Platform.OS === 'android'}
+            renderToHardwareTextureAndroid={Platform.OS === 'android'}
+            style={[
+              styles.surfaceClip,
+              {
+                borderRadius: metrics.radius,
+                backgroundColor: Platform.OS === 'ios' ? 'transparent' : fallbackColor,
+                paddingBottom: isFloating ? 0 : bottomInset,
+              },
+              strategy.getSurfaceClipStyle({ themeColors }),
+            ]}
+          >
+            <SurfaceBackground fallbackColor={fallbackColor} strategy={strategy} mode={mode} themeColors={themeColors} />
+            {itemsRow}
           </View>
         </View>
-      </View>
+      )}
     </View>
   );
 }

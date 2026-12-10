@@ -205,12 +205,11 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
   const [initialRecurrenceSelection, setInitialRecurrenceSelection] = useState(recurrenceSelection);
   const [editScope, setEditScope] = useState('week');
   const editId = useRef(generateLocalId()).current;
-  const recurrenceSummary = isEditing
-    ? t(editScope === 'week' ? 'schedule.scope.week' : 'schedule.scope.series', lang, { week: currentWeekNumber, weeks: initialRecurrenceSelection.weeks.join(', ') })
+  // An edited class asks which cycle weeks to change only when it is saved.
+  const recurrenceSummary = isEditing ? null
     : recurrenceSelection.mode === 'all'
     ? t('schedule.lesson_editor.repeat_every_week', lang)
     : t('schedule.lesson_editor.repeat_selected_weeks_value', lang, { weeks: recurrenceSelection.weeks.join(', ') });
-  // A new class's recurrence summary already names its weeks; an edited one keeps the week it was opened from.
   const placementDay = useMemo(
     () => placementDate.toLocaleDateString(t('locale', lang), { weekday: 'long', day: 'numeric', month: 'long' }),
     [lang, placementDate],
@@ -234,8 +233,7 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
       return previews.get(slotNumber);
     };
   }, [timingSchedule, placementOptions]);
-  const getSlotConflict = (slotNumber) => {
-    const result = getSlotPreview(slotNumber);
+  const getSlotConflict = (slotNumber, result = getSlotPreview(slotNumber)) => {
     const canSwap = result.canSwap && selectedSlotNumbers.every(number => number === slotNumber);
     return { ...result, canSwap, slotNumber, signature: JSON.stringify([slotNumber, recurrenceSelection, result.conflicts, canSwap]) };
   };
@@ -691,14 +689,6 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
         setCurrentScreen('main');
         return;
       }
-      for (const slotNumber of selectedSlotNumbers) {
-        const conflict = getSlotConflict(slotNumber);
-        if (conflict.conflicts.length && conflictResolutions[slotNumber]?.signature !== conflict.signature) {
-          setSlotConflict(conflict);
-          setCurrentScreen('main');
-          return;
-        }
-      }
     }
     const start = parseTimeToMinutes(instanceData.timeMode === "slot" ? storedDefaultTime.start : instanceData.startTime);
     const end = parseTimeToMinutes(instanceData.timeMode === "slot" ? storedDefaultTime.end : instanceData.endTime);
@@ -706,8 +696,38 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
       dialog.alert({ title: t('schedule.main_screen.time', lang), message: t('schedule.lesson_editor.invalid_time', lang) });
       return;
     }
+    // Subject changes (name, color, icon, reminders) reach every class, so only changes to this class ask for its weeks.
+    const lessonChanged = isEditing && [[0, selectedSubjectId], [1, instanceData], [2, scopes], [6, selectedSlotNumbers]]
+      .some(([index, value]) => hasScheduleDataChanged(initialDraft.current[index], value));
+    let scope = editScope;
+    if (lessonChanged && initialRecurrenceSelection.weeks.length > 1) {
+      scope = await dialog.choose({
+        title: t('schedule.scope.save_title', lang),
+        message: t('schedule.scope.cycle_hint', lang),
+        options: [
+          { label: t('schedule.scope.week', lang, { week: currentWeekNumber }), value: 'week', primary: true },
+          { label: t('schedule.scope.series', lang, { weeks: initialRecurrenceSelection.weeks.join(', ') }), value: 'series' },
+        ],
+        cancelLabel: t('common.cancel', lang),
+      });
+      if (!scope) return false;
+      setEditScope(scope);
+    }
+    const editOptions = { ...placementOptions, editScope: isEditing ? scope : undefined };
+    if (instanceData.timeMode === 'slot') {
+      for (const slotNumber of selectedSlotNumbers) {
+        const conflict = getSlotConflict(slotNumber, applyLessonEdit(timingSchedule, {
+          ...editOptions, lesson: { timeMode: 'slot', slotNumber }, preview: true,
+        }));
+        if (conflict.conflicts.length && conflictResolutions[slotNumber]?.signature !== conflict.signature) {
+          setSlotConflict(conflict);
+          setCurrentScreen('main');
+          return;
+        }
+      }
+    }
     if (instanceData.timeMode === 'custom') {
-      const preview = applyLessonEdit(timingSchedule, { ...placementOptions, lesson: instanceData, preview: true });
+      const preview = applyLessonEdit(timingSchedule, { ...editOptions, lesson: instanceData, preview: true });
       if (preview.conflicts.length) {
         dialog.alert({ title: t('schedule.main_screen.time', lang), message: t('schedule.lesson_editor.custom_time_conflict', lang) });
         return;
@@ -716,7 +736,7 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
     const conflictActions = Object.fromEntries(Object.entries(conflictResolutions).map(([number, resolution]) => [number, resolution.action]));
     if (timingDraft) {
       const candidate = applyLessonEdit(timingSchedule, {
-        ...placementOptions, lesson: { ...instanceData, subjectId: selectedSubjectId },
+        ...editOptions, lesson: { ...instanceData, subjectId: selectedSubjectId },
         slotNumbers: selectedSlotNumbers,
         conflictActions,
       });
@@ -773,7 +793,7 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
 
       const weekArr = next.schedule[dayIndex][weekKey] ? [...next.schedule[dayIndex][weekKey]] : [];
 
-      if (!selectedSubjectId && !Number.isInteger(lesson?.index)) {
+      if ((!selectedSubjectId && !isEditing) || (isEditing && !lessonChanged)) {
           next.schedule[dayIndex][weekKey] = weekArr;
           savedScheduleSnapshot = finishDeletionCleanup(next);
           return savedScheduleSnapshot;
@@ -832,7 +852,7 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
         slotNumbers: selectedSlotNumbers,
         conflictActions,
         swapTiming,
-        editScope: isEditing ? editScope : undefined, editId,
+        editScope: isEditing ? scope : undefined, editId,
         unchangedFields,
       });
 
@@ -1074,7 +1094,9 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
     triggerHaptic("warning");
     const confirmed = await dialog.confirm({
       title: t("common.warning", lang),
-      message: t("schedule.lesson_editor.delete_entity_confirm", lang, { name: name || t("common.untitled", lang) }),
+      message: collection === "gradients"
+        ? t("schedule.lesson_editor.delete_gradient_confirm", lang)
+        : t("schedule.lesson_editor.delete_entity_confirm", lang, { name: name || t("common.untitled", lang) }),
       confirmLabel: t("common.delete", lang),
       destructive: true,
     });
@@ -1484,10 +1506,12 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
             windowHeight,
             topInset: insets.top,
             minHeight: 320,
-            expandedRatio: 0.92,
+            initialMaxRatio: 1,
             alwaysExpandable: true,
           })
           : null;
+        const editorSnapPoints = dialogLayout ? ['86%']
+          : inputSheetSizing?.snapPoints ?? (currentScreen === 'gradientEdit' ? ['100%'] : ['62%', '100%']);
         return <BottomSheet
         ref={sheetRef}
         visible={!isMinimized}
@@ -1497,8 +1521,8 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
           triggerHaptic("minimize");
           setIsMinimized(true);
         }}
-        snapPoints={dialogLayout ? ['86%'] : compactPhoneInput ? inputSheetSizing.snapPoints : ['62%', '92%']}
-        initialSnapIndex={compactPhoneInput ? inputSheetSizing.initialSnapIndex : 1}
+        snapPoints={editorSnapPoints}
+        initialSnapIndex={inputSheetSizing?.initialSnapIndex}
         maxWidth={SURFACE.dialogWidth.md}
         wideDialog={splitEditor}
         onKeyDown={(event) => {
@@ -1511,6 +1535,7 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
         backgroundColor={themeColors.backgroundColor}
         handleColor={themeColors.borderColor || "#ccc"}
         header={renderHeader()}
+        floatingHeader
         enableContentPanningGesture={false}
         accessibilityLabel={splitEditor ? editorTitle : getHeaderTitle()}
         closeAccessibilityLabel={t('common.close', lang)}
@@ -1538,9 +1563,7 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
                 onScopedFieldChange={handleScopedFieldChange}
                 getArrayData={getArrayData}
                 instanceData={instanceData}
-                editScope={isEditing ? editScope : undefined}
-                onEditScopeChange={value => { setEditScope(value); setConflictResolutions({}); }}
-                seriesWeeks={initialRecurrenceSelection.weeks}
+                isEditing={isEditing}
                 selectedSlotNumbers={selectedSlotNumbers}
                 defaultTime={storedDefaultTime}
                 onTimeChange={handleTimeChange}
@@ -1593,7 +1616,11 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
               </View>
             )}
             {currentScreen === "slotTime" && (
-              <SheetScrollView contentContainerStyle={{ padding: 16, paddingBottom: 100, gap: 12 }}>
+              <SheetScrollView underHeader contentContainerStyle={{
+                padding: SPACE.lg,
+                paddingBottom: dialogLayout ? SPACE.lg : getSafeBottomPadding(insets.bottom, SPACE.lg, 10),
+                gap: SPACE.md,
+              }}>
                 <Text style={{ color: themeColors.textColor2, fontSize: 14, lineHeight: 20 }}>{t('schedule.lesson_editor.slot_edit_scope', lang)}</Text>
                 <ScheduleTimeEditor value={timingDraft || createScheduleTimingDraft(schedule)} onChange={handleTimingChange}
                   slotNumber={editingItemData} themeColors={themeColors} lang={lang} mode={mode} />
@@ -1610,6 +1637,7 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
                       handleUpdateSubject(updates);
                       if (!splitEditor) goToScreen("main");
                   }}
+                  onOpenColorPicker={openAdvancedColorPicker}
                   onEditGradient={(grad) => {
                       setEditingGradient(grad);
                       goToScreen("gradientEdit");
@@ -1629,7 +1657,7 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
                 onSave={handleSaveGradient}
                 onDirtyChange={setFormDirty}
                 onDelete={localData.gradients.some(g => g.id === editingGradient.id)
-                  ? () => handleDeleteEntity("gradients", editingGradient.id, editingGradient.name || t('schedule.lesson_editor.gradient_settings', lang))
+                  ? () => handleDeleteEntity("gradients", editingGradient.id)
                   : null}
               />
             )}
@@ -1788,7 +1816,8 @@ const styles = StyleSheet.create({
   editorPane: { flex: 1, minWidth: 0, minHeight: 0 },
   header: { flexDirection: 'row', alignItems: 'center', gap: SPACE.sm, borderBottomWidth: StyleSheet.hairlineWidth },
   // A sheet's header sits below the drag handle; a dialog's is a bar of its own.
-  sheetHeader: { paddingLeft: SPACE.lg, paddingRight: SPACE.md, paddingBottom: SPACE.sm },
+  // On iOS the form fades under the sheet header instead of ending at a line.
+  sheetHeader: { paddingLeft: SPACE.lg, paddingRight: SPACE.md, paddingBottom: SPACE.sm, ...(Platform.OS === 'ios' && { borderBottomWidth: 0 }) },
   dialogHeader: { minHeight: BAR_HEIGHT, paddingVertical: SPACE.sm, paddingHorizontal: SPACE.lg },
   headerText: { flex: 1, minWidth: 0 },
   headerTitle: TYPE.title,

@@ -161,6 +161,7 @@ test('main layout renders a loaded schedule and retains the manual onboarding im
     '../hooks/useReducedMotionPreference': () => true,
     '../utils/i18n': { t: key => key },
     '../components/modals/MigrationModal': 'Migration',
+    '../utils/iosGlass': { getIOSBlurTint: () => 'systemThickMaterialLight' },
     '../components/modals/ImportScheduleModal': 'ImportSheet',
     '../components/ui/AppBlur': 'Blur',
     '../components/ui/MorphingLoader': 'Loader',

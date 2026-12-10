@@ -5,6 +5,7 @@ const DEFAULT_SURFACE = Object.freeze({
   keyboardOpen: false,
   keyboardHeight: 0,
   bottomInset: 0,
+  headerInset: 0,
 });
 
 export const BottomSheetSurfaceContext = createContext(DEFAULT_SURFACE);

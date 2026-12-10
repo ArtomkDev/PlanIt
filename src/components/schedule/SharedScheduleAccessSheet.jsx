@@ -22,7 +22,7 @@ export default function SharedScheduleAccessSheet({ visible, onClose, onContinue
     windowHeight: height,
     topInset: insets.top,
     minHeight: 360,
-    expandedRatio: 0.92,
+    initialMaxRatio: 1,
     alwaysExpandable: true,
   });
   return <BottomSheet visible={visible} onClose={busy ? undefined : onClose} onRequestClose={busy ? () => {} : undefined}

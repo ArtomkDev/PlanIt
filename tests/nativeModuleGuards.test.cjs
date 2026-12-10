@@ -321,7 +321,8 @@ test('keeps notification movement and corner radius on the Reanimated UI thread'
   assert.match(source, /useSharedValue\(0\)/);
   assert.match(source, /drawerProgress\.value\s*=\s*withTiming\(toValue/);
   assert.match(source, /drawerProgress\.value\s*=\s*nextProgress/);
-  assert.match(source, /borderRadius:\s*interpolate\(drawerProgress\.value,\s*\[0,\s*1\],\s*\[0,\s*20\]\)/);
+  assert.match(source, /borderRadius:\s*interpolate\(drawerProgress\.value,\s*\[0,\s*1\],\s*\[0,\s*appShellTargetRadius\]\)/);
+  assert.match(source, /borderCurve:\s*'continuous'/);
   assert.doesNotMatch(source, /Animated\.timing\(drawerProgress/);
   assert.doesNotMatch(source, /drawerMotionProgress/);
   assert.doesNotMatch(source, /DRAWER_VISUAL_/);
@@ -373,7 +374,7 @@ test('keeps notifications transparent and underneath the moving app shell', () =
   assert.doesNotMatch(navigatorSource, /drawerBackgroundColor|drawerCardBackgroundColor/);
   assert.doesNotMatch(notificationPanelSource, /cardBackgroundColor|Animated\.createAnimatedComponent/);
   assert.match(navigatorSource, /drawerContentInset:\s*0/);
-  assert.match(navigatorSource, /styles\.notificationLayer,\s*\{\s*width:\s*drawerWidth,\s*bottom:\s*insets\.bottom\s*\}/);
+  assert.match(navigatorSource, /styles\.notificationLayer,\s*\{\s*width:\s*drawerWidth,\s*bottom:\s*Platform\.OS === 'ios' \? 0 : insets\.bottom\s*\}/);
   assert.match(navigatorSource, /NotificationInboxPanel backgroundColor="transparent"/);
   assert.doesNotMatch(navigatorSource, /notificationsMounted\s*&&\s*\(\s*<View[\s\S]*?styles\.notificationLayer/);
   assert.ok(notificationLayerIndex >= 0, 'the notification layer must be rendered');
@@ -429,6 +430,8 @@ test('AppBlur on web applies backdropFilter and high overlay opacity across rout
     '@react-navigation/native': { useNavigationState: selector => selector({ index: 0, routes: [{ name: 'SettingsOverview' }] }) },
     '../../context/ScheduleProvider': { useScheduleData: () => ({ global: { blur: true, theme: ['dark', 'blue'] } }) },
     '../../config/themes': themesMod.exports,
+    '../../hooks/useReduceTransparencyPreference': { __esModule: true, default: () => false },
+    '../../utils/iosGlass': { getIOSBlurTint: () => 'systemChromeMaterialDark' },
   };
   const loaded = new Module(appBlurPath, module);
   loaded.filename = appBlurPath;

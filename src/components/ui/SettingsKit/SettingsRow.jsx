@@ -101,7 +101,18 @@ const SettingsRow = forwardRef(function SettingsRow({
         </View>
       </View>
 
-      <View style={[styles.right, wrapRightContent && styles.wrappingControls]} pointerEvents={rightContentPointerEvents}>
+      <View
+        style={[styles.right, wrapRightContent && styles.wrappingControls]}
+        pointerEvents={
+          Platform.OS === "ios"
+          && rightContentPointerEvents === "none"
+          && accessibilityRole === "switch"
+          && !disabled
+          && require("../../../utils/iosGlass").isIOSLiquidGlassRuntimeSupported()
+            ? "auto"
+            : rightContentPointerEvents
+        }
+      >
         {rightContent || (valuePosition === "trailing" && !!value && <Text style={[styles.value, { color: themeColors.textColor2 }]}>{value}</Text>)}
         {showCaret && !!onPress && <CaretRight size={18} color={themeColors.textColor3 || "#aaa"} weight="bold"
           style={[styles.caret, resolvedAccessibilityState?.expanded && styles.caretExpanded]} />}

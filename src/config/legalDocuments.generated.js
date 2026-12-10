@@ -250,7 +250,7 @@ export const LEGAL_DOCUMENTS = {
           {
             "type": "definition",
             "term": "Google Mobile Ads (AdMob) and Google Play services",
-            "text": "Native app builds use AdMob to request non-personalized banner ads. Before an ad request, Google's User Messaging Platform refreshes applicable privacy requirements and presents a Google-rendered message when required. Google and participating ad technology providers may receive IP address, device/app identifiers, ad interactions, coarse location, and technical data for ad delivery, frequency capping, aggregated reporting, security, and fraud prevention. See How Google uses information for advertising (https://policies.google.com/technologies/ads)."
+            "text": "The Android app uses AdMob to request non-personalized banner ads. Before an ad request, Google's User Messaging Platform refreshes applicable privacy requirements and presents a Google-rendered message when required. Google and participating ad technology providers may receive IP address, device/app identifiers, ad interactions, coarse location, and technical data for ad delivery, frequency capping, aggregated reporting, security, and fraud prevention. See How Google uses information for advertising (https://policies.google.com/technologies/ads)."
           },
           {
             "type": "definition",
@@ -393,7 +393,7 @@ export const LEGAL_DOCUMENTS = {
           },
           {
             "type": "paragraph",
-            "text": "After recent password, Google, or Apple reauthentication, PlanIt records an irreversible deletion-prevention marker, blocks new account writes, and removes known Firestore account subcollections, legacy schedule data, registered devices, stored notifications, owner-created shared-schedule records, and objects under the account's Firebase Storage attachment path. It deletes the Firebase Authentication account only after the known cloud-data steps succeed. If a cloud step fails, the app reports the failure and keeps the sign-in record so deletion can be retried. When Apple is linked, PlanIt requires Apple reauthentication even if password or Google is also linked, because token revocation requires fresh Apple credentials."
+            "text": "After recent password, Google, or Apple reauthentication, PlanIt records an irreversible deletion-prevention marker, blocks new account writes, and removes known Firestore account subcollections, legacy schedule data, registered devices, stored notifications, owner-created shared-schedule records, and objects under the account's Firebase Storage attachment path. It deletes the Firebase Authentication account only after the known cloud-data steps succeed. If a cloud step fails, the app reports the failure and keeps the sign-in record so deletion can be retried."
           },
           {
             "type": "paragraph",
@@ -405,7 +405,7 @@ export const LEGAL_DOCUMENTS = {
           },
           {
             "type": "paragraph",
-            "text": "PlanIt cannot independently certify deletion inside every provider system. Web Sign in with Apple deletion asks Firebase to revoke the Apple access token returned by reauthentication. Native iOS Apple revocation requires a trusted server-side endpoint because Apple's private credential must not be embedded in the app. PlanIt does not begin its data-deletion steps unless Apple revocation is confirmed. If confirmation fails, retry or contact planit.app.support@gmail.com. Removing PlanIt in your Apple ID settings is a separate provider-side action and does not itself delete the PlanIt account. Provider backups, diagnostics, security logs, and retention-controlled records follow the provider's own lifecycle."
+            "text": "PlanIt cannot independently certify deletion inside every provider system. Web Sign in with Apple deletion asks Firebase to revoke the Apple access token returned by reauthentication. Native iOS Apple revocation requires a trusted server-side endpoint because Apple's private credential must not be embedded in the app. When Apple verification is available, PlanIt confirms revocation before deleting your data. If your device cannot verify through Apple, use a linked password or Google account, then remove PlanIt under Sign in with Apple in your Apple Account settings. For help, contact planit.app.support@gmail.com. Provider backups, diagnostics, security logs, and retention-controlled records follow the provider's own lifecycle."
           },
           {
             "type": "paragraph",
@@ -756,7 +756,7 @@ export const LEGAL_DOCUMENTS = {
         "blocks": [
           {
             "type": "paragraph",
-            "text": "The current Service is free and ad-supported. Native builds request non-personalized AdMob banners. Non-personalized ads do not use past behavior for ad selection, but advertising identifiers, cookies or equivalent storage, IP-derived coarse location, and technical data may still be used for frequency capping, aggregated reporting, fraud prevention, and delivery as explained in the Privacy Policy. Requesting non-personalized ads does not replace any consent or limited-data treatment required by local law. Native builds therefore refresh Google's User Messaging Platform privacy status before requesting ads, display a Google-rendered message when required, and expose Google's ongoing advertising privacy options in Settings whenever the platform requires that entry point."
+            "text": "The Service is free. The Android app requests non-personalized AdMob banners. Non-personalized ads do not use past behavior for ad selection, but advertising identifiers, cookies or equivalent storage, IP-derived coarse location, and technical data may still be used for frequency capping, aggregated reporting, fraud prevention, and delivery as explained in the Privacy Policy. Requesting non-personalized ads does not replace any consent or limited-data treatment required by local law. The Android app refreshes Google's User Messaging Platform privacy status before requesting ads, displays a Google-rendered message when required, and exposes Google's ongoing advertising privacy options in Settings whenever the platform requires that entry point."
           },
           {
             "type": "paragraph",
@@ -870,7 +870,7 @@ export const LEGAL_DOCUMENTS = {
           },
           {
             "type": "paragraph",
-            "text": "The in-app deletion flow requires recent identity verification, records a minimal irreversible deletion-prevention marker, deletes known PlanIt cloud data, and deletes the Firebase Authentication account only after the known cloud cleanup succeeds. If Sign in with Apple is linked, the flow first requires Apple reauthentication and confirmed authorization revocation; PlanIt data deletion does not begin when that revocation cannot be confirmed. The marker contains the deleted Firebase user ID and request timestamp but not account content; it prevents old authenticated sessions from recreating deleted data. Provider-side backups, logs, recipient copies, and downloaded files remain subject to the boundaries described in the Privacy Policy and Account Deletion page."
+            "text": "The in-app deletion flow requires recent identity verification, records a minimal irreversible deletion-prevention marker, deletes known PlanIt cloud data, and deletes the Firebase Authentication account only after the known cloud cleanup succeeds. For a linked Apple account, PlanIt confirms revocation when Apple verification is available. Otherwise you can verify with another linked method and remove PlanIt from your Apple Account settings after deletion. The marker contains the deleted Firebase user ID and request timestamp but not account content; it prevents old authenticated sessions from recreating deleted data. Provider-side backups, logs, recipient copies, and downloaded files remain subject to the boundaries described in the Privacy Policy and Account Deletion page."
           },
           {
             "type": "paragraph",
@@ -1352,7 +1352,7 @@ export const LEGAL_DOCUMENTS = {
         "blocks": [
           {
             "type": "paragraph",
-            "text": "Native PlanIt apps do not use browser cookies in the same way as the web app. They use app storage, secure authentication state, Firebase app-instance or installation identifiers, local notification data, cached attachments, and—where applicable—mobile advertising identifiers or provider SDK storage. Native builds currently use Firebase Analytics and may request non-personalized AdMob banners outside Expo Go. Before an ad request, Google's User Messaging Platform refreshes applicable privacy requirements and presents a Google-rendered message when required; the app does not request a banner unless the platform permits it. The Privacy Policy describes that processing and the available native advertising privacy options."
+            "text": "Native PlanIt apps do not use browser cookies in the same way as the web app. They use app storage, secure authentication state, Firebase app-instance or installation identifiers, local notification data, cached attachments, and—where applicable—mobile advertising identifiers or provider SDK storage. Both apps use Firebase Analytics. The Android app may request non-personalized AdMob banners outside Expo Go. Before an ad request, Google's User Messaging Platform refreshes applicable privacy requirements and presents a Google-rendered message when required; the app does not request a banner unless the platform permits it. The Privacy Policy describes that processing and the available native advertising privacy options."
           },
           {
             "type": "paragraph",
@@ -1491,7 +1491,7 @@ export const LEGAL_DOCUMENTS = {
           },
           {
             "type": "paragraph",
-            "text": "The app uses recent Firebase reauthentication to protect against unauthorized deletion. A successful verification remains usable for five minutes. Google and Apple verification opens the applicable provider flow; PlanIt does not ask you to create a separate password for a social-sign-in account. If Apple is linked, PlanIt requires the Apple flow even when another provider is also linked, because a new Apple token or authorization code is required for revocation."
+            "text": "The app uses recent Firebase reauthentication to protect against unauthorized deletion. A successful verification remains usable for five minutes. Google and Apple verification opens the applicable provider flow. When Apple is linked and verification through Apple is available, PlanIt uses it to revoke the authorization. If Apple verification is unavailable on your device, you can verify with a linked password or Google account. After deletion, remove PlanIt under Sign in with Apple in your Apple Account settings."
           },
           {
             "type": "subheading",
@@ -1511,7 +1511,7 @@ export const LEGAL_DOCUMENTS = {
           },
           {
             "type": "paragraph",
-            "text": "On the website and in the web app, PlanIt asks Firebase to revoke the Apple access token obtained during sign-in or reauthentication before deletion starts. Native iOS returns an authorization code whose secure exchange requires a trusted server-side Apple credential. PlanIt sends that code to its configured secure revocation endpoint and does not begin deleting PlanIt data unless revocation is confirmed. If revocation cannot be confirmed, retry the verification flow. You may separately remove PlanIt from your Apple ID sign-in settings, but that action alone does not delete the PlanIt account."
+            "text": "On the website and in the web app, PlanIt asks Firebase to revoke the Apple access token obtained during sign-in or reauthentication before deletion starts. Native iOS returns an authorization code whose secure exchange requires a trusted server-side Apple credential. PlanIt sends that code to its configured secure revocation endpoint. If automatic revocation fails, retry Apple verification. Removing PlanIt from your Apple Account settings revokes Apple's authorization for the app. To delete your PlanIt account, also confirm deletion in the app or on the website."
           }
         ]
       },
@@ -2260,7 +2260,7 @@ export const LEGAL_DOCUMENTS_UK = {
     "effectiveDate": "2026-11-07",
     "effectiveDateDisplay": "7 листопада 2026 року",
     "version": "2.4",
-    "translationSourceHash": "58a320d2f5356dc21def41e8ee77109fc3a9a73f340f4b6f0af510f817798140",
+    "translationSourceHash": "8ce95bd876f9039717e4afe599b876518cf6d3c81155bebc5cd5e4d7ec885ca3",
     "type": "privacy",
     "effectiveDateLine": "Дата набрання чинності та останнього оновлення: 7 листопада 2026 року",
     "sourceFile": "content/legal/uk/privacy.mdx",
@@ -2489,7 +2489,7 @@ export const LEGAL_DOCUMENTS_UK = {
           {
             "type": "definition",
             "term": "Google Mobile Ads (AdMob) і сервіси Google Play",
-            "text": "Нативні збірки використовують AdMob для неперсоналізованих банерів. Перед запитом Google User Messaging Platform оновлює застосовні вимоги конфіденційності й за потреби показує повідомлення Google. Google та залучені постачальники рекламних технологій можуть отримувати IP-адресу, ідентифікатори пристрою й застосунку, рекламні взаємодії, приблизне місцезнаходження та технічні дані для доставки реклами, обмеження частоти, агрегованої звітності, безпеки й запобігання шахрайству. Див. використання інформації Google для реклами (https://policies.google.com/technologies/ads)."
+            "text": "Застосунок для Android використовує AdMob для неперсоналізованих банерів. Перед запитом Google User Messaging Platform оновлює застосовні вимоги конфіденційності й за потреби показує повідомлення Google. Google та залучені постачальники рекламних технологій можуть отримувати IP-адресу, ідентифікатори пристрою й застосунку, рекламні взаємодії, приблизне місцезнаходження та технічні дані для доставки реклами, обмеження частоти, агрегованої звітності, безпеки й запобігання шахрайству. Див. використання інформації Google для реклами (https://policies.google.com/technologies/ads)."
           },
           {
             "type": "definition",
@@ -2632,7 +2632,7 @@ export const LEGAL_DOCUMENTS_UK = {
           },
           {
             "type": "paragraph",
-            "text": "Після нещодавньої повторної автентифікації паролем, Google або Apple PlanIt створює незворотний маркер запобігання відновленню даних, блокує нові записи облікового запису та видаляє відомі підколекції Firestore, застарілі дані розкладів, зареєстровані пристрої, збережені сповіщення, створені власником поширення й об’єкти в каталозі вкладень облікового запису у Firebase Storage. Обліковий запис Firebase Authentication видаляється лише після успішного виконання відомих хмарних кроків. Якщо хмарний крок не вдався, застосунок повідомляє про помилку й зберігає запис входу для повторної спроби. Якщо пов’язано Apple, PlanIt вимагає повторної автентифікації Apple навіть за наявності пароля чи Google, оскільки для відкликання токена потрібні свіжі облікові дані Apple."
+            "text": "Після нещодавньої повторної автентифікації паролем, Google або Apple PlanIt створює незворотний маркер запобігання відновленню даних, блокує нові записи облікового запису та видаляє відомі підколекції Firestore, застарілі дані розкладів, зареєстровані пристрої, збережені сповіщення, створені власником поширення й об’єкти в каталозі вкладень облікового запису у Firebase Storage. Обліковий запис Firebase Authentication видаляється лише після успішного виконання відомих хмарних кроків. Якщо хмарний крок не вдався, застосунок повідомляє про помилку й зберігає запис входу для повторної спроби."
           },
           {
             "type": "paragraph",
@@ -2644,7 +2644,7 @@ export const LEGAL_DOCUMENTS_UK = {
           },
           {
             "type": "paragraph",
-            "text": "PlanIt не може незалежно засвідчити видалення в кожній системі постачальника. У вебверсії процедура видалення для входу з Apple просить Firebase відкликати токен доступу Apple, отриманий під час повторної автентифікації. У нативній версії iOS відкликання Apple потребує довіреної серверної кінцевої точки, оскільки приватні облікові дані Apple не можна вбудовувати в застосунок. PlanIt не починає видалення даних, доки відкликання Apple не підтверджено. Якщо підтвердження не вдалося отримати, повторіть спробу або зверніться на planit.app.support@gmail.com. Видалення PlanIt у налаштуваннях Apple ID є окремою дією на стороні постачальника й саме по собі не видаляє обліковий запис PlanIt. Резервні копії, діагностичні дані, журнали безпеки та записи, для яких установлені строки зберігання, підпорядковуються життєвому циклу постачальника."
+            "text": "PlanIt не може незалежно засвідчити видалення в кожній системі постачальника. У вебверсії процедура видалення для входу з Apple просить Firebase відкликати токен доступу Apple, отриманий під час повторної автентифікації. У нативній версії iOS відкликання Apple потребує довіреної серверної кінцевої точки, оскільки приватні облікові дані Apple не можна вбудовувати в застосунок. Коли на пристрої доступне підтвердження через Apple, PlanIt відкликає дозвіл перед видаленням даних. Якщо цей спосіб недоступний, підтвердьте особу прив’язаним паролем або через Google, а після видалення відкрийте налаштування акаунта Apple і видаліть PlanIt зі списку «Вхід з Apple». Якщо потрібна допомога, напишіть на planit.app.support@gmail.com. Видалення PlanIt у налаштуваннях Apple ID є окремою дією на стороні постачальника й саме по собі не видаляє обліковий запис PlanIt. Резервні копії, діагностичні дані, журнали безпеки та записи, для яких установлені строки зберігання, підпорядковуються життєвому циклу постачальника."
           },
           {
             "type": "paragraph",
@@ -2799,7 +2799,7 @@ export const LEGAL_DOCUMENTS_UK = {
     "effectiveDate": "2026-08-30",
     "effectiveDateDisplay": "30 серпня 2026 року",
     "version": "2.4",
-    "translationSourceHash": "43950f489c5f2e114178e5ff61dc4990e6468ff6f9f5784a56dc148a9b7018aa",
+    "translationSourceHash": "48f4cecdc83cb28efffd93f22f336300c1aaa85e2d9abdf36f9812090fefa95a",
     "type": "terms",
     "effectiveDateLine": "Дата набрання чинності та останнього оновлення: 30 серпня 2026 року",
     "sourceFile": "content/legal/uk/terms.mdx",
@@ -2996,7 +2996,7 @@ export const LEGAL_DOCUMENTS_UK = {
         "blocks": [
           {
             "type": "paragraph",
-            "text": "Наразі Сервіс безоплатний і підтримується рекламою. Нативні збірки запитують неперсоналізовані банери AdMob. Для вибору такої реклами не використовується минула поведінка, але рекламні ідентифікатори, cookies або аналогічне сховище, приблизне місцезнаходження за IP-адресою й технічні дані все одно можуть застосовуватися для обмеження частоти показів, агрегованої звітності, запобігання шахрайству та доставки відповідно до Політики конфіденційності. Запит неперсоналізованої реклами не замінює згоди чи обмеженого використання даних, яких вимагає місцеве законодавство. Тому перед запитом реклами нативні збірки оновлюють статус конфіденційності Google User Messaging Platform, за потреби показують повідомлення Google та надають доступ до постійних параметрів рекламної конфіденційності Google в налаштуваннях, коли платформа вимагає такого доступу."
+            "text": "Сервіс безоплатний. Застосунок для Android запитує неперсоналізовані банери AdMob. Для вибору такої реклами не використовується минула поведінка, але рекламні ідентифікатори, cookies або аналогічне сховище, приблизне місцезнаходження за IP-адресою й технічні дані все одно можуть застосовуватися для обмеження частоти показів, агрегованої звітності, запобігання шахрайству та доставки відповідно до Політики конфіденційності. Запит неперсоналізованої реклами не замінює згоди чи обмеженого використання даних, яких вимагає місцеве законодавство. Тому перед запитом реклами застосунок для Android оновлює статус конфіденційності Google User Messaging Platform, за потреби показує повідомлення Google та надає доступ до постійних параметрів рекламної конфіденційності Google в налаштуваннях, коли платформа вимагає такого доступу."
           },
           {
             "type": "paragraph",
@@ -3110,7 +3110,7 @@ export const LEGAL_DOCUMENTS_UK = {
           },
           {
             "type": "paragraph",
-            "text": "Процедура видалення в застосунку вимагає нещодавнього підтвердження особи, записує мінімальний незворотний маркер запобігання відновленню даних, видаляє відомі хмарні дані PlanIt і лише після успішного хмарного очищення видаляє обліковий запис Firebase Authentication. Якщо пов’язано вхід з Apple, спочатку потрібні повторна автентифікація Apple та підтверджене відкликання дозволу; без такого підтвердження видалення даних PlanIt не починається. Маркер містить видалений ідентифікатор користувача Firebase і час запиту, але не вміст облікового запису; він не дає старим автентифікованим сеансам повторно створювати видалені дані. До резервних копій і журналів постачальників, копій одержувачів і завантажених файлів застосовуються межі, описані в Політиці конфіденційності та на сторінці видалення облікового запису."
+            "text": "Процедура видалення в застосунку вимагає нещодавнього підтвердження особи, записує мінімальний незворотний маркер запобігання відновленню даних, видаляє відомі хмарні дані PlanIt і лише після успішного хмарного очищення видаляє обліковий запис Firebase Authentication. Якщо ви прив’язали Apple і цей спосіб входу доступний на пристрої, PlanIt відкликає дозвіл перед видаленням. Якщо спосіб недоступний, підтвердьте особу іншим прив’язаним способом, а після видалення приберіть PlanIt зі списку «Вхід з Apple» в налаштуваннях акаунта Apple. Маркер містить видалений ідентифікатор користувача Firebase і час запиту, але не вміст облікового запису; він не дає старим автентифікованим сеансам повторно створювати видалені дані. До резервних копій і журналів постачальників, копій одержувачів і завантажених файлів застосовуються межі, описані в Політиці конфіденційності та на сторінці видалення облікового запису."
           },
           {
             "type": "paragraph",
@@ -3207,7 +3207,7 @@ export const LEGAL_DOCUMENTS_UK = {
     "effectiveDate": "2026-11-07",
     "effectiveDateDisplay": "7 листопада 2026 року",
     "version": "1.1",
-    "translationSourceHash": "138ff198786d87beda8f49418b2127539893ca981eac7df6579d65165ecb5951",
+    "translationSourceHash": "be698fafd6cd69776fdf135729457da3eb287c1fdcc5447023db42820bf67a65",
     "type": "cookies",
     "effectiveDateLine": "Дата набрання чинності та останнього оновлення: 7 листопада 2026 року",
     "sourceFile": "content/legal/uk/cookies.mdx",
@@ -3593,7 +3593,7 @@ export const LEGAL_DOCUMENTS_UK = {
         "blocks": [
           {
             "type": "paragraph",
-            "text": "Нативні застосунки PlanIt не використовують cookies браузера так само, як вебверсія. Вони використовують сховище застосунку, захищений стан автентифікації, ідентифікатори екземпляра чи інсталяції Firebase, локальні дані сповіщень, кешовані вкладення та, де застосовно, мобільні рекламні ідентифікатори чи сховище SDK постачальників. Нативні збірки зараз використовують Firebase Analytics і можуть запитувати неперсоналізовані банери AdMob поза Expo Go. Перед рекламним запитом Google User Messaging Platform оновлює застосовні вимоги конфіденційності та за потреби показує повідомлення Google; застосунок не запитує банер без дозволу платформи. Цю обробку й доступні нативні параметри рекламної конфіденційності описано в Політиці конфіденційності."
+            "text": "Нативні застосунки PlanIt не використовують cookies браузера так само, як вебверсія. Вони використовують сховище застосунку, захищений стан автентифікації, ідентифікатори екземпляра чи інсталяції Firebase, локальні дані сповіщень, кешовані вкладення та, де застосовно, мобільні рекламні ідентифікатори чи сховище SDK постачальників. Обидва застосунки використовують Firebase Analytics. Застосунок для Android може запитувати неперсоналізовані банери AdMob поза Expo Go. Перед рекламним запитом Google User Messaging Platform оновлює застосовні вимоги конфіденційності та за потреби показує повідомлення Google; застосунок не запитує банер без дозволу платформи. Цю обробку й доступні нативні параметри рекламної конфіденційності описано в Політиці конфіденційності."
           },
           {
             "type": "paragraph",
@@ -3644,7 +3644,7 @@ export const LEGAL_DOCUMENTS_UK = {
     "effectiveDate": "2026-12-06",
     "effectiveDateDisplay": "6 грудня 2026 року",
     "version": "2.3",
-    "translationSourceHash": "73d6649d8fff616b226a28b0af1b8400326bf0088c677c44ec6850926db9a59b",
+    "translationSourceHash": "5783e35c879da48c115f0c66867bcff09d1f1b243a9a41f56e402b638295c421",
     "type": "delete",
     "effectiveDateLine": "Дата набрання чинності та останнього оновлення: 6 грудня 2026 року",
     "sourceFile": "content/legal/uk/delete.mdx",
@@ -3733,7 +3733,7 @@ export const LEGAL_DOCUMENTS_UK = {
           },
           {
             "type": "paragraph",
-            "text": "Для захисту від несанкціонованого видалення застосунок вимагає нещодавньої повторної автентифікації Firebase. Успішне підтвердження діє п’ять хвилин. Підтвердження через Google або Apple відкриває відповідну процедуру постачальника; PlanIt не вимагає створювати окремий пароль для облікового запису із соціальним входом. Якщо Apple пов’язано з обліковим записом, PlanIt вимагає підтвердження через Apple навіть за наявності іншого способу входу, оскільки для відкликання дозволу потрібен новий токен Apple або код авторизації."
+            "text": "Підтвердження особи діє п’ять хвилин. Якщо ви прив’язали Apple і можете підтвердити особу через Apple на цьому пристрої, PlanIt відкличе дозвіл перед видаленням. Якщо цей спосіб недоступний, підтвердьте особу прив’язаним паролем або через Google. Після видалення відкрийте налаштування акаунта Apple і видаліть PlanIt зі списку «Вхід з Apple»."
           },
           {
             "type": "subheading",
@@ -3753,7 +3753,7 @@ export const LEGAL_DOCUMENTS_UK = {
           },
           {
             "type": "paragraph",
-            "text": "На сайті та у вебверсії перед початком видалення PlanIt просить Firebase відкликати токен доступу Apple, отриманий під час входу або повторної автентифікації. Нативна версія iOS повертає код авторизації, безпечний обмін якого потребує довірених серверних облікових даних Apple. PlanIt надсилає цей код на налаштовану захищену серверну адресу відкликання й не починає видаляти дані PlanIt, доки відкликання не підтверджено. Якщо його не вдалося підтвердити, повторіть процедуру підтвердження. Ви можете окремо прибрати PlanIt у налаштуваннях входу Apple ID, але лише ця дія не видаляє обліковий запис PlanIt."
+            "text": "На сайті та у вебверсії PlanIt просить Firebase відкликати токен доступу Apple перед видаленням акаунта. В iOS PlanIt надсилає код авторизації на свій сервер, який обмінює його на токен і відкликає дозвіл. Якщо автоматичне відкликання не вдалося, повторіть підтвердження через Apple. Видалення PlanIt зі списку «Вхід з Apple» відкликає дозвіл. Щоб видалити акаунт PlanIt, підтвердьте видалення в застосунку або на вебсайті."
           }
         ]
       },

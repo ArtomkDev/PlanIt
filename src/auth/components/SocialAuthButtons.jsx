@@ -17,6 +17,7 @@ import {
   consumeWebAuthRedirect,
   isAppleSignInAvailable,
   linkGoogleAccount,
+  requestNativeGoogleIdToken,
   signInWithAppleNative,
   signInWithAppleWeb,
   signInWithGoogleWeb,
@@ -27,14 +28,6 @@ const isExpoGo = Constants.appOwnership === 'expo';
 const AppleAuthentication = Platform.OS === 'ios'
   ? require('expo-apple-authentication')
   : null;
-
-if (Platform.OS !== 'web' && !isExpoGo) {
-  const { GoogleSignin } = require('@react-native-google-signin/google-signin');
-  GoogleSignin.configure({
-    webClientId: process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID,
-    offlineAccess: true,
-  });
-}
 
 const SocialAuthButtons = ({ onAuthSuccess, onAuthError, onBeforeAuth, disabled = false, isLinking = false }) => {
   const { colors, colorScheme } = useAppTheme();
@@ -107,12 +100,7 @@ const SocialAuthButtons = ({ onAuthSuccess, onAuthError, onBeforeAuth, disabled 
           return;
         }
       } else {
-        const { GoogleSignin } = require('@react-native-google-signin/google-signin');
-
-        await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
-        const response = await GoogleSignin.signIn();
-
-        const idToken = response?.data?.idToken || response?.idToken;
+        const idToken = await requestNativeGoogleIdToken();
 
         if (!idToken) {
           if (shouldTrackLogin) setManualLogin(false);
@@ -193,6 +181,8 @@ const SocialAuthButtons = ({ onAuthSuccess, onAuthError, onBeforeAuth, disabled 
   };
 
   const isNativeDisabled = isExpoGo && Platform.OS !== 'web';
+  const showNativeApple = Platform.OS === 'ios' && AppleAuthentication && appleAvailable;
+  const appleDisabled = disabled || Boolean(loadingProvider) || isNativeDisabled;
 
   return (
     <View style={styles.container}>
@@ -204,10 +194,11 @@ const SocialAuthButtons = ({ onAuthSuccess, onAuthError, onBeforeAuth, disabled 
         <View style={[styles.divider, { backgroundColor: colors.borderColor }]} />
       </View>
 
-      <View style={styles.buttonsRow}>
+      <View style={[styles.buttons, showNativeApple && styles.buttonsStack]}>
         <TouchableOpacity
           style={[
             styles.socialButton,
+            showNativeApple && styles.stackedButton,
             { backgroundColor: isDark ? '#131314' : '#fff', borderColor: colors.borderColor },
             isNativeDisabled && { opacity: 0.5 }
           ]}
@@ -231,9 +222,9 @@ const SocialAuthButtons = ({ onAuthSuccess, onAuthError, onBeforeAuth, disabled 
           )}
         </TouchableOpacity>
 
-        {Platform.OS === 'ios' && AppleAuthentication && appleAvailable ? (
+        {showNativeApple ? (
           <View
-            pointerEvents={disabled || loadingProvider || isNativeDisabled ? 'none' : 'auto'}
+            pointerEvents={appleDisabled ? 'none' : 'auto'}
             style={[
               styles.nativeAppleButtonWrapper,
               isNativeDisabled && { opacity: 0.5 },
@@ -263,6 +254,7 @@ const SocialAuthButtons = ({ onAuthSuccess, onAuthError, onBeforeAuth, disabled 
                 }
                 cornerRadius={RADIUS.button}
                 style={styles.nativeAppleButton}
+                accessibilityState={{ disabled: appleDisabled }}
                 onPress={handleAppleAuth}
               />
             )}
@@ -304,7 +296,9 @@ const styles = StyleSheet.create({
   dividerContainer: { flexDirection: 'row', alignItems: 'center', marginBottom: 20 },
   divider: { flex: 1, height: 1 },
   dividerText: { marginHorizontal: 15, fontSize: 14, fontWeight: '500' },
-  buttonsRow: { flexDirection: 'row', gap: 12 },
+  buttons: { flexDirection: 'row', gap: 12 },
+  buttonsStack: { flexDirection: 'column' },
+  stackedButton: { flex: 0 },
   socialButton: {
     flex: 1, height: CONTROL_HEIGHT.lg, flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
     borderRadius: RADIUS.button, borderWidth: 1, gap: 10,
@@ -314,7 +308,6 @@ const styles = StyleSheet.create({
   },
   socialButtonText: { fontSize: 16, fontWeight: '600' },
   nativeAppleButtonWrapper: {
-    flex: 1,
     height: CONTROL_HEIGHT.lg,
     borderRadius: RADIUS.button,
     overflow: 'hidden',

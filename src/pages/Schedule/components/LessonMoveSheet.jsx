@@ -118,8 +118,7 @@ export default function LessonMoveSheet({ draft, schedule, themeColors, lang, on
     windowHeight,
     topInset: insets.top,
     minHeight: 420,
-    initialMaxRatio: 0.72,
-    expandedRatio: 0.92,
+    initialMaxRatio: 1,
     alwaysExpandable: true,
   });
   return <>

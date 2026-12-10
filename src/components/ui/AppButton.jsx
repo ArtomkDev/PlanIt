@@ -42,6 +42,7 @@ export const getReadableTextColor = (fill) => (
 // `primary` fills with it and `tinted` washes the button with it. Without one both follow the theme accent.
 export const getButtonColors = (variant, colors, color) => {
   switch (variant) {
+    case 'glass':
     case 'secondary': return { background: colors.backgroundColor3, text: colors.textColor, filled: false };
     case 'ghost': return { background: 'transparent', text: colors.accentTextColor, filled: false };
     case 'danger': return { background: colors.dangerFill, text: colors.onDanger, filled: true };
@@ -62,6 +63,13 @@ export const getButtonColors = (variant, colors, color) => {
   }
 };
 
+export function ButtonGlassBackground({ borderRadius, themeColors, solidColor, interactive }) {
+  const AppGlass = require('./AppGlass').default;
+  return <AppGlass variant="control" borderRadius={borderRadius} themeColors={themeColors} solidColor={solidColor}
+    interactive={interactive} elevated={false} pointerEvents="none" style={styles.glassBackground}
+    accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />;
+}
+
 // `shortcut` names the keys that do the same; on the web a hover shows them, with `tooltip` before them when given.
 export default function AppButton({
   label, onPress, themeColors, variant = 'primary', color, size = 'md', icon: Icon, iconPosition = 'start', disabled = false,
@@ -70,6 +78,7 @@ export default function AppButton({
   const metrics = BUTTON_SIZES[size] || BUTTON_SIZES.md;
   const hoverTip = useHoverTip({ label: tooltip, shortcut, themeColors, disabled: disabled || loading });
   const colors = getButtonColors(variant, themeColors, color);
+  const hasGlass = Platform.OS === 'ios' && variant === 'glass';
   const icon = Icon && <Icon size={metrics.iconSize} color={colors.icon || colors.text} weight="bold" />;
   const press = () => {
     if (haptic) triggerHaptic(haptic);
@@ -89,14 +98,19 @@ export default function AppButton({
       testID={testID}
       style={({ hovered, pressed }) => [
         styles.button,
-        { minHeight: metrics.minHeight, paddingHorizontal: metrics.paddingHorizontal, backgroundColor: colors.background },
+        { minHeight: metrics.minHeight, paddingHorizontal: metrics.paddingHorizontal, backgroundColor: hasGlass ? 'transparent' : colors.background },
+        hasGlass && { borderRadius: RADIUS.pill },
         colors.border && { borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
         fullWidth ? styles.fullWidth : styles.inline,
         WEB_TRANSITION,
-        !loading && getInteractionStyle({ hovered, pressed, disabled, filled: colors.filled, hoverColor: themeColors.hoverColor }),
+        !loading && (hasGlass && pressed && !disabled
+          ? styles.glassPressed
+          : getInteractionStyle({ hovered, pressed, disabled, filled: colors.filled, hoverColor: themeColors.hoverColor })),
         style,
       ]}
     >
+      {hasGlass && <ButtonGlassBackground borderRadius={RADIUS.pill} themeColors={themeColors}
+        solidColor={colors.background} interactive={!disabled && !loading} />}
       <View style={[styles.content, loading && styles.hidden]}>
         {iconPosition !== 'end' && icon}
         <Text style={[styles.label, metrics.text, { color: colors.text }]}>{label}</Text>
@@ -113,7 +127,14 @@ export default function AppButton({
 }
 
 const styles = StyleSheet.create({
-  button: { borderRadius: RADIUS.button, alignItems: 'center', justifyContent: 'center' },
+  button: {
+    borderRadius: RADIUS.button,
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...(Platform.OS === 'ios' && { borderCurve: 'continuous' }),
+  },
+  glassBackground: { ...StyleSheet.absoluteFill },
+  glassPressed: { transform: [{ scale: 0.97 }] },
   inline: { alignSelf: 'flex-start' },
   fullWidth: { alignSelf: 'stretch' },
   content: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: SPACE.sm },

@@ -6,7 +6,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useScheduleData, useScheduleLayout } from '../context/ScheduleProvider';
 import useAppTheme from '../hooks/useAppTheme';
 import SettingsHeader from '../components/ui/SettingsHeader';
+import EdgeGradientScrim from '../components/ui/EdgeGradientScrim';
 import DialogCard, { getDialogMotionStyle } from '../components/ui/DialogCard';
+import { usesFloatingBottomNavigation } from '../navigation/navigationMetrics';
 import { t } from '../utils/i18n';
 import { DURATION, EXIT_DURATION } from '../config/motion';
 import { SURFACE } from '../config/uiTokens';
@@ -19,7 +21,7 @@ import useSettingsScreenEnter from '../hooks/useSettingsScreenEnter';
 const DIALOG_PADDING = 16;
 
 export default function SettingsScreenLayout({ children, contentContainerStyle, title: titleOverride, wideContent = false, panes = false, rightButton, showBackButton, parentTitle }) {
-  const { lang } = useScheduleData();
+  const { lang, global: globalSettings } = useScheduleData();
   const { tabBarHeight } = useScheduleLayout();
   const route = useRoute();
   const navigation = useNavigation();
@@ -60,9 +62,11 @@ export default function SettingsScreenLayout({ children, contentContainerStyle, 
     <Animated.View style={[styles.container, accountForm && styles.dialogContent, { backgroundColor: themeColors.backgroundColor, paddingLeft: insets.left, paddingRight: insets.right }, !accountForm && enterStyle]}>
       <StatusBar style={colorScheme === 'dark' ? 'light' : 'dark'} />
       <KeyboardAvoidingView style={[styles.container, accountForm && styles.dialogContent]} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <SettingsHeader title={title} scrollY={scrollY} embedded={embedded} parentTitle={parent}
-          contentMaxWidth={accountForm ? undefined : column.maxWidth}
-          rightButton={rightButton} showBackButton={showBackButton} onBack={accountForm ? closeForm : undefined} />
+        {(embedded || Platform.OS !== 'ios') && (
+          <SettingsHeader title={title} scrollY={scrollY} embedded={embedded} parentTitle={parent}
+            contentMaxWidth={accountForm ? undefined : column.maxWidth}
+            rightButton={rightButton} showBackButton={showBackButton} onBack={accountForm ? closeForm : undefined} />
+        )}
         {panes ? <View style={[styles.container, column]}>{children}</View> : <Animated.ScrollView
           style={Platform.OS === 'web' && !embedded && {
             '--planit-scrollbar-top': `${headerHeight}px`,
@@ -86,6 +90,19 @@ export default function SettingsScreenLayout({ children, contentContainerStyle, 
         >
           {children}
         </Animated.ScrollView>}
+        {!embedded && Platform.OS === 'ios' && (
+          <SettingsHeader title={title} scrollY={scrollY} embedded={embedded} parentTitle={parent}
+            contentMaxWidth={accountForm ? undefined : column.maxWidth}
+            rightButton={rightButton} showBackButton={showBackButton} onBack={accountForm ? closeForm : undefined} />
+        )}
+        {!embedded && Platform.OS === 'ios' && usesFloatingBottomNavigation(globalSettings?.navigationStyle) && (
+          <EdgeGradientScrim
+            edge="bottom"
+            color={themeColors.backgroundColor}
+            height={safeTabBarHeight + 18}
+            intensity="subtle"
+          />
+        )}
       </KeyboardAvoidingView>
     </Animated.View>
   );

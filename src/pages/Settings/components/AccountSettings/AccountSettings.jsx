@@ -19,6 +19,7 @@ import {
   getLinkedProviders,
   isAppleSignInAvailable,
   linkGoogleAccount,
+  requestNativeGoogleIdToken,
   signInWithAppleNative,
   signInWithAppleWeb,
   signInWithGoogleWeb,
@@ -31,15 +32,6 @@ import SettingsRow from '../../../../components/ui/SettingsKit/SettingsRow';
 
 const isExpoGo = Constants.appOwnership === 'expo';
 
-
-if (Platform.OS !== 'web' && !isExpoGo) {
-  const { GoogleSignin } = require('@react-native-google-signin/google-signin');
-  GoogleSignin.configure({
-    webClientId: process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID,
-    offlineAccess: true,
-  });
-}
-
 export default function AccountSettings() {
   const { user: contextUser, lang } = useScheduleData();
   const dialog = useAppDialog();
@@ -47,7 +39,7 @@ export default function AccountSettings() {
   const isFocused = useIsFocused();
   const { embedded } = useSettingsPresentation();
 
-  const { colors: themeColors } = useAppTheme();
+  const { colors: themeColors, colorScheme } = useAppTheme();
   const styles = getStyles(themeColors);
 
   const activeUser = isFocused ? auth.currentUser : contextUser;
@@ -64,6 +56,12 @@ export default function AccountSettings() {
     if (!key) return null;
     return t(key === 'common.action_failed' ? 'auth.errors.provider_link_failed' : key, lang);
   };
+
+  const confirmProviderLink = (provider) => dialog.confirm({
+    title: t('settings.account_settings.link_provider_title', lang, { provider }),
+    message: t('settings.account_settings.link_provider_message', lang, { provider }),
+    confirmLabel: t('settings.account_settings.link_btn', lang),
+  });
 
   useEffect(() => {
     if (activeUser) {
@@ -107,6 +105,11 @@ export default function AccountSettings() {
     setIsProcessing('google.com');
     let redirecting = false;
     try {
+      if (activeUser.providerData.some(({ providerId }) => providerId === 'apple.com')) {
+        const confirmed = await confirmProviderLink('Google');
+        if (!confirmed || auth.currentUser?.uid !== activeUser.uid) return;
+      }
+
       if (Platform.OS === 'web') {
         const result = await signInWithGoogleWeb({ lang, isLinking: true, user: activeUser });
         if (result.status === 'redirecting') {
@@ -114,13 +117,7 @@ export default function AccountSettings() {
           return;
         }
       } else {
-        const { GoogleSignin } = require('@react-native-google-signin/google-signin');
-
-        await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
-        const response = await GoogleSignin.signIn();
-        if (response?.type === 'cancelled') return;
-
-        const idToken = response?.data?.idToken || response?.idToken;
+        const idToken = await requestNativeGoogleIdToken();
         if (!idToken) return;
 
         await linkGoogleAccount(idToken);
@@ -151,6 +148,9 @@ export default function AccountSettings() {
     setIsProcessing('apple.com');
     let redirecting = false;
     try {
+      const confirmed = await confirmProviderLink('Apple');
+      if (!confirmed || auth.currentUser?.uid !== activeUser.uid) return;
+
       if (Platform.OS === 'web') {
         const result = await signInWithAppleWeb({ lang, isLinking: true, user: activeUser });
         if (result.status === 'redirecting') {
@@ -276,7 +276,7 @@ export default function AccountSettings() {
         {(Platform.OS !== 'android' && (appleAvailable || isAppleLinked)) && (
           <SettingsRow
             icon={AppleIcon}
-            iconColor={themeColors.textColor}
+            iconColor={colorScheme === 'dark' ? '#fff' : '#000'}
             iconBgColor="transparent"
             label="Apple"
             showCaret={false}

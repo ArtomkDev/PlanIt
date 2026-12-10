@@ -81,6 +81,9 @@ export default function ShareScheduleModal({ visible, onClose, scheduleToShare, 
   const [documentSession, setDocumentSession] = useState(null);
   const [expandedSection, setExpandedSection] = useState(null);
   const [calendarField, setCalendarField] = useState(null);
+  const [headerHeight, setHeaderHeight] = useState(0);
+  const [contentHeight, setContentHeight] = useState(0);
+  const [footerHeight, setFooterHeight] = useState(0);
   const documentSessionRef = useRef(null);
   const formatRowRef = useRef(null);
   const busyRef = useRef(false);
@@ -205,13 +208,16 @@ export default function ShareScheduleModal({ visible, onClose, scheduleToShare, 
     catch (error) { setErrorMessage(t("common.action_failed", lang)); }
   };
 
-  const optionRow = (label, value, setter, details = {}) => (
-    <SettingsRow key={label} label={t(label, lang)} {...details} themeColors={themeColors} showCaret={false}
-      disabled={loading} accessibilityRole="switch" accessibilityState={{ checked: value, disabled: loading }} aria-checked={value} aria-disabled={loading} skipHaptic
-      onPress={() => { setter(!value); triggerHaptic(value ? "toggleOff" : "toggleOn"); }} rightContentPointerEvents="none"
-      rightContent={<AppSwitch interactive={false} value={value} disabled={loading} themeColors={themeColors} />}
-    />
-  );
+  const optionRow = (label, value, setter, details = {}) => {
+    const toggle = () => { setter(!value); triggerHaptic(value ? "toggleOff" : "toggleOn"); };
+    return (
+      <SettingsRow key={label} label={t(label, lang)} {...details} themeColors={themeColors} showCaret={false}
+        disabled={loading} accessibilityRole="switch" accessibilityState={{ checked: value, disabled: loading }} aria-checked={value} aria-disabled={loading} skipHaptic
+        onPress={toggle} rightContentPointerEvents="none"
+        rightContent={<AppSwitch interactive={false} value={value} onValueChange={toggle} disabled={loading} themeColors={themeColors} />}
+      />
+    );
+  };
   const sectionProps = (id) => ({ expanded: expandedSection === id, onPress: () => setExpandedSection(previous => previous === id ? null : id),
     disabled: loading, themeColors });
   const updateDocumentOption = (key, value) => updatePreferences({ [key]: value });
@@ -256,19 +262,23 @@ export default function ShareScheduleModal({ visible, onClose, scheduleToShare, 
   };
 
   const footerBottomPadding = usesDialogs ? 16 : getSafeBottomPadding(insets.bottom, 16, 10);
-  const compactPhoneShare = !usesDialogs && (generatedCode || method === "code");
+  const showShareAction = !generatedCode && (method === "document" || !!user?.uid);
+  const showFooter = showShareAction || !!errorMessage || !!successMessage;
+  const codeView = !!generatedCode || method === "code";
+  const measuredHeight = headerHeight && contentHeight && (!showFooter || footerHeight)
+    ? SHEET_HANDLE_HEIGHT + headerHeight + contentHeight + (showFooter ? footerHeight : 0)
+    : 0;
+  const estimatedHeight = codeView ? SHEET_HANDLE_HEIGHT + (generatedCode ? 450 : 350) + footerBottomPadding : height;
   const phoneShareSizing = getFittedSheetSnapPoints({
-    contentHeight: SHEET_HANDLE_HEIGHT + (generatedCode ? 450 : 350) + footerBottomPadding,
+    contentHeight: measuredHeight || estimatedHeight,
     windowHeight: height,
     topInset: insets.top,
     minHeight: 340,
-    expandedRatio: 0.92,
-    alwaysExpandable: true,
+    initialMaxRatio: 1,
+    alwaysExpandable: codeView,
   });
-  const snapPoints = compactPhoneShare ? phoneShareSizing.snapPoints : ["58%", "92%"];
-  const initialSnapIndex = compactPhoneShare
-    ? phoneShareSizing.initialSnapIndex
-    : (!usesDialogs && !expandedSection ? 0 : 1);
+  const snapPoints = usesDialogs ? ["58%", "92%"] : phoneShareSizing.snapPoints;
+  const initialSnapIndex = usesDialogs ? 1 : phoneShareSizing.initialSnapIndex;
 
   return (
     <>
@@ -277,7 +287,8 @@ export default function ShareScheduleModal({ visible, onClose, scheduleToShare, 
       snapPoints={snapPoints} initialSnapIndex={initialSnapIndex} maxWidth={680}
       backgroundColor={themeColors.backgroundColor} handleColor={themeColors.textColor3}
       accessibilityLabel={t("share.modal_title", lang)} closeAccessibilityLabel={t("common.close", lang)} testID="share-schedule-sheet">
-      <View style={[styles.header, { borderBottomColor: themeColors.borderColor }]}>
+      <View style={[styles.header, { borderBottomColor: themeColors.borderColor }]}
+        onLayout={usesDialogs ? undefined : event => setHeaderHeight(event.nativeEvent.layout.height)}>
         <View style={styles.heading}>
           <Text style={[styles.title, { color: themeColors.textColor }]}>{t("share.modal_title", lang)}</Text>
           <Text style={[styles.subtitle, { color: themeColors.textColor2 }]} numberOfLines={2}>{scheduleToShare?.name}</Text>
@@ -285,6 +296,7 @@ export default function ShareScheduleModal({ visible, onClose, scheduleToShare, 
         <CloseButton onPress={close} themeColors={themeColors} accessibilityLabel={t("common.close", lang)} disabled={loading} />
       </View>
       <SheetScrollView style={styles.scrollView}
+        onContentSizeChange={usesDialogs ? undefined : (_, nextHeight) => setContentHeight(nextHeight)}
         contentContainerStyle={[
           styles.content,
           generatedCode && !usesDialogs && { paddingBottom: getSafeBottomPadding(insets.bottom, 24, 16) },
@@ -497,10 +509,11 @@ export default function ShareScheduleModal({ visible, onClose, scheduleToShare, 
           </View>
         </View>}
       </SheetScrollView>
-      {(!generatedCode && (method === "document" || user?.uid) || errorMessage || successMessage) && <View style={[styles.footer, { borderColor: themeColors.borderColor, paddingBottom: footerBottomPadding }]}>
+      {showFooter && <View style={[styles.footer, { borderColor: themeColors.borderColor, paddingBottom: footerBottomPadding }]}
+        onLayout={usesDialogs ? undefined : event => setFooterHeight(event.nativeEvent.layout.height)}>
         {!!errorMessage && <Text accessibilityRole="alert" style={[styles.error, { color: themeColors.dangerColor }]}>{errorMessage}</Text>}
         {!!successMessage && <Text accessibilityLiveRegion="polite" style={[styles.fieldHint, { color: themeColors.textColor2 }]}>{successMessage}</Text>}
-        {!generatedCode && (method === "document" || user?.uid) && <AppButton variant="primary" size="lg" fullWidth themeColors={themeColors}
+        {showShareAction && <AppButton variant="primary" size="lg" fullWidth themeColors={themeColors}
           icon={method === "document" ? FileArrowDown : ShareNetwork} loading={loading}
           disabled={loading || (method === "document" && (!preferencesReady || !!calendarError))} onPress={handleCreate}
           label={actionLabel} />}

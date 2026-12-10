@@ -6,6 +6,7 @@ import GradientBackground from "../../../components/ui/GradientBackground";
 import { t } from "../../../utils/i18n";
 import { formatDurationLabel } from "../../../utils/scheduleDisplay";
 import { useNowTick } from "../../../hooks/useNowTick";
+import useReduceTransparencyPreference from "../../../hooks/useReduceTransparencyPreference";
 import { createDateAtTime } from "../../../utils/scheduleTime";
 import { getLessonColors } from "../../../utils/scheduleColors";
 import { normalizeGradientStops } from "../../../utils/gradientColors";
@@ -13,6 +14,7 @@ import useActivityTransition from "./useActivityTransition";
 import CardIcon from "./CardIcon";
 
 export default function BreakCard({ interval, previousLesson, schedule, targetDate, themeColors, lang, blurEnabled = true, onPress, expanded = false }) {
+  const reduceTransparency = useReduceTransparencyPreference();
   const start = createDateAtTime(targetDate, interval.start)?.getTime();
   const end = createDateAtTime(targetDate, interval.end)?.getTime();
   const minuteNow = useNowTick(targetDate, !!targetDate, 60000);
@@ -72,7 +74,7 @@ export default function BreakCard({ interval, previousLesson, schedule, targetDa
             <View style={styles.backgroundClip}>
               <GradientBackground gradient={appearance.fillGradient} fallbackColor={appearance.fill}
                 style={[styles.softBackground, blurEnabled && styles.backgroundBlur]} />
-              {blurEnabled && Platform.OS === 'ios' && <BlurView intensity={35} tint="systemUltraThinMaterialDark" style={StyleSheet.absoluteFill} />}
+              {blurEnabled && !reduceTransparency && Platform.OS === 'ios' && <BlurView intensity={35} tint="systemUltraThinMaterialDark" style={StyleSheet.absoluteFill} />}
             </View>
           </GradientBackground>
         </View>

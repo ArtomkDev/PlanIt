@@ -32,7 +32,6 @@ import PlanItTabBar from './PlanItTabBar';
 import PlanItSidebar from './PlanItSidebar';
 import useGuestSignIn from '../hooks/useGuestSignIn';
 import { LIQUID_GLASS_NAVIGATION_STYLE, resolveNavigationStyle } from './navigationMetrics';
-import { getTabBarHeight } from '../config/layoutMetrics';
 import Popover from '../components/ui/Popover';
 import useNavigationPlacement from '../hooks/useNavigationPlacement';
 import useWindowClass from '../hooks/useWindowClass';
@@ -61,10 +60,14 @@ function SettingsStack({ screenProps, navigation, route }) {
   const { global: globalSettings, lang } = useScheduleData();
   const embedded = useNavigationPlacement() !== 'bottom';
   const { supportsWideLayout } = useWindowClass();
+  const reduceMotion = useReducedMotionPreference();
   const [mode, accent] = globalSettings?.theme || ["light", "blue"];
   const themeColors = themes.getColors(mode, accent);
   const SettingsLayer = require('../pages/Settings/SettingsLayer').default;
   const accountFormOptions = embedded ? { presentation: 'transparentModal', contentStyle: { backgroundColor: 'transparent' } } : undefined;
+  const stackAnimation = embedded || reduceMotion
+    ? 'none'
+    : (Platform.OS === 'ios' ? 'default' : 'slide_from_right');
   return (
     <SettingsLayer navigation={navigation} route={route} screenProps={screenProps} themeColors={themeColors} embedded={embedded} lang={lang}>
       <Stack.Navigator
@@ -72,7 +75,7 @@ function SettingsStack({ screenProps, navigation, route }) {
           headerShown: false,
           gestureEnabled: true,
           freezeOnBlur: false,
-          animation: embedded ? 'none' : 'slide_from_right',
+          animation: stackAnimation,
           contentStyle: { backgroundColor: themeColors.backgroundColor },
         }}
       >
@@ -115,7 +118,7 @@ export default function TabNavigator(props) {
 function AppTabs({ screenProps, onNotificationsVisibilityChange, onLayout }) {
   const { global: globalSettings, lang, isLoading, accentPreview } = useScheduleData();
   const { pendingTaskCount } = useTaskScheduleFilter();
-  const { tabBarHeight, setTabBarHeight } = useScheduleLayout();
+  const { setTabBarHeight } = useScheduleLayout();
   const guestSignIn = useGuestSignIn(screenProps?.onExitGuest);
   const { windowClass } = useWindowClass();
   const reduceMotion = useReducedMotionPreference();
@@ -128,7 +131,9 @@ function AppTabs({ screenProps, onNotificationsVisibilityChange, onLayout }) {
   const themeColors = themes.getColors(mode, accent);
   const hasAccentPreview = accentPreview != null;
   const navigationStyle = resolveNavigationStyle(globalSettings?.navigationStyle);
-  const useLiquidGlassTabs = navigationStyle === LIQUID_GLASS_NAVIGATION_STYLE && Boolean(NativeTab);
+  const blurEnabled = globalSettings?.blur ?? true;
+  const liquidGlassEnabled = blurEnabled && (globalSettings?.liquidGlass ?? true);
+  const useLiquidGlassTabs = navigationStyle === LIQUID_GLASS_NAVIGATION_STYLE && Boolean(NativeTab) && liquidGlassEnabled;
   const showLabels = globalSettings?.navigationLabels ?? true;
   const scheduleTabLabel = t('common.schedule', lang);
   const tasksTabLabel = t('common.tasks', lang);
@@ -159,8 +164,11 @@ function AppTabs({ screenProps, onNotificationsVisibilityChange, onLayout }) {
       },
     ],
   }));
+  const appShellTargetRadius = Platform.OS === 'ios'
+    ? (insets.bottom > 0 ? (insets.top >= 54 ? 44 : 38) : 20)
+    : 20;
   const appShellStyle = useAnimatedStyle(() => ({
-    borderRadius: interpolate(drawerProgress.value, [0, 1], [0, 20]),
+    borderRadius: interpolate(drawerProgress.value, [0, 1], [0, appShellTargetRadius]),
   }));
   const inactiveOverlayStyle = useAnimatedStyle(() => ({
     opacity: interpolate(
@@ -274,9 +282,9 @@ function AppTabs({ screenProps, onNotificationsVisibilityChange, onLayout }) {
 
   useEffect(() => {
     if (useLiquidGlassTabs) {
-      setTabBarHeight(58 + Math.max(insets?.bottom || 0, 0));
+      setTabBarHeight((showLabels ? 64 : 56) + Math.max(insets?.bottom || 0, 0));
     }
-  }, [insets?.bottom, setTabBarHeight, useLiquidGlassTabs]);
+  }, [insets?.bottom, setTabBarHeight, showLabels, useLiquidGlassTabs]);
 
   useEffect(() => {
     if (usesSideNavigation) setTabBarHeight(0);
@@ -311,7 +319,7 @@ function AppTabs({ screenProps, onNotificationsVisibilityChange, onLayout }) {
         <View
           pointerEvents={notificationsOpen ? 'auto' : 'none'}
           inert={Platform.OS === 'web' ? !notificationsOpen : undefined}
-          style={[styles.notificationLayer, { width: drawerWidth, bottom: insets.bottom }]}
+          style={[styles.notificationLayer, { width: drawerWidth, bottom: Platform.OS === 'ios' ? 0 : insets.bottom }]}
         >
           {notificationsMounted && <NotificationInboxPanel backgroundColor="transparent" onClose={closeNotifications} />}
         </View>
@@ -333,16 +341,18 @@ function AppTabs({ screenProps, onNotificationsVisibilityChange, onLayout }) {
           >
             {useLiquidGlassTabs ? (
               <NativeTab.Navigator
+                initialRouteName={lastFocusedTab.current || 'ScheduleTab'}
                 screenListeners={({ route }) => ({ focus: () => rememberFocusedTab(route.name) })}
                 screenOptions={{
                   lazy: true,
                   headerShown: false,
                   tabBarActiveTintColor: themeColors.accentColor,
-                  tabBarInactiveTintColor: themeColors.textColor2,
                   tabBarBlurEffect: 'systemDefault',
                   tabBarControllerMode: 'tabBar',
-                  tabBarMinimizeBehavior: 'auto',
-                  overrideScrollViewContentInsetAdjustmentBehavior: true,
+                  tabBarMinimizeBehavior: 'none',
+                  // Screens reserve explicit bottom padding from `tabBarHeight`; disabling UIKit's
+                  // automatic first-ScrollView adjustment prevents inconsistent double-padding.
+                  overrideScrollViewContentInsetAdjustmentBehavior: false,
                 }}
               >
                 <NativeTab.Screen
@@ -364,6 +374,7 @@ function AppTabs({ screenProps, onNotificationsVisibilityChange, onLayout }) {
                     tabBarIcon: getNativeTabIcon('checkmark.square', 'checkmark.square.fill'),
                     tabBarSelectionEnabled: !hasAccentPreview,
                     tabBarBadge: pendingTaskCount > 0 ? formatBadge(pendingTaskCount) : undefined,
+                    tabBarBadgeStyle: { backgroundColor: themeColors.accentColor },
                   }}
                 />
                 <NativeTab.Screen
@@ -378,6 +389,7 @@ function AppTabs({ screenProps, onNotificationsVisibilityChange, onLayout }) {
               </NativeTab.Navigator>
             ) : (
               <Tab.Navigator
+                initialRouteName={lastFocusedTab.current || 'ScheduleTab'}
                 detachInactiveScreens={true}
                 backBehavior={usesSideNavigation ? 'history' : 'firstRoute'}
                 layout={Platform.OS === 'web' ? ({ state, children }) => (
@@ -421,10 +433,6 @@ function AppTabs({ screenProps, onNotificationsVisibilityChange, onLayout }) {
                   return {
                     sceneStyle,
                     tabBarPosition: usesSideNavigation ? 'left' : 'bottom',
-                    sceneContainerStyle: {
-                      backgroundColor: themeColors.backgroundColor,
-                      paddingBottom: getTabBarHeight(tabBarHeight, insets.bottom)
-                    },
                     tabBarActiveTintColor: themeColors.accentColor,
                     tabBarInactiveTintColor: themeColors.textColor2,
                     tabBarHideOnKeyboard: true,
@@ -542,6 +550,7 @@ const styles = StyleSheet.create({
   appShell: {
     flex: 1,
     overflow: 'hidden',
+    ...(Platform.OS === 'ios' ? { borderCurve: 'continuous' } : null),
   },
   inactiveOverlay: {
     ...StyleSheet.absoluteFill,

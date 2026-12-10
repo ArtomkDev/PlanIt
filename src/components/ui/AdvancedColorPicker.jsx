@@ -407,9 +407,7 @@ export default function AdvancedColorPicker({ visible, initialColor, onSave, onC
       windowHeight: height,
       topInset: insets.top,
       minHeight: 480,
-      initialMaxRatio: 0.94,
-      expandedRatio: 0.96,
-      alwaysExpandable: false,
+      initialMaxRatio: 1,
     }).snapPoints;
   }, [height, insets.bottom, insets.top, usesDialogs]);
   const onSaveRef = useRef(onSave);

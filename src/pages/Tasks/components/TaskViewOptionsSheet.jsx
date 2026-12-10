@@ -147,7 +147,7 @@ export default function TaskViewOptionsSheet({
     windowHeight: height,
     topInset: insets.top,
     minHeight: 380,
-    initialMaxRatio: 0.78,
+    initialMaxRatio: 1,
   });
 
   const handleClose = () => {
@@ -228,7 +228,7 @@ export default function TaskViewOptionsSheet({
       visible={visible}
       onClose={handleClose}
       snapPoints={sheetSizing.snapPoints}
-      initialIndex={sheetSizing.initialIndex}
+      initialSnapIndex={sheetSizing.initialSnapIndex}
       enableDynamicSizing={false}
       backgroundColor={themeColors.backgroundColor}
       borderColor={themeColors.borderColor}

@@ -1,5 +1,6 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useContext, useEffect, useRef, useState } from "react";
 import { Animated, Modal, Platform, StyleSheet, View, useWindowDimensions } from "react-native";
+import { SafeAreaInsetsContext } from "react-native-safe-area-context";
 import { DURATION, EXIT_DURATION } from "../../config/motion";
 import { RADIUS, SHADOW } from "../../config/uiTokens";
 import usePresence from "../../hooks/usePresence";
@@ -9,34 +10,43 @@ const ANCHOR_GAP = 8;
 const WINDOW_MARGIN = 12;
 const ENTER_SHIFT = 4;
 const ENTER_SCALE = 0.96;
+const NO_INSETS = { top: 0, bottom: 0, left: 0, right: 0 };
 
-export const getPopoverFrame = (anchor, { width, height }, windowSize, placement = "beside") => {
-  const maxLeft = windowSize.width - width - WINDOW_MARGIN;
+export const getPopoverFrame = (anchor, size, windowSize, placement = "beside", insets = NO_INSETS) => {
+  const minLeft = WINDOW_MARGIN + insets.left;
+  const right = Math.max(minLeft, windowSize.width - WINDOW_MARGIN - insets.right);
+  const minTop = WINDOW_MARGIN + insets.top;
+  const bottom = Math.max(minTop, windowSize.height - WINDOW_MARGIN - insets.bottom);
+  const width = Math.min(size.width, right - minLeft);
+  const { height } = size;
+  const maxLeft = right - width;
+  const clampY = (y) => Math.max(minTop, Math.min(y, bottom));
   const besideLeft = anchor.x + anchor.width + ANCHOR_GAP;
   const startLeft = anchor.x - ANCHOR_GAP - width;
   // "beside" opens after the anchor (sidebar items, pointer positions); "start" tries the side before it first.
   let sideLeft = null;
-  if (placement === "start" && startLeft >= WINDOW_MARGIN) sideLeft = startLeft;
+  if (placement === "start" && startLeft >= minLeft) sideLeft = startLeft;
   else if ((placement === "beside" || placement === "start") && besideLeft <= maxLeft) sideLeft = besideLeft;
 
   // Level with the anchor's top or bottom edge.
   if (sideLeft !== null) {
-    const opensDown = anchor.y + anchor.height / 2 < windowSize.height / 2;
-    const available = opensDown
-      ? windowSize.height - anchor.y - WINDOW_MARGIN
-      : anchor.y + anchor.height - WINDOW_MARGIN;
+    const opensDown = anchor.y + anchor.height / 2 < (minTop + bottom) / 2;
+    const edge = clampY(opensDown ? anchor.y : anchor.y + anchor.height);
+    const available = opensDown ? bottom - edge : edge - minTop;
     const frameHeight = Math.max(0, Math.min(height, available));
-    const top = opensDown ? anchor.y : anchor.y + anchor.height - frameHeight;
-    return { left: Math.max(WINDOW_MARGIN, sideLeft), top: Math.max(WINDOW_MARGIN, top), width, height: frameHeight };
+    const top = opensDown ? edge : edge - frameHeight;
+    return { left: Math.max(minLeft, Math.min(sideLeft, maxLeft)), top, width, height: frameHeight };
   }
 
   // Below the anchor like a dropdown (toolbar titles, fields, or no room beside it), or above when that side has more space.
-  const left = Math.max(WINDOW_MARGIN, Math.min(anchor.x, maxLeft));
-  const spaceBelow = windowSize.height - anchor.y - anchor.height - ANCHOR_GAP - WINDOW_MARGIN;
-  const spaceAbove = anchor.y - ANCHOR_GAP - WINDOW_MARGIN;
+  const left = Math.max(minLeft, Math.min(anchor.x, maxLeft));
+  const below = clampY(anchor.y + anchor.height + ANCHOR_GAP);
+  const above = clampY(anchor.y - ANCHOR_GAP);
+  const spaceBelow = bottom - below;
+  const spaceAbove = above - minTop;
   const opensDown = spaceBelow >= height || spaceBelow >= spaceAbove;
   const frameHeight = Math.max(0, Math.min(height, opensDown ? spaceBelow : spaceAbove));
-  const top = opensDown ? anchor.y + anchor.height + ANCHOR_GAP : anchor.y - ANCHOR_GAP - frameHeight;
+  const top = opensDown ? below : above - frameHeight;
   return { left, top, width, height: frameHeight };
 };
 
@@ -74,8 +84,10 @@ export const getPopoverMotionStyle = (progress, motion, { closing, reduceMotion 
 export default function Popover({
   visible, onClose, onDismiss, anchorRef, anchor, width, height, themeColors, accessibilityLabel, children,
 }) {
+  const isIOS = Platform.OS === "ios";
   const reduceMotion = useReducedMotionPreference();
   const windowSize = useWindowDimensions();
+  const insets = useContext(SafeAreaInsetsContext);
   const [measuredAnchor, setMeasuredAnchor] = useState(null);
   const shownAnchorRef = useRef(null);
 
@@ -103,7 +115,9 @@ export default function Popover({
     reduceMotion,
   });
   const placement = mounted ? shownAnchorRef.current : null;
-  const frame = placement && getPopoverFrame(placement, { width, height }, windowSize);
+  const frame = placement && getPopoverFrame(placement, { width, height }, windowSize, undefined,
+    isIOS ? insets ?? undefined : undefined);
+  const AppGlass = isIOS && frame ? require("./AppGlass").default : null;
 
   // The modal stays up until the exit animation ends; on the web it then returns focus and reports onDismiss.
   return (
@@ -128,13 +142,22 @@ export default function Popover({
           style={[
             styles.surface,
             frame,
-            { backgroundColor: themeColors.backgroundColor2, borderColor: themeColors.borderColor },
+            isIOS ? styles.glassSurface : { backgroundColor: themeColors.backgroundColor2, borderColor: themeColors.borderColor },
             getPopoverMotionStyle(progress, getPopoverMotion(placement, frame), { closing, reduceMotion }),
             closing && styles.closing,
           ]}
           testID="popover"
         >
-          {children}
+          {isIOS ? (
+            <View style={styles.iosContentClip}>
+              <AppGlass variant="prominent" allowNativeGlass={false} themeColors={themeColors}
+                borderRadius={RADIUS.surface} style={StyleSheet.absoluteFill} pointerEvents="none"
+                accessible={false} accessibilityElementsHidden />
+              {typeof children === "function" ? children(frame) : children}
+            </View>
+          ) : (
+            typeof children === "function" ? children(frame) : children
+          )}
         </Animated.View>
       )}
     </Modal>
@@ -147,8 +170,11 @@ const styles = StyleSheet.create({
     overflow: "hidden",
     borderRadius: RADIUS.surface,
     borderWidth: StyleSheet.hairlineWidth,
+    ...(Platform.OS === "ios" && { borderCurve: "continuous" }),
     ...Platform.select({ web: { boxShadow: SHADOW.popover.web }, default: SHADOW.popover.native }),
   },
+  glassSurface: { borderWidth: 0, overflow: "visible" },
+  iosContentClip: { flex: 1, overflow: "hidden", borderRadius: RADIUS.surface, borderCurve: "continuous" },
   closing: { pointerEvents: "none" },
 });
 

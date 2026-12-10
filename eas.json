@@ -1,6 +1,7 @@
 {
   "cli": {
-    "version": ">= 7.0.0"
+    "version": ">= 7.0.0",
+    "appVersionSource": "remote"
   },
   "build": {
     "ios-simulator": {
@@ -19,9 +20,10 @@
       }
     },
     "testflight": {
-      "environment": "preview",
+      "environment": "production",
       "channel": "ios-testflight",
       "distribution": "store",
+      "autoIncrement": true,
       "ios": {
         "buildConfiguration": "Release",
         "env": {
@@ -52,6 +54,11 @@
         "EXPO_PUBLIC_FORCE_TEST_ADS": "true"
       }
     },
+    "ios-development": {
+      "extends": "preview",
+      "channel": "development",
+      "developmentClient": true
+    },
     "production": {
       "environment": "production",
       "channel": "production",
@@ -70,6 +77,13 @@
         "NPM_CONFIG_LEGACY_PEER_DEPS": "true",
         "EAS_BUILD_NPM_INSTALL_COMMAND": "npm install --legacy-peer-deps",
         "EXPO_PUBLIC_FORCE_TEST_ADS": "false"
+      }
+    }
+  },
+  "submit": {
+    "testflight": {
+      "ios": {
+        "ascAppId": "6844766017"
       }
     }
   }

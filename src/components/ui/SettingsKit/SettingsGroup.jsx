@@ -39,9 +39,10 @@ export default function SettingsGroup({
       <Animated.View 
         style={[
           styles.contentContainer, 
-          !isAndroid && { 
+          !isAndroid && {
             backgroundColor: themeColors.backgroundColor2,
-            borderRadius: 12,
+            borderRadius: Platform.OS === "ios" ? 16 : 12,
+            ...(Platform.OS === "ios" ? { borderCurve: "continuous" } : null),
             overflow: "hidden",
           },
           contentStyle

@@ -178,13 +178,15 @@ test('light cover gets a dark handle and dark cover gets a white handle', async 
   assert.equal(light.sheet().headerBackground.props.fallbackColor, '#ffffff');
 });
 
-test('height fits short content and caps long content to leave room above the sheet', async (t) => {
+test('height fits class details up to the safe top inset', async (t) => {
   const viewer = await renderViewer(t);
   await viewer.measure(120);
   const compact = viewer.sheet().snapPoints[0];
   assert.ok(compact < 400);
+  await viewer.measure(550);
+  assert.equal(viewer.sheet().snapPoints[0], 764);
   await viewer.measure(1800);
-  assert.equal(viewer.sheet().snapPoints[0], 844 * 0.85);
+  assert.equal(viewer.sheet().snapPoints[0], 808);
   await viewer.measure(120);
   assert.equal(viewer.sheet().snapPoints[0], compact);
 });

@@ -258,7 +258,6 @@ export default function MigrationModal({ userId, onComplete = () => {} }) {
     windowHeight: height,
     topInset: insets.top,
     minHeight: 360,
-    expandedRatio: 0.9,
   });
 
   return (

@@ -18,6 +18,10 @@ const mainOptions = [
   },
   { label: 'APK для Android', options: versionOptions('build:apk', 'release') },
   { label: 'AAB для Google Play', options: versionOptions('build:aab', 'playstore') },
+  {
+    label: 'iOS для TestFlight · основна база',
+    options: versionOptions('build:testflight', 'testflight').map((option) => ({ ...option, publish: true })),
+  },
   { label: 'Зібрати вебзастосунок локально', script: 'build:web' },
   {
     label: `Опублікувати вебзастосунок · ${new URL(WEB_APP_URL).host}`,
@@ -25,6 +29,8 @@ const mainOptions = [
   },
   { label: 'Юридичні документи · політика конфіденційності', options: legalOptions },
   { label: 'Зібрати Android Dev Client', script: 'build:dev' },
+  { label: 'Зібрати iOS Dev Client · дев база', script: 'build:ios-dev' },
+  { label: 'Запустити Metro для Dev Client', script: 'dev-start' },
 ];
 
 function versionOptions(build, release) {

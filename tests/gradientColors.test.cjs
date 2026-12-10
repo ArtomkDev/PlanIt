@@ -386,7 +386,7 @@ test('all UI gradient call sites use the shared surface component', () => {
   assert.match(gradientSource, /experimental_backgroundRepeat: "no-repeat"/);
   assert.match(gradientSource, /component: Component = View/);
   assert.match(gradientSource, /const composedStyle = typeof style === "function"/);
-  assert.match(gridSource, /<Pressable[\s\S]*onSelect\(item\.id\)[\s\S]*accessibilityRole="radio"[\s\S]*<GradientBackground gradient=\{item\}/);
+  assert.match(gridSource, /<SelectionButton[\s\S]*onSelect\(item\.id\)[\s\S]*accessibilityRole="radio"[\s\S]*<GradientBackground gradient=\{item\}/);
   // Day and week cards both show the subject gradient at full strength.
   assert.match(lessonSource, /<GradientBackground[\s\S]*component=\{onPress \? TouchableOpacity : View\}[\s\S]*gradient=\{activeGrad\}[\s\S]*fallbackColor=\{subjectColor\}/);
   assert.doesNotMatch(lessonSource, /gradientOpacity=/);

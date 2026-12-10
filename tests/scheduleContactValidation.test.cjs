@@ -42,6 +42,20 @@ const baseSchedule = {
   schedule: [],
 };
 
+test('schedule formats keep custom subject colors and discard legacy gradient names', () => {
+  const colors = [{ color: '#123456', position: 0 }, { color: '#654321', position: 1 }];
+  const input = {
+    ...baseSchedule,
+    id: 'source',
+    subjects: [{ id: 'math', name: 'Math', color: '#1a2b3c', typeColor: 'color' }],
+    gradients: [{ id: 'gradient-1', name: 'Old label', type: 'linear', angle: 90, colors }],
+  };
+  for (const result of [sanitizeSharedSchedule(input), createScheduleBackup(input), sanitizeImportedSchedule(input)]) {
+    assert.equal(result.subjects[0].color, '#1a2b3c');
+    assert.deepEqual(result.gradients.map(({ name, colors }) => ({ name, colors })), [{ name: undefined, colors }]);
+  }
+});
+
 test('sharing, backups, imports and exports preserve calendar cycle dates', () => {
   const originalTimeZone = process.env.TZ;
   try {

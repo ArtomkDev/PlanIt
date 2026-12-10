@@ -5,7 +5,9 @@ import { CaretLeft } from 'phosphor-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import AppBlur from './AppBlur';
 import AppButton from './AppButton';
+import AppGlass from './AppGlass';
 import AppToolbar from './AppToolbar';
+import EdgeGradientScrim from './EdgeGradientScrim';
 import useAppTheme from '../../hooks/useAppTheme';
 import { useScheduleData } from '../../context/ScheduleProvider';
 import { triggerHaptic } from '../../utils/haptics';
@@ -18,16 +20,19 @@ export default function SettingsHeader({
 }) {
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
-  const { lang } = useScheduleData();
+  const { lang, global: globalSettings } = useScheduleData();
   const reduceMotion = useReducedMotionPreference();
   
-  const { colors: themeColors } = useAppTheme();
+  const { colors: themeColors, mode } = useAppTheme();
+  const isIos = Platform.OS === 'ios';
+  const useIosEdgeHeader = isIos && (globalSettings?.blur ?? true);
+  const backScale = useRef(new Animated.Value(1)).current;
 
   const CONTENT_HEIGHT = SETTINGS_HEADER_BODY_HEIGHT;
   const HEADER_HEIGHT = getSettingsHeaderHeight(insets.top);
 
   const bgOpacity = scrollY ? scrollY.interpolate({
-    inputRange: [0, 25],
+    inputRange: [0, isIos ? 14 : 25],
     outputRange: [0, 1],
     extrapolate: 'clamp',
   }) : 0;
@@ -119,6 +124,19 @@ export default function SettingsHeader({
   const effectiveRightWidth = rightButton ? Math.max(rightWidth, 44) : 0;
   const titleSideInset = Math.max(effectiveLeftWidth, effectiveRightWidth) + 12;
 
+  const animateBackPress = (pressed) => {
+    if (!isIos || reduceMotion) {
+      backScale.setValue(1);
+      return;
+    }
+    Animated.spring(backScale, {
+      toValue: pressed ? 0.92 : 1,
+      speed: 32,
+      bounciness: 3,
+      useNativeDriver: true,
+    }).start();
+  };
+
   const handleGoBack = () => {
     triggerHaptic("navigateBack");
     if (onBack) onBack();
@@ -145,10 +163,24 @@ export default function SettingsHeader({
 
   return (
     <View style={[styles.container, { height: HEADER_HEIGHT, paddingTop: insets.top }]}>
-      
-      <Animated.View style={[StyleSheet.absoluteFill, { opacity: bgOpacity }]}>
-        <AppBlur style={StyleSheet.absoluteFill} />
-        <View style={[styles.border, { backgroundColor: themeColors.textColor, opacity: 0.1 }]} />
+      <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { opacity: bgOpacity }]}>
+        {useIosEdgeHeader ? (
+          <EdgeGradientScrim
+            edge="top"
+            color={themeColors.backgroundColor}
+            height={HEADER_HEIGHT + 48}
+            intensity="header"
+          />
+        ) : (
+          <>
+            <AppBlur
+              style={StyleSheet.absoluteFill}
+              material="header"
+              intensity={80}
+            />
+            <View style={[styles.border, { backgroundColor: themeColors.textColor, opacity: 0.1 }]} />
+          </>
+        )}
       </Animated.View>
 
       <View style={[styles.content, { height: CONTENT_HEIGHT }]}>
@@ -164,10 +196,28 @@ export default function SettingsHeader({
             <TouchableOpacity
               accessibilityRole="button"
               accessibilityLabel={t("common.back", lang)}
+              activeOpacity={isIos ? 1 : 0.7}
+              onPressIn={isIos ? () => animateBackPress(true) : undefined}
+              onPressOut={isIos ? () => animateBackPress(false) : undefined}
               onPress={handleGoBack}
               style={styles.backButton}
             >
-              <CaretLeft size={28} color={themeColors.accentColor} weight="bold" />
+              {isIos ? (
+                <Animated.View style={{ transform: [{ scale: backScale }] }}>
+                  <AppGlass
+                    variant="control"
+                    interactive
+                    borderRadius={20}
+                    themeColors={themeColors}
+                    mode={mode}
+                    style={styles.iosBackCapsule}
+                  >
+                    <CaretLeft size={20} color={themeColors.accentTextColor} weight="bold" />
+                  </AppGlass>
+                </Animated.View>
+              ) : (
+                <CaretLeft size={28} color={themeColors.accentColor} weight="bold" />
+              )}
             </TouchableOpacity>
           )}
         </View>
@@ -273,13 +323,20 @@ const styles = StyleSheet.create({
     minHeight: 44,
     alignItems: 'center',
     justifyContent: 'center',
-    padding: 8,
+    padding: Platform.OS === 'ios' ? 2 : 8,
+  },
+  iosBackCapsule: {
+    width: 40,
+    height: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingRight: 1,
   },
   border: {
     position: 'absolute',
     bottom: 0,
     left: 0,
     right: 0,
-    height: 1,
+    height: Platform.OS === 'ios' ? StyleSheet.hairlineWidth : 1,
   }
 });

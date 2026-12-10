@@ -203,7 +203,12 @@ async function mountProvider(t, options = {}) {
     '../utils/analytics/crashlytics': { logCrashlyticsError() {} },
     '../widgets/widgetService': { getWidgetSelectedScheduleId: async () => null, setWidgetSelectedScheduleId: async () => {}, syncScheduleToWidget: async () => {} },
     '../services/notificationService': { cancelScheduleNotifications: async () => {}, reconcileScheduleNotifications: async () => {} },
-    '../navigation/navigationMetrics': { getDefaultNavigationStyle: () => 'classic', resolveNavigationStyle: value => value || 'classic' },
+    '../navigation/navigationMetrics': {
+      getDefaultNavigationStyle: () => 'classic',
+      resolveNavigationStyle: value => value || 'classic',
+      resolveInitialDeviceNavigationStyle: value => value || 'classic',
+      resolveCloudNavigationStyle: value => value,
+    },
   };
   const { ScheduleProvider, useSchedule } = load('src/context/ScheduleProvider.jsx', mocks);
   let snapshot, tree;
@@ -1382,6 +1387,7 @@ async function mountThemeScreen(t, platform = 'ios', initial = { theme: ['light'
     '../../../../components/ui/SettingsKit/SettingsGroup': 'Group',
     '../../../../components/ui/SettingsKit/SettingsRow': props => React.createElement('Row', props, props.rightContent),
     '../../../../utils/haptics': { triggerHaptic() {} },
+    '../../../../utils/iosGlass': { isIOSLiquidGlassRuntimeSupported: () => false },
   }).default;
   const render = () => React.createElement(Component);
   await act(async () => { tree = create(render()); });
@@ -2289,5 +2295,5 @@ test('on a phone import opens fitted to the entry form with interactive keyboard
   assert.ok(typeof sheet().snapPoints[0] === 'number' && sheet().snapPoints[0] < 540, 'entry sheet opens compact instead of wasting half the screen');
   await act(async () => modal.root().findByType('Input').props.onChangeText('ABCDEFGH'));
   await act(async () => button(modal.root(), 'share.find_btn').props.onPress());
-  assert.deepEqual([sheet().snapPoints, sheet().initialSnapIndex], [['72%', '94%'], 1]);
+  assert.deepEqual([sheet().snapPoints, sheet().initialSnapIndex], [['72%', '100%'], 1]);
 });

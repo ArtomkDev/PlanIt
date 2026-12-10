@@ -1,6 +1,6 @@
 {
   "name": "planit",
-  "version": "0.2.7",
+  "version": "0.2.9",
   "main": "index.js",
   "scripts": {
     "icons:generate": "node scripts/generate-subject-patterns.cjs",
@@ -51,6 +51,11 @@
     "ultimate:patch": "npm version patch --no-git-tag-version && npm run build:ultimate",
     "ultimate:minor": "npm version minor --no-git-tag-version && npm run build:ultimate",
     "ultimate:major": "npm version major --no-git-tag-version && npm run build:ultimate",
+    "build:testflight": "npm run legal:sync && node scripts/build-ios.cjs testflight",
+    "testflight:patch": "npm version patch --no-git-tag-version && npm run build:testflight",
+    "testflight:minor": "npm version minor --no-git-tag-version && npm run build:testflight",
+    "testflight:major": "npm version major --no-git-tag-version && npm run build:testflight",
+    "build:ios-dev": "npm run legal:sync && node scripts/build-ios.cjs development",
     "build:dev": "npm run legal:sync && powershell -ExecutionPolicy Bypass -File ./scripts/build-dev.ps1",
     "dev-start": "npm run legal:sync && npx expo start --dev-client",
     "graphify": "powershell -ExecutionPolicy Bypass -File ./scripts/graphify.ps1",
@@ -105,6 +110,7 @@
     "expo-device": "~58.0.5",
     "expo-document-picker": "~58.0.5",
     "expo-file-system": "~58.0.16",
+    "expo-glass-effect": "~58.0.6",
     "expo-haptics": "~58.0.8",
     "expo-image": "~58.0.19",
     "expo-image-manipulator": "~58.0.16",

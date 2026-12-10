@@ -132,6 +132,11 @@ async function mountScreen(t, options = {}) {
     'phosphor-react-native': { CaretDown: 'Icon', CaretUp: 'Icon', DownloadSimple: 'Icon', ArrowLeft: 'Icon', Moon: 'Icon', Sun: 'Icon' },
     '../../components/ui/PlanItWordmark': 'Wordmark',
     './PlanItWordmark': { WEBSITE_ACCENT_DARK: '#000' },
+    './AppGlass': {
+      __esModule: true,
+      default: ({ children, style }) => React.createElement('AppGlass', { style }, children),
+      AppGlassGroup: ({ children, style }) => React.createElement('AppGlassGroup', { style }, children),
+    },
     '../../components/schedule/SharedScheduleAccessSheet': 'AccessSheet',
     '../../services/legalAcceptanceService': {
       hasLegalAcceptance: async scope => { legalReads.push(scope); return options.readAcceptance ? options.readAcceptance(scope) : options.accepted !== false; },

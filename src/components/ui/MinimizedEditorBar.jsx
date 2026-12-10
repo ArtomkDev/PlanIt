@@ -3,6 +3,7 @@ import { Animated, Easing, Platform, StyleSheet, Text, TouchableOpacity, View } 
 import { CheckCircle, XCircle } from "phosphor-react-native";
 import AppBlur from "./AppBlur";
 
+const isIOS = Platform.OS === "ios";
 const useNativeDriver = Platform.OS !== "web";
 
 export default forwardRef(function MinimizedEditorBar({
@@ -46,6 +47,7 @@ export default forwardRef(function MinimizedEditorBar({
     },
   }), [progress, reduceMotion]);
 
+  const AppGlass = isIOS ? require("./AppGlass").default : null;
   return (
     <View style={[styles.overlay, { bottom: 16 + bottomInset }]} pointerEvents="box-none">
       <Animated.View style={[styles.bar, {
@@ -56,9 +58,15 @@ export default forwardRef(function MinimizedEditorBar({
           { scale: progress.interpolate({ inputRange: [0, 1], outputRange: [spring ? 0.85 : 0.98, 1] }) },
         ],
       }]}>
-        <View style={[StyleSheet.absoluteFill, styles.blur]}>
-          <AppBlur style={StyleSheet.absoluteFill} intensity={80} />
-        </View>
+        {isIOS ? (
+          <AppGlass variant="chrome" borderRadius={30} elevated allowNativeGlass={false} showSpecular
+            themeColors={themeColors} style={StyleSheet.absoluteFill} pointerEvents="none"
+            accessible={false} accessibilityElementsHidden />
+        ) : (
+          <View style={[StyleSheet.absoluteFill, styles.blur]}>
+            <AppBlur style={StyleSheet.absoluteFill} intensity={80} />
+          </View>
+        )}
         <TouchableOpacity style={styles.content} onPress={onExpand} activeOpacity={0.7}
           accessibilityRole="button" accessibilityLabel={title + ": " + subtitle}>
           <View style={[styles.icon, { backgroundColor: themeColors.accentColor + "20" }]}>
@@ -94,12 +102,13 @@ const styles = StyleSheet.create({
     padding: 6,
     paddingLeft: 8,
     borderRadius: 30,
-    borderWidth: 1,
     backgroundColor: "transparent",
     height: 60,
     ...Platform.select({
-      web: { boxShadow: "0px 4px 12px rgba(0,0,0,0.15)" },
+      ios: { borderCurve: "continuous" },
+      web: { borderWidth: 1, boxShadow: "0px 4px 12px rgba(0,0,0,0.15)" },
       default: {
+        borderWidth: 1,
         shadowColor: "#000",
         shadowOffset: { width: 0, height: 4 },
         shadowOpacity: 0.15,

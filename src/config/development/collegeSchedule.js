@@ -55,8 +55,8 @@ export function createCollegeTestSchedule() {
     id: generateId(), key, name, url, type: 'meeting',
   }));
   const linkId = key => links.find(link => link.key === key).id;
-  const gradients = subjects.map(({ name, colors }) => ({
-    id: generateId(), name, type: 'linear', angle: 135,
+  const gradients = subjects.map(({ colors }) => ({
+    id: generateId(), type: 'linear', angle: 135,
     colors: [{ color: colors[0], position: 0 }, { color: colors[1], position: 1 }],
   }));
   const scheduleSubjects = subjects.map(({ key, name, teacher, icon, colors }, index) => ({

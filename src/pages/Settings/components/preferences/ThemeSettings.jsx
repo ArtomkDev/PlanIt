@@ -15,6 +15,7 @@ import SettingsGroup from '../../../../components/ui/SettingsKit/SettingsGroup';
 import SettingsRow from '../../../../components/ui/SettingsKit/SettingsRow';
 import { t } from '../../../../utils/i18n';
 import { triggerHaptic } from '../../../../utils/haptics';
+import { isIOSLiquidGlassRuntimeSupported } from '../../../../utils/iosGlass';
 
 const MODE_KEYS = ['light', 'dark', 'oled'];
 const COLOR_KEYS = Object.keys(themes.accentColors);
@@ -38,6 +39,8 @@ export default function ThemeSettings() {
   const usesChangesBar = !!dialog;
   const accent = global?.theme?.[1] || 'blue';
   const blurEnabled = global?.blur ?? true;
+  const supportsLiquidGlass = isIOSLiquidGlassRuntimeSupported();
+  const liquidGlassEnabled = blurEnabled && (global?.liquidGlass ?? true);
   const [pickerVisible, setPickerVisible] = useState(false);
   const customColorRef = useRef(null);
   const [paletteWidth, setPaletteWidth] = useState(0);
@@ -103,7 +106,16 @@ export default function ThemeSettings() {
   };
   const toggleBlur = (enabled) => {
     triggerHaptic(enabled ? 'toggleOn' : 'toggleOff');
-    setGlobalDraft(prev => ({ ...prev, blur: enabled }));
+    setGlobalDraft(prev => ({
+      ...prev,
+      blur: enabled,
+      ...(supportsLiquidGlass && !enabled ? { liquidGlass: false } : null),
+    }));
+  };
+  const toggleLiquidGlass = (enabled) => {
+    if (!blurEnabled) return;
+    triggerHaptic(enabled ? 'toggleOn' : 'toggleOff');
+    setGlobalDraft(prev => ({ ...prev, liquidGlass: enabled }));
   };
 
   return (
@@ -193,8 +205,17 @@ export default function ThemeSettings() {
             desc={t(`settings.theme_screen.${mode === 'oled' ? 'blur_desc_oled' : 'blur_desc_normal'}`, lang)}
             themeColors={colors} showCaret={false} skipHaptic accessibilityRole="switch"
             accessibilityState={{ checked: blurEnabled }} aria-checked={blurEnabled} rightContentPointerEvents="none" onPress={() => toggleBlur(!blurEnabled)}
-            rightContent={<AppSwitch accessibilityLabel={t('settings.theme_screen.blur_title', lang)} value={blurEnabled}
+            rightContent={<AppSwitch testID="theme-blur-switch" accessibilityLabel={t('settings.theme_screen.blur_title', lang)} value={blurEnabled}
               onValueChange={toggleBlur} themeColors={colors} interactive={false} />} />
+          {supportsLiquidGlass && (
+            <SettingsRow label={t('settings.theme_screen.liquid_glass_title', lang)}
+              desc={t(blurEnabled ? 'settings.theme_screen.liquid_glass_desc' : 'settings.theme_screen.liquid_glass_requires_blur', lang)}
+              themeColors={colors} showCaret={false} skipHaptic disabled={!blurEnabled} accessibilityRole="switch"
+              accessibilityState={{ checked: liquidGlassEnabled, disabled: !blurEnabled }} aria-checked={liquidGlassEnabled} aria-disabled={!blurEnabled}
+              rightContentPointerEvents="none" onPress={() => toggleLiquidGlass(!liquidGlassEnabled)}
+              rightContent={<AppSwitch testID="theme-liquid-glass-switch" accessibilityLabel={t('settings.theme_screen.liquid_glass_title', lang)} value={liquidGlassEnabled}
+                onValueChange={toggleLiquidGlass} disabled={!blurEnabled} themeColors={colors} interactive={false} />} />
+          )}
         </SettingsGroup>}
       </View>
 

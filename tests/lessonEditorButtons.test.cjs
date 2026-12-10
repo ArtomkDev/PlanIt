@@ -49,6 +49,7 @@ function createMocks(haptics = []) {
     '../../LessonScopeSelector': 'ScopeSelector',
     '../../WeekdayChoice': 'WeekdayChoice',
     '../../../../../components/ui/AppSwitch': 'Switch',
+    '../../../../../components/ui/AppSlider': 'AppSlider',
     'phosphor-react-native': new Proxy({}, { get: (_, key) => key }),
     'react-native-svg': { __esModule: true, default: 'Svg', Circle: 'Circle', Defs: 'Defs', LinearGradient: 'LinearGradient', Path: 'Path', Stop: 'Stop' },
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ bottom: 24 }) },
@@ -60,12 +61,13 @@ function createMocks(haptics = []) {
     './MorphingLoader': 'Loader',
     '../../../../../components/ui/BottomSheet': {
       SheetScrollView: 'Scroll',
-      SheetFlatList: props => React.createElement('List', {}, props.ListHeaderComponent, props.data.length ? props.data.map((item, index) => React.createElement(React.Fragment, { key: item.key ?? item.id }, props.renderItem({ item, index }))) : props.ListEmptyComponent, props.ListFooterComponent),
+      SheetFlatList: props => React.createElement('List', {}, props.ListHeaderComponent, props.data.length ? props.data.map((item, index) => React.createElement(React.Fragment, { key: props.keyExtractor?.(item, index) ?? item.key ?? item.id }, props.renderItem({ item, index }))) : props.ListEmptyComponent, props.ListFooterComponent),
     },
     '../../../../../components/ui/AppIconPickerGrid': 'IconGrid',
     '../../../../../components/ui/TabSwitcher': 'Tabs',
     '../../../../../components/ui/ColorSpectrumPicker': 'Spectrum',
     '../../../../../components/ui/GradientBackground': 'Gradient',
+    '../../../../../components/ui/EdgeGradientScrim': 'Scrim',
     '../../../../../components/ui/SettingsKit/SettingsGroup': props => React.createElement('Group', {}, props.headerRight, props.children),
     '../../../../../components/attachments/AttachmentManager': 'Attachments',
     '../../../../../config/subjectIcons': { getIconComponent: () => 'SubjectIcon' },
@@ -128,7 +130,7 @@ test('editor form footer uses a primary large save and a secondary cancel, and d
   assert.equal(byLabel(custom, 'Готово').props.disabled, true);
 });
 
-test('group header buttons are shared icon buttons; scope stays a disclosure with the shared control size', async t => {
+test('group header buttons are shared icon buttons; scope opens a choice with the shared control size', async t => {
   const calls = [];
   const added = await render(t, 'ui/Group.jsx', { title: 'Викладачі', onAdd: () => calls.push('add'), onReset: () => calls.push('reset') });
   const add = byLabel(added, `${tr('common.add')}: Викладачі`);
@@ -146,8 +148,8 @@ test('group header buttons are shared icon buttons; scope stays a disclosure wit
 
   const scoped = await render(t, 'ui/Group.jsx', { title: 'Місце', showScopeToggle: true, scope: 'global', onScopeChange() {} });
   const scope = buttons(scoped)[0];
-  assert.deepEqual(scope.props.accessibilityState, { expanded: false });
-  assert.deepEqual([flat(scope.props.style).minHeight, flat(scope.props.style).borderRadius], [CONTROL_HEIGHT.md, RADIUS.control]);
+  assert.equal(scope.props['aria-haspopup'], 'dialog');
+  assert.equal(flat(scope.props.style).minHeight, CONTROL_HEIGHT.md);
 });
 
 test('picker actions are ghost buttons; clear and edit are icon buttons that keep their handlers', async t => {
@@ -250,7 +252,7 @@ test('teacher form: add is a tinted button, remove and delete are soft danger, e
 test('gradient editor: soft danger delete and a primary large save that still saves the gradient', async t => {
   const saved = [], events = [];
   const root = await render(t, 'screens/GradientScreen.jsx', {
-    gradientToEdit: { id: 7, angle: 90, colors: [{ color: '#4facfe', position: 0 }, { color: '#00f2fe', position: 1 }] },
+    gradientToEdit: { id: 7, name: 'Legacy name', angle: 90, colors: [{ color: '#4facfe', position: 0 }, { color: '#00f2fe', position: 1 }] },
     onSave: gradient => saved.push(gradient), onDelete: () => events.push('delete'),
   });
   const remove = byLabel(root, tr('schedule.lesson_editor.delete_entity'));
@@ -258,8 +260,11 @@ test('gradient editor: soft danger delete and a primary large save that still sa
   assertButton(remove, { variant: 'dangerSoft' });
   assertButton(save, { variant: 'primary', size: 'lg' });
   assert.ok(save.findAll(child => child.type === 'Check').length > 0);
+  assert.equal(byLabel(root.findByType('Scroll'), tr('schedule.lesson_editor.save_gradient')), undefined);
+  assert.equal(byLabel(root.findByType('Scroll'), tr('schedule.lesson_editor.delete_entity')), remove);
   await press(remove); await press(save);
   assert.deepEqual(events, ['delete']);
+  assert.equal(Object.hasOwn(saved[0], 'name'), false);
   assert.deepEqual([saved[0].id, saved[0].angle, saved[0].colors.map(stop => stop.color)], [7, 90, ['#4facfe', '#00f2fe']]);
 });
 
@@ -270,8 +275,10 @@ test('gradient grid and settings rows use shared buttons for add and edit', asyn
   });
   const add = byLabel(grid, tr('schedule.lesson_editor.add_gradient'));
   assertButton(add, { variant: 'secondary' });
-  const edit = byLabel(grid, `${tr('common.edit')}: Sea`);
-  assertIconButton(edit, { icon: 'PencilSimple' });
+  const edit = byLabel(grid, tr('schedule.lesson_editor.edit_gradient', { number: 1 }));
+  assertIconButton(edit, { icon: 'PencilSimple', background: colors.backgroundColor2 });
+  assert.ok(byLabel(grid, tr('schedule.lesson_editor.gradient_number', { number: 1 })));
+  assert.ok(!grid.findAllByType('Text').some(node => node.props.children === 'Sea'));
   await press(add); await press(edit);
   assert.deepEqual(events, ['add', 'edit:1']);
 
@@ -291,13 +298,31 @@ test('gradient grid and settings rows use shared buttons for add and edit', asyn
   assert.deepEqual(events.at(-1), ['teacher', 0]);
 });
 
+test('the card color palette opens the custom picker in the saved color and applies the confirmed hex', async t => {
+  const updates = [];
+  let picker;
+  const root = await render(t, 'screens/ColorScreen.jsx', {
+    currentSubject: { color: '#123456', typeColor: 'color' },
+    onSelect: update => updates.push(update),
+    onOpenColorPicker: (color, save) => { picker = { color, save }; },
+  });
+  const customColor = byLabel(root, tr('schedule.lesson_editor.custom_color'));
+  assert.equal(flat(customColor.props.style).backgroundColor, '#123456');
+  assert.ok(!root.findByType('List').findAllByType('Button').includes(customColor));
+  await press(customColor);
+  assert.equal(picker.color, '#123456');
+  assert.deepEqual(updates, []);
+  await act(async () => picker.save('#654321'));
+  assert.deepEqual(updates, [{ color: '#654321', typeColor: 'color' }]);
+});
+
 test('contact appearance picker: custom color is a tinted button in the contact color; option buttons follow the control tokens', async t => {
   const events = [];
   const root = await render(t, 'forms/ContactAppearancePicker.jsx', {
     iconId: 'user', color: '#123456', lang: 'uk', onIconChange() {}, onColorChange() {}, onCustomColorPress: () => events.push('custom'),
   });
   await press(byLabel(root, tr('schedule.lesson_editor.color_tab')));
-  const custom = byLabel(root, tr('schedule.lesson_editor.contact_custom_color'));
+  const custom = byLabel(root, tr('schedule.lesson_editor.custom_color'));
   assertButton(custom, { variant: 'tinted', fullWidth: false, tint: '#123456' });
   await press(custom);
   assert.deepEqual(events, ['custom']);

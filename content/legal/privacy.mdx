@@ -236,7 +236,7 @@ export const legalMetadata = {
         rel="noopener noreferrer">Google's Privacy Policy</a>.</dd>
 
     <dt>Google Mobile Ads (AdMob) and Google Play services</dt>
-    <dd>Native app builds use AdMob to request non-personalized banner ads. Before an ad request, Google's User
+    <dd>The Android app uses AdMob to request non-personalized banner ads. Before an ad request, Google's User
       Messaging Platform refreshes applicable privacy requirements and presents a Google-rendered message when
       required. Google and participating ad technology providers may receive IP address, device/app
       identifiers, ad interactions, coarse location, and technical data for ad delivery, frequency capping,
@@ -368,9 +368,7 @@ export const legalMetadata = {
       subcollections, legacy schedule data, registered devices, stored notifications, owner-created
       shared-schedule records, and objects under the account's Firebase Storage attachment path. It deletes the
       Firebase Authentication account only after the known cloud-data steps succeed. If a cloud step fails, the
-      app reports the failure and keeps the sign-in record so deletion can be retried. When Apple is linked,
-      PlanIt requires Apple reauthentication even if password or Google is also linked, because token
-      revocation requires fresh Apple credentials.</p>
+      app reports the failure and keeps the sign-in record so deletion can be retried.</p>
     <p>The current-device cleanup also attempts to remove the signed-in schedule cache, cached attachments,
       scheduled notifications, and widget schedule data. It does not remove Guest Mode content, downloaded or
       exported copies, another person's imported copy, or local data on a different device.</p>
@@ -380,10 +378,10 @@ export const legalMetadata = {
     <p>PlanIt cannot independently certify deletion inside every provider system. Web Sign in with Apple
       deletion asks Firebase to revoke the Apple access token returned by reauthentication. Native iOS Apple
       revocation requires a trusted server-side endpoint because Apple's private credential must not be embedded
-      in the app. PlanIt does not begin its data-deletion steps unless Apple revocation is confirmed. If
-      confirmation fails, retry or contact
-      <a href="mailto:planit.app.support@gmail.com">planit.app.support@gmail.com</a>. Removing PlanIt in your
-      Apple ID settings is a separate provider-side action and does not itself delete the PlanIt account.
+      in the app. When Apple verification is available, PlanIt confirms revocation before deleting your data.
+      If your device cannot verify through Apple, use a linked password or Google account, then remove PlanIt
+      under Sign in with Apple in your Apple Account settings. For help, contact
+      <a href="mailto:planit.app.support@gmail.com">planit.app.support@gmail.com</a>.
       Provider backups, diagnostics, security logs, and retention-controlled records follow the provider's own
       lifecycle.</p>
   </div>

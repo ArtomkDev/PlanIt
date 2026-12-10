@@ -35,7 +35,11 @@ import {
 import { setHapticsEnabled } from "../utils/haptics";
 import { deleteCloudAttachmentObject, isCloudAttachmentReferenced } from '../services/attachmentService';
 import { logCrashlyticsError } from '../utils/analytics/crashlytics';
-import { getDefaultNavigationStyle, resolveNavigationStyle } from '../navigation/navigationMetrics';
+import {
+  resolveCloudNavigationStyle,
+  resolveInitialDeviceNavigationStyle,
+  resolveNavigationStyle,
+} from '../navigation/navigationMetrics';
 import { generateId } from "../utils/idGenerator";
 import { getScheduleCopyName, getScheduleDisplayName } from "../utils/scheduleDisplay";
 import { t } from "../utils/i18n";
@@ -518,8 +522,13 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
       prefsNeedSave = true;
     }
 
+    if (newPrefs.liquidGlass === undefined) {
+      newPrefs.liquidGlass = newPrefs.blur ? true : false;
+      prefsNeedSave = true;
+    }
+
     if (!newPrefs.navigationStyle) {
-      newPrefs.navigationStyle = resolveNavigationStyle(data.global?.navigationStyle);
+      newPrefs.navigationStyle = resolveInitialDeviceNavigationStyle(data.global?.navigationStyle);
       prefsNeedSave = true;
     }
 
@@ -822,7 +831,11 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
       // visitor picked one while viewing a shared schedule. It never replaces a session's theme.
       theme: guest || user ? (devicePrefs.theme || baseGlobal.theme || systemTheme) : (devicePrefs.signedOutTheme || systemTheme),
       blur: devicePrefs.blur !== undefined ? devicePrefs.blur : (baseGlobal.blur ?? true),
-      navigationStyle: resolveNavigationStyle(devicePrefs.navigationStyle || baseGlobal.navigationStyle || getDefaultNavigationStyle()),
+      liquidGlass: (devicePrefs.blur !== undefined ? devicePrefs.blur : (baseGlobal.blur ?? true))
+        && (devicePrefs.liquidGlass !== undefined ? devicePrefs.liquidGlass : true),
+      navigationStyle: devicePrefs.navigationStyle
+        ? resolveNavigationStyle(devicePrefs.navigationStyle)
+        : resolveInitialDeviceNavigationStyle(baseGlobal.navigationStyle),
       navigationLabels: devicePrefs.navigationLabels !== undefined
         ? devicePrefs.navigationLabels
         : (baseGlobal.navigationLabels ?? true),
@@ -1066,7 +1079,11 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
       ...currentPrev.global,
       theme: devicePrefsRef.current.theme || currentPrev.global?.theme,
       blur: devicePrefsRef.current.blur !== undefined ? devicePrefsRef.current.blur : (currentPrev.global?.blur ?? true),
-      navigationStyle: resolveNavigationStyle(devicePrefsRef.current.navigationStyle || currentPrev.global?.navigationStyle || getDefaultNavigationStyle()),
+      liquidGlass: (devicePrefsRef.current.blur !== undefined ? devicePrefsRef.current.blur : (currentPrev.global?.blur ?? true))
+        && (devicePrefsRef.current.liquidGlass !== undefined ? devicePrefsRef.current.liquidGlass : true),
+      navigationStyle: devicePrefsRef.current.navigationStyle
+        ? resolveNavigationStyle(devicePrefsRef.current.navigationStyle)
+        : resolveInitialDeviceNavigationStyle(currentPrev.global?.navigationStyle),
       navigationLabels: devicePrefsRef.current.navigationLabels !== undefined
         ? devicePrefsRef.current.navigationLabels
         : (currentPrev.global?.navigationLabels ?? true),
@@ -1094,6 +1111,13 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
     
     if (nextGlobal.blur !== undefined && nextGlobal.blur !== currentMerged.blur) {
       newPrefs.blur = nextGlobal.blur;
+      if (nextGlobal.blur === false) newPrefs.liquidGlass = false;
+      prefsChanged = true;
+    }
+
+    if (nextGlobal.liquidGlass !== undefined && nextGlobal.liquidGlass !== currentMerged.liquidGlass) {
+      const effectiveBlur = nextGlobal.blur !== undefined ? nextGlobal.blur : currentMerged.blur;
+      newPrefs.liquidGlass = effectiveBlur ? nextGlobal.liquidGlass : false;
       prefsChanged = true;
     }
 
@@ -1141,11 +1165,15 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
 
     setDataDraft((prev) => {
       if (!prev) return prev;
+      const cloudNavigationStyle = nextGlobal.navigationStyle !== undefined
+        ? resolveCloudNavigationStyle(nextGlobal.navigationStyle, prev.global?.navigationStyle)
+        : prev.global?.navigationStyle;
       const nextData = {
         ...prev,
         global: {
           ...prev.global,
           ...nextGlobal,
+          ...(cloudNavigationStyle !== undefined ? { navigationStyle: cloudNavigationStyle } : null),
         },
       };
       return nextData;
@@ -1761,6 +1789,7 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
       const retainedPrefs = {
         theme: devicePrefsRef.current.theme,
         blur: devicePrefsRef.current.blur,
+        liquidGlass: devicePrefsRef.current.liquidGlass,
         language: devicePrefsRef.current.language,
         navigationStyle: devicePrefsRef.current.navigationStyle,
         navigationLabels: devicePrefsRef.current.navigationLabels,
@@ -2020,6 +2049,7 @@ const useRequiredScheduleContext = (context, hookName) => {
 
 export const useSchedule = () => useRequiredScheduleContext(ScheduleContext, "useSchedule");
 export const useScheduleData = () => useRequiredScheduleContext(ScheduleDataContext, "useScheduleData");
+export const useOptionalScheduleData = () => useContext(ScheduleDataContext);
 export const useScheduleTheme = () => useRequiredScheduleContext(ScheduleThemeContext, "useScheduleTheme");
 export const useScheduleActions = () => useRequiredScheduleContext(ScheduleActionsContext, "useScheduleActions");
 export const useScheduleSync = () => useRequiredScheduleContext(ScheduleSyncContext, "useScheduleSync");

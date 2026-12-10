@@ -1846,8 +1846,7 @@ export default function TaskEditor({
           triggerHaptic("minimize");
           setIsMinimized(true);
         } : undefined}
-        snapPoints={["62%", "92%"]}
-        initialSnapIndex={1}
+        snapPoints={["62%", usesDialogs ? "92%" : "100%"]}
         maxWidth={800}
         backgroundColor={themeColors.backgroundColor}
         handleColor={themeColors.borderColor}

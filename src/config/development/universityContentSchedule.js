@@ -5,7 +5,7 @@ import { createTaskDraftFromOccurrence } from '../../utils/taskLessonLinking';
 const courses = [
   {
     key: 'math', name: 'Математика', icon: 'math', teacher: 'Олена Коваль', room: '204',
-    palette: 'Індиго', colors: ['#244ADB', '#8616CA'],
+    colors: ['#244ADB', '#8616CA'],
     note: 'Функції, рівняння та геометрія. На практичне заняття беремо зошит у клітинку й лінійку.',
     resource: ['Математика · Збірник вправ', 'https://study.example/math'],
     tasks: [
@@ -16,7 +16,7 @@ const courses = [
   },
   {
     key: 'english', name: 'Англійська мова', icon: 'lang', teacher: 'Софія Романенко', room: '216',
-    palette: 'Захід сонця', colors: ['#C34800', '#B9257A'],
+    colors: ['#C34800', '#B9257A'],
     note: 'Повсякденне спілкування, читання та розмовна практика. Нові слова записуємо з прикладами.',
     resource: ['Англійська мова · Вправи', 'https://study.example/english'],
     tasks: [
@@ -27,7 +27,7 @@ const courses = [
   },
   {
     key: 'literature', name: 'Література', icon: 'open_book', teacher: 'Андрій Мельник', room: '212',
-    palette: 'Рубін', colors: ['#E00046', '#BF31B3'],
+    colors: ['#E00046', '#BF31B3'],
     note: 'Читаємо малу прозу та поезію, обговорюємо образи й характери. Цікаві цитати зберігаємо в читацькому щоденнику.',
     resource: ['Література · Читацький щоденник', 'https://study.example/literature'],
     tasks: [
@@ -38,7 +38,7 @@ const courses = [
   },
   {
     key: 'biology', name: 'Біологія', icon: 'micro', teacher: 'Ірина Бондар', room: '308',
-    palette: 'Смарагд', colors: ['#00872D', '#007789'],
+    colors: ['#00872D', '#007789'],
     note: 'Клітини, рослини та екосистеми. Спостереження й схематичні малюнки оформлюємо в лабораторному зошиті.',
     resource: ['Біологія · Лабораторний практикум', 'https://study.example/biology'],
     tasks: [
@@ -49,7 +49,7 @@ const courses = [
   },
   {
     key: 'geography', name: 'Географія', icon: 'map', teacher: 'Дмитро Шевченко', room: '214',
-    palette: 'Лазур', colors: ['#056CA6', '#4245DC'],
+    colors: ['#056CA6', '#4245DC'],
     note: 'Природні зони, клімат і читання карт. Для практичних завдань потрібні атлас та кольорові олівці.',
     resource: ['Географія · Атлас і практичні роботи', 'https://study.example/geography'],
     tasks: [
@@ -60,7 +60,7 @@ const courses = [
   },
   {
     key: 'art', name: 'Мистецтво', icon: 'art', teacher: 'Катерина Савчук', room: '310',
-    palette: 'Фуксія', colors: ['#7A1DD0', '#CF1762'],
+    colors: ['#7A1DD0', '#CF1762'],
     note: 'Колір, композиція та візуальні образи. Для творчої практики беремо скетчбук, олівці й фарби.',
     resource: ['Мистецтво · Творча майстерня', 'https://study.example/art'],
     tasks: [
@@ -71,7 +71,7 @@ const courses = [
   },
   {
     key: 'sport', name: 'Фізична культура', icon: 'run', teacher: 'Максим Ткаченко', room: 'Спортзал', building: 'Спортивний корпус',
-    palette: 'Полум’я', colors: ['#DF2C00', '#A16C00'],
+    colors: ['#DF2C00', '#A16C00'],
     note: 'Рухливі ігри, координація та командна взаємодія. На заняття потрібні спортивний одяг і змінне взуття.',
     resource: ['Фізична культура · Матеріали до занять', 'https://study.example/sport'],
     tasks: [
@@ -84,7 +84,7 @@ const courses = [
 
 const englishCourses = {
   math: {
-    name: 'Maths', teacher: 'Emily Carter', palette: 'Indigo', room: 'M1', building: 'Maths Block',
+    name: 'Maths', teacher: 'Emily Carter', room: 'M1', building: 'Maths Block',
     note: 'Algebra, graphs and geometry. Bring your exercise book, a ruler and a scientific calculator.',
     resourceName: 'Maths · Revision workbook',
     tasks: [
@@ -94,7 +94,7 @@ const englishCourses = {
     ],
   },
   english: {
-    name: 'English Language', teacher: 'James Wilson', palette: 'Sunset', room: 'E2', building: 'English Block',
+    name: 'English Language', teacher: 'James Wilson', room: 'E2', building: 'English Block',
     note: 'Creative writing, reading comprehension and spoken language. Keep planning notes and first drafts in your exercise book.',
     resourceName: 'English Language · Writing practice',
     tasks: [
@@ -104,7 +104,7 @@ const englishCourses = {
     ],
   },
   literature: {
-    name: 'English Literature', teacher: 'Olivia Bennett', palette: 'Ruby', room: 'E3', building: 'English Block',
+    name: 'English Literature', teacher: 'Olivia Bennett', room: 'E3', building: 'English Block',
     note: 'Novels, poetry and close reading. Bring your reading journal and note the page numbers of useful quotations.',
     resourceName: 'English Literature · Reading journal',
     tasks: [
@@ -114,7 +114,7 @@ const englishCourses = {
     ],
   },
   biology: {
-    name: 'Biology', teacher: 'Daniel Harris', palette: 'Emerald', room: 'B1', building: 'Science Block',
+    name: 'Biology', teacher: 'Daniel Harris', room: 'B1', building: 'Science Block',
     note: 'Cell biology and ecology. Record practical work, labelled diagrams and observations in your science exercise book.',
     resourceName: 'Biology · Practical workbook',
     tasks: [
@@ -124,7 +124,7 @@ const englishCourses = {
     ],
   },
   geography: {
-    name: 'Geography', teacher: 'Sophie Reed', palette: 'Azure', room: 'G2', building: 'Humanities Block',
+    name: 'Geography', teacher: 'Sophie Reed', room: 'G2', building: 'Humanities Block',
     note: 'Weather, landscapes and map skills. Bring your atlas, a ruler and coloured pencils for annotated diagrams.',
     resourceName: 'Geography · Map skills workbook',
     tasks: [
@@ -134,7 +134,7 @@ const englishCourses = {
     ],
   },
   art: {
-    name: 'Art & Design', teacher: 'Charlotte Evans', palette: 'Fuchsia', room: 'Art Studio', building: 'Creative Arts Block',
+    name: 'Art & Design', teacher: 'Charlotte Evans', room: 'Art Studio', building: 'Creative Arts Block',
     note: 'Drawing, colour and mixed media. Bring your sketchbook and add short annotations explaining your creative choices.',
     resourceName: 'Art & Design · Sketchbook ideas',
     tasks: [
@@ -144,7 +144,7 @@ const englishCourses = {
     ],
   },
   sport: {
-    name: 'PE', teacher: 'Thomas Brooks', palette: 'Flame', room: 'Sports Hall', building: 'Sports Centre', lessonType: 'Practice',
+    name: 'PE', teacher: 'Thomas Brooks', room: 'Sports Hall', building: 'Sports Centre', lessonType: 'Practice',
     note: 'Team games, movement skills and fair play. Bring your PE kit, indoor trainers and a water bottle.',
     resourceName: 'PE · Skills and teamwork',
     tasks: [
@@ -189,7 +189,7 @@ export function createUniversityContentSchedule(dateInput = new Date(), language
     id: generateId(), name: course.resource[0], url: course.resource[1], type: 'website',
   }));
   const gradients = localizedCourses.map(course => ({
-    id: generateId(), name: course.palette, type: 'linear', angle: 0,
+    id: generateId(), type: 'linear', angle: 0,
     colors: course.colors.map((color, position) => ({ color, position })),
   }));
   const subjects = localizedCourses.map((course, index) => ({

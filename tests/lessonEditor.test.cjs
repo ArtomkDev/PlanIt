@@ -57,6 +57,7 @@ const mocks = {
   '../../../../../components/ui/SettingsKit/SettingsGroup': props => React.createElement('Group', {}, React.createElement('Text', { accessibilityRole: 'header' }, props.title), props.headerRight, props.children),
   '../../../utils/haptics': { triggerHaptic() {} },
   '../../../../../components/ui/GradientBackground': 'Gradient',
+  '../../../../../components/ui/EdgeGradientScrim': 'Scrim',
   '../../../../../components/attachments/AttachmentManager': 'Attachments',
   '../../../../../config/subjectIcons': { getIconComponent: () => 'SubjectIcon' },
   '../../../../../hooks/useNotificationAccess': () => ({ enableNotifications: async () => true }),
@@ -82,7 +83,7 @@ async function render(t, file, props) {
 const press = async node => act(async () => node.props.onPress());
 const button = (root, label) => root.findAllByType('Button').find(node => node.props.accessibilityLabel === label || node.findAllByType('Text').some(text => text.props.children === label));
 
-async function mountWideEditor(t, { sourceSchedule, initialLesson, realDays = false } = {}) {
+async function mountWideEditor(t, { sourceSchedule, initialLesson, realDays = false, answers = [] } = {}) {
   const date = new Date(2026, 10, 2);
   const schedule = sourceSchedule || {
     start_time: '09:00', duration: 45, slotDurations: [45], repeat: 1,
@@ -113,7 +114,7 @@ async function mountWideEditor(t, { sourceSchedule, initialLesson, realDays = fa
     '../../../context/DayScheduleProvider': {
       useDaySchedule: () => ({ getDayIndex: day => (realDays ? (day.getDay() + 6) % 7 : 0), calculateCurrentWeek: () => 1, currentDate: date }),
     },
-    '../../../context/AppDialogContext': { useAppDialog: () => ({ alert: () => assert.fail('Unexpected validation error'), choose: async options => { closeChoices.push(options); return null; } }) },
+    '../../../context/AppDialogContext': { useAppDialog: () => ({ alert: () => assert.fail('Unexpected validation error'), choose: async options => { closeChoices.push(options); return answers.shift() ?? null; } }) },
     '../../../hooks/useWindowClass': () => ({ windowClass: 'large', isShort: false, supportsWideLayout: true }),
     '../../../hooks/useReducedMotionPreference': () => true,
     '../../../services/attachmentService': {
@@ -206,23 +207,42 @@ const multiSlotSchedule = () => ({
 });
 
 for (const scope of ['week', 'series']) {
-test(`an inherited room edits ${scope === 'week' ? 'only the current week by default' : 'every series week when selected'}`, async t => {
+test(`an inherited room edits ${scope === 'week' ? 'only the current week' : 'every series week'} when chosen on save`, async t => {
   const source = multiSlotSchedule();
   source.subjects[0].room = '203';
   source.schedule[0] = { week1: [{ subjectId: 'math', timeMode: 'slot', slotNumber: 1 }], week2: [{ subjectId: 'math', timeMode: 'slot', slotNumber: 1 }] };
-  const ui = await mountWideEditor(t, { sourceSchedule: source });
-  assert.equal(ui.main().props.editScope, 'week');
+  const ui = await mountWideEditor(t, { sourceSchedule: source, answers: [scope] });
+  assert.equal(ui.main().props.isEditing, true);
   assert.equal(ui.main().props.scopes.location, 'local');
   assert.equal(ui.main().props.getScopedValue('room', 'location'), '203');
-  if (scope === 'series') await act(async () => ui.main().props.onEditScopeChange('series'));
   await act(async () => ui.main().props.onScopedFieldChange('room', 'location', '305'));
+  assert.equal(ui.bar().summary, '', 'the week is not decided before saving');
   await act(async () => ui.bar().changes.save());
+  assert.equal(ui.closeChoices.length, 1);
+  assert.equal(ui.closeChoices[0].title, tr('schedule.scope.save_title'));
+  assert.deepEqual(ui.closeChoices[0].options.map(option => [option.value, option.label]), [
+    ['week', i18n.t('schedule.scope.week', 'uk', { week: 1 })],
+    ['series', i18n.t('schedule.scope.series', 'uk', { weeks: '1, 2' })],
+  ]);
   const saved = ui.state().saved;
   assert.equal(saved.subjects[0].room, '203', 'the subject default stays shared and unchanged');
   assert.equal(saved.schedule[0].week1[0].room, '305');
   assert.equal(saved.schedule[0].week2[0].room, scope === 'series' ? '305' : undefined);
 });
 }
+
+test('editing only the subject saves without asking for weeks and keeps the series whole', async t => {
+  const source = multiSlotSchedule();
+  source.schedule[0] = { week1: [{ subjectId: 'math', timeMode: 'slot', slotNumber: 1 }], week2: [{ subjectId: 'math', timeMode: 'slot', slotNumber: 1 }] };
+  const ui = await mountWideEditor(t, { sourceSchedule: source });
+  await act(async () => ui.main().props.onEditSubjectColor());
+  await act(async () => ui.tree.root.findByType('ColorForm').props.onSelect({ color: '#333333' }));
+  await act(async () => ui.bar().changes.save());
+  assert.equal(ui.closeChoices.length, 0);
+  assert.equal(ui.state().saved.subjects[0].color, '#333333');
+  assert.deepEqual(ui.state().saved.schedule, source.schedule);
+  assert.equal(ui.state().closed, 1);
+});
 
 test('the editor toggles several slots and saves a separate class in each selected week', async t => {
   const source = multiSlotSchedule();
@@ -393,15 +413,22 @@ test('the subject name form rejects whitespace before creating a subject', async
   assert.deepEqual(saves, ['Math']);
 });
 
-test('scope control uses shared tabs and preserves explicit local/global choice', async t => {
+test('scope control asks in the shared dialog, marks the current choice and keeps it when cancelled', async t => {
   const calls = [];
+  const asked = [];
+  const answers = [null, 'local', 'global'];
+  dialogStub.choose = async options => { asked.push(options); return answers.shift(); };
+  t.after(() => { dialogStub.choose = async () => null; });
   const root = await render(t, 'ui/Group.jsx', { title: 'Викладачі', showScopeToggle: true, scope: 'local', onScopeChange: x => calls.push(x), children: React.createElement('Text', {}, 'Teacher') });
-  assert.equal(root.findAllByType('Tabs').length, 0);
-  await press(root.findByType('Button'));
-  const tabs = root.findByType('Tabs');
-  assert.equal(tabs.props.activeTab, 'local');
-  await act(async () => tabs.props.onTabPress('global'));
-  assert.deepEqual(calls, ['global']);
+  const toggle = root.findByType('Button');
+  assert.equal(toggle.props.accessibilityLabel, `Викладачі: ${tr('schedule.lesson_editor.scope_local')}`);
+  for (let index = 0; index < 3; index += 1) await press(toggle);
+  assert.equal(asked[0].title, 'Викладачі');
+  assert.deepEqual(asked[0].options.map(option => [option.value, option.label, option.primary]), [
+    ['global', tr('schedule.lesson_editor.scope_global'), false],
+    ['local', tr('schedule.lesson_editor.scope_local'), true],
+  ]);
+  assert.deepEqual(calls, ['global'], 'cancelling or choosing the current scope changes nothing');
 });
 
 function mainProps(overrides = {}) {
@@ -632,7 +659,8 @@ test('occupied selection waits for a decision; cancellation retains timing and s
   let screen;
   await editorHandler('handleSave', {
     ...context, slotConflict: null, timingDraft: null, instanceData: state.instanceData,
-    timeSlots: [{ number: 2 }],
+    timeSlots: [{ number: 2 }], storedDefaultTime: { start: '09:00', end: '10:00' }, parseTimeToMinutes: value => Number(value.slice(0, 2)) * 60,
+    isEditing: false, editScope: undefined, placementOptions: {}, timingSchedule: {}, applyLessonEdit: () => ({ conflicts: [] }),
     selectedSlotNumbers: [2], conflictResolutions: { 2: { signature: 'stale' } }, setCurrentScreen: value => screen = value,
   })();
   assert.equal(state.pending, conflict);
@@ -644,7 +672,7 @@ test('saving a custom time checks the selected weeks for overlaps before changin
   const alerts = [];
   let previewOptions;
   await editorHandler('handleSave', {
-    slotConflict: null, timingDraft: null, instanceData: { timeMode: 'custom', startTime: '09:00', endTime: '10:00' },
+    slotConflict: null, timingDraft: null, instanceData: { timeMode: 'custom', startTime: '09:00', endTime: '10:00' }, isEditing: false, editScope: undefined,
     parseTimeToMinutes: value => Number(value.slice(0, 2)) * 60 + Number(value.slice(3)),
     applyLessonEdit: (_schedule, options) => { previewOptions = options; return { conflicts: [{ week: 2 }] }; },
     timingSchedule: {}, placementOptions: { selection: { mode: 'selected', weeks: [2] } },
@@ -729,7 +757,7 @@ test('adding a slot stays local until saving, then persists timing and the fifth
     timeSlots: timing.buildScheduleSlots(timingDraft.start_time, timingDraft.duration, timingDraft.breaks, timingDraft.slotDurations),
     storedDefaultTime: nextSlot, getSlotConflict: () => applyLessonRecurrence(timingSchedule, { ...placementOptions, lesson: instanceData, preview: true }),
     selectedSlotNumbers: [5], conflictResolutions: {}, effectiveAttachmentRefs: [], normalizeAttachmentDraftList: x => x, resolveAttachmentList: x => x,
-    isEditing: false, editId: 'test-edit', fileLibrary: [], attachmentUploadState: { uploading: false }, localData: original, selectedSubjectId: 'math', lesson: null,
+    isEditing: false, editScope: undefined, editId: 'test-edit', fileLibrary: [], attachmentUploadState: { uploading: false }, localData: original, selectedSubjectId: 'math', lesson: null,
     getDayIndex: () => 0, calculateCurrentWeek: () => 1, currentDate: new Date(), placementDate: new Date(), dayIndex: 0, currentWeekNumber: 1, dayChosenRef: { current: false },
     scopes: { people: 'global', type: 'global', location: 'global', materials: 'global', attachments: 'global' },
     applyLessonEdit: load('src/utils/lessonRecurrence.js').applyLessonEdit, recurrenceSelection: { mode: 'all' }, initialRecurrenceSelection: { mode: 'selected', weeks: [1] }, swapTiming: {},
@@ -799,7 +827,7 @@ test('saving a timing shift checks custom overlaps on other days and weeks befor
   const alerts = [];
   await editorHandler('handleSave', { ...timing, slotConflict: null, timingDraft, timingSchedule, schedule,
     instanceData: { timeMode: 'slot', slotNumber: 2 }, timeSlots: slots, storedDefaultTime: slots[1],
-    getSlotConflict: () => ({ conflicts: [] }), selectedSubjectId: 'math', selectedSlotNumbers: [2], conflictResolutions: {},
+    getSlotConflict: () => ({ conflicts: [] }), selectedSubjectId: 'math', selectedSlotNumbers: [2], conflictResolutions: {}, isEditing: false, editScope: undefined,
     placementOptions: { dayIndex: 0, weekNumber: 1, lessonIndex: null, selection: { mode: 'selected', weeks: [1] } },
     applyLessonEdit: load('src/utils/lessonRecurrence.js').applyLessonEdit, dialog: { alert: options => alerts.push(options) }, lang: 'uk', t: (key, _lang, params) => ({ key, params }) })();
   assert.equal(alerts[0].message.key, 'settings.schedule_editor.timing.conflict');
@@ -833,7 +861,7 @@ for (const scope of ['local', 'global']) {
     const source = multiSlotSchedule();
     source.subjects[0].type = 'Лекція';
     source.schedule[0] = { week1: [{ subjectId: 'math', timeMode: 'slot', slotNumber: 1 }], week2: [{ subjectId: 'math', timeMode: 'slot', slotNumber: 1 }] };
-    const ui = await mountWideEditor(t, { sourceSchedule: source });
+    const ui = await mountWideEditor(t, { sourceSchedule: source, answers: ['week'] });
     await act(async () => ui.main().props.onScopeChange('type', scope));
     await act(async () => ui.main().props.onScopedFieldChange('type', 'type', 'Практичне'));
     assert.equal(ui.main().props.getScopedValue('type', 'type'), 'Практичне');

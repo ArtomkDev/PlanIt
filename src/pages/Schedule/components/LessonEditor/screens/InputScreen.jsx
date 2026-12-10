@@ -68,7 +68,7 @@ export default function LessonEditorInputScreen({
 
   return (
     <View style={{ flex: 1 }}>
-      <SheetScrollView style={{ flex: 1 }} contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
+      <SheetScrollView underHeader style={{ flex: 1 }} contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
       {/* The sheet header already names the screen, so the field is labelled by what it holds. */}
       <Text style={[styles.label, { color: themeColors.textColor2 }]}>
         {placeholder || title}

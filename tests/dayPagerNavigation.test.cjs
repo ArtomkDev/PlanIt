@@ -283,6 +283,7 @@ const compileWeekStrip = (runtime) => {
     'react-native-reanimated': { ...runtime.reanimated, default: { View: 'AnimatedView', Text: 'AnimatedText' }, interpolateColor: (amount, range, colors) => amount >= 1 ? colors[1] : colors[0] },
     'react-native-gesture-handler': { Gesture: runtime.Gesture, GestureDetector: 'GestureDetector' },
     '../../../config/themes': { __esModule: true, default: { getColors: () => colors } },
+    '../../../components/ui/AppGlass': { __esModule: true, default: ({ children, style }) => React.createElement('AppGlass', { style }, children) },
     '../../../context/NotificationDrawerContext': { useNotificationDrawer: () => ({}) },
     '../../../context/ScheduleProvider': { useScheduleData: () => ({ global: {}, lang: 'en' }) },
     '../../../utils/haptics': { triggerHaptic() {} },

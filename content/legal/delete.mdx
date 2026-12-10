@@ -57,9 +57,9 @@ export const legalMetadata = {
   </ol>
   <p>The app uses recent Firebase reauthentication to protect against unauthorized deletion. A successful
     verification remains usable for five minutes. Google and Apple verification opens the applicable provider
-    flow; PlanIt does not ask you to create a separate password for a social-sign-in account. If Apple is linked,
-    PlanIt requires the Apple flow even when another provider is also linked, because a new Apple token or
-    authorization code is required for revocation.</p>
+    flow. When Apple is linked and verification through Apple is available, PlanIt uses it to revoke the
+    authorization. If Apple verification is unavailable on your device, you can verify with a linked password
+    or Google account. After deletion, remove PlanIt under Sign in with Apple in your Apple Account settings.</p>
 
   <div className="notice">
     <strong>How automatic server-side deletion works</strong>
@@ -80,9 +80,9 @@ export const legalMetadata = {
     <p>On the website and in the web app, PlanIt asks Firebase to revoke the Apple access token obtained during
       sign-in or reauthentication before deletion starts. Native iOS returns an authorization code whose secure
       exchange requires a trusted server-side Apple credential. PlanIt sends that code to its configured secure
-      revocation endpoint and does not begin deleting PlanIt data unless revocation is confirmed. If revocation
-      cannot be confirmed, retry the verification flow. You may separately remove PlanIt from your Apple ID
-      sign-in settings, but that action alone does not delete the PlanIt account.</p>
+      revocation endpoint. If automatic revocation fails, retry Apple verification. Removing PlanIt from your
+      Apple Account settings revokes Apple's authorization for the app. To delete your PlanIt account, also
+      confirm deletion in the app or on the website.</p>
   </div>
 </section>
 

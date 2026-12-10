@@ -13,6 +13,7 @@ import { useScheduleActions, useScheduleData, useScheduleSync } from '../context
 import useAppTheme from '../hooks/useAppTheme';
 import useGuestSignIn, { GuestSignInContext } from '../hooks/useGuestSignIn';
 import { t } from '../utils/i18n';
+import { getIOSBlurTint } from '../utils/iosGlass';
 import MigrationModal from '../components/modals/MigrationModal';
 import ImportScheduleModal from '../components/modals/ImportScheduleModal';
 import AppBlur from '../components/ui/AppBlur';
@@ -203,7 +204,7 @@ export default function MainLayout({ guest, onExitGuest, pendingShareSchedule, o
     });
   };
 
-  const { colors: themeColors, colorScheme } = useAppTheme();
+  const { colors: themeColors, colorScheme, mode } = useAppTheme();
   const parentInsets = useSafeAreaInsets();
   const [bannerOccupiesTop, setBannerOccupiesTop] = useState(false);
   const contentInsets = useMemo(
@@ -211,6 +212,7 @@ export default function MainLayout({ guest, onExitGuest, pendingShareSchedule, o
     [bannerOccupiesTop, parentInsets],
   );
   const isLightMode = colorScheme === 'light';
+  const isIOS = Platform.OS === 'ios';
   const shouldShowBanner = hasSchedules && isBannerRoute && !isBlocking && !showOverlay && conflictQueue.length === 0;
   const bannerVisible = shouldShowBanner && !hasPresentedSheets && !isImagePreviewOpen
     && !notificationsVisible && !importModalVisible && !showWidgetConfig;
@@ -296,8 +298,14 @@ export default function MainLayout({ guest, onExitGuest, pendingShareSchedule, o
           style={[StyleSheet.absoluteFill, styles.overlay, { backgroundColor: themeColors.backgroundColor, opacity: overlayOpacity }]}>
           {isErrorState ? (
             <>
-              <AppBlur style={StyleSheet.absoluteFill} intensity={25} tint={isLightMode ? 'light' : 'dark'} />
-              <View style={[styles.overlayContent, { backgroundColor: isLightMode ? 'rgba(255,255,255,0.85)' : 'rgba(30,30,30,0.85)' }]}>
+              <AppBlur style={StyleSheet.absoluteFill} intensity={25}
+                material={isIOS ? 'thick' : undefined}
+                tint={isIOS ? getIOSBlurTint(mode, 'thick') : isLightMode ? 'light' : 'dark'} />
+              <View style={[
+                styles.overlayContent,
+                { backgroundColor: isLightMode ? 'rgba(255,255,255,0.85)' : 'rgba(30,30,30,0.85)' },
+                isIOS && [styles.iosOverlayContent, { borderColor: themeColors.borderColor }],
+              ]}>
                 <View style={styles.fatalBox}>
                   <Text style={[styles.fatalTitle, { color: themeColors.textColor }]}>
                     {t('main_layout.fatal_title', lang)}
@@ -348,6 +356,7 @@ const styles = StyleSheet.create({
   container: { flex: 1 },
   overlay: { zIndex: 1000, justifyContent: 'center', alignItems: 'center' },
   overlayContent: { padding: 24, borderRadius: 20, alignItems: 'center', justifyContent: 'center', width: '85%', maxWidth: 400, elevation: 10 },
+  iosOverlayContent: { borderCurve: 'continuous', borderWidth: StyleSheet.hairlineWidth },
   fatalBox: { alignItems: 'center', width: '100%' },
   fatalTitle: { fontSize: 18, fontWeight: 'bold', marginBottom: 10, textAlign: 'center' },
   fatalDesc: { fontSize: 14, textAlign: 'center', marginBottom: 24, lineHeight: 20 },

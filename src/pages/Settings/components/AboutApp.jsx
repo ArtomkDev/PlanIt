@@ -29,7 +29,7 @@ export default function AboutApp() {
   const [mode, accent] = theme;
   const themeColors = themes.getColors(mode, accent);
 
-  const appVersion = Constants.expoConfig?.version || '1.0.0';
+  const appVersion = Constants.expoConfig?.version;
   const appName = Constants.expoConfig?.name || 'PlanIt';
   
   const SUPPORT_EMAIL = 'planit.app.support@gmail.com';
@@ -79,11 +79,13 @@ export default function AboutApp() {
         </View>
 
         <SettingsGroup themeColors={themeColors}>
-          <SettingsRow 
-            label={t('settings.about_screen.version', lang)} 
-            value={appVersion} 
-            themeColors={themeColors} 
-          />
+          {appVersion && (
+            <SettingsRow
+              label={t('settings.about_screen.version', lang)}
+              value={appVersion}
+              themeColors={themeColors}
+            />
+          )}
           <SettingsRow 
             label={t('settings.about_screen.platform', lang)} 
             value={platformName} 

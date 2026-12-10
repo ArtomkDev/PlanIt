@@ -179,13 +179,13 @@ export const legalMetadata = {
 
 <section id="ads">
   <h2>9. Advertising and third-party services</h2>
-  <p>The current Service is free and ad-supported. Native builds request non-personalized AdMob banners.
+  <p>The Service is free. The Android app requests non-personalized AdMob banners.
     Non-personalized ads do not use past behavior for ad selection, but advertising identifiers, cookies or
     equivalent storage, IP-derived coarse location, and technical data may still be used for frequency capping,
     aggregated reporting, fraud prevention, and delivery as explained in the Privacy Policy. Requesting
-    non-personalized ads does not replace any consent or limited-data treatment required by local law. Native
-    builds therefore refresh Google's User Messaging Platform privacy status before requesting ads, display a
-    Google-rendered message when required, and expose Google's ongoing advertising privacy options in Settings
+    non-personalized ads does not replace any consent or limited-data treatment required by local law. The
+    Android app refreshes Google's User Messaging Platform privacy status before requesting ads, displays a
+    Google-rendered message when required, and exposes Google's ongoing advertising privacy options in Settings
     whenever the platform requires that entry point.</p>
   <p>The web app does not initialize optional Firebase Analytics until the user affirmatively accepts analytics
     in PlanIt's cookie notice. Rejecting analytics does not block core web features, and the choice can be
@@ -261,9 +261,9 @@ export const legalMetadata = {
     and deleting a cloud account does not remotely erase local or recipient-controlled copies.</p>
   <p>The in-app deletion flow requires recent identity verification, records a minimal irreversible
     deletion-prevention marker, deletes known PlanIt cloud data, and deletes the Firebase Authentication account
-    only after the known cloud cleanup succeeds. If Sign in with Apple is linked, the flow first requires Apple
-    reauthentication and confirmed authorization revocation; PlanIt data deletion does not begin when that
-    revocation cannot be confirmed. The marker contains the deleted Firebase user ID and request timestamp but
+    only after the known cloud cleanup succeeds. For a linked Apple account, PlanIt confirms revocation when
+    Apple verification is available. Otherwise you can verify with another linked method and remove PlanIt
+    from your Apple Account settings after deletion. The marker contains the deleted Firebase user ID and request timestamp but
     not account content; it prevents old authenticated sessions from recreating deleted data. Provider-side
     backups, logs, recipient copies, and downloaded files remain subject to the boundaries described in the
     Privacy Policy and Account Deletion page.</p>

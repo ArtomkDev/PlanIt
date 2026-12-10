@@ -516,20 +516,30 @@ export default function LessonCard(props) {
 }
 
 const styles = StyleSheet.create({
-  activeOutline: { position: 'absolute', top: 1, right: 1, bottom: 1, left: 1, borderWidth: 2, zIndex: 10 },
+  activeOutline: {
+    position: 'absolute',
+    top: 1,
+    right: 1,
+    bottom: 1,
+    left: 1,
+    borderWidth: 2,
+    ...(Platform.OS === 'ios' ? { borderCurve: 'continuous' } : null),
+    zIndex: 10,
+  },
   timePill: { marginLeft: 'auto', flexShrink: 0, justifyContent: 'center', overflow: 'hidden' },
   timeRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 3 },
   activeTimePill: { ...StyleSheet.absoluteFill, borderRadius: 6, paddingHorizontal: 6 },
   numberBadge: { minWidth: 24, flexShrink: 0, justifyContent: 'center' },
-  cardContainer: { 
-    marginBottom: 8, 
-    minHeight: 90, 
+  cardContainer: {
+    marginBottom: 8,
+    minHeight: 90,
     position: 'relative',
     borderRadius: CARD_BORDER_RADIUS,
-    ...Platform.select({ 
-      web: { boxShadow: '0px 2px 4px rgba(0, 0, 0, 0.1)' }, 
-      default: { shadowColor: "#000", shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.1, shadowRadius: 4, elevation: 3 } 
-    }) 
+    ...(Platform.OS === 'ios' ? { borderCurve: 'continuous' } : null),
+    ...Platform.select({
+      web: { boxShadow: '0px 2px 4px rgba(0, 0, 0, 0.1)' },
+      default: { shadowColor: "#000", shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.1, shadowRadius: 4, elevation: 3 }
+    })
   },
   compactCard: {
     flex: 1,
@@ -573,6 +583,7 @@ const styles = StyleSheet.create({
     top: 0,
     left: 0,
     borderRadius: CARD_BORDER_RADIUS,
+    ...(Platform.OS === 'ios' ? { borderCurve: 'continuous' } : null),
     overflow: 'hidden',
     zIndex: 1,
   },

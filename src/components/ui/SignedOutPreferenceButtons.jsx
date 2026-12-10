@@ -1,5 +1,5 @@
 import React from 'react';
-import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Moon, Sun } from 'phosphor-react-native';
 import { WEBSITE_ACCENT_DARK } from './PlanItWordmark';
 import { useScheduleActions, useScheduleData } from '../../context/ScheduleProvider';
@@ -19,11 +19,18 @@ export default function SignedOutPreferenceButtons({ style }) {
   const isDark = colorScheme === 'dark';
   const languageIndex = SUPPORTED_LANGUAGES.findIndex(item => item.code === lang);
   const nextLanguage = SUPPORTED_LANGUAGES[(languageIndex + 1) % SUPPORTED_LANGUAGES.length];
-  const surfaceStyle = { backgroundColor: colors.backgroundColor2, borderColor: colors.borderColor };
+  const isIOS = Platform.OS === 'ios';
+  const { default: AppGlass, AppGlassGroup = View } = isIOS ? require('./AppGlass') : {};
+  const surfaceStyle = isIOS ? styles.glassControl : { backgroundColor: colors.backgroundColor2, borderColor: colors.borderColor };
+  const wrapControl = (control) => isIOS ? (
+    <AppGlass variant="control" interactive borderRadius={22} elevated themeColors={colors}>
+      {control}
+    </AppGlass>
+  ) : control;
 
   return (
-    <View style={[styles.row, style]}>
-      <TouchableOpacity
+    <AppGlassGroup spacing={12} style={[styles.row, style]}>
+      {wrapControl(<TouchableOpacity
         accessibilityRole="button"
         accessibilityLabel={t('share.switch_language', lang, { language: nextLanguage.label })}
         onPress={() => setSignedOutPreferences({ language: nextLanguage.code })}
@@ -50,20 +57,21 @@ export default function SignedOutPreferenceButtons({ style }) {
             </View>
           );
         })}
-      </TouchableOpacity>
-      <TouchableOpacity accessibilityRole="button" accessibilityLabel={t(isDark ? 'share.switch_to_light' : 'share.switch_to_dark', lang)}
+      </TouchableOpacity>)}
+      {wrapControl(<TouchableOpacity accessibilityRole="button" accessibilityLabel={t(isDark ? 'share.switch_to_light' : 'share.switch_to_dark', lang)}
         onPress={() => setSignedOutPreferences({ theme: [isDark ? 'light' : 'dark', 'blue'] })} style={[styles.button, surfaceStyle]}>
         <View aria-hidden>
           {isDark ? <Moon size={20} weight="duotone" color={WEBSITE_ACCENT_DARK} />
             : <Sun size={20} weight="duotone" color="#F59E0B" />}
         </View>
-      </TouchableOpacity>
-    </View>
+      </TouchableOpacity>)}
+    </AppGlassGroup>
   );
 }
 
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  glassControl: { borderCurve: 'continuous', borderWidth: 0 },
   button: { width: 44, height: 44, borderWidth: 1, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
   languagePill: {
     height: 44,

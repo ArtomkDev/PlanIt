@@ -1,23 +1,49 @@
 import React, { useEffect, useMemo, useRef } from "react";
-import { Animated, Easing, Platform, Pressable, StyleSheet } from "react-native";
+import { Animated, Easing, Platform, Pressable, StyleSheet, Switch, View } from "react-native";
+import { useOptionalScheduleData } from "../../context/ScheduleProvider";
 import useReducedMotionPreference from "../../hooks/useReducedMotionPreference";
+import { isIOSLiquidGlassRuntimeSupported } from "../../utils/iosGlass";
 
-const SIZES = {
+const DEFAULT_SIZES = {
   regular: {
     width: 52,
     height: 32,
     padding: 3,
-    thumb: 26,
+    thumbWidth: 26,
+    thumbHeight: 26,
   },
   small: {
     width: 44,
     height: 28,
     padding: 3,
-    thumb: 22,
+    thumbWidth: 22,
+    thumbHeight: 22,
   },
 };
 
-const getSize = (size) => SIZES[size] || SIZES.regular;
+// Matches iOS 26 UISwitch intrinsic capsule (63x28) and wide pill thumb so toggling
+// Liquid Glass or haptics on iPhone never changes switch shape or layout size.
+const IOS_SIZES = {
+  regular: {
+    width: 63,
+    height: 28,
+    padding: 2,
+    thumbWidth: 38,
+    thumbHeight: 24,
+  },
+  small: {
+    width: 54,
+    height: 24,
+    padding: 2,
+    thumbWidth: 32,
+    thumbHeight: 20,
+  },
+};
+
+const getSize = (size, isIOS) => {
+  const table = isIOS ? IOS_SIZES : DEFAULT_SIZES;
+  return table[size] || table.regular;
+};
 
 export default function AppSwitch({
   value = false,
@@ -36,26 +62,45 @@ export default function AppSwitch({
   ...pressableProps
 }) {
   const isOn = value === true;
+  const isIOS = Platform.OS === "ios";
+  const scheduleData = useOptionalScheduleData();
+  const blurEnabled = scheduleData?.global?.blur ?? true;
+  const liquidGlassEnabled = blurEnabled && (scheduleData?.global?.liquidGlass ?? true);
+  const hapticsEnabled = scheduleData?.global?.hapticsEnabled !== false;
+  // UIKit's native UISwitch always fires system Taptic feedback with no public iOS API to silence it.
+  // When in-app haptics are off, render the matching-geometry custom iOS switch instead so it stays silent.
+  const useNativeLiquidGlassSwitch =
+    isIOSLiquidGlassRuntimeSupported() && liquidGlassEnabled && hapticsEnabled;
+  const canInteractNatively = interactive || Boolean(onValueChange || onChange);
   const reduceMotion = useReducedMotionPreference();
-  const metrics = getSize(size);
+  const metrics = getSize(size, isIOS);
   const progress = useRef(new Animated.Value(isOn ? 1 : 0)).current;
   const pressScale = useRef(new Animated.Value(1)).current;
 
   const colors = useMemo(() => {
-    const inactiveTrack = themeColors?.backgroundColor3 || themeColors?.borderColor || "#D1D5DB";
+    const isDarkTheme = themeColors?.textColor === "#FFFFFF";
+    const nativeInactiveTrack = themeColors?.backgroundColor3 || themeColors?.borderColor || "#D1D5DB";
+    const inactiveTrack = isIOS
+      ? (isDarkTheme ? "rgba(120, 120, 128, 0.34)" : "rgba(120, 120, 128, 0.18)")
+      : nativeInactiveTrack;
     const activeTrack = themeColors?.accentColor || "#3B82F6";
     const thumb = "#FFFFFF";
 
     return {
       inactiveTrack,
+      nativeInactiveTrack,
       activeTrack,
       inactiveBorder: themeColors?.textColor3 || themeColors?.borderColor || inactiveTrack,
       activeBorder: themeColors?.accentTextColor || activeTrack,
       thumb,
     };
-  }, [themeColors]);
+  }, [isIOS, themeColors]);
 
   useEffect(() => {
+    if (useNativeLiquidGlassSwitch) {
+      progress.setValue(isOn ? 1 : 0);
+      return undefined;
+    }
     const animation = Animated.timing(progress, {
       toValue: isOn ? 1 : 0,
       duration: reduceMotion ? 0 : 190,
@@ -64,11 +109,11 @@ export default function AppSwitch({
     });
     animation.start();
     return () => animation.stop();
-  }, [isOn, progress, reduceMotion]);
+  }, [isOn, progress, reduceMotion, useNativeLiquidGlassSwitch]);
 
   const translateX = progress.interpolate({
     inputRange: [0, 1],
-    outputRange: [0, metrics.width - metrics.thumb - metrics.padding * 2],
+    outputRange: [0, metrics.width - metrics.thumbWidth - metrics.padding * 2],
   });
 
   const handlePress = (event) => {
@@ -76,6 +121,12 @@ export default function AppSwitch({
     if (disabled || !interactive) return;
 
     const nextValue = !isOn;
+    onValueChange?.(nextValue);
+    onChange?.({ nativeEvent: { value: nextValue } });
+  };
+
+  const handleNativeValueChange = (nextValue) => {
+    if (disabled || !canInteractNatively) return;
     onValueChange?.(nextValue);
     onChange?.({ nativeEvent: { value: nextValue } });
   };
@@ -103,6 +154,35 @@ export default function AppSwitch({
     if (!event.repeat) handlePress(event);
   };
 
+  if (useNativeLiquidGlassSwitch) {
+    // Native UISwitch on iOS 26+ delivers authentic press-and-drag Liquid Glass lensing and refraction
+    // while tinting the active track with PlanIt's accent color. Leave thumbColor and ios_backgroundColor
+    // unset so UIKit keeps the native 63x28 capsule and morphing glass thumb without a box behind it.
+    return (
+      <View
+        pointerEvents={canInteractNatively ? "auto" : "none"}
+        accessible={false}
+        accessibilityElementsHidden={!interactive}
+        importantForAccessibility={interactive ? "auto" : "no-hide-descendants"}
+        style={[
+          styles.nativeWrap,
+          size === "small" && styles.nativeSmall,
+          disabled && styles.disabled,
+          style,
+        ]}
+      >
+        <Switch
+          testID={testID}
+          value={isOn}
+          disabled={disabled || !canInteractNatively}
+          accessibilityLabel={interactive ? accessibilityLabel : undefined}
+          trackColor={{ false: colors.nativeInactiveTrack, true: colors.activeTrack }}
+          onValueChange={handleNativeValueChange}
+        />
+      </View>
+    );
+  }
+
   return (
     <Pressable
       {...restPressableProps}
@@ -114,13 +194,14 @@ export default function AppSwitch({
       aria-checked={interactive ? isOn : undefined}
       aria-disabled={interactive ? disabled : undefined}
       disabled={disabled || !interactive}
+      pointerEvents={interactive ? "auto" : "none"}
       importantForAccessibility={interactive ? "auto" : "no-hide-descendants"}
       hitSlop={hitSlop}
       onPress={handlePress}
       onPressIn={(event) => {
         event?.stopPropagation?.();
         onPressIn?.(event);
-        if (!disabled && interactive) animatePress(0.94);
+        if (!disabled && interactive) animatePress(isIOS ? 0.96 : 0.94);
       }}
       onPressOut={(event) => {
         event?.stopPropagation?.();
@@ -133,6 +214,7 @@ export default function AppSwitch({
       <Animated.View
         style={[
           styles.track,
+          isIOS && styles.iosTrack,
           disabled && styles.disabled,
           {
             width: metrics.width,
@@ -140,17 +222,18 @@ export default function AppSwitch({
             padding: metrics.padding,
             borderRadius: metrics.height / 2,
             backgroundColor: isOn ? colors.activeTrack : colors.inactiveTrack,
-            borderColor: isOn ? colors.activeBorder : colors.inactiveBorder,
+            borderColor: isIOS ? "transparent" : (isOn ? colors.activeBorder : colors.inactiveBorder),
           },
         ]}
       >
         <Animated.View
           style={[
             styles.thumb,
+            isIOS && styles.iosThumb,
             {
-              width: metrics.thumb,
-              height: metrics.thumb,
-              borderRadius: metrics.thumb / 2,
+              width: metrics.thumbWidth,
+              height: metrics.thumbHeight,
+              borderRadius: metrics.thumbHeight / 2,
               backgroundColor: colors.thumb,
               transform: [{ translateX }, { scale: pressScale }],
             },
@@ -168,10 +251,22 @@ const styles = StyleSheet.create({
       default: null,
     }),
   },
+  nativeWrap: {
+    overflow: "visible",
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  nativeSmall: {
+    transform: [{ scale: 0.86 }],
+  },
   track: {
     borderWidth: StyleSheet.hairlineWidth,
     justifyContent: "center",
     overflow: "hidden",
+  },
+  iosTrack: {
+    borderWidth: 0,
+    overflow: "visible",
   },
 
   thumb: {
@@ -187,6 +282,11 @@ const styles = StyleSheet.create({
         elevation: 3,
       },
     }),
+  },
+  iosThumb: {
+    shadowOpacity: 0.18,
+    shadowRadius: 3,
+    shadowOffset: { width: 0, height: 1.5 },
   },
 
   disabled: {

@@ -5,12 +5,14 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Constants from 'expo-constants';
 import { useScheduleData, useScheduleLayout } from '../../context/ScheduleProvider';
 import SettingsHeader from '../../components/ui/SettingsHeader';
+import EdgeGradientScrim from '../../components/ui/EdgeGradientScrim';
 import { t } from '../../utils/i18n';
 import MorphingLoader from '../../components/ui/MorphingLoader';
 import SettingsGroup from '../../components/ui/SettingsKit/SettingsGroup';
 import SettingsRow from '../../components/ui/SettingsKit/SettingsRow';
 import { getSettingsHeaderHeight, getTabBarHeight, READING_MAX_WIDTH } from '../../config/layoutMetrics';
 import { useSettingsPresentation } from '../../layouts/SettingsPresentationContext';
+import { usesFloatingBottomNavigation } from '../../navigation/navigationMetrics';
 import useSettingsSections from './useSettingsSections';
 
 export default function Settings(props) {
@@ -29,6 +31,7 @@ export default function Settings(props) {
 
 function CompactSettings({ guest, onExitGuest }) {
   const navigation = useNavigation();
+  const { global: globalSettings } = useScheduleData();
   const { sections, isLoggingOut, themeColors, lang } = useSettingsSections({ guest, onExitGuest });
   const { tabBarHeight } = useScheduleLayout();
   const insets = useSafeAreaInsets();
@@ -92,13 +95,15 @@ function CompactSettings({ guest, onExitGuest }) {
         </View>
       )}
 
-      <SettingsHeader
-        title={t('common.settings', lang)}
-        subTitle={sections[activeSectionIndex]?.title || ""}
-        subTitleIndex={activeSectionIndex}
-        scrollY={scrollY}
-        showBackButton={false}
-      />
+      {Platform.OS !== 'ios' && (
+        <SettingsHeader
+          title={t('common.settings', lang)}
+          subTitle={sections[activeSectionIndex]?.title || ""}
+          subTitleIndex={activeSectionIndex}
+          scrollY={scrollY}
+          showBackButton={false}
+        />
+      )}
 
       <Animated.ScrollView
         style={[{ flex: 1 }, Platform.OS === 'web' && {
@@ -162,6 +167,25 @@ function CompactSettings({ guest, onExitGuest }) {
         </View>
 
       </Animated.ScrollView>
+
+      {Platform.OS === 'ios' && (
+        <SettingsHeader
+          title={t('common.settings', lang)}
+          subTitle={sections[activeSectionIndex]?.title || ""}
+          subTitleIndex={activeSectionIndex}
+          scrollY={scrollY}
+          showBackButton={false}
+        />
+      )}
+
+      {Platform.OS === 'ios' && usesFloatingBottomNavigation(globalSettings?.navigationStyle) && (
+        <EdgeGradientScrim
+          edge="bottom"
+          color={themeColors.backgroundColor}
+          height={safeTabBarHeight + 18}
+          intensity="subtle"
+        />
+      )}
       </View>
     </View>
   );

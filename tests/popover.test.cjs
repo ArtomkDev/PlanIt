@@ -45,6 +45,7 @@ const motion = require('../src/config/motion.js');
 const { default: Popover, getPopoverFrame, getPopoverMotion } = loadModule('src/components/ui/Popover.jsx', {
   react: React,
   'react-native': native,
+  'react-native-safe-area-context': { SafeAreaInsetsContext: React.createContext(null) },
   '../../config/motion': motion,
   '../../config/uiTokens': require('../src/config/uiTokens.js'),
   '../../hooks/usePresence': loadModule('src/hooks/usePresence.js', { react: React, 'react-native': native, '../config/motion': motion }),

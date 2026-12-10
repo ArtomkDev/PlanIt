@@ -420,6 +420,24 @@ const reauthenticateWithPassword = async (user, password) => {
   return { providerId: 'password' };
 };
 
+let googleNativeConfigured = false;
+
+export const requestNativeGoogleIdToken = async () => {
+  const { GoogleSignin } = require('@react-native-google-signin/google-signin');
+  if (!googleNativeConfigured) {
+    GoogleSignin.configure({
+      webClientId: process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID,
+      offlineAccess: true,
+    });
+    googleNativeConfigured = true;
+  }
+  if (Platform.OS === 'android') {
+    await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
+  }
+  const response = await GoogleSignin.signIn();
+  return response?.data?.idToken || response?.idToken;
+};
+
 const reauthenticateWithGoogle = async (user, lang = 'en') => {
   if (Platform.OS === 'web') {
     auth.languageCode = lang === 'uk' ? 'uk' : 'en';
@@ -453,14 +471,7 @@ const reauthenticateWithGoogle = async (user, lang = 'en') => {
     );
   }
 
-  const { GoogleSignin } = require('@react-native-google-signin/google-signin');
-  GoogleSignin.configure({
-    webClientId: process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID,
-    offlineAccess: true,
-  });
-  await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
-  const response = await GoogleSignin.signIn();
-  const idToken = response?.data?.idToken || response?.idToken;
+  const idToken = await requestNativeGoogleIdToken();
 
   if (!idToken) {
     throw createAuthFlowError(
@@ -649,7 +660,16 @@ export const revokeAppleAuthorizationForDeletion = async (
   }
 
   if (verification.appleAccessToken) {
-    await revokeAccessToken(auth, verification.appleAccessToken);
+    try {
+      await revokeAccessToken(auth, verification.appleAccessToken);
+    } catch (cause) {
+      const error = createAuthFlowError(
+        'account-deletion/apple-revocation-failed',
+        'The Apple authorization could not be revoked.',
+      );
+      error.cause = cause;
+      throw error;
+    }
     return { status: 'revoked' };
   }
 

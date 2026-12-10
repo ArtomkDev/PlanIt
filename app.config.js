@@ -161,10 +161,27 @@ export default {
     newArchEnabled: true,
     ios: {
       supportsTablet: false,
-      bundleIdentifier: "com.artomk.planit",
+      bundleIdentifier: iosBundleIdentifier,
       userInterfaceStyle: "automatic",
       usesAppleSignIn: true,
       googleServicesFile: iosGoogleServicesFile,
+      privacyManifests: {
+        NSPrivacyTracking: false,
+        NSPrivacyAccessedAPITypes: [
+          {
+            NSPrivacyAccessedAPIType: "NSPrivacyAccessedAPICategoryFileTimestamp",
+            NSPrivacyAccessedAPITypeReasons: ["C617.1"],
+          },
+          {
+            NSPrivacyAccessedAPIType: "NSPrivacyAccessedAPICategoryUserDefaults",
+            NSPrivacyAccessedAPITypeReasons: ["CA92.1"],
+          },
+          {
+            NSPrivacyAccessedAPIType: "NSPrivacyAccessedAPICategorySystemBootTime",
+            NSPrivacyAccessedAPITypeReasons: ["35F9.1"],
+          },
+        ],
+      },
       associatedDomains: [
         ...(firebaseAuthLinkHost ? [`applinks:${firebaseAuthLinkHost}`] : []),
         `applinks:${shareLinkHost}`,
@@ -172,6 +189,9 @@ export default {
       infoPlist: {
         CFBundleAllowMixedLocalizations: true,
         ITSAppUsesNonExemptEncryption: false,
+        GOOGLE_ANALYTICS_DEFAULT_ALLOW_AD_STORAGE: false,
+        GOOGLE_ANALYTICS_DEFAULT_ALLOW_AD_USER_DATA: false,
+        GOOGLE_ANALYTICS_DEFAULT_ALLOW_AD_PERSONALIZATION_SIGNALS: false,
       }
     },
     android: {

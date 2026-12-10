@@ -28,6 +28,7 @@ import useNotifications from "../../../hooks/useNotifications";
 import useReducedMotionPreference from "../../../hooks/useReducedMotionPreference";
 import ScheduleIcon from "../../../components/ScheduleIcon";
 import AppButton from "../../../components/ui/AppButton";
+import AppGlass, { AppGlassGroup } from "../../../components/ui/AppGlass";
 import AppToolbar from "../../../components/ui/AppToolbar";
 import IconButton from "../../../components/ui/IconButton";
 import { RADIUS } from "../../../config/uiTokens";
@@ -39,7 +40,10 @@ const SCHEDULE_ICON_GAP = 8;
 const SCHEDULE_BUTTON_HORIZONTAL_PADDING = 10;
 const SCHEDULE_BUTTON_BORDER_WIDTH = 1;
 const DATE_ACTION_BUTTON_SIZE = 38;
+const IOS_DATE_ACTION_BUTTON_SIZE = 40;
 const DATE_ACTION_GAP = 4;
+const IOS_DATE_ACTION_GAP = 8;
+const IOS_DATE_TO_ACTIONS_GAP = 10;
 const DATE_CARET_WIDTH = 18;
 const DATE_ACTIONS_MARGIN = 10;
 const MIN_READABLE_DATE_TEXT_WIDTH = 96;
@@ -125,6 +129,7 @@ export default function Header({
 
   const [mode, accent] = globalSettings?.theme || ["light", "blue"];
   const themeColors = themes.getColors(mode, accent);
+  const isIos = Platform.OS === "ios";
   const scheduleButtonColorStyle = useAnimatedStyle(() => ({
     backgroundColor: interpolateColor(
       drawerProgress?.value ?? 0,
@@ -164,9 +169,13 @@ export default function Header({
     : 0;
   // Bell (when enabled) + fixed Today icon keep the header width identical across every day.
   const dateActionCount = (notificationsEnabled ? 1 : 0) + 1;
+  const actionButtonSize = isIos ? IOS_DATE_ACTION_BUTTON_SIZE : DATE_ACTION_BUTTON_SIZE;
+  const actionGap = isIos ? IOS_DATE_ACTION_GAP : DATE_ACTION_GAP;
+  const dateToActionsGap = isIos ? IOS_DATE_TO_ACTIONS_GAP : DATE_ACTION_GAP;
   const fixedDateActionsWidth = (
-    dateActionCount * DATE_ACTION_BUTTON_SIZE
-    + dateActionCount * DATE_ACTION_GAP
+    dateActionCount * actionButtonSize
+    + Math.max(0, dateActionCount - 1) * actionGap
+    + dateToActionsGap
     + DATE_CARET_WIDTH
   );
   // The web cannot shrink the date to fit, so there it keeps its full width.
@@ -363,7 +372,7 @@ export default function Header({
 
   return (
     <>
-      <View style={[styles.header, { paddingTop: Math.max(insets.top, 8) + 2 }]}>
+      <View style={[styles.header, isIos && styles.iosHeader, { paddingTop: Math.max(insets.top, 8) + 2 }]}>
         <View
           style={styles.topRow}
           onLayout={(event) => {
@@ -383,46 +392,78 @@ export default function Header({
             style={[
               styles.scheduleButton,
               {
-                backgroundColor: isScheduleCompact
+                backgroundColor: isIos || isScheduleCompact
                   ? "transparent"
                   : themeColors.backgroundColor2,
-                borderColor: isScheduleCompact
+                borderColor: isIos || isScheduleCompact
                   ? "transparent"
                   : themeColors.borderColor,
                 maxWidth: availableScheduleWidth,
               },
+              isIos && styles.iosScheduleButtonOuter,
               isScheduleCompact && styles.scheduleButtonCompact,
             ]}
           >
-            {!isScheduleCompact && (
-              <Reanimated.View
-                pointerEvents="none"
-                style={[
-                  StyleSheet.absoluteFill,
-                  scheduleButtonColorStyle,
-                ]}
-              />
-            )}
-            <ScheduleIcon
-              icon={schedule?.icon}
-              name={scheduleName}
-              size={isScheduleCompact ? COMPACT_SCHEDULE_BUTTON_SIZE : SCHEDULE_ICON_SIZE}
-              iconSize={isScheduleCompact ? 26 : 15}
-              backgroundColor={scheduleColorWithAlpha(scheduleColor, 0.16)}
-              color={scheduleColor}
-              style={!isScheduleCompact ? styles.scheduleIcon : undefined}
-            />
-            {!isScheduleCompact && (
-              <Text
-                numberOfLines={1}
-                style={[styles.scheduleName, { color: themeColors.textColor }]}
+            {isIos ? (
+              <AppGlass
+                variant="control"
+                interactive
+                borderRadius={20}
+                themeColors={themeColors}
+                mode={mode}
+                style={isScheduleCompact ? styles.iosCompactScheduleGlass : styles.iosScheduleGlass}
               >
-                {scheduleName}
-              </Text>
+                <ScheduleIcon
+                  icon={schedule?.icon}
+                  name={scheduleName}
+                  size={isScheduleCompact ? 28 : SCHEDULE_ICON_SIZE}
+                  iconSize={isScheduleCompact ? 18 : 15}
+                  backgroundColor={scheduleColorWithAlpha(scheduleColor, 0.16)}
+                  color={scheduleColor}
+                  style={!isScheduleCompact ? styles.scheduleIcon : undefined}
+                />
+                {!isScheduleCompact && (
+                  <Text
+                    numberOfLines={1}
+                    style={[styles.scheduleName, { color: themeColors.textColor }]}
+                  >
+                    {scheduleName}
+                  </Text>
+                )}
+              </AppGlass>
+            ) : (
+              <>
+                {!isScheduleCompact && (
+                  <Reanimated.View
+                    pointerEvents="none"
+                    style={[
+                      StyleSheet.absoluteFill,
+                      scheduleButtonColorStyle,
+                    ]}
+                  />
+                )}
+                <ScheduleIcon
+                  icon={schedule?.icon}
+                  name={scheduleName}
+                  size={isScheduleCompact ? COMPACT_SCHEDULE_BUTTON_SIZE : SCHEDULE_ICON_SIZE}
+                  iconSize={isScheduleCompact ? 26 : 15}
+                  backgroundColor={scheduleColorWithAlpha(scheduleColor, 0.16)}
+                  color={scheduleColor}
+                  style={!isScheduleCompact ? styles.scheduleIcon : undefined}
+                />
+                {!isScheduleCompact && (
+                  <Text
+                    numberOfLines={1}
+                    style={[styles.scheduleName, { color: themeColors.textColor }]}
+                  >
+                    {scheduleName}
+                  </Text>
+                )}
+              </>
             )}
           </ScaleTouchable>
 
-          <View style={styles.dateActions}>
+          <View style={[styles.dateActions, isIos && styles.iosDateActions]}>
               <TouchableOpacity
                 ref={calendarAnchorRef}
                 accessibilityRole="button"
@@ -444,81 +485,157 @@ export default function Header({
                 </View>
               </TouchableOpacity>
 
-              {notificationsEnabled && (
+              <AppGlassGroup spacing={IOS_DATE_ACTION_GAP} style={[styles.actionGroup, isIos && styles.iosActionGroup]}>
+                {notificationsEnabled && (
+                  <ScaleTouchable
+                    accessibilityRole="button"
+                    accessibilityLabel={t("schedule.header.open_notifications", lang)}
+                    hitSlop={{ left: 3, right: 3 }}
+                    onPress={openNotificationInbox}
+                    style={[styles.iconButton, isIos && styles.iosIconButton]}
+                  >
+                    {isIos ? (
+                      <AppGlass
+                        variant="control"
+                        interactive
+                        borderRadius={20}
+                        themeColors={themeColors}
+                        mode={mode}
+                        style={styles.iosActionCapsule}
+                      >
+                        <Animated.View
+                          pointerEvents="none"
+                          style={[
+                            styles.notificationRing,
+                            {
+                              borderColor: themeColors.accentColor,
+                              opacity: bellRingOpacity,
+                              transform: [{ scale: bellRingScale }],
+                            },
+                          ]}
+                        />
+                        <Animated.View style={{ transform: [{ scale: bellIconScale }] }}>
+                          <Bell
+                            size={17}
+                            color={themeColors.accentTextColor}
+                            weight={unreadCount > 0 ? "fill" : "bold"}
+                          />
+                        </Animated.View>
+                        {unreadCount > 0 && (
+                          <View
+                            style={[
+                              styles.notificationDot,
+                              styles.iosNotificationDot,
+                              {
+                                backgroundColor: themeColors.accentColor,
+                                borderColor: themeColors.backgroundColor2,
+                              },
+                            ]}
+                          />
+                        )}
+                      </AppGlass>
+                    ) : (
+                      <>
+                        <Animated.View
+                          pointerEvents="none"
+                          style={[
+                            styles.notificationRing,
+                            {
+                              borderColor: themeColors.accentColor,
+                              opacity: bellRingOpacity,
+                              transform: [{ scale: bellRingScale }],
+                            },
+                          ]}
+                        />
+                        <Animated.View style={{ transform: [{ scale: bellIconScale }] }}>
+                          <Bell
+                            size={17}
+                            color={themeColors.accentTextColor}
+                            weight={unreadCount > 0 ? "fill" : "bold"}
+                          />
+                        </Animated.View>
+                        {unreadCount > 0 && (
+                          <View
+                            style={[
+                              styles.notificationDot,
+                              {
+                                backgroundColor: themeColors.accentColor,
+                                borderColor: themeColors.backgroundColor,
+                              },
+                            ]}
+                          />
+                        )}
+                      </>
+                    )}
+                  </ScaleTouchable>
+                )}
+
                 <ScaleTouchable
                   accessibilityRole="button"
-                  accessibilityLabel={t("schedule.header.open_notifications", lang)}
+                  accessibilityLabel={t("common.today", lang)}
+                  accessibilityState={{ disabled: isToday }}
+                  disabled={isToday}
                   hitSlop={{ left: 3, right: 3 }}
-                  onPress={openNotificationInbox}
-                  style={styles.iconButton}
+                  onPressIn={() => animateResetIcon(true)}
+                  onPressOut={() => animateResetIcon(false)}
+                  onPress={() => {
+                    animateResetIcon(false);
+                    triggerHaptic("success");
+                    onTodayPress?.();
+                  }}
+                  style={[
+                    styles.iconButton,
+                    isIos && styles.iosIconButton,
+                    !isIos && { opacity: isToday ? 0.45 : 1 },
+                  ]}
                 >
-                  <Animated.View
-                    pointerEvents="none"
-                    style={[
-                      styles.notificationRing,
-                      {
-                        borderColor: themeColors.accentColor,
-                        opacity: bellRingOpacity,
-                        transform: [{ scale: bellRingScale }],
-                      },
-                    ]}
-                  />
-                  <Animated.View style={{ transform: [{ scale: bellIconScale }] }}>
-                    <Bell
-                      size={17}
-                      color={themeColors.accentTextColor}
-                      weight={unreadCount > 0 ? "fill" : "bold"}
-                    />
-                  </Animated.View>
-                  {unreadCount > 0 && (
-                    <View
-                      style={[
-                        styles.notificationDot,
-                        {
-                          backgroundColor: themeColors.accentColor,
-                          borderColor: themeColors.backgroundColor,
-                        },
-                      ]}
-                    />
+                  {isIos ? (
+                    <AppGlass
+                      variant="control"
+                      interactive={!isToday}
+                      borderRadius={20}
+                      themeColors={themeColors}
+                      mode={mode}
+                      style={styles.iosActionCapsule}
+                    >
+                      <Animated.View
+                        style={{
+                          opacity: isToday ? 0.42 : 1,
+                          transform: [
+                            { rotate: resetIconRotate },
+                            { scale: resetIconScale },
+                          ],
+                        }}
+                      >
+                        <ArrowCounterClockwise
+                          size={17}
+                          color={
+                            isToday ? themeColors.textColor2 : themeColors.accentTextColor
+                          }
+                          weight="bold"
+                        />
+                      </Animated.View>
+                    </AppGlass>
+                  ) : (
+                    <Animated.View
+                      style={{
+                        transform: [
+                          { rotate: resetIconRotate },
+                          { scale: resetIconScale },
+                        ],
+                      }}
+                    >
+                      <ArrowCounterClockwise
+                        size={17}
+                        color={
+                          isToday ? themeColors.textColor2 : themeColors.accentTextColor
+                        }
+                        weight="bold"
+                      />
+                    </Animated.View>
                   )}
                 </ScaleTouchable>
-              )}
-
-              <ScaleTouchable
-                accessibilityRole="button"
-                accessibilityLabel={t("common.today", lang)}
-                accessibilityState={{ disabled: isToday }}
-                disabled={isToday}
-                hitSlop={{ left: 3, right: 3 }}
-                onPressIn={() => animateResetIcon(true)}
-                onPressOut={() => animateResetIcon(false)}
-                onPress={() => {
-                  animateResetIcon(false);
-                  triggerHaptic("success");
-                  onTodayPress?.();
-                }}
-                style={[
-                  styles.iconButton,
-                  { opacity: isToday ? 0.45 : 1 },
-                ]}
-              >
-                <Animated.View
-                  style={{
-                    transform: [
-                      { rotate: resetIconRotate },
-                      { scale: resetIconScale },
-                    ],
-                  }}
-                >
-                  <ArrowCounterClockwise
-                    size={17}
-                    color={
-                      isToday ? themeColors.textColor2 : themeColors.accentTextColor
-                    }
-                    weight="bold"
-                  />
-                </Animated.View>
-              </ScaleTouchable>
+              </AppGlassGroup>
           </View>
 
           <View
@@ -583,6 +700,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingBottom: 5,
   },
+  iosHeader: {
+    paddingBottom: 8,
+  },
   topRow: {
     minHeight: 44,
     flexDirection: "row",
@@ -599,6 +719,42 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     overflow: "hidden",
+  },
+  iosScheduleButtonOuter: {
+    borderWidth: 0,
+    paddingHorizontal: 0,
+    borderRadius: 22,
+    overflow: "visible",
+  },
+  iosScheduleGlass: {
+    minHeight: 40,
+    paddingHorizontal: SCHEDULE_BUTTON_HORIZONTAL_PADDING,
+    flexDirection: "row",
+    alignItems: "center",
+  },
+  iosCompactScheduleGlass: {
+    width: 40,
+    height: 40,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  actionGroup: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: DATE_ACTION_GAP,
+  },
+  iosActionGroup: {
+    gap: IOS_DATE_ACTION_GAP,
+  },
+  iosActionCapsule: {
+    width: 40,
+    height: 40,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  iosNotificationDot: {
+    top: 7,
+    right: 7,
   },
   scheduleButtonCompact: {
     width: COMPACT_SCHEDULE_BUTTON_SIZE,
@@ -624,6 +780,9 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "flex-end",
     gap: DATE_ACTION_GAP,
+  },
+  iosDateActions: {
+    gap: IOS_DATE_TO_ACTIONS_GAP,
   },
   // The wide toolbar keeps every control at the same corner radius.
   toolbarControl: {
@@ -654,6 +813,9 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     position: "relative",
+  },
+  iosIconButton: {
+    width: IOS_DATE_ACTION_BUTTON_SIZE,
   },
   notificationRing: {
     position: "absolute",

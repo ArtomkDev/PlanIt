@@ -106,15 +106,11 @@ export default function DeleteAccountScreen() {
     () => getAccountDeletionProviders(user),
     [user],
   );
-  const verificationProviders = useMemo(
-    () => (
-      providers.includes('apple.com') ? ['apple.com'] : providers
-    ),
-    [providers],
-  );
-  const hasAvailableProvider = verificationProviders.some(
-    (providerId) => providerId !== 'apple.com' || appleAvailable,
-  );
+  const hasAppleProvider = providers.includes('apple.com');
+  const verificationProviders = hasAppleProvider && appleAvailable
+    ? ['apple.com']
+    : providers.filter((providerId) => providerId !== 'apple.com');
+  const needsManualAppleRevocation = hasAppleProvider && !appleAvailable && verificationProviders.length > 0;
   const busy = Boolean(verifyingProvider) || deleting;
 
   const setLocalizedError = useCallback((error) => {
@@ -270,7 +266,9 @@ export default function DeleteAccountScreen() {
     try {
       const confirmed = await dialog.confirm({
         title: t('settings.account_settings.delete_screen.alert_title', lang),
-        message: t('settings.account_settings.delete_screen.alert_msg', lang),
+        message: needsManualAppleRevocation
+          ? `${t('settings.account_settings.delete_screen.alert_msg', lang)}\n\n${t('settings.account_settings.delete_screen.apple_manual_revoke', lang)}`
+          : t('settings.account_settings.delete_screen.alert_msg', lang),
         confirmLabel: t('settings.account_settings.delete_screen.confirm_btn', lang),
         destructive: true,
       });
@@ -292,9 +290,6 @@ export default function DeleteAccountScreen() {
         : providerId === 'apple.com'
           ? 'Apple'
           : providerId;
-    const isAppleUnavailable =
-      providerId === 'apple.com' && !appleAvailable;
-
     if (providerId === 'apple.com' && Platform.OS === 'ios') {
       const AppleAuthentication = require('expo-apple-authentication');
       return (
@@ -335,7 +330,7 @@ export default function DeleteAccountScreen() {
         themeColors={themeColors}
         label={`${t('settings.account_settings.delete_screen.verify_with', lang)} ${label}`}
         loading={loading}
-        disabled={busy || isAppleUnavailable}
+        disabled={busy}
         onPress={() => handleVerify(providerId)}
       />
     );
@@ -413,7 +408,7 @@ export default function DeleteAccountScreen() {
         {verificationProviders.map(renderProviderButton)}
       </View>
 
-      {!hasAvailableProvider ? (
+      {verificationProviders.length === 0 ? (
         <Text style={styles.errorText}>
           {t(
             'settings.account_settings.delete_screen.no_supported_provider',

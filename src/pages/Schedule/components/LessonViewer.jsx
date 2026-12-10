@@ -30,7 +30,7 @@ import { useScheduleData } from "../../../context/ScheduleProvider";
 import { useOptionalDaySchedule } from "../../../context/DayScheduleProvider";
 import useLessonDeletion from "../../../hooks/useLessonDeletion";
 import themes from "../../../config/themes";
-import { getSafeBottomPadding } from "../../../config/layoutMetrics";
+import { getSafeBottomPadding, getSheetUsableHeight, SHEET_HANDLE_HEIGHT } from "../../../config/layoutMetrics";
 import CloseButton from "../../../components/ui/CloseButton";
 import GradientBackground from "../../../components/ui/GradientBackground";
 import { getIconComponent } from "../../../config/subjectIcons";
@@ -179,8 +179,8 @@ function LessonViewerContent({
   const headerControlColor = colorWithAlpha(headerForeground, 0.14);
   const hasPrimaryAction = !!(onAddTask || onGoToLesson);
   const hasFooter = hasPrimaryAction || !readOnly;
-  const maxSheetHeight = Math.max(240, Math.min(height * 0.85, height - insets.top - 20));
-  const measuredHeight = 44 + headerHeight + contentHeight + (hasFooter ? footerHeight : 0);
+  const maxSheetHeight = getSheetUsableHeight(height, insets.top);
+  const measuredHeight = SHEET_HANDLE_HEIGHT + headerHeight + contentHeight + (hasFooter ? footerHeight : 0);
   const sheetHeight = headerHeight && contentHeight && (!hasFooter || footerHeight)
     ? Math.min(maxSheetHeight, Math.max(240, measuredHeight))
     : Math.min(maxSheetHeight, height * 0.72);

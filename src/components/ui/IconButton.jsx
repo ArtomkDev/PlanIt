@@ -1,8 +1,8 @@
 import React from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, View } from 'react-native';
 import MorphingLoader from './MorphingLoader';
 import { useHoverTip } from './HoverTip';
-import { getInteractionStyle, TINT_BORDER_ALPHA, TINT_FILL_ALPHA, WEB_TRANSITION } from './AppButton';
+import { ButtonGlassBackground, getInteractionStyle, TINT_BORDER_ALPHA, TINT_FILL_ALPHA, WEB_TRANSITION } from './AppButton';
 import { CONTROL_HEIGHT, RADIUS } from '../../config/uiTokens';
 import { colorWithAlpha } from '../../utils/gradientColors';
 import { toAriaKeyShortcuts } from '../../utils/keyShortcuts';
@@ -23,6 +23,7 @@ export const getIconButtonColors = (variant, colors, color) => {
   }
   if (variant === 'tinted') return { background: colors.accentSoft, icon: colors.accentTextColor, hover: colors.hoverColor };
   if (variant === 'onColor') return { background: ON_COLOR.background, icon: ON_COLOR.icon, hover: ON_COLOR.hover };
+  if (variant === 'glass') return { background: colors.backgroundColor3, icon: color || colors.textColor, hover: colors.hoverColor };
   return { background: 'transparent', icon: color || colors.textColor, hover: colors.hoverColor };
 };
 
@@ -34,6 +35,7 @@ const IconButton = React.forwardRef(function IconButton({
   children, ...rest
 }, ref) {
   const colors = getIconButtonColors(variant, themeColors, color);
+  const hasGlass = Platform.OS === 'ios' && variant === 'glass';
   const hoverTip = useHoverTip({
     label: tooltip || (shortcut ? accessibilityLabel : undefined), shortcut, themeColors, disabled: disabled || loading,
   });
@@ -55,13 +57,18 @@ const IconButton = React.forwardRef(function IconButton({
       onPress={press}
       style={({ hovered, pressed }) => [
         styles.button,
-        { width: size, height: size, backgroundColor: colors.background },
+        { width: size, height: size, backgroundColor: hasGlass ? 'transparent' : colors.background },
+        hasGlass && { borderRadius: size / 2 },
         colors.border && { borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
         WEB_TRANSITION,
-        !loading && getInteractionStyle({ hovered, pressed, disabled, hoverColor: colors.hover }),
+        !loading && (hasGlass && pressed && !disabled
+          ? styles.glassPressed
+          : getInteractionStyle({ hovered, pressed, disabled, hoverColor: colors.hover })),
         style,
       ]}
     >
+      {hasGlass && <ButtonGlassBackground borderRadius={size / 2} themeColors={themeColors}
+        solidColor={colors.background} interactive={!disabled && !loading} />}
       {loading
         ? <View pointerEvents="none"><MorphingLoader size={LOADER_SIZE} /></View>
         : <Icon size={iconSize} color={iconColor || colors.icon} weight={iconWeight} />}
@@ -74,5 +81,11 @@ const IconButton = React.forwardRef(function IconButton({
 export default IconButton;
 
 const styles = StyleSheet.create({
-  button: { borderRadius: RADIUS.control, alignItems: 'center', justifyContent: 'center' },
+  button: {
+    borderRadius: RADIUS.control,
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...(Platform.OS === 'ios' && { borderCurve: 'continuous' }),
+  },
+  glassPressed: { transform: [{ scale: 0.94 }] },
 });

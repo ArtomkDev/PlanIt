@@ -36,7 +36,6 @@ import AttachmentManager from "../../../../../components/attachments/AttachmentM
 import AppButton from "../../../../../components/ui/AppButton";
 import GradientBackground from "../../../../../components/ui/GradientBackground";
 import IconButton from "../../../../../components/ui/IconButton";
-import LessonScopeSelector from '../../LessonScopeSelector';
 import themes from "../../../../../config/themes";
 import { CONTROL_HEIGHT, RADIUS, SPACE } from "../../../../../config/uiTokens";
 import { getSettingsColumnStyle } from "../../../../../config/layoutMetrics";
@@ -82,9 +81,7 @@ export default function LessonEditorMainScreen({
   onScopedFieldChange,
   getArrayData,
   instanceData,
-  editScope,
-  onEditScopeChange,
-  seriesWeeks = [],
+  isEditing = false,
   selectedSlotNumbers = Number.isInteger(instanceData?.slotNumber) ? [instanceData.slotNumber] : [],
   defaultTime,
   onTimeChange,
@@ -397,7 +394,7 @@ export default function LessonEditorMainScreen({
         themeColors={themeColors}
         icon={BookOpen}
       />
-      {!!editScope && <Text style={{ padding: 12, fontSize: 13, lineHeight: 19, color: themeColors.textColor2 }}>{t('schedule.scope.subject_hint', lang)}</Text>}
+      {isEditing && <Text style={{ padding: 12, fontSize: 13, lineHeight: 19, color: themeColors.textColor2 }}>{t('schedule.scope.subject_hint', lang)}</Text>}
     </SettingsGroup>
   );
   const deleteSettings = onDelete && (
@@ -410,6 +407,7 @@ export default function LessonEditorMainScreen({
   if (!selectedSubjectId) {
     return (
       <SheetScrollView
+        underHeader
         style={styles.content}
         contentContainerStyle={scrollContent}
         keyboardShouldPersistTaps="handled"
@@ -515,7 +513,9 @@ export default function LessonEditorMainScreen({
               accessibilityRole="switch" accessibilityState={{ checked: multipleSlots }} aria-checked={multipleSlots}
               onPress={() => { triggerHaptic(multipleSlots ? "toggleOff" : "toggleOn"); onMultipleSlotsChange(!multipleSlots); }}
               rightContentPointerEvents="none"
-              rightContent={<AppSwitch interactive={false} value={multipleSlots} themeColors={themeColors} />} />
+              rightContent={<AppSwitch interactive={false} value={multipleSlots}
+                onValueChange={(next) => { triggerHaptic(next ? "toggleOn" : "toggleOff"); onMultipleSlotsChange(next); }}
+                themeColors={themeColors} />} />
           )}
           <Text style={[styles.slotHint, { color: themeColors.textColor2 }]}>{t(Platform.OS === 'web' ? 'schedule.lesson_editor.slot_edit_hint_pointer' : 'schedule.lesson_editor.slot_edit_hint', lang)}</Text>
           {nextSlot ? <TouchableOpacity accessibilityRole="button"
@@ -533,7 +533,7 @@ export default function LessonEditorMainScreen({
         </>}
       </SettingsGroup>
 
-      {!editScope && repeatCount > 1 && <SettingsGroup
+      {!isEditing && repeatCount > 1 && <SettingsGroup
         themeColors={themeColors}
         title={t('schedule.lesson_editor.repeat_group', lang)}
       >
@@ -627,7 +627,7 @@ export default function LessonEditorMainScreen({
 
   const locationSettings = (
     <SettingsGroup themeColors={themeColors} title={t('schedule.main_screen.location', lang)}
-      showScopeToggle={!!editScope} scope={scopes.location} onScopeChange={scope => onScopeChange('location', scope)}>
+      showScopeToggle={isEditing} scope={scopes.location} onScopeChange={scope => onScopeChange('location', scope)}>
       <View style={styles.locationFields}>
         {['building', 'room'].map(field => (
           <View key={field} style={styles.locationField}>
@@ -648,7 +648,7 @@ export default function LessonEditorMainScreen({
     <SettingsGroup
       themeColors={themeColors}
       title={t('common.class_type', lang)}
-      showScopeToggle={!!editScope} scope={scopes.type} onScopeChange={(scope) => onScopeChange('type', scope)}
+      showScopeToggle={isEditing} scope={scopes.type} onScopeChange={(scope) => onScopeChange('type', scope)}
     >
       <TextInput
         accessibilityLabel={t('common.class_type', lang)}
@@ -684,7 +684,7 @@ export default function LessonEditorMainScreen({
     <SettingsGroup
       themeColors={themeColors}
       title={t('schedule.main_screen.people', lang)}
-      showScopeToggle={!!editScope} scope={scopes.people} onScopeChange={(scope) => onScopeChange('people', scope)} onAdd={teachersArr.length ? () => setActivePicker('teacher', teachersArr.length) : undefined}
+      showScopeToggle={isEditing} scope={scopes.people} onScopeChange={(scope) => onScopeChange('people', scope)} onAdd={teachersArr.length ? () => setActivePicker('teacher', teachersArr.length) : undefined}
     >
       {teachersArr.length === 0 ? (
          <AppButton
@@ -726,7 +726,7 @@ export default function LessonEditorMainScreen({
     <SettingsGroup
       themeColors={themeColors}
       title={t('schedule.main_screen.materials', lang)}
-      showScopeToggle={!!editScope} scope={scopes.materials} onScopeChange={(scope) => onScopeChange('materials', scope)} onAdd={linksArr.length ? () => setActivePicker('link', linksArr.length) : undefined}
+      showScopeToggle={isEditing} scope={scopes.materials} onScopeChange={(scope) => onScopeChange('materials', scope)} onAdd={linksArr.length ? () => setActivePicker('link', linksArr.length) : undefined}
     >
       {linksArr.length === 0 ? (
          <AppButton
@@ -768,7 +768,7 @@ export default function LessonEditorMainScreen({
     <SettingsGroup
       themeColors={themeColors}
       title={t('attachments.title', lang)}
-      showScopeToggle={!!editScope} scope={scopes.attachments} onScopeChange={(scope) => onScopeChange('attachments', scope)}
+      showScopeToggle={isEditing} scope={scopes.attachments} onScopeChange={(scope) => onScopeChange('attachments', scope)}
     >
       <AttachmentManager
         enableFileDrop={enableFileDrop}
@@ -902,6 +902,7 @@ export default function LessonEditorMainScreen({
   return (
     <SheetScrollView
       ref={scrollRef}
+      underHeader
       style={styles.content}
       contentContainerStyle={scrollContent}
       keyboardShouldPersistTaps="handled"
@@ -914,8 +915,6 @@ export default function LessonEditorMainScreen({
       onContentSizeChange={restoreScroll}
       scrollEventThrottle={32}
     >
-      {!!editScope && <LessonScopeSelector weekNumber={currentWeekNumber} weeks={seriesWeeks} scope={editScope}
-        onChange={onEditScopeChange} themeColors={themeColors} lang={lang} />}
       {split ? (
         <View style={styles.columnsRow}>
           <View style={styles.column}>

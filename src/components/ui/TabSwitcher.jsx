@@ -1,10 +1,13 @@
 import React, { useLayoutEffect, useRef, useState } from "react";
 import { View, Text, Pressable, StyleSheet, Animated, Easing, Platform } from "react-native";
+import tinycolor from "tinycolor2";
 import { triggerHaptic } from "../../utils/haptics";
 import { toAriaKeyShortcuts } from "../../utils/keyShortcuts";
 import { useHoverTip } from "./HoverTip";
 import useReducedMotionPreference from "../../hooks/useReducedMotionPreference";
 import { CONTROL_HEIGHT, RADIUS } from "../../config/uiTokens";
+
+const IOS_CURVE = Platform.OS === "ios" ? { borderCurve: "continuous" } : null;
 
 // A tab's `shortcut` names the key that picks it; on the web a hover shows it.
 function SwitcherTab({ tab, isActive, themeColors, style, children, ...props }) {
@@ -33,7 +36,7 @@ export default function TabSwitcher({
   onTabPress,
   themeColors,
   containerBackgroundColor,
-  containerBorderColor,
+  containerBorderColor = IOS_CURVE ? themeColors.borderColor : undefined,
   activeTabBackgroundColor,
   activeTextColor,
   withShadow = false,
@@ -114,15 +117,17 @@ export default function TabSwitcher({
   const bgColorContainer = containerBackgroundColor || themeColors.backgroundColor2;
   const bgColorActive = activeTabBackgroundColor || themeColors.accentColor;
   const finalActiveTextColor = activeTextColor || (bgColorActive === themeColors.accentColor ? themeColors.textOnAccent : themeColors.textColor);
+  const iosShadowOpacity = IOS_CURVE && (tinycolor(bgColorContainer).isDark() ? 0.32 : 0.14);
 
   return (
     <View accessibilityRole="tablist" style={[
-      styles.container, 
-      { 
-        backgroundColor: bgColorContainer, 
+      styles.container,
+      IOS_CURVE,
+      {
+        backgroundColor: bgColorContainer,
         padding: containerPadding,
         borderWidth: containerBorderColor ? StyleSheet.hairlineWidth : 0,
-        borderColor: containerBorderColor
+        borderColor: containerBorderColor,
       },
       toolbar && styles.toolbarContainer,
       style,
@@ -135,19 +140,21 @@ export default function TabSwitcher({
           importantForAccessibility="no-hide-descendants"
           style={[
             styles.activeIndicator,
+            IOS_CURVE,
             {
               backgroundColor: bgColorActive,
               transform: [{ translateX: indicatorPosition }],
               width: activeLayout.width,
               borderRadius: toolbar ? RADIUS.control : 8,
             },
-            withShadow && styles.shadow,
+            IOS_CURVE ? [styles.iosShadow, { shadowOpacity: iosShadowOpacity }] : withShadow && styles.shadow,
           ]}
         />
       )}
 
       {tabs.map((tab, index) => {
         const isActive = activeTab === tab.id;
+        const compactTabs = tabs.length >= 4;
         return (
           <SwitcherTab
             tab={tab}
@@ -155,7 +162,13 @@ export default function TabSwitcher({
             themeColors={themeColors}
             key={`${tabsKey}:${tab.id}`}
             onLayout={(event) => handleTabLayout(tab.id, event)}
-            style={[styles.tab, toolbar && styles.toolbarTab, isActive && !activeLayout && { backgroundColor: bgColorActive }]}
+            style={[
+              styles.tab,
+              compactTabs && styles.compactTab,
+              IOS_CURVE,
+              toolbar && styles.toolbarTab,
+              isActive && !activeLayout && { backgroundColor: bgColorActive },
+            ]}
             onPress={() => handlePress(tab.id)}
             {...(Platform.OS === "web" && {
               ref: (node) => { tabNodes.current[index] = node; },
@@ -168,8 +181,12 @@ export default function TabSwitcher({
                 <View style={[styles.colorDot, { backgroundColor: tab.colorDot }]} />
               )}
               <Text
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.76}
                 style={[
                   styles.tabText,
+                  compactTabs && styles.compactTabText,
                   { color: isActive ? finalActiveTextColor : themeColors.textColor },
                 ]}
               >
@@ -212,6 +229,9 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     zIndex: 1,
   },
+  compactTab: {
+    paddingHorizontal: 4,
+  },
   toolbarTab: {
     minHeight: CONTROL_HEIGHT.compact,
     paddingVertical: 8,
@@ -233,6 +253,11 @@ const styles = StyleSheet.create({
       elevation: 2,
     },
   }),
+  iosShadow: {
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 1 },
+    shadowRadius: 3,
+  },
   colorDot: {
     flexShrink: 0,
     width: 14,
@@ -247,5 +272,8 @@ const styles = StyleSheet.create({
     textAlign: "center",
     fontSize: 14,
     fontWeight: "600",
+  },
+  compactTabText: {
+    fontSize: 13,
   },
 });

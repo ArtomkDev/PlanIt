@@ -7,11 +7,10 @@ import {
   Platform,
   ScrollView,
   Text,
-  TouchableOpacity,
   View,
 } from "react-native";
 import Reanimated, { interpolateColor, useAnimatedStyle, useSharedValue } from "react-native-reanimated";
-import { ArrowsOutCardinal, CheckSquare, Info, PencilSimple, Plus, Trash } from "phosphor-react-native";
+import { ArrowsOutCardinal, CheckSquare, Info, PencilSimple, Trash } from "phosphor-react-native";
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useIsFocused } from '@react-navigation/native';
 import * as Linking from 'expo-linking';
@@ -29,7 +28,10 @@ import CalendarSheet from "../../components/CalendarSheet/CalendarSheet";
 import AppBlur from "../../components/ui/AppBlur";
 import ContextMenu from "../../components/ui/ContextMenu";
 import AppButton from '../../components/ui/AppButton';
+import EdgeGradientScrim from "../../components/ui/EdgeGradientScrim";
+import FloatingActionButton from "../../components/ui/FloatingActionButton";
 import TabSwitcher from "../../components/ui/TabSwitcher";
+import { usesFloatingBottomNavigation } from "../../navigation/navigationMetrics";
 
 import { useAppDialog } from "../../context/AppDialogContext";
 import { useBottomSheetPresentation } from "../../context/BottomSheetPresentationContext";
@@ -1082,47 +1084,81 @@ function LoadedSchedule({ route, navigation }) {
         </>
       ) : (
       <View style={styles.dayArea}>
-      <View style={[styles.headerContainer, { height: headerHeight }]}>
-        <View style={StyleSheet.absoluteFill}>
-          <AppBlur
-            style={StyleSheet.absoluteFill}
-            intensity={50}
-            backgroundColor={themeColors.backgroundColor2}
-            backgroundColorTo={themeColors.backgroundColor}
-            overlayColor={themeColors.backgroundColor}
-            overlayColorTo={themeColors.backgroundColor2}
-            colorProgress={drawerProgress}
-          />
-        </View>
-        <View style={[styles.headerContent, { maxWidth: getDayColumnMaxWidth(width) }]}>
-          <Header
-            currentDate={currentDate}
-            onTodayPress={goToToday}
-            onTitlePress={() => setCalendarVisible(true)}
-            showsToday={showsToday}
-            stepUnit="day"
-            calendarAnchorRef={calendarAnchorRef}
-          />
-          {weekStrip}
-        </View>
-        <View style={{ height: 1, backgroundColor: themeColors.borderColor, width: '100%' }} />
-      </View>
+      {(() => {
+        const useIosEdgeHeader = Platform.OS === 'ios' && (globalSettings?.blur ?? true);
+        const phoneHeader = (
+          <View style={[styles.headerContainer, { height: headerHeight }]}>
+            <View style={StyleSheet.absoluteFill} pointerEvents="none">
+              {useIosEdgeHeader ? (
+                <EdgeGradientScrim
+                  edge="top"
+                  color={themeColors.backgroundColor}
+                  height={headerHeight + 44}
+                  intensity="header"
+                />
+              ) : (
+                <AppBlur
+                  style={StyleSheet.absoluteFill}
+                  material="header"
+                  intensity={50}
+                  backgroundColor={themeColors.backgroundColor2}
+                  backgroundColorTo={themeColors.backgroundColor}
+                  overlayColor={themeColors.backgroundColor}
+                  overlayColorTo={themeColors.backgroundColor2}
+                  colorProgress={drawerProgress}
+                />
+              )}
+            </View>
+            <View style={[styles.headerContent, { maxWidth: getDayColumnMaxWidth(width) }]}>
+              <Header
+                currentDate={currentDate}
+                onTodayPress={goToToday}
+                onTitlePress={() => setCalendarVisible(true)}
+                showsToday={showsToday}
+                stepUnit="day"
+                calendarAnchorRef={calendarAnchorRef}
+              />
+              {weekStrip}
+            </View>
+            {!useIosEdgeHeader && (
+              <View style={{ height: 1, backgroundColor: themeColors.borderColor, width: '100%' }} />
+            )}
+          </View>
+        );
+        return Platform.OS === 'ios' ? (
+          <>
+            {dayPager}
+            {phoneHeader}
+          </>
+        ) : (
+          <>
+            {phoneHeader}
+            {dayPager}
+          </>
+        );
+      })()}
 
-      {dayPager}
+      {Platform.OS === 'ios' && usesFloatingBottomNavigation(globalSettings?.navigationStyle) && (
+        <EdgeGradientScrim
+          edge="bottom"
+          color={themeColors.backgroundColor}
+          height={safeTabBarHeight + 18}
+          intensity="subtle"
+          style={styles.bottomEdgeScrim}
+        />
+      )}
 
       {schedule && (
-        <TouchableOpacity
-          style={[styles.fab, { backgroundColor: themeColors.accentColor, bottom: dynamicBottomOffset }]}
-          accessibilityRole="button"
+        <FloatingActionButton
+          themeColors={themeColors}
+          mode={mode}
+          bottomOffset={dynamicBottomOffset}
           accessibilityLabel={t('schedule.lesson_editor.new_lesson', lang)}
           onPress={() => {
             triggerHaptic("open");
             openNewLessonEditor();
           }}
-          activeOpacity={0.8}
-        >
-          <Plus size={32} color={themeColors.textOnAccent} weight="bold" />
-        </TouchableOpacity>
+        />
       )}
       </View>
       )}
@@ -1199,8 +1235,16 @@ function LoadedSchedule({ route, navigation }) {
 const styles = StyleSheet.create({
   moveUndo: {
     position: 'absolute', left: 16, zIndex: 20, flexDirection: 'row', alignItems: 'center', gap: 12,
-    paddingLeft: 16, paddingRight: 4, paddingVertical: 4, borderRadius: 14, borderWidth: StyleSheet.hairlineWidth,
+    paddingLeft: 16, paddingRight: 4, paddingVertical: 4, borderRadius: Platform.OS === 'ios' ? 20 : 14, borderWidth: StyleSheet.hairlineWidth,
+    ...(Platform.OS === 'ios' ? {
+      borderCurve: 'continuous',
+      shadowColor: '#000',
+      shadowOffset: { width: 0, height: 8 },
+      shadowOpacity: 0.16,
+      shadowRadius: 16,
+    } : null),
   },
+  bottomEdgeScrim: { zIndex: 8 },
   container: { flex: 1 },
   dayPage: { flex: 1 },
   loading: { flex: 1, justifyContent: 'center', alignItems: 'center' },
@@ -1221,5 +1265,4 @@ const styles = StyleSheet.create({
   cycleTitle: { paddingHorizontal: 12, paddingVertical: 8, fontSize: 16, fontWeight: '700' },
   viewSwitch: { width: 216 },
   cycleSwitch: { width: 288 },
-  fab: { position: 'absolute', right: 17, width: 60, height: 60, borderRadius: 30, justifyContent: 'center', alignItems: 'center', elevation: 8, zIndex: 50 }
 });

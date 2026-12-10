@@ -1,7 +1,8 @@
-import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
-import { View, Text, StyleSheet, PanResponder } from "react-native";
+import React, { useState, useEffect, useRef, useCallback } from "react";
+import { View, Text, StyleSheet } from "react-native";
 import { Check, Trash } from "phosphor-react-native";
 import AppButton from "../../../../../components/ui/AppButton";
+import AppSlider from "../../../../../components/ui/AppSlider";
 import { SheetScrollView } from "../../../../../components/ui/BottomSheet";
 import ColorSpectrumPicker from "../../../../../components/ui/ColorSpectrumPicker";
 import GradientBackground from "../../../../../components/ui/GradientBackground";
@@ -22,48 +23,17 @@ import {
   snapGradientAngleOnRelease,
 } from "../../../../../utils/gradientAngles";
 
-const ANGLE_THUMB_SIZE = 24;
 const ANGLE_ACCESSIBILITY_STEP = 5;
 
-const AngleSlider = ({ value, onChange, themeColors, accessibilityLabel }) => {
-  const [trackWidth, setTrackWidth] = useState(0);
-  const gestureStartX = useRef(0);
-  const rawAngleRef = useRef(clampGradientSliderAngle(value));
+const formatAngleTick = (angle) => `${angle}°`;
+
+const AngleSlider = ({ value, onChange, onInteractionChange, themeColors, accessibilityLabel }) => {
   const snappedTargetRef = useRef(null);
-  const pendingAngleRef = useRef(clampGradientSliderAngle(value));
-  const frameRef = useRef(null);
 
-  const emitAngle = useCallback((nextAngle, immediate = false) => {
-    pendingAngleRef.current = nextAngle;
+  const resolveAngle = useCallback((rawAngle) => {
+    const clamped = clampGradientSliderAngle(rawAngle);
+    const snapTarget = getCardinalSnapTarget(clamped);
 
-    if (immediate) {
-      if (frameRef.current !== null) cancelAnimationFrame(frameRef.current);
-      frameRef.current = null;
-      onChange(nextAngle);
-      return;
-    }
-
-    if (frameRef.current !== null) return;
-    frameRef.current = requestAnimationFrame(() => {
-      frameRef.current = null;
-      onChange(pendingAngleRef.current);
-    });
-  }, [onChange]);
-
-  useEffect(() => () => {
-    if (frameRef.current !== null) cancelAnimationFrame(frameRef.current);
-  }, []);
-
-  const updateAngle = useCallback((x) => {
-    if (trackWidth <= 0 || !Number.isFinite(x)) return;
-    const clampedX = Math.max(0, Math.min(x, trackWidth));
-    const rawAngle = Math.min(
-      GRADIENT_ANGLE_MAX,
-      (clampedX / trackWidth) * 360,
-    );
-    const snapTarget = getCardinalSnapTarget(rawAngle);
-
-    rawAngleRef.current = rawAngle;
     if (snapTarget !== null && snappedTargetRef.current !== snapTarget) {
       snappedTargetRef.current = snapTarget;
       triggerHaptic("selection", { key: `gradient-angle-${snapTarget}` });
@@ -71,110 +41,39 @@ const AngleSlider = ({ value, onChange, themeColors, accessibilityLabel }) => {
       snappedTargetRef.current = null;
     }
 
-    emitAngle(applySoftCardinalMagnet(rawAngle));
-  }, [emitAngle, trackWidth]);
+    return applySoftCardinalMagnet(clamped);
+  }, []);
 
-  const finishAngleGesture = useCallback(() => {
-    const releasedAngle = snapGradientAngleOnRelease(rawAngleRef.current);
-    const releaseTarget = getCardinalSnapTarget(
-      rawAngleRef.current,
-      GRADIENT_ANGLE_RELEASE_RADIUS,
-    );
+  const resolveReleaseAngle = useCallback((rawAngle) => {
+    const clamped = clampGradientSliderAngle(rawAngle);
+    const releasedAngle = snapGradientAngleOnRelease(clamped);
+    const releaseTarget = getCardinalSnapTarget(clamped, GRADIENT_ANGLE_RELEASE_RADIUS);
 
     if (releaseTarget !== null && snappedTargetRef.current !== releaseTarget) {
       triggerHaptic("selection", { key: `gradient-angle-${releaseTarget}` });
     }
     snappedTargetRef.current = null;
-    emitAngle(releasedAngle, true);
-  }, [emitAngle]);
-
-  const anglePanResponder = useMemo(() => PanResponder.create({
-    onStartShouldSetPanResponder: () => true,
-    onStartShouldSetPanResponderCapture: () => true,
-    onMoveShouldSetPanResponder: () => true,
-    onMoveShouldSetPanResponderCapture: () => true,
-    onPanResponderTerminationRequest: () => false,
-    onShouldBlockNativeResponder: () => true,
-    onPanResponderGrant: (event) => {
-      triggerHaptic("dragStart", { key: "gradient-angle-slider" });
-      gestureStartX.current = event.nativeEvent.locationX;
-      updateAngle(gestureStartX.current);
-    },
-    onPanResponderMove: (_, gestureState) => {
-      updateAngle(gestureStartX.current + gestureState.dx);
-    },
-    onPanResponderRelease: finishAngleGesture,
-    onPanResponderTerminate: finishAngleGesture,
-  }), [finishAngleGesture, updateAngle]);
-
-  const handleAccessibilityAction = useCallback((event) => {
-    const direction = event.nativeEvent.actionName === "increment" ? 1 : -1;
-    const rawAngle = clampGradientSliderAngle(
-      Number(value) + direction * ANGLE_ACCESSIBILITY_STEP,
-    );
-    rawAngleRef.current = rawAngle;
-    emitAngle(applySoftCardinalMagnet(rawAngle), true);
-  }, [emitAngle, value]);
-
-  const displayedAngle = clampGradientSliderAngle(value);
-  const progress = trackWidth > 0 ? displayedAngle / 360 : 0;
+    return releasedAngle;
+  }, []);
 
   return (
-    <View
-      style={styles.angleSliderTouchArea}
-      accessibilityRole="adjustable"
+    <AppSlider
+      testID="gradient-angle-slider"
+      value={clampGradientSliderAngle(value)}
+      min={0}
+      max={GRADIENT_ANGLE_MAX}
+      scaleMax={360}
+      step={ANGLE_ACCESSIBILITY_STEP}
+      onValueChange={onChange}
+      onInteractionChange={onInteractionChange}
+      resolveValue={resolveAngle}
+      resolveReleaseValue={resolveReleaseAngle}
+      ticks={CARDINAL_GRADIENT_ANGLES}
+      formatTickLabel={formatAngleTick}
+      themeColors={themeColors}
       accessibilityLabel={accessibilityLabel}
-      accessibilityValue={{ min: 0, max: GRADIENT_ANGLE_MAX, now: Math.round(displayedAngle) }}
-      accessibilityActions={[{ name: "increment" }, { name: "decrement" }]}
-      onAccessibilityAction={handleAccessibilityAction}
-      onLayout={(event) => setTrackWidth(event.nativeEvent.layout.width)}
-      {...anglePanResponder.panHandlers}
-    >
-      <View style={[styles.angleTrack, { backgroundColor: themeColors.backgroundColor3 }]}>
-        <View style={[styles.angleTrackFill, { width: `${progress * 100}%`, backgroundColor: themeColors.accentColor }]} />
-        {CARDINAL_GRADIENT_ANGLES.map((cardinalAngle) => (
-          <View
-            key={cardinalAngle}
-            pointerEvents="none"
-            style={[
-              styles.angleTick,
-              {
-                left: `${(cardinalAngle / 360) * 100}%`,
-                backgroundColor: themeColors.textColor,
-              },
-            ]}
-          />
-        ))}
-      </View>
-      {trackWidth > 0 && (
-        <View
-          pointerEvents="none"
-          style={[
-            styles.angleThumb,
-            {
-              left: progress * trackWidth - ANGLE_THUMB_SIZE / 2,
-              backgroundColor: themeColors.accentColor,
-            },
-          ]}
-        />
-      )}
-      <View pointerEvents="none" style={styles.angleScale}>
-        {CARDINAL_GRADIENT_ANGLES.map((cardinalAngle) => (
-          <Text
-            key={cardinalAngle}
-            style={[
-              styles.angleScaleLabel,
-              {
-                left: `${(cardinalAngle / 360) * 100}%`,
-                color: themeColors.textColor2,
-              },
-            ]}
-          >
-            {cardinalAngle}°
-          </Text>
-        ))}
-      </View>
-    </View>
+      hapticKey="gradient-angle-slider"
+    />
   );
 };
 
@@ -211,8 +110,7 @@ export default function LessonEditorGradientEditScreen({ themeColors, gradientTo
 
   const handleSave = () => {
     const newGradient = {
-      ...gradientToEdit,
-      id: gradientToEdit ? gradientToEdit.id : Date.now(),
+      id: gradientToEdit?.id ?? Date.now(),
       type: "linear",
       angle: Math.round(clampGradientSliderAngle(angle)),
       colors: [ { color: color1, position: 0 }, { color: color2, position: 1 } ],
@@ -225,10 +123,11 @@ export default function LessonEditorGradientEditScreen({ themeColors, gradientTo
     { id: 1, label: `${t('schedule.lesson_editor.color_tab', lang)} 2`, colorDot: color2 },
   ];
 
-  return (
+  return <>
     <SheetScrollView
+      underHeader
       style={styles.scrollView}
-      contentContainerStyle={[styles.container, { paddingBottom: getSafeBottomPadding(bottomInset, 24, 16) }]}
+      contentContainerStyle={styles.container}
       scrollEnabled={!isDraggingColor}
       keyboardShouldPersistTaps="handled"
       showsVerticalScrollIndicator={false}
@@ -259,6 +158,7 @@ export default function LessonEditorGradientEditScreen({ themeColors, gradientTo
           <AngleSlider
             value={angle}
             onChange={setAngle}
+            onInteractionChange={setIsDraggingColor}
             themeColors={themeColors}
             accessibilityLabel={t('schedule.lesson_editor.gradient_angle', lang)}
           />
@@ -293,9 +193,10 @@ export default function LessonEditorGradientEditScreen({ themeColors, gradientTo
           onPress={onDelete}
           themeColors={themeColors}
           fullWidth
-          style={styles.deleteBtn}
         />
       )}
+    </SheetScrollView>
+    <View style={[styles.footer, { paddingBottom: getSafeBottomPadding(bottomInset, SPACE.lg, 10) }]}>
       <AppButton
         size="lg"
         icon={Check}
@@ -303,10 +204,9 @@ export default function LessonEditorGradientEditScreen({ themeColors, gradientTo
         onPress={handleSave}
         themeColors={themeColors}
         fullWidth
-        style={styles.saveBtn}
       />
-    </SheetScrollView>
-  );
+    </View>
+  </>;
 }
 
 const styles = StyleSheet.create({
@@ -351,44 +251,14 @@ const styles = StyleSheet.create({
     fontVariant: ["tabular-nums"],
   },
   sliderTrackWrapper: { paddingHorizontal: 5 },
-  angleSliderTouchArea: { minHeight: 62, paddingTop: 12, position: "relative" },
-  angleTrack: { height: 8, borderRadius: 4, overflow: "hidden" },
-  angleTrackFill: { height: "100%", borderRadius: 4 },
-  angleTick: { position: "absolute", top: 1, bottom: 1, width: 1, opacity: 0.38 },
-  angleThumb: {
-    position: "absolute",
-    top: 4,
-    width: ANGLE_THUMB_SIZE,
-    height: ANGLE_THUMB_SIZE,
-    borderRadius: ANGLE_THUMB_SIZE / 2,
-    borderWidth: 3,
-    borderColor: "#fff",
-    elevation: 4,
-    shadowColor: "#000",
-    shadowOpacity: 0.25,
-    shadowRadius: 2,
-    shadowOffset: { width: 0, height: 1 },
-  },
-  angleScale: { height: 18, marginTop: 7, position: "relative" },
-  angleScaleLabel: {
-    position: "absolute",
-    width: 42,
-    marginLeft: -21,
-    fontSize: 10,
-    fontWeight: "600",
-    textAlign: "center",
-    opacity: 0.72,
-  },
   colorPicker: {
     flex: 1,
     minHeight: 260,
-    marginTop: 16,
     marginBottom: 16,
   },
   flexibleSpectrum: {
     flex: 1,
     minHeight: 150,
   },
-  deleteBtn: { marginBottom: SPACE.md },
-  saveBtn: { marginBottom: SPACE.xl },
+  footer: { paddingTop: SPACE.md, paddingHorizontal: SPACE.lg },
 });

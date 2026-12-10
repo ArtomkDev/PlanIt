@@ -354,6 +354,7 @@ export default function TeacherEditor({
   return (
     <View style={{ flex: 1 }}>
       <SheetScrollView
+        underHeader
         style={{ flex: 1 }}
         contentContainerStyle={styles.container}
         keyboardShouldPersistTaps="handled"

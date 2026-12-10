@@ -3,7 +3,10 @@
 The app starts account deletion after reauthentication:
 
 1. Reauthenticate with a linked password, Google, or Apple provider.
-2. Revoke Sign in with Apple authorization when an Apple credential is used.
+2. Revoke Sign in with Apple using the access token on Web or the authorization
+   code on iOS. When Apple verification is unavailable on the device, a linked
+   password or Google account can verify deletion. The confirmation shows how
+   to remove PlanIt from Sign in with Apple in the user's Apple Account.
 3. Save the random receipt ID on the device. Commit the immutable `deleted_accounts/{uid}` tombstone and its receipt in the same Firestore batch.
 4. The app clears the current device. At startup, unfinished local cleanup resumes after reading the receipt from the server, even if Firebase Auth has already removed the account.
 5. The worker revokes cloud sessions, deletes the account's records and files, then deletes the Firebase Auth user and records completion.
@@ -19,16 +22,14 @@ A receipt contains only an acceptance flag and, after worker completion, an expi
 Deploy the backend and rules before releasing a client that uses this flow:
 
 ```powershell
-Set-Location functions
-npm ci
-Set-Location ..
-
-firebase functions:secrets:set APPLE_CLIENT_ID
-firebase functions:secrets:set APPLE_KEY_ID
-firebase functions:secrets:set APPLE_PRIVATE_KEY
-firebase functions:secrets:set APPLE_TEAM_ID
-
-firebase deploy --project dev --only functions:revokeAppleAuthorization,functions:completeAccountDeletion,firestore:rules,storage
+npm.cmd --prefix functions ci
+$appleSignInKey = 'C:\path\outside\the\repository\AuthKey_KEYID.p8'
+npx.cmd --yes firebase-tools@15.34.1 functions:secrets:set APPLE_CLIENT_ID --project planitflow-dev
+npx.cmd --yes firebase-tools@15.34.1 functions:secrets:set APPLE_KEY_ID --project planitflow-dev
+npx.cmd --yes firebase-tools@15.34.1 functions:secrets:set APPLE_TEAM_ID --project planitflow-dev
+npx.cmd --yes firebase-tools@15.34.1 functions:secrets:set APPLE_PRIVATE_KEY --data-file "$appleSignInKey" --project planitflow-dev
+npx.cmd --yes firebase-tools@15.34.1 deploy --project planitflow-dev --only 'functions:revokeAppleAuthorization,functions:completeAccountDeletion'
+npx.cmd --yes firebase-tools@15.34.1 deploy --project planitflow-dev --only 'firestore:rules,firestore:indexes,storage'
 ```
 
 The first deployment of Storage rules using `firestore.exists()` requires
@@ -73,6 +74,7 @@ access token. Token material is never returned or logged.
 - Run `npm.cmd audit --omit=dev --omit=optional` in `functions/`.
 - Deploy rules to a non-production Firebase project and test:
   - password, Google, Apple web, and Apple native deletion;
+  - Android deletion for an Apple-linked account with a second linked sign-in method;
   - an account with more than 400 schedule documents;
   - nested Storage attachments;
   - active and expired owned shares;

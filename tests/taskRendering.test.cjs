@@ -127,6 +127,19 @@ async function mountTasks(t, platform = 'android', {
     '../../services/attachmentService': { resolveAttachmentList: () => [], normalizeAttachmentDraftList: value => value || [] },
     '../services/attachmentService': { normalizeAttachmentDraftList: value => value || [], deleteLocalAttachmentCaches: async () => {} },
     '../../components/ui/AppBlur': 'Blur',
+    '../../components/ui/AppGlass': {
+      __esModule: true,
+      default: ({ children, style }) => React.createElement('AppGlass', { style }, children),
+      AppGlassGroup: ({ children, style }) => React.createElement('AppGlassGroup', { style }, children),
+    },
+    '../../components/ui/EdgeGradientScrim': () => null,
+    '../../components/ui/FloatingActionButton': ({ onPress, accessibilityLabel, bottomOffset, themeColors }) => React.createElement('Button', {
+      onPress,
+      accessibilityLabel,
+      accessibilityRole: 'button',
+      style: { position: 'absolute', bottom: bottomOffset, right: 20, width: 56, height: 56, borderRadius: 28, backgroundColor: themeColors?.accentColor },
+    }),
+    '../../navigation/navigationMetrics': { usesFloatingBottomNavigation: () => false },
     '../../components/ui/AppTextInput': 'QuickInput',
     '../../components/ui/Popover': 'Popover',
     '../../components/ui/GradientBackground': 'Gradient',
@@ -719,8 +732,7 @@ test('phone header houses the status filter with list clearance, avoids duplicat
       { id: 'done', text: 'Done task', createdAt: 1, completed: true },
     ],
   });
-  const blur = tree.root.findByType('Blur');
-  const headerContainer = blur.parent;
+  const headerContainer = tree.root.findByProps({ testID: 'tasks-phone-header' });
   const headerHeight = flattenStyle(headerContainer.props.style).height;
   // topInset(24) + top(10) + row1(44) + gap(12) + filter(44) + bottom(12) = 146
   assert.equal(headerHeight, 146);
@@ -728,6 +740,27 @@ test('phone header houses the status filter with list clearance, avoids duplicat
   const filterButtons = headerContainer.findAllByType('Pressable').filter(node => typeof node.props['aria-pressed'] === 'boolean');
   assert.equal(filterButtons.length, 3, 'status filter lives inside the blurred phone header');
   assert.deepEqual(filterButtons.map(node => node.props.accessibilityLabel), ['Усі, 2', 'Активні, 1', 'Виконані, 1']);
+  const scheduleFilterPressable = headerContainer
+    .findAllByType('Pressable')
+    .find(node => typeof node.props.accessibilityLabel === 'string' && node.props.accessibilityLabel.startsWith(i18n.t('tasks.filter.title', 'uk')));
+  const viewOptionsPressable = headerContainer
+    .findAllByType('Pressable')
+    .find(node => typeof node.props.accessibilityLabel === 'string' && node.props.accessibilityLabel.startsWith(i18n.t('tasks.view.title', 'uk')));
+  assert.ok(scheduleFilterPressable, 'iOS schedule selector renders in phone header');
+  assert.ok(viewOptionsPressable, 'iOS view-options filter button renders in phone header');
+  const schedulePressableStyle = flattenStyle(
+    typeof scheduleFilterPressable.props.style === 'function'
+      ? scheduleFilterPressable.props.style({ pressed: false })
+      : scheduleFilterPressable.props.style,
+  );
+  const viewOptionsPressableStyle = flattenStyle(
+    typeof viewOptionsPressable.props.style === 'function'
+      ? viewOptionsPressable.props.style({ pressed: false })
+      : viewOptionsPressable.props.style,
+  );
+  assert.equal(schedulePressableStyle.flexShrink, 1, 'schedule selector pill shrinks to keep the filter button visible');
+  assert.equal(schedulePressableStyle.minWidth, 0);
+  assert.equal(viewOptionsPressableStyle.flexShrink, 0, 'view-options filter button never shrinks off-screen');
   assert.equal(
     headerContainer.findAllByType('Text').some(node => String(node.props.children).includes('Не виконано:')),
     false,

@@ -1687,6 +1687,27 @@ function shareUIEnvironment({ user = null, lang = 'uk', platform = 'android' } =
   return { Modal, exported, shared, signIns };
 }
 
+test('mobile document sharing fits the measured form through the export footer', async t => {
+  const { Modal } = shareUIEnvironment();
+  const input = { ...schedule(), id: 'share-height' };
+  let tree;
+  await act(async () => { tree = create(React.createElement(Modal, { visible: true, scheduleToShare: input, onClose() {} })); });
+  t.after(async () => { await act(async () => tree.unmount()); });
+  const sheet = () => tree.root.findByType('Sheet').props;
+  const scroll = tree.root.findByType('Scroll');
+  assert.deepEqual(sheet().snapPoints, [824]);
+
+  await act(async () => {
+    const [header, footer] = tree.root.findAllByType('View').filter(node => node.props.onLayout);
+    header.props.onLayout({ nativeEvent: { layout: { height: 57 } } });
+    footer.props.onLayout({ nativeEvent: { layout: { height: 84 } } });
+    scroll.props.onContentSizeChange(390, 615);
+  });
+  assert.equal(sheet().snapPoints[sheet().initialSnapIndex], 800);
+  await act(async () => scroll.props.onContentSizeChange(390, 880));
+  assert.equal(sheet().snapPoints[sheet().initialSnapIndex], 824);
+});
+
 test('guest share UI exports Word without creating a public schedule and explains code sign-in', async t => {
   const { Modal, exported, shared } = shareUIEnvironment();
   let tree;

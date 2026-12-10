@@ -59,6 +59,7 @@ function baseMocks(os = 'ios') {
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ bottom: 24 }) },
     '@react-native-community/datetimepicker': 'TimePicker',
     './MorphingLoader': 'Loader',
+    './AppGlass': { __esModule: true, default: props => React.createElement('AppGlass', props, props.children) },
     '../../utils/haptics': { triggerHaptic },
     '../../../utils/haptics': { triggerHaptic },
     '../../context/ScheduleProvider': { useScheduleData: () => ({ lang: 'uk' }) },
@@ -76,6 +77,7 @@ function loadMain(dialog) {
     '../../../../../components/ui/TabSwitcher': 'Tabs',
     '../../../../../components/ui/SettingsKit/SettingsGroup': props => React.createElement('Group', {}, props.headerRight, props.children),
     '../../../../../components/ui/GradientBackground': 'Gradient',
+    '../../../../../components/ui/EdgeGradientScrim': 'Scrim',
     '../../../../../components/attachments/AttachmentManager': 'Attachments',
     '../../../../../config/subjectIcons': { getIconComponent: () => 'SubjectIcon' },
     '../../../../../hooks/useNotificationAccess': () => ({ enableNotifications: async () => true }),
@@ -262,4 +264,17 @@ test('finishing a slot time uses the shared large primary button and returns to 
   assert.equal(flat(done.findByType('Text').props.style).color, colors.textOnAccent);
   await press(done);
   assert.ok(tree.root.findByType('MainForm'));
+});
+
+test('opening gradient settings on a phone moves the editor to its full safe height', async t => {
+  const tree = await mountEditor(t, { os: 'ios', windowClass: 'compact', supportsWideLayout: false });
+  const snapPoints = () => tree.root.findByType('Sheet').props.snapPoints;
+  assert.deepEqual(snapPoints(), ['62%', '100%']);
+  await act(async () => tree.root.findByType('MainForm').props.onEditSubjectColor());
+  await act(async () => tree.root.findByType('ColorForm').props.onAddGradient());
+  assert.ok(tree.root.findByType('GradientForm'));
+  assert.deepEqual(snapPoints(), ['100%']);
+  await press(byLabel(tree.root, tr('common.back')));
+  assert.ok(tree.root.findByType('ColorForm'));
+  assert.deepEqual(snapPoints(), ['62%', '100%']);
 });

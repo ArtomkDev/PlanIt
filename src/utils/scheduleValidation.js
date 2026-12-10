@@ -300,16 +300,12 @@ const sanitizeGradient = (gradient) => {
 
   if (colors.length === 0) return null;
 
-  const result = {
+  return {
     id,
     type: cleanString(gradient.type, 16, "linear") === "radial" ? "radial" : "linear",
     angle: clampNumber(gradient.angle, 0, 360, 90),
     colors,
   };
-
-  pushIfDefined(result, "name", cleanOptionalString(gradient.name, LIMITS.name));
-
-  return result;
 };
 
 const sanitizeSubject = (subject, options) => {

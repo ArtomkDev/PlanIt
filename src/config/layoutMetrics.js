@@ -104,7 +104,7 @@ export const getSheetBackdropTop = (topInset = 0, stageHeight = 0) => {
 export const getSheetTopInset = (topInset = 0) => Math.max((topInset || 0) + 12, 20);
 
 export const getSheetUsableHeight = (windowHeight = 0, topInset = 0) => (
-  Math.max(280, Math.round(windowHeight - getSheetTopInset(topInset)))
+  Math.max(1, Math.floor(windowHeight - getSheetTopInset(topInset)))
 );
 
 export const getFittedSheetSnapPoints = ({
@@ -113,23 +113,20 @@ export const getFittedSheetSnapPoints = ({
   topInset = 0,
   minHeight = 260,
   initialMaxRatio = 0.72,
-  expandedRatio = 0.96,
   alwaysExpandable = false,
 }) => {
   const usable = getSheetUsableHeight(windowHeight, topInset);
-  const expanded = Math.max(minHeight, Math.round(usable * expandedRatio));
-  const initialCeiling = Math.max(minHeight, Math.round(usable * initialMaxRatio));
-  const requested = Math.max(minHeight, Math.round(contentHeight));
-  const overflows = requested > expanded;
-  const fitted = Math.min(requested, expanded);
+  const requested = Math.max(minHeight, Math.ceil(contentHeight));
+  const fits = requested <= usable;
+  const fitted = Math.min(requested, usable);
 
-  if (!overflows && !alwaysExpandable) {
+  if (fits && !alwaysExpandable) {
     return { snapPoints: [fitted], initialSnapIndex: 0 };
   }
 
-  const opening = overflows ? Math.min(initialCeiling, expanded) : Math.min(fitted, initialCeiling);
-  if (expanded - opening < 64) {
-    return { snapPoints: [expanded], initialSnapIndex: 0 };
+  const opening = fits ? fitted : Math.min(usable, Math.max(minHeight, Math.round(usable * initialMaxRatio)));
+  if (usable - opening < 64) {
+    return { snapPoints: [fitted], initialSnapIndex: 0 };
   }
-  return { snapPoints: [opening, expanded], initialSnapIndex: 0 };
+  return { snapPoints: [opening, usable], initialSnapIndex: 0 };
 };

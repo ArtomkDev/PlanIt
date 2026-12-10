@@ -233,8 +233,7 @@ function CalendarSheetContent({
     windowHeight: height,
     topInset: insets.top,
     minHeight: 360,
-    initialMaxRatio: 0.78,
-    expandedRatio: 0.92,
+    initialMaxRatio: 1,
   }), [height, insets.top, scrollBottomPadding]);
   const snapPoints = useMemo(
     () => (popover ? [Math.min(height * 0.58, 450), Math.min(height * 0.82, 640)] : phoneSizing.snapPoints),
@@ -300,10 +299,13 @@ function CalendarSheetContent({
           iconSize={20}
           iconWeight="bold"
           iconColor={themeColors.textColor}
+          variant={Platform.OS === "ios" ? "glass" : "plain"}
+          size={Platform.OS === "ios" ? 38 : undefined}
+          hitSlop={Platform.OS === "ios" ? 4 : undefined}
           themeColors={themeColors}
           accessibilityLabel={t("schedule.calendar.previous_month", lang)}
           onPress={() => handleAnimatedMonthChange(-1)}
-          style={{ backgroundColor: themeColors.backgroundColor4 }}
+          style={Platform.OS === "ios" ? undefined : { backgroundColor: themeColors.backgroundColor4 }}
         />
 
         <TouchableOpacity
@@ -339,10 +341,13 @@ function CalendarSheetContent({
           iconSize={20}
           iconWeight="bold"
           iconColor={themeColors.textColor}
+          variant={Platform.OS === "ios" ? "glass" : "plain"}
+          size={Platform.OS === "ios" ? 38 : undefined}
+          hitSlop={Platform.OS === "ios" ? 4 : undefined}
           themeColors={themeColors}
           accessibilityLabel={t("schedule.calendar.next_month", lang)}
           onPress={() => handleAnimatedMonthChange(1)}
-          style={{ backgroundColor: themeColors.backgroundColor4 }}
+          style={Platform.OS === "ios" ? undefined : { backgroundColor: themeColors.backgroundColor4 }}
         />
         {popover && dateAction}
       </View>

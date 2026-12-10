@@ -34,13 +34,17 @@ import Reanimated, { Easing as ReanimatedEasing, FadeIn, FadeOut, LinearTransiti
 
 import AppBlur from "../../components/ui/AppBlur";
 import AppButton, { getInteractionStyle, WEB_TRANSITION } from "../../components/ui/AppButton";
+import AppGlass, { AppGlassGroup } from "../../components/ui/AppGlass";
 import AppTextInput from "../../components/ui/AppTextInput";
 import AppToolbar from "../../components/ui/AppToolbar";
+import EdgeGradientScrim from "../../components/ui/EdgeGradientScrim";
+import FloatingActionButton from "../../components/ui/FloatingActionButton";
 import GradientBackground from "../../components/ui/GradientBackground";
 import IconButton from "../../components/ui/IconButton";
 import SelectionButton from "../../components/ui/SelectionButton";
 import Popover from "../../components/ui/Popover";
 import SidePanel, { getSidePanelWidth } from "../../components/ui/SidePanel";
+import { usesFloatingBottomNavigation } from "../../navigation/navigationMetrics";
 import SubjectPattern from "../../components/SubjectPattern";
 import ScheduleIcon from "../../components/ScheduleIcon";
 import LessonViewer from "../Schedule/components/LessonViewer";
@@ -1665,7 +1669,77 @@ export default function Tasks({ route, navigation }) {
   const viewOptionsAccessibilityLabel = activeViewOptionsCount > 0
     ? `${t("tasks.view.title", lang)}: ${activeViewOptionsCount}`
     : t("tasks.view.title", lang);
-  const statusFilter = showStatusFilter && (
+  const isIosPhone = Platform.OS === "ios" && !sideNavigation;
+  const useIosEdgeHeader = isIosPhone && (global?.blur ?? true);
+  const statusFilterItems = [
+    { status: "all", label: t("tasks.status_filter.all", lang), count: allStatusCount },
+    { status: "open", label: t("tasks.status_filter.open", lang), count: openStatusCount },
+    { status: "completed", label: t("tasks.status_filter.completed", lang), count: completedStatusCount },
+  ].map(({ status, label, count }) => {
+    const selected = effectiveViewPreferences.status === status;
+    return (
+      <Pressable
+        key={status}
+        accessibilityRole="button"
+        accessibilityLabel={`${label}, ${count}`}
+        aria-pressed={selected}
+        accessibilityState={{ selected }}
+        onPress={() => {
+          if (effectiveViewPreferences.status !== status) {
+            triggerHaptic("tab");
+            updateViewPreferences({ status });
+          }
+        }}
+        style={({ hovered, pressed }) => [
+          styles.statusSegment,
+          !sideNavigation && styles.statusSegmentPhone,
+          isIosPhone && styles.iosStatusSegment,
+          selected && {
+            backgroundColor: themeColors.accentSoft,
+            borderColor: scheduleColorWithAlpha(themeColors.accentColor, 0.36),
+          },
+          !selected && getInteractionStyle({ hovered, pressed, hoverColor: themeColors.hoverColor }),
+        ]}
+      >
+        <Text
+          numberOfLines={1}
+          style={[styles.statusLabel, { color: selected ? themeColors.accentTextColor : themeColors.textColor2 }]}
+        >
+          {label}
+        </Text>
+        <View
+          style={[
+            styles.statusCountBadge,
+            {
+              backgroundColor: selected
+                ? scheduleColorWithAlpha(themeColors.accentColor, 0.22)
+                : themeColors.backgroundColor3,
+            },
+          ]}
+        >
+          <Text
+            style={[
+              styles.statusCountText,
+              { color: selected ? themeColors.accentTextColor : themeColors.textColor2 },
+            ]}
+          >
+            {count}
+          </Text>
+        </View>
+      </Pressable>
+    );
+  });
+  const statusFilter = showStatusFilter && (isIosPhone ? (
+    <AppGlass
+      variant="chrome"
+      borderRadius={22}
+      themeColors={themeColors}
+      mode={mode}
+      style={[styles.statusFilterTrack, styles.statusFilterPhone, styles.iosStatusFilterGlass]}
+    >
+      {statusFilterItems}
+    </AppGlass>
+  ) : (
     <View
       style={[
         styles.statusFilterTrack,
@@ -1676,65 +1750,9 @@ export default function Tasks({ route, navigation }) {
         },
       ]}
     >
-      {[
-        { status: "all", label: t("tasks.status_filter.all", lang), count: allStatusCount },
-        { status: "open", label: t("tasks.status_filter.open", lang), count: openStatusCount },
-        { status: "completed", label: t("tasks.status_filter.completed", lang), count: completedStatusCount },
-      ].map(({ status, label, count }) => {
-        const selected = effectiveViewPreferences.status === status;
-        return (
-          <Pressable
-            key={status}
-            accessibilityRole="button"
-            accessibilityLabel={`${label}, ${count}`}
-            aria-pressed={selected}
-            accessibilityState={{ selected }}
-            onPress={() => {
-              if (effectiveViewPreferences.status !== status) {
-                triggerHaptic("tab");
-                updateViewPreferences({ status });
-              }
-            }}
-            style={({ hovered, pressed }) => [
-              styles.statusSegment,
-              !sideNavigation && styles.statusSegmentPhone,
-              selected && {
-                backgroundColor: themeColors.accentSoft,
-                borderColor: scheduleColorWithAlpha(themeColors.accentColor, 0.36),
-              },
-              !selected && getInteractionStyle({ hovered, pressed, hoverColor: themeColors.hoverColor }),
-            ]}
-          >
-            <Text
-              numberOfLines={1}
-              style={[styles.statusLabel, { color: selected ? themeColors.accentTextColor : themeColors.textColor2 }]}
-            >
-              {label}
-            </Text>
-            <View
-              style={[
-                styles.statusCountBadge,
-                {
-                  backgroundColor: selected
-                    ? scheduleColorWithAlpha(themeColors.accentColor, 0.22)
-                    : themeColors.backgroundColor3,
-                },
-              ]}
-            >
-              <Text
-                style={[
-                  styles.statusCountText,
-                  { color: selected ? themeColors.accentTextColor : themeColors.textColor2 },
-                ]}
-              >
-                {count}
-              </Text>
-            </View>
-          </Pressable>
-        );
-      })}
+      {statusFilterItems}
     </View>
-  );
+  ));
   const quickScheduleName = newTaskSchedule ? getScheduleDisplayName(newTaskSchedule, lang) : "";
   const quickScheduleColor = newTaskSchedule ? resolveScheduleColor(newTaskSchedule, themeColors.accentColor) : themeColors.accentColor;
   const quickLabel = newTaskSchedule && t("tasks.desktop.quick_add", lang, { schedule: quickScheduleName });
@@ -1785,10 +1803,176 @@ export default function Tasks({ route, navigation }) {
     </>
   );
 
+  const phoneHeader = !sideNavigation && (
+    <View
+      testID="tasks-phone-header"
+      style={[
+        styles.headerContainer,
+        useIosEdgeHeader && styles.iosHeaderContainer,
+        { height: phoneHeaderHeight, borderBottomColor: themeColors.borderColor },
+      ]}
+    >
+      {useIosEdgeHeader ? (
+        <EdgeGradientScrim
+          edge="top"
+          color={themeColors.backgroundColor}
+          height={phoneHeaderHeight + 44}
+          intensity="header"
+        />
+      ) : (
+        <AppBlur
+          pointerEvents="none"
+          style={StyleSheet.absoluteFill}
+          material="header"
+          intensity={50}
+        />
+      )}
+      <View style={[styles.header, { paddingTop: headerTopInset + TASKS_HEADER_TOP_PADDING }]}>
+        <View
+          style={styles.headerRow}
+          onLayout={(event) => {
+            const nextWidth = Math.round(event.nativeEvent.layout.width);
+            setHeaderRowWidth((currentWidth) => (currentWidth === nextWidth ? currentWidth : nextWidth));
+          }}
+        >
+          <View style={[styles.headerCopy, !isFilterCompact && titleWidth > 0 && { minWidth: titleWidth }]}>
+            <Text style={[styles.title, { color: themeColors.textColor }]} numberOfLines={1}>
+              {tasksTitle}
+            </Text>
+          </View>
+
+          <AppGlassGroup spacing={8} style={styles.headerActions}>
+            {showScheduleFilter && (isIosPhone ? (
+              <Pressable
+                ref={filterButtonRef}
+                onPress={openFilter}
+                accessibilityRole="button"
+                accessibilityLabel={filterAccessibilityLabel}
+                style={({ pressed }) => [styles.iosFilterPressable, !reduceMotion && pressed && styles.iosGlassPressed]}
+              >
+                <AppGlass
+                  variant="control"
+                  interactive
+                  borderRadius={22}
+                  themeColors={themeColors}
+                  mode={mode}
+                  style={[styles.filterButton, styles.iosFilterGlass]}
+                >
+                  {filterContent}
+                </AppGlass>
+              </Pressable>
+            ) : (
+              <TouchableOpacity
+                ref={filterButtonRef}
+                activeOpacity={0.78}
+                onPress={openFilter}
+                style={[
+                  styles.filterButton,
+                  {
+                    backgroundColor: themeColors.backgroundColor2,
+                    borderColor: themeColors.borderColor,
+                  },
+                ]}
+                accessibilityRole="button"
+                accessibilityLabel={filterAccessibilityLabel}
+              >
+                {filterContent}
+              </TouchableOpacity>
+            ))}
+
+            {showStatusFilter && (isIosPhone ? (
+              <Pressable
+                onPress={openViewOptions}
+                accessibilityRole="button"
+                accessibilityLabel={viewOptionsAccessibilityLabel}
+                style={({ pressed }) => [styles.iosViewOptionsPressable, !reduceMotion && pressed && styles.iosGlassPressed]}
+              >
+                <AppGlass
+                  variant="control"
+                  interactive
+                  borderRadius={22}
+                  tintColor={activeViewOptionsCount > 0 ? themeColors.accentColor : undefined}
+                  solidColor={themeColors.backgroundColor2}
+                  solidBorderColor={activeViewOptionsCount > 0 ? themeColors.accentColor : themeColors.borderColor}
+                  themeColors={themeColors}
+                  mode={mode}
+                  style={[styles.viewOptionsIconButton, styles.iosViewOptionsGlass]}
+                >
+                  <Faders
+                    size={19}
+                    color={activeViewOptionsCount > 0 ? themeColors.accentTextColor : themeColors.textColor}
+                    weight="bold"
+                  />
+                </AppGlass>
+                {activeViewOptionsCount > 0 && (
+                  <View pointerEvents="none" style={[styles.viewOptionsBadge, { backgroundColor: themeColors.accentColor }]}>
+                    <Text style={[styles.viewOptionsBadgeText, { color: themeColors.textOnAccent }]}>
+                      {activeViewOptionsCount}
+                    </Text>
+                  </View>
+                )}
+              </Pressable>
+            ) : (
+              <TouchableOpacity
+                activeOpacity={0.78}
+                onPress={openViewOptions}
+                style={[
+                  styles.viewOptionsIconButton,
+                  {
+                    backgroundColor: activeViewOptionsCount > 0 ? themeColors.accentSoft : themeColors.backgroundColor2,
+                    borderColor: activeViewOptionsCount > 0
+                      ? scheduleColorWithAlpha(themeColors.accentColor, 0.45)
+                      : themeColors.borderColor,
+                  },
+                ]}
+                accessibilityRole="button"
+                accessibilityLabel={viewOptionsAccessibilityLabel}
+              >
+                <Faders
+                  size={19}
+                  color={activeViewOptionsCount > 0 ? themeColors.accentTextColor : themeColors.textColor}
+                  weight="bold"
+                />
+                {activeViewOptionsCount > 0 && (
+                  <View style={[styles.viewOptionsBadge, { backgroundColor: themeColors.accentColor }]}>
+                    <Text style={[styles.viewOptionsBadgeText, { color: themeColors.textOnAccent }]}>
+                      {activeViewOptionsCount}
+                    </Text>
+                  </View>
+                )}
+              </TouchableOpacity>
+            ))}
+          </AppGlassGroup>
+        </View>
+        {statusFilter}
+      </View>
+      <View
+        pointerEvents="none"
+        accessible={false}
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+        style={styles.measurementLayer}
+      >
+        <Text
+          numberOfLines={1}
+          onLayout={(event) => {
+            const nextWidth = Math.ceil(event.nativeEvent.layout.width);
+            if (nextWidth > 0) {
+              setTitleWidth((currentWidth) => (currentWidth === nextWidth ? currentWidth : nextWidth));
+            }
+          }}
+          style={[styles.title, styles.measurementText]}
+        >
+          {tasksTitle}
+        </Text>
+      </View>
+    </View>
+  );
+
   return (
     <View style={[styles.container, { backgroundColor: themeColors.backgroundColor }, { paddingLeft: insets.left, paddingRight: insets.right }]}>
       <View style={{ flex: 1 }}>
-      {sideNavigation ? (
+      {sideNavigation && (
         <AppToolbar
           themeColors={themeColors}
           topInset={insets.top}
@@ -1815,97 +1999,9 @@ export default function Tasks({ route, navigation }) {
             </Pressable>
           )}
         />
-      ) : (
-      <View style={[styles.headerContainer, { height: phoneHeaderHeight, borderBottomColor: themeColors.borderColor }]}>
-        <AppBlur style={StyleSheet.absoluteFill} intensity={50} />
-        <View style={[styles.header, { paddingTop: headerTopInset + TASKS_HEADER_TOP_PADDING }]}>
-          <View
-            style={styles.headerRow}
-            onLayout={(event) => {
-              const nextWidth = Math.round(event.nativeEvent.layout.width);
-              setHeaderRowWidth((currentWidth) => (currentWidth === nextWidth ? currentWidth : nextWidth));
-            }}
-          >
-            <View style={[styles.headerCopy, !isFilterCompact && titleWidth > 0 && { minWidth: titleWidth }]}>
-              <Text style={[styles.title, { color: themeColors.textColor }]} numberOfLines={1}>
-                {tasksTitle}
-              </Text>
-            </View>
-
-            <View style={styles.headerActions}>
-              {showScheduleFilter && <TouchableOpacity
-                ref={filterButtonRef}
-                activeOpacity={0.78}
-                onPress={openFilter}
-                style={[
-                  styles.filterButton,
-                  {
-                    backgroundColor: themeColors.backgroundColor2,
-                    borderColor: themeColors.borderColor,
-                  },
-                ]}
-                accessibilityRole="button"
-                accessibilityLabel={filterAccessibilityLabel}
-              >
-                {filterContent}
-              </TouchableOpacity>}
-
-              {showStatusFilter && (
-                <TouchableOpacity
-                  activeOpacity={0.78}
-                  onPress={openViewOptions}
-                  style={[
-                    styles.viewOptionsIconButton,
-                    {
-                      backgroundColor: activeViewOptionsCount > 0 ? themeColors.accentSoft : themeColors.backgroundColor2,
-                      borderColor: activeViewOptionsCount > 0
-                        ? scheduleColorWithAlpha(themeColors.accentColor, 0.45)
-                        : themeColors.borderColor,
-                    },
-                  ]}
-                  accessibilityRole="button"
-                  accessibilityLabel={viewOptionsAccessibilityLabel}
-                >
-                  <Faders
-                    size={19}
-                    color={activeViewOptionsCount > 0 ? themeColors.accentTextColor : themeColors.textColor}
-                    weight="bold"
-                  />
-                  {activeViewOptionsCount > 0 && (
-                    <View style={[styles.viewOptionsBadge, { backgroundColor: themeColors.accentColor }]}>
-                      <Text style={[styles.viewOptionsBadgeText, { color: themeColors.textOnAccent }]}>
-                        {activeViewOptionsCount}
-                      </Text>
-                    </View>
-                  )}
-                </TouchableOpacity>
-              )}
-            </View>
-          </View>
-          {statusFilter}
-        </View>
-        <View
-          pointerEvents="none"
-          accessible={false}
-          accessibilityElementsHidden
-          importantForAccessibility="no-hide-descendants"
-          style={styles.measurementLayer}
-        >
-          <Text
-            numberOfLines={1}
-            onLayout={(event) => {
-              const nextWidth = Math.ceil(event.nativeEvent.layout.width);
-              if (nextWidth > 0) {
-                setTitleWidth((currentWidth) => (currentWidth === nextWidth ? currentWidth : nextWidth));
-              }
-            }}
-            style={[styles.title, styles.measurementText]}
-          >
-            {tasksTitle}
-          </Text>
-        </View>
-      </View>
       )}
+
+      {!isIosPhone && phoneHeader}
 
       <View style={styles.workspace}>
         <View style={[styles.content, sideNavigation && styles.desktopList]}>
@@ -1996,16 +2092,27 @@ export default function Tasks({ route, navigation }) {
         )}
       </View>
 
+      {/* On iOS, render the floating phone header after the list so blur/glass samples live scrolling cards. */}
+      {isIosPhone && phoneHeader}
+
+      {isIosPhone && usesFloatingBottomNavigation(global?.navigationStyle) && (
+        <EdgeGradientScrim
+          edge="bottom"
+          color={themeColors.backgroundColor}
+          height={safeTabBarHeight + 18}
+          intensity="subtle"
+          style={styles.bottomEdgeScrim}
+        />
+      )}
+
       {!!newTaskSchedule && !sideNavigation && (
-        <TouchableOpacity
-          style={[styles.fab, { backgroundColor: themeColors.accentColor, bottom: dynamicBottomOffset }]}
-          onPress={() => openNewTask()}
-          activeOpacity={0.8}
-          accessibilityRole="button"
+        <FloatingActionButton
+          themeColors={themeColors}
+          mode={mode}
+          bottomOffset={dynamicBottomOffset}
           accessibilityLabel={t("tasks.add_task", lang)}
-        >
-          <Plus size={32} color={themeColors.textOnAccent} weight="bold" />
-        </TouchableOpacity>
+          onPress={() => openNewTask()}
+        />
       )}
 
       {sideNavigation ? (
@@ -2074,6 +2181,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 8,
     flexShrink: 1,
+    minWidth: 0,
   },
   viewOptionsIconButton: {
     width: FILTER_BUTTON_HEIGHT,
@@ -2132,12 +2240,20 @@ const styles = StyleSheet.create({
     alignItems: "center",
     padding: 3,
     gap: 4,
-    borderRadius: 14,
+    borderRadius: Platform.OS === "ios" ? 16 : 14,
+    ...(Platform.OS === "ios" ? { borderCurve: "continuous" } : null),
     borderWidth: StyleSheet.hairlineWidth,
   },
   statusFilterPhone: {
     width: "100%",
     marginTop: TASKS_STATUS_FILTER_GAP,
+  },
+  iosStatusFilterGlass: {
+    borderWidth: 0,
+    borderRadius: 22,
+  },
+  iosStatusSegment: {
+    borderRadius: 19,
   },
   statusFilterDesktop: {
     alignSelf: "flex-start",
@@ -2149,7 +2265,8 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     gap: 7,
     paddingHorizontal: 14,
-    borderRadius: 11,
+    borderRadius: Platform.OS === "ios" ? 13 : 11,
+    ...(Platform.OS === "ios" ? { borderCurve: "continuous" } : null),
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: "transparent",
   },
@@ -2198,6 +2315,33 @@ const styles = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
     overflow: "hidden",
   },
+  iosHeaderContainer: {
+    borderBottomWidth: 0,
+    overflow: "visible",
+  },
+  iosFilterPressable: {
+    flexShrink: 1,
+    minWidth: 0,
+    maxWidth: FILTER_BUTTON_MAX_WIDTH,
+  },
+  iosViewOptionsPressable: {
+    flexShrink: 0,
+  },
+  iosFilterGlass: {
+    maxWidth: "100%",
+    borderWidth: 0,
+    borderRadius: 22,
+  },
+  iosViewOptionsGlass: {
+    borderWidth: 0,
+    borderRadius: 22,
+  },
+  iosGlassPressed: {
+    transform: [{ scale: 0.96 }],
+  },
+  bottomEdgeScrim: {
+    zIndex: 8,
+  },
   header: {
     width: "100%",
     // The list sits inside the padded content area, so the header column adds that padding to stay aligned.
@@ -2226,6 +2370,7 @@ const styles = StyleSheet.create({
   },
   filterButton: {
     flexShrink: 1,
+    minWidth: 0,
     minHeight: FILTER_BUTTON_HEIGHT,
     maxWidth: FILTER_BUTTON_MAX_WIDTH,
     borderRadius: 16,
@@ -2245,6 +2390,7 @@ const styles = StyleSheet.create({
   },
   filterLabel: {
     flexShrink: 1,
+    minWidth: 0,
     fontSize: 13,
     fontWeight: "800",
   },
@@ -2370,6 +2516,7 @@ const styles = StyleSheet.create({
   card: {
     flexDirection: "row",
     borderRadius: 18,
+    ...(Platform.OS === "ios" ? { borderCurve: "continuous" } : null),
     minHeight: TASK_CARD_EXPANDED_MIN_HEIGHT,
     paddingHorizontal: 14,
     paddingVertical: TASK_CARD_EXPANDED_PADDING_VERTICAL,
@@ -2553,16 +2700,5 @@ const styles = StyleSheet.create({
     fontSize: 14,
     lineHeight: 20,
     textAlign: "center",
-  },
-  fab: {
-    position: "absolute",
-    right: 17,
-    width: 60,
-    height: 60,
-    borderRadius: 30,
-    justifyContent: "center",
-    alignItems: "center",
-    elevation: 8,
-    zIndex: 50,
   },
 });

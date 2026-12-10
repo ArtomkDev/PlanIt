@@ -11,6 +11,7 @@ export default function LessonEditorSubjectColorScreen({
   currentSubject,
   gradients,
   onSelect,
+  onOpenColorPicker,
   onEditGradient,
   onAddGradient,
 }) {
@@ -50,8 +51,10 @@ export default function LessonEditorSubjectColorScreen({
         {activeTab === "color" ? (
           <ColorGrid
             themeColors={themeColors}
-            selected={currentSubject?.typeColor !== "gradient" ? currentSubject?.color : null}
-            onSelect={handleSelectColor} 
+            color={currentSubject?.color}
+            isColorSelected={currentSubject?.typeColor !== "gradient"}
+            onSelect={handleSelectColor}
+            onOpenColorPicker={(color) => onOpenColorPicker(color, handleSelectColor)}
           />
         ) : (
           <GradientGrid

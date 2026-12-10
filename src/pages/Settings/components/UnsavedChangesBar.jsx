@@ -1,9 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Platform, StyleSheet, Text, View } from 'react-native';
 import Animated, {
   Easing, interpolateColor, runOnJS, useAnimatedStyle, useSharedValue, withSequence, withTiming,
 } from 'react-native-reanimated';
 import AppButton from '../../../components/ui/AppButton';
+import EdgeGradientScrim from '../../../components/ui/EdgeGradientScrim';
 import { getSafeBottomPadding } from '../../../config/layoutMetrics';
 import { useBottomSheetSurface } from '../../../context/BottomSheetSurfaceContext';
 import { useScheduleData } from '../../../context/ScheduleProvider';
@@ -89,6 +90,7 @@ export default function UnsavedChangesBar({ changes, alertCount, themeColors, re
           { pointerEvents: changes ? 'auto' : 'none' },
         ]}
       >
+        <EdgeGradientScrim edge="bottom" color={surface} height={32} intensity="medium" style={styles.pinnedShade} />
         <Text numberOfLines={compact ? 1 : 2} style={[styles.message, styles.pinnedMessage, { color: textColor }]}>
           {warning ? t('settings.layer.unsaved_changes_blocked', lang) : summary || t('settings.layer.unsaved_changes', lang)}
         </Text>
@@ -145,8 +147,10 @@ const styles = StyleSheet.create({
     rowGap: 8,
     paddingHorizontal: 16,
     paddingTop: 12,
-    borderTopWidth: StyleSheet.hairlineWidth,
+    // On iOS the content above fades into the bar instead of ending at a line.
+    borderTopWidth: Platform.OS === 'ios' ? 0 : StyleSheet.hairlineWidth,
   },
+  pinnedShade: { bottom: '100%' },
   pinnedBarCompact: { minHeight: 52, paddingTop: 8, columnGap: 8, rowGap: 6 },
   pinnedMessage: { flexBasis: 140 },
   pinnedActions: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', marginLeft: 'auto', flexShrink: 0, gap: 6 },

@@ -131,7 +131,7 @@ export default function ContactAppearancePicker({
               variant="tinted"
               color={color}
               icon={Palette}
-              label={t("schedule.lesson_editor.contact_custom_color", lang)}
+              label={t("schedule.lesson_editor.custom_color", lang)}
               onPress={onCustomColorPress}
               themeColors={themeColors}
             />

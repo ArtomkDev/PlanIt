@@ -46,6 +46,7 @@ async function mount(t, overrides = {}) {
     'react-native': { Animated, TouchableOpacity: 'TouchableOpacity', Platform: { OS: 'ios', select: options => options.ios ?? options.default }, Easing: { out: x => x, cubic: x => x }, View: 'View', Text: 'Text', StyleSheet: { create: x => x, absoluteFill: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 } } },
     'expo-blur': { BlurView: 'BlurView' },
     '../../../hooks/useReducedMotionPreference': { __esModule: true, default: () => false },
+    '../../../hooks/useReduceTransparencyPreference': { __esModule: true, default: () => false },
     './CardIcon': { __esModule: true, default: 'CardIcon' },
     '../../../components/ui/GradientBackground': 'Gradient',
     '../../../hooks/useNowTick': { useNowTick: () => now },

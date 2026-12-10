@@ -1,6 +1,7 @@
 import React, {
   forwardRef,
   useCallback,
+  useContext,
   useEffect,
   useId,
   useImperativeHandle,
@@ -22,12 +23,15 @@ import {
   useWindowDimensions,
 } from "react-native";
 import {
+  ANIMATION_SOURCE,
   BottomSheetBackdrop,
   BottomSheetHandle,
   BottomSheetModal,
+  useBottomSheetGestureHandlers,
   useBottomSheetInternal,
   useBottomSheetSpringConfigs,
 } from "@gorhom/bottom-sheet";
+import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Reanimated, { ReduceMotion, useAnimatedStyle, useSharedValue } from "react-native-reanimated";
 import { DURATION, EXIT_DURATION } from "../../config/motion";
@@ -38,12 +42,16 @@ import { BottomSheetSurfaceContext } from "../../context/BottomSheetSurfaceConte
 import useAppTheme from "../../hooks/useAppTheme";
 import usePresence from "../../hooks/usePresence";
 import useReducedMotionPreference from "../../hooks/useReducedMotionPreference";
+import { BlurSurface } from "./AppBlur";
 import DialogCard, { DIALOG_WINDOW_MARGIN, DialogScrim, getDialogMotionStyle } from "./DialogCard";
 import { getPopoverFrame, getPopoverMotion, getPopoverMotionStyle, popoverSurfaceStyle } from "./Popover";
 
 const DEFAULT_SNAP_POINTS = ["48%", "90%"];
 const BOTTOM_SHEET_LAYER = 1000;
 const DIALOG_TOP_INSET = 16;
+const IOS_SHEET_CORNERS = Platform.OS === "ios"
+  ? { borderCurve: "continuous", borderTopLeftRadius: 34, borderTopRightRadius: 34 }
+  : null;
 
 // Callers size sheets for a 44px drag handle. A dialog has no handle, so it keeps the same content height.
 const getDialogHeight = (snapPoint, windowHeight) => {
@@ -56,25 +64,55 @@ const getDialogHeight = (snapPoint, windowHeight) => {
   ));
 };
 
-// Gorhom sizes its content container to the highest snap point, which clips footers and lower scroll
-// items whenever a multi-stop sheet rests at a lower stop. Trimming by the distance between the
-// current position and the highest detent keeps the visible viewport exact at every stop without
-// collapsing content while dragging down to dismiss.
+// Gorhom sizes the content to the highest stop and adds bottom padding for overdrag. Adjust the
+// viewport to use that padding when pulled up and to fit the visible area at lower stops.
 function SheetViewport({ children }) {
-  const { animatedPosition, animatedDetentsState } = useBottomSheetInternal();
+  const {
+    animatedPosition,
+    animatedDetentsState,
+    animatedAnimationState,
+    isInTemporaryPosition,
+  } = useBottomSheetInternal();
   const viewportStyle = useAnimatedStyle(() => {
-    const detentsState = animatedDetentsState.get();
-    const detents = detentsState?.detents;
-    const highest = detentsState?.highestDetentPosition;
-    if (!detents || detents.length < 2 || highest === undefined) {
-      return { paddingBottom: 0 };
+    const { detents, highestDetentPosition } = animatedDetentsState.get();
+    if (!detents?.length || highestDetentPosition === undefined) {
+      return { marginBottom: 0 };
     }
-    const lowest = detents[0];
-    const clamped = Math.min(animatedPosition.get(), lowest);
-    return { paddingBottom: Math.max(0, clamped - highest) };
+
+    // Keep the lowest stop's content height during a downward dismissal.
+    const marginBottom = Math.min(animatedPosition.get(), detents[0]) - highestDetentPosition;
+    if (marginBottom < 0 && (
+      isInTemporaryPosition.get() || animatedAnimationState.get().source === ANIMATION_SOURCE.KEYBOARD
+    )) {
+      return { marginBottom: 0 };
+    }
+    return { marginBottom };
   });
 
   return <Reanimated.View style={[styles.viewport, viewportStyle]}>{children}</Reanimated.View>;
+}
+
+// A header laid over the content moves the sheet the way the drag handle does.
+function FloatingSheetHeader({ children, ...rest }) {
+  const { activeOffsetX, activeOffsetY, failOffsetX, failOffsetY, waitFor, simultaneousHandlers } = useBottomSheetInternal();
+  const { handlePanGestureHandler } = useBottomSheetGestureHandlers();
+  const gesture = useMemo(() => {
+    let pan = Gesture.Pan()
+      .shouldCancelWhenOutside(false)
+      .runOnJS(false)
+      .onStart(handlePanGestureHandler.handleOnStart)
+      .onChange(handlePanGestureHandler.handleOnChange)
+      .onEnd(handlePanGestureHandler.handleOnEnd)
+      .onFinalize(handlePanGestureHandler.handleOnFinalize);
+    if (waitFor) pan = pan.requireExternalGestureToFail(waitFor);
+    if (simultaneousHandlers) pan = pan.simultaneousWithExternalGesture(...[simultaneousHandlers].flat());
+    if (activeOffsetX) pan = pan.activeOffsetX(activeOffsetX);
+    if (activeOffsetY) pan = pan.activeOffsetY(activeOffsetY);
+    if (failOffsetX) pan = pan.failOffsetX(failOffsetX);
+    if (failOffsetY) pan = pan.failOffsetY(failOffsetY);
+    return pan;
+  }, [activeOffsetX, activeOffsetY, failOffsetX, failOffsetY, handlePanGestureHandler, simultaneousHandlers, waitFor]);
+  return <GestureDetector gesture={gesture}><View {...rest}>{children}</View></GestureDetector>;
 }
 
 const BottomSheet = forwardRef(function BottomSheet(
@@ -87,6 +125,9 @@ const BottomSheet = forwardRef(function BottomSheet(
     children,
     header,
     headerBackground,
+    // Phone sheets only: the drag handle and header float over the content on a blurred surface, and a
+    // SheetScrollView with `underHeader` scrolls beneath them. Other content starts below the header.
+    floatingHeader = false,
     backgroundColor = "#fff",
     handleColor = "rgba(120,120,128,0.55)",
     snapPoints = DEFAULT_SNAP_POINTS,
@@ -119,7 +160,7 @@ const BottomSheet = forwardRef(function BottomSheet(
   const sheetId = useId();
   const animatedIndex = useSharedValue(-1);
   const { registerSheet, unregisterSheet, isTopSheet, usesDialogs } = useBottomSheetPresentation();
-  const { colors } = useAppTheme();
+  const { colors, colorScheme } = useAppTheme();
   const reduceMotion = useReducedMotionPreference();
   const visibleRef = useRef(visible);
   const mountedRef = useRef(true);
@@ -150,6 +191,10 @@ const BottomSheet = forwardRef(function BottomSheet(
     Math.min(initialSnapIndex ?? resolvedSnapPoints.length - 1, resolvedSnapPoints.length - 1)
   );
   const currentSnapIndexRef = useRef(openIndex);
+  const modalOpenIndexRef = useRef(openIndex);
+  const modalIndex = phaseRef.current === "presented"
+    ? Math.min(modalOpenIndexRef.current, resolvedSnapPoints.length - 1)
+    : openIndex;
 
   useEffect(() => {
     if (!visible || Platform.OS === "web" || typeof Keyboard?.addListener !== "function") {
@@ -217,6 +262,7 @@ const BottomSheet = forwardRef(function BottomSheet(
     phaseRef.current = "presented";
     dismissReasonRef.current = null;
     currentSnapIndexRef.current = openIndex;
+    modalOpenIndexRef.current = openIndex;
     presentationRef.current = usesDialogs ? "dialog" : "sheet";
     if (usesDialogs && typeof document !== "undefined") {
       // Read before the page turns inert and drops focus, so closing can return it to the opener.
@@ -334,6 +380,9 @@ const BottomSheet = forwardRef(function BottomSheet(
     shownOpenIndexRef.current = openIndex;
     if (indexChanged) currentSnapIndexRef.current = openIndex;
     if (phaseRef.current !== 'presented' || presentationRef.current !== 'sheet') return undefined;
+    // Clamp the opening prop when detents disappear. Only the retry below can move to a new index
+    // once Gorhom's UI-thread detents have caught up.
+    modalOpenIndexRef.current = Math.min(modalOpenIndexRef.current, resolvedSnapPoints.length - 1);
     const targetIndex = indexChanged
       ? openIndex
       : Math.max(0, Math.min(currentSnapIndexRef.current, resolvedSnapPoints.length - 1));
@@ -464,7 +513,7 @@ const BottomSheet = forwardRef(function BottomSheet(
   const webKeyDown = Platform.OS === 'web' && onKeyDown ? handleKeyDown : undefined;
 
   const renderHandle = useCallback((props) => (
-    <View ref={headerRef} style={{ backgroundColor }} onKeyDown={webKeyDown}>
+    <View ref={headerRef} style={[IOS_SHEET_CORNERS && styles.iosHandleClip, { backgroundColor }]} onKeyDown={webKeyDown}>
       {headerBackground && (
         <View pointerEvents="none" style={StyleSheet.absoluteFill}>
           {headerBackground}
@@ -529,12 +578,15 @@ const BottomSheet = forwardRef(function BottomSheet(
   } : popoverFrame);
   const maxDynamicContentSize = Math.max(240, height - insets.top - 16);
 
+  const [floatingHeaderHeight, setFloatingHeaderHeight] = useState(SHEET_HANDLE_HEIGHT);
+  const headerInset = floatingHeader ? floatingHeaderHeight : 0;
   const sheetSurfaceValue = useMemo(() => ({
     presentation: "sheet",
     keyboardOpen: keyboardHeight > 0,
     keyboardHeight,
     bottomInset: insets.bottom || 0,
-  }), [insets.bottom, keyboardHeight]);
+    headerInset,
+  }), [headerInset, insets.bottom, keyboardHeight]);
 
   const dialogSurfaceValue = useMemo(() => ({
     presentation: "dialog",
@@ -614,6 +666,42 @@ const BottomSheet = forwardRef(function BottomSheet(
     </Modal>
   );
 
+  const sheetContent = (
+    <View
+      role={Platform.OS === 'web' ? 'dialog' : undefined}
+      aria-modal={Platform.OS === 'web' ? true : undefined}
+      accessibilityLabel={accessibilityLabel}
+      // Without the drag handle above it the content reaches the sheet's top, and an iOS sheet does not clip its corners.
+      style={[styles.content, { backgroundColor, paddingTop: headerInset }, floatingHeader && IOS_SHEET_CORNERS, contentStyle]}
+      ref={contentRef}
+      onKeyDown={webKeyDown}
+      testID={testID}
+    >
+      {/* First in reading and focus order; zIndex keeps it drawn over the content. */}
+      {floatingHeader && (
+        <FloatingSheetHeader
+          ref={headerRef}
+          onLayout={(event) => setFloatingHeaderHeight(Math.ceil(event.nativeEvent.layout.height))}
+          style={[
+            styles.floatingHeader,
+            // The blur is a different shade from the sheet, so it takes the sheet's exact corners and top line.
+            IOS_SHEET_CORNERS && [styles.floatingHeaderClip, colorScheme === "dark" && { borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.borderColor }],
+          ]}
+        >
+          <BlurSurface pointerEvents="none" style={StyleSheet.absoluteFill} material="header"
+            backgroundColor={backgroundColor} overlayColor={backgroundColor} />
+          <View style={[styles.handleArea, styles.floatingHandleArea]}>
+            <View style={[styles.handle, { backgroundColor: handleColor }]} />
+          </View>
+          {header}
+        </FloatingSheetHeader>
+      )}
+      <BottomSheetSurfaceContext.Provider value={sheetSurfaceValue}>
+        {children}
+      </BottomSheetSurfaceContext.Provider>
+    </View>
+  );
+
   return (
     <>
       {dialog}
@@ -621,7 +709,7 @@ const BottomSheet = forwardRef(function BottomSheet(
         key={sheetModalKey}
         ref={attachModal}
         name={sheetId}
-        index={openIndex}
+        index={modalIndex}
         animatedIndex={animatedIndex}
         snapPoints={resolvedSnapPoints}
         stackBehavior={stackBehavior}
@@ -642,10 +730,15 @@ const BottomSheet = forwardRef(function BottomSheet(
         animationConfigs={animationConfigs}
         overrideReduceMotion={reduceMotion ? ReduceMotion.Always : ReduceMotion.System}
         backdropComponent={renderBackdrop}
-        handleComponent={renderHandle}
+        handleComponent={floatingHeader ? null : renderHandle}
         containerStyle={styles.modalContainer}
         backgroundStyle={[styles.background, { backgroundColor }]}
-        style={[styles.sheet, { backgroundColor }, sheetStyle]}
+        style={[
+          styles.sheet,
+          { backgroundColor },
+          IOS_SHEET_CORNERS && colorScheme === "dark" && { borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.borderColor },
+          sheetStyle,
+        ]}
         accessibilityLabel={accessibilityLabel}
         accessible={false}
         accessibilityRole={null}
@@ -653,28 +746,28 @@ const BottomSheet = forwardRef(function BottomSheet(
         onChange={handleSheetChange}
         onDismiss={handleSheetDismiss}
       >
-        <View
-          role={Platform.OS === 'web' ? 'dialog' : undefined}
-          aria-modal={Platform.OS === 'web' ? true : undefined}
-          accessibilityLabel={accessibilityLabel}
-          style={[styles.content, { backgroundColor }, contentStyle]}
-          ref={contentRef}
-          onKeyDown={webKeyDown}
-          testID={testID}
-        >
-          <BottomSheetSurfaceContext.Provider value={sheetSurfaceValue}>
-            {supportsSheetViewport ? <SheetViewport>{children}</SheetViewport> : children}
-          </BottomSheetSurfaceContext.Provider>
-        </View>
+        {supportsSheetViewport ? <SheetViewport>{sheetContent}</SheetViewport> : sheetContent}
       </BottomSheetModal>}
     </>
   );
 });
 
+// `underHeader` lets the content scroll beneath a floating sheet header and starts it below the header.
 export const SheetScrollView = forwardRef(function SheetScrollView(
-  { bounces = false, overScrollMode = "never", nestedScrollEnabled = true, keyboardShouldPersistTaps = "handled", ...props },
+  { bounces = false, overScrollMode = "never", nestedScrollEnabled = true, keyboardShouldPersistTaps = "handled", underHeader = false, ...props },
   ref
 ) {
+  const { headerInset = 0 } = useContext(BottomSheetSurfaceContext);
+  const inset = underHeader ? headerInset : 0;
+  let underHeaderProps = null;
+  if (inset) {
+    const { paddingTop, paddingVertical, padding } = StyleSheet.flatten(props.contentContainerStyle) || {};
+    underHeaderProps = {
+      style: [props.style, { marginTop: -inset }],
+      contentContainerStyle: [props.contentContainerStyle, { paddingTop: (paddingTop ?? paddingVertical ?? padding ?? 0) + inset }],
+      scrollIndicatorInsets: { top: inset },
+    };
+  }
   return (
     <ScrollView
       ref={ref}
@@ -684,6 +777,7 @@ export const SheetScrollView = forwardRef(function SheetScrollView(
       keyboardShouldPersistTaps={keyboardShouldPersistTaps}
       directionalLockEnabled
       {...props}
+      {...underHeaderProps}
     />
   );
 });
@@ -717,9 +811,10 @@ const styles = StyleSheet.create({
     }),
   },
   sheet: {
-    overflow: "hidden",
+    overflow: Platform.OS === "ios" ? "visible" : "hidden",
     borderTopLeftRadius: 32,
     borderTopRightRadius: 32,
+    ...IOS_SHEET_CORNERS,
     ...(Platform.OS === "web"
       ? { borderBottomLeftRadius: 24, borderBottomRightRadius: 24 }
       : null),
@@ -737,13 +832,23 @@ const styles = StyleSheet.create({
   background: {
     borderTopLeftRadius: 32,
     borderTopRightRadius: 32,
+    ...IOS_SHEET_CORNERS,
     ...(Platform.OS === "web" ? { borderBottomLeftRadius: 24, borderBottomRightRadius: 24 } : null),
+  },
+  iosHandleClip: {
+    overflow: "hidden",
+    borderTopLeftRadius: 32,
+    borderTopRightRadius: 32,
+    borderCurve: "continuous",
   },
   handleArea: {
     height: SHEET_HANDLE_HEIGHT,
     paddingVertical: 0,
     justifyContent: "center",
   },
+  floatingHandleArea: { alignItems: "center" },
+  floatingHeader: { position: "absolute", top: 0, left: 0, right: 0, zIndex: 1 },
+  floatingHeaderClip: { overflow: "hidden", ...IOS_SHEET_CORNERS },
   dialogRoot: {
     flex: 1,
     alignItems: "center",

@@ -63,6 +63,7 @@ async function mountBar(t, platform = 'android') {
     '../context/ScheduleProvider': { useScheduleData: () => ({ global: { theme: ['dark', 'cyan'] } }) },
     '../config/themes': { __esModule: true, default: { getColors: () => colors } },
     '../components/ui/AppBlur': 'Blur',
+    '../components/ui/AppGlass': 'AppGlass',
     '../components/ui/MenuItem': { formatBadge },
     './navigationMetrics': {
       resolveNavigationStyle: () => 'classic',
@@ -291,6 +292,9 @@ async function mountSchedule(t, initialData = {}, initialIntent, {
       return React.createElement('Pager', props);
     }), './components/DaySchedule': 'Day',
     './components/LessonViewer': 'Viewer', '../../components/ui/AppBlur': 'Blur',
+    '../../components/ui/EdgeGradientScrim': 'EdgeGradientScrim',
+    '../../components/ui/FloatingActionButton': 'FloatingActionButton',
+    '../../navigation/navigationMetrics': { usesFloatingBottomNavigation: () => false },
     '../../components/CalendarSheet/CalendarSheet': { __esModule: true, default: () => { calendarRenders++; return React.createElement('Calendar'); } },
     '../../context/DayScheduleProvider': { DayScheduleProvider: 'DayProvider' },
     '../../context/NotificationDrawerContext': { useNotificationDrawer: () => ({ drawerProgress: shared }) },
