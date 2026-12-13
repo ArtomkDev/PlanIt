@@ -25,7 +25,9 @@ import {
 import { db } from "../config/firebase";
 import {
   DAILY_SUMMARY_DAYS,
+  LOCAL_NOTIFICATION_HORIZON_DAYS,
   LOCAL_NOTIFICATION_TYPES,
+  MAX_LOCAL_NOTIFICATIONS,
   NOTIFICATION_TYPE_CONFIG,
   NOTIFICATION_TYPES,
 } from "../config/notificationTypes";
@@ -46,9 +48,6 @@ const LOCAL_NOTIFICATION_STORAGE_KEY = "planit_local_notifications_v1";
 const LEGACY_LESSON_REMINDER_STORAGE_KEY = "planit_lesson_reminders_v1";
 const EXPO_PUSH_SEND_ENDPOINT = "https://exp.host/--/api/v2/push/send";
 const EXPO_PUSH_TIMEOUT_MS = 4500;
-const LOCAL_NOTIFICATION_HORIZON_DAYS = 21;
-// iOS keeps at most 64 pending notifications per app; the rest are silently dropped.
-const MAX_LOCAL_NOTIFICATIONS = 60;
 export const NOTIFICATION_RETENTION_DAYS = 90;
 export const NOTIFICATION_INBOX_LIMIT = 100;
 const NOTIFICATION_WRITE_BATCH_LIMIT = 450;

@@ -1,5 +1,6 @@
 import React from "react";
 import {
+  Platform,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -105,68 +106,74 @@ export default function TaskScheduleFilterSheet({
     POPOVER_HEIGHT,
     POPOVER_CHROME + schedules.length * (CONTROL_HEIGHT.md + ROW_GAP),
   );
+  // On iOS the sheet header floats over the list like the other sheets and carries the shortcuts, so its fade never covers them.
+  const floatHeader = Platform.OS === "ios" && !menuRows;
+  const sheetHeader = (
+    <View style={styles.header}>
+      <View style={[styles.headerIcon, { backgroundColor: themeColors.accentColor + "18" }]}>
+        <CalendarDots size={23} color={themeColors.accentTextColor} weight="bold" />
+      </View>
+      <View style={styles.headerCopy}>
+        <Text style={[styles.title, { color: themeColors.textColor }]}>
+          {t("tasks.filter.title", lang)}
+        </Text>
+        <Text style={[styles.subtitle, { color: themeColors.textColor2 }]}>
+          {t("tasks.filter.subtitle", lang)}
+        </Text>
+      </View>
+
+      <CloseButton
+        themeColors={themeColors}
+        accessibilityLabel={t("common.close", lang)}
+        onPress={handleClose}
+        style={styles.closeButton}
+      />
+    </View>
+  );
+  const actions = (
+    <View style={[styles.actionsRow, popover && styles.popoverActions]}>
+      <TouchableOpacity
+        activeOpacity={0.75}
+        accessibilityRole="button"
+        accessibilityLabel={t("tasks.filter.all", lang)}
+        onPress={selectAll}
+        style={[
+          styles.actionButton,
+          { backgroundColor: themeColors.accentColor + "18", borderColor: themeColors.accentColor + "40" },
+        ]}
+      >
+        <Text style={[styles.actionText, { color: themeColors.accentTextColor }]}>
+          {t("tasks.filter.all", lang)}
+        </Text>
+      </TouchableOpacity>
+
+      <TouchableOpacity
+        activeOpacity={0.75}
+        accessibilityRole="button"
+        accessibilityLabel={t("tasks.filter.clear", lang)}
+        onPress={clearAll}
+        style={[
+          styles.actionButton,
+          { backgroundColor: themeColors.backgroundColor4, borderColor: themeColors.borderColor },
+        ]}
+      >
+        <Text style={[styles.actionText, { color: themeColors.textColor }]}>
+          {t("tasks.filter.clear", lang)}
+        </Text>
+      </TouchableOpacity>
+    </View>
+  );
   const content = (
     <>
       {inline ? (
         <Text accessibilityRole="header" style={[styles.inlineTitle, { color: themeColors.textColor2 }]}>
           {t("tasks.filter.title", lang)}
         </Text>
-      ) : !popover && (
-      <View style={styles.header}>
-        <View style={[styles.headerIcon, { backgroundColor: themeColors.accentColor + "18" }]}>
-          <CalendarDots size={23} color={themeColors.accentTextColor} weight="bold" />
-        </View>
-        <View style={styles.headerCopy}>
-          <Text style={[styles.title, { color: themeColors.textColor }]}>
-            {t("tasks.filter.title", lang)}
-          </Text>
-          <Text style={[styles.subtitle, { color: themeColors.textColor2 }]}>
-            {t("tasks.filter.subtitle", lang)}
-          </Text>
-        </View>
-
-        <CloseButton
-          themeColors={themeColors}
-          accessibilityLabel={t("common.close", lang)}
-          onPress={handleClose}
-          style={styles.closeButton}
-        />
-      </View>
-      )}
-
-      {!inline && <View style={[styles.actionsRow, popover && styles.popoverActions]}>
-        <TouchableOpacity
-          activeOpacity={0.75}
-          accessibilityRole="button"
-          accessibilityLabel={t("tasks.filter.all", lang)}
-          onPress={selectAll}
-          style={[
-            styles.actionButton,
-            { backgroundColor: themeColors.accentColor + "18", borderColor: themeColors.accentColor + "40" },
-          ]}
-        >
-          <Text style={[styles.actionText, { color: themeColors.accentTextColor }]}>
-            {t("tasks.filter.all", lang)}
-          </Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          activeOpacity={0.75}
-          accessibilityRole="button"
-          accessibilityLabel={t("tasks.filter.clear", lang)}
-          onPress={clearAll}
-          style={[
-            styles.actionButton,
-            { backgroundColor: themeColors.backgroundColor4, borderColor: themeColors.borderColor },
-          ]}
-        >
-          <Text style={[styles.actionText, { color: themeColors.textColor }]}>
-            {t("tasks.filter.clear", lang)}
-          </Text>
-        </TouchableOpacity>
-      </View>}
+      ) : !popover && !floatHeader && sheetHeader}
+      {!inline && !floatHeader && actions}
 
       <SheetScrollView
+        underHeader={floatHeader}
         style={styles.list}
         contentContainerStyle={menuRows ? styles.menuListContent : [styles.listContent, { paddingBottom: scrollBottomPadding }]}
         showsVerticalScrollIndicator={false}
@@ -269,7 +276,8 @@ export default function TaskScheduleFilterSheet({
     <BottomSheet visible={visible} onClose={handleClose} snapPoints={sheetSizing.snapPoints} initialSnapIndex={sheetSizing.initialSnapIndex}
       maxWidth={640} backgroundColor={themeColors.backgroundColor2} handleColor={themeColors.textColor3}
       accessibilityLabel={t("tasks.filter.title", lang)} closeAccessibilityLabel={t("common.close", lang)}
-      testID="task-schedule-filter-sheet" contentStyle={styles.sheetContent}>
+      testID="task-schedule-filter-sheet" contentStyle={styles.sheetContent}
+      header={floatHeader ? <View style={styles.floatingHeader}>{sheetHeader}{actions}</View> : undefined} floatingHeader={floatHeader}>
       {content}
     </BottomSheet>
   );
@@ -281,6 +289,9 @@ const styles = StyleSheet.create({
   popoverContent: { flex: 1, minHeight: 0, padding: POPOVER_PADDING },
   popoverActions: { gap: 6, marginBottom: 6 },
   sheetContent: {
+    paddingHorizontal: 16,
+  },
+  floatingHeader: {
     paddingHorizontal: 16,
   },
   header: {

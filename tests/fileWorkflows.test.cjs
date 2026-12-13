@@ -85,6 +85,7 @@ function environment(platform = 'android') {
     'expo-file-system/legacy': fs,
     'expo-file-system': { File: class {
       constructor(uri) { this.uri = uri; }
+      async bytes() { return Uint8Array.from(files.get(this.uri)); }
       async write(bytes) { files.set(this.uri, Buffer.from(bytes)); }
     } },
     'expo-intent-launcher': { startActivityAsync: async (...args) => shared.push(args) },
@@ -148,6 +149,24 @@ function webExportEnvironment(t, navigator = {}) {
   });
   return { downloads, service: environment('web').exports() };
 }
+
+test('resolving many task attachments indexes the library lazily once per revision', () => {
+  const service = environment().attachments();
+  let reads = 0;
+  const file = { id: 'file', name: 'Plan.pdf', size: 123, get createdAt() { reads++; return 1; } };
+  const resolve = service.createAttachmentResolver([file]);
+  const reference = [{ id: 'ref', fileId: 'file' }];
+  assert.deepEqual(resolve(), []);
+  assert.deepEqual(resolve([]), []);
+  assert.equal(reads, 0);
+  assert.equal(resolve(reference)[0].name, 'Plan.pdf');
+  const afterFirst = reads;
+  assert.ok(afterFirst > 0);
+  for (let i = 0; i < 100; i++) assert.equal(resolve(reference)[0].size, 123);
+  assert.equal(reads, afterFirst);
+  const updated = service.createAttachmentResolver([{ ...file, name: 'New.pdf' }]);
+  assert.equal(updated(reference)[0].name, 'New.pdf');
+});
 
 test('native guest file survives normalization, a restart, rename, and picker cache removal', async () => {
   const env = environment();
@@ -238,6 +257,8 @@ for (const platform of ['android', 'web']) {
       t.after(() => { global.indexedDB = original; });
     }
     const env = environment(platform);
+    const { auth } = env.mocks['../config/firebase'];
+    auth.currentUser = { uid: 'account', emailVerified: true };
     const service = env.attachments();
     const draft = platform === 'web'
       ? { id: 'cached', name: 'cached.pdf', size: 3, file: new Blob(['pdf']) }
@@ -254,8 +275,29 @@ for (const platform of ['android', 'web']) {
     assert.deepEqual(await service.getAttachmentCacheState(differentFile), {
       status: 'remote', uri: null, stale: false,
     });
+    service.setAttachmentNetworkAvailable(false);
+    const read = service.ensureLocalAttachment(file);
+    auth.currentUser = { uid: 'another', emailVerified: true };
+    await assert.rejects(read, { attachmentCode: 'auth_required' });
+    for (const user of [auth.currentUser, null, { uid: 'account', emailVerified: false }]) {
+      auth.currentUser = user;
+      assert.equal((await service.getAttachmentCacheState(file, { includeUri: true })).uri, null);
+      await assert.rejects(service.ensureLocalAttachment(file), { attachmentCode: 'auth_required' });
+    }
+    auth.currentUser = { uid: 'account', emailVerified: true };
+    assert.ok((await service.ensureLocalAttachment(file)).openUri);
+    service.releaseAttachmentObjectUrls();
   });
 }
+
+test('native attachment downloads reject insecure URLs and embedded credentials', async () => {
+  const service = environment('android').attachments();
+  for (const url of ['http://example.org/file.pdf', 'https://user:password@example.org/file.pdf']) {
+    for (const source of [{ downloadURL: url }, { localUri: url }]) {
+      await assert.rejects(service.ensureLocalAttachment({ name: 'file.pdf', ...source }), { attachmentCode: 'open_failed' });
+    }
+  }
+});
 
 test('a failed manifest read cannot replace the index with an empty manifest', async () => {
   const env = environment();
@@ -270,6 +312,7 @@ test('a failed manifest read cannot replace the index with an empty manifest', a
 
 test('failed and truncated authorized downloads preserve the usable offline attachment', async () => {
   const env = environment();
+  env.mocks['../config/firebase'].auth.currentUser = { uid: 'account', emailVerified: true };
   let readBytes;
   env.mocks['firebase/storage'] = { ref: (_storage, location) => location, getBytes: () => readBytes() };
   const service = env.attachments();
@@ -308,6 +351,7 @@ test('a failed cloud deletion preserves the offline file, and a successful retry
 
 test('local-only conversion queues cloud cleanup only after local bytes and their index are durable', async () => {
   const env = environment();
+  env.mocks['../config/firebase'].auth.currentUser = { uid: 'account', emailVerified: true };
   const [local] = await env.attachments().storeAttachmentDrafts([nativeDraft(env, 'convert')]);
   const bytes = Buffer.from(env.files.get(local.localUri));
   const file = { ...local, storageMode: 'cloud', storagePath: 'users/account/attachments/file/document.pdf', downloadURL: 'https://example.com/file.pdf' };
@@ -557,6 +601,350 @@ for (const platform of ['web', 'android']) {
     await assert.rejects(reloaded.ensureLocalAttachment(accountFile), { attachmentCode: 'local_missing' });
   });
 }
+
+test('native gallery reads one manifest for ten files and notices a later truncated copy', async t => {
+  const env = environment();
+  const drafts = Array.from({ length: 10 }, (_, i) => nativeDraft(env, 'batch-' + i));
+  const saved = await env.attachments().storeAttachmentDrafts(drafts);
+  const service = env.attachments();
+  const files = service.normalizeAttachmentLibrary(saved);
+  const reads = t.mock.method(env.mocks['@react-native-async-storage/async-storage'], 'getItem');
+  const states = await Promise.all(files.map(file => service.getAttachmentCacheState(file)));
+  assert.ok(states.every(state => state.status === 'local'));
+  assert.equal(reads.mock.callCount(), 1);
+  env.files.set(saved[2].localUri, Buffer.from('cut'));
+  assert.equal((await service.getAttachmentCacheState(files[2])).status, 'missing');
+  await assert.rejects(service.openAttachment(files[2]), { attachmentCode: 'local_missing' });
+  assert.equal(env.shared.length, 0);
+});
+
+test('native picker infers missing sizes and preserves the type in long Unicode names', async () => {
+  const env = environment();
+  const pdf = nativeDraft(env);
+  const longName = 'Конспект📓'.repeat(48) + '.pdf';
+  env.mocks['expo-document-picker'].getDocumentAsync = async () => ({ assets: [
+    { name: longName, mimeType: 'application/octet-stream', uri: pdf.localUri },
+    { name: 'empty.pdf', uri: 'file:///cache/empty.pdf', size: 0 },
+    { mimeType: 'application/pdf', uri: pdf.localUri, size: pdf.size },
+  ] });
+  const service = env.attachments();
+  const { attachments, errors } = await service.pickAttachmentFiles();
+  assert.equal(attachments.length, 2);
+  assert.equal(errors[0].attachmentCode, 'file_read_failed');
+  assert.equal(attachments[0].size, pdf.size);
+  assert.ok(attachments.every(file => file.name.endsWith('.pdf')));
+  const [saved] = await service.storeAttachmentDrafts(attachments);
+  assert.ok(Buffer.byteLength(saved.localUri.split('/').at(-1)) <= 255);
+  assert.match(saved.localUri, /\.pdf$/);
+});
+
+test('native cloud export uses a complete offline copy, repairs truncation online and opens without more reads', async () => {
+  const env = environment();
+  env.mocks['../config/firebase'].auth.currentUser = { uid: 'account', emailVerified: true };
+  const pdf = nativeDraft(env);
+  const bytes = env.files.get(pdf.localUri);
+  const cloud = { id: pdf.id, name: pdf.name, mimeType: pdf.mimeType, size: pdf.size,
+    storagePath: 'users/account/attachments/document/rev/file.pdf', cloudRevision: 5 };
+  let downloads = 0;
+  env.mocks['firebase/storage'] = {
+    ref: (_, path) => path,
+    getBytes: async () => { downloads++; return Uint8Array.from(bytes).buffer; },
+  };
+  let legacyReads = 0;
+  env.fs.readAsStringAsync = async uri => { legacyReads++; return env.files.get(uri).toString('base64'); };
+  env.fs.StorageAccessFramework = {
+    requestDirectoryPermissionsAsync: async () => ({ granted: true, directoryUri: 'content://downloads/' }),
+    createFileAsync: async (directory, name) => directory + name,
+    writeAsStringAsync: env.fs.writeAsStringAsync,
+  };
+  env.mocks['expo-file-system/legacy'] = { ...env.fs };
+  const cached = await env.attachments().cacheAttachmentFromLocalUri(cloud, pdf.localUri, { required: true });
+  const service = env.attachments();
+  const exported = await service.openAttachment(cloud, { download: true });
+  assert.deepEqual(env.files.get(exported.downloadUri), bytes);
+  assert.equal(downloads, 0);
+  assert.equal(legacyReads, 0);
+  env.mocks['expo-file-system'].File.prototype.bytes = async () => { throw new Error('Legacy provider'); };
+  const fallback = await service.openAttachment(cloud, { download: true });
+  assert.deepEqual(env.files.get(fallback.downloadUri), bytes);
+  assert.equal(legacyReads, 1);
+  assert.equal(downloads, 0);
+  env.files.set(cached.localUri, bytes.subarray(0, 1));
+  service.setAttachmentNetworkAvailable(false);
+  await assert.rejects(service.openAttachment(cloud), { attachmentCode: 'offline_missing' });
+  assert.equal(downloads, 0);
+  service.setAttachmentNetworkAvailable(true);
+  const repaired = await service.openAttachment(cloud);
+  assert.deepEqual(env.files.get(repaired.localUri), bytes);
+  service.setAttachmentNetworkAvailable(false);
+  await service.openAttachment(cloud);
+  assert.equal(downloads, 1);
+  assert.equal(env.shared[0][1].type, 'application/pdf');
+});
+
+test('offline picker keeps a signed-in draft on device even if the connection dropped during selection', async () => {
+  const env = environment();
+  const service = env.attachments();
+  const draft = nativeDraft(env);
+  service.setAttachmentNetworkAvailable(false);
+  const [saved] = await service.storeAttachmentDrafts([draft], { userId: 'user', storageMode: 'cloud' });
+  assert.equal(saved.storageMode, 'local');
+  env.files.delete(draft.localUri);
+  const reloaded = env.attachments();
+  const [file] = reloaded.normalizeAttachmentLibrary([saved]);
+  reloaded.setAttachmentNetworkAvailable(false);
+  const prepared = await reloaded.openAttachment(file);
+  assert.equal(env.files.get(prepared.localUri).length, draft.size);
+  reloaded.setAttachmentNetworkAvailable(true);
+  assert.equal((await reloaded.ensureLocalAttachment(file)).storageMode, 'local');
+});
+
+test('web drag-and-drop uploads the same bytes that survive a restart without a URL', async t => {
+  const original = global.indexedDB;
+  global.indexedDB = new IDBFactory();
+  t.after(() => { global.indexedDB = original; });
+  const env = environment('web');
+  env.mocks['../config/firebase'].auth.currentUser = { uid: 'account', emailVerified: true };
+  const transfers = [];
+  env.mocks['firebase/storage'] = {
+    ref: (_, path) => path,
+    uploadBytesResumable: (path, body, metadata) => {
+      transfers.push({ body, metadata });
+      return { on: (_event, _progress, _fail, complete) => complete() };
+    },
+  };
+  const service = env.attachments();
+  const types = ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'zip', 'csv', 'md', 'txt', 'gif'];
+  const uploads = [];
+  for (const ext of types) {
+    const file = new File(['bytes-' + ext], 'файл.' + ext, { type: 'application/octet-stream' });
+    const { attachments, errors } = service.buildAttachmentPickResultFromWebFiles([file]);
+    assert.equal(errors.length, 0, ext);
+    const uploaded = await service.uploadAttachmentDraft(attachments[0], { userId: 'account', skipAuthRefresh: true });
+    assert.equal(transfers.at(-1).body, file);
+    assert.equal(transfers.at(-1).metadata.contentType, service.inferAttachmentMimeType(file.name));
+    assert.equal(transfers.at(-1).metadata.cacheControl, 'private, no-store');
+    assert.equal(uploaded.file, undefined);
+    assert.equal(uploaded.cacheState, 'local');
+    uploads.push(uploaded);
+  }
+  service.releaseAttachmentObjectUrls();
+  const reloaded = env.attachments();
+  reloaded.setAttachmentNetworkAvailable(false);
+  const files = reloaded.normalizeAttachmentLibrary(uploads);
+  for (const [index, file] of files.entries()) {
+    const local = await reloaded.ensureLocalAttachment(file);
+    const response = await fetch(local.openUri);
+    assert.equal(response.headers.get('content-type'), file.mimeType);
+    assert.equal(await response.text(), 'bytes-' + types[index]);
+  }
+  reloaded.releaseAttachmentObjectUrls();
+});
+
+test('web rejects truncated copies before upload or overwriting a good offline file', async t => {
+  const original = global.indexedDB;
+  global.indexedDB = new IDBFactory();
+  t.after(() => { global.indexedDB = original; });
+  const env = environment('web');
+  env.mocks['firebase/storage'] = { ref: (_, path) => path };
+  const service = env.attachments();
+  const draft = { id: 'test', name: 'test.pdf', size: 4, file: new Blob(['data']) };
+  const [saved] = await service.storeAttachmentDrafts([draft]);
+  const cut = new Blob(['x']);
+  await assert.rejects(service.cacheAttachmentFromLocalUri(saved, null, { required: true, sourceBlob: cut }),
+    { attachmentCode: 'cache_unavailable' });
+  await assert.rejects(service.uploadAttachmentDraft({ ...draft, file: cut },
+    { userId: 'account', skipAuthRefresh: true }), { attachmentCode: 'file_read_failed' });
+  const prepared = await service.ensureLocalAttachment(saved);
+  assert.equal(await (await fetch(prepared.openUri)).text(), 'data');
+  service.releaseAttachmentObjectUrls();
+});
+
+test('attachment formats match storage rules, including generic MIME, parameters and platform aliases', () => {
+  const service = environment('web').attachments();
+  const types = {
+    bmp: 'image/bmp', heic: 'image/heic', heif: 'image/heif', gif: 'image/gif', jpeg: 'image/jpeg',
+    jpg: 'image/jpeg', png: 'image/png', webp: 'image/webp', pdf: 'application/pdf',
+    txt: 'text/plain', csv: 'text/csv', md: 'text/markdown', zip: 'application/zip',
+    doc: 'application/msword', xls: 'application/vnd.ms-excel', ppt: 'application/vnd.ms-powerpoint',
+    docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  };
+  const rules = fs.readFileSync(path.resolve(__dirname, '../storage.rules'), 'utf8');
+  for (const [ext, mime] of Object.entries(types)) {
+    const name = 'Конспект.' + ext.toUpperCase();
+    assert.ok(rules.includes("'" + mime + "'"));
+    assert.equal(service.inferAttachmentMimeType(name, 'application/octet-stream'), mime);
+    assert.equal(service.inferAttachmentMimeType(name, mime.toUpperCase() + '; charset=UTF-8'), mime);
+    assert.equal(service.isAttachmentMimeTypeAllowed(name), true);
+    assert.equal(service.normalizeAttachmentDisplayNameForMimeType('Новий', mime), 'Новий.' + (ext === 'jpeg' ? 'jpg' : ext));
+    assert.equal(service.isImageAttachment({ name }), mime.startsWith('image/'));
+  }
+  for (const [name, type, expected] of [
+    ['a.csv', 'application/vnd.ms-excel', 'text/csv'], ['a.md', 'text/plain', 'text/markdown'],
+    ['a.pdf', 'application/x-pdf', 'application/pdf'], ['a.png', 'image/x-png', 'image/png'],
+    ['a.csv', 'text/x-csv', 'text/csv'], ['a.jpg', 'image/pjpeg', 'image/jpeg'],
+  ]) assert.equal(service.inferAttachmentMimeType(name, type), expected);
+  for (const [name, type] of [
+    ['a.exe', 'application/octet-stream'], ['a.constructor', ''], ['a.html', 'text/html'],
+    ['a.svg', 'image/svg+xml'], ['a.pdf', 'text/html'], ['empty.pdf', 'application/pdf'],
+  ]) {
+    const file = new File(name.startsWith('empty') ? [] : ['x'], name, { type });
+    const { attachments, errors } = service.buildAttachmentPickResultFromWebFiles([file]);
+    assert.equal(attachments.length, 0);
+    assert.equal(errors.length, 1);
+  }
+});
+
+test('web photo upload passes the encoded Blob to storage and reopens those exact bytes offline', async t => {
+  const previous = { indexedDB: global.indexedDB, window: global.window, document: global.document };
+  t.after(() => Object.assign(global, previous));
+  global.indexedDB = new IDBFactory();
+  global.window = { Image: class {
+    constructor() { this.naturalWidth = 800; this.naturalHeight = 600; }
+    set src(_value) { queueMicrotask(() => this.onload()); }
+  } };
+  global.document = { createElement: () => ({
+    getContext: () => ({ clearRect() {}, drawImage() {}, getImageData: () => ({ data: [] }) }),
+    toDataURL: () => 'data:image/jpeg;base64,cHJldmlldw==',
+    toBlob: (done, type) => done(new Blob(['encoded'], { type })),
+  }) };
+  const env = environment('web');
+  env.mocks['../config/firebase'].auth.currentUser = { uid: 'account', emailVerified: true };
+  let uploadedBody;
+  env.mocks['firebase/storage'] = {
+    ref: (_, path) => path,
+    uploadBytesResumable: (_path, body) => {
+      uploadedBody = body;
+      return { on: (_event, _progress, _fail, complete) => complete() };
+    },
+  };
+  const service = env.attachments();
+  const file = new File(['private original'], 'photo.png', { type: 'image/png' });
+  const picked = service.buildAttachmentPickResultFromWebFiles([file]);
+  const saved = await service.uploadAttachmentDraft(picked.attachments[0], { userId: 'account', skipAuthRefresh: true });
+  assert.ok(uploadedBody instanceof Blob);
+  assert.equal(await uploadedBody.text(), 'encoded');
+  assert.equal(saved.mimeType, 'image/webp');
+  assert.equal(saved.privacySanitized, true);
+  service.releaseAttachmentObjectUrls();
+  const reloaded = env.attachments();
+  const [record] = reloaded.normalizeAttachmentLibrary([saved]);
+  reloaded.setAttachmentNetworkAvailable(false);
+  const opened = await reloaded.ensureLocalAttachment(record);
+  const cached = await fetch(opened.openUri);
+  assert.equal(await cached.text(), 'encoded');
+  assert.equal(cached.headers.get('content-type'), saved.mimeType);
+  reloaded.releaseAttachmentObjectUrls();
+});
+
+test('Android keeps GIF frames in the photo picker and reads the original file after restart', async () => {
+  const env = environment();
+  const bytes = Buffer.from('GIF89a-frame1-frame2');
+  const uri = 'file:///cache/gallery/animation.gif';
+  env.files.set(uri, bytes);
+  env.mocks['expo-image-picker'] = {
+    requestMediaLibraryPermissionsAsync: async () => ({ granted: true }),
+    launchImageLibraryAsync: async options => {
+      assert.equal(options.quality, 1);
+      assert.equal(options.allowsEditing, false);
+      return { assets: [{ uri, fileName: 'animated.gif', mimeType: 'image/gif', fileSize: bytes.length }] };
+    },
+  };
+  const service = env.attachments();
+  const { attachments } = await service.pickAttachmentPhotos();
+  const [saved] = await service.storeAttachmentDrafts(attachments);
+  env.files.delete(uri);
+  const fresh = env.attachments();
+  fresh.setAttachmentNetworkAvailable(false);
+  const [record] = fresh.normalizeAttachmentLibrary([saved]);
+  const prepared = await fresh.ensureLocalAttachment(record);
+  assert.deepEqual(env.files.get(prepared.localUri), bytes);
+  assert.equal(record.mimeType, 'image/gif');
+});
+
+test('Android binary export handles a full-size ZIP offline without Base64', async () => {
+  const env = environment();
+  const uri = 'file:///cache/archive.zip';
+  const bytes = Buffer.alloc(20 * 1024 * 1024, 0x4a);
+  env.files.set(uri, bytes);
+  env.mocks['expo-file-system/legacy'] = {
+    ...env.fs,
+    StorageAccessFramework: {
+      requestDirectoryPermissionsAsync: async () => ({ granted: true, directoryUri: 'content://downloads/' }),
+      createFileAsync: async (dir, name) => dir + name,
+    },
+  };
+  const service = env.attachments();
+  service.setAttachmentNetworkAvailable(false);
+  const [saved] = await service.storeAttachmentDrafts([{
+    id: 'archive', name: 'archive.zip', size: bytes.length, localUri: uri, mimeType: 'application/zip',
+  }]);
+  const exported = await service.openAttachment(saved, { download: true });
+  assert.equal(exported.downloadUri, 'content://downloads/archive.zip');
+  assert.equal(Buffer.compare(env.files.get(exported.downloadUri), bytes), 0);
+});
+
+test('web picker releases temporary URLs for accepted and rejected files while preserving offline data', async t => {
+  const original = global.indexedDB;
+  global.indexedDB = new IDBFactory();
+  t.after(() => { global.indexedDB = original; });
+  const env = environment('web');
+  const assets = [new File(['hello'], 'notes.txt'), new File(['bad'], 'invalid.exe')].map(file => ({
+    name: file.name, file, uri: URL.createObjectURL(file), size: file.size,
+  }));
+  env.mocks['expo-document-picker'] = { getDocumentAsync: async () => ({ assets }) };
+  const service = env.attachments();
+  const { attachments, errors } = await service.pickAttachmentFiles();
+  assert.equal(attachments.length, 1);
+  assert.equal(errors.length, 1);
+  for (const { uri } of assets) await assert.rejects(fetch(uri));
+  const [saved] = await service.storeAttachmentDrafts(attachments);
+  assert.equal(await (await fetch(saved.localUri)).text(), 'hello');
+  service.releaseAttachmentObjectUrls();
+});
+
+test('real PlanIt PDF, DOCX and XLSX exports survive an offline restart byte for byte on web and iOS', async t => {
+  const original = global.indexedDB;
+  global.indexedDB = new IDBFactory();
+  t.after(() => { global.indexedDB = original; });
+  const web = environment('web');
+  const model = exportsUtil.buildScheduleExport(schedule(), 'uk');
+  const documents = [
+    ['pdf', Buffer.from(await web.mocks['./schedulePdfService'].createSchedulePdfDocument(model)), 'com.adobe.pdf'],
+    ['docx', Buffer.from(await web.exports().createScheduleWordDocument(model), 'base64'), 'org.openxmlformats.wordprocessingml.document'],
+    ['xlsx', Buffer.from(await spreadsheetUtil.createScheduleSpreadsheet(model), 'base64'), 'org.openxmlformats.spreadsheetml.sheet'],
+  ];
+  for (const env of [web, environment('ios')]) {
+    const service = env.attachments();
+    const drafts = documents.map(([ext, bytes]) => {
+      const name = 'Розклад.' + ext;
+      const localUri = 'file:///picker/' + name;
+      const source = env === web ? { file: new File([bytes], name) } : { localUri };
+      if (env !== web) env.files.set(localUri, bytes);
+      return { ...source, name, size: bytes.length, id: ext };
+    });
+    const records = service.normalizeAttachmentLibrary(await service.storeAttachmentDrafts(drafts));
+    service.releaseAttachmentObjectUrls();
+    const restarted = env.attachments();
+    restarted.setAttachmentNetworkAvailable(false);
+    for (const [index, record] of records.entries()) {
+      const [, bytes, uti] = documents[index];
+      if (env === web) {
+        const prepared = await restarted.ensureLocalAttachment(record);
+        const response = await fetch(prepared.openUri);
+        assert.equal(Buffer.compare(Buffer.from(await response.arrayBuffer()), bytes), 0);
+      } else {
+        await restarted.openAttachment(record);
+        const shared = env.shared.at(-1);
+        assert.equal(shared.options.UTI, uti);
+        assert.equal(Buffer.compare(shared.bytes, bytes), 0);
+      }
+    }
+    restarted.releaseAttachmentObjectUrls();
+  }
+});
 
 test('web guest documents survive a service restart with bytes and inferred MIME type', async t => {
   const original = global.indexedDB;
@@ -1698,8 +2086,8 @@ test('mobile document sharing fits the measured form through the export footer',
   assert.deepEqual(sheet().snapPoints, [824]);
 
   await act(async () => {
-    const [header, footer] = tree.root.findAllByType('View').filter(node => node.props.onLayout);
-    header.props.onLayout({ nativeEvent: { layout: { height: 57 } } });
+    const [footer] = tree.root.findAllByType('View').filter(node => node.props.onLayout);
+    sheet().header.props.onLayout({ nativeEvent: { layout: { height: 57 } } });
     footer.props.onLayout({ nativeEvent: { layout: { height: 84 } } });
     scroll.props.onContentSizeChange(390, 615);
   });
@@ -1949,6 +2337,7 @@ test('guest library UI adds, searches, and renames a local PDF without authentic
     '../../../utils/scheduleDisplay': { getScheduleDisplayName: schedule => schedule.name },
     '../../../components/attachments/StagedAttachmentImage': 'Photo', '../../../components/ui/TabSwitcher': 'Tabs',
     '../../../context/ScheduleProvider': {
+      useScheduleSync: () => ({ isOnline: true }),
       useScheduleData: () => React.useContext(Context).data,
       useScheduleActions: () => ({ setData: React.useContext(Context).setData }),
     },
@@ -1980,7 +2369,7 @@ test('guest library UI adds, searches, and renames a local PDF without authentic
 });
 
 for (const screen of ['library', 'attachments']) {
-  for (const mode of ['default', 'local', 'guest']) {
+  for (const mode of ['default', 'local', 'guest', 'offline']) {
     test(`${screen}: ${mode} upload destination is explicit and cloud is the account default`, async t => {
       const env = environment();
       const service = env.attachments();
@@ -1991,7 +2380,8 @@ for (const screen of ['library', 'attachments']) {
         pickAttachmentFiles: async () => ({ attachments: [draft] }),
         storeAttachmentDrafts: async (_drafts, options) => { uploads.push(options); return []; },
       };
-      const common = { ...uiMocks };
+      const useScheduleSync = () => ({ isOnline: mode !== 'offline' });
+      const common = { ...uiMocks, '../../context/ScheduleProvider': { useScheduleSync } };
       let Component, props = {};
       if (screen === 'library') {
         Component = load('src/pages/Settings/components/FileLibraryScreen.jsx', {
@@ -1999,7 +2389,7 @@ for (const screen of ['library', 'attachments']) {
           '../../../layouts/SettingsScreenLayout': 'Layout', '../../../components/ui/SettingsKit/SettingsGroup': 'Group',
           '../../../utils/scheduleDisplay': { getScheduleDisplayName: schedule => schedule.name },
           '../../../components/attachments/StagedAttachmentImage': 'Photo', '../../../components/ui/TabSwitcher': 'Tabs',
-          '../../../context/ScheduleProvider': { useScheduleData: () => ({ global: {}, lang: 'uk', user: userId ? { uid: userId } : null }), useScheduleActions: () => ({ setData() {} }) },
+          '../../../context/ScheduleProvider': { useScheduleSync, useScheduleData: () => ({ global: {}, lang: 'uk', user: userId ? { uid: userId } : null }), useScheduleActions: () => ({ setData() {} }) },
           '../../../context/AttachmentImagePreviewContext': { useAttachmentImagePreview: () => ({}) },
           '../../../context/AppDialogContext': { useAppDialog: () => ({}) },
           '../../../config/themes': { getColors: () => theme }, '../../../utils/i18n': i18n,
@@ -2017,7 +2407,10 @@ for (const screen of ['library', 'attachments']) {
       let tree;
       await act(async () => { tree = create(React.createElement(Component, props)); });
       t.after(async () => act(async () => tree.unmount()));
-      if (userId) {
+      if (mode === 'offline') {
+        assert.ok(tree.root.findAllByType('Text').some(node => node.props.children === i18n.t('attachments.offline_hint', 'uk')));
+        assert.equal(tree.root.findAllByType('Tabs').some(node => node.props.tabs.some(tab => tab.id === 'cloud')), false);
+      } else if (userId) {
         const tabs = tree.root.findAllByType('Tabs').find(node => node.props.tabs.some(tab => tab.id === 'cloud'));
         assert.equal(tabs.props.activeTab, 'cloud');
         if (mode === 'local') await act(async () => tabs.props.onTabPress('local'));
@@ -2038,6 +2431,7 @@ test('simultaneous attachment uploads retain separate progress and block opening
   const uploading = new Promise(resolve => { finish = resolve; });
   const Manager = load('src/components/attachments/AttachmentManager.jsx', {
     ...uiMocks, '../ui/TabSwitcher': 'Tabs', '../../utils/i18n': i18n,
+    '../../context/ScheduleProvider': { useScheduleSync: () => ({ isOnline: true }) },
     '../../utils/haptics': { triggerHaptic() {} },
     '../../context/AttachmentImagePreviewContext': { useAttachmentImagePreview: () => ({}) },
     '../../services/attachmentService': { ...service,
@@ -2117,6 +2511,7 @@ for (const platform of ['android', 'web']) {
       t.after(() => { global.indexedDB = original; });
     }
     const env = environment(platform);
+    env.mocks['../config/firebase'].auth.currentUser = { uid: 'account', emailVerified: true };
     const bytes = Uint8Array.from(Buffer.from('shared-photo-bytes'));
     let downloads = 0;
     let releaseDownload;
@@ -2296,6 +2691,9 @@ test('FileLibraryScreen limits photo preloading to visible slice, blocks double-
     cacheKey: `photo-${index}`, cloudRevision: 1, createdAt: 1000 - index,
   }));
   const loadedIds = [];
+  const downloads = [];
+  const pending = Promise.withResolvers();
+  let isOnline = false;
   let pickerCalls = 0;
   let releasePicker;
   const pickerGate = new Promise(resolve => { releasePicker = resolve; });
@@ -2311,6 +2709,7 @@ test('FileLibraryScreen limits photo preloading to visible slice, blocks double-
     '../../../components/attachments/StagedAttachmentImage': 'Photo',
     '../../../components/ui/TabSwitcher': 'Tabs',
     '../../../context/ScheduleProvider': {
+      useScheduleSync: () => ({ isOnline }),
       useScheduleData: () => React.useContext(Context).data,
       useScheduleActions: () => ({ setData: React.useContext(Context).setData }),
     },
@@ -2323,9 +2722,14 @@ test('FileLibraryScreen limits photo preloading to visible slice, blocks double-
       ...service,
       getAttachmentCacheState: async (file) => {
         loadedIds.push(file.id);
+        if (['photo-0', 'photo-1', 'photo-2'].includes(file.id)) return { status: 'remote' };
         return { status: 'local', uri: `file:///documents/attachments/${file.id}/photo.jpg` };
       },
-      ensureLocalAttachment: async (file) => ({ ...file, localUri: `file:///documents/attachments/${file.id}/photo.jpg` }),
+      ensureLocalAttachment: async (file) => {
+        downloads.push(file.id);
+        await pending.promise;
+        return { ...file, localUri: `file:///documents/attachments/${file.id}/photo.jpg` };
+      },
       pickAttachmentFiles: async () => {
         pickerCalls += 1;
         await pickerGate;
@@ -2352,6 +2756,16 @@ test('FileLibraryScreen limits photo preloading to visible slice, blocks double-
   // Only the first 30 visible photos are preloaded, not all 35.
   assert.equal(loadedIds.length, 30);
   assert.equal(loadedIds.includes('photo-34'), false);
+  assert.equal(downloads.length, 0);
+  const rows = () => tree.root.findAllByType('Text').map(node => String(node.props.children));
+  assert.ok(rows().some(text => text.includes(i18n.t('attachments.available_offline', 'en'))));
+  assert.ok(rows().some(text => text.includes(i18n.t('attachments.unavailable_offline', 'en'))));
+  isOnline = true;
+  await act(async () => tree.update(React.createElement(Harness)));
+  assert.equal(downloads.length, 2);
+  assert.ok(tree.root.findAllByType('Photo').some(node => node.props.uri?.includes('photo-29')));
+  await act(async () => pending.resolve());
+  assert.equal(downloads.length, 3);
 
   // Rapid double-tap on add button invokes picker only once and disables the button while active.
   const filesButton = () => tree.root.findAllByType('Button').find(button => button.props.accessibilityLabel === i18n.t('settings.files.add_files', 'en'));

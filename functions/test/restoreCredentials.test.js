@@ -12,7 +12,7 @@ import {
 import { isoCBOR } from '@simplewebauthn/server/helpers';
 
 import website from '../src/website.generated.cjs';
-import { getClientIp } from '../src/httpUtils.js';
+import { getClientIp, guardAccountRequest, hasValidSessionTime } from '../src/httpUtils.js';
 
 const source = fs.readFileSync(new URL('../src/restoreCredentials.js', import.meta.url), 'utf8');
 const RP_ID = 'planitflow.com';
@@ -94,6 +94,8 @@ const loadEndpoint = (project = 'planitflow-dev', signingCerts) => {
     console: { error: () => {} },
     createHash,
     getClientIp,
+    guardAccountRequest,
+    hasValidSessionTime,
     website,
     getAuth: () => auth,
     getFirestore: () => db,
@@ -123,12 +125,25 @@ const loadEndpoint = (project = 'planitflow-dev', signingCerts) => {
     await handler({
       method: 'POST',
       body,
+      rawBody: Buffer.from(JSON.stringify(body)),
+      headers: { 'content-type': 'application/json' },
       get: (name) => (name === 'Authorization' && token ? `Bearer ${token}` : undefined),
     }, response);
     return response;
   };
   return { call, db, users, claims };
 };
+
+test('oversized restore requests and bursts are rejected before writing challenges', async () => {
+  const endpoint = loadEndpoint();
+  const action = 'authenticationOptions';
+  assert.equal((await endpoint.call({ action, padding: 'x'.repeat(32768) })).statusCode, 413);
+  for (let i = 0; i < 40; i++) {
+    assert.equal((await endpoint.call({ action: 'invalid' })).statusCode, 400);
+  }
+  assert.equal((await endpoint.call({ action })).statusCode, 429);
+  assert.equal(endpoint.db.docs.size, 2);
+});
 
 const createAuthenticator = (signingOrigin = DEV_ORIGIN) => {
   const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
@@ -348,6 +363,14 @@ test('revoked devices, expired credentials, and session resets prevent device re
   const user = endpoint.users.get('user-1');
   user.tokensValidAfterTime = new Date((credential.enrolledAuthTime + 1) * 1000).toUTCString();
   assert.equal((await restore(endpoint, authenticator)).statusCode, 401);
+});
+
+test('a custom sign-in without its original authentication time cannot enroll a restore key', async () => {
+  const endpoint = loadEndpoint();
+  endpoint.claims.set('user-1', { firebase: { sign_in_provider: 'custom' } });
+  const result = await endpoint.call({ action: 'registrationOptions' }, 'token-user-1');
+  assert.equal(result.statusCode, 401);
+  assert.equal(endpoint.db.docs.size, 2);
 });
 
 test('restore enrollment preserves the original session date and respects the account cutoff', async () => {

@@ -40,6 +40,7 @@ import themes from "../../../../../config/themes";
 import { CONTROL_HEIGHT, RADIUS, SPACE } from "../../../../../config/uiTokens";
 import { getSettingsColumnStyle } from "../../../../../config/layoutMetrics";
 import { getIconComponent } from "../../../../../config/subjectIcons";
+import { useBottomSheetSurface } from "../../../../../context/BottomSheetSurfaceContext";
 import { useScheduleData } from "../../../../../context/ScheduleProvider";
 import { useAppDialog } from "../../../../../context/AppDialogContext";
 import { t, formatText as interpolate } from "../../../../../utils/i18n";
@@ -66,7 +67,7 @@ export default function LessonEditorMainScreen({
   themeColors,
   scrollOffsetRef,
   split,
-  changesOverlay,
+  changesBarHeight = 0,
   onDelete,
   selectedSubjectId,
   currentSubject,
@@ -123,6 +124,9 @@ export default function LessonEditorMainScreen({
   const reminderRequestId = useRef(0);
   useEffect(() => () => { reminderRequestId.current += 1; }, [selectedSubjectId]);
   const insets = useSafeAreaInsets();
+  const { keyboardOpen } = useBottomSheetSurface();
+  const footerInset = keyboardOpen ? 0 : changesBarHeight;
+  const iosSettings = Platform.OS === 'ios';
   const [expandedField, setExpandedField] = useState(null);
   // The web ScrollView ignores contentOffset, so returning from a nested screen scrolls back once the form has laid out.
   const scrollRef = useRef(null);
@@ -377,8 +381,10 @@ export default function LessonEditorMainScreen({
     ? gradients.find(item => item.id === currentSubject?.colorGradient) : null;
   const cardColor = themes.accentColors[currentSubject?.color] || currentSubject?.color || themes.accentColors.grey;
   const scrollContent = [styles.scrollContent, getSettingsColumnStyle(split), {
-    paddingBottom: Math.max(changesOverlay ? 104 : 24, insets.bottom + 16),
+    paddingBottom: footerInset ? footerInset + SPACE.lg : Math.max(SPACE.xl, insets.bottom + SPACE.lg),
   }];
+  const scrollStyle = [styles.content, footerInset > 0 && { marginBottom: -footerInset }];
+  const scrollIndicatorInsets = footerInset ? { bottom: footerInset } : undefined;
   const subjectSettings = (
     <SettingsGroup
       title={t('common.subject', lang)}
@@ -408,7 +414,8 @@ export default function LessonEditorMainScreen({
     return (
       <SheetScrollView
         underHeader
-        style={styles.content}
+        style={scrollStyle}
+        scrollIndicatorInsets={scrollIndicatorInsets}
         contentContainerStyle={scrollContent}
         keyboardShouldPersistTaps="handled"
         nestedScrollEnabled
@@ -650,32 +657,35 @@ export default function LessonEditorMainScreen({
       title={t('common.class_type', lang)}
       showScopeToggle={isEditing} scope={scopes.type} onScopeChange={(scope) => onScopeChange('type', scope)}
     >
-      <TextInput
-        accessibilityLabel={t('common.class_type', lang)}
-        valuePosition="below"
-        value={getScopedValue('type', 'type') || ''}
-        onChangeText={value => onScopedFieldChange('type', 'type', value)}
-        autoCorrect={false}
-        placeholder={t('schedule.lesson_editor.placeholder_type', lang)}
-        placeholderTextColor={themeColors.textColor3}
-        style={[styles.fieldInput, styles.typeInput, { backgroundColor: themeColors.backgroundColor, borderColor: themeColors.borderColor }]}
-      />
-      <View style={[styles.reminderChoiceGrid, styles.typeChoices]}>
-        {CLASS_TYPE_KEYS.map((key) => {
-          const label = t(`schedule.lesson_types.${key}`, lang);
-          const selected = (getScopedValue('type', 'type') || '') === label;
-          return (
-            <SelectionButton key={key} accessibilityRole="radio" accessibilityLabel={label}
-              accessibilityState={{ checked: selected }} aria-checked={selected}
-              onPress={() => { triggerHaptic("selection"); onScopedFieldChange('type', 'type', selected ? '' : label); }}
-              style={[styles.reminderChoice, {
-                backgroundColor: selected ? themeColors.accentColor : themeColors.backgroundColor,
-                borderColor: selected ? themeColors.accentColor : themeColors.borderColor,
-              }]}>
-              <Text style={[styles.reminderChoiceText, { color: selected ? themeColors.textOnAccent : themeColors.textColor }]}>{label}</Text>
-            </SelectionButton>
-          );
-        })}
+      <View>
+        <TextInput
+          accessibilityLabel={t('common.class_type', lang)}
+          valuePosition="below"
+          value={getScopedValue('type', 'type') || ''}
+          onChangeText={value => onScopedFieldChange('type', 'type', value)}
+          autoCorrect={false}
+          placeholder={t('schedule.lesson_editor.placeholder_type', lang)}
+          placeholderTextColor={themeColors.textColor3}
+          style={[styles.fieldInput, styles.typeInput, { backgroundColor: themeColors.backgroundColor, borderColor: themeColors.borderColor }]}
+        />
+        <View style={[styles.reminderChoiceGrid, styles.typeChoices]}>
+          {CLASS_TYPE_KEYS.map((key) => {
+            const label = t(`schedule.lesson_types.${key}`, lang);
+            const selected = (getScopedValue('type', 'type') || '') === label;
+            return (
+              <SelectionButton key={key} accessibilityRole="radio" accessibilityLabel={label}
+                accessibilityState={{ checked: selected }} aria-checked={selected}
+                onPress={() => { triggerHaptic("selection"); onScopedFieldChange('type', 'type', selected ? '' : label); }}
+                style={[styles.reminderChoice, iosSettings && styles.typeChoice, {
+                  backgroundColor: selected ? themeColors.accentColor : themeColors.backgroundColor,
+                  borderColor: selected ? themeColors.accentColor : themeColors.borderColor,
+                }]}>
+                <Text style={[styles.reminderChoiceText, styles.typeChoiceLabel,
+                  { color: selected ? themeColors.textOnAccent : themeColors.textColor }]}>{label}</Text>
+              </SelectionButton>
+            );
+          })}
+        </View>
       </View>
     </SettingsGroup>
   );
@@ -684,9 +694,9 @@ export default function LessonEditorMainScreen({
     <SettingsGroup
       themeColors={themeColors}
       title={t('schedule.main_screen.people', lang)}
-      showScopeToggle={isEditing} scope={scopes.people} onScopeChange={(scope) => onScopeChange('people', scope)} onAdd={teachersArr.length ? () => setActivePicker('teacher', teachersArr.length) : undefined}
+      showScopeToggle={isEditing} scope={scopes.people} onScopeChange={(scope) => onScopeChange('people', scope)} onAdd={!iosSettings && teachersArr.length ? () => setActivePicker('teacher', teachersArr.length) : undefined}
     >
-      {teachersArr.length === 0 ? (
+      {teachersArr.length === 0 && !iosSettings ? (
          <AppButton
            variant="ghost"
            icon={Plus}
@@ -719,6 +729,11 @@ export default function LessonEditorMainScreen({
               );
           })
       )}
+      {iosSettings && <SettingsRow label={t('schedule.lesson_editor.add_teacher', lang)} icon={Plus} showCaret={false}
+        themeColors={themeColors} skipHaptic onPress={() => {
+          triggerHaptic('open');
+          setActivePicker('teacher', teachersArr.length);
+        }} />}
     </SettingsGroup>
   );
 
@@ -726,9 +741,9 @@ export default function LessonEditorMainScreen({
     <SettingsGroup
       themeColors={themeColors}
       title={t('schedule.main_screen.materials', lang)}
-      showScopeToggle={isEditing} scope={scopes.materials} onScopeChange={(scope) => onScopeChange('materials', scope)} onAdd={linksArr.length ? () => setActivePicker('link', linksArr.length) : undefined}
+      showScopeToggle={isEditing} scope={scopes.materials} onScopeChange={(scope) => onScopeChange('materials', scope)} onAdd={!iosSettings && linksArr.length ? () => setActivePicker('link', linksArr.length) : undefined}
     >
-      {linksArr.length === 0 ? (
+      {linksArr.length === 0 && !iosSettings ? (
          <AppButton
            variant="ghost"
            icon={Plus}
@@ -761,6 +776,11 @@ export default function LessonEditorMainScreen({
               );
           })
       )}
+      {iosSettings && <SettingsRow label={t('schedule.lesson_editor.add_link', lang)} icon={Plus} showCaret={false}
+        themeColors={themeColors} skipHaptic onPress={() => {
+          triggerHaptic('open');
+          setActivePicker('link', linksArr.length);
+        }} />}
     </SettingsGroup>
   );
 
@@ -903,7 +923,8 @@ export default function LessonEditorMainScreen({
     <SheetScrollView
       ref={scrollRef}
       underHeader
-      style={styles.content}
+      style={scrollStyle}
+      scrollIndicatorInsets={scrollIndicatorInsets}
       contentContainerStyle={scrollContent}
       keyboardShouldPersistTaps="handled"
       nestedScrollEnabled
@@ -980,6 +1001,8 @@ const styles = StyleSheet.create({
   fieldInput: { minHeight: 48, borderWidth: 1, borderRadius: RADIUS.control, paddingHorizontal: 12, fontSize: 16 },
   typeInput: { margin: 12 },
   typeChoices: { paddingHorizontal: 12, paddingBottom: 12 },
+  typeChoice: { flexBasis: '46%', flexGrow: 1, paddingVertical: 8 },
+  typeChoiceLabel: { textAlign: 'center' },
   recurrenceHelp: {
     fontSize: 13,
     lineHeight: 18,

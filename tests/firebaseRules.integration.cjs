@@ -9,6 +9,7 @@ const { ref, uploadBytes, getBytes, getMetadata, deleteObject } = require('fireb
 let environment;
 const context = (uid = 'owner', verified = true, authAge = 0) => environment.authenticatedContext(uid, {
   email_verified: verified,
+  firebase: { sign_in_provider: 'password' },
   auth_time: Math.floor(Date.now() / 1000) - authAge,
 });
 const scheduleRef = db => doc(db, 'users/owner/schedules/schedule');
@@ -46,12 +47,17 @@ test('a stale schedule version cannot overwrite the committed cloud draft', asyn
 
 test('widget push metadata stays private and cannot revive a revoked installation', async () => {
   const db = context().firestore();
+  await environment.withSecurityRulesDisabled(admin =>
+    setDoc(doc(admin.firestore(), 'account_security/owner'), { minAuthTime: Math.floor(Date.now() / 1000) - 60 }));
   const location = 'users/owner/devices/installation_1234567890';
   const now = Timestamp.now();
   const registration = {
     status: 'active', name: 'Phone', platform: 'android', brand: 'Brand', model: 'Model',
     createdAt: now, lastLogin: now, lastSeenAt: now,
     widgetPushToken: 'native-fcm-token', widgetScheduleId: 'schedule',
+    expoPushToken: 'expo-token', language: 'uk', pushTokenPlatform: 'android',
+    pushPermissionStatus: 'granted', pushTokenUpdatedAt: now, pushTokenError: null,
+    lastIpAddress: '192.0.2.1', lastIpUpdatedAt: now, lastLoginNotificationAt: now,
   };
   await assertSucceeds(setDoc(doc(db, location), registration));
   const other = context('other').firestore();
@@ -61,8 +67,19 @@ test('widget push metadata stays private and cannot revive a revoked installatio
   await assertFails(updateDoc(doc(db, location), { lastSyncTime: now }));
   await assertSucceeds(updateDoc(doc(db, location), { lastSyncTime: serverTimestamp() }));
   await assertFails(updateDoc(doc(db, location), { lastSyncTime: deleteField() }));
-  await assertSucceeds(updateDoc(doc(db, location), { status: 'revoked', revokedAt: now, revokedReason: 'user' }));
+  await assertFails(updateDoc(doc(db, location), { status: 'revoked', revokedAt: now, revokedReason: 'user' }));
+  await assertSucceeds(setDoc(doc(db, location), { status: 'revoked', revokedAt: serverTimestamp(), revokedReason: 'user' }));
   await assertFails(updateDoc(doc(db, location), { widgetPushToken: 'replacement' }));
+  const restored = environment.authenticatedContext('owner', {
+    email_verified: true, firebase: { sign_in_provider: 'custom' },
+    auth_time: now.seconds, restoreAuthTime: now.seconds,
+  });
+  const reactivate = { ...registration, revokedAt: deleteField(), revokedReason: deleteField() };
+  await assertFails(updateDoc(doc(db, location), reactivate));
+  await environment.withSecurityRulesDisabled(admin =>
+    updateDoc(doc(admin.firestore(), location), { revokedAt: Timestamp.fromMillis(Date.now() - 10_000) }));
+  await assertFails(updateDoc(doc(restored.firestore(), location), reactivate));
+  await assertSucceeds(updateDoc(doc(context().firestore(), location), reactivate));
 });
 
 test('file metadata and deferred deletion intent commit together and reject stale overwrites', async () => {
@@ -150,6 +167,33 @@ test('the account session cutoff applies to Firestore and Storage without blocki
   await assertFails(updateDoc(doc(fresh.firestore(), notice.path), { minAuthTime: 0 }));
 });
 
+test('restored sessions need the original sign-in time for private data and cannot authorize deletion', async () => {
+  const now = Math.floor(Date.now() / 1000);
+  const owner = context();
+  const location = 'users/owner/attachments/file/document.pdf';
+  await setDoc(scheduleRef(owner.firestore()), schedule());
+  await uploadBytes(ref(owner.storage(), location), Uint8Array.of(1), {
+    contentType: 'application/pdf', cacheControl: 'private, no-store',
+  });
+  await environment.withSecurityRulesDisabled(admin =>
+    setDoc(doc(admin.firestore(), 'account_security/owner'), { minAuthTime: now - 60 }));
+  const restored = claims => environment.authenticatedContext('owner', {
+    email_verified: true, auth_time: now, firebase: { sign_in_provider: 'custom' }, ...claims,
+  });
+  for (const claims of [{}, { restoreAuthTime: now - 61 }, { restoreAuthTime: String(now) }]) {
+    const denied = restored(claims);
+    await assertFails(getDoc(scheduleRef(denied.firestore())));
+    await assertFails(setDoc(scheduleRef(denied.firestore()), schedule(2)));
+    await assertFails(getBytes(ref(denied.storage(), location)));
+    await assertFails(deleteObject(ref(denied.storage(), location)));
+    await assertFails(setDoc(doc(denied.firestore(), 'deleted_accounts/owner'), { requestedAt: serverTimestamp() }));
+  }
+  const valid = restored({ restoreAuthTime: now - 60 });
+  await assertSucceeds(getDoc(scheduleRef(valid.firestore())));
+  await assertSucceeds(getBytes(ref(valid.storage(), location)));
+  await assertFails(setDoc(doc(valid.firestore(), 'deleted_accounts/owner'), { requestedAt: serverTimestamp() }));
+});
+
 test('active schedules are kept until a trusted deletion retention clock has elapsed', async () => {
   const owner = context().firestore();
   const record = scheduleRef(owner);
@@ -211,9 +255,10 @@ test('attachment bytes are private and unsupported uploads are rejected', async 
   }
   await assertFails(uploadBytes(ref(owner, 'users/owner/attachments/file/program.exe'), new Uint8Array([1]), { contentType: 'application/x-msdownload' }));
   await assertFails(uploadBytes(ref(owner, 'users/owner/attachments/file/page.html'), new Uint8Array([1]), { contentType: 'text/html' }));
+  await assertFails(uploadBytes(ref(owner, 'users/owner/attachments/file/empty.pdf'), new Uint8Array(), { contentType: 'application/pdf' }));
 });
 
-test('public shares are immutable, expire, and cannot reveal another owner share list', async () => {
+test('existing legacy shares remain readable until expiry or revocation', async () => {
   const db = context().firestore();
   const share = {
     id: 'PUBLICSHARE123456', ownerId: 'owner', ownerName: 'Owner', scheduleName: 'Public schedule',
@@ -221,7 +266,8 @@ test('public shares are immutable, expire, and cannot reveal another owner share
     createdAt: Date.now(), expiresAt: Timestamp.fromMillis(Date.now() + 86400000), isActive: true,
   };
   const location = `shared_schedules/${share.id}`;
-  await assertSucceeds(setDoc(doc(db, location), share));
+  await assertFails(setDoc(doc(db, location), share));
+  await environment.withSecurityRulesDisabled(admin => setDoc(doc(admin.firestore(), location), share));
   const anonymous = environment.unauthenticatedContext().firestore();
   await assertSucceeds(getDoc(doc(anonymous, location)));
   await assertFails(updateDoc(doc(db, location), { scheduleName: 'Replaced share' }));
@@ -248,7 +294,7 @@ test('public shares are immutable, expire, and cannot reveal another owner share
   await assertSucceeds(deleteDoc(doc(db, location)));
 });
 
-test('public previews expose the projection and cannot see owner metadata', async () => {
+test('new shares require a long code and an atomic public projection without owner metadata', async () => {
   const owner = context().firestore();
   const anonymous = environment.unauthenticatedContext().firestore();
   const code = 'Q'.repeat(26);
@@ -259,10 +305,25 @@ test('public previews expose the projection and cannot see owner metadata', asyn
   };
   const privatePath = `shared_schedules/${code}`;
   const publicPath = `public_shared_schedules/${code}`;
+  const privateShare = { ...publicShare, ownerId: 'owner', ownerName: 'Test account', createdAt: Date.now() };
+  await assertFails(setDoc(doc(owner, privatePath), privateShare));
+  await assertFails(setDoc(doc(owner, privatePath), { ...privateShare, publicProjection: false }));
+  await assertFails(setDoc(doc(owner, privatePath), { ...privateShare, publicProjection: true }));
+  await assertFails(setDoc(doc(owner, publicPath), publicShare));
+
+  const shortCode = 'SHORTCODE';
+  const shortBatch = writeBatch(owner);
+  shortBatch.set(doc(owner, `shared_schedules/${shortCode}`), { ...privateShare, id: shortCode, publicProjection: true });
+  shortBatch.set(doc(owner, `public_shared_schedules/${shortCode}`), { ...publicShare, id: shortCode });
+  await assertFails(shortBatch.commit());
+
+  const exposedOwnerBatch = writeBatch(owner);
+  exposedOwnerBatch.set(doc(owner, privatePath), { ...privateShare, publicProjection: true });
+  exposedOwnerBatch.set(doc(owner, publicPath), { ...publicShare, ownerId: privateShare.ownerId });
+  await assertFails(exposedOwnerBatch.commit());
+
   const batch = writeBatch(owner);
-  batch.set(doc(owner, privatePath), {
-    ...publicShare, ownerId: 'owner', ownerName: 'Test account', createdAt: Date.now(), publicProjection: true,
-  });
+  batch.set(doc(owner, privatePath), { ...privateShare, publicProjection: true });
   batch.set(doc(owner, publicPath), publicShare);
   await assertSucceeds(batch.commit());
   await assertFails(getDoc(doc(anonymous, privatePath)));
@@ -270,4 +331,5 @@ test('public previews expose the projection and cannot see owner metadata', asyn
   assert.deepEqual(projection.data(), publicShare);
   await assertSucceeds(deleteDoc(doc(owner, privatePath)));
   await assertFails(getDoc(doc(anonymous, publicPath)));
+  await assertFails(setDoc(doc(owner, privatePath), { ...privateShare, publicProjection: true }));
 });

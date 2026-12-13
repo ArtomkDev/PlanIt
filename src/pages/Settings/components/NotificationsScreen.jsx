@@ -16,7 +16,13 @@ import SettingsRow from "../../../components/ui/SettingsKit/SettingsRow";
 import { useScheduleActions, useScheduleData } from "../../../context/ScheduleProvider";
 import useAppTheme from "../../../hooks/useAppTheme";
 import useNotificationAccess from "../../../hooks/useNotificationAccess";
-import { DAILY_SUMMARY_DAYS, DEFAULT_DAILY_SUMMARY, NOTIFICATION_TYPES } from "../../../config/notificationTypes";
+import {
+  DAILY_SUMMARY_DAYS,
+  DEFAULT_DAILY_SUMMARY,
+  LOCAL_NOTIFICATION_HORIZON_DAYS,
+  MAX_LOCAL_NOTIFICATIONS,
+  NOTIFICATION_TYPES,
+} from "../../../config/notificationTypes";
 import { RADIUS, TYPE } from "../../../config/uiTokens";
 import {
   areNotificationPreferencesEqual,
@@ -251,6 +257,14 @@ export default function NotificationsScreen() {
         )}
       </SettingsGroup>
 
+      {!isWeb && schedule && (remindersEnabled || summaryEnabled) && (
+        <Text style={[styles.footnote, styles.localFootnote, { color: themeColors.textColor2 }]}>
+          {t("settings.notifications.local_scope_hint", lang)}{" "}
+          {t("settings.notifications.local_limit_hint", lang, { count: MAX_LOCAL_NOTIFICATIONS })}{" "}
+          {t("settings.notifications.local_refresh_hint", lang, { count: LOCAL_NOTIFICATION_HORIZON_DAYS })}
+        </Text>
+      )}
+
       {user && (
         <SettingsGroup title={t("settings.notifications.account_section", lang)} themeColors={themeColors}>
           {switchRow(NOTIFICATION_TYPES.ACCOUNT_LOGIN, {
@@ -323,5 +337,8 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     paddingHorizontal: 4,
     marginTop: 4,
+  },
+  localFootnote: {
+    marginBottom: 16,
   },
 });

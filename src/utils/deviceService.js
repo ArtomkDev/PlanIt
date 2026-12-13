@@ -10,13 +10,12 @@ import {
   writeBatch,
   deleteField,
   serverTimestamp,
-  Timestamp,
 } from "firebase/firestore";
 import { db, auth } from "../config/firebase";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Device from "expo-device";
 import { AppState, Platform } from "react-native";
-import * as Crypto from "expo-crypto";
+import { randomUUID } from "expo-crypto";
 import { signOut } from "firebase/auth";
 import {
   createLoginNotification,
@@ -25,7 +24,7 @@ import {
   syncDevicePushRegistration,
 } from "../services/notificationService";
 import { hasEnabledNotificationType } from "./notificationPreferences";
-import { timestampToMs } from "./scheduleTime";
+import { getDeviceActivity, getDevicePresentation } from "./devicePresentation";
 
 import { normalizeLanguage } from "./i18n";
 import { getDevicePrefs } from "./storage";
@@ -41,7 +40,9 @@ const INSTALLATION_ID_STORAGE_KEY = "planit_installation_id_v1";
 const INSTALLATION_ID_RE = /^[a-zA-Z0-9_-]{16,96}$/;
 const DEVICE_INACTIVITY_EXPIRY_MS = 180 * 24 * 60 * 60 * 1000;
 const DEVICE_WRITE_BATCH_LIMIT = 450;
+const LOGOUT_REVOCATION_TIMEOUT_MS = 3500;
 let installationIdPromise = null;
+let signingOutUser = null;
 
 export const DEVICE_STATUS = Object.freeze({
   ACTIVE: "active",
@@ -49,31 +50,13 @@ export const DEVICE_STATUS = Object.freeze({
   EXPIRED: "expired",
 });
 
-const createDeviceRevocationPatch = (
+const revokedDeviceRecord = (
   reason = "user",
   status = DEVICE_STATUS.REVOKED
 ) => ({
   status,
   revokedAt: serverTimestamp(),
   revokedReason: reason,
-  expoPushToken: deleteField(),
-  widgetPushToken: deleteField(),
-  widgetScheduleId: deleteField(),
-  pushPermissionStatus: deleteField(),
-  pushTokenPlatform: deleteField(),
-  pushTokenUpdatedAt: deleteField(),
-  pushTokenError: deleteField(),
-  lastIpAddress: deleteField(),
-  lastIpUpdatedAt: deleteField(),
-  lastSyncTime: deleteField(),
-  name: deleteField(),
-  platform: deleteField(),
-  brand: deleteField(),
-  model: deleteField(),
-  createdAt: deleteField(),
-  lastLogin: deleteField(),
-  lastSeenAt: deleteField(),
-  lastLoginNotificationAt: deleteField(),
 });
 
 const revokeDeviceRefsInChunks = async (
@@ -86,7 +69,7 @@ const revokeDeviceRefsInChunks = async (
     deviceRefs
       .slice(offset, offset + DEVICE_WRITE_BATCH_LIMIT)
       .forEach((deviceRef) => {
-        batch.set(deviceRef, createDeviceRevocationPatch(reason, status), { merge: true });
+        batch.set(deviceRef, revokedDeviceRecord(reason, status));
       });
     await batch.commit();
   }
@@ -99,11 +82,7 @@ const expireInactiveDevices = async (devicesSnap, currentDeviceId, nowMs = Date.
     if (deviceSnap.id === currentDeviceId) return;
     const device = deviceSnap.data() || {};
     if ((device.status || DEVICE_STATUS.ACTIVE) !== DEVICE_STATUS.ACTIVE) return;
-    const lastActivityAt = Math.max(
-      timestampToMs(device.lastSeenAt) || 0,
-      timestampToMs(device.lastLogin) || 0,
-      timestampToMs(device.lastSyncTime) || 0,
-    );
+    const lastActivityAt = getDeviceActivity(device);
     if (lastActivityAt <= 0 || nowMs - lastActivityAt < DEVICE_INACTIVITY_EXPIRY_MS) return;
 
     staleDevices.push(deviceSnap);
@@ -120,30 +99,25 @@ export function setIgnoreDeviceRemoval(status) {
   isAccountBeingDeleted = status;
 }
 
-const createInstallationId = async () => {
-  if (typeof Crypto.randomUUID === "function") {
-    return Crypto.randomUUID();
-  }
-
-  const entropy = `${Date.now()}-${Math.random()}-${Platform.OS}-${Device.modelName || "device"}`;
-  const digest = await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, entropy);
-  return `installation_${digest.slice(0, 48)}`;
-};
-
 const loadOrCreateInstallationId = async () => {
   const stored = await AsyncStorage.getItem(INSTALLATION_ID_STORAGE_KEY);
   if (stored && INSTALLATION_ID_RE.test(stored)) return stored;
 
-  const installationId = await createInstallationId();
-  try {
-    await AsyncStorage.setItem(INSTALLATION_ID_STORAGE_KEY, installationId);
-  } catch (error) {}
-  return installationId;
+  const installationId = randomUUID();
+  await AsyncStorage.setItem(INSTALLATION_ID_STORAGE_KEY, installationId);
+  const persisted = await AsyncStorage.getItem(INSTALLATION_ID_STORAGE_KEY);
+  if (!persisted || !INSTALLATION_ID_RE.test(persisted)) {
+    throw new Error("Could not persist the installation ID.");
+  }
+  return persisted;
 };
 
 export async function getDeviceId() {
   if (!installationIdPromise) {
-    installationIdPromise = loadOrCreateInstallationId().catch((error) => {
+    const loading = Platform.OS === "web" && globalThis.navigator?.locks?.request
+      ? navigator.locks.request(INSTALLATION_ID_STORAGE_KEY, loadOrCreateInstallationId)
+      : loadOrCreateInstallationId();
+    installationIdPromise = loading.catch((error) => {
       installationIdPromise = null;
       throw error;
     });
@@ -165,11 +139,14 @@ export function getDeviceInfo() {
       model: "Browser",
     };
   }
+  const modelName = Device.modelName?.trim();
+  const genericAppleModel = Platform.OS === "ios" && (!modelName || /^(iPhone|iPad|iPod|Unknown)$/i.test(modelName));
+  const model = genericAppleModel ? Device.modelId || modelName : modelName;
   return {
-    name: boundedText(Device.deviceName, "Unknown Device", 512),
-    platform: boundedText(Device.osName, "Unknown", 40),
+    name: boundedText(model, "Unknown Device", 120),
+    platform: boundedText(Device.osName, Platform.OS === "ios" ? "iOS" : "Android", 40),
     brand: boundedText(Device.brand, "Unknown", 80),
-    model: boundedText(Device.modelName, "Unknown", 120),
+    model: boundedText(model, "Unknown", 120),
   };
 }
 
@@ -205,51 +182,83 @@ export async function getPublicIpAddress() {
   }
 }
 
+const revokedSessionError = (deviceId) => Object.assign(
+  new Error("This device session has been revoked."),
+  { code: "device/revoked", deviceId },
+);
+
 export async function registerDevice(userId, options = {}) {
-  if (!userId) return;
+  const currentUser = auth.currentUser;
+  const isCurrent = () => auth.currentUser === currentUser && currentUser !== signingOutUser
+    && !isAccountBeingDeleted && (options.isCurrentSession?.() ?? true);
+  if (!userId || currentUser?.uid !== userId || !isCurrent()) return;
 
   const deviceId = await getDeviceId();
   const ref = doc(db, "users", userId, "devices", deviceId);
   const existingSnap = await getDoc(ref);
-  const existingData = existingSnap.exists() ? existingSnap.data() || {} : {};
+  const existingData = existingSnap.data() || {};
   const existingStatus = existingData.status || DEVICE_STATUS.ACTIVE;
   const isBlocked = existingStatus === DEVICE_STATUS.REVOKED
     || existingStatus === DEVICE_STATUS.EXPIRED;
 
   if (isBlocked && options.allowReactivation !== true) {
-    const error = new Error("This device session has been revoked.");
-    error.code = "device/revoked";
-    error.deviceId = deviceId;
-    throw error;
+    throw revokedSessionError(deviceId);
   }
 
   const deviceInfo = getDeviceInfo();
-  const now = Timestamp.now();
   const ipAddress = await getPublicIpAddress();
+  if (!isCurrent()) return;
   const shouldCreateLoginNotification = options.createLoginNotification === true;
   const notificationContext = await getUserNotificationContext(userId);
   const notificationPreferences = notificationContext.notificationPreferences || {};
   const devicePrefs = await getDevicePrefs();
   const language = normalizeLanguage(devicePrefs?.language || options.lang || notificationContext.language);
+  if (!isCurrent()) return;
   const shouldRequestPushPermissions = options.requestNotificationPermissions === true
     || (
       options.requestNotificationPermissions !== false
       && Platform.OS !== "web"
       && hasEnabledNotificationType(notificationPreferences)
     );
-  let loginNotificationAt = null;
   const pushRegistration = await getCurrentDevicePushRegistration({
     request: shouldRequestPushPermissions,
   });
 
+  if (!isCurrent()) return;
+  await runTransaction(db, async (transaction) => {
+    const snapshot = await transaction.get(ref);
+    if (!isCurrent()) return;
+    const device = snapshot.data() || {};
+    // A revocation during permission prompts or a transaction retry wins over this sign-in.
+    if (device.status && device.status !== DEVICE_STATUS.ACTIVE
+      && (!isBlocked || !device.revokedAt?.isEqual(existingData.revokedAt))) {
+      throw revokedSessionError(deviceId);
+    }
+    const now = serverTimestamp();
+    const update = {
+      ...deviceInfo,
+      ...pushRegistration,
+      language,
+      status: DEVICE_STATUS.ACTIVE,
+      lastSeenAt: now,
+      lastIpAddress: ipAddress,
+      lastIpUpdatedAt: now,
+      revokedAt: deleteField(),
+      revokedReason: deleteField(),
+    };
+    if (!device.createdAt) update.createdAt = now;
+    if (!device.lastLogin || shouldCreateLoginNotification) update.lastLogin = now;
+    transaction.set(ref, update, { merge: true });
+  });
+
+  if (!isCurrent()) return;
   if (shouldCreateLoginNotification) {
     try {
       await createLoginNotification(userId, {
         deviceId,
-        deviceName: deviceInfo.name,
+        deviceName: getDevicePresentation(deviceInfo, language).title,
         platform: deviceInfo.platform,
         ipAddress,
-        createdAt: now,
         lang: language,
         notificationPreferences,
         sourceExpoPushToken: pushRegistration?.expoPushToken,
@@ -258,37 +267,13 @@ export async function registerDevice(userId, options = {}) {
           model: deviceInfo.model || null,
         },
       });
-      loginNotificationAt = now;
+      if (isCurrent()) await updateDoc(ref, { lastLoginNotificationAt: serverTimestamp() });
     } catch (error) {
       console.error(error);
     }
   }
 
-  const deviceUpdate = {
-    ...deviceInfo,
-    language,
-    status: DEVICE_STATUS.ACTIVE,
-    lastLogin: now,
-    lastSeenAt: now,
-    lastIpAddress: ipAddress,
-    lastIpUpdatedAt: now,
-    revokedAt: deleteField(),
-    revokedReason: deleteField(),
-  };
-
-  if (!existingSnap.exists() || !existingData.createdAt) {
-    deviceUpdate.createdAt = now;
-  }
-
-  if (loginNotificationAt) {
-    deviceUpdate.lastLoginNotificationAt = loginNotificationAt;
-  }
-
-  if (pushRegistration) {
-    Object.assign(deviceUpdate, pushRegistration);
-  }
-  
-  await setDoc(ref, deviceUpdate, { merge: true });
+  if (!isCurrent()) return;
   const devicesRef = collection(db, "users", userId, "devices");
   try {
     await expireInactiveDevices(await getDocs(devicesRef), deviceId);
@@ -296,8 +281,7 @@ export async function registerDevice(userId, options = {}) {
     // Attempt email-change revocation even if the inactivity scan failed.
   }
 
-  const currentUser = auth.currentUser;
-  if (currentUser) {
+  if (isCurrent()) {
     try {
       const userRef = doc(db, "users", userId);
       const userSnap = await getDoc(userRef);
@@ -306,11 +290,12 @@ export async function registerDevice(userId, options = {}) {
         const userData = userSnap.data();
 
         if (
-          userData.pendingEmail
+          isCurrent() && userData.pendingEmail
           && currentUser.email
           && String(userData.pendingEmail).toLowerCase() === currentUser.email.toLowerCase()
         ) {
           const currentDevicesSnap = await getDocs(devicesRef);
+          if (!isCurrent()) return;
           const otherActiveDeviceRefs = currentDevicesSnap.docs
             .filter((deviceSnap) => (
               deviceSnap.id !== deviceId
@@ -353,7 +338,7 @@ export async function listenForDeviceRemoval(userId, onRemoved) {
   const deviceId = await getDeviceId();
   const ref = doc(db, "users", userId, "devices", deviceId);
   let active = true;
-  const isCurrentSession = () => active && auth.currentUser === user;
+  const isCurrentSession = () => active && auth.currentUser === user && signingOutUser !== user;
   const handleRemoval = () => {
     if (isCurrentSession() && !isAccountBeingDeleted) onRemoved();
   };
@@ -465,12 +450,16 @@ export async function listenForDeviceRemoval(userId, onRemoved) {
     { includeMetadataChanges: true },
     async (snapshot) => {
       if (!isCurrentSession() || snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites) return;
-      const minAuthTime = snapshot.data()?.minAuthTime;
+      const minAuthTime = snapshot.data()?.minAuthTime ?? 0;
       if (!Number.isInteger(minAuthTime)) return;
       try {
         const { claims } = await user.getIdTokenResult();
-        const authTime = claims.auth_time;
-        if (authTime < minAuthTime || (claims.restoreAuthTime ?? authTime) < minAuthTime) handleRemoval();
+        const { auth_time: authTime, restoreAuthTime, firebase } = claims;
+        const restored = firebase?.sign_in_provider === 'custom' || restoreAuthTime !== undefined;
+        if (!Number.isInteger(authTime) || authTime < minAuthTime
+          || (restored && (!Number.isInteger(restoreAuthTime) || restoreAuthTime < minAuthTime))) {
+          handleRemoval();
+        }
       } catch (error) {
         if (ENDED_AUTH_SESSION_CODES.has(error?.code)) handleRemoval();
       }
@@ -495,34 +484,77 @@ export async function getDevices(userId) {
   const devicesRef = collection(db, "users", userId, "devices");
   const snap = await getDocs(devicesRef);
   return snap.docs
-    .map((d) => ({ id: d.id, ...d.data() }))
+    .map((d) => ({ ...d.data(), id: d.id }))
     .filter((device) => (device.status || DEVICE_STATUS.ACTIVE) === DEVICE_STATUS.ACTIVE);
 }
 
+async function revokeDevice(user, deviceId, reason) {
+  const ref = doc(db, "users", user.uid, "devices", deviceId);
+  await runTransaction(db, async (transaction) => {
+    const snapshot = await transaction.get(ref);
+    if (auth.currentUser !== user || !snapshot.exists()) return;
+    if (reason === "logout" && signingOutUser !== user) return;
+    if ((snapshot.data().status || DEVICE_STATUS.ACTIVE) === DEVICE_STATUS.ACTIVE) {
+      transaction.set(ref, revokedDeviceRecord(reason));
+    }
+  });
+}
+
 export async function removeDevice(userId, deviceId) {
-  if (!userId || !deviceId) return;
-  const ref = doc(db, "users", userId, "devices", deviceId);
-  await setDoc(ref, createDeviceRevocationPatch("user"), { merge: true });
+  const user = auth.currentUser;
+  if (!userId || user?.uid !== userId || !deviceId || deviceId === (await getDeviceId())) {
+    throw new Error("Invalid device session.");
+  }
+  await revokeDevice(user, deviceId, "user");
+}
+
+export async function signOutCurrentDevice(userId) {
+  const user = auth.currentUser;
+  if (!userId || user?.uid !== userId || signingOutUser === user) return false;
+  signingOutUser = user;
+  let timeout;
+  try {
+    try {
+      await Promise.race([
+        getDeviceId().then((id) => revokeDevice(user, id, "logout")),
+        new Promise((resolve) => { timeout = setTimeout(resolve, LOGOUT_REVOCATION_TIMEOUT_MS); }),
+      ]);
+    } catch (error) {
+      // Local logout must remain available if Firestore is unreachable.
+      if (error?.code !== "unavailable") console.error(error);
+    }
+    if (auth.currentUser !== user) return !auth.currentUser;
+    await signOut(auth);
+    return true;
+  } finally {
+    clearTimeout(timeout);
+    if (signingOutUser === user) signingOutUser = null;
+  }
 }
 
 export async function revokeAllDeviceSessions(userId) {
   const user = auth.currentUser;
-  const projectId = process.env.EXPO_PUBLIC_FIREBASE_PROJECT_ID;
-  if (!user || user.uid !== userId || !/^[a-z][a-z0-9-]+$/.test(projectId || '')) {
-    throw new Error('Session revocation is unavailable.');
+  if (!user || user.uid !== userId) throw new Error('The active session changed.');
+  const projectId = auth.app.options.projectId?.trim();
+  if (!/^[a-z][a-z0-9-]+$/.test(projectId || '')) {
+    throw Object.assign(new Error('Session revocation is unavailable.'), { code: 'device/service-unavailable' });
   }
   const token = await user.getIdToken();
   if (auth.currentUser !== user) throw new Error('The active session changed.');
 
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 12_000);
+  const timeout = setTimeout(() => controller.abort(), 35_000);
   try {
     const response = await fetch(`https://europe-west1-${projectId}.cloudfunctions.net/revokeAccountSessions`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}` },
       signal: controller.signal,
     });
-    if (!response.ok) throw new Error('Could not revoke account sessions.');
+    if (response.status !== 204) {
+      throw Object.assign(new Error('Could not revoke account sessions.'), {
+        code: response.status === 401 ? 'device/sign-in-required' : 'device/service-unavailable',
+      });
+    }
     if (auth.currentUser === user) await signOut(auth);
   } finally {
     clearTimeout(timeout);

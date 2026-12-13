@@ -8,7 +8,7 @@ import { useNavigation, useNavigationState } from '@react-navigation/native';
 import { SafeAreaInsetsContext, useSafeAreaInsets } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-import AutoSaveManager from '../services/AutoSaveManager';
+import NetworkStatusToast from '../components/NetworkStatusToast';
 import { useScheduleActions, useScheduleData, useScheduleSync } from '../context/ScheduleProvider';
 import useAppTheme from '../hooks/useAppTheme';
 import useGuestSignIn, { GuestSignInContext } from '../hooks/useGuestSignIn';
@@ -276,6 +276,8 @@ export default function MainLayout({ guest, onExitGuest, pendingShareSchedule, o
               )}
             </MainStack.Navigator>
           </View>
+          {/* Inside the content area so the capsule starts below a top ad banner instead of covering it. */}
+          <NetworkStatusToast />
         </View>
       </SafeAreaInsetsContext.Provider>
 
@@ -328,8 +330,6 @@ export default function MainLayout({ guest, onExitGuest, pendingShareSchedule, o
         </Animated.View>
       )}
 
-      <AutoSaveManager />
-      
       {!guest && user?.uid && (
         <MigrationModal userId={user.uid} />
       )}

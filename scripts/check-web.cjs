@@ -32,6 +32,14 @@ async function checkExport(origin) {
   assert.equal(release.origin, WEB_APP_URL);
   assert.equal(release.buildId, digest(JSON.stringify(release.files)));
   const html = fs.readFileSync(path.join(output, 'index.html'), 'utf8');
+  const policy = hosting.headers.flatMap(rule => rule.headers)
+    .find(header => header.key === 'Content-Security-Policy').value;
+  const scripts = policy.split(';').map(value => value.trim()).find(value => value.startsWith('script-src '));
+  for (const [, attributes, script] of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)) {
+    if (/\bsrc=/.test(attributes)) continue;
+    const hash = createHash('sha256').update(script.replace(/\r\n?/g, '\n')).digest('base64');
+    assert.ok(scripts.split(/\s+/).includes(`'sha256-${hash}'`), 'The exported inline script is not authorized by the Hosting CSP.');
+  }
   assert.match(html, /<meta name="robots" content="noindex"/);
   const head = html.split('</head>')[0];
   assert.match(head, /<meta property="og:title" content="[^"]+"/);
@@ -68,17 +76,37 @@ async function checkExport(origin) {
       assert.equal(response.status, status, `${pathname}: HTTP status`);
       return response;
     };
+    const appRoutes = ['/', '/index.html', '/auth', '/password-reset', '/password-reset/', '/settings/about', '/share/DEPLOYTEST123'];
+    const responses = await Promise.all(appRoutes.map(async route => [route, await get(route)]));
+    const expectedCsp = policy.split(';').map(value => value.trim());
+    const headerErrors = [];
+    for (const [route, response] of responses) {
+      const cache = response.headers.get('cache-control');
+      const expectedCache = /^\/(auth|password-reset|share)(\/|$)/.test(route) ? 'no-store' : 'no-cache';
+      if (!(cache ?? '').split(',').some(value => value.trim() === expectedCache)) {
+        headerErrors.push(`${route}: cache-control expected ${expectedCache}, received ${cache ?? '(missing)'}`);
+      }
+      const csp = response.headers.get('content-security-policy');
+      if (new URL(origin).protocol === 'https:' && !response.headers.has('strict-transport-security')) {
+        headerErrors.push(`${route}: missing strict-transport-security`);
+      }
+      const directives = (csp ?? '').split(';').map(directive => directive.trim());
+      if (!expectedCsp.every(directive => directives.includes(directive))) {
+        headerErrors.push(`${route}: content-security-policy expected ${expectedCsp.join('; ')}, received ${csp ?? '(missing)'}`);
+      }
+      const robots = response.headers.get('x-robots-tag');
+      if (!/\bnoindex\b/.test(robots ?? '')) {
+        headerErrors.push(`${route}: x-robots-tag expected noindex, received ${robots ?? '(missing)'}`);
+      }
+    }
+    if (headerErrors.length) throw new Error(`Hosting route headers:\n${headerErrors.join('\n')}`);
     const published = await (await get('/release.json')).json();
     assert.equal(published.buildId, release.buildId, 'Published release differs from local build.');
     const preview = await fetch(socialImage, { signal: AbortSignal.timeout(30000) });
     assert.equal(preview.status, 200, 'Social preview image must be publicly accessible.');
     assert.match(preview.headers.get('content-type'), /^image\/png\b/);
     await preview.body.cancel();
-    for (const route of ['/', '/auth', '/password-reset', '/settings/about', '/share/DEPLOYTEST123']) {
-      const response = await get(route);
-      assert.match(response.headers.get('cache-control'), route === '/password-reset' ? /no-store/ : /no-cache/);
-      assert.match(response.headers.get('content-security-policy'), /frame-ancestors 'none'/);
-      assert.match(response.headers.get('x-robots-tag'), /noindex/);
+    for (const [route, response] of responses) {
       assert.equal(digest(Buffer.from(await response.arrayBuffer())), release.files['index.html'], `${route}: SPA shell`);
     }
     for (const file of Object.keys(release.files)) {

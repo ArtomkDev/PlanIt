@@ -115,22 +115,53 @@ const native = { View: 'View', Text: 'Text', ScrollView: 'Scroll', TouchableOpac
   Platform: { OS: 'web' }, StyleSheet: { create: value => value, hairlineWidth: 1 }, Linking: { openURL: async () => {} }, useWindowDimensions: () => ({ width: 390 }),
   AppState: { addEventListener: () => ({ remove() {} }) } };
 
+function motionMocks(calls = {}) {
+  calls.animations ??= [];
+  const animate = kind => (toValue, config) => { calls.animations.push({ kind, toValue, ...config }); return toValue; };
+  return {
+    'react-native-reanimated': {
+      __esModule: true, default: { View: 'AnimatedView' }, Easing: { out: x => x, cubic: 1 }, runOnJS: fn => fn,
+      useSharedValue: initial => React.useState(() => ({ value: initial }))[0],
+      useAnimatedStyle: style => ({ get transform() { return style().transform; } }),
+      withTiming: animate('timing'), withSpring: animate('spring'),
+    },
+    'react-native-gesture-handler': {
+      Gesture: { Pan: () => {
+        const handlers = {};
+        const chain = new Proxy({}, { get: (_, key) => key === 'handlers' ? handlers : value => { handlers[key] = value; return chain; } });
+        return chain;
+      } },
+      GestureDetector: ({ gesture, children }) => { calls.gesture = gesture.handlers; return children; },
+    },
+  };
+}
+
 async function mountScreen(t, options = {}) {
   const listeners = [], appListeners = [], added = [], selected = [];
   const navigation = [], guestStarts = [], preferences = [];
-  const legalReads = [], legalWrites = [];
+  const legalReads = [], legalWrites = [], openedUrls = [];
   let pending = options.pending || null;
   let tree;
   const state = { lang: 'en', user: null, guest: false, isLoading: false, ...options.state };
   const screen = load('src/pages/Schedule/SharedScheduleScreen.jsx', {
     '../../components/ui/AppButton': 'Button',
-    'react-native': { ...native, Platform: { OS: options.platform || 'web' }, AppState: { addEventListener: (_type, listener) => { appListeners.push(listener); return { remove() {} }; } } },
+    './IconButton': 'Button',
+    ...motionMocks(),
+    'react-native': {
+      ...native,
+      Platform: { OS: options.platform || 'web', select: values => values[options.platform || 'web'] ?? values.default },
+      Animated: { Value: class { setValue() {} } },
+      AppState: { addEventListener: (_type, listener) => { appListeners.push(listener); return { remove() {} }; } },
+      Linking: { openURL: async url => { openedUrls.push(url); await options.openURL?.(url); } },
+    },
     '@react-navigation/native': { useFocusEffect: callback => React.useEffect(callback, [callback]) },
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) },
     'expo-status-bar': { StatusBar: 'StatusBar' },
     'expo-crypto': crypto,
     'phosphor-react-native': { CaretDown: 'Icon', CaretUp: 'Icon', DownloadSimple: 'Icon', ArrowLeft: 'Icon', Moon: 'Icon', Sun: 'Icon' },
     '../../components/ui/PlanItWordmark': 'Wordmark',
+    '../../components/ui/EdgeGradientScrim': { __esModule: true, default: 'EdgeScrim', HEADER_FADE_EXTENT: 48 },
+    '../../components/ui/ScrollEdgeBackground': 'ScrollEdge',
     './PlanItWordmark': { WEBSITE_ACCENT_DARK: '#000' },
     './AppGlass': {
       __esModule: true,
@@ -144,6 +175,7 @@ async function mountScreen(t, options = {}) {
     },
     '../../context/ScheduleProvider': {
       useScheduleData: () => state,
+      useOptionalScheduleData: () => state,
       useScheduleActions: () => ({ setSignedOutPreferences: value => preferences.push(value), addSchedule: async (copy, config) => {
         const owner = state.user?.uid || state.guest;
         added.push({ copy, config }); await options.persist?.();
@@ -151,9 +183,12 @@ async function mountScreen(t, options = {}) {
       } }),
     },
     '../../hooks/useAppTheme': () => ({ colors: {}, colorScheme: 'light' }),
+    '../../hooks/useReducedMotionPreference': () => true,
+    '../../utils/haptics': { triggerHaptic() {} },
     '../../components/ui/MorphingLoader': 'Loader',
     '../../components/schedule/SharedSchedulePreview': 'Preview',
     '../../services/shareService': {
+      createSharedScheduleLink: serviceHarness().service.createSharedScheduleLink,
       fetchSharedSchedule: async () => options.fetch ? options.fetch() : payload(),
       readSharedScheduleImport: async () => pending,
       prepareSharedScheduleImport: async (code, changes = {}) => (pending = { code, copyId: pending?.copyId || 'copy-id', ...pending, ...changes }),
@@ -174,7 +209,7 @@ async function mountScreen(t, options = {}) {
   t.after(async () => act(async () => tree.unmount()));
   const emit = async (value = { ...payload(), expiresAt: Date.now() + 3600000 }) => act(async () => listeners.at(-1).next(value));
   const save = () => tree.root.findAllByType('Button').find(node => node.props.accessibilityLabel === 'Save a separate copy');
-  return { tree, added, selected, listeners, state, emit, save, appListeners, navigation, guestStarts, legalReads, legalWrites, preferences, pending: () => pending,
+  return { tree, added, selected, listeners, state, emit, save, appListeners, navigation, guestStarts, legalReads, legalWrites, openedUrls, preferences, pending: () => pending,
     update: async code => act(async () => tree.update(render(code))) };
 }
 
@@ -195,14 +230,73 @@ test('signed-out visitors read the schedule without creating a guest session or 
   assert.equal(env.tree.root.findAllByType('Preview').length, 0);
 });
 
+test('signed-out web visitors can open a report draft containing only the canonical share link', async t => {
+  const env = await mountScreen(t);
+  const button = label => env.tree.root.findAllByType('Button')
+    .find(node => node.props.children?.props?.children === label);
+  assert.equal(button('Report this schedule'), undefined);
+  await env.emit();
+  assert.equal(button('Report this schedule').props.accessibilityState.expanded, false);
+  await act(async () => button('Report this schedule').props.onPress());
+
+  const mail = new URL(button('Open email app').props.href);
+  assert.equal(mail.protocol, 'mailto:');
+  assert.equal(mail.pathname, 'planit.app.support@gmail.com');
+  assert.equal(mail.searchParams.get('subject'), 'PlanIt · Shared schedule report');
+  assert.equal(mail.searchParams.get('body'), 'https://app.planitflow.com/share/SHARED123');
+  assert.deepEqual(env.added, []);
+  assert.deepEqual(env.guestStarts, []);
+  assert.deepEqual(env.openedUrls, []);
+
+  await env.update('OTHER123');
+  await env.emit();
+  assert.equal(button('Report this schedule').props.accessibilityState.expanded, false);
+  assert.equal(button('Open email app'), undefined);
+});
+
+test('on iOS the shared schedule scrolls beneath a faded header and save bar', async t => {
+  const env = await mountScreen(t, { platform: 'ios', state: { guest: true } });
+  await env.emit();
+  const flatten = style => Object.assign({}, ...[style].flat(Infinity).filter(Boolean));
+  const [top] = env.tree.root.findAllByType('EdgeScrim');
+  assert.deepEqual([top.props.edge, top.props.intensity], ['top', 'header']);
+  assert.equal(env.tree.root.findByType('ScrollEdge').props.edge, 'bottom');
+  const footer = env.tree.root.findByType('ScrollEdge').parent;
+  await act(async () => footer.props.onLayout({ nativeEvent: { layout: { height: 80.2 } } }));
+  const content = flatten(env.tree.root.findAllByType('Scroll')[0].props.contentContainerStyle);
+  assert.deepEqual([content.paddingTop, content.paddingBottom], [64 + 24, 32 + 81], 'content clears the header and the save bar');
+});
+
+test('iOS reporting retains the address and link if the mail app cannot open', async t => {
+  const env = await mountScreen(t, {
+    platform: 'ios', state: { guest: true, lang: 'uk' },
+    openURL: () => { throw new Error('No mail app'); },
+  });
+  const button = label => env.tree.root.findAllByType('Button')
+    .find(node => node.props.children?.props?.children === label);
+  await env.emit();
+  await act(async () => button('Поскаржитися на розклад').props.onPress());
+  await act(async () => button('Відкрити пошту').props.onPress());
+
+  assert.equal(new URL(env.openedUrls[0]).searchParams.get('subject'), 'PlanIt · Скарга на поширений розклад');
+  const messages = env.tree.root.findAllByType('Text').map(node => node.props);
+  for (const text of ['planit.app.support@gmail.com', 'https://app.planitflow.com/share/SHARED123']) {
+    assert.ok(messages.some(item => item.children === text && item.selectable));
+  }
+  assert.ok(messages.some(item => item.accessibilityRole === 'alert' && item.children === 'Не вдалося відкрити пошту. Скопіюйте адресу й посилання.'));
+});
+
 test('signed-out visitors switch theme and language from the preview header', async t => {
   const env = await mountScreen(t);
   const button = label => env.tree.root.findAllByType('Button').find(node => node.props.accessibilityLabel === label);
+  const languageTab = label => env.tree.root.findAllByType('WeekButton').find(node => node.props.accessibilityRole === 'tab' && node.props.accessibilityLabel === label);
   await act(async () => button('Switch to dark theme').props.onPress());
-  await act(async () => button('Switch language to Українська').props.onPress());
+  assert.equal(languageTab('English').props.accessibilityState.selected, true);
+  await act(async () => languageTab('Switch language to Українська').props.onPress());
   env.state.lang = 'uk';
   await env.update('SHARED123');
-  await act(async () => button('Змінити мову на English').props.onPress());
+  assert.equal(languageTab('Українська').props.accessibilityState.selected, true);
+  await act(async () => languageTab('Змінити мову на English').props.onPress());
   assert.deepEqual(env.preferences, [{ theme: ['dark', 'blue'] }, { language: 'uk' }, { language: 'en' }]);
 });
 
@@ -210,6 +304,7 @@ for (const state of [{ user: { uid: 'existing-user' } }, { guest: true }]) {
   test(`${state.guest ? 'guest' : 'account'} sessions keep appearance in Settings instead of the preview header`, async t => {
     const env = await mountScreen(t, { state });
     assert.equal(env.tree.root.findAllByType('Button').some(node => /theme|language/.test(node.props.accessibilityLabel || '')), false);
+    assert.equal(env.tree.root.findAllByType('WeekButton').some(node => node.props.accessibilityRole === 'tab'), false);
   });
 }
 

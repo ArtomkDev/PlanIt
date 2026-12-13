@@ -10,6 +10,7 @@ const firestorePath = path.resolve(__dirname, '../src/config/firestore.js');
 const makeFakes = (initialDocuments = []) => {
   const documents = new Map(initialDocuments.map(({ path: documentPath, data }) => [documentPath, data]));
   const storageObjects = new Set();
+  const commits = [];
   const snapshotListeners = new Map();
   let transactionFailure = null;
   let afterCollectionRead = null;
@@ -55,6 +56,7 @@ const makeFakes = (initialDocuments = []) => {
       },
     };
     const result = await operation(transaction);
+    commits.push(...staged);
     staged.forEach(({ reference, value, options, deleted }) => {
       if (deleted) {
         documents.delete(reference.path);
@@ -69,6 +71,7 @@ const makeFakes = (initialDocuments = []) => {
 
   return {
     documents,
+    commits,
     storageObjects,
     storageApi: {
       ref: (_storage, location) => location,
@@ -90,7 +93,7 @@ const makeFakes = (initialDocuments = []) => {
         },
       }));
     },
-    emitCollection(collectionPath, items, metadata = {}) {
+    emitCollection(collectionPath, items, metadata = {}, changes = []) {
       const key = `collection:${collectionPath}`;
       const docs = items.map(({ id, data }) => ({
         id,
@@ -99,6 +102,7 @@ const makeFakes = (initialDocuments = []) => {
       }));
       (snapshotListeners.get(key) || []).forEach(({ next }) => next({
         docs,
+        docChanges: () => changes.map(change => ({ ...change, doc: docs[change.newIndex] })),
         empty: docs.length === 0,
         metadata: {
           fromCache: false,
@@ -185,7 +189,7 @@ const loadFirestore = (fakes) => {
     ['../services/accountDeletionService', { deleteAllUserCloudData: async () => ({}) }],
     ['../utils/analytics/crashlytics', { logCrashlyticsError: () => {} }],
     ['../utils/deviceService', { getDeviceId: async () => 'device-1' }],
-    ['../utils/scheduleDataFingerprint', { getScheduleDataFingerprint: JSON.stringify }],
+    ['../utils/scheduleDataFingerprint', require('../src/utils/scheduleDataFingerprint.js')],
   ]);
   const originalRequire = testModule.require.bind(testModule);
   testModule.require = (request) => (
@@ -296,7 +300,7 @@ test('an open third device applies realtime snapshots in server order', async ()
   fakes.emitCollection('users/user-live/schedules', [{
     id: 'main',
     data: { version: 12, lastModified: 120, name: 'Conflict choice' },
-  }]);
+  }], {}, [{ type: 'modified', oldIndex: 0, newIndex: 0 }]);
   await flushAsyncWork();
   assert.deepEqual(events, ['start:11']);
 
@@ -309,6 +313,40 @@ test('an open third device applies realtime snapshots in server order', async ()
     'end:12',
   ]);
   unsubscribe();
+});
+
+test('realtime updates decode only changed documents and preserve previous deliveries', async () => {
+  const fakes = makeFakes();
+  const firestore = loadFirestore(fakes);
+  const deliveries = [];
+  const errors = [];
+  const unsubscribe = firestore.subscribeToSchedule('delta', (data, cached, meta) => {
+    deliveries.push({ data, cached, meta });
+  }, error => errors.push(error));
+  const path = 'users/delta/schedules';
+  const item = id => ({ id, data: { name: id, version: 1, lastModified: 10 } });
+  fakes.emitDocument('users/delta/global/settings', { version: 1, lastModified: 10 });
+  fakes.emitCollection(path, [item('a'), item('b'), item('c')], { fromCache: true });
+  const untouched = { id: 'b', data: { get name() { throw new Error('Unexpected document decode'); } } };
+  fakes.emitCollection(path, [item('a'), untouched, item('c')]);
+  fakes.emitCollection(path, [untouched, { id: 'c', data: { name: 'edited', version: 2, lastModified: 20 } }, item('d')], {}, [
+    { type: 'removed', oldIndex: 0, newIndex: -1 },
+    { type: 'modified', oldIndex: 1, newIndex: 1 },
+    { type: 'added', oldIndex: -1, newIndex: 2 },
+  ]);
+  fakes.emitDocument('users/delta/global/settings', { version: 2, lastModified: 20 });
+  await flushAsyncWork(6);
+  unsubscribe();
+  assert.deepEqual(errors, []);
+  assert.equal(deliveries.length, 4);
+  const [cached, confirmed, changed, settings] = deliveries;
+  assert.equal(cached.cached, true);
+  assert.equal(confirmed.meta.hasDataChanged, false);
+  assert.equal(confirmed.data.schedules, cached.data.schedules);
+  assert.deepEqual(cached.data.schedules.map(row => row.name), ['a', 'b', 'c']);
+  assert.deepEqual(changed.data.schedules.map(row => row.name), ['b', 'edited', 'd']);
+  assert.equal(changed.data.schedules[0], cached.data.schedules[1]);
+  assert.equal(settings.data.schedules, changed.data.schedules);
 });
 
 test('server acknowledgement is delivered after a pending snapshot with identical data', async () => {
@@ -384,6 +422,42 @@ test('transaction increments the authoritative version and acknowledges only aft
     fakes.documents.get('users/user-1/schedules/schedule-1').schedule[0].week1[0].subjectId,
     'math',
   );
+});
+
+test('a task edit uploads only the changed list and version fields while acknowledging the whole schedule', async () => {
+  const path = 'users/patch/schedules/main';
+  const initial = {
+    version: 3, lastModified: 100, name: 'School',
+    tasks: [{ id: 'homework', text: 'Read', completed: false }],
+    subjects: [{ id: 'math', name: 'Math' }],
+    schedule: [{ week1: [{ subjectId: 'math' }] }],
+  };
+  const fakes = makeFakes([{ path, data: initial }]);
+  const firestore = loadFirestore(fakes);
+  const edited = { ...structuredClone(initial), id: 'main', baseVersion: 3, lastSynced: 100 };
+  edited.tasks[0].completed = true;
+  const result = await firestore.saveSchedule('patch', { schedules: [edited] }, true);
+  assert.equal(fakes.commits.length, 1);
+  const [write] = fakes.commits;
+  assert.equal(write.options.merge, true);
+  assert.deepEqual(Object.keys(write.value).sort(), ['lastModified', 'tasks', 'version']);
+  assert.deepEqual(fakes.documents.get(path), { ...initial, tasks: edited.tasks, version: 4, lastModified: result.committedAt });
+  assert.deepEqual(result.schedules[0].schedule, initial.schedule);
+  assert.equal(result.schedules[0].lastSynced, result.committedAt);
+});
+
+test('removing a field or using a literal dotted key preserves document replacement semantics', async () => {
+  const path = 'users/replace/schedules/main';
+  for (const extra of [{}, { 'detail.key': 'updated', color: 'blue' }]) {
+    const fakes = makeFakes([{ path, data: { version: 1, lastModified: 10, color: 'blue' } }]);
+    const firestore = loadFirestore(fakes);
+    await firestore.saveSchedule('replace', { schedules: [{ id: 'main', version: 1, lastModified: 20, ...extra }] });
+    assert.equal(fakes.commits[0].options, undefined);
+    const stored = fakes.documents.get(path);
+    assert.equal(stored.color, extra.color);
+    assert.equal(stored['detail.key'], extra['detail.key']);
+    assert.equal(stored.version, 2);
+  }
 });
 
 test('stale device cannot overwrite a newer cloud version', async () => {

@@ -1,4 +1,4 @@
-import { getScheduleDataFingerprint } from './scheduleDataFingerprint';
+import { getScheduleDataFingerprint, hasScheduleDataChanged } from './scheduleDataFingerprint';
 import { assignScheduleId } from './scheduleIdentity';
 import { getScheduleDisplayName } from './scheduleDisplay';
 import { t } from './i18n';
@@ -20,11 +20,8 @@ const withoutSyncMetadata = (entity = {}) => {
   return result;
 };
 
-const contentChanged = (left, right) => (
-  left !== right && (
-    getScheduleDataFingerprint(withoutSyncMetadata(left)) !==
-    getScheduleDataFingerprint(withoutSyncMetadata(right))
-  )
+export const hasSyncContentChanged = (left, right) => (
+  left !== right && hasScheduleDataChanged(withoutSyncMetadata(left), withoutSyncMetadata(right))
 );
 
 export const nextLogicalTimestamp = (entity = {}, now = Date.now()) => (
@@ -60,7 +57,7 @@ const markEntityDirty = (previous, next, now) => {
       lastSynced: 0,
     };
   }
-  if (!contentChanged(previous, next)) return next;
+  if (!hasSyncContentChanged(previous, next)) return next;
   return {
     ...next,
     version: Number(previous.version) || Number(next.version) || 1,
@@ -131,19 +128,24 @@ const getBaseVersion = (entity) => (
 );
 
 const getCleanDivergenceReason = (local, cloud) => {
-  if (!contentChanged(local, cloud)) return null;
-
   const localVersion = getVersion(local);
   const cloudVersion = getVersion(cloud);
+  if (cloudVersion > localVersion || !hasSyncContentChanged(local, cloud)) return null;
 
   // Older builds acknowledged local data before Firestore confirmed the write.
   // That can leave a "clean" local entity whose content never reached the
   // cloud. Equal versions with different content are therefore never safe to
   // auto-resolve, and neither is a cloud version behind the local one.
-  if (cloudVersion === localVersion) return 'same-version-divergence';
-  if (cloudVersion < localVersion) return 'cloud-version-behind';
-  return null;
+  return cloudVersion === localVersion ? 'same-version-divergence' : 'cloud-version-behind';
 };
+
+// At equal versions the content was already checked for divergence. Preserve
+// object identity when a snapshot only changed a different document.
+const reuseCleanEntity = (local, cloud) => (
+  getVersion(local) === getVersion(cloud)
+  && [...SYNC_META_KEYS].every(key => local[key] === cloud[key])
+    ? local : cloud
+);
 
 const makeRemoteMissingTombstone = (local) => ({
   id: local.id,
@@ -208,7 +210,7 @@ export const resolveSyncConflict = (localData, cloudData) => {
         mergedSchedules.set(id, local);
         return;
       }
-      mergedSchedules.set(id, cloud);
+      mergedSchedules.set(id, reuseCleanEntity(local, cloud));
       return;
     }
 
@@ -247,7 +249,7 @@ export const resolveSyncConflict = (localData, cloudData) => {
       ));
       mergedGlobal = localGlobal;
     } else {
-      mergedGlobal = cloudGlobal;
+      mergedGlobal = reuseCleanEntity(localGlobal, cloudGlobal);
     }
   } else if (getVersion(cloudGlobal) !== getBaseVersion(localGlobal)) {
     const reason = getVersion(cloudGlobal) > getBaseVersion(localGlobal)
@@ -266,10 +268,13 @@ export const resolveSyncConflict = (localData, cloudData) => {
     needsPushToCloud = true;
   }
 
+  const schedules = Array.from(mergedSchedules.values());
+  const unchanged = schedules.length === localData.schedules?.length
+    && schedules.every((item, index) => item === localData.schedules[index]);
   return {
     mergedData: {
       global: mergedGlobal,
-      schedules: Array.from(mergedSchedules.values()),
+      schedules: unchanged ? localData.schedules : schedules,
     },
     needsPushToCloud,
     conflicts,

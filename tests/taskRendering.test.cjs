@@ -39,10 +39,10 @@ const i18n = load(path.join(root, 'src/utils/i18n.js'), {});
 
 async function mountTasks(t, platform = 'android', {
   placement = 'bottom', otherSchedules = [], width = 1440, windowClass = 'large', reduceMotion = false, taskCount = 3, taskList,
-  links = [], createNodeMock, deferAnimations = false, scheduleFields, scheduleTime,
+  links = [], createNodeMock, deferAnimations = false, scheduleFields, scheduleTime, openImagePreview = () => {}, viewPreferences,
 } = {}) {
   const layout = { placement, width, windowClass };
-  let patternRenders = 0, savedData, updateCount = 0;
+  let patternRenders = 0, savedData, updateCount = 0, focused = true, listRenders = 0;
   const animations = [];
   const PatternIcon = props => { patternRenders++; return React.createElement('PatternIcon', props); };
   const schedule = {
@@ -58,17 +58,24 @@ async function mountTasks(t, platform = 'android', {
     interpolate(config) { return { source: this, ...config }; }
     stopAnimation() { this.animation?.stop(); }
   }
-  const FlatList = React.forwardRef((props, ref) => {
+  const FlatList = React.memo(React.forwardRef((props, ref) => {
+    listRenders++;
     React.useImperativeHandle(ref, () => ({ scrollToIndex() {}, scrollToOffset() {} }), []);
     return React.createElement('List', props, props.data.map(item => React.cloneElement(props.renderItem({ item }), { key: item.key })));
-  });
+  }));
   const mocks = {
     ...(scheduleTime && { './scheduleTime': scheduleTime }),
     'react-native-reanimated': {
       __esModule: true,
       default: { View: 'RowMotion', FlatList },
-      Easing: { bezier: (...points) => points },
+      Easing: { bezier: (...points) => points, out: curve => curve, cubic: 'cubic' },
       FadeIn: motionBuilder('FadeIn'), FadeOut: motionBuilder('FadeOut'), LinearTransition: motionBuilder('LinearTransition'),
+      useSharedValue: initial => React.useState(() => ({ value: initial }))[0],
+      useAnimatedStyle: style => style(), runOnJS: fn => fn, withTiming: value => value, withSpring: value => value,
+    },
+    'react-native-gesture-handler': {
+      Gesture: { Pan: () => new Proxy({}, { get: (_, key, chain) => () => chain }) },
+      GestureDetector: props => props.children,
     },
     '../../context/BottomSheetPresentationContext': { useBottomSheetPresentation: () => ({ hasPresentedSheets: false }) },
     '../../components/ui/AppToolbar': { __esModule: true, default: props => React.createElement('Toolbar', props, props.right) },
@@ -111,20 +118,25 @@ async function mountTasks(t, platform = 'android', {
       Easing: { out: fn => fn, cubic: value => value ** 3 },
     },
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 24, bottom: 20, left: 0, right: 0 }) },
-    '@react-navigation/native': { useIsFocused: () => true },
+    '@react-navigation/native': { useIsFocused: () => focused },
     'react-native-svg': { __esModule: true, default: 'Svg', Defs: 'Defs', G: 'G', Use: 'Use' },
     'phosphor-react-native': new Proxy({}, { get: (_, name) => name }),
-    '../../context/ScheduleProvider': { useScheduleData: () => data, useScheduleActions: () => actions, useScheduleLayout: () => ({ tabBarHeight: 80 }) },
+    '../../context/ScheduleProvider': { useScheduleData: () => data, useOptionalScheduleData: () => data, useScheduleActions: () => actions, useScheduleLayout: () => ({ tabBarHeight: 80 }) },
     '../context/ScheduleProvider': { useScheduleActions: () => actions },
-    '../../context/TaskScheduleFilterContext': { useTaskScheduleFilter: () => ({ selectedIds: [schedule.id], setSelectedIds() {} }) },
-    '../../context/AttachmentImagePreviewContext': { useAttachmentImagePreview: () => ({ openImagePreview() {} }) },
+    '../../context/TaskScheduleFilterContext': { useTaskScheduleFilter: () => ({ selectedIds: [schedule.id], setSelectedIds() {}, viewPreferences }) },
+    '../../context/AttachmentImagePreviewContext': { useAttachmentImagePreview: () => ({ openImagePreview }) },
     '../../context/AppDialogContext': { useAppDialog: () => ({ alert: async () => {} }) },
     '../../config/subjectIcons': { getIconComponent: () => PatternIcon },
     '../../hooks/useReducedMotionPreference': () => reduceMotion,
     '../../hooks/useNavigationPlacement': { __esModule: true, default: () => layout.placement },
     '../../hooks/useWindowClass': { __esModule: true, default: () => ({ width: layout.width, windowClass: layout.windowClass, isShort: false }) },
     '../../utils/haptics': { triggerHaptic() {} },
-    '../../services/attachmentService': { resolveAttachmentList: () => [], normalizeAttachmentDraftList: value => value || [] },
+    '../../services/attachmentService': {
+      createAttachmentResolver: () => value => value || [],
+      normalizeAttachmentDraftList: value => value || [],
+      formatFileSize: () => '',
+      isImageAttachment: attachment => attachment.mimeType?.startsWith('image/'),
+    },
     '../services/attachmentService': { normalizeAttachmentDraftList: value => value || [], deleteLocalAttachmentCaches: async () => {} },
     '../../components/ui/AppBlur': 'Blur',
     '../../components/ui/AppGlass': {
@@ -132,7 +144,7 @@ async function mountTasks(t, platform = 'android', {
       default: ({ children, style }) => React.createElement('AppGlass', { style }, children),
       AppGlassGroup: ({ children, style }) => React.createElement('AppGlassGroup', { style }, children),
     },
-    '../../components/ui/EdgeGradientScrim': () => null,
+    '../../components/ui/EdgeGradientScrim': Object.assign(() => null, { HEADER_FADE_EXTENT: 48 }),
     '../../components/ui/FloatingActionButton': ({ onPress, accessibilityLabel, bottomOffset, themeColors }) => React.createElement('Button', {
       onPress,
       accessibilityLabel,
@@ -165,8 +177,14 @@ async function mountTasks(t, platform = 'android', {
       route = { params: { createTaskIntent } };
       await act(async () => tree.update(screen()));
     },
-    async refreshSchedules() {
-      data.schedules = data.schedules.map(schedule => ({ ...schedule }));
+    listRenders: () => listRenders,
+    async focus(next) {
+      focused = next;
+      await act(async () => tree.update(screen()));
+    },
+    async refreshSchedules(changes = {}) {
+      data.schedules = data.schedules.map(schedule => ({ ...schedule, ...changes }));
+      data.schedule = data.schedules[0];
       await act(async () => tree.update(screen()));
     },
     async resize(nextLayout) {
@@ -272,6 +290,49 @@ test('beside the sidebar task cards look as on a phone: the subject colour and i
   assert.equal(tasks.tree.root.findAllByType('PatternIcon').length, 3);
 });
 
+test('returning to Tasks and acknowledging an unchanged schedule keep the same list and scroll target', async t => {
+  for (const platform of ['android', 'ios']) {
+    const tasks = await mountTasks(t, platform);
+    const list = () => tasks.tree.root.findByType('List');
+    const initial = list().props.data;
+    const renders = tasks.listRenders();
+    await tasks.focus(false);
+    await tasks.refreshSchedules({ version: 4, baseVersion: 4, lastModified: 30, lastSynced: 30 });
+    await tasks.focus(true);
+    assert.equal(list().props.data, initial);
+    assert.equal(tasks.listRenders(), renders);
+    assert.equal(list().props.removeClippedSubviews, false);
+    await tasks.focus(false);
+    await tasks.refreshSchedules({ tasks: [{ id: 'incoming', text: 'From another device' }] });
+    await tasks.focus(true);
+    assert.deepEqual(list().props.data.filter(row => row.type === 'task').map(row => row.entry.task.id), ['incoming']);
+    await act(async () => tasks.tree.root.findByType('Gradient').props.onPress());
+    const editor = () => tasks.tree.root.findByType('Editor').props;
+    assert.equal(editor().sourceSchedule.tasks[0].id, 'incoming');
+    await tasks.focus(false);
+    assert.equal(editor().visible, false);
+    await tasks.focus(true);
+    assert.equal(editor().visible, true);
+  }
+});
+
+test('checking a task reuses its siblings and editing a sibling sees the latest schedule', async t => {
+  const tasks = await mountTasks(t);
+  const entries = () => tasks.tree.root.findByType('List').props.data.filter(row => row.type === 'task').map(row => row.entry);
+  const before = entries();
+  const checkbox = tasks.tree.root.findAllByType('Pressable').find(button => button.props.accessibilityRole === 'checkbox');
+  await act(async () => checkbox.props.onPress({ stopPropagation() {} }));
+  await tasks.applySavedSchedule();
+  const after = entries();
+  assert.equal(after[0].task.completed, true);
+  assert.equal(after[1], before[1]);
+  assert.equal(after[2], before[2]);
+  await act(async () => tasks.tree.root.findAllByType('Gradient')[1].props.onPress());
+  assert.equal(tasks.tree.root.findByType('Editor').props.sourceSchedule.tasks[0].completed, true);
+  await tasks.refreshSchedules({ subjects: [{ id: 'math', name: 'Changed subject' }] });
+  assert.equal(entries()[1].subject.name, 'Changed subject');
+});
+
 test('a task checkbox forwards its own entry to the schedule update', async t => {
   const tasks = await mountTasks(t);
   const checkbox = tasks.tree.root.findAllByType('Pressable').find(button => button.props.accessibilityRole === 'checkbox');
@@ -288,11 +349,11 @@ test('the status filter shows open tasks and can restore completed cards', async
     { id: 'open', text: 'Open task', createdAt: 2 },
     { id: 'done', text: 'Done task', createdAt: 1, completed: true },
   ] });
-  const filter = () => tree.root.findAllByType('Pressable').filter(node => typeof node.props['aria-pressed'] === 'boolean');
+  const filter = () => tree.root.findAllByType('Pressable').filter(node => node.props.accessibilityRole === 'tab');
   const tasks = () => tree.root.findByType('List').props.data.filter(row => row.type === 'task').map(row => row.entry.task.id);
   assert.deepEqual(tasks(), ['open', 'done']);
   await act(async () => filter()[1].props.onPress());
-  assert.equal(filter()[1].props['aria-pressed'], true);
+  assert.equal(filter()[1].props.accessibilityState.selected, true);
   assert.deepEqual(tasks(), ['open']);
   const card = tree.root.findByType('Gradient');
   const checkbox = card.findByProps({ accessibilityRole: 'checkbox' });
@@ -319,6 +380,55 @@ const toggleTask = async tasks => {
   await act(async () => checkbox.props.onPress());
   await tasks.applySavedSchedule();
 };
+
+test('iOS task edit, completion, linked class and attachment have independent controls', async t => {
+  const date = '2026-12-07';
+  const attachment = { id: 'photo', name: 'Notes.png', mimeType: 'image/png' };
+  const opened = [];
+  const tasks = await mountTasks(t, 'ios', {
+    scheduleFields: {
+      starting_week: date,
+      schedule: [{ week1: [{ subjectId: 'math', timeMode: 'custom', startTime: '09:00', endTime: '09:45' }] }],
+    },
+    taskList: [{
+      id: 'read', text: 'Read', subjectId: 'math', attachments: [attachment],
+      lessonRef: { scheduleId: 'schedule', date, lessonIndex: 0 },
+    }],
+    openImagePreview: ({ attachment }) => opened.push(attachment.id),
+  });
+  const card = () => getTaskCard(tasks);
+  const edit = () => card().findByProps({ accessibilityLabel: 'Редагувати завдання «Read»' });
+  const byButtonLabel = label => card().findAllByType('Button').find(({ props }) => props.accessibilityLabel === label);
+  assert.equal(card().props.accessible, false);
+  assert.equal(edit().props.accessibilityRole, 'button');
+  assert.equal(edit().props.accessible, true);
+  assert.ok(card().findByProps({ accessibilityRole: 'checkbox' }));
+
+  await act(async () => byButtonLabel('Відкрити пов’язане заняття о 09:00 – 09:45').props.onPress());
+  const viewer = tasks.tree.root.findByType('Viewer');
+  await act(async () => viewer.props.onClose());
+  const attachmentLabel = `${i18n.t('attachments.open', 'uk')}: ${attachment.name}`;
+  await act(async () => byButtonLabel(attachmentLabel).props.onPress());
+  assert.deepEqual(opened, ['photo']);
+  assert.equal(tasks.tree.root.findAllByType('Editor').length, 0);
+
+  await toggleTask(tasks);
+  assert.equal(card().findByProps({ accessibilityRole: 'checkbox' }).props.accessibilityState.checked, true);
+  assert.equal(getTaskDetails(card(), true).props.accessibilityElementsHidden, true);
+  let stopped = false;
+  await act(async () => edit().props.onPress({ stopPropagation: () => { stopped = true; } }));
+  assert.equal(stopped, true);
+  assert.equal(tasks.tree.root.findByType('Editor').props.task.id, 'read');
+});
+
+test('an empty mobile task list exposes a single named Add task action', async t => {
+  const { tree } = await mountTasks(t, 'ios', { taskCount: 0 });
+  const action = tree.root.findAllByType('AppButton').find(node => node.props.label === 'Додати завдання');
+  assert.ok(action);
+  assert.equal(tree.root.findAllByType('Button').filter(node => node.props.accessibilityLabel === action.props.label).length, 0);
+  await act(async () => action.props.onPress());
+  assert.equal(tree.root.findByType('Editor').props.sourceSchedule.id, 'schedule');
+});
 
 test('completion commits card layout immediately and only animates visual feedback', async t => {
   for (const platform of ['android', 'web']) {
@@ -623,7 +733,8 @@ test('a narrower window floats the editor, which slides away with its task befor
 
 test('the wide list fades new tasks in and removed ones out while the rest slide; phones and reduced motion stay still', async t => {
   const tasks = await mountTasks(t, 'web', { placement: 'sidebar' });
-  const rows = () => tasks.tree.root.findAllByType('RowMotion');
+  const motionRows = node => node.findAll(child => child.type === 'RowMotion' && 'exiting' in child.props);
+  const rows = () => motionRows(tasks.tree.root);
   assert.deepEqual(pickMotion(tasks.tree.root.findByType('List').props.itemLayoutAnimation),
     { name: 'LinearTransition', duration: 180, easing: [0.2, 0, 0, 1] });
   assert.ok(rows().length >= 3);
@@ -641,7 +752,7 @@ test('the wide list fades new tasks in and removed ones out while the rest slide
 
   for (const options of [{}, { placement: 'sidebar', reduceMotion: true }]) {
     const still = await mountTasks(t, 'web', options);
-    assert.equal(still.tree.root.findAllByType('RowMotion').length, 0, JSON.stringify(options));
+    assert.equal(motionRows(still.tree.root).length, 0, JSON.stringify(options));
     assert.equal(still.tree.root.findByType('List').props.itemLayoutAnimation, undefined, JSON.stringify(options));
   }
 });
@@ -737,7 +848,7 @@ test('phone header houses the status filter with list clearance, avoids duplicat
   // topInset(24) + top(10) + row1(44) + gap(12) + filter(44) + bottom(12) = 146
   assert.equal(headerHeight, 146);
 
-  const filterButtons = headerContainer.findAllByType('Pressable').filter(node => typeof node.props['aria-pressed'] === 'boolean');
+  const filterButtons = headerContainer.findAllByType('Pressable').filter(node => node.props.accessibilityRole === 'tab');
   assert.equal(filterButtons.length, 3, 'status filter lives inside the blurred phone header');
   assert.deepEqual(filterButtons.map(node => node.props.accessibilityLabel), ['Усі, 2', 'Активні, 1', 'Виконані, 1']);
   const scheduleFilterPressable = headerContainer
@@ -774,11 +885,31 @@ test('phone header houses the status filter with list clearance, avoids duplicat
   const allDone = await mountTasks(t, 'ios', {
     taskList: [{ id: 'done', text: 'Done task', createdAt: 1, completed: true }],
   });
-  const doneFilters = allDone.tree.root.findAllByType('Pressable').filter(node => typeof node.props['aria-pressed'] === 'boolean');
+  const doneFilters = allDone.tree.root.findAllByType('Pressable').filter(node => node.props.accessibilityRole === 'tab');
   await act(async () => doneFilters[1].props.onPress());
   assert.equal(allDone.tree.root.findAllByType('List').length, 0);
   assert.ok(allDone.tree.root.findAllByType('Text').some(node => node.props.children === i18n.t('tasks.all_done_title', 'uk')));
-  assert.equal(allDone.tree.root.findAllByType('Pressable').filter(node => typeof node.props['aria-pressed'] === 'boolean').length, 3);
+  assert.equal(allDone.tree.root.findAllByType('Pressable').filter(node => node.props.accessibilityRole === 'tab').length, 3);
   await act(async () => doneFilters[2].props.onPress());
   assert.equal(allDone.tree.root.findByType('List').props.data.filter(row => row.type === 'task').length, 1);
+});
+
+test('active view options keep their count inside the phone filter button on every platform', async t => {
+  for (const platform of ['ios', 'android']) {
+    const { tree } = await mountTasks(t, platform, {
+      viewPreferences: { onlyWithLinks: true, completedAtBottom: true },
+    });
+    const header = tree.root.findByProps({ testID: 'tasks-phone-header' });
+    const button = header.findAll(node => typeof node.props.accessibilityLabel === 'string'
+      && node.props.accessibilityLabel.startsWith(`${i18n.t('tasks.view.title', 'uk')}: `))[0];
+    assert.ok(button, platform);
+    const count = button.props.accessibilityLabel.split(': ')[1];
+    const surface = platform === 'ios' ? button.findByType('AppGlass') : button;
+    const surfaceStyle = flattenStyle(typeof surface.props.style === 'function' ? surface.props.style({ pressed: false }) : surface.props.style);
+    assert.equal(surfaceStyle.flexDirection, 'row', `${platform}: the count sits beside the icon`);
+    assert.ok(surface.findAll(node => node.type === 'Text' && String(node.props.children) === count).length > 0,
+      `${platform}: the count renders inside the button surface`);
+    assert.equal(button.findAll(node => flattenStyle(node.props.style).position === 'absolute').length, 0,
+      `${platform}: nothing hangs off the button`);
+  }
 });

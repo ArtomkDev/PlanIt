@@ -133,9 +133,10 @@ export default function LessonMoveSheet({ draft, schedule, themeColors, lang, on
           <Text style={{ color: themeColors.textColor2, marginTop: 4 }}>{schedule.subjects?.find(subject => subject.id === source.lesson.subjectId)?.name}</Text>
         </View>
         <CloseButton themeColors={themeColors} onPress={onClose} />
-      </View>}>
+      </View>}
+      floatingHeader={Platform.OS === 'ios'}>
       <View style={[styles.body, split && styles.columns]}>
-      <SheetScrollView style={styles.column} contentContainerStyle={styles.scrollContent}>
+      <SheetScrollView underHeader style={styles.column} contentContainerStyle={styles.scrollContent}>
         {context.selection.weeks.length > 1 && <LessonScopeSelector weekNumber={weekNumber} weeks={context.selection.weeks} scope={scope} onChange={setScope} themeColors={themeColors} lang={lang} />}
         <SettingsGroup title={t('schedule.scope.destination', lang)} themeColors={themeColors}>
           <WeekdayChoice date={date} onChange={setDate} label={t('schedule.lesson_editor.day', lang)} themeColors={themeColors} lang={lang} style={styles.days} />
@@ -162,7 +163,7 @@ export default function LessonMoveSheet({ draft, schedule, themeColors, lang, on
         </SettingsGroup>
         {!split && preview}
       </SheetScrollView>
-      {split && <SheetScrollView testID="lesson-move-preview" style={[styles.column, { borderLeftWidth: StyleSheet.hairlineWidth, borderLeftColor: themeColors.borderColor }]}
+      {split && <SheetScrollView underHeader testID="lesson-move-preview" style={[styles.column, { borderLeftWidth: StyleSheet.hairlineWidth, borderLeftColor: themeColors.borderColor }]}
         contentContainerStyle={styles.scrollContent}>{preview}</SheetScrollView>}
       </View>
       <View style={[styles.footer, { paddingBottom: footerBottomPadding, borderTopColor: themeColors.borderColor }]}>
@@ -207,7 +208,7 @@ const styles = StyleSheet.create({
   timeField: { flex: 1, minWidth: 0, gap: 6 },
   previewLine: { padding: 16, fontSize: 14, lineHeight: 21 },
   message: { padding: 12, fontSize: 14, lineHeight: 20 },
-  footer: { padding: 16, borderTopWidth: 1, alignItems: 'flex-end' },
+  footer: { padding: 16, borderTopWidth: Platform.OS === 'ios' ? 0 : 1, alignItems: 'flex-end' },
   footerActions: { flexDirection: 'row', gap: 10, alignSelf: 'stretch' },
   wideActions: { alignSelf: 'flex-end', minWidth: 320 },
   footerActionButton: { flex: 1 },

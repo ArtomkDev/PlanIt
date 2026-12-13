@@ -14,12 +14,14 @@ import {
 import { useScheduleActions, useScheduleData } from '../../context/ScheduleProvider';
 import { useAppDialog } from '../../context/AppDialogContext';
 import useGuestSignIn from '../../hooks/useGuestSignIn';
-import { SUPPORTED_LANGUAGES, t } from '../../utils/i18n';
+import { t } from '../../utils/i18n';
 import { DEFAULT_SCHEDULE_NAME_KEY, getScheduleDisplayName } from '../../utils/scheduleDisplay';
 import useAppTheme from '../../hooks/useAppTheme';
-import { getLanguageBadgeCode } from '../../components/ui/SignedOutPreferenceButtons';
+import { LanguageSwitcher } from '../../components/ui/SignedOutPreferenceButtons';
 import defaultSchedule from '../../config/defaultSchedule';
 import AppBlur from '../../components/ui/AppBlur';
+import EdgeGradientScrim, { HEADER_FADE_EXTENT } from '../../components/ui/EdgeGradientScrim';
+import ScrollEdgeBackground from '../../components/ui/ScrollEdgeBackground';
 import AppButton from '../../components/ui/AppButton';
 import TabSwitcher from '../../components/ui/TabSwitcher';
 import IconButton from '../../components/ui/IconButton';
@@ -50,6 +52,7 @@ import WeekGrid from '../Schedule/components/WeekGrid';
 const TOTAL_STEPS = 5;
 const CONTENT_MAX_WIDTH = 560;
 const CONTENT_GUTTER = 16;
+const SOFT_EDGES = Platform.OS === 'ios';
 const STEP_INDICES = Array.from({ length: TOTAL_STEPS }, (_, index) => index);
 const INITIAL_STEP_HEIGHTS = Array.from({ length: TOTAL_STEPS }, () => 400);
 const ICONS = [HandWaving, PencilSimple, CalendarDots, Clock, Bell];
@@ -70,8 +73,6 @@ export default function OnboardingWizard({ onImportSchedule, onLayout }) {
   const dialog = useAppDialog();
   const requestGuestSignIn = useGuestSignIn();
   const { addSchedule, setGlobalDraft, restoreSchedule } = useScheduleActions();
-  const languageIndex = SUPPORTED_LANGUAGES.findIndex(item => item.code === lang);
-  const nextLanguage = SUPPORTED_LANGUAGES[(languageIndex + 1) % SUPPORTED_LANGUAGES.length];
   const [restoringId, setRestoringId] = useState(null);
   const restoringRef = useRef(false);
   const restorable = useMemo(() => [...deletedSchedules]
@@ -380,7 +381,8 @@ export default function OnboardingWizard({ onImportSchedule, onLayout }) {
     ],
     extrapolate: 'clamp'
   });
-  const dynamicBorderColor = scrollY.interpolate({ inputRange: [0, 20], outputRange: ['transparent', themeColors.borderColor], extrapolate: 'clamp' });
+  const dynamicBorderColor = scrollY.interpolate({ inputRange: [0, 20], outputRange: ['transparent', SOFT_EDGES ? 'transparent' : themeColors.borderColor], extrapolate: 'clamp' });
+  const headerFadeOpacity = scrollY.interpolate({ inputRange: [0, 20], outputRange: [0, 1], extrapolate: 'clamp' });
 
   const iconTop = position.interpolate({ inputRange: STEP_INDICES, outputRange: expandFirstOutputRange(28 + insets.top, compactIconTop), extrapolate: 'clamp' });
   const iconLeft = position.interpolate({ inputRange: compactInputRange, outputRange: [width / 2 - 40, ...Array.from({ length: TOTAL_STEPS }, () => compactIconLeft)], extrapolate: 'clamp' });
@@ -588,6 +590,12 @@ export default function OnboardingWizard({ onImportSchedule, onLayout }) {
           </Animated.View>
         </Animated.ScrollView>
 
+        {/* On iOS scrolled content fades out under the header instead of meeting a line. */}
+        {SOFT_EDGES && (
+          <Animated.View pointerEvents="none" style={[styles.headerFade, { top: headerHeight, opacity: headerFadeOpacity }]}>
+            <EdgeGradientScrim edge="top" color={themeColors.backgroundColor} height={HEADER_FADE_EXTENT} intensity="tail" />
+          </Animated.View>
+        )}
         <Animated.View style={[styles.header, { height: headerHeight, backgroundColor: themeColors.backgroundColor, borderBottomColor: dynamicBorderColor }]}>
           {step === 0 && (
             <View style={[styles.topUtilityBar, { top: insets.top + 10 }]} pointerEvents="box-none">
@@ -609,37 +617,8 @@ export default function OnboardingWizard({ onImportSchedule, onLayout }) {
                   </TouchableOpacity>
                 )}
               </View>
-              <TouchableOpacity
-                accessibilityRole="button"
-                accessibilityLabel={t('share.switch_language', lang, { language: nextLanguage.label })}
-                onPress={() => {
-                  triggerHaptic('selection');
-                  setGlobalDraft(prev => ({ ...prev, language: nextLanguage.code }));
-                }}
-                style={[styles.languagePill, { backgroundColor: themeColors.backgroundColor2, borderColor: themeColors.borderColor }]}
-              >
-                {SUPPORTED_LANGUAGES.map((item) => {
-                  const active = item.code === lang;
-                  return (
-                    <View
-                      key={item.code}
-                      style={[
-                        styles.languageSegment,
-                        active && { backgroundColor: themeColors.accentColorLight },
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.languageText,
-                          { color: active ? themeColors.accentTextColor : themeColors.textColor2 },
-                        ]}
-                      >
-                        {getLanguageBadgeCode(item.code)}
-                      </Text>
-                    </View>
-                  );
-                })}
-              </TouchableOpacity>
+              <LanguageSwitcher lang={lang} themeColors={themeColors}
+                onChange={(language) => setGlobalDraft(prev => ({ ...prev, language }))} />
             </View>
           )}
           {/* Wide windows list the steps by name, so the progress dots would repeat them. */}
@@ -675,6 +654,7 @@ export default function OnboardingWizard({ onImportSchedule, onLayout }) {
         <Animated.View
           style={[
             styles.bottomNavContainer,
+            SOFT_EDGES && styles.softBottomNav,
             { 
               borderTopColor: themeColors.borderColor,
               paddingBottom: getSafeBottomPadding(insets.bottom, 16, 10),
@@ -688,9 +668,11 @@ export default function OnboardingWizard({ onImportSchedule, onLayout }) {
           aria-hidden={!showNavButtons}
           {...(Platform.OS === 'web' ? { inert: !showNavButtons } : {})}
         >
-          <View style={StyleSheet.absoluteFill}>
-            <AppBlur style={StyleSheet.absoluteFill} />
-          </View>
+          {SOFT_EDGES ? <ScrollEdgeBackground edge="bottom" color={themeColors.backgroundColor} /> : (
+            <View style={StyleSheet.absoluteFill}>
+              <AppBlur style={StyleSheet.absoluteFill} />
+            </View>
+          )}
           <View
             style={styles.navRow}
             onLayout={(event) => {
@@ -759,13 +741,11 @@ const styles = StyleSheet.create({
   previewTitle: { fontSize: 24, fontWeight: '700' },
   previewWeeks: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   header: { position: 'absolute', top: 0, left: 0, right: 0, borderBottomWidth: StyleSheet.hairlineWidth, overflow: 'hidden', backgroundColor: 'transparent', zIndex: 30 },
+  headerFade: { position: 'absolute', left: 0, right: 0, height: HEADER_FADE_EXTENT, zIndex: 29 },
   topUtilityBar: { position: 'absolute', left: CONTENT_GUTTER, right: CONTENT_GUTTER, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', zIndex: 40 },
   topUtilityStart: { flexShrink: 1 },
   signInPill: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 14, borderRadius: 22, borderWidth: 1 },
   signInPillText: { fontSize: 14, fontWeight: '700' },
-  languagePill: { height: 44, padding: 3, borderWidth: 1, borderRadius: 22, flexDirection: 'row', alignItems: 'center', gap: 2 },
-  languageSegment: { height: 36, minWidth: 34, paddingHorizontal: 8, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
-  languageText: { fontSize: 12, fontWeight: '800', letterSpacing: 0.4 },
   dotsWrapper: { position: 'absolute', flexDirection: 'row', alignItems: 'center' },
   dot: { height: 8, borderRadius: 4, marginHorizontal: 4 },
   iconCircle: { position: 'absolute', width: 80, height: 80, borderRadius: 40, alignItems: 'center', justifyContent: 'center' },
@@ -788,6 +768,8 @@ const styles = StyleSheet.create({
   restoreTitle: { fontSize: 13, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.5 },
   devTools: { width: '100%', marginTop: 16 },
   bottomNavContainer: { alignItems: 'center', paddingHorizontal: CONTENT_GUTTER, paddingTop: 16, paddingBottom: Platform.OS === 'ios' ? 36 : 20, borderTopWidth: StyleSheet.hairlineWidth, position: 'absolute', bottom: 0, left: 0, right: 0, backgroundColor: 'transparent', overflow: 'hidden' },
+  // The blur fades upward past the bar, so it is not clipped to it.
+  softBottomNav: { borderTopWidth: 0, overflow: 'visible' },
   navRow: { flexDirection: 'row', alignItems: 'center', width: '100%', maxWidth: CONTENT_MAX_WIDTH },
   // Same height and corner radius as the 52px "Next" button beside it.
   navBack: { borderRadius: RADIUS.button },

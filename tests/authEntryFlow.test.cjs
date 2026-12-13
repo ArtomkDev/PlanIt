@@ -48,7 +48,7 @@ test('guest entry persists its continuation before changing sessions and blocks 
   const context = { lang: 'uk', entryBusyRef: { current: false }, setEntryBusy() {}, beforeAuth: async scope => { calls.push(scope); return true; },
     pendingImport: { code: 'SHARED123' }, prepareSharedScheduleImport: async (code, intent) => {
       calls.push([code, intent.stage, intent.scope]); await new Promise(resolve => { release = resolve; });
-    }, onGuestLogin: () => calls.push('entered'), setFormError: error => calls.push(error), t: key => key };
+    }, onGuestLogin: () => calls.push('entered'), onReturnToGuest: undefined, setFormError: error => calls.push(error), t: key => key };
   const enter = authHandler('enterGuest', context);
   const pending = enter();
   await new Promise(resolve => setImmediate(resolve));
@@ -59,6 +59,13 @@ test('guest entry persists its continuation before changing sessions and blocks 
   context.prepareSharedScheduleImport = async () => { throw new Error('disk full'); };
   await enter();
   assert.equal(calls.at(-1), 'common.action_failed');
+  assert.equal(calls.filter(item => item === 'entered').length, 1);
+
+  // A guest who left for sign-in goes back to the same guest session.
+  context.prepareSharedScheduleImport = async () => {};
+  context.onReturnToGuest = () => calls.push('returned');
+  await enter();
+  assert.equal(calls.at(-1), 'returned');
   assert.equal(calls.filter(item => item === 'entered').length, 1);
 });
 

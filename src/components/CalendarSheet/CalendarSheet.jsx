@@ -9,13 +9,7 @@ import {
   Animated,
   Platform,
 } from "react-native";
-import {
-  ArrowCounterClockwise,
-  CaretDown,
-  CaretLeft,
-  CaretRight,
-  CaretUp,
-} from "phosphor-react-native";
+import { CaretDown, CaretLeft, CaretRight, CaretUp } from "phosphor-react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import BottomSheet, { SheetScrollView } from "../ui/BottomSheet";
@@ -24,14 +18,20 @@ import IconButton from "../ui/IconButton";
 import AppButton from "../ui/AppButton";
 import { getFittedSheetSnapPoints, getSafeBottomPadding, SHEET_HANDLE_HEIGHT } from "../../config/layoutMetrics";
 import useAppTheme from "../../hooks/useAppTheme";
-import { CONTROL_HEIGHT, SURFACE } from "../../config/uiTokens";
+import { CONTROL_HEIGHT, RADIUS, SURFACE } from "../../config/uiTokens";
 import { useScheduleData } from "../../context/ScheduleProvider";
 import { useBottomSheetPresentation } from "../../context/BottomSheetPresentationContext";
 import { triggerHaptic } from "../../utils/haptics";
 import { t } from "../../utils/i18n";
+import { getScheduleDayLessons } from "../../utils/scheduleTime";
 import useReducedMotionPreference from "../../hooks/useReducedMotionPreference";
-import CalendarGrid from "./CalendarGrid";
+import CalendarGrid, { CALENDAR_GRID_HEIGHT } from "./CalendarGrid";
 import { useCalendarLogic } from "./useCalendarLogic";
+
+const HEADER_HEIGHT = 52;
+const FOOTER_GAP = 12;
+const FOOTER_HEIGHT = CONTROL_HEIGHT.lg;
+const MONTH_KEYS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 
 export default function CalendarSheet(props) {
   const isActive = Boolean(props.visible || props.embedded);
@@ -50,6 +50,8 @@ export default function CalendarSheet(props) {
   return <CalendarSheetContent {...props} />;
 }
 
+// Month on top, days in the middle, and the controls a thumb reaches most at the bottom:
+// previous, today (or skip), next. A swipe across the days turns the month too.
 function CalendarSheetContent({
   visible,
   onClose,
@@ -81,81 +83,61 @@ function CalendarSheetContent({
     getWeekNumber,
     setMonth,
     setYear,
+    showDate,
   } = useCalendarLogic(currentDate, effectiveSchedule);
 
   useEffect(() => {
     if (visible) setIsMonthPickerOpen(false);
   }, [visible]);
 
+  const hasClassesOn = useCallback(
+    (date) => getScheduleDayLessons(effectiveSchedule, date).some(Boolean),
+    [effectiveSchedule]
+  );
+
   const slideOpacity = useRef(new Animated.Value(1)).current;
   const slideTranslateX = useRef(new Animated.Value(0)).current;
   const isAnimating = useRef(false);
 
   useEffect(() => {
-    if (isAnimating.current) {
-      if (reduceMotion) {
-        slideOpacity.setValue(1);
-        slideTranslateX.setValue(0);
-        isAnimating.current = false;
-        return;
-      }
-
-      requestAnimationFrame(() => {
-        Animated.parallel([
-          Animated.timing(slideOpacity, {
-            toValue: 1,
-            duration: 150,
-            useNativeDriver: Platform.OS !== "web",
-          }),
-          Animated.spring(slideTranslateX, {
-            toValue: 0,
-            speed: 24,
-            bounciness: 4,
-            useNativeDriver: Platform.OS !== "web",
-          }),
-        ]).start(() => {
-          isAnimating.current = false;
-        });
-      });
+    if (!isAnimating.current) return;
+    if (reduceMotion) {
+      slideOpacity.setValue(1);
+      slideTranslateX.setValue(0);
+      isAnimating.current = false;
+      return;
     }
+    requestAnimationFrame(() => {
+      Animated.parallel([
+        Animated.timing(slideOpacity, {
+          toValue: 1,
+          duration: 150,
+          useNativeDriver: Platform.OS !== "web",
+        }),
+        Animated.spring(slideTranslateX, {
+          toValue: 0,
+          speed: 24,
+          bounciness: 4,
+          useNativeDriver: Platform.OS !== "web",
+        }),
+      ]).start(() => {
+        isAnimating.current = false;
+      });
+    });
   }, [reduceMotion, slideOpacity, slideTranslateX, viewDate]);
 
-  const isTodaySelected = useMemo(() => {
-    const today = new Date();
-    return (
-      currentDate.getFullYear() === today.getFullYear() &&
-      currentDate.getMonth() === today.getMonth() &&
-      currentDate.getDate() === today.getDate()
-    );
-  }, [currentDate]);
+  const today = useMemo(() => new Date(), []);
+  const isTodaySelected =
+    currentDate.getFullYear() === today.getFullYear() &&
+    currentDate.getMonth() === today.getMonth() &&
+    currentDate.getDate() === today.getDate();
+  const isShowingTodayMonth =
+    viewDate.getFullYear() === today.getFullYear() && viewDate.getMonth() === today.getMonth();
 
-  const monthNames = useMemo(
-    () => [
-      t("common.months.jan", lang),
-      t("common.months.feb", lang),
-      t("common.months.mar", lang),
-      t("common.months.apr", lang),
-      t("common.months.may", lang),
-      t("common.months.jun", lang),
-      t("common.months.jul", lang),
-      t("common.months.aug", lang),
-      t("common.months.sep", lang),
-      t("common.months.oct", lang),
-      t("common.months.nov", lang),
-      t("common.months.dec", lang),
-    ],
-    [lang]
-  );
-
-  const selectedDateLabel = useMemo(
-    () =>
-      currentDate.toLocaleDateString(t("locale", lang), {
-        weekday: "long",
-        day: "numeric",
-        month: "long",
-      }),
-    [currentDate, lang]
-  );
+  const monthNames = useMemo(() => MONTH_KEYS.map((key) => t(`common.months.${key}`, lang)), [lang]);
+  const title = isMonthPickerOpen
+    ? String(viewDate.getFullYear())
+    : `${monthNames[viewDate.getMonth()]} ${viewDate.getFullYear()}`;
 
   const selectDate = useCallback((date) => {
     triggerHaptic("success");
@@ -163,7 +145,15 @@ function CalendarSheetContent({
     onClose();
   }, [onDateSelect, onClose]);
 
-  const selectToday = useCallback(() => selectDate(new Date()), [selectDate]);
+  const goToToday = useCallback(() => {
+    if (!isTodaySelected) {
+      selectDate(new Date());
+      return;
+    }
+    triggerHaptic("selection");
+    setIsMonthPickerOpen(false);
+    showDate(today);
+  }, [isTodaySelected, selectDate, showDate, today]);
 
   const closeSheet = useCallback(() => {
     triggerHaptic("sheetClose");
@@ -176,7 +166,7 @@ function CalendarSheetContent({
     onClose();
   }, [onSkip, onClose]);
 
-  const handleAnimatedMonthChange = useCallback((direction) => {
+  const changeMonth = useCallback((direction) => {
     if (isAnimating.current) return;
     triggerHaptic("swipe");
 
@@ -187,7 +177,6 @@ function CalendarSheetContent({
     }
 
     isAnimating.current = true;
-
     Animated.parallel([
       Animated.timing(slideOpacity, {
         toValue: 0,
@@ -206,62 +195,68 @@ function CalendarSheetContent({
     });
   }, [nextMonth, prevMonth, reduceMotion, slideOpacity, slideTranslateX]);
 
+  const step = useCallback((direction) => {
+    if (isMonthPickerOpen) {
+      triggerHaptic("selection");
+      setYear(viewDate.getFullYear() + direction);
+      return;
+    }
+    changeMonth(direction);
+  }, [changeMonth, isMonthPickerOpen, setYear, viewDate]);
+
   const panResponder = useMemo(
     () =>
       PanResponder.create({
         onStartShouldSetPanResponder: () => false,
-        onMoveShouldSetPanResponder: (evt, gestureState) => {
-          return (
-            Math.abs(gestureState.dx) > 15 &&
-            Math.abs(gestureState.dx) > Math.abs(gestureState.dy)
-          );
-        },
+        onMoveShouldSetPanResponder: (evt, gestureState) =>
+          Math.abs(gestureState.dx) > 15 && Math.abs(gestureState.dx) > Math.abs(gestureState.dy),
         onPanResponderRelease: (evt, gestureState) => {
-          if (gestureState.dx > 40) {
-            handleAnimatedMonthChange(-1);
-          } else if (gestureState.dx < -40) {
-            handleAnimatedMonthChange(1);
-          }
+          if (gestureState.dx > 40) changeMonth(-1);
+          else if (gestureState.dx < -40) changeMonth(1);
         },
       }),
-    [handleAnimatedMonthChange]
+    [changeMonth]
   );
 
-  const scrollBottomPadding = getSafeBottomPadding(insets.bottom, 16, 12);
+  const bottomPadding = embedded || popover ? 0 : getSafeBottomPadding(insets.bottom, 16, 12);
+  const contentHeight = HEADER_HEIGHT + CALENDAR_GRID_HEIGHT + FOOTER_GAP + FOOTER_HEIGHT;
   const phoneSizing = useMemo(() => getFittedSheetSnapPoints({
-    contentHeight: SHEET_HANDLE_HEIGHT + 448 + scrollBottomPadding,
+    contentHeight: SHEET_HANDLE_HEIGHT + contentHeight + bottomPadding,
     windowHeight: height,
     topInset: insets.top,
     minHeight: 360,
     initialMaxRatio: 1,
-  }), [height, insets.top, scrollBottomPadding]);
+  }), [bottomPadding, contentHeight, height, insets.top]);
   const snapPoints = useMemo(
     () => (popover ? [Math.min(height * 0.58, 450), Math.min(height * 0.82, 640)] : phoneSizing.snapPoints),
     [height, phoneSizing.snapPoints, popover]
   );
   const initialSnapIndex = popover ? 1 : phoneSizing.initialSnapIndex;
-  const dateActionLabel = onSkip ? skipLabel || t("common.skip", lang) : t("common.today", lang);
-  const dateActionDisabled = !onSkip && isTodaySelected;
-  const dateAction = (
-    <AppButton
-      label={dateActionLabel}
+  const CalendarBody = embedded ? View : SheetScrollView;
+
+  const stepButton = (direction) => (
+    <IconButton
+      icon={direction < 0 ? CaretLeft : CaretRight}
+      iconSize={20}
+      iconWeight="bold"
+      variant="glass"
+      size={FOOTER_HEIGHT}
       themeColors={themeColors}
-      variant="ghost"
-      icon={!onSkip && !popover ? ArrowCounterClockwise : undefined}
-      disabled={dateActionDisabled}
-      onPress={onSkip ? skipDate : selectToday}
-      style={[
-        styles.todayButton,
-        !popover && { backgroundColor: dateActionDisabled ? themeColors.backgroundColor3 : themeColors.accentColorLight },
-      ]}
+      accessibilityLabel={t(
+        isMonthPickerOpen
+          ? direction < 0 ? "schedule.calendar.previous_year" : "schedule.calendar.next_year"
+          : direction < 0 ? "schedule.calendar.previous_month" : "schedule.calendar.next_month",
+        lang
+      )}
+      onPress={() => step(direction)}
+      style={styles.stepButton}
     />
   );
-  const CalendarBody = embedded ? View : SheetScrollView;
 
   const content = (
     <>
-      {!popover && <View style={styles.sheetHeader}>
-        {embedded ? (
+      <View style={[styles.header, popover && styles.popoverHeader]}>
+        {embedded && (
           <IconButton
             icon={CaretLeft}
             iconSize={20}
@@ -270,47 +265,11 @@ function CalendarSheetContent({
             accessibilityLabel={t("common.back", lang)}
             onPress={closeSheet}
           />
-        ) : (
-          <CloseButton
-            themeColors={themeColors}
-            accessibilityLabel={t("common.close", lang)}
-            onPress={closeSheet}
-          />
         )}
-
-        <View style={styles.headerCopy}>
-          <Text style={[styles.sheetTitle, { color: themeColors.textColor }]}>
-            {t("schedule.calendar.title", lang)}
-          </Text>
-          <Text
-            numberOfLines={1}
-            style={[styles.selectedDate, { color: themeColors.textColor2 }]}
-          >
-            {selectedDateLabel}
-          </Text>
-        </View>
-
-        {dateAction}
-      </View>}
-
-      <View style={[styles.monthNavigation, popover && styles.popoverMonthNavigation]}>
-        <IconButton
-          icon={CaretLeft}
-          iconSize={20}
-          iconWeight="bold"
-          iconColor={themeColors.textColor}
-          variant={Platform.OS === "ios" ? "glass" : "plain"}
-          size={Platform.OS === "ios" ? 38 : undefined}
-          hitSlop={Platform.OS === "ios" ? 4 : undefined}
-          themeColors={themeColors}
-          accessibilityLabel={t("schedule.calendar.previous_month", lang)}
-          onPress={() => handleAnimatedMonthChange(-1)}
-          style={Platform.OS === "ios" ? undefined : { backgroundColor: themeColors.backgroundColor4 }}
-        />
 
         <TouchableOpacity
           accessibilityRole="button"
-          accessibilityLabel={monthNames[viewDate.getMonth()] + " " + viewDate.getFullYear()}
+          accessibilityLabel={title}
           accessibilityState={{ expanded: isMonthPickerOpen }} aria-expanded={isMonthPickerOpen}
           onPress={() => {
             triggerHaptic(isMonthPickerOpen ? "sheetClose" : "open");
@@ -318,86 +277,41 @@ function CalendarSheetContent({
           }}
           activeOpacity={0.7}
           style={[
-            styles.monthTitleButton,
-            {
-              backgroundColor: isMonthPickerOpen
-                ? themeColors.accentColorLight
-                : "transparent",
-            },
+            styles.titleButton,
+            popover && styles.titleButtonFlush,
+            !embedded && !popover && { backgroundColor: themeColors.backgroundColor3 },
+            isMonthPickerOpen && { backgroundColor: themeColors.accentColorLight },
           ]}
         >
-          <Text style={[styles.monthTitle, { color: themeColors.textColor }]}>
-            {monthNames[viewDate.getMonth()]} {viewDate.getFullYear()}
+          <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.title, { color: themeColors.textColor }]}>
+            {title}
           </Text>
           {isMonthPickerOpen ? (
-            <CaretUp size={17} color={themeColors.accentTextColor} weight="bold" />
+            <CaretUp size={16} color={themeColors.accentTextColor} weight="bold" />
           ) : (
-            <CaretDown size={17} color={themeColors.accentTextColor} weight="bold" />
+            <CaretDown size={16} color={themeColors.accentTextColor} weight="bold" />
           )}
         </TouchableOpacity>
 
-        <IconButton
-          icon={CaretRight}
-          iconSize={20}
-          iconWeight="bold"
-          iconColor={themeColors.textColor}
-          variant={Platform.OS === "ios" ? "glass" : "plain"}
-          size={Platform.OS === "ios" ? 38 : undefined}
-          hitSlop={Platform.OS === "ios" ? 4 : undefined}
-          themeColors={themeColors}
-          accessibilityLabel={t("schedule.calendar.next_month", lang)}
-          onPress={() => handleAnimatedMonthChange(1)}
-          style={Platform.OS === "ios" ? undefined : { backgroundColor: themeColors.backgroundColor4 }}
-        />
-        {popover && dateAction}
+        {!embedded && !popover && (
+          <CloseButton
+            variant="glass"
+            size={CONTROL_HEIGHT.md}
+            themeColors={themeColors}
+            accessibilityLabel={t("common.close", lang)}
+            onPress={closeSheet}
+            style={styles.closeButton}
+          />
+        )}
       </View>
 
-      <CalendarBody
-        style={popover ? styles.popoverBody : styles.content}
-        {...(!embedded ? {
-          showsVerticalScrollIndicator: false,
-          contentContainerStyle: popover ? undefined : { paddingBottom: scrollBottomPadding },
-        } : null)}
-      >
-        {isMonthPickerOpen ? (
-          <View style={styles.pickerContainer}>
-            <View style={styles.yearNavigation}>
-              <IconButton
-                icon={CaretLeft}
-                iconSize={20}
-                iconWeight="bold"
-                iconColor={themeColors.textColor}
-                themeColors={themeColors}
-                accessibilityLabel={t("schedule.calendar.previous_year", lang)}
-                onPress={() => {
-                  triggerHaptic("selection");
-                  setYear(viewDate.getFullYear() - 1);
-                }}
-                style={{ backgroundColor: themeColors.backgroundColor4 }}
-              />
-
-              <Text style={[styles.yearTitle, { color: themeColors.textColor }]}>
-                {viewDate.getFullYear()}
-              </Text>
-
-              <IconButton
-                icon={CaretRight}
-                iconSize={20}
-                iconWeight="bold"
-                iconColor={themeColors.textColor}
-                themeColors={themeColors}
-                accessibilityLabel={t("schedule.calendar.next_year", lang)}
-                onPress={() => {
-                  triggerHaptic("selection");
-                  setYear(viewDate.getFullYear() + 1);
-                }}
-                style={{ backgroundColor: themeColors.backgroundColor4 }}
-              />
-            </View>
-
+      <CalendarBody {...(!embedded ? { showsVerticalScrollIndicator: false } : null)}>
+        <View style={styles.body}>
+          {isMonthPickerOpen ? (
             <View style={styles.monthsGrid}>
               {monthNames.map((name, index) => {
                 const isSelected = index === viewDate.getMonth();
+                const isCurrent = index === today.getMonth() && viewDate.getFullYear() === today.getFullYear();
                 return (
                   <TouchableOpacity
                     key={name}
@@ -413,12 +327,7 @@ function CalendarSheetContent({
                     style={[
                       styles.monthItem,
                       {
-                        backgroundColor: isSelected
-                          ? themeColors.accentColor
-                          : themeColors.backgroundColor4,
-                        borderColor: isSelected
-                          ? themeColors.accentColor
-                          : themeColors.borderColor,
+                        backgroundColor: isSelected ? themeColors.accentColor : themeColors.backgroundColor3,
                       },
                     ]}
                   >
@@ -427,7 +336,11 @@ function CalendarSheetContent({
                       adjustsFontSizeToFit
                       style={[
                         styles.monthItemText,
-                        { color: isSelected ? themeColors.textOnAccent : themeColors.textColor },
+                        {
+                          color: isSelected
+                            ? themeColors.textOnAccent
+                            : isCurrent ? themeColors.accentTextColor : themeColors.textColor,
+                        },
                       ]}
                     >
                       {name}
@@ -436,34 +349,44 @@ function CalendarSheetContent({
                 );
               })}
             </View>
-          </View>
-        ) : (
-          <Animated.View
-            style={[
-              styles.gridWrapper,
-              {
-                opacity: slideOpacity,
-                transform: [{ translateX: slideTranslateX }],
-              },
-            ]}
-            {...panResponder.panHandlers}
-          >
-            <CalendarGrid
-              days={calendarDays}
-              weekDayNames={weekDayNames}
-              getWeekNumber={getWeekNumber}
-              currentSelectedDate={currentDate}
-              weekLabel={t("schedule.calendar.week_short", lang)}
-              onSelectDate={selectDate}
-            />
-          </Animated.View>
-        )}
+          ) : (
+            <Animated.View
+              style={{ opacity: slideOpacity, transform: [{ translateX: slideTranslateX }] }}
+              {...panResponder.panHandlers}
+            >
+              <CalendarGrid
+                days={calendarDays}
+                weekDayNames={weekDayNames}
+                getWeekNumber={getWeekNumber}
+                hasClassesOn={hasClassesOn}
+                currentSelectedDate={currentDate}
+                weekLabel={t("schedule.calendar.week_short", lang)}
+                onSelectDate={selectDate}
+              />
+            </Animated.View>
+          )}
+        </View>
       </CalendarBody>
+
+      <View style={[styles.footer, { marginBottom: bottomPadding }]}>
+        {stepButton(-1)}
+        <AppButton
+          label={onSkip ? skipLabel || t("common.skip", lang) : t("common.today", lang)}
+          themeColors={themeColors}
+          variant="secondary"
+          size="lg"
+          disabled={!onSkip && isTodaySelected && isShowingTodayMonth && !isMonthPickerOpen}
+          onPress={onSkip ? skipDate : goToToday}
+          style={styles.footerAction}
+        />
+        {stepButton(1)}
+      </View>
     </>
   );
+
   if (embedded) return visible ? <View style={styles.sheetContent}>{content}</View> : null;
   return (
-    <BottomSheet visible={visible} onClose={onClose} snapPoints={snapPoints} initialSnapIndex={initialSnapIndex} maxWidth={680}
+    <BottomSheet visible={visible} onClose={onClose} snapPoints={snapPoints} initialSnapIndex={initialSnapIndex} maxWidth={520}
       anchorRef={anchorRef} popoverWidth={SURFACE.popoverWidth.lg}
       backgroundColor={themeColors.backgroundColor2} handleColor={themeColors.textColor3}
       accessibilityLabel={t("schedule.calendar.title", lang)} closeAccessibilityLabel={t("common.close", lang)}
@@ -474,96 +397,59 @@ function CalendarSheetContent({
 }
 
 const styles = StyleSheet.create({
-  popoverContent: { padding: 6, flexBasis: "auto", flexShrink: 1, minHeight: 0 },
-  popoverBody: { flexGrow: 1, flexShrink: 1, minHeight: 0 },
-  popoverMonthNavigation: { height: 44, marginTop: 0 },
-  sheetContent: {
-    paddingHorizontal: 14,
-  },
-  sheetHeader: {
-    minHeight: 48,
+  popoverContent: { padding: 10, flexBasis: "auto", flexShrink: 1, minHeight: 0 },
+  sheetContent: { width: "100%", maxWidth: 552, alignSelf: "center", paddingHorizontal: 16 },
+  header: {
+    height: HEADER_HEIGHT,
     flexDirection: "row",
     alignItems: "center",
+    gap: 4,
   },
-  headerCopy: {
-    flex: 1,
-    minWidth: 0,
-    alignItems: "center",
-    paddingHorizontal: 8,
-  },
-  sheetTitle: {
-    fontSize: 17,
-    fontWeight: "800",
-  },
-  selectedDate: {
-    maxWidth: "100%",
-    marginTop: 2,
-    fontSize: 11,
-    fontWeight: "600",
-  },
-  todayButton: { alignSelf: "center", borderRadius: 22, paddingHorizontal: 10 },
-  monthNavigation: {
-    height: 58,
-    flexDirection: "row",
-    alignItems: "center",
-    marginTop: 8,
-  },
-  monthTitleButton: {
-    flex: 1,
+  popoverHeader: { height: CONTROL_HEIGHT.md },
+  titleButton: {
+    flexShrink: 1,
     minHeight: CONTROL_HEIGHT.md,
-    borderRadius: 14,
-    marginHorizontal: 8,
+    borderRadius: RADIUS.button,
+    paddingHorizontal: 10,
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "center",
-    gap: 7,
+    gap: 6,
   },
-  monthTitle: {
-    fontSize: 18,
+  // Lines the month name up with the first column instead of the button's padding.
+  titleButtonFlush: { marginLeft: -10 },
+  title: {
+    flexShrink: 1,
+    fontSize: 20,
     fontWeight: "800",
     letterSpacing: 0,
   },
-  content: {
-    flex: 1,
-  },
-  pickerContainer: {
-    flex: 1,
-    paddingTop: 8,
-  },
-  gridWrapper: {
-    flex: 1,
-    paddingTop: 8,
-  },
-  yearNavigation: {
-    height: 54,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    marginBottom: 18,
-  },
-  yearTitle: {
-    width: 120,
-    textAlign: "center",
-    fontSize: 25,
-    fontWeight: "800",
-  },
+  closeButton: { marginLeft: "auto" },
+  body: { height: CALENDAR_GRID_HEIGHT, justifyContent: "center" },
   monthsGrid: {
     flexDirection: "row",
     flexWrap: "wrap",
-    justifyContent: "space-between",
-    rowGap: 10,
+    gap: 8,
   },
   monthItem: {
-    width: "31.5%",
-    minHeight: 48,
-    borderRadius: 15,
-    borderWidth: 1,
-    paddingHorizontal: 5,
+    flexBasis: "30%",
+    flexGrow: 1,
+    height: 68,
+    borderRadius: RADIUS.card,
+    paddingHorizontal: 6,
     alignItems: "center",
     justifyContent: "center",
   },
   monthItemText: {
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: "700",
   },
+  footer: {
+    height: FOOTER_HEIGHT,
+    marginTop: FOOTER_GAP,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
+  stepButton: { borderRadius: RADIUS.button },
+  footerAction: { flex: 1, borderRadius: RADIUS.button },
 });

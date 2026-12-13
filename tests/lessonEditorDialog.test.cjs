@@ -77,7 +77,7 @@ function loadMain(dialog) {
     '../../../../../components/ui/TabSwitcher': 'Tabs',
     '../../../../../components/ui/SettingsKit/SettingsGroup': props => React.createElement('Group', {}, props.headerRight, props.children),
     '../../../../../components/ui/GradientBackground': 'Gradient',
-    '../../../../../components/ui/EdgeGradientScrim': 'Scrim',
+    '../../../../../components/ui/EdgeGradientScrim': { __esModule: true, default: 'Scrim', HEADER_FADE_EXTENT: 48 },
     '../../../../../components/attachments/AttachmentManager': 'Attachments',
     '../../../../../config/subjectIcons': { getIconComponent: () => 'SubjectIcon' },
     '../../../../../hooks/useNotificationAccess': () => ({ enableNotifications: async () => true }),
@@ -239,20 +239,25 @@ test('the dialog header is a 60px bar with the shared title style, the Esc close
   for (const bar of paneHeaders) assert.equal(flat(bar.props.style).minHeight, BAR_HEIGHT);
 });
 
-test('on a phone the sheet header keeps its spacing below the handle, with no Esc hint', async t => {
+test('on iOS the sheet header aligns with the form and uses equally sized glass controls', async t => {
   const tree = await mountEditor(t, { os: 'ios', windowClass: 'compact', supportsWideLayout: false });
   const header = flat(headerOf(tree).props.style);
-  assert.deepEqual([header.paddingLeft, header.paddingRight, header.paddingBottom, header.gap], [16, 12, 8, 8]);
+  assert.deepEqual([header.paddingLeft, header.paddingRight, header.paddingBottom, header.gap], [16, 16, 8, 8]);
   assert.equal(header.minHeight, undefined);
   assert.equal(header.paddingVertical, undefined);
   const close = byLabel(tree.root, tr('common.close'));
   assert.equal(close.props['aria-keyshortcuts'], undefined);
   assert.equal(close.findAllByType('Text').length, 0);
+  assert.equal(flat(close.props.style).width, CONTROL_HEIGHT.md);
+  assert.equal(close.findByType('AppGlass').props.variant, 'control');
   assert.equal(tree.root.findByType('Sheet').props.sheetStyle, undefined);
 
   await act(async () => tree.root.findByType('MainForm').props.onEditSubjectColor());
   const children = headerOf(tree).children.map(child => child.props.accessibilityLabel ?? child.type);
   assert.deepEqual(children, [tr('common.back'), 'View'], 'back leads the title; the close button is gone');
+  const back = byLabel(tree.root, tr('common.back'));
+  assert.equal(flat(back.props.style).width, CONTROL_HEIGHT.md);
+  assert.equal(back.findByType('AppGlass').props.variant, 'control');
 });
 
 test('finishing a slot time uses the shared large primary button and returns to the main screen', async t => {

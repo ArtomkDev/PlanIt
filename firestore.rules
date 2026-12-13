@@ -17,13 +17,16 @@ service cloud.firestore {
     function isOwner(userId) {
       let security = /databases/$(database)/documents/account_security/$(userId);
       return signedIn() && request.auth.uid == userId
-        && (!exists(security) || (request.auth.token.auth_time is int
-          && request.auth.token.auth_time >= get(security).data.minAuthTime
+        && request.auth.token.auth_time is int
+        && (request.auth.token.firebase.sign_in_provider != 'custom' || 'restoreAuthTime' in request.auth.token)
+        && request.auth.token.get('restoreAuthTime', request.auth.token.auth_time) is int
+        && (!exists(security) || (request.auth.token.auth_time >= get(security).data.minAuthTime
           && request.auth.token.get('restoreAuthTime', request.auth.token.auth_time) >= get(security).data.minAuthTime));
     }
 
     function recentlyAuthenticated() {
       return signedIn()
+        && request.auth.token.firebase.sign_in_provider != 'custom'
         && !('restoreAuthTime' in request.auth.token)
         && request.auth.token.auth_time is int
         && request.auth.token.auth_time * 1000 <= request.time.toMillis() + 30 * 1000
@@ -77,7 +80,7 @@ service cloud.firestore {
     }
 
     function hasField(data, field) {
-      return data.keys().hasAny([field]);
+      return field in data;
     }
 
     function stringWithMax(value, max) {
@@ -101,13 +104,12 @@ service cloud.firestore {
     }
 
     function optionalNullableStringWithMax(data, field, max) {
-      return !hasField(data, field)
-        || data[field] == null
-        || stringWithMax(data[field], max);
+      let value = data.get(field, null);
+      return value == null || (value is string && value.size() <= max);
     }
 
     function optionalTimestamp(data, field) {
-      return !hasField(data, field) || data[field] is timestamp;
+      return !(field in data) || data[field] is timestamp;
     }
 
     function validDeviceSyncClock(previous) {
@@ -388,21 +390,21 @@ service cloud.firestore {
           "isActive",
           "publicProjection"
         ])
-        && data.get('publicProjection', false) is bool
+        && data.get('publicProjection', false) == true
         && data.scheduleData is map
         && validScheduleData(data.scheduleData);
     }
 
     function validSharedScheduleCreate(shareCode) {
+      let projection = /databases/$(database)/documents/public_shared_schedules/$(shareCode);
       return isShareCode(shareCode)
-        && shareCode.size() >= 8
+        && shareCode.size() >= 26
         && isOwnerAndVerified(request.resource.data.ownerId)
         && !deletionRequested(request.auth.uid)
         && validSharedScheduleDoc(request.resource.data, shareCode)
         && request.resource.data.ownerId == request.auth.uid
-        && (!request.resource.data.get('publicProjection', false)
-          || (shareCode.size() >= 26
-            && getAfter(/databases/$(database)/documents/public_shared_schedules/$(shareCode)).data.id == shareCode))
+        && !exists(projection)
+        && getAfter(projection).data.id == shareCode
         && request.resource.data.isActive == true
         && request.resource.data.expiresAt > request.time
         && request.resource.data.expiresAt <= request.time + duration.value(31, "d");
@@ -478,11 +480,13 @@ service cloud.firestore {
           || (
             resource.data.status == "active"
             && request.resource.data.status in ["revoked", "expired"]
+            && request.resource.data.revokedAt == request.time
           )
           || (
             resource.data.status in ["revoked", "expired"]
             && request.resource.data.status == "active"
             && recentlyAuthenticated()
+            && request.auth.token.auth_time * 1000 > resource.data.revokedAt.toMillis()
           )
         );
       allow delete: if canDeleteOwnAccountData(userId);

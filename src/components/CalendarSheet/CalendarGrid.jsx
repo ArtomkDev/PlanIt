@@ -1,9 +1,14 @@
-import React, { useMemo, useRef, useEffect } from "react";
-import { StyleSheet, Text, TouchableOpacity, View, Animated, Easing, Platform } from "react-native";
+import React, { useMemo } from "react";
+import { StyleSheet, Text, TouchableOpacity, View } from "react-native";
 
 import useAppTheme from "../../hooks/useAppTheme";
+import { RADIUS } from "../../config/uiTokens";
 import { useScheduleData } from "../../context/ScheduleProvider";
-import useReducedMotionPreference from "../../hooks/useReducedMotionPreference";
+import { t } from "../../utils/i18n";
+
+export const CALENDAR_WEEK_HEADER_HEIGHT = 32;
+export const CALENDAR_ROW_HEIGHT = 48;
+export const CALENDAR_GRID_HEIGHT = CALENDAR_WEEK_HEADER_HEIGHT + 6 * CALENDAR_ROW_HEIGHT;
 
 const sameDay = (left, right) =>
   left.getFullYear() === right.getFullYear() &&
@@ -23,85 +28,52 @@ const formatDayLabel = (date, locale) => {
   return date.toLocaleDateString(locale, { weekday: "long", day: "numeric", month: "long" });
 };
 
-const DayCell = React.memo(({ day, today, currentSelectedDate, themeColors, onSelectDate, reduceMotion, locale }) => {
-  const isToday = sameDay(day.date, today);
-  const isSelected = sameDay(day.date, currentSelectedDate);
-
-  const selectionOpacity = useRef(new Animated.Value(isSelected ? 1 : 0)).current;
-
-  useEffect(() => {
-    selectionOpacity.stopAnimation();
-    Animated.timing(selectionOpacity, {
-      toValue: isSelected ? 1 : 0,
-      duration: reduceMotion ? 0 : 150,
-      easing: Easing.out(Easing.quad),
-      useNativeDriver: Platform.OS !== "web",
-    }).start();
-  }, [isSelected, reduceMotion, selectionOpacity]);
-
-  const baseTextColor = day.isCurrentMonth ? themeColors.textColor : themeColors.textColor3;
-  const dateLabel = useMemo(() => formatDayLabel(day.date, locale), [day.date, locale]);
+const DayCell = React.memo(({ date, isCurrentMonth, isToday, isSelected, hasClasses, themeColors, onSelectDate, locale }) => {
+  const dateLabel = useMemo(() => formatDayLabel(date, locale), [date, locale]);
+  const textColor = isSelected
+    ? themeColors.textOnAccent
+    : isToday
+      ? themeColors.accentTextColor
+      : isCurrentMonth ? themeColors.textColor : themeColors.textColor3;
 
   return (
     <TouchableOpacity
       accessibilityRole="button"
       accessibilityLabel={dateLabel}
       accessibilityState={{ selected: isSelected }} aria-selected={isSelected}
-      onPress={() => onSelectDate(day.date)}
-      activeOpacity={0.68}
-      style={[styles.daySlot, styles.dayButton]}
+      aria-current={isToday ? "date" : undefined}
+      onPress={() => onSelectDate(date)}
+      activeOpacity={0.6}
+      style={styles.dayButton}
     >
       <View
         pointerEvents="none"
         style={[
-          styles.dayHighlight,
-          !isSelected && isToday && {
-            borderColor: themeColors.accentColor,
-            borderWidth: 1.5,
-          },
+          styles.dayFace,
+          isSelected
+            ? { backgroundColor: themeColors.accentColor }
+            : isToday && { backgroundColor: themeColors.accentColorLight },
         ]}
       >
-        <Animated.View
-          pointerEvents="none"
-          style={[
-            StyleSheet.absoluteFill,
-            styles.selectedBg,
-            {
-              backgroundColor: themeColors.accentColor,
-              opacity: selectionOpacity,
-            },
-          ]}
-        />
-
-        <View style={styles.centerContent}>
-          <Text
-            style={[
-              styles.dayText,
-              { color: baseTextColor, fontWeight: isToday ? "800" : "600" },
-            ]}
-          >
-            {day.date.getDate()}
-          </Text>
-          {isToday && (
-            <View style={[styles.todayDot, { backgroundColor: themeColors.accentColor }]} />
-          )}
-        </View>
-
-        <Animated.View
-          pointerEvents="none"
-          style={[
-            StyleSheet.absoluteFill,
-            styles.centerContent,
-            { opacity: selectionOpacity },
-          ]}
+        <Text
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          maxFontSizeMultiplier={1.3}
+          style={[styles.dayText, (isToday || isSelected) && styles.dayTextStrong, { color: textColor }]}
         >
-          <Text style={[styles.dayText, { color: themeColors.textOnAccent, fontWeight: "800" }]}>
-            {day.date.getDate()}
-          </Text>
-          {isToday && (
-            <View style={[styles.todayDot, { backgroundColor: themeColors.textOnAccent }]} />
-          )}
-        </Animated.View>
+          {date.getDate()}
+        </Text>
+        {hasClasses && (
+          <View
+            style={[
+              styles.classDot,
+              {
+                backgroundColor: isSelected ? themeColors.textOnAccent : themeColors.accentColor,
+                opacity: isCurrentMonth || isSelected ? 1 : 0.45,
+              },
+            ]}
+          />
+        )}
       </View>
     </TouchableOpacity>
   );
@@ -112,14 +84,14 @@ export default function CalendarGrid({
   onSelectDate,
   currentSelectedDate,
   getWeekNumber,
+  hasClassesOn,
   weekDayNames,
   weekLabel,
 }) {
   const { lang } = useScheduleData();
   const { colors: themeColors } = useAppTheme();
   const today = useMemo(() => new Date(), []);
-  const reduceMotion = useReducedMotionPreference();
-  const locale = lang === "uk" ? "uk-UA" : "en-US";
+  const locale = t("locale", lang);
   const showWeekNumbers = getWeekNumber(today) !== null;
 
   const weeks = useMemo(() => {
@@ -131,138 +103,130 @@ export default function CalendarGrid({
   }, [days]);
 
   return (
-    <View style={styles.container}>
+    <View>
       <View style={styles.weekHeader}>
         {showWeekNumbers && (
-          <View style={styles.weekNumberColumn}>
-            <Text style={[styles.weekLabel, { color: themeColors.textColor3 }]}>
-              {weekLabel}
-            </Text>
-          </View>
+          <Text
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            style={[styles.weekColumn, styles.weekLabel, { color: themeColors.textColor3 }]}
+          >
+            {weekLabel}
+          </Text>
         )}
-
         {weekDayNames.map((name, index) => (
-          <View key={`${name}-${index}`} style={styles.daySlot}>
-            <Text style={[styles.dayName, { color: themeColors.textColor2 }]}>
-              {name.replace(".", "")}
-            </Text>
-          </View>
+          <Text
+            key={`${name}-${index}`}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            style={[styles.dayName, { color: index > 4 ? themeColors.textColor3 : themeColors.textColor2 }]}
+          >
+            {name.replace(".", "")}
+          </Text>
         ))}
       </View>
 
-      {weeks.map((week, weekIndex) => {
-        const weekNumber = showWeekNumbers ? getWeekNumber(week[0].date) : null;
-
-        return (
-          <View key={weekIndex} style={styles.weekRow}>
-            {showWeekNumbers && (
-              <View style={styles.weekNumberColumn}>
-                <View style={[styles.weekBadge, { backgroundColor: themeColors.accentColorLight }]}>
-                  <Text style={[styles.weekNumber, { color: themeColors.accentTextColor }]}>
-                    {weekNumber}
-                  </Text>
-                </View>
-              </View>
-            )}
-
-            {week.map((day) => (
-              <DayCell
-                key={day.date.toISOString()}
-                day={day}
-                today={today}
-                currentSelectedDate={currentSelectedDate}
-                themeColors={themeColors}
-                onSelectDate={onSelectDate}
-                reduceMotion={reduceMotion}
-                locale={locale}
-              />
-            ))}
-          </View>
-        );
-      })}
+      {weeks.map((week) => (
+        <View key={week[0].date.toDateString()} style={styles.weekRow}>
+          {showWeekNumbers && (
+            <View style={[styles.weekColumn, styles.weekBadge, { backgroundColor: themeColors.backgroundColor3 }]}>
+              <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.weekNumber, { color: themeColors.textColor2 }]}>
+                {getWeekNumber(week[0].date)}
+              </Text>
+            </View>
+          )}
+          {week.map((day) => (
+            <DayCell
+              key={day.date.toDateString()}
+              date={day.date}
+              isCurrentMonth={day.isCurrentMonth}
+              isToday={sameDay(day.date, today)}
+              isSelected={sameDay(day.date, currentSelectedDate)}
+              hasClasses={hasClassesOn(day.date)}
+              themeColors={themeColors}
+              onSelectDate={onSelectDate}
+              locale={locale}
+            />
+          ))}
+        </View>
+      ))}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    width: "100%",
-    alignSelf: "center",
-    maxWidth: 520,
-    paddingHorizontal: 2,
-  },
   weekHeader: {
-    height: 34,
+    height: CALENDAR_WEEK_HEADER_HEIGHT,
     flexDirection: "row",
     alignItems: "center",
   },
   weekRow: {
-    minHeight: 46,
+    height: CALENDAR_ROW_HEIGHT,
     flexDirection: "row",
     alignItems: "center",
   },
-  weekNumberColumn: {
-    width: 32,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  weekLabel: {
-    fontSize: 9,
-    fontWeight: "800",
-    textTransform: "uppercase",
+  weekColumn: {
+    width: 28,
   },
   weekBadge: {
-    minWidth: 24,
     height: 24,
-    borderRadius: 9,
-    alignItems: "center",
     justifyContent: "center",
+    borderRadius: RADIUS.small,
   },
   weekNumber: {
+    textAlign: "center",
     fontSize: 11,
-    fontWeight: "800",
+    includeFontPadding: false,
+    fontWeight: "700",
+    fontVariant: ["tabular-nums"],
   },
-  daySlot: {
-    flex: 1,
-    minWidth: 0,
-    alignItems: "center",
-    justifyContent: "center",
+  weekLabel: {
+    textAlign: "center",
+    fontWeight: "700",
+    fontSize: 10,
+    textTransform: "uppercase",
   },
   dayName: {
-    fontSize: 10,
-    fontWeight: "800",
+    flex: 1,
+    minWidth: 0,
+    textAlign: "center",
+    fontSize: 12,
+    fontWeight: "700",
     textTransform: "uppercase",
   },
   dayButton: {
-    minHeight: 44,
-    alignSelf: "stretch",
-  },
-  dayHighlight: {
-    width: "88%",
-    maxWidth: 42,
-    aspectRatio: 1,
-    borderRadius: 15,
-    overflow: "hidden",
+    flex: 1,
+    minWidth: 0,
+    minHeight: CALENDAR_ROW_HEIGHT,
+    paddingHorizontal: 1,
     alignItems: "center",
     justifyContent: "center",
   },
-  selectedBg: {
-    borderRadius: 15,
-  },
-  centerContent: {
+  dayFace: {
     width: "100%",
-    height: "100%",
+    maxWidth: 42,
+    height: 42,
+    borderRadius: RADIUS.card,
+    paddingBottom: 2,
     alignItems: "center",
     justifyContent: "center",
   },
   dayText: {
-    fontSize: 15,
+    fontSize: 16,
+    lineHeight: 20,
+    includeFontPadding: false,
+    textAlign: "center",
+    fontWeight: "500",
+    fontVariant: ["tabular-nums"],
   },
-  todayDot: {
+  dayTextStrong: {
+    fontWeight: "800",
+  },
+  classDot: {
     position: "absolute",
-    bottom: 5,
-    width: 3,
-    height: 3,
+    bottom: 4,
+    width: 4,
+    height: 4,
     borderRadius: 2,
   },
 });

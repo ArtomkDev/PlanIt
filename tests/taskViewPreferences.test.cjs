@@ -311,6 +311,15 @@ test('TaskViewOptionsSheet updates sorting, grouping, toggles, subjects, and res
     },
     '../../../components/ui/AppSwitch': { __esModule: true, default: props => React.createElement('AppSwitch', props) },
     '../../../components/ui/CloseButton': { __esModule: true, default: props => React.createElement('CloseButton', props) },
+    '../../../components/ui/TabSwitcher': { __esModule: true, default: props => React.createElement('TabSwitcher', props) },
+    '../../../components/ui/SettingsKit/SettingsGroup': {
+      __esModule: true,
+      default: props => React.createElement('SettingsGroup', props, props.children),
+    },
+    '../../../components/ui/SettingsKit/SettingsRow': {
+      __esModule: true,
+      default: props => React.createElement('SettingsRow', props, props.rightContent),
+    },
     '../../../config/subjectIcons': { getIconComponent: () => 'SubjectIcon' },
     '../../../context/BottomSheetPresentationContext': { useBottomSheetPresentation: () => ({ usesDialogs: false }) },
     '../../../utils/haptics': { triggerHaptic() {} },
@@ -348,15 +357,24 @@ test('TaskViewOptionsSheet updates sorting, grouping, toggles, subjects, and res
   });
   t.after(async () => act(async () => tree.unmount()));
 
-  const findChip = label => tree.root.findAllByType('Pressable').find(
-    node => node.findAllByType('Text').some(text => text.props.children === label),
-  );
+  const rows = label => tree.root.findAllByType('SettingsRow').filter(node => node.props.label === label);
+  const row = label => rows(label)[0];
 
-  await act(async () => findChip('За предметом').props.onPress());
-  await act(async () => findChip('Майбутні').props.onPress());
-  await act(async () => findChip('З файлами').props.onPress());
-  await act(async () => findChip('Math').props.onPress());
-  await act(async () => tree.root.findByType('AppSwitch').props.onValueChange(true));
+  assert.equal(row('Сортування').props.value, 'Спочатку нові', 'the sort row shows the current order');
+  assert.equal(rows('За предметом').length, 0, 'sort choices stay folded until the row is opened');
+  await act(async () => row('Сортування').props.onPress());
+  assert.deepEqual(row('Сортування').props.accessibilityState, { expanded: true });
+  assert.ok(row('Спочатку нові').props.rightContent, 'the current order is checked');
+  await act(async () => row('За предметом').props.onPress());
+  assert.equal(rows('Спочатку старі').length, 0, 'choosing an order folds the choices');
+
+  const timeframe = tree.root.findByType('TabSwitcher');
+  assert.deepEqual(timeframe.props.tabs.map(tab => tab.label), ['Весь час', 'Сьогодні', 'Майбутні', 'Минулі']);
+  await act(async () => timeframe.props.onTabPress('upcoming'));
+  await act(async () => row('З файлами').props.onPress());
+  await act(async () => row('Math').props.onPress());
+  await act(async () => tree.root.findAllByType('AppSwitch')
+    .find(node => node.props.accessibilityLabel === 'Виконані внизу').props.onValueChange(true));
 
   assert.deepEqual(updates, [
     { sortBy: 'subject_asc', groupBy: 'subject' },

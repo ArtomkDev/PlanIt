@@ -43,12 +43,19 @@ import useAppTheme from "../../hooks/useAppTheme";
 import usePresence from "../../hooks/usePresence";
 import useReducedMotionPreference from "../../hooks/useReducedMotionPreference";
 import { BlurSurface } from "./AppBlur";
+import EdgeGradientScrim, { HEADER_FADE_EXTENT } from "./EdgeGradientScrim";
 import DialogCard, { DIALOG_WINDOW_MARGIN, DialogScrim, getDialogMotionStyle } from "./DialogCard";
 import { getPopoverFrame, getPopoverMotion, getPopoverMotionStyle, popoverSurfaceStyle } from "./Popover";
 
 const DEFAULT_SNAP_POINTS = ["48%", "90%"];
 const BOTTOM_SHEET_LAYER = 1000;
 const DIALOG_TOP_INSET = 16;
+// Layout props stay on the frame around a softened scroll view; the scroll view fills that frame.
+const FRAME_STYLE_KEYS = new Set([
+  "flex", "flexGrow", "flexShrink", "flexBasis", "alignSelf", "position", "top", "bottom", "left", "right", "start", "end", "zIndex", "display",
+  "width", "height", "minWidth", "maxWidth", "minHeight", "maxHeight",
+  "margin", "marginTop", "marginBottom", "marginLeft", "marginRight", "marginStart", "marginEnd", "marginHorizontal", "marginVertical",
+]);
 const IOS_SHEET_CORNERS = Platform.OS === "ios"
   ? { borderCurve: "continuous", borderTopLeftRadius: 34, borderTopRightRadius: 34 }
   : null;
@@ -586,14 +593,16 @@ const BottomSheet = forwardRef(function BottomSheet(
     keyboardHeight,
     bottomInset: insets.bottom || 0,
     headerInset,
-  }), [headerInset, insets.bottom, keyboardHeight]);
+    backgroundColor,
+  }), [backgroundColor, headerInset, insets.bottom, keyboardHeight]);
 
   const dialogSurfaceValue = useMemo(() => ({
     presentation: "dialog",
     keyboardOpen: keyboardHeight > 0,
     keyboardHeight,
     bottomInset: 0,
-  }), [keyboardHeight]);
+    backgroundColor,
+  }), [backgroundColor, keyboardHeight]);
 
   const supportsSheetViewport = typeof useBottomSheetInternal === "function";
 
@@ -677,19 +686,23 @@ const BottomSheet = forwardRef(function BottomSheet(
       onKeyDown={webKeyDown}
       testID={testID}
     >
+      {floatingHeader && IOS_SHEET_CORNERS && (
+        <View pointerEvents="none" style={[styles.floatingHeader, IOS_SHEET_CORNERS, { height: headerInset + HEADER_FADE_EXTENT }]}>
+          <EdgeGradientScrim edge="top" color={backgroundColor} height={headerInset + HEADER_FADE_EXTENT} intensity="header" />
+        </View>
+      )}
       {/* First in reading and focus order; zIndex keeps it drawn over the content. */}
       {floatingHeader && (
         <FloatingSheetHeader
           ref={headerRef}
           onLayout={(event) => setFloatingHeaderHeight(Math.ceil(event.nativeEvent.layout.height))}
           style={[
-            styles.floatingHeader,
-            // The blur is a different shade from the sheet, so it takes the sheet's exact corners and top line.
+            styles.floatingHeader, styles.floatingHeaderControls,
             IOS_SHEET_CORNERS && [styles.floatingHeaderClip, colorScheme === "dark" && { borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.borderColor }],
           ]}
         >
-          <BlurSurface pointerEvents="none" style={StyleSheet.absoluteFill} material="header"
-            backgroundColor={backgroundColor} overlayColor={backgroundColor} />
+          {!IOS_SHEET_CORNERS && <BlurSurface pointerEvents="none" style={StyleSheet.absoluteFill} material="header"
+            backgroundColor={backgroundColor} overlayColor={backgroundColor} />}
           <View style={[styles.handleArea, styles.floatingHandleArea]}>
             <View style={[styles.handle, { backgroundColor: handleColor }]} />
           </View>
@@ -752,53 +765,136 @@ const BottomSheet = forwardRef(function BottomSheet(
   );
 });
 
-// `underHeader` lets the content scroll beneath a floating sheet header and starts it below the header.
+function useUnderSheetHeader(underHeader, { style, contentContainerStyle, scrollIndicatorInsets }) {
+  const { headerInset = 0 } = useContext(BottomSheetSurfaceContext);
+  if (!underHeader || !headerInset) return null;
+  const { paddingTop, paddingVertical, padding } = StyleSheet.flatten(contentContainerStyle) || {};
+  return {
+    style: [style, { marginTop: -headerInset }],
+    contentContainerStyle: [contentContainerStyle, { paddingTop: (paddingTop ?? paddingVertical ?? padding ?? 0) + headerInset }],
+    scrollIndicatorInsets: { ...scrollIndicatorInsets, top: headerInset },
+  };
+}
+
+// On iOS, content scrolled past either end of a sheet fades into the sheet instead of stopping at a hard line.
+// A floating header already fades the top.
+function useSoftScrollEdges(underHeader, { horizontal, onScroll, onLayout, onContentSizeChange }) {
+  const { backgroundColor } = useContext(BottomSheetSurfaceContext);
+  const metrics = useRef({ offset: 0, height: 0, content: 0 });
+  const [edges, setEdges] = useState({ top: false, bottom: false });
+  if (Platform.OS !== "ios" || !backgroundColor || horizontal) return null;
+  const update = () => {
+    const { offset, height, content } = metrics.current;
+    const top = !underHeader && offset > 1;
+    const bottom = height > 0 && offset + height < content - 1;
+    setEdges(previous => (previous.top === top && previous.bottom === bottom ? previous : { top, bottom }));
+  };
+  return {
+    edges,
+    color: backgroundColor,
+    scrollProps: {
+      scrollEventThrottle: 16,
+      onScroll: (event) => {
+        metrics.current.offset = event.nativeEvent.contentOffset.y;
+        update();
+        onScroll?.(event);
+      },
+      onLayout: (event) => {
+        metrics.current.height = event.nativeEvent.layout.height;
+        update();
+        onLayout?.(event);
+      },
+      onContentSizeChange: (width, height) => {
+        metrics.current.content = height;
+        update();
+        onContentSizeChange?.(width, height);
+      },
+    },
+  };
+}
+
+function SoftScrollFrame({ soft, style, renderScroll }) {
+  if (!soft) return renderScroll(style);
+  const frame = {};
+  const scroll = {};
+  Object.entries(StyleSheet.flatten(style) || {}).forEach(([key, value]) => {
+    (FRAME_STYLE_KEYS.has(key) ? frame : scroll)[key] = value;
+  });
+  return (
+    <View style={[styles.softScrollFrame, frame]}>
+      {renderScroll([scroll, styles.softScroll])}
+      {soft.edges.top && <EdgeGradientScrim edge="top" color={soft.color} height={HEADER_FADE_EXTENT} intensity="tail" />}
+      {soft.edges.bottom && <EdgeGradientScrim edge="bottom" color={soft.color} height={HEADER_FADE_EXTENT} intensity="tail" />}
+    </View>
+  );
+}
+
+// `underHeader` starts the content below a floating header while letting it scroll beneath the header.
 export const SheetScrollView = forwardRef(function SheetScrollView(
   { bounces = false, overScrollMode = "never", nestedScrollEnabled = true, keyboardShouldPersistTaps = "handled", underHeader = false, ...props },
   ref
 ) {
-  const { headerInset = 0 } = useContext(BottomSheetSurfaceContext);
-  const inset = underHeader ? headerInset : 0;
-  let underHeaderProps = null;
-  if (inset) {
-    const { paddingTop, paddingVertical, padding } = StyleSheet.flatten(props.contentContainerStyle) || {};
-    underHeaderProps = {
-      style: [props.style, { marginTop: -inset }],
-      contentContainerStyle: [props.contentContainerStyle, { paddingTop: (paddingTop ?? paddingVertical ?? padding ?? 0) + inset }],
-      scrollIndicatorInsets: { top: inset },
-    };
-  }
+  const underHeaderProps = useUnderSheetHeader(underHeader, props);
+  const soft = useSoftScrollEdges(underHeader, props);
   return (
-    <ScrollView
-      ref={ref}
-      bounces={bounces}
-      overScrollMode={overScrollMode}
-      nestedScrollEnabled={nestedScrollEnabled}
-      keyboardShouldPersistTaps={keyboardShouldPersistTaps}
-      directionalLockEnabled
-      {...props}
-      {...underHeaderProps}
+    <SoftScrollFrame
+      soft={soft}
+      style={underHeaderProps?.style ?? props.style}
+      renderScroll={(style) => (
+        <ScrollView
+          ref={ref}
+          bounces={bounces}
+          overScrollMode={overScrollMode}
+          nestedScrollEnabled={nestedScrollEnabled}
+          keyboardShouldPersistTaps={keyboardShouldPersistTaps}
+          directionalLockEnabled
+          {...props}
+          {...underHeaderProps}
+          {...soft?.scrollProps}
+          style={style}
+        />
+      )}
     />
   );
 });
 
 export const SheetFlatList = forwardRef(function SheetFlatList(
-  { bounces = false, overScrollMode = "never", nestedScrollEnabled = true, keyboardShouldPersistTaps = "handled", ...props },
+  { bounces = false, overScrollMode = "never", nestedScrollEnabled = true, keyboardShouldPersistTaps = "handled", underHeader = false, ...props },
   ref
 ) {
+  const underHeaderProps = useUnderSheetHeader(underHeader, props);
+  const soft = useSoftScrollEdges(underHeader, props);
   return (
-    <FlatList
-      ref={ref}
-      bounces={bounces}
-      overScrollMode={overScrollMode}
-      nestedScrollEnabled={nestedScrollEnabled}
-      keyboardShouldPersistTaps={keyboardShouldPersistTaps}
-      {...props}
+    <SoftScrollFrame
+      soft={soft}
+      style={underHeaderProps?.style ?? props.style}
+      renderScroll={(style) => (
+        <FlatList
+          ref={ref}
+          bounces={bounces}
+          overScrollMode={overScrollMode}
+          nestedScrollEnabled={nestedScrollEnabled}
+          keyboardShouldPersistTaps={keyboardShouldPersistTaps}
+          {...props}
+          {...underHeaderProps}
+          {...soft?.scrollProps}
+          style={style}
+        />
+      )}
     />
   );
 });
 
 const styles = StyleSheet.create({
+  // A scroll view grows and shrinks in its parent by default; the frame takes that over.
+  softScrollFrame: {
+    flexGrow: 1,
+    flexShrink: 1,
+  },
+  softScroll: {
+    flexGrow: 1,
+    flexShrink: 1,
+  },
   modalContainer: {
     zIndex: BOTTOM_SHEET_LAYER,
     ...Platform.select({
@@ -848,6 +944,7 @@ const styles = StyleSheet.create({
   },
   floatingHandleArea: { alignItems: "center" },
   floatingHeader: { position: "absolute", top: 0, left: 0, right: 0, zIndex: 1 },
+  floatingHeaderControls: { zIndex: 2 },
   floatingHeaderClip: { overflow: "hidden", ...IOS_SHEET_CORNERS },
   dialogRoot: {
     flex: 1,

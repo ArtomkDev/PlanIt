@@ -29,7 +29,7 @@ const copyUtils = load('src/utils/scheduleCopy.js', { './idGenerator': ids });
 const colors = { backgroundColor: '#fff', backgroundColor2: '#eee', textColor: '#111', textColor2: '#666', accentColor: '#2458ad', borderColor: '#ddd' };
 function nativeMock() {
   const calls = { animations: [], stops: 0, alerts: [] };
-  class Value { constructor(value) { this.value = value; } setValue(v) { this.value = v; } stopAnimation() {} }
+  class Value { constructor(value) { this.value = value; } setValue(v) { this.value = v; } stopAnimation() {} interpolate() { return this; } }
   return { calls, native: {
     View: 'View', Text: 'Text', TouchableOpacity: 'Button', Pressable: 'Button',
     StyleSheet: { create: s => s, hairlineWidth: 1 }, Platform: { OS: 'ios', select: options => options.ios ?? options.default },
@@ -41,12 +41,39 @@ function nativeMock() {
   } };
 }
 
-async function renderTabs(t, overrides = {}, reduced = false) {
+function motionMocks(calls = {}) {
+  calls.animations ??= [];
+  const animate = kind => (toValue, config) => { calls.animations.push({ kind, toValue, ...config }); return toValue; };
+  return {
+    'react-native-reanimated': {
+      __esModule: true, default: { View: 'AnimatedView' }, Easing: { out: x => x, cubic: 1 }, runOnJS: fn => fn,
+      useSharedValue: initial => React.useState(() => ({ value: initial }))[0],
+      useAnimatedStyle: style => ({ get transform() { return style().transform; } }),
+      withTiming: animate('timing'), withSpring: animate('spring'),
+    },
+    'react-native-gesture-handler': {
+      Gesture: { Pan: () => {
+        const handlers = {};
+        const chain = new Proxy({}, { get: (_, key) => key === 'handlers' ? handlers : value => { handlers[key] = value; return chain; } });
+        return chain;
+      } },
+      GestureDetector: ({ gesture, children }) => { calls.gesture = gesture.handlers; return children; },
+    },
+  };
+}
+
+async function renderTabs(t, overrides = {}, reduced = false, nativeGlass = false, segmented = false) {
   const { calls, native } = nativeMock();
+  let global = {};
   const Component = load('src/components/ui/TabSwitcher.jsx', {
     'react-native': native,
+    ...motionMocks(calls),
+    '../../context/ScheduleProvider': { useOptionalScheduleData: () => ({ global }) },
     '../../utils/haptics': { triggerHaptic() {} },
+    '../../utils/iosGlass': { getExpoGlassEffectComponents: () => nativeGlass ? { GlassView: 'GlassView' } : null },
     '../../hooks/useReducedMotionPreference': () => reduced,
+    './AppGlass': { default: 'AppGlass' },
+    './NativeSegmentedTabs': { __esModule: true, default: 'NativeSegmented', isNativeSegmentedTabsAvailable: () => segmented },
     './HoverTip': { useHoverTip: () => ({ hoverProps: {}, tip: null }) },
   }).default;
   let props = { tabs: [{ id: 0, label: 'Start', colorDot: 'red' }, { id: 1, label: 'End' }], activeTab: 1, themeColors: colors, onTabPress: id => calls.pressed = id, ...overrides };
@@ -54,6 +81,10 @@ async function renderTabs(t, overrides = {}, reduced = false) {
   await act(async () => { tree = create(React.createElement(Component, props)); });
   t.after(async () => act(async () => tree.unmount()));
   return { tree, calls,
+    async updatePreferences(patch) {
+      global = { ...global, ...patch };
+      await act(async () => tree.update(React.createElement(Component, props)));
+    },
     async update(patch) { props = { ...props, ...patch }; await act(async () => tree.update(React.createElement(Component, props))); },
     async measure(index, x, width = 100) { await act(async () => tree.root.findAllByType('Button')[index].props.onLayout({ nativeEvent: { layout: { x, width } } })); },
     indicator: () => tree.root.findAllByType('AnimatedView'),
@@ -67,7 +98,7 @@ test('tabs position the initial non-first selection immediately and ignore repea
   const style = Object.assign({}, ...ui.indicator()[0].props.style);
   assert.equal(style.left, 0);
   assert.equal(style.width, 100);
-  assert.equal(style.transform[0].translateX.value, 104);
+  assert.equal(style.transform[0].translateX, 104);
   assert.equal(ui.calls.animations.length, 0);
   await ui.measure(0, 4);
   await ui.measure(1, 104);
@@ -76,19 +107,93 @@ test('tabs position the initial non-first selection immediately and ignore repea
   assert.equal(ui.calls.pressed, 0);
 });
 
-test('tab motion is interruptible and native; resizing snaps without a width animation', async t => {
+test('dragging the selected tab slides the selection and picks the nearest tab on release', async t => {
+  const ui = await renderTabs(t, { tabs: [{ id: 0, label: 'A' }, { id: 1, label: 'B' }, { id: 2, label: 'C' }], activeTab: 0 });
+  await ui.measure(0, 4);
+  await ui.measure(1, 104);
+  await ui.measure(2, 204);
+  const gesture = () => ui.calls.gesture;
+  const press = x => {
+    const manager = { state: 'began', fail() { manager.state = 'failed'; }, activate() { manager.state = 'active'; } };
+    gesture().onTouchesDown({ allTouches: [{ x, y: 20 }] }, manager);
+    return manager;
+  };
+  const move = (manager, x, y = 20) => gesture().onTouchesMove({ allTouches: [{ x, y }] }, manager);
+  const translateX = () => Object.assign({}, ...ui.indicator()[0].props.style).transform[0].translateX;
+
+  assert.equal(press(150).state, 'failed', 'only a press on the selected tab drags it');
+  const scroll = press(50);
+  assert.deepEqual(ui.calls.animations.at(-1), { kind: 'spring', toValue: 1, damping: 18, stiffness: 260, mass: 0.7 }, 'holding lifts the selection');
+  move(scroll, 52, 40);
+  assert.equal(scroll.state, 'failed', 'vertical moves stay with the scroll view');
+  const drag = press(50);
+  move(drag, 60, 21);
+  assert.equal(drag.state, 'active');
+  move(drag, 51, 60);
+  assert.equal(drag.state, 'active', 'a fast swing back past the start keeps the drag until the finger lifts');
+  await act(async () => gesture().onUpdate({ translationX: 500 }));
+  assert.equal(translateX(), 204, 'the selection stays on the track');
+  assert.equal(ui.calls.pressed, undefined, 'nothing is picked while the finger is down');
+  await act(async () => gesture().onUpdate({ translationX: 110 }));
+  await act(async () => { gesture().onEnd({}, true); gesture().onFinalize(); });
+  assert.equal(ui.calls.pressed, 1);
+  assert.equal(translateX(), 104);
+  assert.equal(ui.calls.animations.at(-1).toValue, 0, 'letting go drops the selection back');
+
+  delete ui.calls.pressed;
+  press(50);
+  await act(async () => gesture().onUpdate({ translationX: 200 }));
+  await act(async () => { gesture().onEnd({}, false); gesture().onFinalize(); });
+  assert.equal(ui.calls.pressed, undefined, 'a drag the system takes over picks nothing');
+  assert.equal(translateX(), 4);
+});
+
+test('iOS tabs use one sliding Liquid Glass pill and fall back when the app disables glass or blur', async t => {
+  const ui = await renderTabs(t, {}, false, true);
+  await ui.measure(0, 4);
+  await ui.measure(1, 104);
+  assert.equal(ui.indicator()[0].props.pointerEvents, 'none');
+  const glass = ui.indicator()[0].findByType('AppGlass');
+  assert.equal(glass.props.variant, 'pill');
+  assert.equal(Object.assign({}, ...ui.indicator()[0].props.style).backgroundColor, 'transparent');
+  await ui.update({ activeTab: 0 });
+  assert.equal(ui.calls.animations.at(-1).toValue, 4);
+  assert.equal(ui.tree.root.findByType('AppGlass'), glass);
+  assert.equal(ui.tree.root.findAllByType('Button')[0].props.accessibilityState.selected, true);
+
+
+  await ui.updatePreferences({ liquidGlass: false });
+  assert.equal(ui.tree.root.findAllByType('AppGlass').length, 0);
+  assert.equal(Object.assign({}, ...ui.indicator()[0].props.style).backgroundColor, colors.accentColor);
+  await ui.updatePreferences({ liquidGlass: true });
+  assert.equal(ui.tree.root.findAllByType('AppGlass').length, 1);
+  await ui.updatePreferences({ blur: false });
+  assert.equal(ui.tree.root.findAllByType('AppGlass').length, 0);
+});
+
+test('with Liquid Glass on iOS the system segmented control takes over when the build has it', async t => {
+  const ui = await renderTabs(t, { size: 'toolbar', style: { width: 98 } }, false, true, true);
+  const native = ui.tree.root.findByType('NativeSegmented');
+  assert.deepEqual([native.props.activeTab, native.props.size, native.props.style], [1, 'toolbar', { width: 98 }]);
+  assert.equal(ui.tree.root.findAllByType('Button').length, 0);
+  await act(async () => native.props.onTabPress(0));
+  assert.equal(ui.calls.pressed, 0);
+  await ui.updatePreferences({ liquidGlass: false });
+  assert.equal(ui.tree.root.findAllByType('NativeSegmented').length, 0, 'without Liquid Glass the drawn switcher stays');
+  assert.equal(ui.tree.root.findAllByType('Button').length, 2);
+});
+
+test('tab motion slides for 180ms; resizing snaps without a width animation', async t => {
   const ui = await renderTabs(t);
   await ui.measure(0, 4);
   await ui.measure(1, 104);
   await ui.update({ activeTab: 0 });
   await ui.update({ activeTab: 1 });
-  assert.equal(ui.calls.stops, 1);
-  assert.equal(ui.calls.animations.length, 2);
-  assert.ok(ui.calls.animations.every(a => a.useNativeDriver && a.duration === 180));
+  assert.deepEqual(ui.calls.animations.map(a => [a.kind, a.toValue, a.duration]), [['timing', 4, 180], ['timing', 104, 180]]);
   await ui.measure(1, 164, 160);
-  assert.equal(ui.calls.stops, 2);
   assert.equal(ui.calls.animations.length, 2);
-  assert.equal(Object.assign({}, ...ui.indicator()[0].props.style).width, 160);
+  const style = Object.assign({}, ...ui.indicator()[0].props.style);
+  assert.deepEqual([style.width, style.transform[0].translateX], [160, 164]);
 });
 
 test('custom values, dynamic tabs, transparent colors and reduced motion remain supported', async t => {

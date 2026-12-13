@@ -195,7 +195,7 @@ async function mountInbox(t, { compact = false, unread = true, loading = false, 
       markAllRead: async () => { calls.markAll.push(true); await markAll(); },
     }),
     '../../../hooks/useReducedMotionPreference': () => true,
-    '../../../components/ui/EdgeGradientScrim': 'EdgeGradientScrim',
+    '../../../components/ui/EdgeGradientScrim': { __esModule: true, default: 'EdgeGradientScrim', HEADER_FADE_EXTENT: 48 },
     '../../../components/ui/MorphingLoader': 'Loader',
     '../../../components/ui/TabSwitcher': 'Tabs',
     '../../../utils/i18n': { t: key => key, getLocale: () => 'uk' },
@@ -228,12 +228,13 @@ test('the compact inbox takes the shared title role and 16px side spacing, the d
   assert.equal(flat(drawer.topBar().props.style).paddingLeft, 10 + 24 + 4);
 });
 
-test('marking everything read uses the shared tinted icon button and still marks only once at a time', async t => {
+test('marking everything read matches the settings button and still marks only once at a time', async t => {
   let finish;
   const { tree, calls } = await mountInbox(t, { compact: true, markAll: () => new Promise(done => { finish = done; }) });
   const button = () => tree.root.findAllByType('IconButton').find(node => node.props.accessibilityLabel === 'settings.notifications.mark_all_read');
-  assert.deepEqual([button().props.variant, button().props.accessibilityLabel, button().props.loading], ['tinted', 'settings.notifications.mark_all_read', false]);
-  assert.equal(button().props.themeColors.accentColor, colors.accentColor);
+  const settingsButton = tree.root.findAllByType('IconButton').find(node => node.props.accessibilityLabel === 'settings.notifications.settings_title');
+  assert.deepEqual([button().props.variant, button().props.accessibilityLabel, button().props.loading], [settingsButton.props.variant, 'settings.notifications.mark_all_read', false]);
+  assert.equal(button().props.color, colors.accentTextColor);
 
   await act(async () => { button().props.onPress(); });
   assert.equal(button().props.loading, true);
@@ -313,7 +314,8 @@ test('the inbox groups by day, filters and reverses its order, and a class remin
 });
 
 test('notification settings use the changes bar in wide settings dialogs and auto-save on phones', async t => {
-  const mountNotifications = async (dialog) => {
+  const { t: translate } = load('src/utils/i18n.js');
+  const mountNotifications = async (dialog, schedule = null) => {
     const registrations = [];
     const globalDrafts = [];
     let currentPreferences = {};
@@ -339,7 +341,7 @@ test('notification settings use the changes bar in wide settings dialogs and aut
       '../../../components/ui/SettingsKit/SettingsGroup': props => React.createElement('View', null, props.children),
       '../../../components/ui/SettingsKit/SettingsRow': 'Row',
       '../../../context/ScheduleProvider': {
-        useScheduleData: () => ({ global: { theme: ['light', 'blue'], notificationPreferences: currentPreferences }, lang: 'uk', schedule: null }),
+        useScheduleData: () => ({ global: { theme: ['light', 'blue'], notificationPreferences: currentPreferences }, lang: 'uk', schedule }),
         useScheduleActions: () => ({ setGlobalDraft: update => {
           const next = update({ notificationPreferences: currentPreferences });
           currentPreferences = next.notificationPreferences;
@@ -349,7 +351,9 @@ test('notification settings use the changes bar in wide settings dialogs and aut
       },
       '../../../hooks/useAppTheme': () => ({ colors }),
       '../../../hooks/useNotificationAccess': () => ({ permission: { status: 'granted' }, enableNotifications: async () => true, openSystemSettings() {} }),
-      '../../../utils/i18n': { t: key => key },
+      '../../../utils/i18n': {
+        t: (key, ...args) => key.startsWith('settings.notifications.local_') ? translate(key, ...args) : key,
+      },
       '../../../utils/haptics': { triggerHaptic() {} },
     }).default;
     let tree;
@@ -358,6 +362,9 @@ test('notification settings use the changes bar in wide settings dialogs and aut
     return {
       registrations,
       globalDrafts,
+      coverageHint: () => tree.root.findAllByType('Text')
+        .map(node => [].concat(node.props.children).join(''))
+        .find(text => text.includes('для вибраного розкладу')),
       preventRemove: () => preventRemoveEnabled,
       row: label => tree.root.findAllByType('Row').find(node => node.props.label === label),
     };
@@ -379,11 +386,18 @@ test('notification settings use the changes bar in wide settings dialogs and aut
   assert.equal(desktop.registrations.at(-1), null, 'undoing the only change clears the bar');
   assert.equal(desktop.globalDrafts.length, 1);
 
-  const phone = await mountNotifications(false);
+  assert.equal(desktop.coverageHint(), undefined);
+  const phone = await mountNotifications(false, { id: 's1', name: 'School' });
+  assert.match(phone.coverageHint(), /до 60 сповіщень.*на наступний 21 день/);
   await act(async () => phone.row('settings.notifications.types.daily_summary.title').props.onPress());
   assert.deepEqual(phone.globalDrafts, [{ notificationPreferences: { pushByType: { daily_summary: true } } }], 'on phones notification toggles auto-save immediately');
   assert.equal(phone.registrations.length, 0);
   assert.equal(phone.preventRemove(), false);
+
+  await act(async () => phone.row('settings.notifications.types.lesson_reminder.title').props.onPress());
+  assert.match(phone.coverageHint(), /до 60 сповіщень/, 'the daily overview uses the same scheduling limit');
+  await act(async () => phone.row('settings.notifications.types.daily_summary.title').props.onPress());
+  assert.equal(phone.coverageHint(), undefined);
 });
 
 test('expanding one notification card keeps sibling cards memoized', async t => {

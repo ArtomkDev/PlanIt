@@ -13,6 +13,7 @@ import { useScheduleData } from '../../../context/ScheduleProvider';
 import { useAppDialog } from '../../../context/AppDialogContext';
 import themes from '../../../config/themes';
 import { WEBSITE_URL } from '../../../config/website.cjs';
+import { createSupportEmailLink } from '../../../config/support';
 import { DONATION_OPTIONS } from '../../../config/donation';
 import { t } from '../../../utils/i18n';
 
@@ -32,8 +33,6 @@ export default function AboutApp() {
   const appVersion = Constants.expoConfig?.version;
   const appName = Constants.expoConfig?.name || 'PlanIt';
   
-  const SUPPORT_EMAIL = 'planit.app.support@gmail.com';
-
   const platformName = Platform.select({
     ios: 'iOS',
     android: 'Android',
@@ -106,7 +105,7 @@ export default function AboutApp() {
           <SettingsRow 
             label={t('settings.about_screen.contact_support', lang)} 
             icon={EnvelopeSimple} 
-            onPress={() => openLink(`mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent(`${appName} Support`)}`)}
+            onPress={() => openLink(createSupportEmailLink(`${appName} Support`))}
             themeColors={themeColors} 
           />
           {canShare && (

@@ -181,8 +181,6 @@ const SocialAuthButtons = ({ onAuthSuccess, onAuthError, onBeforeAuth, disabled 
   };
 
   const isNativeDisabled = isExpoGo && Platform.OS !== 'web';
-  const showNativeApple = Platform.OS === 'ios' && AppleAuthentication && appleAvailable;
-  const appleDisabled = disabled || Boolean(loadingProvider) || isNativeDisabled;
 
   return (
     <View style={styles.container}>
@@ -194,11 +192,10 @@ const SocialAuthButtons = ({ onAuthSuccess, onAuthError, onBeforeAuth, disabled 
         <View style={[styles.divider, { backgroundColor: colors.borderColor }]} />
       </View>
 
-      <View style={[styles.buttons, showNativeApple && styles.buttonsStack]}>
+      <View style={styles.buttons}>
         <TouchableOpacity
           style={[
             styles.socialButton,
-            showNativeApple && styles.stackedButton,
             { backgroundColor: isDark ? '#131314' : '#fff', borderColor: colors.borderColor },
             isNativeDisabled && { opacity: 0.5 }
           ]}
@@ -222,44 +219,8 @@ const SocialAuthButtons = ({ onAuthSuccess, onAuthError, onBeforeAuth, disabled 
           )}
         </TouchableOpacity>
 
-        {showNativeApple ? (
-          <View
-            pointerEvents={appleDisabled ? 'none' : 'auto'}
-            style={[
-              styles.nativeAppleButtonWrapper,
-              isNativeDisabled && { opacity: 0.5 },
-            ]}
-          >
-            {loadingProvider === 'apple' ? (
-              <View
-                accessibilityRole="button"
-                accessibilityLabel={appleAccessibilityLabel}
-                accessibilityState={{ disabled: true, busy: true }} aria-disabled={true} aria-busy={true}
-                style={[
-                styles.nativeAppleLoading,
-                { backgroundColor: isDark ? '#fff' : '#000' },
-              ]}>
-                <MorphingLoader size={24} />
-                <Text style={[styles.socialButtonText, { color: isDark ? '#000' : '#fff' }]}>Apple</Text>
-              </View>
-            ) : (
-              <AppleAuthentication.AppleAuthenticationButton
-                buttonType={
-                  AppleAuthentication.AppleAuthenticationButtonType.CONTINUE
-                }
-                buttonStyle={
-                  isDark
-                    ? AppleAuthentication.AppleAuthenticationButtonStyle.WHITE
-                    : AppleAuthentication.AppleAuthenticationButtonStyle.BLACK
-                }
-                cornerRadius={RADIUS.button}
-                style={styles.nativeAppleButton}
-                accessibilityState={{ disabled: appleDisabled }}
-                onPress={handleAppleAuth}
-              />
-            )}
-          </View>
-        ) : Platform.OS === 'web' && appleAvailable ? (
+        {/* Not the system Sign in with Apple button: that one takes its words from the device language, not the app's. */}
+        {appleAvailable ? (
           <TouchableOpacity
             style={[
               styles.socialButton,
@@ -297,8 +258,6 @@ const styles = StyleSheet.create({
   divider: { flex: 1, height: 1 },
   dividerText: { marginHorizontal: 15, fontSize: 14, fontWeight: '500' },
   buttons: { flexDirection: 'row', gap: 12 },
-  buttonsStack: { flexDirection: 'column' },
-  stackedButton: { flex: 0 },
   socialButton: {
     flex: 1, height: CONTROL_HEIGHT.lg, flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
     borderRadius: RADIUS.button, borderWidth: 1, gap: 10,
@@ -307,22 +266,6 @@ const styles = StyleSheet.create({
     })
   },
   socialButtonText: { fontSize: 16, fontWeight: '600' },
-  nativeAppleButtonWrapper: {
-    height: CONTROL_HEIGHT.lg,
-    borderRadius: RADIUS.button,
-    overflow: 'hidden',
-  },
-  nativeAppleButton: {
-    width: '100%',
-    height: CONTROL_HEIGHT.lg,
-  },
-  nativeAppleLoading: {
-    width: '100%',
-    height: CONTROL_HEIGHT.lg,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: RADIUS.button,
-  },
 });
 
 export default SocialAuthButtons;

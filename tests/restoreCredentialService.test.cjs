@@ -44,7 +44,14 @@ function loadService(t, { supported = true, state = null, keyExists = true, crea
       authenticationOptions: { options: { challenge: 'server-challenge', rpId: 'planitflow.com' } },
       signIn: { customToken: 'custom-token' },
     }[body.action]];
-    return { ok: status < 400, status, json: async () => payload };
+    return {
+      ok: status < 400,
+      status,
+      json: async () => {
+        if (payload instanceof Error) throw payload;
+        return payload;
+      },
+    };
   });
   const previousProjectId = process.env.EXPO_PUBLIC_FIREBASE_PROJECT_ID;
   process.env.EXPO_PUBLIC_FIREBASE_PROJECT_ID = 'planit-hub';
@@ -195,6 +202,24 @@ test('rejected restore keys are removed while transient failures are retried lat
   const unavailable = loadService(t, { responses: { signIn: [500, { error: 'internal_error' }] } });
   await assert.rejects(unavailable.service.restoreSignIn());
   assert.equal(unavailable.native.state, null);
+});
+
+test('a missing endpoint or expired challenge leaves the transferred key available for a later launch', async t => {
+  const cases = [
+    ['authenticationOptions', [404, new SyntaxError('Non-JSON response')], 'http-404'],
+    ['signIn', [400, { error: 'challenge_invalid' }], 'challenge-invalid'],
+  ];
+
+  for (const [action, reply, code] of cases) {
+    const responses = { [action]: reply };
+    const env = loadService(t, { responses });
+    await assert.rejects(env.service.restoreSignIn(), { code: `restore-credentials/${code}` });
+    assert.equal(env.native.state, null);
+    assert.equal(env.events.includes('clear'), false);
+
+    delete responses[action];
+    assert.equal(await env.service.restoreSignIn(), true);
+  }
 });
 
 test('devices below Android 9 never touch Credential Manager', async t => {

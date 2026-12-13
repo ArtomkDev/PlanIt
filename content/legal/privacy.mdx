@@ -13,13 +13,13 @@ export const legalMetadata = {
   <strong>{legalMetadata.summary}</strong>
   <ul>
     <li>Guest schedules are kept on the device and are not uploaded to PlanIt's account database. Native
-      advertising/analytics, crash reporting, update, and basic network services may still process technical
+      analytics, crash reporting, updates, Android advertising, and basic network services may still process technical
       data. Optional web Firebase Analytics remains off until the browser user accepts it; the PlanIt
       website at planitflow.com asks for this choice separately.</li>
     <li>When you use an account, PlanIt uses Firebase to authenticate you and synchronize your schedules,
       settings, devices, notifications, and cloud attachments.</li>
-    <li>Native builds request non-personalized ads only after Google's User Messaging Platform reports that an
-      ad request is permitted. Google may still use device or advertising identifiers for purposes such as
+    <li>AdMob banners are available only on Android. The Android app requests non-personalized ads after
+      Google's User Messaging Platform permits the request. Google may still use device or advertising identifiers for purposes such as
       frequency capping, fraud prevention, and aggregated reporting.</li>
     <li>PlanIt does not request GPS/location permission and does not currently use AI to analyze your content.
       IP addresses and file metadata may nevertheless reveal an approximate or embedded location.</li>
@@ -200,7 +200,7 @@ export const legalMetadata = {
     preferences, scheduled-notification records, widget snapshots, and cached attachments in app files,
     AsyncStorage, browser local storage, or IndexedDB. Other apps, browser profiles, operating-system backups,
     or anyone with access to an unlocked or compromised device may be able to access local data.</p>
-  <p>Guest Mode does not disable native advertising, native Firebase Analytics, Firebase Crashlytics, EAS
+  <p>Guest Mode does not disable Android advertising, native Firebase Analytics, Firebase Crashlytics, EAS
     Updates, hosting logs, or basic network processing. On the web, Firebase Analytics is not initialized
     unless the browser user has accepted analytics through PlanIt's cookie controls. Some services generate
     installation or device identifiers even without a PlanIt account.</p>
@@ -275,18 +275,18 @@ export const legalMetadata = {
       complete a merger, transfer, or reorganization with appropriate notice and safeguards.</dd>
   </dl>
   <p>We do not exchange personal information for money. Advertising SDK disclosures may nevertheless be treated
-    as a “sale,” “sharing,” or targeted-advertising activity under some laws; the current app requests
+    as a “sale,” “sharing,” or targeted-advertising activity under some laws; the Android app requests
     non-personalized ads and does not use PlanIt schedule content to personalize ads.</p>
 </section>
 
 <section id="ads">
   <h2>8. Advertising, analytics, and diagnostics</h2>
   <h3>Non-personalized advertising</h3>
-  <p>The current native banner implementation requests non-personalized ads. Such ads are contextual rather than
+  <p>PlanIt requests non-personalized banner ads only on Android. Such ads are contextual rather than
     based on past behavior, but Google states that cookies or mobile advertising identifiers may still be used
     for frequency capping and aggregated reporting, and IP-derived coarse location may affect ad delivery.
     Device and regional privacy signals may further limit processing.</p>
-  <p>A non-personalized-ad request is not itself a consent mechanism. On each native app launch, PlanIt asks
+  <p>A non-personalized-ad request is not itself a consent mechanism. On each Android app launch, PlanIt asks
     Google's User Messaging Platform to refresh the applicable advertising privacy requirements and to present
     a Google-rendered message when required. The Mobile Ads SDK and banner request remain disabled unless the
     platform reports that ads may be requested. App measurement is delayed until that process is complete.</p>

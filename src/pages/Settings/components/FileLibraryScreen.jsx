@@ -33,7 +33,7 @@ import StagedAttachmentImage from "../../../components/attachments/StagedAttachm
 import TabSwitcher from "../../../components/ui/TabSwitcher";
 import AppButton from "../../../components/ui/AppButton";
 import IconButton from "../../../components/ui/IconButton";
-import { useScheduleActions, useScheduleData } from "../../../context/ScheduleProvider";
+import { useScheduleActions, useScheduleData, useScheduleSync } from "../../../context/ScheduleProvider";
 import { useAttachmentImagePreview } from "../../../context/AttachmentImagePreviewContext";
 import { useAppDialog } from "../../../context/AppDialogContext";
 import themes from "../../../config/themes";
@@ -194,14 +194,15 @@ export default function FileLibraryScreen() {
   const [renamingFileId, setRenamingFileId] = useState(null);
   const [renameValue, setRenameValue] = useState("");
   const [activeFileTab, setActiveFileTab] = useState("photos");
-  const [photoPreviewCache, setPhotoPreviewCache] = useState({});
+  const [fileCacheState, setFileCacheState] = useState({});
   const [addingSource, setAddingSource] = useState(null);
-  const [storageMode, setStorageMode] = useState("cloud");
+  const { isOnline } = useScheduleSync();
+  const [preferredStorageMode, setStorageMode] = useState("cloud");
+  const storageMode = user?.uid && isOnline ? preferredStorageMode : "local";
   const [search, setSearch] = useState("");
   const [visibleLimit, setVisibleLimit] = useState(30);
   const [selectedFileId, setSelectedFileId] = useState(null);
-  const photoPreviewLoadsRef = useRef(new Set());
-  const photoPreviewCacheRef = useRef({});
+  const fileCacheStateRef = useRef({});
   const addingRef = useRef(false);
   const webDropDepthRef = useRef(0);
   const webDropZoneRef = useRef(null);
@@ -218,24 +219,23 @@ export default function FileLibraryScreen() {
   );
   const latestFilesRef = useRef(files);
   latestFilesRef.current = files;
-  const basePhotoFiles = useMemo(() => files.filter(isImageAttachment), [files]);
   const normalizedSearch = search.trim().toLocaleLowerCase();
-  const visiblePhotoTargets = useMemo(() => {
-    if (activeFileTab !== "photos") return [];
-    const filtered = normalizedSearch
-      ? basePhotoFiles.filter((file) => file.name.toLocaleLowerCase().includes(normalizedSearch))
-      : basePhotoFiles;
-    return filtered.slice(0, visibleLimit);
-  }, [activeFileTab, basePhotoFiles, normalizedSearch, visibleLimit]);
+  const visibleCacheTargets = useMemo(() => {
+    const photos = activeFileTab === "photos";
+    if (!photos && isOnline) return [];
+    return files.filter((file) => isImageAttachment(file) === photos
+      && (!normalizedSearch || file.name.toLocaleLowerCase().includes(normalizedSearch))
+    ).slice(0, visibleLimit);
+  }, [activeFileTab, files, normalizedSearch, visibleLimit, isOnline]);
   const filesWithPreviewUris = useMemo(() => (
     files.map((file) => {
-      const cachedPreview = photoPreviewCache[file.id];
+      const cachedPreview = fileCacheState[file.id];
       const revision = getAttachmentRevision(file);
       return cachedPreview?.uri && cachedPreview.revision === revision
         ? { ...file, localUri: cachedPreview.uri }
         : file;
     })
-  ), [files, photoPreviewCache]);
+  ), [files, fileCacheState]);
   const photoFiles = useMemo(() => filesWithPreviewUris.filter(isImageAttachment), [filesWithPreviewUris]);
   const otherFiles = useMemo(() => filesWithPreviewUris.filter((file) => !isImageAttachment(file)), [filesWithPreviewUris]);
   const visibleFiles = (activeFileTab === "photos" ? photoFiles : otherFiles)
@@ -284,7 +284,7 @@ export default function FileLibraryScreen() {
     if (!previewUri) return;
 
     const revision = getAttachmentRevision(file);
-    setPhotoPreviewCache((currentCache) => {
+    setFileCacheState((currentCache) => {
       const currentEntry = currentCache[file.id];
       if (currentEntry?.uri === previewUri && currentEntry?.revision === revision) return currentCache;
       return {
@@ -294,87 +294,61 @@ export default function FileLibraryScreen() {
     });
   }, []);
 
-  const mountedRef = useRef(true);
-  useEffect(() => () => { mountedRef.current = false; }, []);
-
   useEffect(() => {
-    photoPreviewCacheRef.current = photoPreviewCache;
-  }, [photoPreviewCache]);
+    fileCacheStateRef.current = fileCacheState;
+  }, [fileCacheState]);
 
   useEffect(() => {
     let active = true;
 
-    const loadPhotoPreviewsFromCache = async () => {
-      if (activeFileTab !== "photos" || !visiblePhotoTargets.length) return;
+    const loadVisibleCacheState = async () => {
+      if (!visibleCacheTargets.length) return;
+      const photos = activeFileTab === "photos";
 
-      const pendingUpdates = {};
-      let pendingCount = 0;
-      const flushPendingUpdates = () => {
-        if (!active || !mountedRef.current || !pendingCount) return;
-        const batch = { ...pendingUpdates };
-        Object.keys(pendingUpdates).forEach((key) => { delete pendingUpdates[key]; });
-        pendingCount = 0;
-        const latestRevisions = new Map(
-          latestFilesRef.current.map((item) => [item?.id, getAttachmentRevision(item)]),
-        );
-        setPhotoPreviewCache((currentCache) => {
-          let nextCache = null;
-          for (const [id, nextEntry] of Object.entries(batch)) {
-            if (latestRevisions.has(id) && latestRevisions.get(id) !== nextEntry.revision) continue;
-            const current = currentCache[id];
-            if (current?.uri === nextEntry.uri && current?.revision === nextEntry.revision) continue;
-            if (!nextCache) nextCache = { ...currentCache };
-            nextCache[id] = nextEntry;
+      const missing = [];
+      // Resolve on-device previews first. A slow download must not block
+      // cached thumbnails further down the visible list.
+      const batchSize = 10;
+      for (let offset = 0; active && offset < visibleCacheTargets.length; offset += batchSize) {
+        const batch = visibleCacheTargets.slice(offset, offset + batchSize);
+        const updates = {};
+        await Promise.all(batch.map(async (file) => {
+          const revision = getAttachmentRevision(file);
+          const current = fileCacheStateRef.current[file.id];
+          if (!file.id || (isOnline && current?.uri && current.revision === revision)) return;
+          const state = await getAttachmentCacheState(file, { includeUri: photos }).catch(() => null);
+          const available = state?.status === "local" || state?.status === "source";
+          if (!isOnline || available) {
+            updates[file.id] = { uri: photos && available ? state.uri : "", revision, available };
+          } else if (file.storageMode !== "local") {
+            missing.push(file);
           }
-          return nextCache || currentCache;
-        });
-      };
-
-      for (const file of visiblePhotoTargets) {
-        if (!active || !file?.id) break;
-
-        const revision = getAttachmentRevision(file);
-        const currentEntry = photoPreviewCacheRef.current[file.id];
-        if (currentEntry?.uri && currentEntry.revision === revision) continue;
-
-        const loadKey = `${file.id}:${revision}`;
-        if (photoPreviewLoadsRef.current.has(loadKey)) continue;
-        photoPreviewLoadsRef.current.add(loadKey);
-
-        try {
-          const cacheState = await getAttachmentCacheState(file, { includeUri: true });
-          const prepared = (
-            (cacheState.status === "local" || cacheState.status === "source")
-            && cacheState.uri
-          )
-            ? { ...file, localUri: cacheState.uri, openUri: cacheState.uri }
-            : await ensureLocalAttachment(file);
-          const previewUri = getAttachmentPreviewUri(prepared);
-          if (mountedRef.current && previewUri) {
-            pendingUpdates[file.id] = { uri: previewUri, revision };
-            pendingCount += 1;
-            if (pendingCount >= 6) flushPendingUpdates();
-          }
-        } catch (error) {
-          const fallbackUri = file.localUri || file.uri || (!file.storagePath && (file.downloadURL || file.url)) || "";
-          if (mountedRef.current && fallbackUri) {
-            pendingUpdates[file.id] = { uri: fallbackUri, revision };
-            pendingCount += 1;
-            if (pendingCount >= 6) flushPendingUpdates();
-          }
-        } finally {
-          photoPreviewLoadsRef.current.delete(loadKey);
+        }));
+        if (active && Object.keys(updates).length) {
+          setFileCacheState((current) => ({ ...current, ...updates }));
         }
       }
 
-      flushPendingUpdates();
+      let index = 0;
+      const downloadNext = async () => {
+        while (active && index < missing.length) {
+          const file = missing[index++];
+          try {
+            const prepared = await ensureLocalAttachment(file);
+            if (active) rememberPhotoPreview(prepared);
+          } catch {
+            // The embedded preview remains usable. Opening the photo can retry.
+          }
+        }
+      };
+      await Promise.all([downloadNext(), downloadNext()]);
     };
 
-    loadPhotoPreviewsFromCache();
+    loadVisibleCacheState();
     return () => {
       active = false;
     };
-  }, [activeFileTab, visiblePhotoTargets]);
+  }, [activeFileTab, visibleCacheTargets, isOnline, rememberPhotoPreview]);
 
   const setLibraryFiles = useCallback((updater, deletedCloudFile = null) => {
     return setData((prev) => {
@@ -393,7 +367,7 @@ export default function FileLibraryScreen() {
           lastModified: Date.now(),
         },
       };
-    }, { persistLocally: !!deletedCloudFile });
+    }, { persistLocally: true });
   }, [setData]);
 
   const setLibraryAndRemoveReferences = useCallback((file) => {
@@ -475,8 +449,7 @@ export default function FileLibraryScreen() {
       return;
     }
 
-    const targetStorageMode = user?.uid ? storageMode : "local";
-    if (targetStorageMode === "cloud") {
+    if (storageMode === "cloud") {
       const currentCloudUsage = getAttachmentLibraryUsage(latestFilesRef.current);
       const nonImageBytes = pickedFiles.reduce((total, file) => (
         isImageAttachment(file) ? total : total + (Number(file?.size) || 0)
@@ -491,7 +464,7 @@ export default function FileLibraryScreen() {
 
     const uploadedFiles = await storeAttachmentDrafts(pickedFiles, {
       userId: user?.uid,
-      storageMode: targetStorageMode,
+      storageMode,
     });
     const addedCloudUsage = getAttachmentLibraryUsage(uploadedFiles);
     const nextCloudUsage = getAttachmentLibraryUsage(latestFilesRef.current) + addedCloudUsage;
@@ -501,7 +474,7 @@ export default function FileLibraryScreen() {
       throw makeFileLibraryAttachmentError("storage_limit_reached");
     }
 
-    setLibraryFiles((currentFiles) => upsertAttachmentLibraryFiles(currentFiles, uploadedFiles));
+    await setLibraryFiles((currentFiles) => upsertAttachmentLibraryFiles(currentFiles, uploadedFiles));
     uploadedFiles.forEach(rememberPhotoPreview);
     setActiveFileTab(uploadedFiles.some(isImageAttachment) ? "photos" : fallbackTab);
 
@@ -665,17 +638,19 @@ export default function FileLibraryScreen() {
     setRenameValue("");
   };
 
-  const saveRename = (file) => {
-    if (!file?.id) return;
-    const renamedFile = renameAttachmentDisplayName(file, renameValue);
-    updateFileRecord({
-      ...file,
-      name: renamedFile.name,
-    });
-    setRenamingFileId(null);
-    setRenameValue("");
-    setError("");
-    triggerHaptic("success");
+  const saveRename = async (file) => {
+    if (!file?.id || busyFileId) return;
+    setBusyFileId(file.id);
+    try {
+      await updateFileRecord(renameAttachmentDisplayName(file, renameValue));
+      cancelRename();
+      setError("");
+      triggerHaptic("success");
+    } catch {
+      setFileError(t("attachments.errors.cache_unavailable", lang));
+    } finally {
+      setBusyFileId(null);
+    }
   };
 
   const makeLocalOnly = async (file) => {
@@ -781,7 +756,7 @@ export default function FileLibraryScreen() {
         createdAt: file.createdAt,
         storageMode: "cloud",
       };
-      updateFileRecord(cloudFile);
+      await updateFileRecord(cloudFile);
       rememberPhotoPreview(cloudFile);
       triggerHaptic("success");
     } catch (cloudError) {
@@ -833,13 +808,19 @@ export default function FileLibraryScreen() {
     />
   );
 
+  const getFileLocationLabel = (file) => {
+    const state = fileCacheState[file.id];
+    if (!isOnline && state?.revision === getAttachmentRevision(file) && state.available !== undefined) {
+      return t(state.available ? "attachments.available_offline" : "attachments.unavailable_offline", lang);
+    }
+    return t(file.storageMode === "local" ? "attachments.local_only" : "attachments.cloud_ready", lang);
+  };
+
   const renderFileRow = (file) => {
     const Icon = getFileIcon(file);
     const isBusy = !!busyFileId || !!addingSource;
     const isRenaming = renamingFileId === file.id;
-    const modeLabel = file.storageMode === "local"
-      ? t("attachments.local_only", lang)
-      : t("attachments.cloud_ready", lang);
+    const modeLabel = getFileLocationLabel(file);
     const details = [
       formatFileSize(file.size, lang),
       modeLabel,
@@ -950,7 +931,7 @@ export default function FileLibraryScreen() {
               {renderIconButton({
                 icon: file.storageMode === "local" ? CloudArrowUp : CloudSlash,
                 color: file.storageMode === "local" ? themeColors.accentTextColor : themeColors.textColor2,
-                disabled: isBusy || (file.storageMode === "local" && !user?.uid),
+                disabled: isBusy || !isOnline || (file.storageMode === "local" && !user?.uid),
                 label: file.storageMode === "local"
                   ? t("settings.files.make_cloud", lang)
                   : t("settings.files.make_local", lang),
@@ -978,9 +959,7 @@ export default function FileLibraryScreen() {
     const isBusy = !!busyFileId || !!addingSource;
     const isRenaming = renamingFileId === file.id;
     const previewUri = getAttachmentPreviewUri(file);
-    const modeLabel = file.storageMode === "local"
-      ? t("attachments.local_only", lang)
-      : t("attachments.cloud_ready", lang);
+    const modeLabel = getFileLocationLabel(file);
     const details = [
       formatFileSize(file.size, lang),
       modeLabel,
@@ -1107,7 +1086,7 @@ export default function FileLibraryScreen() {
                 {renderIconButton({
                   icon: file.storageMode === "local" ? CloudArrowUp : CloudSlash,
                   color: file.storageMode === "local" ? themeColors.accentTextColor : themeColors.textColor2,
-                  disabled: isBusy || (file.storageMode === "local" && !user?.uid),
+                  disabled: isBusy || !isOnline || (file.storageMode === "local" && !user?.uid),
                   label: file.storageMode === "local"
                     ? t("settings.files.make_cloud", lang)
                     : t("settings.files.make_local", lang),
@@ -1225,14 +1204,14 @@ export default function FileLibraryScreen() {
         </View>
       </SettingsGroup>
 
-      {!!user?.uid && <TabSwitcher
+      {!!user?.uid && isOnline && <TabSwitcher
         tabs={[{ id: "local", label: t("attachments.save_local", lang) }, { id: "cloud", label: t("attachments.save_cloud", lang) }]}
         activeTab={storageMode}
         onTabPress={(value) => { if (!addingSource) setStorageMode(value); }}
         themeColors={themeColors}
       />}
       <Text style={[styles.emptyText, { color: themeColors.textColor2 }]}>
-        {t(!user?.uid || storageMode === "local" ? "attachments.local_hint" : "attachments.cloud_hint", lang)}
+        {t(user?.uid && !isOnline ? "attachments.offline_hint" : storageMode === "local" ? "attachments.local_hint" : "attachments.cloud_hint", lang)}
       </Text>
 
       {isWebLayout ? (

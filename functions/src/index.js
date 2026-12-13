@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { getApps, initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
-import { getFirestore, Timestamp } from 'firebase-admin/firestore';
+import { FieldValue, getFirestore, Timestamp } from 'firebase-admin/firestore';
 import { defineSecret, defineString } from 'firebase-functions/params';
 import { onRequest } from 'firebase-functions/v2/https';
 import nodemailer from 'nodemailer';
@@ -25,7 +25,7 @@ import {
 import { restoreCredentials as restoreCredentialsHandler } from './restoreCredentials.js';
 import { syncScheduleWidgets as widgetSyncHandler } from './widgetSync.js';
 import { completeAccountDeletion as accountDeletionHandler } from './accountDeletion.js';
-import { getClientIp } from './httpUtils.js';
+import { getClientIp, guardAccountRequest, hasValidSessionTime } from './httpUtils.js';
 import website from './website.generated.cjs';
 
 if (getApps().length === 0) {
@@ -115,19 +115,16 @@ const verifyFirebaseIdToken = async (request) => {
   }
 };
 
-const assertSessionAtOrAfterCutoff = (identity, minAuthTime) => {
-  const authTime = identity.auth_time;
-  const restoreAuthTime = identity.restoreAuthTime ?? authTime;
-  if (!Number.isInteger(authTime) || !Number.isInteger(restoreAuthTime)
-    || authTime < minAuthTime || restoreAuthTime < minAuthTime) {
-    throw new PublicFunctionError(401, 'invalid_firebase_token');
-  }
-};
-
 const getVerifiedFirebaseIdentity = async (request) => {
   const identity = await verifyFirebaseIdToken(request);
-  const security = await getFirestore().doc(`account_security/${identity.uid}`).get();
-  assertSessionAtOrAfterCutoff(identity, security.data()?.minAuthTime || 0);
+  const db = getFirestore();
+  const [security, deletion] = await Promise.all([
+    db.doc(`account_security/${identity.uid}`).get(),
+    db.doc(`deleted_accounts/${identity.uid}`).get(),
+  ]);
+  if (deletion.exists || !hasValidSessionTime(identity, security.data()?.minAuthTime)) {
+    throw new PublicFunctionError(401, 'invalid_firebase_token');
+  }
   return identity;
 };
 
@@ -450,14 +447,9 @@ export const revokeAccountSessions = onRequest(
     region: 'europe-west1',
     cors: isDevelopmentProject ? true : [website.WEB_APP_URL],
     maxInstances: 10,
+    timeoutSeconds: 30,
   },
-  async (request, response) => {
-    response.set('Cache-Control', 'no-store');
-    if (request.method !== 'POST') {
-      response.set('Allow', 'POST');
-      response.status(405).json({ error: 'method_not_allowed' });
-      return;
-    }
+  guardAccountRequest(async (request, response) => {
     try {
       const identity = await getVerifiedFirebaseIdentity(request);
       const { uid } = identity;
@@ -468,17 +460,26 @@ export const revokeAccountSessions = onRequest(
       await db.runTransaction(async (transaction) => {
         const snapshot = await transaction.get(reference);
         if (cutoff > (snapshot.data()?.minAuthTime || 0)) {
+          const devices = await transaction.get(db.collection(`users/${uid}/devices`).select('status'));
           transaction.set(reference, { minAuthTime: cutoff }, { merge: true });
+          for (const device of devices.docs) {
+            if ((device.data().status || 'active') !== 'active') continue;
+            transaction.set(device.ref, {
+              status: 'revoked',
+              revokedAt: FieldValue.serverTimestamp(),
+              revokedReason: 'logout_all',
+            });
+          }
         }
       });
       response.status(204).send();
     } catch (error) {
       respondWithAccountEmailError(error, response, 'revokeAccountSessions');
     }
-  },
+  }, { maxBytes: 0 }),
 );
 
-const onAccountEmailRequest = (functionName, handler) => onRequest(
+const onAccountEmailRequest = (functionName, handler, limits) => onRequest(
   {
     region: 'europe-west1',
     timeoutSeconds: 30,
@@ -487,21 +488,14 @@ const onAccountEmailRequest = (functionName, handler) => onRequest(
     cors: isDevelopmentProject ? true : [website.WEB_APP_URL, ACCOUNT_ACTION_HANDLER_BASE_URL],
     secrets: [SMTP_APP_PASSWORD],
   },
-  async (request, response) => {
-    response.set('Cache-Control', 'no-store');
-    response.set('Content-Type', 'application/json; charset=utf-8');
-    if (request.method !== 'POST') {
-      response.set('Allow', 'POST');
-      response.status(405).json({ error: 'method_not_allowed' });
-      return;
-    }
+  guardAccountRequest(async (request, response) => {
     try {
       await handler(request);
       response.status(204).send();
     } catch (error) {
       respondWithAccountEmailError(error, response, functionName);
     }
-  },
+  }, limits),
 );
 
 export const sendAddPasswordEmail = onAccountEmailRequest('sendAddPasswordEmail', async (request) => {
@@ -546,7 +540,7 @@ export const sendPasswordResetEmail = onAccountEmailRequest('sendPasswordResetEm
     const emailHash = createHash('sha256').update(email).digest('hex');
     await claimAccountEmailRateLimit('reset-email-' + emailHash);
     userRecord = await getAuth().getUserByEmail(email);
-    if (userRecord.disabled) {
+    if (userRecord.disabled || (await getFirestore().doc(`deleted_accounts/${userRecord.uid}`).get()).exists) {
       return;
     }
     await claimAccountEmailRateLimit(userRecord.uid);
@@ -563,7 +557,7 @@ export const sendPasswordResetEmail = onAccountEmailRequest('sendPasswordResetEm
     locale: normalizeAccountEmailLocale(request.body?.locale),
     purpose: 'resetPassword',
   });
-});
+}, { burst: 10 });
 
 export const sendAccountVerificationEmail = onAccountEmailRequest('sendAccountVerificationEmail', async (request) => {
   const identity = await getVerifiedFirebaseIdentity(request);
@@ -621,16 +615,7 @@ export const revokeAppleAuthorization = onRequest(
       APPLE_TEAM_ID,
     ],
   },
-  async (request, response) => {
-    response.set('Cache-Control', 'no-store');
-    response.set('Content-Type', 'application/json; charset=utf-8');
-
-    if (request.method !== 'POST') {
-      response.set('Allow', 'POST');
-      response.status(405).json({ error: 'method_not_allowed' });
-      return;
-    }
-
+  guardAccountRequest(async (request, response) => {
     try {
       const firebaseIdentity = await getFirebaseIdentity(request);
       const authorizationCode =
@@ -660,5 +645,5 @@ export const revokeAppleAuthorization = onRequest(
     } catch (error) {
       respondWithAccountEmailError(error, response, 'revokeAppleAuthorization');
     }
-  },
+  }),
 );

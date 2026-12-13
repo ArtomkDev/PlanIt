@@ -67,7 +67,7 @@ function createMocks(haptics = []) {
     '../../../../../components/ui/TabSwitcher': 'Tabs',
     '../../../../../components/ui/ColorSpectrumPicker': 'Spectrum',
     '../../../../../components/ui/GradientBackground': 'Gradient',
-    '../../../../../components/ui/EdgeGradientScrim': 'Scrim',
+    '../../../../../components/ui/EdgeGradientScrim': { __esModule: true, default: 'Scrim', HEADER_FADE_EXTENT: 48 },
     '../../../../../components/ui/SettingsKit/SettingsGroup': props => React.createElement('Group', {}, props.headerRight, props.children),
     '../../../../../components/attachments/AttachmentManager': 'Attachments',
     '../../../../../config/subjectIcons': { getIconComponent: () => 'SubjectIcon' },
@@ -171,6 +171,27 @@ test('picker actions are ghost buttons; clear and edit are icon buttons that kee
   for (const node of [add, restore, remove, edit, clear]) await press(node);
   assert.deepEqual(events, ['add', 'reset', 'save:none', 'edit:a']);
   assert.equal(root.findByType('Input').props.value, '');
+});
+
+test('the grouped iOS subject picker scrolls search with the rows and separates editing from selection', async t => {
+  const events = [];
+  const root = await render(t, 'screens/PickerScreen.jsx', {
+    groupedSubjects: true,
+    options: [{ key: 'a', label: 'Алгебра' }, { key: 'b', label: 'Математика', hint: 'Кімната 12' }],
+    selectedValues: ['a'],
+    onAdd: name => events.push(['add', name]), onEdit: key => events.push(['edit', key]), onSave: key => events.push(['select', key]),
+  });
+  const list = root.findByType('List');
+  assert.equal(list.findByType('Input').props.value, '');
+  assert.equal(byLabel(root, 'Алгебра').props.accessibilityRole, 'radio');
+  assert.equal(byLabel(root, 'Алгебра').props.accessibilityState.checked, true);
+  assert.equal(byLabel(root, 'Математика').props.accessibilityHint, 'Кімната 12');
+  await press(byLabel(root, `${tr('common.edit')}: Математика`));
+  await press(byLabel(root, 'Математика'));
+  await act(async () => list.findByType('Input').props.onChangeText('Геометрія'));
+  assert.equal(byLabel(root, 'Алгебра'), undefined);
+  await press(byLabel(root, tr('schedule.picker_screen.create_named', { name: 'Геометрія' })));
+  assert.deepEqual(events, [['edit', 'b'], ['select', 'b'], ['add', 'Геометрія']]);
 });
 
 test('input screen: delete is a soft danger button, restore a ghost button, clear an icon button', async t => {
@@ -338,7 +359,7 @@ const mainProps = (overrides = {}) => ({
   getScopedValue: () => 'Value', onScopedFieldChange() {}, getLabel: (_, id) => id, getArrayData: () => ({ array: [] }), setActivePicker() {}, onDirectEdit() {}, attachments: [], ...overrides,
 });
 
-test('empty people and materials groups offer ghost add buttons with the open haptic; slot pencil is an icon button', async t => {
+test('iOS people and materials groups use settings rows with the open haptic; the slot pencil is an icon button', async t => {
   const haptics = [], opened = [];
   const root = await render(t, 'screens/MainScreen.jsx', mainProps({
     setActivePicker: (...args) => opened.push(args), timeSlots: [{ number: 1, start: '09:00', end: '10:20' }],
@@ -347,13 +368,28 @@ test('empty people and materials groups offer ghost add buttons with the open ha
   haptics.length = 0;
   const addTeacher = byLabel(root, tr('schedule.lesson_editor.add_teacher'));
   const addLink = byLabel(root, tr('schedule.lesson_editor.add_link'));
-  assertButton(addTeacher, { variant: 'ghost' });
-  assertButton(addLink, { variant: 'ghost' });
+  for (const row of [addTeacher, addLink]) {
+    assert.equal(flat(row.props.style).minHeight, 56);
+    assert.equal(iconColor(row, 'Plus'), colors.accentColor);
+    assert.equal(row.findAllByType('CaretRight').length, 0);
+  }
   await press(addTeacher); await press(addLink);
   assert.deepEqual(opened, [['teacher', 0], ['link', 0]]);
   assert.deepEqual(haptics, ['open', 'open']);
   await press(byLabel(root, tr('schedule.lesson_editor.choose_time', { number: 1, start: '09:00', end: '10:00' })));
   assertIconButton(byLabel(root, tr('schedule.lesson_editor.slot_edit', { number: 1 })), { icon: 'PencilSimple' });
+});
+
+test('the iOS form scrolls under the measured save bar and clears it when the keyboard opens', async t => {
+  for (const keyboardOpen of [false, true]) {
+    const root = await render(t, 'screens/MainScreen.jsx', mainProps({ changesBarHeight: 82 }), [], {
+      '../../../../../context/BottomSheetSurfaceContext': { useBottomSheetSurface: () => ({ keyboardOpen }) },
+    });
+    const scroll = root.findByType('Scroll');
+    assert.equal(flat(scroll.props.style).marginBottom, keyboardOpen ? undefined : -82);
+    assert.equal(flat(scroll.props.contentContainerStyle).paddingBottom, keyboardOpen ? 40 : 98);
+    assert.deepEqual(scroll.props.scrollIndicatorInsets, keyboardOpen ? undefined : { bottom: 82 });
+  }
 });
 
 test('choice chips in the main screen use the control tokens and the on-accent text color', async t => {

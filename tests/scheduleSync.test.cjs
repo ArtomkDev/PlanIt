@@ -173,10 +173,7 @@ async function mountSyncProvider(t, options = {}) {
           return { remove() {} };
         } },
       }],
-      ['@react-native-community/netinfo', { addEventListener: (listener) => {
-        listener({ isConnected: options.online ?? false });
-        return () => {};
-      } }],
+      ['../hooks/useNetworkStatus', { __esModule: true, default: () => options.online ?? false }],
       ['@react-native-async-storage/async-storage', { setItem: noop }],
       ['firebase/auth', { signOut: options.signOut || noop }],
       ['../config/firebase', { auth: {}, app: {} }],
@@ -197,12 +194,16 @@ async function mountSyncProvider(t, options = {}) {
       }],
       ['../config/createDefaultData', createDefaultData],
       ['../hooks/useAppLanguage', () => ({ lang: 'en' })],
-      ['../utils/deviceService', { syncCurrentDeviceLanguage: noop }],
+      ['../utils/deviceService', { syncCurrentDeviceLanguage: noop, signOutCurrentDevice: async (uid) => {
+        assert.equal(uid, 'account-a');
+        await options.signOut?.();
+        return true;
+      } }],
       ['../widgets/widgetService', { getWidgetSelectedScheduleId: noop, syncScheduleToWidget: noop }],
       ['../utils/scheduleDataFingerprint', fingerprint],
       ['../services/notificationService', { reconcileScheduleNotifications: noop, cancelScheduleNotifications: noop }],
       ['../utils/haptics', { setHapticsEnabled() {} }],
-      ['../services/attachmentService', {}],
+      ['../services/attachmentService', { setAttachmentNetworkAvailable: options.onAttachmentNetworkChange || noop }],
       ['../utils/analytics/crashlytics', {}],
       ['../navigation/navigationMetrics', navigationMetrics],
       ['../utils/idGenerator', {}],
@@ -231,6 +232,16 @@ async function mountSyncProvider(t, options = {}) {
     }), { persistLocally }),
   };
 }
+
+test('attachment requests follow the confirmed schedule connection across reconnects', async t => {
+  const network = [];
+  const options = { online: false, onAttachmentNetworkChange: value => network.push(value) };
+  const provider = await mountSyncProvider(t, options);
+  assert.deepEqual(network, [false]);
+  options.online = true;
+  await provider.changeUser('account-b');
+  assert.deepEqual(network, [false, true]);
+});
 
 test('queued local saves settle in account order and coalesce adjacent drafts', { timeout: 3000 }, async (t) => {
   const disk = Promise.withResolvers();
@@ -433,8 +444,9 @@ test('a theme picked before sign-in starts only brand-new guest and account data
   assert.deepEqual(createSessionDefaultData(['light', 'blue']).global.theme, ['light', 'cyan']);
   assert.deepEqual(createSessionDefaultData(undefined).global.theme, createDefaultData().global.theme);
   assert.deepEqual(createSessionDefaultData(['oled', 'blue']).global.theme, createDefaultData().global.theme);
-  assert.equal((providerSource.match(/createNewSessionData\(\)/g) || []).length, 2);
-  assert.match(providerSource, /local \|\| createNewSessionData\(\)/);
+  assert.equal((providerSource.match(/createNewSessionData\(prefs\)/g) || []).length, 2);
+  assert.match(providerSource, /local \|\| createNewSessionData\(prefs\)/);
+  assert.match(providerSource, /if \(!hasCloudData\) \{\s+initialData = createNewSessionData\(prefs\)/);
 });
 
 test('friend schedule import accepts a raw code or a complete share link', () => {
@@ -498,6 +510,31 @@ test('fingerprint ignores Firestore collection order but not in-schedule order',
     fingerprint.getScheduleDataFingerprint(first),
     fingerprint.getScheduleDataFingerprint(second),
   );
+});
+
+test('an acknowledgement retains unchanged entities and a settings-only update retains the schedule array', () => {
+  const local = data(schedule({ tasks: [{ id: 'x', text: 'Read' }] }));
+  const cloud = structuredClone(local);
+  const result = sync.resolveSyncConflict(local, cloud);
+  assert.equal(result.mergedData.global, local.global);
+  assert.equal(result.mergedData.schedules, local.schedules);
+  cloud.global = { ...cloud.global, language: 'uk', version: 3, baseVersion: 3 };
+  const settings = sync.resolveSyncConflict(local, cloud);
+  assert.equal(settings.mergedData.global.language, 'uk');
+  assert.equal(settings.mergedData.schedules, local.schedules);
+  cloud.schedules[0].lastSynced = 110;
+  cloud.schedules[0].lastModified = 110;
+  assert.equal(sync.resolveSyncConflict(local, cloud).mergedData.schedules[0].lastSynced, 110);
+});
+
+test('a task edit does not serialize unchanged siblings in the edited schedule', () => {
+  let reads = 0;
+  const untouched = { id: 'sibling', get text() { reads++; return 'unrelated task'; } };
+  const previous = data(schedule({ tasks: [untouched, { id: 'edited', text: 'First' }] }));
+  const next = data({ ...previous.schedules[0], tasks: [untouched, { id: 'edited', text: 'Second' }] });
+  const marked = sync.markScheduleDataDirty(previous, next);
+  assert.equal(sync.isSyncEntityDirty(marked.schedules[0]), true);
+  assert.equal(reads, 0);
 });
 
 test('clean local entity accepts the newer cloud entity', () => {

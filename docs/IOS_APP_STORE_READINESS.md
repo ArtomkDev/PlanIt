@@ -1,6 +1,6 @@
 # PlanIt iOS · TestFlight і App Store
 
-Ціль першого релізу — iPhone без AdMob, IDFA та рекламного використання Firebase Analytics. iOS, Android і Web беруть версію з `package.json` (`0.2.9` у поточному checkout). Номери збірок iOS і Android ведуться окремо. Поточні залежності — Expo `58.1.1`, React Native `0.88.1`, React `19.3.0`. TestFlight використовує Firebase `planit-hub`, EAS `production` і канал `ios-testflight`.
+Перший реліз для iPhone використовує Firebase Analytics і Crashlytics. AdMob та IDFA вимкнені. iOS, Android і Web беруть версію з `package.json` (`0.2.9` у поточному checkout). Номери збірок iOS і Android ведуться окремо. Поточні залежності — Expo `58.1.2`, React Native `0.88.2`, React `19.3.0`. TestFlight використовує Firebase `planit-hub`, EAS `production` і канал `ios-testflight`.
 
 ## Етап 1. Результат аудиту
 
@@ -12,7 +12,7 @@
 | Google | Спільний нативний виклик конфігурує Google один раз. Перевірка Play Services виконується на Android. iOS SDK бере client ID із `GoogleService-Info.plist`, а Expo додає `REVERSED_CLIENT_ID` до URL schemes. Локальна інтроспекція підтвердила це для обох проєктів. Expo 58 SceneDelegate передає URL Expo AppDelegate subscribers, включно з Google. |
 | iOS CNG | Swift-патч уже покриває шаблон Expo 58, де React Native стартує в SceneDelegate. У застосунку є privacy manifest із Required Reason APIs React Native, а CocoaPods агрегує причини залежностей. Зберігаються статичні frameworks, `withoutAdIdSupport: true`, `ITSAppUsesNonExemptEncryption: false`, відсутні AdMob і фоновий `fetch`. |
 | Дозволи та UI | Описи камери й фототеки є англійською та українською. Доступ до мікрофона для цього сценарію не запитується. Згадка віджета в налаштуваннях мови обмежена Android. Банер із Google Play у перегляді поширеного розкладу показується в Android-браузері. |
-| Universal Links | Entitlement для `app.planitflow.com` уже є. Публічний AASA повертає JSON із порожнім `details`. Звичайне HTTPS-посилання відкриває вебперегляд. Для відкриття `/share/*` в iOS потрібен запис із підписаним App ID. |
+| Universal Links | На `app.planitflow.com` і в CDN Apple доступний AASA із записом для `com.artomk.planit`. Відкриття `/share/*` із Notes або Messages треба підтвердити на iPhone. Safari має показати вебперегляд, коли застосунок не встановлено. |
 | APNs | Нагадування про заняття й щоденне зведення локальні. Сповіщення про вхід з іншого пристрою використовують Expo Push і потребують APNs-ключа. Додайте його до TestFlight для перевірки цієї функції. |
 
 Локально пройшли `test:release` (1434 тести застосунку й 63 тести Functions), `test:rules` (14), `test:account-deletion` (20), `locales:check`, інтроспекція iOS обох конфігів і EAS `config` для `testflight`. На шаблоні Expo 58 згенеровано Swift з одним викликом `FirebaseApp.configure()`, privacy manifest, dev plist і локалізації дозволів. Autolinking підтвердив склад залежностей iOS та Android. AST-граф оновлено. Підпис, CocoaPods на EAS, фінальний архів, Apple OAuth, доставку на private-relay адреси й вигляд кнопок на iPhone ще має підтвердити Етап 2. [App Review Guidelines §4.8, §5.1.1(v)](https://developer.apple.com/app-store/review/guidelines/) · [Видалення акаунта](https://developer.apple.com/help/app-review/guideline-reference/5-1-1-account-deletion/) · [Ручне відкликання за відсутності токена](https://developer.apple.com/documentation/technotes/tn3194-handling-account-deletions-and-revoking-tokens-for-sign-in-with-apple) · [Кнопка Apple](https://developer.apple.com/design/human-interface-guidelines/sign-in-with-apple/) · [Expo privacy manifests](https://docs.expo.dev/guides/apple-privacy/)
@@ -81,8 +81,8 @@ Remove-Item Env:EXPO_NO_DOTENV
 
 ### 4. QA на реальному iPhone
 
-- Чиста інсталяція, Guest Mode, створення й редагування заняття/завдання, перезапуск офлайн і повторне відкриття після відновлення мережі. Перевірте EN/UK, світлу й темну теми, VoiceOver і кнопку Apple на 375–393 pt.
-- Локальне нагадування про заняття і щоденне зведення з дозволом і без нього. Окремо підтвердьте push про вхід на інший пристрій через APNs.
+- Чиста інсталяція, Guest Mode, створення й редагування заняття/завдання, перезапуск офлайн і повторне відкриття після відновлення мережі. Перевірте EN/UK, світлу й темну теми, кнопку Apple на 375–393 pt, великий текст та Reduce Motion. У VoiceOver перевірте повідомлення про пропущену згоду й окремий фокус для редагування завдання, позначки виконання, заняття та вкладень.
+- Локальне нагадування про заняття і щоденне зведення після надання та відмови в дозволі, під блокуванням і після перемикання активного розкладу. Окремо підтвердьте push про вхід на інший пристрій через APNs.
 - Google — вхід, скасування, вихід, повторний вхід, прив’язка/відв’язка. Подивіться, чи успішно відкривається розклад після повернення Google OAuth.
 - Apple — окремі тестові Apple Accounts для Share My Email та Hide My Email. Перевірте в Firebase `emailVerified=true`, у Hide My Email домен `privaterelay.appleid.com`, успішні читання й записи Firestore та збереження Firebase UID й імені після повторного входу. Перевірте згоду під час прив’язки, відв’язку за наявності іншого способу, скасування і помилку іншого акаунта.
 - Видаліть синтетичні акаунти на iOS і Web. На iOS знайдіть HTTP 204 від `revokeAppleAuthorization`, перевірте зникнення дозволу в Apple Account і `completedAt` від `completeAccountDeletion`. На Web перевірте popup і redirect з реавтентифікацією. На Android перевірте прив’язаний Google або пароль і текст ручного відкликання. Перевірте видалення Firebase Auth user, вкладення, власного share і блокування записів зі старого сеансу.
@@ -99,20 +99,7 @@ Remove-Item Env:EXPO_NO_DOTENV
 4. Підтвердьте в EAS `production` проєкт Firebase `planit-hub` і порівняйте Android EAS-змінні, файли сервісів та ключі зі збереженим конфігом. За потреби додайте `GOOGLE_SERVICE_INFO_PLIST` як **File / Secret / production**. У новому терміналі задайте `$env:EAS_BUILD_PLATFORM = 'ios'` і `$env:GOOGLE_SERVICE_INFO_PLIST = './GoogleService-Info.plist'`. Виконайте `npx.cmd --yes eas-cli@latest config --platform ios --profile production`, потім `npx.cmd --yes eas-cli@latest build --platform ios --profile production`. Подайте за конкретним `--id` і перевірте production-білд у внутрішньому TestFlight. В App Review вибирайте саме цей білд.
 5. Опублікуйте оновлені EN/UK юридичні сторінки через `npm.cmd run legal:publish` після погодження. Перевірте публічні URL політики, підтримки й видалення.
 
-Для Universal Links опублікуйте через власника `app.planitflow.com` запис нижче за `/.well-known/apple-app-site-association`. Поточне загальне правило Hosting ігнорує приховані шляхи. Якщо файл обслуговує Firebase Hosting, додайте шлях до експорту і перевірте, що upload його включає. Використайте префікс фактичного підписаного App ID, без редиректів і з `application/json`. Firebase Auth links для `/__/auth/links` слід перевіряти окремо на їхньому Firebase хості. [Apple Associated Domains](https://developer.apple.com/documentation/xcode/supporting-associated-domains) · [Діагностика Universal Links](https://developer.apple.com/documentation/technotes/tn3155-debugging-universal-links)
-
-```json
-{
-  "applinks": {
-    "details": [
-      {
-        "appIDs": ["APP_IDENTIFIER_PREFIX.com.artomk.planit"],
-        "components": [{ "/": "/share/*" }]
-      }
-    ]
-  }
-}
-```
+Перед оновленням Universal Links звірте AASA на домені й у CDN Apple з префіксом підписаного App ID. У відповіді мають бути `application/json`, запис для PlanIt і маршрут поширення. Окремо перевірте Firebase Auth links для `/__/auth/links` на їхньому Firebase-хості. [AASA на домені](https://app.planitflow.com/.well-known/apple-app-site-association) · [AASA у CDN Apple](https://app-site-association.cdn-apple.com/a/v1/app.planitflow.com) · [Діагностика Universal Links](https://developer.apple.com/documentation/technotes/tn3155-debugging-universal-links)
 
 ### App Privacy
 
@@ -142,8 +129,47 @@ Remove-Item Env:EXPO_NO_DOTENV
 
 - **Age Rating.** Заповніть анкету за функціями: відсутні реклама в iOS, чат, соціальна стрічка, покупки, азартні ігри й вбудований необмежений браузер. **User-Generated Content: Yes**, оскільки розклад, створений користувачем, може відкрити будь-хто з посиланням. Для App Review опишіть поширення без каталогу, строк дії та можливість автора вимкнути посилання. До подання звірте доступні механізми повідомлення про вміст із §1.2. Умови дозволяють створення акаунта з 13 років. Використайте **Override to Higher Age Rating** для 13+, якщо система видає нижчий рейтинг. **Made for Kids: No**. [Анкета рейтингу](https://developer.apple.com/help/app-store-connect/reference/app-information/age-ratings-values-and-definitions) · [Guideline 1.2](https://developer.apple.com/app-store/review/guidelines/#user-generated-content)
 - **Privacy Policy URL.** EN `https://planitflow.com/en/wiki/privacy`, UK `https://planitflow.com/uk/wiki/privacy`. **Support URL.** `https://planitflow.com`. **Privacy Choices URL.** `https://planitflow.com/delete`. Перевірте контакти підтримки та опубліковані редакції перед поданням.
-- **Screenshots.** 1–10 реальних знімків роботи на iPhone, PNG/JPEG без альфа-каналу. Для актуального обов’язкового **iPhone with Dynamic Island (medium display)** використайте `1206 × 2622` або `1179 × 2556`. За потреби додайте large display, наприклад `1320 × 2868`. Покажіть розклад, завдання, нагадування й перегляд спільного розкладу на синтетичних даних. iPhone Duo має окрему вимогу з квітня 2027 для застосунків, що використовують iOS 27.1 SDK або новіший. [Таблиця розмірів Apple](https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications/)
+- **Screenshots.** 1–10 реальних знімків роботи на iPhone, PNG або JPEG без альфа-каналу. Для основного набору підійде **iPhone with Dynamic Island (large display)**, наприклад `1320 × 2868`. Якщо цього набору немає, Apple вимагає **iPhone with Face ID (large display)**, наприклад `1284 × 2778`. За потреби додайте середній Dynamic Island `1206 × 2622` або `1179 × 2556`. Вимога щодо знімків iPhone Duo діятиме з квітня 2027 для застосунків на iOS 27.1 SDK або новішому. [Таблиця розмірів Apple](https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications/)
 - **Export Compliance.** Білд уже оголошує `ITSAppUsesNonExemptEncryption=false`. Якщо App Store Connect все одно запитує декларацію, звірте відповідь з фактичними SDK фінального архіву і країнами розповсюдження. [Apple Export Compliance](https://developer.apple.com/help/app-store-connect/manage-app-information/overview-of-export-compliance/)
+
+### Локалізація наступної версії
+
+| Поле | Українська | English (U.S.) |
+| --- | --- | --- |
+| Назва | PlanIt: Розклад занять | PlanIt: Timetable & Planner |
+| Підзаголовок | Завдання й нагадування | Class schedule and tasks |
+| Ключові слова | `студент,пари,навчання,університет,домашні,дедлайн` | `student,homework,college,school,syllabus,deadline,reminder,course,study,share` |
+| Політика конфіденційності | `https://planitflow.com/uk/wiki/privacy` | `https://planitflow.com/en/wiki/privacy` |
+
+**Опис UK**
+
+> Складіть розклад занять, стежте за дедлайнами й діліться розкладом із групою.
+>
+> - Записуйте аудиторії, викладачів і нотатки. Налаштовуйте заняття щотижня або у вибрані тижні циклу.
+> - Гортайте дні, додавайте завдання до занять і зберігайте фото разом із матеріалами.
+> - Увімкніть нагадування про заняття та щоденне зведення.
+> - Надсилайте групі посилання або код розкладу й вимикайте доступ у будь-який момент.
+> - Почніть без акаунта або увійдіть через Apple, Google чи електронну пошту для синхронізації між iPhone, Android і вебверсією.
+
+**Description EN**
+
+> Build your class schedule, keep track of deadlines, and share your timetable with your group.
+>
+> - Add rooms, teachers, and notes. Repeat classes every week or in selected weeks.
+> - Swipe through the days to see upcoming classes, add tasks, and attach photos to class materials.
+> - Turn on class reminders and a daily summary.
+> - Share a schedule by link or code and turn off access at any time.
+> - Start as a guest or sign in with Apple, Google, or email to sync across iPhone, Android, and the web.
+
+| Кадр | Українська | English (U.S.) | Екран iPhone |
+| --- | --- | --- | --- |
+| 1 | Розклад занять на сьогодні | See your next class | Денний розклад зі смугою дат, найближчим заняттям і аудиторією. |
+| 2 | Завдання з дедлайнами | See what’s due | Список із кількома термінами та пов’язаними заняттями. |
+| 3 | Поділіться розкладом із групою | Share a class schedule | Поширення кодом або посиланням і результат для одержувача. |
+| 4 | Заняття у вибрані тижні | Repeat on selected weeks | Редактор повторення заняття в циклі. |
+| 5 | Нагадування перед заняттям | Get reminded before class | Сповіщення на екрані блокування з навчальним прикладом. |
+
+Зніміть обидва набори з релізного iPhone-білду із синтетичними даними. Перед збереженням перевірте відображення метаданих українською, доступність у запланованих країнах та заяви про доступність за результатами перевірки на iPhone. [Вимоги до картки](https://developer.apple.com/app-store/product-page/) · [Локалізація](https://developer.apple.com/help/app-store-connect/manage-app-information/localize-app-information/) · [Доступність за країнами](https://developer.apple.com/help/app-store-connect/manage-your-apps-availability/manage-availability-for-your-app-on-the-app-store/) · [Мітки доступності](https://developer.apple.com/help/app-store-connect/manage-app-accessibility/manage-accessibility-nutrition-labels/)
 
 ### App Review Notes · English
 
@@ -165,3 +191,10 @@ Disposable deletion account: [VERIFIED_DELETION_EMAIL] / [DELETION_PASSWORD]
 Shared schedule: [SHARE_CODE] or https://app.planitflow.com/share/[SHARE_CODE]
 Review contact: [NAME], [EMAIL], [PHONE_WITH_COUNTRY_CODE]
 ```
+
+## Підтримка поширених розкладів
+
+- «Поскаржитися на розклад» доступно всім, хто відкрив поширений розклад. Поштова програма відкриває чернетку для служби підтримки з посиланням на розклад. Користувач додає опис і сам надсилає лист. Якщо пошта на пристрої не налаштована, адресу й посилання можна скопіювати з екрана.
+- Перевіряйте вхідні листи з темою `PlanIt · Shared schedule report` або `PlanIt · Скарга на поширений розклад`. Звіряйте код із посиланням на `app.planitflow.com/share/`, перевіряйте зміст скарги й відповідайте від імені підтримки.
+- Автор може вилучити власне посилання в налаштуваннях поширення. Для підтвердженої скарги оператор із доступом до Firestore встановлює `isActive: false` у `shared_schedules/{code}`. Якщо є публічна проєкція, встановіть те саме в `public_shared_schedules/{code}`. Перевірте, що посилання більше не відкривається в новому вікні без входу. Копії, які одержувачі вже зберегли, залишаються в їхніх розкладах.
+- Якщо власник систематично зловживає поширенням, перевірте його активні посилання за `ownerId` і передайте рішення про обмеження акаунта оператору Firebase Authentication. Призупинення акаунта саме по собі не відкликає вже опубліковані посилання.

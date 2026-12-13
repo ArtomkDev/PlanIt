@@ -200,18 +200,18 @@ export default function RootApp() {
     let deviceListenerUnsubscribe = () => {};
     let active = true;
     let sessionGeneration = 0;
-    let activeVerifiedUid = null;
+    let activeVerifiedUser = null;
     let signedInUid = null;
     let startupResolved = false;
     const pendingCleanup = resumePendingAccountDeletions().catch(console.error);
     const pendingRedirect = resolveWebAuthRedirectOnce().catch(() => null);
 
     const authUnsubscribe = onIdTokenChanged(auth, async (firebaseUser) => {
-      if (firebaseUser?.emailVerified && activeVerifiedUid === firebaseUser.uid) {
+      if (firebaseUser?.emailVerified && activeVerifiedUser === firebaseUser) {
         setUser(firebaseUser);
         return;
       }
-      activeVerifiedUid = null;
+      activeVerifiedUser = null;
       const generation = ++sessionGeneration;
       const isCurrentSession = () => active && generation === sessionGeneration;
       deviceListenerUnsubscribe();
@@ -229,7 +229,7 @@ export default function RootApp() {
       if (!isCurrentSession()) return;
 
       const handleSignOut = () => {
-        if (isCurrentSession() && auth.currentUser?.uid === firebaseUser?.uid) {
+        if (isCurrentSession() && auth.currentUser === firebaseUser) {
           signOut(auth).catch(console.error);
         }
       };
@@ -237,8 +237,8 @@ export default function RootApp() {
       const attachDeviceListener = async () => {
         if (!isCurrentSession()) return;
         const unsubscribe = await listenForDeviceRemoval(firebaseUser.uid, handleSignOut);
-        if (isCurrentSession()) deviceListenerUnsubscribe = unsubscribe;
-        else unsubscribe();
+        if (!isCurrentSession()) return unsubscribe();
+        deviceListenerUnsubscribe = unsubscribe;
       };
       
       if (firebaseUser) {
@@ -264,18 +264,31 @@ export default function RootApp() {
           setAuthResolved(true); 
           setCrashlyticsUser(firebaseUser.uid);
           
+          if (!shouldCreateLoginNotification) {
+            try {
+              await attachDeviceListener().catch(attachDeviceListener);
+            } catch (error) {
+              console.error(error);
+              handleSignOut();
+              return;
+            }
+            if (!isCurrentSession()) return;
+          }
           try {
             await registerDevice(firebaseUser.uid, {
+              isCurrentSession,
               createLoginNotification: shouldCreateLoginNotification,
-              allowReactivation: shouldCreateLoginNotification,
+              allowReactivation: shouldCreateLoginNotification
+                && !!tokenResult && tokenResult.claims.firebase?.sign_in_provider !== 'custom'
+                && tokenResult.claims.restoreAuthTime === undefined,
               lang: langRef.current,
             });
             if (isCurrentSession()) {
               syncRestoreCredential(firebaseUser).catch(console.error);
               syncWidgetPushSubscription();
             }
-            await attachDeviceListener();
-            if (isCurrentSession()) activeVerifiedUid = firebaseUser.uid;
+            if (shouldCreateLoginNotification) await attachDeviceListener();
+            if (isCurrentSession()) activeVerifiedUser = firebaseUser;
           } catch (error) {
             if (!isCurrentSession()) return;
             if (error?.code === 'device/revoked') {
@@ -283,7 +296,7 @@ export default function RootApp() {
               return;
             }
             console.error(error);
-            await attachDeviceListener().catch(console.error);
+            if (shouldCreateLoginNotification) await attachDeviceListener().catch(handleSignOut);
           }
         } else {
           startupResolved = true;

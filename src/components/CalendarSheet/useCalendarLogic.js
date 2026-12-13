@@ -1,7 +1,11 @@
 import { useState, useMemo, useCallback, useEffect } from 'react';
 import { useScheduleData } from '../../context/ScheduleProvider';
 import { t } from '../../utils/i18n';
-import { normalizeScheduleDate, normalizeScheduleRepeat } from '../../utils/scheduleTime';
+import { calculateScheduleWeek, normalizeScheduleRepeat } from '../../utils/scheduleTime';
+
+const MONTH_VIEW_CELLS = 42;
+// 2 January 2023 was a Monday; the schedule's days run Monday to Sunday everywhere else in the app.
+const FIRST_MONDAY = new Date(2023, 0, 2);
 
 export function useCalendarLogic(initialDate, schedule) {
   const { lang } = useScheduleData();
@@ -16,77 +20,37 @@ export function useCalendarLogic(initialDate, schedule) {
   }, [initialTime]);
 
   const totalWeeks = normalizeScheduleRepeat(schedule?.repeat);
-  const startSemesterDate = useMemo(() => normalizeScheduleDate(schedule?.starting_week), [schedule?.starting_week]);
-  const firstDayOfWeek = startSemesterDate.getDay();
+  const startingWeek = schedule?.starting_week;
 
   const calendarDays = useMemo(() => {
     const year = viewDate.getFullYear();
     const month = viewDate.getMonth();
-    const firstDayOfMonth = new Date(year, month, 1);
-    const lastDayOfMonth = new Date(year, month + 1, 0);
-    const days = [];
+    const leadingDays = (new Date(year, month, 1).getDay() + 6) % 7;
+    return Array.from({ length: MONTH_VIEW_CELLS }, (_, index) => {
+      const date = new Date(year, month, 1 - leadingDays + index);
+      return { date, isCurrentMonth: date.getMonth() === month };
+    });
+  }, [viewDate]);
 
-    let startDayIndex = firstDayOfMonth.getDay() - firstDayOfWeek;
-    if (startDayIndex < 0) startDayIndex += 7;
+  const getWeekNumber = useCallback((date) => (
+    totalWeeks > 1 ? calculateScheduleWeek({ repeat: totalWeeks, starting_week: startingWeek }, date) : null
+  ), [startingWeek, totalWeeks]);
 
-    for (let i = startDayIndex; i > 0; i--) {
-      days.push({ date: new Date(year, month, 1 - i), isCurrentMonth: false });
-    }
-    for (let i = 1; i <= lastDayOfMonth.getDate(); i++) {
-      days.push({ date: new Date(year, month, i), isCurrentMonth: true });
-    }
-    
-    const TOTAL_CELLS = 42; 
-    let nextMonthDay = 1;
-    while (days.length < TOTAL_CELLS) {
-      days.push({ date: new Date(year, month + 1, nextMonthDay++), isCurrentMonth: false });
-    }
-
-    return days;
-  }, [viewDate, firstDayOfWeek]);
-
-  const getWeekNumber = useCallback((date) => {
-    if (totalWeeks <= 1) return null;
-    
-    const startWeekD = new Date(startSemesterDate); 
-    startWeekD.setHours(12, 0, 0, 0);
-    
-    const targetD = new Date(date); 
-    targetD.setHours(12, 0, 0, 0);
-    
-    let dayDiff = targetD.getDay() - firstDayOfWeek;
-    if (dayDiff < 0) dayDiff += 7;
-    targetD.setDate(targetD.getDate() - dayDiff);
-
-    const diffTime = targetD.getTime() - startWeekD.getTime();
-    const absoluteWeekNum = Math.round(diffTime / (1000 * 60 * 60 * 24 * 7));
-
-    let cycleNum = (absoluteWeekNum % totalWeeks);
-    if (cycleNum < 0) cycleNum += totalWeeks;
-    
-    return cycleNum + 1;
-  }, [startSemesterDate, firstDayOfWeek, totalWeeks]);
-
-  const nextMonth = () => setViewDate(new Date(viewDate.getFullYear(), viewDate.getMonth() + 1, 1));
-  const prevMonth = () => setViewDate(new Date(viewDate.getFullYear(), viewDate.getMonth() - 1, 1));
-  
-  const setMonth = (monthIndex) => setViewDate(new Date(viewDate.getFullYear(), monthIndex, 1));
-  const setYear = (year) => setViewDate(new Date(year, viewDate.getMonth(), 1));
+  const nextMonth = useCallback(() => setViewDate(date => new Date(date.getFullYear(), date.getMonth() + 1, 1)), []);
+  const prevMonth = useCallback(() => setViewDate(date => new Date(date.getFullYear(), date.getMonth() - 1, 1)), []);
+  const setMonth = useCallback((monthIndex) => setViewDate(date => new Date(date.getFullYear(), monthIndex, 1)), []);
+  const setYear = useCallback((year) => setViewDate(date => new Date(year, date.getMonth(), 1)), []);
+  const showDate = useCallback((date) => setViewDate(new Date(date.getFullYear(), date.getMonth(), 1)), []);
 
   const weekDayNames = useMemo(() => {
     const locale = t('locale', lang);
-    
-    const names = [];
-    const baseDate = new Date(2023, 0, 1); 
-    for (let i = 0; i < 7; i++) {
-      const date = new Date(baseDate);
-      date.setDate(baseDate.getDate() + i);
+    return Array.from({ length: 7 }, (_, index) => {
+      const date = new Date(FIRST_MONDAY);
+      date.setDate(FIRST_MONDAY.getDate() + index);
       const dayStr = date.toLocaleDateString(locale, { weekday: 'short' });
-      names.push(dayStr.charAt(0).toUpperCase() + dayStr.slice(1));
-    }
-
-    return [...names.slice(firstDayOfWeek), ...names.slice(0, firstDayOfWeek)];
-  }, [firstDayOfWeek, lang]);
+      return dayStr.charAt(0).toUpperCase() + dayStr.slice(1);
+    });
+  }, [lang]);
 
   return {
     viewDate,
@@ -97,6 +61,6 @@ export function useCalendarLogic(initialDate, schedule) {
     prevMonth,
     setMonth,
     setYear,
-    firstDayOfWeek
+    showDate,
   };
 }

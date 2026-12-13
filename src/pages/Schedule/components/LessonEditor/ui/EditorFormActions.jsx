@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, StyleSheet } from 'react-native';
+import { Platform, View, StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import AppButton from '../../../../../components/ui/AppButton';
 import { getSafeBottomPadding } from '../../../../../config/layoutMetrics';
@@ -18,7 +18,8 @@ export default function EditorFormActions({ onSave, onCancel, saveLabel, disable
   </View>;
 }
 const styles = StyleSheet.create({
-  footer: { flexDirection: 'row', alignItems: 'center', gap: SPACE.md, padding: SPACE.lg, borderTopWidth: StyleSheet.hairlineWidth },
+  // On iOS the form above fades into the footer, so no line separates them.
+  footer: { flexDirection: 'row', alignItems: 'center', gap: SPACE.md, padding: SPACE.lg, borderTopWidth: Platform.OS === 'ios' ? 0 : StyleSheet.hairlineWidth },
   save: { flex: 1 },
   cancel: { maxWidth: '40%' },
 });

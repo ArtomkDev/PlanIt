@@ -51,11 +51,21 @@ import {
 import TabSwitcher from "../ui/TabSwitcher";
 import { t, formatText as interpolate } from "../../utils/i18n";
 import { triggerHaptic } from "../../utils/haptics";
+import { useScheduleSync } from "../../context/ScheduleProvider";
 import { useAttachmentImagePreview } from "../../context/AttachmentImagePreviewContext";
 
 const getAttachmentKindIcon = (attachment) => (
   String(attachment?.mimeType || "").startsWith("image/") ? ImageIcon : File
 );
+
+const getCacheLabel = (status, isOnline, lang) => {
+  if (!status) return null;
+  const available = status === "local" || status === "source";
+  if (!isOnline) return t(available ? "attachments.available_offline" : "attachments.unavailable_offline", lang);
+  if (available) return t("attachments.local_ready", lang);
+  if (status === "stale") return t("attachments.needs_update", lang);
+  return status === "remote" ? t("attachments.cloud_ready", lang) : null;
+};
 
 const hasFinePointer = () => typeof window !== "undefined" && !!window.matchMedia?.("(pointer: fine)").matches;
 
@@ -81,7 +91,9 @@ export default function AttachmentManager({
   const [renamingAttachmentId, setRenamingAttachmentId] = useState(null);
   const [renameValue, setRenameValue] = useState("");
   const [libraryOpen, setLibraryOpen] = useState(false);
-  const [storageMode, setStorageMode] = useState("cloud");
+  const { isOnline } = useScheduleSync();
+  const [preferredStorageMode, setStorageMode] = useState("cloud");
+  const storageMode = userId && isOnline ? preferredStorageMode : "local";
   const [dropActive, setDropActive] = useState(false);
   const pickerBusyRef = useRef(false);
   const { openImagePreview } = useAttachmentImagePreview();
@@ -119,7 +131,10 @@ export default function AttachmentManager({
   latestAttachmentsRef.current = normalizedAttachments;
   latestFileLibraryRef.current = normalizedFileLibrary;
   displayAttachmentsRef.current = displayAttachments;
-  useEffect(() => () => { mountedRef.current = false; }, []);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
 
   const displayAttachmentsCacheKey = useMemo(() => (
     displayAttachments
@@ -127,6 +142,8 @@ export default function AttachmentManager({
         attachment?.id || "",
         attachment?.cacheKey || "",
         attachment?.cloudRevision || "",
+        attachment?.size || "",
+        attachment?.storageMode || "",
         attachment?.storagePath || "",
         attachment?.localUri || "",
       ].join("|"))
@@ -164,11 +181,11 @@ export default function AttachmentManager({
       setCacheStates(Object.fromEntries(entries.filter(([id]) => !!id)));
     };
 
-    loadCacheStates();
+    if (targets.length) loadCacheStates();
     return () => {
       active = false;
     };
-  }, [displayAttachmentsCacheKey]);
+  }, [displayAttachmentsCacheKey, isOnline]);
 
   useEffect(() => {
     if (!renamingAttachmentId) return;
@@ -199,11 +216,10 @@ export default function AttachmentManager({
     const pickedAttachments = result?.attachments || [];
     if (!pickedAttachments.length) return;
 
-    const targetStorageMode = userId ? storageMode : "local";
-    if (onFileLibraryChange && storageLimitBytes > 0 && targetStorageMode === "cloud") {
+    if (onFileLibraryChange && storageLimitBytes > 0 && storageMode === "cloud") {
       const currentCloudUsed = getAttachmentLibraryUsage(latestFileLibraryRef.current);
       const nonImageBytes = pickedAttachments.reduce((sum, item) => (
-        item?.kind === "image" ? sum : sum + Math.max(0, Number(item?.size) || 0)
+        isImageAttachment(item) ? sum : sum + Math.max(0, Number(item?.size) || 0)
       ), 0);
       if (currentCloudUsed >= storageLimitBytes || currentCloudUsed + nonImageBytes > storageLimitBytes) {
         const limitError = new Error("storage_limit_reached");
@@ -227,7 +243,7 @@ export default function AttachmentManager({
       updateUploadState({ uploading: true, attachmentId: null, progress: 0, error: "" });
       const uploadedAttachments = await storeAttachmentDrafts(pickedAttachments, {
         userId,
-        storageMode: targetStorageMode,
+        storageMode,
         onAttachmentStart: (attachment) => updateAttachmentProgress(attachment, 0),
         onAttachmentProgress: updateAttachmentProgress,
       });
@@ -265,7 +281,6 @@ export default function AttachmentManager({
       } else {
         onChange?.([...remainingAttachments, ...uploadedAttachments]);
       }
-      if (mountedRef.current) uploadedAttachments.forEach(refreshAttachmentCacheState);
       updateUploadState({ uploading: false });
       triggerHaptic("success");
     } catch (error) {
@@ -430,15 +445,7 @@ export default function AttachmentManager({
     const isRenaming = renamingAttachmentId === attachment.id;
     const progress = Math.round((attachmentProgress || 0) * 100);
     const cacheState = cacheStates[attachment.id]?.status;
-    const cacheDetail = attachment?.status === "pending"
-      ? null
-      : cacheState === "local" || cacheState === "source"
-        ? t("attachments.local_ready", lang)
-        : cacheState === "stale"
-          ? t("attachments.needs_update", lang)
-          : cacheState === "remote"
-            ? t("attachments.cloud_ready", lang)
-            : null;
+    const cacheDetail = attachment?.status === "pending" ? null : getCacheLabel(cacheState, isOnline, lang);
     const details = isUploading
       ? `${t("attachments.uploading", lang)} ${progress}%`
       : [
@@ -629,7 +636,7 @@ export default function AttachmentManager({
 
   return (
     <View style={styles.container}>
-      {!!userId && (
+      {!!userId && isOnline && (
         <TabSwitcher
           tabs={[{ id: "local", label: t("attachments.save_local", lang) }, { id: "cloud", label: t("attachments.save_cloud", lang) }]}
           activeTab={storageMode}
@@ -637,9 +644,9 @@ export default function AttachmentManager({
           themeColors={themeColors}
         />
       )}
-      {!!userId && storageMode === "cloud" && (
+      {!!userId && (
         <Text style={[styles.hintText, { color: themeColors.textColor2 }]}>
-          {t("attachments.cloud_hint", lang)}
+          {t(!isOnline ? "attachments.offline_hint" : storageMode === "local" ? "attachments.local_hint" : "attachments.cloud_hint", lang)}
         </Text>
       )}
       <View style={styles.actionRow}>

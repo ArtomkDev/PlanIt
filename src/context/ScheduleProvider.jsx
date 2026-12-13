@@ -1,6 +1,5 @@
 import React, { createContext, useContext, useEffect, useLayoutEffect, useState, useMemo, useCallback, useRef } from "react";
 import { AppState, useColorScheme, Platform } from "react-native";
-import NetInfo from "@react-native-community/netinfo";
 import { signOut } from "firebase/auth";
 
 import { app, auth } from "../config/firebase";
@@ -21,7 +20,8 @@ import {
 } from "../utils/storage";
 import createDefaultData from "../config/createDefaultData";
 import useAppLanguage from "../hooks/useAppLanguage";
-import { syncCurrentDeviceLanguage } from "../utils/deviceService";
+import useNetworkStatus from "../hooks/useNetworkStatus";
+import { signOutCurrentDevice, syncCurrentDeviceLanguage } from "../utils/deviceService";
 import {
   getWidgetSelectedScheduleId,
   setWidgetSelectedScheduleId,
@@ -33,7 +33,7 @@ import {
   reconcileScheduleNotifications,
 } from "../services/notificationService";
 import { setHapticsEnabled } from "../utils/haptics";
-import { deleteCloudAttachmentObject, isCloudAttachmentReferenced } from '../services/attachmentService';
+import { deleteCloudAttachmentObject, isCloudAttachmentReferenced, setAttachmentNetworkAvailable } from '../services/attachmentService';
 import { logCrashlyticsError } from '../utils/analytics/crashlytics';
 import {
   resolveCloudNavigationStyle,
@@ -169,7 +169,7 @@ const isSameGlobalDraft = (currentGlobal = {}, nextGlobal = {}) => {
 
 const mergeCommittedEntity = (current, saved, committed) => {
   if (!committed) return current;
-  if (getScheduleDataFingerprint(current) === getScheduleDataFingerprint(saved)) {
+  if (!hasScheduleDataChanged(current, saved)) {
     return committed;
   }
 
@@ -254,6 +254,7 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
   const [isLoading, setIsLoading] = useState(true);
   const [loadedScopeKey, setLoadedScopeKey] = useState(null);
   const [error, setError] = useState(null);
+  const cloudStartupErrorRef = useRef(null);
   const [loadAttempt, setLoadAttempt] = useState(0);
   const retryInitialization = useCallback(() => setLoadAttempt(attempt => attempt + 1), []);
   const [widgetScheduleId, setWidgetScheduleId] = useState(undefined);
@@ -275,7 +276,7 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
   const resetInProgressRef = useRef(false);
 
   const [conflictQueue, setConflictQueue] = useState([]);
-  const [isOnline, setIsOnline] = useState(true);
+  const isOnline = useNetworkStatus();
   const prevOnlineRef = useRef(isOnline);
   const lastServerSnapshotRef = useRef(null);
   const lastBackgroundedAtRef = useRef(0);
@@ -284,6 +285,7 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
   const [pendingImmediateSave, setPendingImmediateSave] = useState(false);
   const [deferredCloudRefreshSeq, setDeferredCloudRefreshSeq] = useState(0);
   const deferredCloudRefreshRef = useRef(false);
+  const snapshotDuringSaveRef = useRef(null);
   const autoSaveFailureCountRef = useRef(0);
   const autoSavePendingSinceRef = useRef(null);
   const autoSaveRetryAtRef = useRef(0);
@@ -316,6 +318,7 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
       isCloudSavingRef.current = false;
       resetInProgressRef.current = false;
       deferredCloudRefreshRef.current = false;
+      snapshotDuringSaveRef.current = null;
     };
   }, [sessionScope]);
 
@@ -331,47 +334,53 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
   const dataRef = useRef(data);
   useEffect(() => { dataRef.current = data; }, [data]);
 
-  const lastLocalSaveFingerprintRef = useRef(null);
+  const lastLocalSaveRef = useRef(null);
+  const [localSaveRetryAttempt, setLocalSaveRetryAttempt] = useState(0);
+  const localSaveFailuresRef = useRef(0);
+  const localSaveErrorRef = useRef(null);
+  const localSavePendingSinceRef = useRef(null);
+  const guestWebEditedRef = useRef(false);
   const localSaveInFlightRef = useRef(null);
   const localSaveQueueRef = useRef([]);
   const saveLocalScheduleIfChanged = useCallback((nextData, userId = null) => {
-    const nextFingerprint = getScheduleDataFingerprint(nextData);
-    const nextSaveKey = `${userId ? `user:${userId}` : 'guest'}:${nextFingerprint}`;
     const inFlight = localSaveInFlightRef.current;
     const queue = localSaveQueueRef.current;
     const tail = queue[queue.length - 1];
-    if (!tail && inFlight?.key === nextSaveKey) return inFlight.promise;
-    if (!inFlight && lastLocalSaveFingerprintRef.current === nextSaveKey) return Promise.resolve();
+    const latest = tail || inFlight || lastLocalSaveRef.current;
+    if (latest?.userId === userId && !hasScheduleDataChanged(latest.data, nextData)) {
+      return latest.promise || Promise.resolve();
+    }
 
     // Coalesce only adjacent snapshots from the same account or guest session.
     if (tail && tail.userId === userId) {
-      tail.key = nextSaveKey;
       tail.data = nextData;
       return tail.promise;
     }
 
-    const runSave = (entry) => {
+    const runSave = async (entry) => {
       localSaveInFlightRef.current = entry;
-      saveLocalSchedule(entry.data, entry.userId)
-        .then(() => {
-          lastLocalSaveFingerprintRef.current = entry.key;
-          entry.resolve();
-        })
-        .catch(entry.reject)
-        .finally(() => {
-          localSaveInFlightRef.current = null;
-          const next = queue.shift();
-          if (next) runSave(next);
-        });
+      try {
+        await saveLocalSchedule(entry.data, entry.userId);
+        lastLocalSaveRef.current = { data: entry.data, userId: entry.userId };
+        entry.resolve();
+      } catch (error) {
+        // A failed primary write can still leave a newer journal on disk.
+        if (lastLocalSaveRef.current?.userId === entry.userId) lastLocalSaveRef.current = null;
+        entry.reject(error);
+      } finally {
+        localSaveInFlightRef.current = null;
+        const next = queue.shift();
+        if (next) void runSave(next);
+      }
     };
 
-    const entry = { key: nextSaveKey, data: nextData, userId };
+    const entry = { data: nextData, userId };
     entry.promise = new Promise((resolve, reject) => {
       entry.resolve = resolve;
       entry.reject = reject;
     });
     if (inFlight) queue.push(entry);
-    else runSave(entry);
+    else void runSave(entry);
     return entry.promise;
   }, []);
 
@@ -386,6 +395,30 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
     }
   }, []);
 
+  const createNewSessionData = useCallback((prefs) => {
+    const newData = createSessionDefaultData(prefs?.signedOutTheme);
+    if (prefs?.signedOutTheme) syncDevicePrefsUpdate({ ...prefs, theme: newData.global.theme });
+    return newData;
+  }, [syncDevicePrefsUpdate]);
+
+  const initializeCloudSchedule = useCallback(async (cloudData, uid, prefs, isActive) => {
+    const hasCloudData = cloudData && (!cloudData.global?._cloudMissing || cloudData.schedules.length > 0);
+    let initialData = cloudData;
+    if (!hasCloudData) {
+      initialData = createNewSessionData(prefs);
+    } else if (cloudData.global?._cloudMissing) {
+      initialData = { ...cloudData, global: { ...cloudData.global, lastModified: nextLogicalTimestamp(cloudData.global) } };
+    }
+
+    dataRef.current = initialData;
+    setData(initialData);
+    await saveLocalScheduleIfChanged(initialData, uid);
+    if (!isActive()) return;
+    const isDirty = !hasCloudData || hasDirtyScheduleData(dataRef.current);
+    updateIsDirty(isDirty);
+    if (!isDirty) updateDeviceSyncTimeAndCleanUp(uid, { force: true });
+  }, [createNewSessionData, saveLocalScheduleIfChanged, updateIsDirty]);
+
   useEffect(() => {
     let cancelled = false;
     const scopeUserId = guest ? null : user?.uid || null;
@@ -395,27 +428,30 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
       setIsLoading(true);
       dataRef.current = null;
       setData(null);
-      lastLocalSaveFingerprintRef.current = null;
+      lastLocalSaveRef.current = null;
+      localSaveFailuresRef.current = 0;
+      localSavePendingSinceRef.current = null;
+      localSaveErrorRef.current = null;
       conflictQueueRef.current = [];
       setConflictQueue([]);
       setPendingImmediateSave(false);
       setError(null);
+      cloudStartupErrorRef.current = null;
       updateIsDirty(false);
-      const prefs = await getDevicePrefs();
+      const [prefs, local] = await Promise.all([
+        getDevicePrefs().then(settings => {
+          if (!cancelled) {
+            setDevicePrefs(settings);
+            setIsDevicePrefsReady(true);
+          }
+          return settings;
+        }),
+        guest || user?.uid ? getLocalSchedule(scopeUserId) : null,
+      ]);
       if (cancelled) return;
-      setDevicePrefs(prefs);
-      setIsDevicePrefsReady(true);
-      const local = guest || user?.uid ? await getLocalSchedule(scopeUserId) : null;
-      if (cancelled) return;
-      const createNewSessionData = () => {
-        const newData = createSessionDefaultData(prefs?.signedOutTheme);
-        if (prefs?.signedOutTheme) syncDevicePrefsUpdate({ ...prefs, theme: newData.global.theme });
-        return newData;
-      };
-
+      if (local) lastLocalSaveRef.current = { data: local, userId: scopeUserId };
       if (guest) {
-        if (local) lastLocalSaveFingerprintRef.current = `guest:${getScheduleDataFingerprint(local)}`;
-        const loadedGuest = local || createNewSessionData();
+        const loadedGuest = local || createNewSessionData(prefs);
         const initialData = local ? pruneExpiredGuestTombstones(loadedGuest) : loadedGuest;
         dataRef.current = initialData;
         setData(initialData);
@@ -427,46 +463,23 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
         setCloudSyncState('synced');
       } else if (user) {
         if (local) {
-          lastLocalSaveFingerprintRef.current = `user:${user.uid}:${getScheduleDataFingerprint(local)}`;
           dataRef.current = local;
           setData(local);
           updateIsDirty(hasDirtyScheduleData(local));
           setLoadedScopeKey(user.uid);
           setIsLoading(false);
-          setCloudSyncState('syncing');
+          setCloudSyncState(prevOnlineRef.current ? 'syncing' : 'offline');
         } else {
           setCloudSyncState('syncing');
           try {
             const cloudData = await getScheduleFromServer(user.uid);
             if (cancelled) return;
-
-            if (cloudData) {
-              const initialCloudData = cloudData.global?._cloudMissing
-                ? {
-                  ...cloudData,
-                  global: {
-                    ...cloudData.global,
-                    lastModified: nextLogicalTimestamp(cloudData.global),
-                  },
-                }
-                : cloudData;
-              dataRef.current = initialCloudData;
-              setData(initialCloudData);
-              await saveLocalScheduleIfChanged(initialCloudData, user.uid);
-              if (cancelled) return;
-              if (!hasDirtyScheduleData(initialCloudData)) updateDeviceSyncTimeAndCleanUp(user.uid, { force: true });
-              updateIsDirty(hasDirtyScheduleData(initialCloudData));
-            } else {
-              const defaultData = createNewSessionData();
-              dataRef.current = defaultData;
-              setData(defaultData);
-              await saveLocalScheduleIfChanged(defaultData, user.uid);
-              if (cancelled) return;
-              updateIsDirty(true);
-            }
+            await initializeCloudSchedule(cloudData, user.uid, prefs, () => !cancelled);
           } catch (e) {
             if (cancelled) return;
-            setError(e?.message || 'Cloud data is temporarily unavailable');
+            const message = e?.message || 'Cloud data is temporarily unavailable';
+            if (!dataRef.current) cloudStartupErrorRef.current = message;
+            setError(message);
           } finally {
             if (cancelled) return;
             setLoadedScopeKey(user.uid);
@@ -497,7 +510,7 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
         saveLocalScheduleIfChanged(latestData, scopeUserId).catch(() => {});
       }
     };
-  }, [guest, user?.uid, loadAttempt, saveLocalScheduleIfChanged, updateIsDirty, syncDevicePrefsUpdate]);
+  }, [guest, user?.uid, loadAttempt, saveLocalScheduleIfChanged, updateIsDirty, createNewSessionData, initializeCloudSchedule]);
 
   useEffect(() => {
     if (!data || isLoading) return;
@@ -604,20 +617,18 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
   }, [data, isLoading, guest, user, systemColorScheme, updateIsDirty, syncDevicePrefsUpdate, lang, isLangLoading]);
 
   useEffect(() => {
-    const unsubscribe = NetInfo.addEventListener(state => {
-      const currentlyOnline = !!state.isConnected && state.isInternetReachable !== false;
-      setIsOnline(currentlyOnline);
+    setAttachmentNetworkAvailable(isOnline);
+  }, [isOnline]);
 
-      if (!currentlyOnline) {
-        lastServerSnapshotRef.current = null;
-        setCloudSyncState('offline');
-      } else if (currentlyOnline && !prevOnlineRef.current && user && !guest) {
-        setCloudSyncState('syncing');
-      }
-      prevOnlineRef.current = currentlyOnline;
-    });
-    return () => unsubscribe();
-  }, [user, guest]);
+  useEffect(() => {
+    if (!isOnline) {
+      lastServerSnapshotRef.current = null;
+      setCloudSyncState('offline');
+    } else if (!prevOnlineRef.current && user && !guest) {
+      setCloudSyncState('syncing');
+    }
+    prevOnlineRef.current = isOnline;
+  }, [isOnline, user, guest]);
 
   const cloudSubscriptionUserId = getCloudSubscriptionUserId({
     guest,
@@ -630,6 +641,8 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
     let unsubscribeCloud = null;
     let subscriptionActive = true;
     if (!cloudSubscriptionUserId) return;
+    const generation = sessionGenerationRef.current;
+    const isActive = () => subscriptionActive && isCurrentSession(generation);
 
     logSyncDiagnostic('subscription-start', {
       userId: cloudSubscriptionUserId,
@@ -640,27 +653,23 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
     unsubscribeCloud = subscribeToSchedule(
       cloudSubscriptionUserId,
       async (fetchedCloudData, isFromCache, metadata = {}) => {
-        if (!subscriptionActive) return;
+        if (!isActive()) return;
         lastServerSnapshotRef.current = null;
-        if (conflictQueueRef.current.length > 0) {
+        // Only a complete server view can confirm edits or missing documents.
+        if (isFromCache || metadata.hasPendingWrites) {
+          setCloudSyncState(prevOnlineRef.current ? 'syncing' : 'offline');
+          return;
+        }
+        if (conflictQueueRef.current.length > 0 || resetInProgressRef.current) {
           deferredCloudRefreshRef.current = true;
           return;
         }
         if (isCloudSavingRef.current) {
-          deferredCloudRefreshRef.current = true;
+          snapshotDuringSaveRef.current = { data: fetchedCloudData, receivedAt: Date.now() };
           return;
         }
 
-        setCloudSyncState(isFromCache ? 'syncing' : 'synced');
-
-        // Only the server can confirm that a document is missing. The local
-        // schedule store already supplies the offline view.
-        if (isFromCache) return;
-
-        if (metadata.hasPendingWrites) {
-          deferredCloudRefreshRef.current = true;
-          return;
-        }
+        setCloudSyncState('synced');
         if (
           metadata.hasDataChanged === false &&
           metadata.cacheStateChanged !== true &&
@@ -673,8 +682,19 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
 
         try {
           const currentLocal = dataRef.current || await getLocalSchedule(cloudSubscriptionUserId);
-          if (!subscriptionActive || !currentLocal) return;
+          if (!isActive()) return;
           if (dataRef.current && hasScheduleDataChanged(currentLocal, dataRef.current)) return;
+
+          if (!currentLocal) {
+            const startupError = cloudStartupErrorRef.current;
+            if (!startupError) return;
+            await initializeCloudSchedule(fetchedCloudData, cloudSubscriptionUserId, devicePrefsRef.current, isActive);
+            if (!isActive()) return;
+            lastServerSnapshotRef.current = { userId: cloudSubscriptionUserId, receivedAt: Date.now() };
+            cloudStartupErrorRef.current = null;
+            setError(current => current === startupError ? null : current);
+            return;
+          }
 
           const { mergedData, needsPushToCloud, conflicts } = resolveSyncConflict(currentLocal, fetchedCloudData);
 
@@ -727,7 +747,7 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
             dataRef.current = mergedData;
             cloudSnapshotGenerationRef.current += 1;
           }
-          await saveLocalScheduleIfChanged(mergedData, cloudSubscriptionUserId);
+          await saveLocalScheduleIfChanged(mergedChanged ? mergedData : currentLocal, cloudSubscriptionUserId);
           if (!subscriptionActive) return;
           lastServerSnapshotRef.current = { userId: cloudSubscriptionUserId, receivedAt: Date.now() };
 
@@ -763,28 +783,25 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
       lastServerSnapshotRef.current = null;
       if (unsubscribeCloud) unsubscribeCloud();
     };
-  }, [cloudSubscriptionUserId, updateIsDirty, saveLocalScheduleIfChanged, deferCloudRefresh]);
-
-  const [localSaveRetryAttempt, setLocalSaveRetryAttempt] = useState(0);
-  const localSaveFailuresRef = useRef(0);
-  const localSaveErrorRef = useRef(null);
-  const localSavePendingSinceRef = useRef(null);
-  const guestWebEditedRef = useRef(false);
+  }, [cloudSubscriptionUserId, updateIsDirty, saveLocalScheduleIfChanged, deferCloudRefresh, isCurrentSession, initializeCloudSchedule]);
 
   useEffect(() => {
     if (!guest) guestWebEditedRef.current = false;
-    if (!data || isLoading) return;
+    // A session switch commits before loadLocal clears the previous render's data.
+    if (!data || data !== dataRef.current || isLoading || loadedScopeKey !== (guest ? 'guest' : user?.uid)) return;
     const now = Date.now();
     if (localSavePendingSinceRef.current === null) localSavePendingSinceRef.current = now;
     const failures = localSaveFailuresRef.current;
     const delay = failures > 0
       ? Math.min(30000, 1000 * (2 ** Math.min(failures - 1, 5)))
       : Math.min(500, Math.max(0, 5000 - (now - localSavePendingSinceRef.current)));
-    const webGuest = guest && Platform.OS === 'web';
-    const unloadWindow = webGuest && guestWebEditedRef.current && typeof window !== 'undefined' ? window : null;
+    const scopeUserId = guest ? null : user?.uid || null;
+    const web = Platform.OS === 'web';
+    const protectReload = web && (guest ? guestWebEditedRef.current : isDirtyRef.current);
+    const unloadWindow = protectReload && typeof window !== 'undefined' ? window : null;
     const protectLocalDraft = (event) => {
-      const saveKey = `guest:${getScheduleDataFingerprint(dataRef.current)}`;
-      if (lastLocalSaveFingerprintRef.current === saveKey) return;
+      const saved = lastLocalSaveRef.current;
+      if (saved?.userId === scopeUserId && !hasScheduleDataChanged(saved.data, dataRef.current)) return;
       event.preventDefault();
       event.returnValue = true;
     };
@@ -793,9 +810,10 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
     const persist = async () => {
       localSavePendingSinceRef.current = null;
       try {
-        await saveLocalScheduleIfChanged(data, guest ? null : user?.uid || null);
-        if (active) unloadWindow?.removeEventListener('beforeunload', protectLocalDraft);
-        if (active && localSaveFailuresRef.current > 0) {
+        await saveLocalScheduleIfChanged(data, scopeUserId);
+        if (!active) return;
+        unloadWindow?.removeEventListener('beforeunload', protectLocalDraft);
+        if (localSaveFailuresRef.current > 0) {
           const recoveredError = localSaveErrorRef.current;
           setError(current => current === recoveredError ? null : current);
         }
@@ -809,8 +827,8 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
         setLocalSaveRetryAttempt(attempt => attempt + 1);
       }
     };
-    // The browser can reload as soon as a guest edit appears. Start the journal write on commit.
-    const immediate = webGuest && failures === 0;
+    // Offline edits have no other durable copy. Queue them on commit, just as for browser reloads.
+    const immediate = (web || guest || !isOnline) && failures === 0;
     const timeoutId = immediate ? null : setTimeout(persist, delay);
     if (immediate) void persist();
     return () => {
@@ -818,7 +836,7 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
       clearTimeout(timeoutId);
       unloadWindow?.removeEventListener('beforeunload', protectLocalDraft);
     };
-  }, [data, isLoading, guest, user?.uid, saveLocalScheduleIfChanged, localSaveRetryAttempt]);
+  }, [data, isLoading, loadedScopeKey, guest, user?.uid, isOnline, saveLocalScheduleIfChanged, localSaveRetryAttempt]);
 
   const mergedGlobal = useMemo(() => {
     const baseGlobal = data?.global || {};
@@ -926,25 +944,19 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
     return activeSchedules.find((s) => s.id === widgetScheduleId) || schedule;
   }, [activeSchedules, schedule, widgetScheduleId]);
 
-  const prevWidgetScheduleFingerprint = useRef(null);
+  const previousWidget = useRef(null);
 
   useEffect(() => {
     if (Platform.OS !== 'android' || isLoading) return;
     if (widgetScheduleId === undefined) return;
 
-    const currentScheduleFingerprint = JSON.stringify([
-      lang,
-      guest ? null : user?.uid || null,
-      widgetSchedule ? getScheduleDataFingerprint({ global: {}, schedules: [widgetSchedule] }) : null,
-    ]);
-
-    if (prevWidgetScheduleFingerprint.current !== currentScheduleFingerprint) {
-      const timeoutId = setTimeout(() => {
-        prevWidgetScheduleFingerprint.current = currentScheduleFingerprint;
-        syncScheduleToWidget(widgetSchedule, lang, guest ? null : user?.uid || null);
-      }, 0);
-      return () => clearTimeout(timeoutId);
-    }
+    const next = { schedule: widgetSchedule, lang, userId: guest ? null : user?.uid || null };
+    if (!hasScheduleDataChanged(previousWidget.current, next)) return;
+    const timeoutId = setTimeout(() => {
+      previousWidget.current = next;
+      syncScheduleToWidget(next.schedule, next.lang, next.userId);
+    }, 0);
+    return () => clearTimeout(timeoutId);
   }, [widgetSchedule, widgetScheduleId, isLoading, lang, guest, user?.uid]);
 
   const selectWidgetSchedule = useCallback(async (scheduleId) => {
@@ -1436,9 +1448,21 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
         isSavingRef.current = false;
         setIsCloudSaving(false);
         isCloudSavingRef.current = false;
-        if (deferredCloudRefreshRef.current) {
+        // A listener can echo our own transaction before its promise resolves.
+        // Re-read only if that complete snapshot differs or a refresh was requested.
+        const snapshot = snapshotDuringSaveRef.current;
+        snapshotDuringSaveRef.current = null;
+        const current = dataRef.current;
+        const needsRefresh = snapshot && hasScheduleDataChanged(
+          { global: current?.global, schedules: current?.schedules },
+          snapshot.data,
+        );
+        if (deferredCloudRefreshRef.current || needsRefresh) {
           deferredCloudRefreshRef.current = false;
           setDeferredCloudRefreshSeq((sequence) => sequence + 1);
+        } else if (snapshot && prevOnlineRef.current && !isDirtyRef.current && lastLocalSaveRef.current?.data === current) {
+          lastServerSnapshotRef.current = { userId, receivedAt: snapshot.receivedAt };
+          updateDeviceSyncTimeAndCleanUp(userId);
         }
       }
     }
@@ -1463,6 +1487,7 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
   // ongoing edits cannot restart backoff or postpone a save indefinitely.
   useEffect(() => {
     if (!cloudSubscriptionUserId || !data || !isDirty) {
+      setPendingImmediateSave(false);
       autoSavePendingSinceRef.current = null;
       autoSaveRetryAtRef.current = 0;
       autoSaveFailureCountRef.current = 0;
@@ -1480,7 +1505,7 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
     const remainingWait = Math.max(0, 60000 - (now - autoSavePendingSinceRef.current));
     const delay = autoSaveFailureCountRef.current > 0
       ? Math.max(0, autoSaveRetryAtRef.current - now)
-      : Math.min(2500, remainingWait);
+      : pendingImmediateSave ? 0 : Math.min(2500, remainingWait);
 
     const sessionGeneration = sessionGenerationRef.current;
     const timeoutId = setTimeout(async () => {
@@ -1494,6 +1519,7 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
         return;
       }
 
+      setPendingImmediateSave(false);
       autoSavePendingSinceRef.current = Date.now();
       const saved = await saveNow();
       if (!isCurrentSession(sessionGeneration)) return;
@@ -1515,6 +1541,7 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
     return () => clearTimeout(timeoutId);
   }, [
     cloudSubscriptionUserId,
+    pendingImmediateSave,
     data,
     isDirty,
     isOnline,
@@ -1565,6 +1592,7 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
     }
 
     if (!isCurrentSession(sessionGeneration) || isSavingRef.current || resetInProgressRef.current) return false;
+    if (!guest && userId && prevOnlineRef.current) return signOutCurrentDevice(userId);
     await signOut(auth);
     return true;
   }, [guest, userId, loadedScopeKey, isCurrentSession, saveNow, saveLocalScheduleIfChanged]);
@@ -1665,13 +1693,6 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
     }
     reloadAllSchedules();
   }, [deferredCloudRefreshSeq, guest, user, reloadAllSchedules]);
-
-  useEffect(() => {
-    if (pendingImmediateSave && conflictQueue.length === 0) {
-      setPendingImmediateSave(false);
-      saveNow(true);
-    }
-  }, [pendingImmediateSave, conflictQueue.length, saveNow]);
 
   const refreshActiveLessonReminders = useCallback(() => {
     const activeSchedule = getActiveScheduleFromData(dataRef.current, devicePrefsRef.current);

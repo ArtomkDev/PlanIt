@@ -47,7 +47,7 @@ class AnimatedValue {
 const animation = () => ({ start() {}, stop() {} });
 
 function mountAuth(t, { onGuestLogin = () => {}, signIn = async () => ({ user: { emailVerified: true } }), lang = 'uk', translate = key => key, os = 'android', reduceMotion = true } = {}) {
-  const state = { guestEntries: 0, signIns: [], recorded: [], lang, layoutAnimations: 0 };
+  const state = { guestEntries: 0, signIns: [], recorded: [], announcements: [], lang, layoutAnimations: 0 };
   const auth = { currentUser: null };
   const Component = load('src/auth/AuthScreen.jsx', {
     'react-native': {
@@ -57,6 +57,7 @@ function mountAuth(t, { onGuestLogin = () => {}, signIn = async () => ({ user: {
       UIManager: {}, Easing: { inOut: value => value, out: value => value, sin: 1, quad: 1, exp: 1 },
       Animated: { Value: AnimatedValue, View: 'AnimatedView', timing: animation, spring: animation, parallel: animation, sequence: animation, loop: animation },
       BackHandler: { addEventListener: () => ({ remove() {} }) },
+      AccessibilityInfo: { announceForAccessibility: message => state.announcements.push(message) },
       PanResponder: { create: handlers => {
         state.swipe = handlers;
         return { panHandlers: { onStartShouldSetResponderCapture: handlers.onStartShouldSetPanResponderCapture } };
@@ -78,7 +79,8 @@ function mountAuth(t, { onGuestLogin = () => {}, signIn = async () => ({ user: {
     '../utils/scheduleWeekGrid': { buildWeekGrid: () => null },
     '../pages/Schedule/components/WeekGrid': 'WeekGrid',
     '../context/ScheduleProvider': { useScheduleData: () => ({ lang: state.lang, isLangLoading: false }) },
-    '../components/ui/SignedOutHeader': props => React.createElement('Header', null, props.children),
+    '../components/ui/SignedOutHeader': Object.assign(props => React.createElement('Header', null, props.children), { SIGNED_OUT_HEADER_HEIGHT: 64 }),
+    '../components/ui/EdgeGradientScrim': { __esModule: true, default: 'EdgeScrim', HEADER_FADE_EXTENT: 48 },
     '../hooks/useReducedMotionPreference': () => reduceMotion,
     '../utils/i18n': { t: translate },
     '../components/ui/MorphingLoader': 'Loader',
@@ -149,6 +151,27 @@ test('switching language updates visible terms and validation errors immediately
 
   await ui.setLang('uk');
   assert.equal(ui.tree.root.findByType('Terms').props.error, 'uk:auth.errors.accept_terms');
+});
+
+test('iOS puts guest entry first and announces the localized terms error', async t => {
+  const { tree, state } = await mountAuth(t, { os: 'ios', translate: (key, lang) => `${lang}:${key}` });
+  const buttons = tree.root.findAllByType('AppButton');
+  assert.deepEqual(buttons.map(({ props }) => [props.accessibilityLabel, props.variant]), [
+    ['uk:auth.welcome.guest_btn', 'primary'],
+    ['uk:auth.signin.submit', 'secondary'],
+    ['uk:auth.signup.title', 'ghost'],
+  ]);
+  const [guest] = buttons;
+  await act(async () => guest.props.onPress());
+  assert.deepEqual(state.announcements, ['uk:auth.errors.accept_terms']);
+  assert.equal(tree.root.findByType('Terms').props.error, state.announcements[0]);
+  assert.equal(state.guestEntries, 0);
+  assert.deepEqual(state.recorded, []);
+
+  await act(async () => tree.root.findByType('Terms').props.onToggle());
+  await act(async () => guest.props.onPress());
+  assert.equal(state.guestEntries, 1);
+  assert.deepEqual(state.recorded, ['guest']);
 });
 
 test('the native back swipe shares the form container and only claims a rightward edge drag', async t => {

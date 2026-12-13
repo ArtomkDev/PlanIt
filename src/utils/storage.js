@@ -56,26 +56,30 @@ const removeStorageKeys = async (keys) => {
   if (failure) throw failure.reason;
 };
 
-const readStorageValue = async (key) => {
-  const raw = await AsyncStorage.getItem(key);
-  const descriptor = getChunkDescriptor(raw);
-  if (!descriptor) return raw;
-  const chunks = [];
-  for (const chunkKey of getChunkKeys(key, descriptor)) {
-    const chunk = await AsyncStorage.getItem(chunkKey);
-    if (chunk === null) {
+const readChunks = async (key, descriptor) => {
+  const keys = getChunkKeys(key, descriptor);
+  const values = new Map(await AsyncStorage.multiGet(keys));
+  return keys.map(chunkKey => {
+    const chunk = values.get(chunkKey);
+    if (typeof chunk !== 'string') {
       const error = new Error('A local storage chunk is missing.');
       error.code = 'local-storage/corrupt-data';
       throw error;
     }
-    chunks.push(chunk);
-  }
-  return chunks.join('');
+    return chunk;
+  }).join('');
 };
 
-const writeStorageValue = async (key, value) => {
-  // The previous descriptor is needed only to clean up obsolete chunks.
-  const previous = getChunkDescriptor(await AsyncStorage.getItem(key).catch(() => null));
+const readStorageValue = async (key) => {
+  const raw = await AsyncStorage.getItem(key);
+  const descriptor = getChunkDescriptor(raw);
+  return descriptor ? readChunks(key, descriptor) : raw;
+};
+
+const writeStorageValue = async (key, value, previousDescriptor) => {
+  const previous = previousDescriptor === undefined
+    ? getChunkDescriptor(await AsyncStorage.getItem(key).catch(() => null))
+    : previousDescriptor;
   let descriptor = null;
   const newKeys = [];
   try {
@@ -96,9 +100,7 @@ const writeStorageValue = async (key, value) => {
         count: chunks.length,
       };
       newKeys.push(...getChunkKeys(key, descriptor));
-      for (let index = 0; index < newKeys.length; index += 1) {
-        await AsyncStorage.setItem(newKeys[index], chunks[index]);
-      }
+      await AsyncStorage.multiSet(newKeys.map((chunkKey, index) => [chunkKey, chunks[index]]));
     }
     // The slot points at the new generation only after every chunk is durable.
     await AsyncStorage.setItem(key, descriptor ? serializeJson(descriptor) : value);
@@ -111,10 +113,13 @@ const writeStorageValue = async (key, value) => {
     throw error;
   }
   await removeStorageKeys(getChunkKeys(key, previous)).catch(() => {});
+  return descriptor;
 };
 
-const removeStorageValue = async (key) => {
-  const descriptor = getChunkDescriptor(await AsyncStorage.getItem(key));
+const removeStorageValue = async (key, knownDescriptor) => {
+  const descriptor = knownDescriptor === undefined
+    ? getChunkDescriptor(await AsyncStorage.getItem(key))
+    : knownDescriptor;
   await AsyncStorage.removeItem(key);
   await removeStorageKeys(getChunkKeys(key, descriptor));
 };
@@ -303,11 +308,18 @@ export async function saveLocalSchedule(data, userId = null) {
     try {
       assertScheduleWritesAllowed(userId);
       const scope = getStorageScope(userId);
-      const currentRaw = await readStorageValue(keys.primary).catch(() => null);
+      const primary = await AsyncStorage.getItem(keys.primary).catch(() => null);
+      const descriptor = getChunkDescriptor(primary);
+      const currentRaw = descriptor ? await readChunks(keys.primary, descriptor).catch(() => null) : primary;
+      if (currentRaw === serialized
+        && await AsyncStorage.getItem(keys.pending) === null
+        && await readStorageValue(keys.mirror).catch(() => null) === serialized) {
+        return true;
+      }
 
       // Write-ahead journal: on a crash, getLocalSchedule prefers this complete
       // value. The previous valid primary is retained as a rollback copy.
-      await writeStorageValue(keys.pending, serialized);
+      const pending = await writeStorageValue(keys.pending, serialized);
       if (
         currentRaw
         && currentRaw !== serialized
@@ -318,7 +330,7 @@ export async function saveLocalSchedule(data, userId = null) {
       ) {
         await writeStorageValue(keys.backup, currentRaw);
       }
-      await writeStorageValue(keys.primary, serialized);
+      await writeStorageValue(keys.primary, serialized, descriptor);
 
       const persistedRaw = await readStorageValue(keys.primary);
       if (persistedRaw !== serialized) {
@@ -329,7 +341,7 @@ export async function saveLocalSchedule(data, userId = null) {
       verifiedPrimaryFingerprints.set(keys.primary, fingerprintRaw(serialized));
 
       await writeStorageValue(keys.mirror, serialized);
-      await removeStorageValue(keys.pending);
+      await removeStorageValue(keys.pending, pending);
       await sweepOrphanedScheduleChunks(keys);
       return true;
     } catch (e) {

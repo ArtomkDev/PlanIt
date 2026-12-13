@@ -5,7 +5,7 @@ const path = require('node:path');
 const test = require('node:test');
 const babel = require('@babel/core');
 
-test('Crashlytics retains original stack frames while redacting personal data', () => {
+test('Crashlytics keeps console errors local and retains redacted stack frames for reported errors', () => {
   const filename = path.resolve(__dirname, '../src/utils/analytics/crashlytics.native.js');
   const transformed = babel.transformFileSync(filename).code;
   const reported = [];
@@ -19,6 +19,13 @@ test('Crashlytics retains original stack frames while redacting personal data', 
     return originalRequire(name);
   };
   mod._compile(transformed, filename);
+  const originalConsoleError = console.error;
+  try {
+    mod.exports.initGlobalErrorHandling();
+    assert.equal(console.error, originalConsoleError);
+  } finally {
+    console.error = originalConsoleError;
+  }
   const error = new Error('Failed for person@example.com');
   error.stack = 'Error: Failed for person@example.com\n    at saveLesson (index.bundle:12:34)\n    at press (index.bundle:56:78)';
   mod.exports.logCrashlyticsError(error, 'save');

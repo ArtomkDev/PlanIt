@@ -117,7 +117,7 @@ export default function TabNavigator(props) {
 
 function AppTabs({ screenProps, onNotificationsVisibilityChange, onLayout }) {
   const { global: globalSettings, lang, isLoading, accentPreview } = useScheduleData();
-  const { pendingTaskCount } = useTaskScheduleFilter();
+  const { pendingTaskCount, isPreferencesLoaded } = useTaskScheduleFilter();
   const { setTabBarHeight } = useScheduleLayout();
   const guestSignIn = useGuestSignIn(screenProps?.onExitGuest);
   const { windowClass } = useWindowClass();
@@ -340,7 +340,10 @@ function AppTabs({ screenProps, onNotificationsVisibilityChange, onLayout }) {
             ]}
           >
             {useLiquidGlassTabs ? (
+              // UIKit updates the tab titles in place but keeps the old item layout until the bar is touched,
+              // so turning the labels on or off rebuilds the bar. The tab and stack state live in the parent route and survive.
               <NativeTab.Navigator
+                key={showLabels ? 'labels' : 'icons'}
                 initialRouteName={lastFocusedTab.current || 'ScheduleTab'}
                 screenListeners={({ route }) => ({ focus: () => rememberFocusedTab(route.name) })}
                 screenOptions={{
@@ -370,6 +373,8 @@ function AppTabs({ screenProps, onNotificationsVisibilityChange, onLayout }) {
                   getComponent={() => require('../pages/Tasks/Tasks').default}
                   options={{
                     title: tasksTabLabel,
+                    // Native tabs prepare non-lazy screens in a deferred transition.
+                    lazy: !isPreferencesLoaded || pendingTaskCount === 0,
                     tabBarLabel: showLabels ? tasksTabLabel : '',
                     tabBarIcon: getNativeTabIcon('checkmark.square', 'checkmark.square.fill'),
                     tabBarSelectionEnabled: !hasAccentPreview,

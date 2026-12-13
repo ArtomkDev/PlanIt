@@ -3,15 +3,8 @@ import Constants, { ExecutionEnvironment } from 'expo-constants';
 const isExpoGo = Constants.executionEnvironment === ExecutionEnvironment.StoreClient;
 
 let crashlyticsModule = null;
-let hasPatchedConsoleError = false;
 let hasPatchedGlobalHandler = false;
-const consoleErrorReports = new Map();
-let consoleErrorWindowStart = 0;
-let consoleErrorWindowCount = 0;
 
-const CONSOLE_ERROR_DEDUPE_MS = 60 * 1000;
-const CONSOLE_ERROR_RATE_LIMIT = 10;
-const CONSOLE_ERROR_RATE_WINDOW_MS = 60 * 1000;
 const MAX_MESSAGE_LENGTH = 500;
 const MAX_OBJECT_KEYS = 8;
 const MAX_ARRAY_ITEMS = 5;
@@ -87,33 +80,6 @@ const createSanitizedError = (error, fallbackMessage = "Unknown error") => {
   return new Error(sanitizeText(summarizeValue(error) || fallbackMessage));
 };
 
-const shouldReportConsoleError = (message) => {
-  const now = Date.now();
-
-  if (now - consoleErrorWindowStart > CONSOLE_ERROR_RATE_WINDOW_MS) {
-    consoleErrorWindowStart = now;
-    consoleErrorWindowCount = 0;
-  }
-
-  if (consoleErrorWindowCount >= CONSOLE_ERROR_RATE_LIMIT) return false;
-
-  const key = message.slice(0, 160);
-  const lastReportedAt = consoleErrorReports.get(key) || 0;
-  if (now - lastReportedAt < CONSOLE_ERROR_DEDUPE_MS) return false;
-
-  consoleErrorReports.set(key, now);
-  consoleErrorWindowCount += 1;
-
-  if (consoleErrorReports.size > 100) {
-    const cutoff = now - CONSOLE_ERROR_DEDUPE_MS;
-    for (const [entryKey, timestamp] of consoleErrorReports.entries()) {
-      if (timestamp < cutoff) consoleErrorReports.delete(entryKey);
-    }
-  }
-
-  return true;
-};
-
 export const logCrashlyticsError = (error, context = 'UnknownContext') => {
   if (isExpoGo || !crashlyticsModule) return;
 
@@ -145,34 +111,12 @@ export const crashAppToTest = () => {
 };
 
 export const initGlobalErrorHandling = () => {
-  if (isExpoGo || !crashlyticsModule) return;
+  if (isExpoGo || !crashlyticsModule || !global.ErrorUtils || hasPatchedGlobalHandler) return;
 
-  if (!hasPatchedConsoleError) {
-    hasPatchedConsoleError = true;
-    const originalConsoleError = console.error;
-    console.error = (...args) => {
-      try {
-        const errorObj = args.find(a => a instanceof Error);
-        const errorMessage = args.map((arg) => summarizeValue(arg)).join(' ').slice(0, MAX_MESSAGE_LENGTH);
-
-        if (shouldReportConsoleError(errorMessage)) {
-          logCrashlyticsError(errorObj || new Error(errorMessage), 'global_console_error');
-        }
-      } catch (e) {}
-
-      originalConsoleError(...args);
-    };
-  }
-
-  if (global.ErrorUtils && !hasPatchedGlobalHandler) {
-    hasPatchedGlobalHandler = true;
-    const defaultErrorHandler = global.ErrorUtils.getGlobalHandler();
-    global.ErrorUtils.setGlobalHandler((error, isFatal) => {
-      logCrashlyticsError(error, isFatal ? 'fatal_js_error' : 'unhandled_js_error');
-      
-      if (defaultErrorHandler) {
-        defaultErrorHandler(error, isFatal);
-      }
-    });
-  }
+  hasPatchedGlobalHandler = true;
+  const defaultErrorHandler = global.ErrorUtils.getGlobalHandler();
+  global.ErrorUtils.setGlobalHandler((error, isFatal) => {
+    logCrashlyticsError(error, isFatal ? 'fatal_js_error' : 'unhandled_js_error');
+    defaultErrorHandler?.(error, isFatal);
+  });
 };

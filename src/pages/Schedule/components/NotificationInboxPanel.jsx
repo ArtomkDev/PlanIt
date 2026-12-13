@@ -33,7 +33,7 @@ import { useScheduleData } from "../../../context/ScheduleProvider";
 import useNotifications from "../../../hooks/useNotifications";
 import useReducedMotionPreference from "../../../hooks/useReducedMotionPreference";
 import AppButton from "../../../components/ui/AppButton";
-import EdgeGradientScrim from "../../../components/ui/EdgeGradientScrim";
+import EdgeGradientScrim, { HEADER_FADE_EXTENT } from "../../../components/ui/EdgeGradientScrim";
 import IconButton from "../../../components/ui/IconButton";
 import MorphingLoader from "../../../components/ui/MorphingLoader";
 import TabSwitcher from "../../../components/ui/TabSwitcher";
@@ -497,7 +497,8 @@ export default function NotificationInboxPanel({ backgroundColor, compact = fals
               icon={CheckCircle}
               iconSize={21}
               iconWeight="bold"
-              variant="tinted"
+              variant={isIosDrawer ? "glass" : "plain"}
+              color={themeColors.accentTextColor}
               themeColors={themeColors}
               accessibilityLabel={t("settings.notifications.mark_all_read", lang)}
               tooltip={t("settings.notifications.mark_all_read", lang)}
@@ -604,7 +605,7 @@ export default function NotificationInboxPanel({ backgroundColor, compact = fals
               <EdgeGradientScrim
                 edge="top"
                 color={themeColors.backgroundColor}
-                height={headerHeight + 28}
+                height={headerHeight + HEADER_FADE_EXTENT}
                 intensity="header"
               />
             )}

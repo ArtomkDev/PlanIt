@@ -210,7 +210,7 @@ export default {
       ],
       adaptiveIcon: {
         foregroundImage: "./assets/adaptive-icon.png",
-        backgroundColor: "#ffffff"
+        backgroundColor: "#100F12"
       },
       userInterfaceStyle: "automatic"
     },

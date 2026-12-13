@@ -5,7 +5,9 @@ import Animated, {
 } from 'react-native-reanimated';
 import AppButton from '../../../components/ui/AppButton';
 import EdgeGradientScrim from '../../../components/ui/EdgeGradientScrim';
+import ScrollEdgeBackground from '../../../components/ui/ScrollEdgeBackground';
 import { getSafeBottomPadding } from '../../../config/layoutMetrics';
+import { RADIUS } from '../../../config/uiTokens';
 import { useBottomSheetSurface } from '../../../context/BottomSheetSurfaceContext';
 import { useScheduleData } from '../../../context/ScheduleProvider';
 import useAppTheme from '../../../hooks/useAppTheme';
@@ -14,7 +16,7 @@ import { t } from '../../../utils/i18n';
 const SHAKE_OFFSETS = [-12, 10, -8, 6, -3, 0];
 const WARNING_HOLD_MS = 1800;
 
-export default function UnsavedChangesBar({ changes, alertCount, themeColors, reduceMotion, inline, pinned, bottomOffset, compact, summary, saveLabel, saveShortcut }) {
+export default function UnsavedChangesBar({ changes, alertCount, themeColors, reduceMotion, inline, pinned, scrollBehind, bottomOffset, compact, summary, saveLabel, saveShortcut }) {
   const { lang } = useScheduleData();
   const { keyboardOpen } = useBottomSheetSurface();
   const effectiveBottomOffset = keyboardOpen ? 0 : (bottomOffset || 0);
@@ -71,9 +73,10 @@ export default function UnsavedChangesBar({ changes, alertCount, themeColors, re
   const barStyle = useAnimatedStyle(() => ({
     opacity: presence.value,
     transform: [{ translateY: pinned ? (1 - presence.value) * 16 : (1 - presence.value) * 28 }, { translateX: shake.value }],
-    backgroundColor: interpolateColor(danger.value, [0, 1], [surface, warningSurface]),
+    backgroundColor: scrollBehind ? 'transparent' : interpolateColor(danger.value, [0, 1], [surface, warningSurface]),
     borderColor: interpolateColor(danger.value, [0, 1], [themeColors.borderColor, themeColors.dangerFill]),
   }));
+  const warningStyle = useAnimatedStyle(() => ({ opacity: danger.value }));
 
   if (!mounted) return null;
   const textColor = warning ? (dark ? '#FFFFFF' : '#7F1D1D') : themeColors.textColor;
@@ -90,15 +93,21 @@ export default function UnsavedChangesBar({ changes, alertCount, themeColors, re
           { pointerEvents: changes ? 'auto' : 'none' },
         ]}
       >
-        <EdgeGradientScrim edge="bottom" color={surface} height={32} intensity="medium" style={styles.pinnedShade} />
+        {scrollBehind ? (
+          <>
+            <ScrollEdgeBackground edge="bottom" color={surface} />
+            <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: warningSurface }, warningStyle]} />
+          </>
+        ) : <EdgeGradientScrim edge="bottom" color={surface} height={32} intensity="medium" style={styles.pinnedShade} />}
         <Text numberOfLines={compact ? 1 : 2} style={[styles.message, styles.pinnedMessage, { color: textColor }]}>
           {warning ? t('settings.layer.unsaved_changes_blocked', lang) : summary || t('settings.layer.unsaved_changes', lang)}
         </Text>
-        <View style={styles.pinnedActions}>
+        <View style={[styles.pinnedActions, scrollBehind && styles.wrappingActions]}>
           {!!actions.current?.reset && (
             <AppButton variant="ghost" label={t('common.reset', lang)} themeColors={themeColors} onPress={() => actions.current.reset()} />
           )}
           <AppButton label={saveLabel || t('settings.layer.save_changes', lang)} themeColors={themeColors} shortcut={saveShortcut}
+            style={scrollBehind && styles.pillAction}
             onPress={() => actions.current?.save()} />
         </View>
       </Animated.View>
@@ -154,4 +163,6 @@ const styles = StyleSheet.create({
   pinnedBarCompact: { minHeight: 52, paddingTop: 8, columnGap: 8, rowGap: 6 },
   pinnedMessage: { flexBasis: 140 },
   pinnedActions: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', marginLeft: 'auto', flexShrink: 0, gap: 6 },
+  wrappingActions: { flexWrap: 'wrap', maxWidth: '100%' },
+  pillAction: { borderRadius: RADIUS.pill, maxWidth: '100%' },
 });

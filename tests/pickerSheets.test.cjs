@@ -315,9 +315,10 @@ test('the icon picker takes the popover surface color next to its anchor and the
   assert.equal(phone.root.findAllByType('CloseButton').length, 1);
 });
 
-function calendar(props) {
+function calendar(props, native = reactNative) {
   const { default: Sheet } = load('src/components/CalendarSheet/CalendarSheet.jsx', {
     ...shared,
+    'react-native': native,
     '../ui/BottomSheet': { __esModule: true, default: 'BottomSheet', SheetScrollView: 'SheetScrollView' },
     '../ui/CloseButton': stub('CloseButton'),
     '../ui/IconButton': stub('IconButton'),
@@ -326,15 +327,8 @@ function calendar(props) {
     '../ui/AppButton': stub('AppButton'),
     '../../context/BottomSheetPresentationContext': presentation,
     '../../utils/haptics': utils.haptics,
-    '../../utils/i18n': { t: key => key },
+    '../../utils/i18n': { t: key => key === 'locale' ? 'en-US' : key },
     '../../hooks/useReducedMotionPreference': { __esModule: true, default: () => false },
-    './CalendarGrid': stub('CalendarGrid'),
-    './useCalendarLogic': {
-      useCalendarLogic: () => ({
-        viewDate: new Date(2026, 10, 12), calendarDays: [], weekDayNames: [], getWeekNumber: () => null,
-        nextMonth() {}, prevMonth() {}, setMonth() {}, setYear() {},
-      }),
-    },
   });
   return React.createElement(Sheet, {
     visible: true, onClose() {}, onDateSelect() {}, currentDate: new Date(2026, 10, 12), ...props,
@@ -342,36 +336,31 @@ function calendar(props) {
 }
 
 test('web calendar dates use the full column as a touch target and keep the highlight compact', async t => {
+  state.usesDialogs = false;
   const animations = [];
-  const Grid = load('src/components/CalendarSheet/CalendarGrid.jsx', {
-    ...shared,
-    'react-native': {
-      ...reactNative, Platform: { OS: 'web' }, Easing: { out: () => null },
-      Animated: {
-        ...reactNative.Animated,
-        Value: class { stopAnimation() {} },
-        timing: (_, options) => ({ start: () => animations.push(options) }),
-      },
+  const web = {
+    ...reactNative, Platform: { OS: 'web' },
+    Animated: {
+      ...reactNative.Animated,
+      timing: (_, options) => { animations.push(options); return {}; },
     },
-    '../../context/ScheduleProvider': { useScheduleData: scheduleData },
-    '../context/ScheduleProvider': { useScheduleData: scheduleData },
-    '../../hooks/useReducedMotionPreference': () => false,
-  }).default;
+  };
   const date = new Date(2026, 10, 12);
   const selected = [];
-  const tree = await mount(t, React.createElement(Grid, {
-    days: [{ date, isCurrentMonth: true }], currentSelectedDate: date, getWeekNumber: () => null,
-    weekDayNames: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'], onSelectDate: value => selected.push(value),
-  }));
-  const button = tree.root.findByType('TouchableOpacity');
+  const tree = await mount(t, calendar({ currentDate: date, onDateSelect: value => selected.push(value) }, web));
+  const days = tree.root.findByType('SheetScrollView').findAllByType('TouchableOpacity');
+  assert.equal(days.length, 42);
+  const button = days.find(day => day.props.accessibilityState.selected);
   assert.equal(flatten(button.props.style).flex, 1);
   assert.ok(flatten(button.props.style).minHeight >= 44);
   assert.equal(flatten(button.findAllByType('View')[0].props.style).maxWidth, 42);
-  assert.equal(animations[0].useNativeDriver, false);
   button.props.onPress();
   assert.deepEqual(selected, [date]);
+  tree.root.findAllByType('IconButton')[1].props.onPress();
+  assert.ok(animations.length > 0 && animations.every(animation => animation.useNativeDriver === false));
 });
-test('the calendar popover is 420 wide and steps months with 44 px icon buttons', async t => {
+
+test('the calendar popover is 420 wide and steps months with full-size glass buttons', async t => {
   state.usesDialogs = true;
   const tree = await mount(t, calendar({ anchorRef: { current: {} } }));
   assert.equal(tree.root.findByType('BottomSheet').props.popoverWidth, 420);
@@ -380,7 +369,37 @@ test('the calendar popover is 420 wide and steps months with 44 px icon buttons'
   assert.deepEqual(arrows.map(button => button.props.accessibilityLabel), [
     'schedule.calendar.previous_month', 'schedule.calendar.next_month',
   ]);
-  assert.equal(flatten(arrows[0].props.style).backgroundColor, colors.backgroundColor4);
+  assert.ok(arrows.every(button => button.props.variant === 'glass' && button.props.size === 52));
+});
+
+test('on a short phone only the calendar grid scrolls, with month and year controls always reachable', async t => {
+  state.usesDialogs = false;
+  const tree = await mount(t, calendar({
+    customSchedule: { repeat: 2, starting_week: '2026-11-02', schedule: [{ week1: [{ subjectId: 'math' }] }] },
+  }, { ...reactNative, useWindowDimensions: () => ({ width: 568, height: 320 }) }));
+  const sheet = tree.root.findByType('BottomSheet');
+  const scroll = sheet.findByType('SheetScrollView');
+  assert.deepEqual(sheet.props.snapPoints, [300]);
+  assert.equal(scroll.findAllByType('IconButton').length, 0);
+  assert.equal(scroll.findAllByType('AppButton').length, 0);
+  assert.equal(sheet.findByType('AppButton').props.label, 'common.today');
+  const days = scroll.findAllByType('TouchableOpacity');
+  const monday = days.find(day => day.props.accessibilityLabel === 'Monday, November 2');
+  const tuesday = days.find(day => day.props.accessibilityLabel === 'Tuesday, November 3');
+  assert.equal(monday.findAllByType('View').length, 2);
+  assert.equal(tuesday.findAllByType('View').length, 1);
+  const title = sheet.findAllByType('TouchableOpacity')[0];
+  await act(async () => title.props.onPress());
+  assert.equal(scroll.findAllByType('TouchableOpacity').length, 12);
+  const arrows = sheet.findAllByType('IconButton');
+  assert.deepEqual(arrows.map(button => button.props.accessibilityLabel), [
+    'schedule.calendar.previous_year', 'schedule.calendar.next_year',
+  ]);
+  await act(async () => arrows[1].props.onPress());
+  assert.equal(title.props.accessibilityLabel, '2027');
+  await act(async () => scroll.findAllByType('TouchableOpacity')[0].props.onPress());
+  assert.equal(title.props.accessibilityLabel, 'common.months.jan 2027');
+  assert.equal(scroll.findAllByType('TouchableOpacity').length, 42);
 });
 
 test('on a phone the calendar header has the shared close button, or a back button when embedded', async t => {

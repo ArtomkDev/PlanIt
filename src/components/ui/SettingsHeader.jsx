@@ -7,7 +7,7 @@ import AppBlur from './AppBlur';
 import AppButton from './AppButton';
 import AppGlass from './AppGlass';
 import AppToolbar from './AppToolbar';
-import EdgeGradientScrim from './EdgeGradientScrim';
+import EdgeGradientScrim, { HEADER_FADE_EXTENT } from './EdgeGradientScrim';
 import useAppTheme from '../../hooks/useAppTheme';
 import { useScheduleData } from '../../context/ScheduleProvider';
 import { triggerHaptic } from '../../utils/haptics';
@@ -168,7 +168,7 @@ export default function SettingsHeader({
           <EdgeGradientScrim
             edge="top"
             color={themeColors.backgroundColor}
-            height={HEADER_HEIGHT + 48}
+            height={HEADER_HEIGHT + HEADER_FADE_EXTENT}
             intensity="header"
           />
         ) : (

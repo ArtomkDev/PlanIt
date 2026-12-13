@@ -98,6 +98,7 @@ test('account switches remount the provider and reject stale cloud callbacks', (
 
   assert.match(rootSource, /key=\{user\?\.uid \|\| \(guest \? 'guest' : 'signed-out'\)\}/);
   assert.match(providerSource, /let subscriptionActive = true/);
-  assert.match(providerSource, /if \(!subscriptionActive \|\| !currentLocal\) return/);
+  assert.match(providerSource, /const isActive = \(\) => subscriptionActive && isCurrentSession\(generation\)/);
+  assert.match(providerSource, /await getLocalSchedule\(cloudSubscriptionUserId\);\s+if \(!isActive\(\)\) return/);
   assert.match(providerSource, /subscriptionActive = false/);
 });

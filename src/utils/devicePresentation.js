@@ -1,18 +1,18 @@
-import { t } from "../../../../utils/i18n";
-
-const timestampToMs = (value) => {
-  if (typeof value?.toMillis === "function") return value.toMillis();
-  if (typeof value?.seconds === "number") return value.seconds * 1000;
-  if (typeof value === "number") return Number.isFinite(value) ? value : 0;
-  if (typeof value === "string") return Date.parse(value) || 0;
-  return 0;
-};
+import { t } from "./i18n.js";
+import { timestampToMs } from "./scheduleTime.js";
 
 export const getDeviceActivity = (device) => Math.max(
-  timestampToMs(device.lastSeenAt),
-  timestampToMs(device.lastSyncTime),
-  timestampToMs(device.lastLogin),
+  timestampToMs(device.lastSeenAt) || 0,
+  timestampToMs(device.lastSyncTime) || 0,
+  timestampToMs(device.lastLogin) || 0,
 );
+
+const modelText = (value) => {
+  const text = typeof value === "string"
+    ? value.replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069·]/g, " ").replace(/\s+/g, " ").trim()
+    : "";
+  return /^(unknown( device)?|n\/a|null|undefined|browser)$/i.test(text) ? "" : text;
+};
 
 export function getDevicePresentation(device, lang) {
   const web = device.platform?.toLowerCase() === "web";
@@ -35,12 +35,21 @@ export function getDevicePresentation(device, lang) {
     else if (/Chrome|CriOS/i.test(source)) client = "Chrome";
     else if (/Firefox|FxiOS/i.test(source)) client = "Firefox";
     else if (/Safari/i.test(source)) client = "Safari";
+    const appleDevice = source.match(/\b(iPhone|iPad|iPod)\b/i)?.[0];
+    if (appleDevice) client = `${appleDevice} (${client})`;
+  } else {
+    const model = modelText(device.model);
+    const brand = modelText(device.brand);
+    if (model && model.toLowerCase() !== platform.toLowerCase()) {
+      const includeBrand = platform === "Android" && brand && !model.toLowerCase().startsWith(brand.toLowerCase());
+      client = includeBrand ? `${brand} ${model}` : model;
+    }
   }
 
   const mobile = platform === "Android" || platform === "iOS"
     || /Mobile|Tablet/i.test(source)
     || (!web && !/Windows|macOS|Linux|ChromeOS/.test(platform));
-  return { title: `${platform} · ${client}`, mobile };
+  return { title: `${platform} · ${client}`, platform, client, mobile };
 }
 
 export function formatDeviceActivity(device, lang, now = Date.now()) {

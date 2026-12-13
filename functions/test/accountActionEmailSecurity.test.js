@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
 import * as accountEmailConfig from '../src/accountEmailConfig.js';
-import { getClientIp } from '../src/httpUtils.js';
+import { getClientIp, guardAccountRequest, hasValidSessionTime } from '../src/httpUtils.js';
 
 import {
   createAccountActionEmailContent,
@@ -85,7 +85,10 @@ const loadHandlers = ({
     console: { error: () => {} },
     createHash,
     getClientIp,
+    guardAccountRequest,
+    hasValidSessionTime,
     Timestamp: { fromMillis: (millis) => millis },
+    FieldValue: { serverTimestamp: () => now },
     widgetSyncHandler: () => {},
     accountDeletionHandler: () => {},
     restoreCredentialsHandler: () => {},
@@ -95,10 +98,16 @@ const loadHandlers = ({
     getApps: () => [{}],
     getAuth: () => firebaseAuth,
     getFirestore: () => ({
-      doc: (key) => ({ key, get: async () => ({ data: () => limits.get(key) }) }),
-      collection: () => ({ doc: (key) => key }),
+      doc: (key) => ({ key, get: async () => ({ exists: limits.has(key), data: () => limits.get(key) }) }),
+      collection: (path) => ({
+        doc: (key) => key,
+        select: (field) => ({ path, field }),
+      }),
       runTransaction: async (callback) => callback({
-        get: async (reference) => ({ data: () => limits.get(reference.key || reference) }),
+        get: async (reference) => reference.path ? {
+          docs: [...limits].filter(([key]) => key.startsWith(reference.path + '/'))
+            .map(([ref, record]) => ({ ref, data: () => ({ [reference.field]: record[reference.field] }) })),
+        } : { data: () => limits.get(reference.key || reference) },
         set: (reference, value) => limits.set(reference.key || reference, value),
       }),
     }),
@@ -121,7 +130,7 @@ const loadHandlers = ({
   vm.runInContext(executable + '\nglobalThis.handlers = { sendAddPasswordEmail, sendPasswordResetEmail, sendAccountVerificationEmail, sendEmailChangeEmail, revokeAccountSessions };', context);
 
   const invoke = async (name, {
-    body = { email: defaultUser.email, locale: 'uk' },
+    body = name === 'revokeAccountSessions' ? undefined : { email: defaultUser.email, locale: 'uk' },
     method = 'POST',
     ip = '192.0.2.1',
     headers = {},
@@ -134,7 +143,11 @@ const loadHandlers = ({
       json: (body) => { result.body = JSON.parse(JSON.stringify(body)); },
       send: () => {},
     };
-    await context.handlers[name]({ method, body, ip, headers, get: () => authorization }, response);
+    await context.handlers[name]({
+      method, body, ip, rawBody: Buffer.from(JSON.stringify(body) ?? ''),
+      headers: { 'content-type': 'application/json; charset=utf-8', ...headers },
+      get: () => authorization,
+    }, response);
     return result;
   };
 
@@ -158,12 +171,26 @@ test('add-password mail requires authentication, a verified email, and no passwo
 
 test('session revocation updates the caller’s access cutoff and revokes Firebase sessions', async () => {
   const app = loadHandlers();
+  const prefix = 'users/' + defaultUser.uid + '/devices/';
+  app.limits.set(prefix + 'phone', { status: 'active', expoPushToken: 'push', widgetPushToken: 'widget' });
+  app.limits.set(prefix + 'legacy', { name: 'Old browser' });
+  app.limits.set(prefix + 'expired', { status: 'expired' });
+  app.limits.set('users/other/devices/phone', { status: 'active' });
   assert.equal((await app.invoke('revokeAccountSessions')).status, 401);
   assert.deepEqual(app.revoked, []);
   const result = await app.invoke('revokeAccountSessions', { authorization: 'Bearer valid-token' });
   assert.equal(result.status, 204);
   assert.deepEqual(app.revoked, [defaultUser.uid]);
   assert.ok(Number.isInteger(app.limits.get('account_security/' + defaultUser.uid)?.minAuthTime));
+  for (const id of ['phone', 'legacy']) {
+    const record = app.limits.get(prefix + id);
+    assert.deepEqual(Object.keys(record).sort(), ['revokedAt', 'revokedReason', 'status']);
+    assert.equal(record.status, 'revoked');
+    assert.equal(record.revokedReason, 'logout_all');
+    assert.ok(record.revokedAt > 0);
+  }
+  assert.equal(app.limits.get(prefix + 'expired').status, 'expired');
+  assert.equal(app.limits.get('users/other/devices/phone').status, 'active');
 });
 
 test('a failed Firebase Auth revocation leaves the session able to retry', async () => {
@@ -272,7 +299,8 @@ test('add-password and reset-password requests share the account cooldown', asyn
   assert.equal(app.mail.length, 1);
 });
 
-test('public reset limits requests per IP and stores hashed recipient and IP keys', async () => {
+test('public reset limits requests per IP and stores hashed recipient and IP keys', async t => {
+  const clock = t.mock.method(Date, 'now', () => 1000000);
   const app = loadHandlers({ lookupError: { code: 'auth/user-not-found' } });
   for (let index = 0; index < 10; index += 1) {
     assert.equal((await app.invoke('sendPasswordResetEmail', {
@@ -282,12 +310,61 @@ test('public reset limits requests per IP and stores hashed recipient and IP key
   const blocked = await app.invoke('sendPasswordResetEmail');
   assert.equal(blocked.status, 429);
   assert.equal(blocked.body.error, 'too_many_requests');
+  assert.equal(blocked.headers['Retry-After'], '10');
+  clock.mock.mockImplementation(() => 1010000);
+  app.advanceTime(10_000);
+  assert.equal((await app.invoke('sendPasswordResetEmail')).status, 429);
   assert.equal(app.lookups.length, 10);
   for (const key of app.limits.keys()) {
     assert.match(key, /^reset-(?:ip|email)-[a-f0-9]{64}$/);
   }
   app.advanceTime(10 * 60 * 1000 + 1);
   assert.equal((await app.invoke('sendPasswordResetEmail')).status, 204);
+});
+
+test('the per-instance limit sheds a burst from distinct addresses before database access and recovers', async t => {
+  let now = 1000000;
+  t.mock.method(Date, 'now', () => now);
+  const app = loadHandlers({ lookupError: { code: 'auth/user-not-found' } });
+  for (let index = 1; index <= 50; index++) {
+    assert.equal((await app.invoke('sendPasswordResetEmail', {
+      ip: `192.0.2.${index}`, body: { email: `person${index}@example.com` },
+    })).status, 204);
+  }
+  const before = app.limits.size;
+  const blocked = await app.invoke('sendPasswordResetEmail', { ip: '192.0.2.51' });
+  assert.equal(blocked.status, 429);
+  assert.equal(blocked.headers['Retry-After'], '1');
+  assert.equal(app.limits.size, before);
+  now += 1000;
+  assert.equal((await app.invoke('sendPasswordResetEmail', { ip: '192.0.2.51' })).status, 204);
+});
+
+test('account endpoints reject unexpected bodies before touching credentials or quotas', async () => {
+  const app = loadHandlers();
+  const authorization = 'Bearer valid-token';
+  for (const [name, options, status] of [
+    ['sendPasswordResetEmail', { body: { email: defaultUser.email, padding: 'x'.repeat(8192) } }, 413],
+    ['sendAddPasswordEmail', { headers: { 'content-type': 'text/plain' } }, 415],
+    ['sendEmailChangeEmail', { body: [] }, 400],
+    ['revokeAccountSessions', { body: { uid: 'another' } }, 413],
+  ]) {
+    const result = await app.invoke(name, { authorization, ...options });
+    assert.equal(result.status, status);
+    assert.equal(result.headers['Cache-Control'], 'no-store');
+  }
+  assert.equal(app.limits.size, 0);
+  assert.deepEqual([...app.mail, ...app.lookups, ...app.revoked], []);
+});
+
+test('deleting accounts cannot receive account links or use authenticated actions', async () => {
+  const app = loadHandlers();
+  app.limits.set('deleted_accounts/' + defaultUser.uid, { serverManaged: true });
+  for (const name of ['sendAddPasswordEmail', 'sendEmailChangeEmail', 'revokeAccountSessions']) {
+    assert.equal((await app.invoke(name, { authorization: 'Bearer valid-token' })).status, 401);
+  }
+  assert.equal((await app.invoke('sendPasswordResetEmail')).status, 204);
+  assert.deepEqual([...app.generatedLinks, ...app.mail, ...app.revoked], []);
 });
 
 test('public reset rejects unsupported methods and invalid addresses before account lookup', async () => {
@@ -418,6 +495,16 @@ test('email change rejects invalid or unchanged addresses and normalizes conflic
   });
   assert.equal(result.status, 409);
   assert.equal(result.body.error, 'email_already_in_use');
+});
+
+test('session management rejects a missing, malformed or revoked original sign-in time', async () => {
+  const cutoff = Math.floor(Date.now() / 1000) - 60;
+  for (const claims of [{}, { restoreAuthTime: String(cutoff) }, { restoreAuthTime: cutoff - 1 }]) {
+    const app = loadHandlers({ tokenClaims: { firebase: { sign_in_provider: 'custom' }, ...claims } });
+    app.limits.set('account_security/' + defaultUser.uid, { minAuthTime: cutoff });
+    assert.equal((await app.invoke('revokeAccountSessions', { authorization: 'Bearer valid-token' })).status, 401);
+    assert.deepEqual(app.revoked, []);
+  }
 });
 
 test('restored custom-token sessions are rejected by sensitive account endpoints', async () => {

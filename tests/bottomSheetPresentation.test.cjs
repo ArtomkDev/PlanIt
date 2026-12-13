@@ -164,6 +164,7 @@ function runtime({
     '../../hooks/useAppTheme': () => ({ colors: THEME }),
     '../../hooks/usePresence': presence,
     '../../hooks/useReducedMotionPreference': () => reduceMotion,
+    './EdgeGradientScrim': { __esModule: true, default: 'EdgeGradientScrim', HEADER_FADE_EXTENT: 48 },
     './DialogCard': load('src/components/ui/DialogCard.jsx', { 'react-native': native }),
     './Popover': load('src/components/ui/Popover.jsx', {
       react: React, 'react-native': native, '../../hooks/usePresence': presence,
@@ -183,6 +184,7 @@ function runtime({
     modals,
     panCalls,
     SheetScrollView: sheetModule.SheetScrollView,
+    SheetFlatList: sheetModule.SheetFlatList,
     root: () => renderer.root,
     modalNames: () => renderer.root.findAllByType('Modal').map(node => node.props.name),
     nodes,
@@ -447,13 +449,20 @@ test('a floating header lies over the content on a blurred surface and still dra
   t.after(() => app.cleanup());
   const header = React.createElement('EditorHeader');
   const children = React.createElement(React.Fragment, null,
-    React.createElement(app.SheetScrollView, { underHeader: true, testID: 'form', contentContainerStyle: { padding: 16 } }),
+    React.createElement(app.SheetScrollView, {
+      underHeader: true, testID: 'form', contentContainerStyle: { padding: 16 }, scrollIndicatorInsets: { bottom: 84 },
+    }),
+    React.createElement(app.SheetFlatList, { underHeader: true, testID: 'subjects', contentContainerStyle: { paddingTop: 12 } }),
     React.createElement(app.SheetScrollView, { testID: 'plain' }));
   await app.render([{ testID: 'editor', header, floatingHeader: true, children }]);
   assert.equal(app.root().findByType('Modal').props.handleComponent, null);
   const floating = app.root().findAll(node => node.type === 'View' && node.props.onLayout).at(-1);
   assert.ok(floating.findByType('EditorHeader'));
-  assert.equal(floating.findByType('BlurSurface').props.pointerEvents, 'none');
+  const edge = app.root().findByType('EdgeGradientScrim');
+  assert.deepEqual([edge.props.edge, edge.props.intensity, edge.props.height], ['top', 'header', 44 + 48],
+    'the header fades into the content like the settings header');
+  assert.equal(edge.parent.props.pointerEvents, 'none');
+  assert.equal(app.root().findAllByType('BlurSurface').length, 0, 'no blur of its own on iOS');
   const corners = Object.assign({}, ...floating.props.style.flat(Infinity).filter(Boolean));
   assert.deepEqual([corners.overflow, corners.borderTopLeftRadius, corners.borderTopRightRadius, corners.borderCurve], ['hidden', 34, 34, 'continuous'],
     'the blurred header is clipped to the sheet corners, not the drag handle ones');
@@ -465,12 +474,34 @@ test('a floating header lies over the content on a blurred surface and still dra
   const contentCorners = Object.assign({}, ...content.props.style.flat(Infinity).filter(Boolean));
   assert.deepEqual([contentCorners.overflow, contentCorners.borderTopLeftRadius, contentCorners.borderTopRightRadius], ['hidden', 34, 34],
     'content reaching the sheet top is clipped to its rounded corners');
+  const flatten = style => Object.assign({}, ...[style].flat(Infinity).filter(Boolean));
   const form = app.root().findAll(node => node.type === 'ScrollView' && node.props.testID === 'form')[0];
-  assert.equal(form.props.style[1].marginTop, -121);
+  assert.equal(flatten(form.parent.props.style).marginTop, -121, 'on iOS the frame around the scroll view takes its layout');
+  assert.equal(flatten(form.props.style).marginTop, undefined);
   assert.equal(form.props.contentContainerStyle[1].paddingTop, 137);
-  assert.deepEqual(form.props.scrollIndicatorInsets, { top: 121 });
+  assert.deepEqual(form.props.scrollIndicatorInsets, { top: 121, bottom: 84 });
+  const subjects = app.root().findByType('FlatList');
+  assert.equal(flatten(subjects.parent.props.style).marginTop, -121);
+  assert.equal(subjects.props.contentContainerStyle[1].paddingTop, 133);
+  assert.deepEqual(subjects.props.scrollIndicatorInsets, { top: 121 });
   const plain = app.root().findAll(node => node.type === 'ScrollView' && node.props.testID === 'plain')[0];
   assert.equal(plain.props.scrollIndicatorInsets, undefined);
+
+  const softEdges = (node) => node.parent.findAll(child => child.type === 'EdgeGradientScrim').map(child => child.props.edge);
+  assert.deepEqual(softEdges(plain), [], 'content that fits shows no fade');
+  await act(async () => {
+    plain.props.onLayout({ nativeEvent: { layout: { height: 300 } } });
+    plain.props.onContentSizeChange(320, 900);
+  });
+  assert.deepEqual(softEdges(plain), ['bottom'], 'more content below fades out at the bottom');
+  await act(async () => plain.props.onScroll({ nativeEvent: { contentOffset: { y: 200 } } }));
+  assert.deepEqual(softEdges(plain), ['top', 'bottom']);
+  await act(async () => plain.props.onScroll({ nativeEvent: { contentOffset: { y: 600 } } }));
+  assert.deepEqual(softEdges(plain), ['top']);
+  const fade = plain.parent.findByType('EdgeGradientScrim');
+  assert.deepEqual([fade.props.color, fade.props.intensity], ['#fff', 'tail'], 'the fade uses the sheet colour');
+  await act(async () => form.props.onScroll({ nativeEvent: { contentOffset: { y: 200 } } }));
+  assert.deepEqual(softEdges(form), [], 'under a floating header the header blur covers the top');
 });
 
 test('wide web windows show sheets as centered dialogs over a still page', async (t) => {

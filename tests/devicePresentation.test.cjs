@@ -15,22 +15,32 @@ function load(relative) {
   loaded._compile(babel.transformFileSync(filename).code, filename);
   return loaded.exports;
 }
-const { getDevicePresentation, getDeviceActivity, formatDeviceActivity } = load('src/pages/Settings/components/managers/devicePresentation.js');
-test('native phones use one device type and platform plus app title', () => {
-  for (const platform of ['Android', 'iOS']) {
-    assert.deepEqual(getDevicePresentation({ platform, model: 'Private device name' }, 'en'), { title: `${platform} · PlanIt`, mobile: true });
+const { getDevicePresentation, getDeviceActivity, formatDeviceActivity } = load('src/utils/devicePresentation.js');
+test('native phones show their model without exposing personal names or repeating the brand', () => {
+  for (const [platform, brand, model, client] of [
+    ['iOS', 'Apple', 'iPhone 15 Pro', 'iPhone 15 Pro'],
+    ['iOS', 'Apple', 'Unknown', 'PlanIt'],
+    ['Android', 'Samsung', 'SM-S921B', 'Samsung SM-S921B'],
+    ['Android', 'Google', 'Google Pixel 8', 'Google Pixel 8'],
+    ['Android', 'Unknown', '  Pixel\n8\u202e ', 'Pixel 8'],
+  ]) {
+    assert.deepEqual(getDevicePresentation({ platform, model, brand, name: "Alex's phone" }, 'en'),
+      { title: `${platform} · ${client}`, platform, client, mobile: true });
   }
 });
 test('mobile web OS is detected before Linux and macOS; browser variants keep their names', () => {
   for (const [name, title, mobile] of [
     ['Mozilla Linux Android Chrome/120', 'Android · Chrome', true],
-    ['Mozilla iPhone like Mac OS X CriOS/120 Safari/600', 'iOS · Chrome', true],
-    ['Mozilla iPad like Mac OS X FxiOS/120 Safari/600', 'iOS · Firefox', true],
+    ['Mozilla iPhone like Mac OS X CriOS/120 Safari/600', 'iOS · iPhone (Chrome)', true],
+    ['Mozilla iPad like Mac OS X FxiOS/120 Safari/600', 'iOS · iPad (Firefox)', true],
     ['Mozilla Windows Chrome/120 Edg/120', 'Windows · Edge', false],
     ['Mozilla Windows Chrome/120 OPR/99', 'Windows · Opera', false],
     ['Mozilla Linux Android Chrome/120 SamsungBrowser/24', 'Android · Samsung Internet', true],
     ['Mozilla Macintosh Safari/600', 'macOS · Safari', false],
-  ]) assert.deepEqual(getDevicePresentation({ platform: 'Web', name }, 'en'), { title, mobile });
+  ]) {
+    const [platform, client] = title.split(' · ');
+    assert.deepEqual(getDevicePresentation({ platform: 'Web', name }, 'en'), { title, mobile, platform, client });
+  }
 });
 test('activity uses the newest recorded event across supported timestamps', () => {
   assert.equal(getDeviceActivity({ lastLogin: 1000, lastSeenAt: { seconds: 3 }, lastSyncTime: { toMillis: () => 5000 } }), 5000);
@@ -52,18 +62,32 @@ test('device screen groups sessions and preserves the current device; subscripti
   const loaded = new Module(filename, module);
   loaded.filename = filename;
   loaded.paths = Module._nodeModulePaths(path.dirname(filename));
-  let receive, fail;
+  let receive, fail, confirmation, split = false;
+  const removed = [];
+  const operations = [];
+  let saveFailed = false;
   const mocks = {
     react: React,
     'react-native': { View: 'View', Text: 'Text', Pressable: 'Button', Platform: { OS: 'web' }, ActivityIndicator: 'Spinner', StyleSheet: { create: (s) => s, hairlineWidth: 1 } },
     'phosphor-react-native': { Monitor: 'Monitor', DeviceMobile: 'DeviceMobile', SignOut: 'SignOut', X: 'X' },
     'firebase/firestore': { collection() {}, onSnapshot(_, next, error) { receive = next; fail = error; return () => {}; } },
-    '../../../../utils/deviceService': { getDeviceId: async () => 'current' },
+    '../../../../utils/deviceService': {
+      getDeviceId: async () => 'current',
+      removeDevice: async (...args) => removed.push(args),
+      revokeAllDeviceSessions: async uid => {
+        operations.push(['revoke', uid]);
+        throw Object.assign(new Error('Not found'), { code: 'device/service-unavailable' });
+      },
+    },
     '../../../../context/ScheduleProvider': {
       useScheduleData: () => ({ user: { uid: 'user' }, global: {}, lang: 'uk' }),
-      useScheduleActions: () => ({ setData: async () => {} }),
+      useScheduleActions: () => ({ setData: async (_update, options) => {
+        operations.push(['save', options.persistLocally]);
+        if (saveFailed) throw new Error('Disk full');
+      } }),
     },
-    '../../../../context/AppDialogContext': { useAppDialog: () => ({ confirm: async () => false }) },
+    '../../../../context/AppDialogContext': { useAppDialog: () => ({ confirm: async (options) => { confirmation = options; return true; } }) },
+    '../../../../layouts/SettingsPresentationContext': { useSettingsPresentation: () => ({ split }) },
     '../../../../layouts/SettingsScreenLayout': 'Layout',
     '../../../../config/firebase': {},
     '../../../../config/themes': { getColors: () => ({}), accentColors: { red: 'red' } },
@@ -73,7 +97,7 @@ test('device screen groups sessions and preserves the current device; subscripti
     '../../../../components/ui/AppButton': (props) => React.createElement('Button', props, React.createElement('Text', null, props.label)),
     '../../../../components/ui/IconButton': 'Button',
     '../../../../components/ui/SectionLabel': (props) => React.createElement('Text', null, props.children),
-    './devicePresentation': { getDevicePresentation, getDeviceActivity, formatDeviceActivity },
+    '../../../../utils/devicePresentation': { getDevicePresentation, getDeviceActivity, formatDeviceActivity },
   };
   const originalRequire = loaded.require.bind(loaded);
   loaded.require = (name) => name in mocks ? mocks[name] : originalRequire(name);
@@ -98,6 +122,33 @@ test('device screen groups sessions and preserves the current device; subscripti
     assert.equal(logoutButtons.length, 1);
     assert.match(logoutButtons[0].props.accessibilityLabel, /Windows · Chrome/);
     assert.equal(tree.root.findAllByType('Button').filter((n) => n.props.accessibilityLabel === mocks['../../../../utils/i18n'].t('settings.device_screen.logout_all', 'uk')).length, 1);
+    const phones = ['current', 'installation-123456', 'installation-abcdef'].map(id => ({
+      id, data: () => ({ platform: 'iOS', model: 'iPhone 15 Pro', lastIpAddress: '192.0.2.1' }),
+    }));
+    await act(async () => receive({ docs: phones }));
+    assert.match(content(), /iOS · iPhone 15 Pro #123456/);
+    assert.match(content(), /iOS · iPhone 15 Pro #abcdef/);
+    const close = tree.root.findAllByType('Button').find(n => n.props.accessibilityLabel?.includes('#abcdef'));
+    await act(async () => close.props.onPress());
+    assert.match(confirmation.message, /iPhone 15 Pro #abcdef/);
+    assert.deepEqual(removed, [['user', 'installation-abcdef']]);
+    split = true;
+    await act(async () => receive({ docs: phones }));
+    assert.match(content(), /iPhone 15 Pro #123456/);
+    assert.equal(tree.root.findAllByType('Button').filter(n => n.props.accessibilityLabel?.includes('iPhone 15 Pro')).length, 2);
+    await act(async () => receive({ docs: [...phones, { ...phones[1], id: 'another-installation-123456' }] }));
+    assert.match(content(), /iPhone 15 Pro #123456-1/);
+    assert.match(content(), /iPhone 15 Pro #123456-2/);
+    const signOutAll = () => tree.root.findAllByType('Button').find(n => n.props.accessibilityLabel === 'Вийти на всіх пристроях');
+    await act(async () => signOutAll().props.onPress());
+    assert.deepEqual(operations, [['save', true], ['revoke', 'user']]);
+    await act(async () => receive({ docs: phones }));
+    assert.match(content(), /Вихід на всіх пристроях тимчасово недоступний/);
+    assert.equal(signOutAll().props.disabled, false);
+    saveFailed = true;
+    await act(async () => signOutAll().props.onPress());
+    assert.deepEqual(operations, [['save', true], ['revoke', 'user'], ['save', true]]);
+    assert.match(content(), /Не вдалося зберегти зміни на пристрої/);
     await act(async () => fail(new Error('offline')));
     assert.match(content(), /Не вдалося завантажити пристрої/);
     assert.match(content(), /Спробувати ще раз/);

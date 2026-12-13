@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useDeferredValue, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   Animated,
   Easing,
@@ -30,14 +30,17 @@ import {
 } from "phosphor-react-native";
 import tinycolor from "tinycolor2";
 import Svg, { Defs, G, Use } from "react-native-svg";
-import Reanimated, { Easing as ReanimatedEasing, FadeIn, FadeOut, LinearTransition } from "react-native-reanimated";
+import Reanimated, {
+  Easing as ReanimatedEasing, FadeIn, FadeOut, LinearTransition, useAnimatedStyle, useSharedValue, withTiming,
+} from "react-native-reanimated";
 
 import AppBlur from "../../components/ui/AppBlur";
 import AppButton, { getInteractionStyle, WEB_TRANSITION } from "../../components/ui/AppButton";
 import AppGlass, { AppGlassGroup } from "../../components/ui/AppGlass";
+import TabSwitcher from "../../components/ui/TabSwitcher";
 import AppTextInput from "../../components/ui/AppTextInput";
 import AppToolbar from "../../components/ui/AppToolbar";
-import EdgeGradientScrim from "../../components/ui/EdgeGradientScrim";
+import EdgeGradientScrim, { HEADER_FADE_EXTENT } from "../../components/ui/EdgeGradientScrim";
 import FloatingActionButton from "../../components/ui/FloatingActionButton";
 import GradientBackground from "../../components/ui/GradientBackground";
 import IconButton from "../../components/ui/IconButton";
@@ -52,6 +55,7 @@ import { useAttachmentImagePreview } from "../../context/AttachmentImagePreviewC
 import { useAppDialog } from "../../context/AppDialogContext";
 import { useBottomSheetPresentation } from "../../context/BottomSheetPresentationContext";
 import { useShortcutHandlers } from "../../context/KeyBindingsContext";
+import { hasSyncContentChanged } from "../../utils/scheduleSync";
 import { useScheduleData, useScheduleLayout } from "../../context/ScheduleProvider";
 import themes, { getReadableTextColor } from "../../config/themes";
 import { getIconComponent } from "../../config/subjectIcons";
@@ -72,7 +76,7 @@ import {
   createTaskDateRef,
   normalizeLessonRef,
   resolveOccurrenceFromLessonRef,
-  refreshScheduleTaskRefs,
+  createTaskLessonRefresher,
   uniqueIds,
 } from "../../utils/taskLessonLinking";
 import { getLinkOpenUrl } from "../../utils/contactData";
@@ -111,7 +115,7 @@ import {
   formatFileSize,
   isImageAttachment,
   openAttachment,
-  resolveAttachmentList,
+  createAttachmentResolver,
 } from "../../services/attachmentService";
 
 // Beside a docked editor the list keeps at least this width; a narrower canvas gets a floating editor instead.
@@ -129,6 +133,8 @@ const TASKS_CONTENT_PADDING = 16;
 const FILTER_BUTTON_MIN_EXPANDED_WIDTH = 112;
 const FILTER_BUTTON_MAX_WIDTH = 240;
 const FILTER_BUTTON_HEIGHT = 44;
+// Icon, gap, a two-digit count and the side padding of the active view-options button.
+const VIEW_OPTIONS_ACTIVE_WIDTH = 70;
 const FILTER_BUTTON_PADDING_LEFT = 8;
 const FILTER_BUTTON_PADDING_RIGHT = 10;
 const FILTER_BUTTON_CONTENT_GAP = 7;
@@ -570,6 +576,7 @@ const TaskCard = React.memo(function TaskCard({
     && normalizedLessonRef.lessonIndex !== undefined
     && normalizedLessonRef.lessonIndex !== null
   );
+  const isIos = Platform.OS === "ios";
   const subjectColor = themes.accentColors[subject?.color] || subject?.color;
   const cardColor = activeGradient
     ? getGradientColor(activeGradient) || subjectColor || scheduleColor || themeColors.accentColor
@@ -688,6 +695,16 @@ const TaskCard = React.memo(function TaskCard({
     onLinkedLessonPress?.(entry, lessonAnchorRef);
   };
 
+  const iosEditProps = isIos ? {
+    accessible: true,
+    accessibilityRole: "button",
+    accessibilityLabel: t("tasks.edit_named_task", lang, { task: taskText }),
+    onPress: (event) => {
+      event?.stopPropagation?.();
+      handleCardPress();
+    },
+  } : null;
+
   const card = (
     <GradientBackground
       component={TouchableOpacity}
@@ -695,6 +712,7 @@ const TaskCard = React.memo(function TaskCard({
       fallbackColor={cardColor}
       activeOpacity={0.86}
       onPress={handleCardPress}
+      accessible={isIos ? false : undefined}
       tabIndex={Platform.OS === "web" ? -1 : undefined}
       style={[
         styles.card,
@@ -746,6 +764,7 @@ const TaskCard = React.memo(function TaskCard({
             )}
             {!!titleLabel && (
               <Text
+                {...(completed ? iosEditProps : null)}
                 style={[
                   styles.subjectName,
                   { color: textOnCard },
@@ -765,7 +784,9 @@ const TaskCard = React.memo(function TaskCard({
               ref={lessonAnchorRef}
               activeOpacity={0.72}
               accessibilityRole="button"
-              accessibilityLabel={lessonTimeLabel}
+              accessibilityLabel={isIos && canOpenLinkedLesson
+                ? t("tasks.open_linked_class", lang, { time: lessonTimeLabel })
+                : lessonTimeLabel}
               accessibilityState={{ disabled: !canOpenLinkedLesson }} aria-disabled={!canOpenLinkedLesson}
               disabled={!canOpenLinkedLesson}
               onPress={(event) => {
@@ -797,6 +818,7 @@ const TaskCard = React.memo(function TaskCard({
           importantForAccessibility={completed ? "no-hide-descendants" : "auto"}
         >
           <Text
+            {...(!completed ? iosEditProps : null)}
             style={[
               styles.taskText,
               { color: textOnCard },
@@ -883,6 +905,69 @@ const TaskCard = React.memo(function TaskCard({
   );
 });
 
+const taskRowKey = (row) => row.key;
+
+function buildScheduleTaskEntries(schedule, view, previous) {
+  // A sibling edit replaces the task array. Keep the other rows independent
+  // of it and look up the full current schedule when opening a task or class.
+  const { tasks, ...details } = schedule;
+  const reuse = previous && !hasSyncContentChanged(previous.sourceSchedule, details);
+  if (reuse && previous.tasks === tasks) return previous;
+  const sourceSchedule = reuse ? previous.sourceSchedule : details;
+
+  const { lang, accentColor, resolveAttachments } = view;
+  const scheduleName = getScheduleDisplayName(schedule, lang);
+  const scheduleColor = resolveScheduleColor(schedule, accentColor);
+  const indexById = items => new Map((Array.isArray(items) ? items : [])
+    .filter(item => item?.id).map(item => [item.id, item]));
+  const subjects = indexById(schedule.subjects);
+  const links = indexById(schedule.links);
+  const gradients = indexById(schedule.gradients);
+  const byTask = new Map();
+  const refresh = createTaskLessonRefresher(schedule);
+  const entries = (Array.isArray(tasks) ? tasks : []).map(original => {
+    let entry = reuse && previous.byTask.get(original);
+    if (!entry) {
+      const task = refresh(original);
+      const subject = task?.subjectId ? subjects.get(task.subjectId) : null;
+      entry = {
+        task,
+        scheduleId: schedule.id,
+        scheduleName,
+        scheduleColor,
+        subject,
+        links: uniqueIds(task?.links).map(id => links.get(id)).filter(Boolean),
+        attachments: resolveAttachments(task?.attachments),
+        sourceSchedule,
+        activeGradient: subject?.typeColor === "gradient" && subject.colorGradient
+          ? gradients.get(subject.colorGradient) || null : null,
+      };
+    }
+    byTask.set(original, entry);
+    return entry;
+  });
+  return { sourceSchedule, tasks, entries, byTask };
+}
+
+function useStatusListFade(status, enabled) {
+  const opacity = useSharedValue(1);
+  const shownStatus = useRef(status);
+  useLayoutEffect(() => {
+    if (shownStatus.current === status) return;
+    shownStatus.current = status;
+    if (!enabled) return;
+    opacity.value = 0;
+    opacity.value = withTiming(1, { duration: DURATION.base, easing: ReanimatedEasing.bezier(...CURVES.enter) });
+  }, [enabled, opacity, status]);
+  return useAnimatedStyle(() => ({ opacity: opacity.value }));
+}
+
+function TaskEditor({ visible, ...props }) {
+  const isFocused = useIsFocused();
+  const Editor = require("./components/TaskEditor").default;
+  return <Editor {...props} visible={visible && (props.presentation === "panel" || isFocused)} />;
+}
+
 export default function Tasks({ route, navigation }) {
   const { global, schedule, schedules, lang } = useScheduleData();
   const { saveTask, toggleCompleted, deleteTask } = useTaskActions();
@@ -890,7 +975,6 @@ export default function Tasks({ route, navigation }) {
   const { tabBarHeight } = useScheduleLayout();
   const insets = useSafeAreaInsets();
   const reduceMotion = useReducedMotionPreference();
-  const isFocused = useIsFocused();
 
   const [mode, accent] = global?.theme || ["light", "blue"];
   const themeColors = useMemo(() => themes.getColors(mode, accent), [mode, accent]);
@@ -953,22 +1037,20 @@ export default function Tasks({ route, navigation }) {
   const createTaskIntent = route?.params?.createTaskIntent;
   const createTaskRequestId = createTaskIntent?.requestId;
 
+  const startingWeek = global?.starting_week;
   const scheduleById = useMemo(() => {
     const map = new Map();
-    const addScheduleToMap = (item) => {
-      addScheduleRecordToMap(map, item, global);
-    };
-
-    schedules.forEach(addScheduleToMap);
-    addScheduleToMap(schedule);
-
+    const fallback = { starting_week: startingWeek };
+    for (const item of schedules) addScheduleRecordToMap(map, item, fallback);
+    if (schedule && map.get(schedule.id) !== schedule) addScheduleRecordToMap(map, schedule, fallback);
     return map;
-  }, [global, schedule, schedules]);
+  }, [startingWeek, schedule, schedules]);
+
+  const scheduleByIdRef = useRef(scheduleById);
+  useLayoutEffect(() => { scheduleByIdRef.current = scheduleById; }, [scheduleById]);
 
   const selectedSchedules = useMemo(() => (
-    normalizedSelectedScheduleIds
-      .map((id) => scheduleById.get(id))
-      .filter(Boolean)
+    normalizedSelectedScheduleIds.map(id => scheduleById.get(id)).filter(Boolean)
   ), [normalizedSelectedScheduleIds, scheduleById]);
 
   const singleSelectedSchedule = selectedSchedules.length === 1 ? selectedSchedules[0] : null;
@@ -982,41 +1064,28 @@ export default function Tasks({ route, navigation }) {
     ? scheduleById.get(editingEntry.scheduleId) || editingEntry.sourceSchedule
     : (draftSourceSchedule || newTaskSchedule);
 
-  const flatTasks = useMemo(() => {
-    const untitledSchedule = t("common.untitled", lang);
-
-    return selectedSchedules
-      .flatMap((sourceSchedule) => {
-        const subjects = Array.isArray(sourceSchedule?.subjects) ? sourceSchedule.subjects : [];
-        const links = Array.isArray(sourceSchedule?.links) ? sourceSchedule.links : [];
-        const gradients = Array.isArray(sourceSchedule?.gradients) ? sourceSchedule.gradients : [];
-        const tasks = Array.isArray(sourceSchedule?.tasks) ? refreshScheduleTaskRefs(sourceSchedule).tasks : [];
-        const subjectById = new Map(subjects.map((subject) => [subject?.id, subject]).filter(([id]) => !!id));
-        const linksById = new Map(links.map((link) => [link?.id, link]).filter(([id]) => !!id));
-        const scheduleColor = resolveScheduleColor(sourceSchedule, themeColors.accentColor);
-        const scheduleName = getScheduleDisplayName(sourceSchedule, lang, untitledSchedule);
-
-        return tasks.map((task) => {
-          const subject = task?.subjectId ? subjectById.get(task.subjectId) : null;
-          const activeGradient = subject?.typeColor === "gradient" && subject?.colorGradient
-            ? gradients.find((gradient) => gradient?.id === subject.colorGradient) || null
-            : null;
-
-          return {
-            task,
-            scheduleId: sourceSchedule.id,
-            scheduleName,
-            scheduleColor,
-            subject,
-            links: uniqueIds(task?.links).map((id) => linksById.get(id)).filter(Boolean),
-            attachments: resolveAttachmentList(task?.attachments, global?.fileLibrary),
-            sourceSchedule,
-            activeGradient,
-          };
-        });
-      })
-      .sort(sortTaskEntriesNewestFirst);
-  }, [global?.fileLibrary, lang, selectedSchedules, themeColors.accentColor]);
+  const taskView = useMemo(() => ({
+    lang,
+    accentColor: themeColors.accentColor,
+    resolveAttachments: createAttachmentResolver(global?.fileLibrary),
+  }), [global?.fileLibrary, lang, themeColors.accentColor]);
+  const previousTasks = useRef(null);
+  const taskData = useMemo(() => {
+    const previous = previousTasks.current;
+    const cached = previous?.view === taskView ? previous.bySchedule : null;
+    const bySchedule = new Map();
+    for (const item of selectedSchedules) {
+      bySchedule.set(item.id, buildScheduleTaskEntries(item, taskView, cached?.get(item.id)));
+    }
+    const groups = Array.from(bySchedule.values());
+    if (cached && groups.length === previous.groups.length && groups.every((group, i) => group === previous.groups[i])) {
+      return previous;
+    }
+    const flatTasks = groups.flatMap(group => group.entries).sort(sortTaskEntriesNewestFirst);
+    return { view: taskView, bySchedule, groups, flatTasks };
+  }, [selectedSchedules, taskView]);
+  useLayoutEffect(() => { previousTasks.current = taskData; }, [taskData]);
+  const { flatTasks } = taskData;
 
   const subjectOptions = useMemo(() => {
     const byKey = new Map();
@@ -1070,6 +1139,8 @@ export default function Tasks({ route, navigation }) {
     };
   }, [rawViewPreferences, showScheduleFilter, subjectOptionByKey]);
 
+  // The list follows a status switch a render later, so the switcher answers the press at once.
+  const listStatus = useDeferredValue(effectiveViewPreferences.status);
   const baseFilteredTasks = useMemo(
     () => filterTaskEntries(flatTasks, effectiveViewPreferences, { includeStatus: false }),
     [effectiveViewPreferences, flatTasks],
@@ -1082,14 +1153,14 @@ export default function Tasks({ route, navigation }) {
   const completedStatusCount = allStatusCount - openStatusCount;
 
   const visibleTasks = useMemo(() => {
-    if (effectiveViewPreferences.status === "open") {
+    if (listStatus === "open") {
       return baseFilteredTasks.filter((entry) => entry?.task?.completed !== true);
     }
-    if (effectiveViewPreferences.status === "completed") {
+    if (listStatus === "completed") {
       return baseFilteredTasks.filter((entry) => entry?.task?.completed === true);
     }
     return baseFilteredTasks;
-  }, [baseFilteredTasks, effectiveViewPreferences.status]);
+  }, [baseFilteredTasks, listStatus]);
 
   const taskRows = useMemo(
     () => buildTaskViewRows(visibleTasks, effectiveViewPreferences, { lang, activeScheduleId }),
@@ -1112,40 +1183,15 @@ export default function Tasks({ route, navigation }) {
     shownRowKeys.current = new Set(taskRows.map((row) => row.key));
   }, [taskRows]);
 
+  // The phone list has no row motion, so the tasks of another status fade in instead of replacing the list at once.
+  const listFadeStyle = useStatusListFade(listStatus, !rowMotion && !reduceMotion);
+
   const todayMarkerIndex = useMemo(() => (
     taskRows.findIndex((row) => row.type === "todayMarker")
   ), [taskRows]);
 
   const showStatusFilter = flatTasks.length > 0;
   const activeViewOptionsCount = countActiveTaskViewOptions(effectiveViewPreferences);
-
-  const taskListVersion = useMemo(() => (
-    flatTasks
-      .map((entry) => [
-        entry.scheduleId,
-        entry.task?.id,
-        entry.task?.createdAt,
-        entry.task?.updatedAt,
-        entry.task?.completed === true ? 1 : 0,
-        entry.task?.text,
-        entry.task?.subjectId,
-        entry.task?.lessonRef?.subjectId,
-        entry.task?.lessonRef?.date,
-        entry.task?.lessonRef?.weekKey,
-        entry.task?.lessonRef?.lessonIndex,
-        entry.task?.lessonRef?.start,
-        entry.task?.lessonRef?.end,
-        (entry.attachments || []).map((attachment) => [
-          attachment.id,
-          attachment.name,
-          attachment.size,
-          attachment.storagePath,
-          attachment.cacheKey,
-          attachment.cloudRevision,
-        ].join(",")).join(";"),
-      ].join(":"))
-      .join("|")
-  ), [flatTasks]);
 
   const phoneHeaderHeight = headerTopInset
     + TASKS_HEADER_TOP_PADDING
@@ -1229,7 +1275,7 @@ export default function Tasks({ route, navigation }) {
     if (editorVisible && editingEntry?.task?.id !== entry.task.id
       && taskLeaveGuard.current && !(await taskLeaveGuard.current())) return;
     if (sideNavigation && typeof document !== "undefined") editorOpener.current = document.activeElement;
-    setEditingEntry(entry);
+    setEditingEntry({ ...entry, sourceSchedule: scheduleByIdRef.current.get(entry.scheduleId) });
     setDraftTask(null);
     setDraftScheduleId(null);
     setEditorVisible(true);
@@ -1347,7 +1393,7 @@ export default function Tasks({ route, navigation }) {
     if (!lessonRef?.date || lessonRef.lessonIndex === undefined || lessonRef.lessonIndex === null) return;
 
     const targetScheduleId = lessonRef.scheduleId || entry?.scheduleId;
-    const sourceSchedule = entry?.sourceSchedule || scheduleById.get(targetScheduleId);
+    const sourceSchedule = scheduleByIdRef.current.get(entry.scheduleId);
     const occurrence = resolveOccurrenceFromLessonRef(sourceSchedule, lessonRef);
     const sourceDate = parseTaskDayDate(lessonRef.date);
 
@@ -1371,7 +1417,7 @@ export default function Tasks({ route, navigation }) {
         lesson: occurrence.lesson,
       },
     });
-  }, [navigateToScheduleLesson, scheduleById]);
+  }, [navigateToScheduleLesson]);
 
   const goToLinkedLesson = useCallback(() => {
     const preview = linkedLessonPreview;
@@ -1433,6 +1479,7 @@ export default function Tasks({ route, navigation }) {
     }
   }, [closeEditor, deleteTask, dialog, lang, openTask, toggleCompleted]);
 
+  const cardKeyHandler = sideNavigation ? handleCardKeyDown : undefined;
   const renderRow = useCallback((item) => {
     if (item.type === "todayMarker") {
       return <TaskTodayMarker label={item.label} themeColors={themeColors} />;
@@ -1460,10 +1507,10 @@ export default function Tasks({ route, navigation }) {
         rowKey={item.key}
         selected={panelEditor && editorVisible && editingEntry?.scheduleId === entry.scheduleId && editingEntry?.task?.id === entry.task?.id}
         registerCard={sideNavigation ? registerCard : undefined}
-        onCardKeyDown={sideNavigation ? handleCardKeyDown : undefined}
+        onCardKeyDown={cardKeyHandler}
       />
     );
-  }, [editingEntry, editorVisible, handleCardKeyDown, lang, mode, openLinkedLesson, openTask, panelEditor,
+  }, [editingEntry, editorVisible, cardKeyHandler, lang, mode, openLinkedLesson, openTask, panelEditor,
     reduceMotion, registerCard, sideNavigation, themeColors, toggleCompleted]);
 
   const renderTask = useCallback(({ item }) => (rowMotion ? (
@@ -1531,7 +1578,7 @@ export default function Tasks({ route, navigation }) {
     return chips;
   }, [effectiveViewPreferences, lang, subjectOptionByKey, updateViewPreferences]);
 
-  const activeChipsStrip = activeOptionChips.length > 0 ? (
+  const activeChipsStrip = useMemo(() => activeOptionChips.length > 0 ? (
     <View style={styles.activeChipsWrap}>
       {activeOptionChips.map((chip) => (
         <Pressable
@@ -1582,7 +1629,15 @@ export default function Tasks({ route, navigation }) {
         </Pressable>
       )}
     </View>
-  ) : null;
+  ) : null, [activeOptionChips, lang, resetViewPreferences, themeColors]);
+
+  const listContentStyle = useMemo(() => [
+    styles.listContent,
+    {
+      paddingTop: sideNavigation ? 4 : phoneHeaderHeight + APP_HEADER_CONTENT_GAP,
+      paddingBottom: sideNavigation ? 24 : safeTabBarHeight + 96,
+    },
+  ], [sideNavigation, phoneHeaderHeight, safeTabBarHeight]);
 
   const renderContent = () => {
     if (!schedules.length) {
@@ -1604,12 +1659,14 @@ export default function Tasks({ route, navigation }) {
           description={t("tasks.empty_desc", lang)}
           themeColors={themeColors}
           topInset={sideNavigation ? 0 : phoneHeaderHeight}
+          actionLabel={t("tasks.add_task", lang)}
+          onAction={newTaskSchedule ? () => openNewTask() : undefined}
         />
       );
     }
 
     if (taskRows.length === 0) {
-      const onlyOpenStatusFilter = effectiveViewPreferences.status === "open"
+      const onlyOpenStatusFilter = listStatus === "open"
         && activeViewOptionsCount === 0;
       const filtered = hasActiveTaskViewFilters(effectiveViewPreferences);
       return (
@@ -1634,129 +1691,73 @@ export default function Tasks({ route, navigation }) {
         ref={listRef}
         {...(rowMotion && { itemLayoutAnimation: rowMotion.layout })}
         data={taskRows}
-        extraData={`${taskListVersion}:${normalizedSelectedScheduleIds.join(",")}:${JSON.stringify(effectiveViewPreferences)}:${mode}:${accent}`}
         ListHeaderComponent={activeChipsStrip}
         renderItem={renderTask}
-        keyExtractor={(item) => item.key}
+        keyExtractor={taskRowKey}
+        removeClippedSubviews={false}
         initialNumToRender={8}
         maxToRenderPerBatch={5}
         windowSize={7}
         onScrollToIndexFailed={handleScrollToIndexFailed}
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={[
-          styles.listContent,
-          {
-            paddingTop: sideNavigation ? 4 : phoneHeaderHeight + APP_HEADER_CONTENT_GAP,
-            paddingBottom: sideNavigation ? 24 : safeTabBarHeight + 96,
-          },
-        ]}
+        contentContainerStyle={listContentStyle}
       />
     );
   };
 
   // A floating editor stays mounted with its task until its exit ends.
   const editorMounted = editorVisible || !!(editingEntry || draftTask || draftScheduleId);
-  const TaskEditor = editorMounted ? require('./components/TaskEditor').default : null;
   const TaskViewOptionsSheet = viewOptionsVisible ? require('./components/TaskViewOptionsSheet').default : null;
   const tasksTitle = t("common.tasks", lang);
-  const viewOptionsButtonWidth = showStatusFilter ? FILTER_BUTTON_HEIGHT + 8 : 0;
+  const viewOptionsActive = activeViewOptionsCount > 0;
+  const viewOptionsButtonWidth = showStatusFilter
+    ? (viewOptionsActive ? VIEW_OPTIONS_ACTIVE_WIDTH : FILTER_BUTTON_HEIGHT) + 8
+    : 0;
   const isFilterCompact = !sideNavigation && headerRowWidth > 0 && titleWidth > 0
     && headerRowWidth - TASKS_HEADER_GAP - titleWidth - viewOptionsButtonWidth < FILTER_BUTTON_MIN_EXPANDED_WIDTH;
   const openViewOptions = () => {
     triggerHaptic("open");
     setViewOptionsVisible(true);
   };
-  const viewOptionsAccessibilityLabel = activeViewOptionsCount > 0
+  const viewOptionsAccessibilityLabel = viewOptionsActive
     ? `${t("tasks.view.title", lang)}: ${activeViewOptionsCount}`
     : t("tasks.view.title", lang);
-  const isIosPhone = Platform.OS === "ios" && !sideNavigation;
-  const useIosEdgeHeader = isIosPhone && (global?.blur ?? true);
-  const statusFilterItems = [
-    { status: "all", label: t("tasks.status_filter.all", lang), count: allStatusCount },
-    { status: "open", label: t("tasks.status_filter.open", lang), count: openStatusCount },
-    { status: "completed", label: t("tasks.status_filter.completed", lang), count: completedStatusCount },
-  ].map(({ status, label, count }) => {
-    const selected = effectiveViewPreferences.status === status;
-    return (
-      <Pressable
-        key={status}
-        accessibilityRole="button"
-        accessibilityLabel={`${label}, ${count}`}
-        aria-pressed={selected}
-        accessibilityState={{ selected }}
-        onPress={() => {
-          if (effectiveViewPreferences.status !== status) {
-            triggerHaptic("tab");
-            updateViewPreferences({ status });
-          }
-        }}
-        style={({ hovered, pressed }) => [
-          styles.statusSegment,
-          !sideNavigation && styles.statusSegmentPhone,
-          isIosPhone && styles.iosStatusSegment,
-          selected && {
-            backgroundColor: themeColors.accentSoft,
-            borderColor: scheduleColorWithAlpha(themeColors.accentColor, 0.36),
-          },
-          !selected && getInteractionStyle({ hovered, pressed, hoverColor: themeColors.hoverColor }),
-        ]}
-      >
-        <Text
-          numberOfLines={1}
-          style={[styles.statusLabel, { color: selected ? themeColors.accentTextColor : themeColors.textColor2 }]}
-        >
-          {label}
-        </Text>
-        <View
-          style={[
-            styles.statusCountBadge,
-            {
-              backgroundColor: selected
-                ? scheduleColorWithAlpha(themeColors.accentColor, 0.22)
-                : themeColors.backgroundColor3,
-            },
-          ]}
-        >
-          <Text
-            style={[
-              styles.statusCountText,
-              { color: selected ? themeColors.accentTextColor : themeColors.textColor2 },
-            ]}
-          >
-            {count}
+  // The count sits inside the button, so nothing hangs past its edge or disappears into an accent fill.
+  const viewOptionsContent = (
+    <>
+      <Faders size={19} color={viewOptionsActive ? themeColors.accentTextColor : themeColors.textColor} weight="bold" />
+      {viewOptionsActive && (
+        <View style={[styles.viewOptionsCount, { backgroundColor: themeColors.accentColor }]}>
+          <Text style={[styles.viewOptionsCountText, { color: themeColors.textOnAccent }]}>
+            {activeViewOptionsCount}
           </Text>
         </View>
-      </Pressable>
-    );
-  });
-  const statusFilter = showStatusFilter && (isIosPhone ? (
-    <AppGlass
-      variant="chrome"
-      borderRadius={22}
+      )}
+    </>
+  );
+  const isIosPhone = Platform.OS === "ios" && !sideNavigation;
+  const useIosEdgeHeader = isIosPhone && (global?.blur ?? true);
+  const statusFilter = showStatusFilter && (
+    <TabSwitcher
+      tabs={[
+        { id: "all", count: allStatusCount },
+        { id: "open", count: openStatusCount },
+        { id: "completed", count: completedStatusCount },
+      ].map(tab => ({ ...tab, label: t(`tasks.status_filter.${tab.id}`, lang) }))}
+      activeTab={effectiveViewPreferences.status}
+      onTabPress={(status) => updateViewPreferences({ status })}
       themeColors={themeColors}
-      mode={mode}
-      style={[styles.statusFilterTrack, styles.statusFilterPhone, styles.iosStatusFilterGlass]}
-    >
-      {statusFilterItems}
-    </AppGlass>
-  ) : (
-    <View
-      style={[
-        styles.statusFilterTrack,
-        sideNavigation ? styles.statusFilterDesktop : styles.statusFilterPhone,
-        {
-          backgroundColor: themeColors.backgroundColor2,
-          borderColor: themeColors.borderColor,
-        },
-      ]}
-    >
-      {statusFilterItems}
-    </View>
-  ));
+      activeTabBackgroundColor={themeColors.accentSoft}
+      activeTextColor={themeColors.accentTextColor}
+      containerBorderColor={themeColors.borderColor}
+      size="toolbar"
+      style={sideNavigation ? styles.statusFilterDesktop : styles.statusFilterPhone}
+    />
+  );
   const quickScheduleName = newTaskSchedule ? getScheduleDisplayName(newTaskSchedule, lang) : "";
   const quickScheduleColor = newTaskSchedule ? resolveScheduleColor(newTaskSchedule, themeColors.accentColor) : themeColors.accentColor;
   const quickLabel = newTaskSchedule && t("tasks.desktop.quick_add", lang, { schedule: quickScheduleName });
-  const showEditor = !!TaskEditor && !!editorSourceSchedule;
+  const showEditor = editorMounted && !!editorSourceSchedule;
   // The popover keeps showing its class while it fades out.
   if (linkedLessonPreview) shownLessonPreviewRef.current = linkedLessonPreview;
   const preview = linkedLessonPreview || (sideNavigation ? shownLessonPreviewRef.current : null);
@@ -1816,7 +1817,7 @@ export default function Tasks({ route, navigation }) {
         <EdgeGradientScrim
           edge="top"
           color={themeColors.backgroundColor}
-          height={phoneHeaderHeight + 44}
+          height={phoneHeaderHeight + HEADER_FADE_EXTENT}
           intensity="header"
         />
       ) : (
@@ -1891,26 +1892,20 @@ export default function Tasks({ route, navigation }) {
                   variant="control"
                   interactive
                   borderRadius={22}
-                  tintColor={activeViewOptionsCount > 0 ? themeColors.accentColor : undefined}
-                  solidColor={themeColors.backgroundColor2}
-                  solidBorderColor={activeViewOptionsCount > 0 ? themeColors.accentColor : themeColors.borderColor}
+                  solidColor={viewOptionsActive ? themeColors.accentSoft : themeColors.backgroundColor2}
+                  solidBorderColor={viewOptionsActive
+                    ? scheduleColorWithAlpha(themeColors.accentColor, 0.45)
+                    : themeColors.borderColor}
                   themeColors={themeColors}
                   mode={mode}
-                  style={[styles.viewOptionsIconButton, styles.iosViewOptionsGlass]}
+                  style={[
+                    styles.viewOptionsIconButton,
+                    viewOptionsActive && styles.viewOptionsActiveButton,
+                    styles.iosViewOptionsGlass,
+                  ]}
                 >
-                  <Faders
-                    size={19}
-                    color={activeViewOptionsCount > 0 ? themeColors.accentTextColor : themeColors.textColor}
-                    weight="bold"
-                  />
+                  {viewOptionsContent}
                 </AppGlass>
-                {activeViewOptionsCount > 0 && (
-                  <View pointerEvents="none" style={[styles.viewOptionsBadge, { backgroundColor: themeColors.accentColor }]}>
-                    <Text style={[styles.viewOptionsBadgeText, { color: themeColors.textOnAccent }]}>
-                      {activeViewOptionsCount}
-                    </Text>
-                  </View>
-                )}
               </Pressable>
             ) : (
               <TouchableOpacity
@@ -1918,9 +1913,10 @@ export default function Tasks({ route, navigation }) {
                 onPress={openViewOptions}
                 style={[
                   styles.viewOptionsIconButton,
+                  viewOptionsActive && styles.viewOptionsActiveButton,
                   {
-                    backgroundColor: activeViewOptionsCount > 0 ? themeColors.accentSoft : themeColors.backgroundColor2,
-                    borderColor: activeViewOptionsCount > 0
+                    backgroundColor: viewOptionsActive ? themeColors.accentSoft : themeColors.backgroundColor2,
+                    borderColor: viewOptionsActive
                       ? scheduleColorWithAlpha(themeColors.accentColor, 0.45)
                       : themeColors.borderColor,
                   },
@@ -1928,18 +1924,7 @@ export default function Tasks({ route, navigation }) {
                 accessibilityRole="button"
                 accessibilityLabel={viewOptionsAccessibilityLabel}
               >
-                <Faders
-                  size={19}
-                  color={activeViewOptionsCount > 0 ? themeColors.accentTextColor : themeColors.textColor}
-                  weight="bold"
-                />
-                {activeViewOptionsCount > 0 && (
-                  <View style={[styles.viewOptionsBadge, { backgroundColor: themeColors.accentColor }]}>
-                    <Text style={[styles.viewOptionsBadgeText, { color: themeColors.textOnAccent }]}>
-                      {activeViewOptionsCount}
-                    </Text>
-                  </View>
-                )}
+                {viewOptionsContent}
               </TouchableOpacity>
             ))}
           </AppGlassGroup>
@@ -2060,7 +2045,9 @@ export default function Tasks({ route, navigation }) {
               </Pressable>
             </View>
           )}
-          {renderContent()}
+          <Reanimated.View style={[styles.listFade, listFadeStyle]}>
+            {renderContent()}
+          </Reanimated.View>
         </View>
         {showEditor && (
           <TaskEditor
@@ -2069,7 +2056,7 @@ export default function Tasks({ route, navigation }) {
             presentation={panelEditor ? "panel" : "sheet"}
             panelMode={dockedEditor ? "docked" : "floating"}
             windowClass={windowClass}
-            visible={editorVisible && (panelEditor || isFocused)}
+            visible={editorVisible}
             appear={dockedEditor ? "content" : true}
             onExited={clearEditor}
             canFocus={!hasPresentedSheets}
@@ -2105,7 +2092,7 @@ export default function Tasks({ route, navigation }) {
         />
       )}
 
-      {!!newTaskSchedule && !sideNavigation && (
+      {!!newTaskSchedule && !sideNavigation && flatTasks.length > 0 && (
         <FloatingActionButton
           themeColors={themeColors}
           mode={mode}
@@ -2191,20 +2178,23 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     flexShrink: 0,
-    position: "relative",
   },
-  viewOptionsBadge: {
-    position: "absolute",
-    top: -4,
-    right: -4,
-    minWidth: 18,
-    height: 18,
-    paddingHorizontal: 4,
-    borderRadius: 9,
+  viewOptionsActiveButton: {
+    width: undefined,
+    minWidth: FILTER_BUTTON_HEIGHT,
+    flexDirection: "row",
+    gap: 6,
+    paddingHorizontal: 12,
+  },
+  viewOptionsCount: {
+    minWidth: 20,
+    height: 20,
+    paddingHorizontal: 5,
+    borderRadius: 10,
     alignItems: "center",
     justifyContent: "center",
   },
-  viewOptionsBadgeText: {
+  viewOptionsCountText: {
     fontSize: 10,
     fontWeight: "800",
     fontVariant: ["tabular-nums"],
@@ -2234,46 +2224,13 @@ const styles = StyleSheet.create({
   emptyActionButton: {
     marginTop: 16,
   },
-  statusFilterTrack: {
-    height: TASKS_STATUS_FILTER_HEIGHT,
-    flexDirection: "row",
-    alignItems: "center",
-    padding: 3,
-    gap: 4,
-    borderRadius: Platform.OS === "ios" ? 16 : 14,
-    ...(Platform.OS === "ios" ? { borderCurve: "continuous" } : null),
-    borderWidth: StyleSheet.hairlineWidth,
-  },
   statusFilterPhone: {
     width: "100%",
     marginTop: TASKS_STATUS_FILTER_GAP,
   },
-  iosStatusFilterGlass: {
-    borderWidth: 0,
-    borderRadius: 22,
-  },
-  iosStatusSegment: {
-    borderRadius: 19,
-  },
   statusFilterDesktop: {
-    alignSelf: "flex-start",
-  },
-  statusSegment: {
-    height: "100%",
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 7,
-    paddingHorizontal: 14,
-    borderRadius: Platform.OS === "ios" ? 13 : 11,
-    ...(Platform.OS === "ios" ? { borderCurve: "continuous" } : null),
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: "transparent",
-  },
-  statusSegmentPhone: {
-    flex: 1,
-    minWidth: 0,
-    paddingHorizontal: 10,
+    width: 368,
+    maxWidth: "100%",
   },
   statusLabel: {
     fontSize: 13,
@@ -2408,6 +2365,10 @@ const styles = StyleSheet.create({
   content: {
     flex: 1,
     paddingHorizontal: TASKS_CONTENT_PADDING,
+  },
+  listFade: {
+    flex: 1,
+    minHeight: 0,
   },
   listContent: {
     width: "100%",

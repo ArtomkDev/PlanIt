@@ -19,7 +19,7 @@ import createDefaultData from './createDefaultData';
 import { deleteAllUserCloudData, requestServerAccountDeletion } from '../services/accountDeletionService';
 import { logCrashlyticsError } from '../utils/analytics/crashlytics';
 import { getDeviceId } from '../utils/deviceService';
-import { getScheduleDataFingerprint } from '../utils/scheduleDataFingerprint';
+import { hasScheduleDataChanged } from '../utils/scheduleDataFingerprint';
 import { getScheduleAttachmentLists } from '../utils/scheduleAttachments';
 import { timestampToMs } from '../utils/scheduleTime';
 
@@ -253,6 +253,22 @@ export const updateDeviceSyncTimeAndCleanUp = async (userId, options = {}) => {
   return state.inFlight;
 };
 
+const applyScheduleChanges = (previous, snapshot) => {
+  if (!previous) return snapshot.docs.map(item => fromCloudDocument(item.data(), item.id));
+
+  // Firestore indices are relative to the list after all preceding changes.
+  // Keep earlier arrays intact while their async deliveries are still queued.
+  let next = previous;
+  for (const { type, doc, oldIndex, newIndex } of snapshot.docChanges()) {
+    const item = type === 'removed' ? null : fromCloudDocument(doc.data(), doc.id);
+    if (oldIndex === newIndex && !hasScheduleDataChanged(next[oldIndex], item)) continue;
+    if (next === previous) next = previous.slice();
+    if (oldIndex !== -1) next.splice(oldIndex, 1);
+    if (newIndex !== -1) next.splice(newIndex, 0, item);
+  }
+  return next;
+};
+
 export const subscribeToSchedule = (userId, onDataUpdate, onError) => {
   let globalData = null;
   let schedulesList = null;
@@ -260,7 +276,7 @@ export const subscribeToSchedule = (userId, onDataUpdate, onError) => {
   let schedulesFromCache = true;
   let globalHasPendingWrites = false;
   let schedulesHasPendingWrites = false;
-  let lastEmittedFingerprint = null;
+  let lastEmitted = null;
   let lastEmittedFromCache = null;
   let lastEmittedPendingWrites = null;
   let subscriptionActive = true;
@@ -293,14 +309,13 @@ export const subscribeToSchedule = (userId, onDataUpdate, onError) => {
       const isFromCache = globalFromCache || schedulesFromCache;
       const hasPendingWrites = globalHasPendingWrites || schedulesHasPendingWrites;
       const payload = { global: globalData, schedules: schedulesList };
-      const fingerprint = getScheduleDataFingerprint(payload);
-      const hasDataChanged = fingerprint !== lastEmittedFingerprint;
+      const hasDataChanged = globalData !== lastEmitted?.global || schedulesList !== lastEmitted?.schedules;
       const cacheStateChanged = isFromCache !== lastEmittedFromCache;
       const pendingStateChanged = hasPendingWrites !== lastEmittedPendingWrites;
 
       if (!hasDataChanged && !cacheStateChanged && !pendingStateChanged) return;
 
-      lastEmittedFingerprint = fingerprint;
+      lastEmitted = payload;
       lastEmittedFromCache = isFromCache;
       lastEmittedPendingWrites = hasPendingWrites;
 
@@ -320,9 +335,10 @@ export const subscribeToSchedule = (userId, onDataUpdate, onError) => {
     try {
       globalFromCache = docSnap.metadata.fromCache;
       globalHasPendingWrites = docSnap.metadata.hasPendingWrites;
-      globalData = docSnap.exists()
+      const nextGlobal = docSnap.exists()
         ? fromCloudDocument(docSnap.data())
         : createMissingGlobalData();
+      if (hasScheduleDataChanged(globalData, nextGlobal)) globalData = nextGlobal;
       checkAndEmit();
     } catch (error) {
       handleSnapshotError(error);
@@ -336,9 +352,7 @@ export const subscribeToSchedule = (userId, onDataUpdate, onError) => {
     try {
       schedulesFromCache = querySnapshot.metadata.fromCache;
       schedulesHasPendingWrites = querySnapshot.metadata.hasPendingWrites;
-      schedulesList = querySnapshot.docs.map((docSnap) => (
-        fromCloudDocument(docSnap.data(), docSnap.id)
-      ));
+      schedulesList = applyScheduleChanges(schedulesList, querySnapshot);
       checkAndEmit();
     } catch (error) {
       handleSnapshotError(error);
@@ -469,7 +483,20 @@ const writeCloudEntity = (transaction, { kind, id, entity, ref }, snapshot, now)
   if (kind === 'schedule' && committed.isDeleted === true) {
     cloudDocument.deletionCommittedAt = previous?.deletionCommittedAt || serverTimestamp();
   }
-  transaction.set(ref, cloudDocument);
+  // A field update replaces each changed array or map as a unit. A removal
+  // or a key that could be interpreted as a field path needs a full replacement.
+  const canPatch = previous && !committed.isDeleted
+    && Object.keys(previous).every(key => Object.hasOwn(cloudDocument, key))
+    && Object.keys(cloudDocument).every(key => /^[a-zA-Z_][a-zA-Z_0-9]*$/.test(key));
+  if (canPatch) {
+    const changes = Object.entries(cloudDocument).filter(([key, value]) => (
+      key === 'version' || key === 'lastModified' || !Object.hasOwn(previous, key)
+      || hasScheduleDataChanged(previous[key], value)
+    ));
+    transaction.update(ref, Object.fromEntries(changes));
+  } else {
+    transaction.set(ref, cloudDocument);
+  }
   return committed;
 };
 

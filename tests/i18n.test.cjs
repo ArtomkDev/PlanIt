@@ -141,6 +141,25 @@ test('language selection reacts to device preference changes and ignores stale a
   await renderer.act(async () => { tree.unmount(); });
 });
 
+test('first launch uses Ukrainian for Ukrainian or Russian devices and English otherwise', async () => {
+  const React = require('react');
+  const renderer = require('react-test-renderer');
+  global.IS_REACT_ACT_ENVIRONMENT = true;
+  for (const [deviceLanguage, expected] of [['uk', 'uk'], ['ru', 'uk'], ['RU', 'uk'], ['en', 'en'], ['pl', 'en'], [undefined, 'en']]) {
+    let current;
+    const useAppLanguage = compile('src/hooks/useAppLanguage.js', {
+      '../utils/storage': { getDevicePrefs: async () => ({}) },
+      'expo-localization': { getLocales: () => [{ languageCode: deviceLanguage }, { languageCode: 'uk' }] },
+      '../utils/i18n': { normalizeLanguage },
+    }).default;
+    const Probe = () => { current = useAppLanguage(); return null; };
+    let tree;
+    await renderer.act(async () => { tree = renderer.create(React.createElement(Probe)); });
+    assert.equal(current.lang, expected, `device language ${deviceLanguage}`);
+    await renderer.act(async () => { tree.unmount(); });
+  }
+});
+
 const LEGAL_LANGUAGE_NAMES = { en: 'English', uk: 'Українська' };
 
 async function mountLegalDocument(context, documentType = 'privacy') {

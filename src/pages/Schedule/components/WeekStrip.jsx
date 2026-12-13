@@ -1,5 +1,5 @@
 import React, { useCallback, useLayoutEffect, useMemo, useState } from "react";
-import { Platform, StyleSheet, TouchableOpacity, View } from "react-native";
+import { Platform, StyleSheet, TouchableOpacity, View, useWindowDimensions } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Reanimated, {
   cancelAnimation, Easing, interpolateColor, ReduceMotion, runOnJS, runOnUI,
@@ -18,6 +18,13 @@ import { dateFromCalendarDayNumber, getCalendarDayNumber } from "../dayNavigatio
 
 const DAY_LABEL_OPTIONS = { weekday: "long", day: "numeric", month: "long" };
 const dayLabelFormatters = new Map();
+const IS_IOS = Platform.OS === "ios";
+const DAY_LABEL_LINE_HEIGHT = 10;
+const DAY_NUMBER_LINE_HEIGHT = 18;
+const DAY_LABEL_GAP = 1;
+const dayTextProps = IS_IOS
+  ? { numberOfLines: 1, maxFontSizeMultiplier: 0, adjustsFontSizeToFit: true }
+  : { numberOfLines: 1, maxFontSizeMultiplier: 1.2 };
 
 const formatDayAccessibilityLabel = (date, locale) => {
   if (!dayLabelFormatters.has(locale)) {
@@ -80,17 +87,17 @@ const DayButton = React.memo(({ number, name, locale, today, selected, hasClasse
       accessibilityLabel={accessibilityLabel}
       accessibilityState={{ selected }} aria-selected={selected}
       activeOpacity={0.65}
-      style={styles.day}
+      style={IS_IOS ? [styles.day, styles.iosDay] : styles.day}
       onPress={() => onSelect(number)}
     >
-      <Reanimated.Text numberOfLines={1} maxFontSizeMultiplier={1.2} style={[styles.name, nameStyle]}>{name}</Reanimated.Text>
-      <Reanimated.Text numberOfLines={1} maxFontSizeMultiplier={1.2} style={[styles.number, numberStyle]}>{date.getDate()}</Reanimated.Text>
+      <Reanimated.Text {...dayTextProps} style={[styles.name, IS_IOS && styles.iosDayText, nameStyle]}>{name}</Reanimated.Text>
+      <Reanimated.Text {...dayTextProps} style={[styles.number, IS_IOS && styles.iosDayText, numberStyle]}>{date.getDate()}</Reanimated.Text>
       {hasClasses && <View style={[styles.dot, { backgroundColor: selected ? colors.textOnAccent : colors.accentColor }]} />}
     </TouchableOpacity>
   );
 });
 
-const WeekRow = React.memo(({ week, offset, camera, width, progress, weekTransition, weekProgress, names, locale, today, selectedOffset, hasClassesOn, colors, onSelect, active }) => {
+const WeekRow = React.memo(({ week, offset, camera, width, progress, weekTransition, weekProgress, names, locale, today, selectedOffset, hasClassesOn, colors, onSelect, active, rowSize }) => {
   const firstDay = week * 7 + offset;
   // Days and the accent share the measured width, so a resize cannot put the accent under another day.
   // Resting buffer weeks stay hidden while that width catches up with the layout.
@@ -113,7 +120,7 @@ const WeekRow = React.memo(({ week, offset, camera, width, progress, weekTransit
   return (
     <Reanimated.View
       collapsable={false}
-      style={[styles.row, active ? styles.currentRow : styles.bufferRow, rowStyle]}
+      style={[styles.row, active ? styles.currentRow : styles.bufferRow, rowSize, rowStyle]}
       pointerEvents={active ? "auto" : "none"}
       accessibilityElementsHidden={!active}
       importantForAccessibility={active ? "auto" : "no-hide-descendants"}
@@ -131,6 +138,10 @@ const WeekRow = React.memo(({ week, offset, camera, width, progress, weekTransit
 const WeekStrip = React.memo(({ currentDate, onSelectDate, dayProgress, weekTransition, weekProgress }) => {
   const { global: globalSettings, lang, schedule } = useScheduleData();
   const { drawerProgress } = useNotificationDrawer();
+  const { fontScale } = useWindowDimensions();
+  const rowSize = useMemo(() => IS_IOS ? ({
+    height: Math.max(44, Math.ceil((DAY_LABEL_LINE_HEIGHT + DAY_NUMBER_LINE_HEIGHT) * fontScale) + DAY_LABEL_GAP + 12),
+  }) : null, [fontScale]);
   // A dot under a day says it has classes; today is told apart by its colour.
   const scheduleClassMatrix = useMemo(() => {
     if (!Array.isArray(schedule?.schedule)) return null;
@@ -378,9 +389,8 @@ const WeekStrip = React.memo(({ currentDate, onSelectDate, dayProgress, weekTran
     dragging.value = false;
   }, [camera, dragging, queuedGesture, queuedWeeks, weekProgress, weekTransition]);
 
-  const isIos = Platform.OS === "ios";
   const weekViewport = (
-    <View collapsable={false} style={styles.viewport} onLayout={handleLayout}>
+    <View collapsable={false} style={[styles.viewport, rowSize]} onLayout={handleLayout}>
       {[-1, 0, 1].map((relative) => {
         const week = renderedWeek + relative;
         const firstDay = week * 7 + offset;
@@ -388,7 +398,7 @@ const WeekStrip = React.memo(({ currentDate, onSelectDate, dayProgress, weekTran
           ? selected - firstDay
           : -1;
         return (
-          <WeekRow key={week} week={week} offset={offset} camera={camera} width={width} progress={progress} weekTransition={weekTransition} weekProgress={weekProgress} names={names} locale={locale} today={today} selectedOffset={selectedOffset} hasClassesOn={hasClassesOn} colors={themeColors} onSelect={selectDay} active={relative === 0} />
+          <WeekRow key={week} week={week} offset={offset} camera={camera} width={width} progress={progress} weekTransition={weekTransition} weekProgress={weekProgress} names={names} locale={locale} today={today} selectedOffset={selectedOffset} hasClassesOn={hasClassesOn} colors={themeColors} onSelect={selectDay} active={relative === 0} rowSize={rowSize} />
         );
       })}
     </View>
@@ -397,7 +407,7 @@ const WeekStrip = React.memo(({ currentDate, onSelectDate, dayProgress, weekTran
   return (
     <View style={styles.container}>
       <GestureDetector gesture={pan} touchAction="pan-y">
-        {isIos ? (
+        {IS_IOS ? (
           <AppGlass
             variant="chrome"
             borderRadius={18}
@@ -435,7 +445,15 @@ const styles = StyleSheet.create({
     flexShrink: 0,
     padding: 2,
   },
-  viewport: { width: "100%", height: 40, flexShrink: 0, overflow: "hidden" },
+  // Rounded like the inside of the surface, so days passing the ends stay within its corners.
+  viewport: {
+    width: "100%",
+    height: 40,
+    flexShrink: 0,
+    overflow: "hidden",
+    borderRadius: Platform.OS === "ios" ? 16 : 13,
+    ...(Platform.OS === "ios" ? { borderCurve: "continuous" } : null),
+  },
   row: { width: "100%", height: 40, flexShrink: 0, flexDirection: "row" },
   currentRow: { position: "relative" },
   bufferRow: { position: "absolute", top: 0, left: 0 },
@@ -462,7 +480,9 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  name: { fontSize: 8, lineHeight: 10, marginBottom: 1, fontWeight: "800", letterSpacing: 0.25, textTransform: "uppercase" },
-  number: { fontSize: 15, lineHeight: 18, fontWeight: "800" },
+  iosDay: { height: "100%" },
+  iosDayText: { width: "100%", textAlign: "center" },
+  name: { fontSize: 8, lineHeight: DAY_LABEL_LINE_HEIGHT, marginBottom: DAY_LABEL_GAP, fontWeight: "800", letterSpacing: 0.25, textTransform: "uppercase" },
+  number: { fontSize: 15, lineHeight: DAY_NUMBER_LINE_HEIGHT, fontWeight: "800" },
   dot: { position: "absolute", bottom: 2, width: 3, height: 3, borderRadius: 2 },
 });

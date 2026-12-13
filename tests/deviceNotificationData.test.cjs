@@ -66,6 +66,157 @@ test('installation id is random, persistent, and independent of the account id',
   assert.equal(storage.get('planit_installation_id_v1'), first);
 });
 
+function sessionFixture(t, { storage, device, hardware, getPush } = {}) {
+  t.mock.method(global, 'fetch', async () => ({ ok: true, json: async () => ({ ip: '192.0.2.5' }) }));
+  const auth = { currentUser: { uid: 'owner' } };
+  const events = [];
+  const currentId = 'installation-12345678';
+  const records = new Map([[currentId, device]]);
+  const snapshot = id => ({ exists: () => !!records.get(id), data: () => records.get(id) });
+  const { exports: service } = compileWithMocks(path.resolve(__dirname, '../src/utils/deviceService.js'), new Map([
+    ['firebase/firestore', {
+      doc: (_db, ...parts) => parts.at(-1), collection: () => 'devices',
+      getDoc: async id => snapshot(id), getDocs: async () => ({ docs: [] }),
+      serverTimestamp: () => 'server-time', deleteField: () => undefined,
+      runTransaction: async (_db, callback) => callback({
+        get: async id => snapshot(id),
+        set(id, patch, options) {
+          events.push(['write', id]);
+          records.set(id, options?.merge ? { ...records.get(id), ...patch } : patch);
+        },
+      }),
+      updateDoc: async (id, patch) => records.set(id, { ...records.get(id), ...patch }),
+    }],
+    ['../config/firebase', { db: {}, auth }],
+    ['@react-native-async-storage/async-storage', storage || { getItem: async () => currentId }],
+    ['expo-device', hardware || { osName: 'iOS', modelName: 'iPhone 15 Pro', deviceName: "Alex's phone" }],
+    ['expo-crypto', { randomUUID: () => currentId }],
+    ['react-native', { Platform: { OS: 'ios' } }],
+    ['firebase/auth', { signOut: async () => { events.push(['logout', auth.currentUser.uid]); auth.currentUser = null; } }],
+    ['../services/notificationService', {
+      getUserNotificationContext: async () => ({}),
+      getCurrentDevicePushRegistration: getPush || (async () => null),
+      createLoginNotification: async (_uid, data) => events.push(['notice', data.deviceName]),
+    }],
+    ['./notificationPreferences', { hasEnabledNotificationType: () => false }],
+    ['./i18n', i18n], ['./storage', { getDevicePrefs: async () => ({}) }],
+  ]));
+  return { service, auth, events, records, currentId };
+}
+
+test('failed or missing installation writes cannot create a temporary session, and retry shares one ID', async t => {
+  let stored = null, writes = 0;
+  const { service, currentId, events } = sessionFixture(t, { storage: {
+    getItem: async () => stored,
+    setItem: async (_key, value) => {
+      writes++;
+      if (writes === 1) throw new Error('Disk full');
+      if (writes > 2) stored = value;
+    },
+  } });
+  await assert.rejects(service.registerDevice('owner'), /Disk full/);
+  await assert.rejects(service.registerDevice('owner'), /persist/);
+  assert.deepEqual(events, []);
+  assert.deepEqual(await Promise.all([service.getDeviceId(), service.getDeviceId()]), [currentId, currentId]);
+  assert.equal(writes, 3);
+});
+
+test('startup refreshes the existing model and activity, manual sign-in notifies after the commit', async t => {
+  const { service, currentId, records, events } = sessionFixture(t, {
+    device: { status: 'active', createdAt: 12, lastLogin: 34 },
+  });
+  await service.registerDevice('owner');
+  const device = records.get(currentId);
+  assert.equal(device.createdAt, 12);
+  assert.equal(device.lastLogin, 34);
+  assert.equal(device.lastSeenAt, 'server-time');
+  assert.equal(device.name, 'iPhone 15 Pro');
+  assert.equal(device.model, 'iPhone 15 Pro');
+  await service.registerDevice('owner', { createLoginNotification: true });
+  assert.equal(records.size, 1);
+  assert.equal(records.get(currentId).lastLogin, 'server-time');
+  assert.deepEqual(events, [['write', currentId], ['write', currentId], ['notice', 'iOS · iPhone 15 Pro']]);
+});
+
+test('a generic iOS name falls back to the device model identifier', t => {
+  const { service } = sessionFixture(t, { hardware: { modelName: 'iPhone', modelId: 'iPhone99,1' } });
+  assert.equal(service.getDeviceInfo().model, 'iPhone99,1');
+});
+
+test('a concurrent revocation wins over registration and suppresses the login notification', async t => {
+  const { service, currentId, records, events } = sessionFixture(t, {
+    device: { status: 'active' },
+    getPush: async () => { records.set(currentId, { status: 'revoked' }); return null; },
+  });
+  await assert.rejects(service.registerDevice('owner', { allowReactivation: true, createLoginNotification: true }),
+    { code: 'device/revoked' });
+  await assert.rejects(service.registerDevice('owner'), { code: 'device/revoked' });
+  assert.deepEqual(events, []);
+});
+
+test('explicit logout removes push tokens before signing out and remote logout protects the current device', async t => {
+  const { service, records, events, currentId } = sessionFixture(t, {
+    device: { status: 'active', expoPushToken: 'push', widgetPushToken: 'widget', lastIpAddress: '192.0.2.5' },
+  });
+  await assert.rejects(service.removeDevice('owner', currentId), /Invalid/);
+  records.set('another-installation', { status: 'active' });
+  await service.removeDevice('owner', 'another-installation');
+  assert.equal(records.get('another-installation').status, 'revoked');
+  assert.equal(await service.signOutCurrentDevice('owner'), true);
+  assert.deepEqual(records.get(currentId), { status: 'revoked', revokedAt: 'server-time', revokedReason: 'logout' });
+  assert.deepEqual(events, [['write', 'another-installation'], ['write', currentId], ['logout', 'owner']]);
+});
+
+test('sign out everywhere uses the active Firebase project and requires a confirmed revocation', async t => {
+  const { service, auth, events } = sessionFixture(t);
+  auth.app = { options: { projectId: 'planitflow-dev' } };
+  auth.currentUser.getIdToken = async () => 'test-token';
+  let status = 404;
+  global.fetch.mock.mockImplementation(async (url, options) => {
+    assert.equal(url, 'https://europe-west1-planitflow-dev.cloudfunctions.net/revokeAccountSessions');
+    assert.equal(options.method, 'POST');
+    assert.equal(options.headers.Authorization, 'Bearer test-token');
+    assert.equal(options.body, undefined);
+    return { status, ok: status >= 200 && status < 300 };
+  });
+  for (const response of [404, 500, 200, 401]) {
+    status = response;
+    await assert.rejects(service.revokeAllDeviceSessions('owner'), {
+      code: response === 401 ? 'device/sign-in-required' : 'device/service-unavailable',
+    });
+    assert.deepEqual(events, []);
+  }
+  status = 204;
+  await service.revokeAllDeviceSessions('owner');
+  assert.deepEqual(events, [['logout', 'owner']]);
+});
+
+test('a delayed logout never signs out the next user or modifies a later session', async t => {
+  const gate = Promise.withResolvers();
+  const { service, auth, events } = sessionFixture(t, {
+    storage: { getItem: () => gate.promise }, device: { status: 'active' },
+  });
+  const logout = service.signOutCurrentDevice('owner');
+  auth.currentUser = { uid: 'another' };
+  gate.resolve('installation-12345678');
+  assert.equal(await logout, false);
+  assert.deepEqual(events, []);
+});
+
+test('a stalled revocation does not block local logout or cause a late write', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const gate = Promise.withResolvers();
+  const { service, events } = sessionFixture(t, {
+    storage: { getItem: () => gate.promise }, device: { status: 'active' },
+  });
+  const logout = service.signOutCurrentDevice('owner');
+  t.mock.timers.tick(4000);
+  assert.equal(await logout, true);
+  gate.resolve('installation-12345678');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(events, [['logout', 'owner']]);
+});
+
 test('email-change revocation includes devices registered after the inactivity scan', async t => {
   t.mock.method(global, 'fetch', async () => ({ ok: true, json: async () => ({ ip: '203.0.113.1' }) }));
   const currentId = 'installation-12345678';
@@ -94,6 +245,13 @@ test('email-change revocation includes devices registered after the inactivity s
       ['firebase/firestore', {
         doc: ref, collection: ref, deleteField: () => deleted,
         serverTimestamp: () => now, Timestamp: { now: () => now },
+        runTransaction: async (_db, callback) => callback({
+          get: async () => ({ data: () => devices.get(currentId) }),
+          set: (path, patch) => {
+            assert.equal(path, `${devicesPath}/${currentId}`);
+            devices.set(currentId, { ...devices.get(currentId), ...patch });
+          },
+        }),
         getDoc: async path => {
           if (path === userPath) {
             assert.equal(scans, 1);
@@ -130,7 +288,7 @@ test('email-change revocation includes devices registered after the inactivity s
           };
         },
       }],
-      ['../config/firebase', { db: {}, auth: { currentUser: { email: 'target@example.com' } } }],
+      ['../config/firebase', { db: {}, auth: { currentUser: { uid: 'owner', email: 'target@example.com' } } }],
       ['@react-native-async-storage/async-storage', { getItem: async () => currentId }],
       ['expo-device', {}], ['expo-crypto', {}], ['react-native', { Platform: { OS: 'ios' } }],
       ['firebase/auth', {}],

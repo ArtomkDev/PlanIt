@@ -238,6 +238,15 @@ export default function ImportScheduleModal({ visible, onClose, initialCode = ""
   const initialSnapIndex = previewData ? 1 : compactDialog ? 0 : phoneEntrySizing.initialSnapIndex;
   const importing = loading && !!previewData;
 
+  const header = (
+    <View style={[styles.header, { borderBottomColor: themeColors.borderColor }]}>
+      <Text style={[styles.title, { color: themeColors.textColor }]}>
+        {initialCode ? t("share.open_title", lang) : t("share.import_title", lang)}
+      </Text>
+      <CloseButton onPress={resetAndClose} disabled={importing} themeColors={themeColors} accessibilityLabel={t('common.close', lang)} />
+    </View>
+  );
+
   return (
     <BottomSheet
       visible={visible}
@@ -254,17 +263,13 @@ export default function ImportScheduleModal({ visible, onClose, initialCode = ""
       accessibilityLabel={initialCode ? t("share.open_title", lang) : t("share.import_title", lang)}
       closeAccessibilityLabel={t("common.close", lang)}
       testID="import-schedule-sheet"
+      header={header}
+      floatingHeader={Platform.OS === "ios"}
       // A dialog opens ready for typing; a phone sheet waits for a tap before raising the keyboard.
       initialFocusRef={initialCode ? undefined : codeInput}
     >
-            <View style={[styles.header, { borderBottomColor: themeColors.borderColor }]}>
-              <Text style={[styles.title, { color: themeColors.textColor }]}>
-                {initialCode ? t("share.open_title", lang) : t("share.import_title", lang)}
-              </Text>
-              <CloseButton onPress={resetAndClose} disabled={importing} themeColors={themeColors} accessibilityLabel={t('common.close', lang)} />
-            </View>
-
             <SheetScrollView
+              underHeader
               style={styles.scrollView}
               contentContainerStyle={[styles.content, { paddingBottom: scrollBottomPadding }]}
               showsVerticalScrollIndicator={false}
@@ -420,7 +425,7 @@ export default function ImportScheduleModal({ visible, onClose, initialCode = ""
 
 const styles = StyleSheet.create({
   scrollView: { flex: 1 },
-  header: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingHorizontal: 20, paddingBottom: 16, borderBottomWidth: StyleSheet.hairlineWidth },
+  header: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingHorizontal: 20, paddingBottom: 16, borderBottomWidth: Platform.OS === "ios" ? 0 : StyleSheet.hairlineWidth },
   title: { flex: 1, fontSize: 20, fontWeight: "700" },
   content: { padding: 20, paddingBottom: 40 },
   label: { fontSize: 14, fontWeight: "600", marginBottom: 12, textTransform: "uppercase", letterSpacing: 0.5 },

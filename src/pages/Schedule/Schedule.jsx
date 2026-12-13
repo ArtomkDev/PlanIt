@@ -28,7 +28,7 @@ import CalendarSheet from "../../components/CalendarSheet/CalendarSheet";
 import AppBlur from "../../components/ui/AppBlur";
 import ContextMenu from "../../components/ui/ContextMenu";
 import AppButton from '../../components/ui/AppButton';
-import EdgeGradientScrim from "../../components/ui/EdgeGradientScrim";
+import EdgeGradientScrim, { HEADER_FADE_EXTENT } from "../../components/ui/EdgeGradientScrim";
 import FloatingActionButton from "../../components/ui/FloatingActionButton";
 import TabSwitcher from "../../components/ui/TabSwitcher";
 import { usesFloatingBottomNavigation } from "../../navigation/navigationMetrics";
@@ -1093,7 +1093,7 @@ function LoadedSchedule({ route, navigation }) {
                 <EdgeGradientScrim
                   edge="top"
                   color={themeColors.backgroundColor}
-                  height={headerHeight + 44}
+                  height={headerHeight + HEADER_FADE_EXTENT}
                   intensity="header"
                 />
               ) : (

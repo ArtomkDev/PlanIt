@@ -1,5 +1,6 @@
 import React from "react";
 import {
+  Platform,
   StyleSheet,
   Text,
   View,
@@ -49,6 +50,28 @@ export default function ScheduleIconPickerSheet({
     onClose();
   };
 
+  // On iOS the header floats over the list like the other sheets, and the list scrolls beneath it.
+  const floatHeader = Platform.OS === "ios" && !popover;
+  const sheetHeader = popover ? null : (
+    <View style={styles.header}>
+      <View style={styles.headerCopy}>
+        <Text style={[styles.title, { color: themeColors.textColor }]}>
+          {t("settings.schedule_editor.choose_icon", lang)}
+        </Text>
+        <Text style={[styles.subtitle, { color: themeColors.textColor2 }]}>
+          {t("settings.schedule_editor.icon_hint", lang)}
+        </Text>
+      </View>
+
+      <CloseButton
+        themeColors={themeColors}
+        accessibilityLabel={t("common.close", lang)}
+        onPress={handleClose}
+        style={styles.closeButton}
+      />
+    </View>
+  );
+
   return (
     <BottomSheet
       visible={visible}
@@ -64,26 +87,13 @@ export default function ScheduleIconPickerSheet({
       closeAccessibilityLabel={t("common.close", lang)}
       testID="schedule-icon-picker-sheet"
       contentStyle={popover ? styles.popoverContent : undefined}
+      header={floatHeader ? sheetHeader : undefined}
+      floatingHeader={floatHeader}
     >
-      {!popover && <View style={styles.header}>
-        <View style={styles.headerCopy}>
-          <Text style={[styles.title, { color: themeColors.textColor }]}>
-            {t("settings.schedule_editor.choose_icon", lang)}
-          </Text>
-          <Text style={[styles.subtitle, { color: themeColors.textColor2 }]}>
-            {t("settings.schedule_editor.icon_hint", lang)}
-          </Text>
-        </View>
-
-        <CloseButton
-          themeColors={themeColors}
-          accessibilityLabel={t("common.close", lang)}
-          onPress={handleClose}
-          style={styles.closeButton}
-        />
-      </View>}
+      {!floatHeader && sheetHeader}
 
       <SheetScrollView
+        underHeader={floatHeader}
         style={popover ? styles.popoverList : styles.list}
         contentContainerStyle={popover ? undefined : [styles.listContent, { paddingBottom: getSafeBottomPadding(insets.bottom, 20, 16) }]}
         showsVerticalScrollIndicator={popover}

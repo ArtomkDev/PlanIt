@@ -550,3 +550,51 @@ test('AppSlider uses iOS 26 pill thumb at rest and clear Liquid Glass magnifying
   assert.equal(android.tree.root.findAllByType('AppGlass').length, 0);
   assert.equal(android.tree.root.findAllByProps({ testID: 'angle-slider-pill-thumb' }).length, 0);
 });
+
+test('iOS switchers use the system segmented control when the build has @expo/ui', async (t) => {
+  const pressed = [];
+  const loadTabs = ({ expoUI = {}, runtime = true } = {}) => loadStrict('src/components/ui/NativeSegmentedTabs.ios.jsx', {
+    react: React,
+    'react-native': { StyleSheet: { create: (v) => v } },
+    expo: { requireOptionalNativeModule: (name) => (name === 'ExpoUI' ? expoUI : null) },
+    '../../utils/iosGlass': { isIOSLiquidGlassRuntimeSupported: () => runtime },
+    '@expo/ui/swift-ui': { Host: 'Host', Picker: 'Picker', Text: 'SwiftText' },
+    '@expo/ui/swift-ui/modifiers': {
+      pickerStyle: (style) => ({ pickerStyle: style }),
+      tag: (value) => ({ tag: value }),
+      controlSize: (size) => ({ controlSize: size }),
+      accessibilityLabel: (label) => ({ accessibilityLabel: label }),
+    },
+  });
+
+  assert.equal(loadTabs({ expoUI: null }).isNativeSegmentedTabsAvailable(), false, 'an older build without ExpoUI keeps the drawn switcher');
+  assert.equal(loadTabs({ runtime: false }).isNativeSegmentedTabsAvailable(), false);
+  const { default: NativeSegmentedTabs, isNativeSegmentedTabsAvailable } = loadTabs();
+  assert.equal(isNativeSegmentedTabsAvailable(), true);
+
+  const colors = themes.getColors('dark', 'blue');
+  const tabs = [{ id: 0, label: 'All' }, { id: 'unread', label: 'Unread', count: 3, accessibilityLabel: 'Unread, 3' }];
+  let tree;
+  await act(async () => {
+    tree = create(React.createElement(NativeSegmentedTabs, { tabs, activeTab: 0, onTabPress: (id) => pressed.push(id), themeColors: colors, style: { width: 98 } }));
+  });
+  t.after(async () => act(async () => tree.unmount()));
+  const host = tree.root.findByType('Host');
+  assert.equal(host.props.colorScheme, 'dark');
+  assert.deepEqual(host.props.style.at(-1), { width: 98 });
+  const picker = tree.root.findByType('Picker');
+  assert.equal(picker.props.selection, '0');
+  assert.deepEqual(picker.props.modifiers, [{ pickerStyle: 'segmented' }, { controlSize: 'large' }]);
+  const segments = tree.root.findAllByType('SwiftText');
+  assert.deepEqual(segments.map((node) => node.props.children), ['All', 'Unread 3']);
+  assert.deepEqual(segments[1].props.modifiers, [{ tag: 'unread' }, { accessibilityLabel: 'Unread, 3' }]);
+  picker.props.onSelectionChange('unread');
+  picker.props.onSelectionChange('0');
+  picker.props.onSelectionChange('missing');
+  assert.deepEqual(pressed, ['unread', 0], 'the original tab id comes back, number or string');
+
+  await act(async () => tree.update(React.createElement(NativeSegmentedTabs, { tabs, activeTab: 'gone', onTabPress() {}, themeColors: themes.getColors('light', 'blue'), size: 'toolbar' })));
+  assert.equal(tree.root.findByType('Picker').props.selection, null);
+  assert.deepEqual(tree.root.findByType('Picker').props.modifiers[1], { controlSize: 'regular' });
+  assert.equal(tree.root.findByType('Host').props.colorScheme, 'light');
+});

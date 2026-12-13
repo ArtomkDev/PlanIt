@@ -16,7 +16,7 @@ import { useDaySchedule } from "../../../context/DayScheduleProvider";
 import { useAppDialog } from "../../../context/AppDialogContext";
 import themes from "../../../config/themes";
 import { BAR_HEIGHT, getFittedSheetSnapPoints, getSafeBottomPadding, SHEET_HANDLE_HEIGHT } from "../../../config/layoutMetrics";
-import { SPACE, SURFACE, TYPE } from "../../../config/uiTokens";
+import { CONTROL_HEIGHT, SPACE, SURFACE, TYPE } from "../../../config/uiTokens";
 import { SUBJECT_ICONS } from "../../../config/subjectIcons";
 import {
   getContactIconComponent,
@@ -137,6 +137,7 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
   const { height: windowHeight, windowClass, isShort, supportsWideLayout } = useWindowClass();
   const dialogLayout = supportsWideLayout && !isShort && windowClass !== 'compact';
   const splitEditor = dialogLayout && windowClass !== 'medium';
+  const iosSheet = Platform.OS === 'ios' && !dialogLayout;
   const isEditing = Number.isInteger(lesson?.index);
   const editorTitle = t(isEditing ? 'schedule.lesson_editor.edit' : 'schedule.lesson_editor.new_lesson', lang);
 
@@ -381,6 +382,7 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
   const didSyncInitialRouteRef = useRef(false);
 
   const [currentScreen, setCurrentScreen] = useState(initialEditorRouteRef.current.currentScreen);
+  const [changesBarHeight, setChangesBarHeight] = useState(0);
   const mainScrollOffset = useRef(0);
   const screenOpacity = useRef(new Animated.Value(1)).current;
   useEffect(() => {
@@ -1457,12 +1459,15 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
     .map(group => t(group.label, lang));
   const changesSummary = [recurrenceSummary, sharedFields.length
     ? t('schedule.lesson_editor.shared_changes_summary', lang, { fields: sharedFields.join(', ') }) : null].filter(Boolean).join(' · ');
+  const scrollBehindChanges = iosSheet && currentScreen === 'main';
 
   const renderHeader = () => {
     const closesEditor = splitEditor || currentScreen === 'main' || choosingFirstSubject;
     const headerAction = closesEditor
-      ? <CloseButton themeColors={themeColors} onPress={() => requestClose()} showEscHint={dialogLayout} />
-      : <IconButton icon={CaretLeft} iconSize={22} themeColors={themeColors} onPress={handleBack} accessibilityLabel={t('common.back', lang)} />;
+      ? <CloseButton themeColors={themeColors} onPress={() => requestClose()} showEscHint={dialogLayout}
+          size={iosSheet ? CONTROL_HEIGHT.md : undefined} />
+      : <IconButton icon={CaretLeft} iconSize={22} variant={iosSheet ? 'glass' : 'plain'} themeColors={themeColors}
+          onPress={handleBack} accessibilityLabel={t('common.back', lang)} />;
     return (
       <View style={[styles.header, dialogLayout ? styles.dialogHeader : styles.sheetHeader, { borderBottomColor: themeColors.borderColor }]}>
         {!closesEditor && headerAction}
@@ -1548,7 +1553,7 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
                 scrollOffsetRef={mainScrollOffset}
                 split={splitEditor && currentScreen === 'main'}
                 onDelete={deleteClass}
-                changesOverlay={false}
+                changesBarHeight={scrollBehindChanges ? changesBarHeight : 0}
                 themeColors={themeColors}
                 selectedSubjectId={selectedSubjectId}
                 currentSubject={currentSubject}
@@ -1676,6 +1681,7 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
                 onAdd={pickerData.onAdd}
                 themeColors={themeColors}
                 layout={pickerType === 'icon' ? 'grid' : 'list'}
+                groupedSubjects={iosSheet && pickerType === 'subject'}
               />
             )}
 
@@ -1785,12 +1791,14 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
           </Animated.View>
           )}
           </View>
-          <UnsavedChangesBar changes={['input', 'teacherEditor', 'linkEditor', 'gradientEdit'].includes(currentScreen) ? null : changes} alertCount={changesAlerts} themeColors={themeColors}
-            reduceMotion={reduceMotion} inline pinned compact={isShort}
-            summary={isEditing ? changesSummary : placementDay}
-            saveLabel={isEditing ? undefined : t('schedule.lesson_editor.add_class', lang)}
-            saveShortcut={Platform.OS === 'web' ? 'Ctrl+Enter' : undefined}
-            bottomOffset={dialogLayout ? 0 : insets.bottom} />
+          <View pointerEvents="box-none" onLayout={iosSheet ? event => setChangesBarHeight(event.nativeEvent.layout.height) : undefined}>
+            <UnsavedChangesBar changes={['input', 'teacherEditor', 'linkEditor', 'gradientEdit'].includes(currentScreen) ? null : changes} alertCount={changesAlerts} themeColors={themeColors}
+              reduceMotion={reduceMotion} inline pinned scrollBehind={scrollBehindChanges} compact={isShort}
+              summary={isEditing ? changesSummary : placementDay}
+              saveLabel={isEditing ? undefined : t('schedule.lesson_editor.add_class', lang)}
+              saveShortcut={Platform.OS === 'web' ? 'Ctrl+Enter' : undefined}
+              bottomOffset={dialogLayout ? 0 : insets.bottom} />
+          </View>
       </BottomSheet>;
       })()}
 
@@ -1815,9 +1823,10 @@ const styles = StyleSheet.create({
   editorBody: { flex: 1, flexDirection: 'row' },
   editorPane: { flex: 1, minWidth: 0, minHeight: 0 },
   header: { flexDirection: 'row', alignItems: 'center', gap: SPACE.sm, borderBottomWidth: StyleSheet.hairlineWidth },
-  // A sheet's header sits below the drag handle; a dialog's is a bar of its own.
-  // On iOS the form fades under the sheet header instead of ending at a line.
-  sheetHeader: { paddingLeft: SPACE.lg, paddingRight: SPACE.md, paddingBottom: SPACE.sm, ...(Platform.OS === 'ios' && { borderBottomWidth: 0 }) },
+  sheetHeader: {
+    paddingLeft: SPACE.lg, paddingRight: SPACE.md, paddingBottom: SPACE.sm,
+    ...(Platform.OS === 'ios' && { borderBottomWidth: 0, paddingRight: SPACE.lg }),
+  },
   dialogHeader: { minHeight: BAR_HEIGHT, paddingVertical: SPACE.sm, paddingHorizontal: SPACE.lg },
   headerText: { flex: 1, minWidth: 0 },
   headerTitle: TYPE.title,

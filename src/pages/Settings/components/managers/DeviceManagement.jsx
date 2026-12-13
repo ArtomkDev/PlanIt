@@ -14,7 +14,7 @@ import AppButton from "../../../../components/ui/AppButton";
 import IconButton from "../../../../components/ui/IconButton";
 import MorphingLoader from "../../../../components/ui/MorphingLoader";
 import SectionLabel from "../../../../components/ui/SectionLabel";
-import { formatDeviceActivity, getDeviceActivity, getDevicePresentation } from "./devicePresentation";
+import { formatDeviceActivity, getDeviceActivity, getDevicePresentation } from "../../../../utils/devicePresentation";
 
 export default function DeviceManager() {
   const { user, lang } = useScheduleData();
@@ -60,7 +60,7 @@ export default function DeviceManager() {
         setDevices(snap.docs.map((doc) => ({ ...doc.data(), id: doc.id }))
           .filter((device) => (device.status || "active") === "active"));
         setLoading(false);
-        setError(null);
+        setError((previous) => previous === "load_error" ? null : previous);
       }, fail);
     }).catch(fail);
     return () => {
@@ -78,11 +78,18 @@ export default function DeviceManager() {
       if (device) {
         await removeDevice(user.uid, device.id);
       } else {
-        await setData((data) => data, { persistLocally: true });
+        try {
+          await setData((data) => data, { persistLocally: true });
+        } catch {
+          setError("logout_save_error");
+          return;
+        }
         await revokeAllDeviceSessions(user.uid);
       }
-    } catch {
-      setError("logout_error");
+    } catch (error) {
+      if (error?.code === "device/service-unavailable") setError("logout_unavailable");
+      else if (error?.code === "device/sign-in-required") setError("logout_sign_in_required");
+      else setError("logout_error");
     } finally {
       busy.current = false;
       setPending(null);
@@ -93,7 +100,7 @@ export default function DeviceManager() {
     const confirmed = await dialog.confirm({
       title: label("logout"),
       message: device
-        ? label("logout_confirm", { device: getDevicePresentation(device, lang).title })
+        ? label("logout_confirm", { device: device.title })
         : label("logout_all_confirm"),
       confirmLabel: label("logout"),
       destructive: true,
@@ -101,13 +108,29 @@ export default function DeviceManager() {
     if (confirmed) signOutDevice(device);
   }
 
-  const current = devices.find((device) => device.id === currentDeviceId);
+  const titles = new Map();
+  const sessions = devices.map((device) => {
+    const presentation = getDevicePresentation(device, lang);
+    if (!titles.has(presentation.title)) titles.set(presentation.title, []);
+    titles.get(presentation.title).push(device.id);
+    return { ...device, ...presentation };
+  });
+  for (const session of sessions) {
+    const ids = titles.get(session.title);
+    if (ids.length === 1) continue;
+    const code = session.id.slice(-6);
+    const matches = ids.filter((id) => id.endsWith(code));
+    const suffix = matches.length === 1 ? ` #${code}` : ` #${code}-${matches.sort().indexOf(session.id) + 1}`;
+    session.title += suffix;
+    session.client += suffix;
+  }
+  const current = sessions.find((device) => device.id === currentDeviceId);
   const { split } = useSettingsPresentation();
-  const others = devices.filter((device) => device.id !== currentDeviceId)
+  const others = sessions.filter((device) => device.id !== currentDeviceId)
     .sort((a, b) => getDeviceActivity(b) - getDeviceActivity(a));
 
   function renderDevice(device, index) {
-    const { title, mobile } = getDevicePresentation(device, lang);
+    const { title, mobile, platform, client } = device;
     const Icon = mobile ? DeviceMobile : Monitor;
     const isCurrent = device.id === currentDeviceId;
     const ip = device.lastIpAddress;
@@ -125,7 +148,6 @@ export default function DeviceManager() {
     );
     const activity = isCurrent ? label("this_device") : label("last_active", { time: formatDeviceActivity(device, lang, now) });
     if (split) {
-      const [platform, client] = title.split(" · ");
       return (
         <View key={device.id} accessibilityRole="row" style={[styles.tableRow, { borderTopColor: colors.borderColor }]}>
           <View accessibilityRole="cell" style={styles.deviceCell}>

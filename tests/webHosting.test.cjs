@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const fs = require('node:fs');
+const { createHash } = require('node:crypto');
 const vm = require('node:vm');
 const babel = require('@babel/core');
 const { getStateFromPath, getPathFromState } = require('@react-navigation/core');
@@ -130,6 +131,31 @@ test('SPA routes accept nested navigation but exclude missing assets and reserve
   }
   for (const path of ['/assets/missing.png', '/assets/missing', '/_expo/static/js/web/missing.js', '/MainLayout/missing.css', '/favicon.ico', '/__/auth/handler', '/__/firebase/init.json']) {
     assert.equal(rewrites(path), false, path);
+  }
+});
+
+test('Hosting restricts app scripts and prevents caching account and sharing links', () => {
+  const customHeaders = path => Object.fromEntries(hosting.headers
+    .filter(rule => rule.source === '**' || (rule.regex && new RegExp(rule.regex).test(path)))
+    .flatMap(rule => rule.headers.map(({ key, value }) => [key, value])));
+
+  const html = fs.readFileSync(require.resolve('../public/index.html'), 'utf8');
+  const inlineScript = html.match(/<script>([\s\S]*?)<\/script>/)[1].replace(/\r\n?/g, '\n');
+  const hash = createHash('sha256').update(inlineScript).digest('base64');
+  const sensitive = ['/auth', '/auth/', '/password-reset', '/password-reset/', '/share/SHARE123', '/share/SHARE123/'];
+  for (const path of ['/', '/index.html', '/settings/account/password', '/tasks', ...sensitive]) {
+    const headers = customHeaders(path);
+    assert.equal(headers['Strict-Transport-Security'], 'max-age=31536000');
+    const directives = headers['Content-Security-Policy'].split('; ');
+    assert.deepEqual(directives, [
+      "frame-ancestors 'none'", "base-uri 'none'", "object-src 'none'", "form-action 'self'",
+      `script-src 'self' 'sha256-${hash}' https://apis.google.com https://www.google.com/recaptcha/ https://www.gstatic.com/recaptcha/ https://www.googletagmanager.com/gtag/js`,
+      'upgrade-insecure-requests',
+    ], path);
+    assert.equal(headers['Cache-Control'], sensitive.includes(path) ? 'no-store' : 'no-cache', path);
+  }
+  for (const path of ['/__/auth/iframe', '/__/auth/handler', '/_expo/static/js/web/app.js']) {
+    assert.equal(customHeaders(path)['Content-Security-Policy'], undefined, path);
   }
 });
 

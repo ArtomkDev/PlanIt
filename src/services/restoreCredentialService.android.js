@@ -22,10 +22,9 @@ const runCredentialOperation = (run) => {
   return operation;
 };
 
-const createRestoreCredentialError = (code, { rejected = false } = {}) => {
+const createRestoreCredentialError = (code) => {
   const error = new Error(code);
   error.code = 'restore-credentials/' + code;
-  error.rejected = rejected;
   return error;
 };
 
@@ -57,14 +56,12 @@ const requestRestoreCredentials = async (body, user = null) => {
     clearTimeout(timeoutId);
   }
 
-  const result = await response.json().catch(() => ({}));
+  const result = await response.json().catch(() => null);
   if (!response.ok) {
-    const code = typeof result.error === 'string' ? result.error.replaceAll('_', '-') : 'request-failed';
-    // Client errors are final for this key; server errors and throttling are retried later.
-    throw createRestoreCredentialError(code, {
-      rejected: response.status >= 400 && response.status < 500 && response.status !== 429,
-    });
+    const code = typeof result?.error === 'string' ? result.error.replaceAll('_', '-') : `http-${response.status}`;
+    throw createRestoreCredentialError(code);
   }
+  if (!result) throw createRestoreCredentialError('invalid-response');
   return result;
 };
 
@@ -168,7 +165,12 @@ const restoreSignInFromCredential = async () => {
     return true;
   } catch (error) {
     setManualLogin(false);
-    if (error?.rejected) {
+    // Keep the key when the request fails before the server can make a decision about it.
+    if ([
+      'restore-credentials/restore-credential-unknown',
+      'restore-credentials/restore-credential-invalid',
+      'restore-credentials/user-disabled',
+    ].includes(error?.code)) {
       await writeState({});
       await RestoreCredentials.clear().catch(() => {});
     }

@@ -9,7 +9,7 @@ import {
   verifyRegistrationResponse,
 } from '@simplewebauthn/server';
 
-import { getClientIp } from './httpUtils.js';
+import { getClientIp, guardAccountRequest, hasValidSessionTime } from './httpUtils.js';
 import website from './website.generated.cjs';
 
 const RP_ID = new URL(website.WEBSITE_URL).hostname;
@@ -53,7 +53,10 @@ const getBearerIdentity = async (request, { allowExpiredAuthAge = false } = {}) 
   } catch {
     throw new RestoreCredentialError(401, 'invalid_firebase_token');
   }
-  if (!identity.email_verified || !Number.isInteger(identity.auth_time)) {
+  if (!hasValidSessionTime(identity)) {
+    throw new RestoreCredentialError(401, 'invalid_firebase_token');
+  }
+  if (!identity.email_verified) {
     throw new RestoreCredentialError(403, 'verified_email_required');
   }
   const authAge = Math.floor(Date.now() / 1000) - identity.auth_time;
@@ -397,19 +400,8 @@ export const restoreCredentials = onRequest(
     memory: '256MiB',
     maxInstances: 10,
   },
-  async (request, response) => {
-    response.set('Cache-Control', 'no-store');
-    response.set('Content-Type', 'application/json; charset=utf-8');
-    if (request.method !== 'POST') {
-      response.set('Allow', 'POST');
-      response.status(405).json({ error: 'method_not_allowed' });
-      return;
-    }
-
+  guardAccountRequest(async (request, response) => {
     try {
-      if (request.rawBody?.length > MAX_REQUEST_BYTES) {
-        throw new RestoreCredentialError(413, 'request_too_large');
-      }
       const action = request.body?.action;
       let result;
       if (action === 'registrationOptions') {
@@ -449,5 +441,5 @@ export const restoreCredentials = onRequest(
         error: isPublicError ? error.publicCode : 'internal_error',
       });
     }
-  },
+  }, { maxBytes: MAX_REQUEST_BYTES, burst: 40 }),
 );

@@ -1,6 +1,7 @@
 import React from "react";
 import SelectionButton from '../../../components/ui/SelectionButton';
 import {
+  Platform,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -124,6 +125,28 @@ export default function SchedulePickerSheet({
   const snapPoints = popover ? [Math.min(height * 0.72, 560)] : phoneSizing.snapPoints;
   const initialSnapIndex = popover ? 0 : phoneSizing.initialSnapIndex;
 
+  // On iOS the header floats over the list like the other sheets, and the list scrolls beneath it.
+  const floatHeader = Platform.OS === "ios" && !popover;
+  const sheetHeader = popover ? null : (
+    <View style={styles.header}>
+      <View style={styles.headerCopy}>
+        <Text style={[styles.title, { color: themeColors.textColor }]}>
+          {t(titleKey, lang)}
+        </Text>
+        <Text style={[styles.subtitle, { color: themeColors.textColor2 }]}>
+          {t(subtitleKey, lang)}
+        </Text>
+      </View>
+
+      <CloseButton
+        themeColors={themeColors}
+        accessibilityLabel={t("common.close", lang)}
+        onPress={handleClose}
+        style={styles.closeButton}
+      />
+    </View>
+  );
+
   return (
     <BottomSheet
       visible={visible}
@@ -140,26 +163,13 @@ export default function SchedulePickerSheet({
       closeAccessibilityLabel={t("common.close", lang)}
       testID={testID}
       contentStyle={popover ? styles.popoverContent : styles.sheetContent}
+      header={floatHeader ? <View style={styles.floatingHeader}>{sheetHeader}</View> : undefined}
+      floatingHeader={floatHeader}
     >
-          {!popover && <View style={styles.header}>
-            <View style={styles.headerCopy}>
-              <Text style={[styles.title, { color: themeColors.textColor }]}>
-                {t(titleKey, lang)}
-              </Text>
-              <Text style={[styles.subtitle, { color: themeColors.textColor2 }]}>
-                {t(subtitleKey, lang)}
-              </Text>
-            </View>
-
-            <CloseButton
-              themeColors={themeColors}
-              accessibilityLabel={t("common.close", lang)}
-              onPress={handleClose}
-              style={styles.closeButton}
-            />
-          </View>}
+          {!floatHeader && sheetHeader}
 
           <SheetScrollView
+            underHeader={floatHeader}
             style={styles.list}
             contentContainerStyle={popover ? styles.popoverList : [styles.listContent, { paddingBottom: scrollBottomPadding }]}
             showsVerticalScrollIndicator={false}
@@ -348,6 +358,9 @@ const styles = StyleSheet.create({
   },
   popoverContent: {
     padding: 6,
+  },
+  floatingHeader: {
+    paddingHorizontal: 16,
   },
   header: {
     flexDirection: "row",

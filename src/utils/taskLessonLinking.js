@@ -400,10 +400,14 @@ export const refreshTaskLessonRef = (schedule, task) => (
   updateTaskLessonRef(schedule, task, resolveOccurrenceFromLessonRef(schedule, task?.lessonRef))
 );
 
+export const createTaskLessonRefresher = (schedule) => {
+  const resolve = createLessonRefResolver(schedule);
+  return task => updateTaskLessonRef(schedule, task, resolve(task?.lessonRef));
+};
+
 export const refreshScheduleTaskRefs = (schedule) => {
   if (!Array.isArray(schedule?.tasks)) return schedule;
-  const resolve = createLessonRefResolver(schedule);
-  const tasks = schedule.tasks.map(task => updateTaskLessonRef(schedule, task, resolve(task?.lessonRef)));
+  const tasks = schedule.tasks.map(createTaskLessonRefresher(schedule));
   return tasks.every((task, index) => task === schedule.tasks[index]) ? schedule : { ...schedule, tasks };
 };
 

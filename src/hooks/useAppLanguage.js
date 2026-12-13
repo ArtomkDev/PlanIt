@@ -3,6 +3,8 @@ import { getDevicePrefs } from '../utils/storage';
 import * as Localization from 'expo-localization';
 import { normalizeLanguage } from '../utils/i18n';
 
+const UKRAINIAN_DEVICE_LANGUAGES = new Set(['uk', 'ru']);
+
 export default function useAppLanguage(globalLanguage, deviceLanguage) {
   const [lang, setLang] = useState('en');
   const [isLangLoading, setIsLangLoading] = useState(true);
@@ -40,7 +42,7 @@ export default function useAppLanguage(globalLanguage, deviceLanguage) {
         const deviceLang = locales?.[0]?.languageCode?.toLowerCase() || '';
 
         if (isMounted) {
-          setLang(normalizeLanguage(deviceLang));
+          setLang(UKRAINIAN_DEVICE_LANGUAGES.has(deviceLang) ? 'uk' : 'en');
           setIsLangLoading(false);
         }
       } catch (error) {

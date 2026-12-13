@@ -319,6 +319,7 @@ function LessonCatalogueScreen({
 
   return (
     <SheetScrollView
+      underHeader
       contentContainerStyle={styles.lessonPickerContent}
       keyboardShouldPersistTaps="handled"
       showsVerticalScrollIndicator={false}
@@ -1561,6 +1562,7 @@ export default function TaskEditor({
       enabled={Platform.OS === "ios" && presentation === "panel"}
     >
       <SheetScrollView
+        underHeader
         contentContainerStyle={styles.scrollContent}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
@@ -1851,6 +1853,7 @@ export default function TaskEditor({
         backgroundColor={themeColors.backgroundColor}
         handleColor={themeColors.borderColor}
         header={renderHeader()}
+        floatingHeader={Platform.OS === "ios"}
         enableContentPanningGesture={false}
         accessibilityLabel={getScreenTitle()}
         closeAccessibilityLabel={t("common.close", lang)}
@@ -1873,7 +1876,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     paddingHorizontal: 16,
     paddingBottom: 15,
-    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomWidth: Platform.OS === "ios" ? 0 : StyleSheet.hairlineWidth,
   },
   headerTitle: {
     fontSize: 17,

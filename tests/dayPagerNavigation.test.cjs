@@ -276,10 +276,13 @@ const mountPager = async (initialDay = 7, reducedMotion = false, initialLayout =
   };
 };
 
-const compileWeekStrip = (runtime) => {
+const compileWeekStrip = (runtime, { os = 'web', dimensions = { fontScale: 1 } } = {}) => {
   const colors = { backgroundColor: '#fff', backgroundColor2: '#eee', accentColor: '#00f', textOnAccent: '#fff' };
   return compile('src/pages/Schedule/components/WeekStrip.jsx', {
-    'react-native': { Platform: { OS: 'web' }, View: 'View', Text: 'Text', TouchableOpacity: 'Button', StyleSheet: { create: (x) => x, absoluteFill: {} } },
+    'react-native': {
+      Platform: { OS: os }, View: 'View', Text: 'Text', TouchableOpacity: 'Button',
+      StyleSheet: { create: (x) => x, absoluteFill: {} }, useWindowDimensions: () => dimensions,
+    },
     'react-native-reanimated': { ...runtime.reanimated, default: { View: 'AnimatedView', Text: 'AnimatedText' }, interpolateColor: (amount, range, colors) => amount >= 1 ? colors[1] : colors[0] },
     'react-native-gesture-handler': { Gesture: runtime.Gesture, GestureDetector: 'GestureDetector' },
     '../../../config/themes': { __esModule: true, default: { getColors: () => colors } },
@@ -292,6 +295,33 @@ const compileWeekStrip = (runtime) => {
     '../dayNavigation': model,
   }).default;
 };
+
+test('the iOS week strip resizes with Dynamic Type while retaining all seven day controls', async () => {
+  const runtime = createRuntime();
+  const dimensions = { fontScale: 1 };
+  const WeekStrip = compileWeekStrip(runtime, { os: 'ios', dimensions });
+  const selected = [];
+  const makeStrip = () => React.createElement(WeekStrip, { currentDate: day(7), onSelectDate: value => selected.push(value) });
+  let renderer;
+  await act(async () => { renderer = create(makeStrip()); });
+  const height = style => Object.assign({}, ...style.filter(Boolean)).height;
+  const viewport = () => renderer.root.findAllByType('View').find(node => node.props.onLayout);
+  const activeRow = () => renderer.root.findByProps({ 'aria-hidden': false });
+  try {
+    assert.equal(height(viewport().props.style), 44);
+    dimensions.fontScale = 2;
+    await act(async () => renderer.update(makeStrip()));
+    assert.ok(height(viewport().props.style) > 56);
+    assert.equal(height(activeRow().props.style), height(viewport().props.style));
+    const buttons = activeRow().findAllByType('Button');
+    assert.equal(buttons.length, 7);
+    assert.ok(buttons.every(button => height(button.props.style) === '100%'));
+    assert.equal(buttons[0].props.accessibilityLabel, 'Monday, September 7');
+    assert.ok(activeRow().findAllByType('AnimatedText').every(({ props }) => props.maxFontSizeMultiplier === 0 && props.adjustsFontSizeToFit));
+    await act(async () => buttons[2].props.onPress());
+    assert.equal(model.getCalendarDayKey(selected[0]), '2026-09-09');
+  } finally { await act(async () => renderer.unmount()); }
+});
 
 test('week strip follows live days and animates week gestures and distant jumps', async () => {
   const runtime = createRuntime();

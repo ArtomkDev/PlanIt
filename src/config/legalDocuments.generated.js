@@ -32,7 +32,7 @@ export const LEGAL_DOCUMENTS = {
         "blocks": [
           {
             "type": "bullet",
-            "text": "Guest schedules are kept on the device and are not uploaded to PlanIt's account database. Native advertising/analytics, crash reporting, update, and basic network services may still process technical data. Optional web Firebase Analytics remains off until the browser user accepts it; the PlanIt website at planitflow.com asks for this choice separately."
+            "text": "Guest schedules are kept on the device and are not uploaded to PlanIt's account database. Native analytics, crash reporting, updates, Android advertising, and basic network services may still process technical data. Optional web Firebase Analytics remains off until the browser user accepts it; the PlanIt website at planitflow.com asks for this choice separately."
           },
           {
             "type": "bullet",
@@ -40,7 +40,7 @@ export const LEGAL_DOCUMENTS = {
           },
           {
             "type": "bullet",
-            "text": "Native builds request non-personalized ads only after Google's User Messaging Platform reports that an ad request is permitted. Google may still use device or advertising identifiers for purposes such as frequency capping, fraud prevention, and aggregated reporting."
+            "text": "AdMob banners are available only on Android. The Android app requests non-personalized ads after Google's User Messaging Platform permits the request. Google may still use device or advertising identifiers for purposes such as frequency capping, fraud prevention, and aggregated reporting."
           },
           {
             "type": "bullet",
@@ -212,7 +212,7 @@ export const LEGAL_DOCUMENTS = {
           },
           {
             "type": "paragraph",
-            "text": "Guest Mode does not disable native advertising, native Firebase Analytics, Firebase Crashlytics, EAS Updates, hosting logs, or basic network processing. On the web, Firebase Analytics is not initialized unless the browser user has accepted analytics through PlanIt's cookie controls. Some services generate installation or device identifiers even without a PlanIt account."
+            "text": "Guest Mode does not disable Android advertising, native Firebase Analytics, Firebase Crashlytics, EAS Updates, hosting logs, or basic network processing. On the web, Firebase Analytics is not initialized unless the browser user has accepted analytics through PlanIt's cookie controls. Some services generate installation or device identifiers even without a PlanIt account."
           }
         ]
       },
@@ -279,7 +279,7 @@ export const LEGAL_DOCUMENTS = {
           },
           {
             "type": "paragraph",
-            "text": "We do not exchange personal information for money. Advertising SDK disclosures may nevertheless be treated as a “sale,” “sharing,” or targeted-advertising activity under some laws; the current app requests non-personalized ads and does not use PlanIt schedule content to personalize ads."
+            "text": "We do not exchange personal information for money. Advertising SDK disclosures may nevertheless be treated as a “sale,” “sharing,” or targeted-advertising activity under some laws; the Android app requests non-personalized ads and does not use PlanIt schedule content to personalize ads."
           }
         ]
       },
@@ -293,11 +293,11 @@ export const LEGAL_DOCUMENTS = {
           },
           {
             "type": "paragraph",
-            "text": "The current native banner implementation requests non-personalized ads. Such ads are contextual rather than based on past behavior, but Google states that cookies or mobile advertising identifiers may still be used for frequency capping and aggregated reporting, and IP-derived coarse location may affect ad delivery. Device and regional privacy signals may further limit processing."
+            "text": "PlanIt requests non-personalized banner ads only on Android. Such ads are contextual rather than based on past behavior, but Google states that cookies or mobile advertising identifiers may still be used for frequency capping and aggregated reporting, and IP-derived coarse location may affect ad delivery. Device and regional privacy signals may further limit processing."
           },
           {
             "type": "paragraph",
-            "text": "A non-personalized-ad request is not itself a consent mechanism. On each native app launch, PlanIt asks Google's User Messaging Platform to refresh the applicable advertising privacy requirements and to present a Google-rendered message when required. The Mobile Ads SDK and banner request remain disabled unless the platform reports that ads may be requested. App measurement is delayed until that process is complete."
+            "text": "A non-personalized-ad request is not itself a consent mechanism. On each Android app launch, PlanIt asks Google's User Messaging Platform to refresh the applicable advertising privacy requirements and to present a Google-rendered message when required. The Mobile Ads SDK and banner request remain disabled unless the platform reports that ads may be requested. App measurement is delayed until that process is complete."
           },
           {
             "type": "paragraph",
@@ -632,7 +632,7 @@ export const LEGAL_DOCUMENTS = {
           },
           {
             "type": "paragraph",
-            "text": "Guest Mode stores schedule content locally and does not provide cloud account synchronization. Clearing browser/app storage, uninstalling the app, device loss, operating-system cleanup, or storage corruption may permanently remove guest data. Technical services such as native advertising, analytics, crash reporting, app updates, and hosting may still operate as described in the Privacy Policy."
+            "text": "Guest Mode stores schedule content locally and does not provide cloud account synchronization. Clearing browser/app storage, uninstalling the app, device loss, operating-system cleanup, or storage corruption may permanently remove guest data. Technical services such as Android advertising, analytics, crash reporting, app updates, and hosting may still operate as described in the Privacy Policy."
           },
           {
             "type": "subheading",
@@ -2260,7 +2260,7 @@ export const LEGAL_DOCUMENTS_UK = {
     "effectiveDate": "2026-11-07",
     "effectiveDateDisplay": "7 листопада 2026 року",
     "version": "2.4",
-    "translationSourceHash": "8ce95bd876f9039717e4afe599b876518cf6d3c81155bebc5cd5e4d7ec885ca3",
+    "translationSourceHash": "e06cf8f099e4e9c9c48c968851dda35eaadf00b4563fc7b164436b67f43a0dff",
     "type": "privacy",
     "effectiveDateLine": "Дата набрання чинності та останнього оновлення: 7 листопада 2026 року",
     "sourceFile": "content/legal/uk/privacy.mdx",
@@ -2271,7 +2271,7 @@ export const LEGAL_DOCUMENTS_UK = {
         "blocks": [
           {
             "type": "bullet",
-            "text": "Гостьові розклади зберігаються на пристрої та не завантажуються до бази облікових записів PlanIt. Нативна реклама й аналітика, звіти про збої, оновлення та базові мережеві сервіси все одно можуть обробляти технічні дані. Необов’язкова вебверсія Firebase Analytics залишається вимкненою, доки користувач браузера не погодиться на неї; сайт PlanIt planitflow.com запитує цей вибір окремо."
+            "text": "Гостьові розклади зберігаються на пристрої та не завантажуються до бази облікових записів PlanIt. Аналітика, звіти про збої, оновлення, реклама на Android і базові мережеві сервіси все одно можуть обробляти технічні дані. Необов’язкова вебверсія Firebase Analytics залишається вимкненою, доки користувач браузера не погодиться на неї; сайт PlanIt planitflow.com запитує цей вибір окремо."
           },
           {
             "type": "bullet",
@@ -2279,7 +2279,7 @@ export const LEGAL_DOCUMENTS_UK = {
           },
           {
             "type": "bullet",
-            "text": "Нативні збірки запитують неперсоналізовану рекламу лише після того, як Google User Messaging Platform повідомить, що запит реклами дозволено. Google усе одно може використовувати ідентифікатори пристрою чи рекламні ідентифікатори, зокрема для обмеження частоти показів, запобігання шахрайству й агрегованої звітності."
+            "text": "Рекламні банери AdMob є лише на Android. Застосунок для Android запитує неперсоналізовану рекламу після дозволу Google User Messaging Platform. Google може використовувати ідентифікатори пристрою чи рекламні ідентифікатори, зокрема для обмеження частоти показів, запобігання шахрайству й агрегованої звітності."
           },
           {
             "type": "bullet",
@@ -2451,7 +2451,7 @@ export const LEGAL_DOCUMENTS_UK = {
           },
           {
             "type": "paragraph",
-            "text": "Гостьовий режим не вимикає нативну рекламу, нативну Firebase Analytics, Firebase Crashlytics, EAS Updates, журнали хостингу чи базову мережеву обробку. У вебверсії Firebase Analytics не ініціалізується без згоди користувача через налаштування cookies PlanIt. Деякі сервіси створюють ідентифікатори інсталяції або пристрою навіть без облікового запису PlanIt."
+            "text": "Гостьовий режим не вимикає рекламу на Android, нативну Firebase Analytics, Firebase Crashlytics, EAS Updates, журнали хостингу чи базову мережеву обробку. У вебверсії Firebase Analytics не ініціалізується без згоди користувача через налаштування cookies PlanIt. Деякі сервіси створюють ідентифікатори інсталяції або пристрою навіть без облікового запису PlanIt."
           }
         ]
       },
@@ -2518,7 +2518,7 @@ export const LEGAL_DOCUMENTS_UK = {
           },
           {
             "type": "paragraph",
-            "text": "Ми не обмінюємо персональну інформацію на гроші. Водночас розкриття через рекламні SDK за деякими законами може вважатися «продажем», «поширенням» або діяльністю з таргетованої реклами; поточний застосунок запитує неперсоналізовану рекламу й не використовує вміст розкладу PlanIt для її персоналізації."
+            "text": "Ми не обмінюємо персональну інформацію на гроші. Водночас розкриття через рекламні SDK за деякими законами може вважатися «продажем», «поширенням» або діяльністю з таргетованої реклами; застосунок для Android запитує неперсоналізовану рекламу й не використовує вміст розкладу PlanIt для її персоналізації."
           }
         ]
       },
@@ -2532,11 +2532,11 @@ export const LEGAL_DOCUMENTS_UK = {
           },
           {
             "type": "paragraph",
-            "text": "Поточна реалізація нативних банерів запитує неперсоналізовану рекламу. Вона залежить від контексту, а не минулої поведінки, проте Google зазначає, що cookies або мобільні рекламні ідентифікатори можуть використовуватися для обмеження частоти показів і агрегованої звітності, а приблизне місцезнаходження за IP може впливати на доставку реклами. Сигнали конфіденційності пристрою й регіону можуть додатково обмежувати обробку."
+            "text": "PlanIt запитує неперсоналізовані рекламні банери лише на Android. Така реклама залежить від контексту. Google зазначає, що cookies або мобільні рекламні ідентифікатори можуть використовуватися для обмеження частоти показів і агрегованої звітності, а приблизне місцезнаходження за IP може впливати на доставку реклами. Сигнали конфіденційності пристрою й регіону можуть додатково обмежувати обробку."
           },
           {
             "type": "paragraph",
-            "text": "Запит неперсоналізованої реклами сам по собі не є механізмом отримання згоди. Під час кожного запуску нативного застосунку PlanIt просить Google User Messaging Platform оновити застосовні вимоги щодо конфіденційності реклами та за потреби показати повідомлення, сформоване Google. Mobile Ads SDK і запит банера залишаються вимкненими, доки платформа не повідомить, що рекламу можна запитувати. Вимірювання показників застосунку відкладається до завершення цієї процедури."
+            "text": "Запит неперсоналізованої реклами сам по собі не є механізмом отримання згоди. Під час кожного запуску на Android PlanIt просить Google User Messaging Platform оновити застосовні вимоги щодо конфіденційності реклами та за потреби показати повідомлення, сформоване Google. Mobile Ads SDK і запит банера залишаються вимкненими, доки платформа не повідомить, що рекламу можна запитувати. Вимірювання показників застосунку відкладається до завершення цієї процедури."
           },
           {
             "type": "paragraph",
@@ -2799,7 +2799,7 @@ export const LEGAL_DOCUMENTS_UK = {
     "effectiveDate": "2026-08-30",
     "effectiveDateDisplay": "30 серпня 2026 року",
     "version": "2.4",
-    "translationSourceHash": "48f4cecdc83cb28efffd93f22f336300c1aaa85e2d9abdf36f9812090fefa95a",
+    "translationSourceHash": "f6898551cc158e6a7c2091d875dbb0001fc9f72800e5539f79c6e8a4942a76ca",
     "type": "terms",
     "effectiveDateLine": "Дата набрання чинності та останнього оновлення: 30 серпня 2026 року",
     "sourceFile": "content/legal/uk/terms.mdx",
@@ -2872,7 +2872,7 @@ export const LEGAL_DOCUMENTS_UK = {
           },
           {
             "type": "paragraph",
-            "text": "Гостьовий режим зберігає вміст розкладу локально та не забезпечує хмарної синхронізації облікового запису. Очищення сховища браузера чи застосунку, видалення застосунку, втрата пристрою, очищення операційною системою або пошкодження сховища можуть безповоротно видалити гостьові дані. Технічні служби, зокрема нативна реклама, аналітика, звіти про збої, оновлення й хостинг, можуть продовжувати працювати відповідно до Політики конфіденційності."
+            "text": "Гостьовий режим зберігає вміст розкладу локально та не забезпечує хмарної синхронізації облікового запису. Очищення сховища браузера чи застосунку, видалення застосунку, втрата пристрою, очищення операційною системою або пошкодження сховища можуть безповоротно видалити гостьові дані. Технічні служби, зокрема реклама на Android, аналітика, звіти про збої, оновлення й хостинг, можуть продовжувати працювати відповідно до Політики конфіденційності."
           },
           {
             "type": "subheading",

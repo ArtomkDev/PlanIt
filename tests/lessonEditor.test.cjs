@@ -57,7 +57,7 @@ const mocks = {
   '../../../../../components/ui/SettingsKit/SettingsGroup': props => React.createElement('Group', {}, React.createElement('Text', { accessibilityRole: 'header' }, props.title), props.headerRight, props.children),
   '../../../utils/haptics': { triggerHaptic() {} },
   '../../../../../components/ui/GradientBackground': 'Gradient',
-  '../../../../../components/ui/EdgeGradientScrim': 'Scrim',
+  '../../../../../components/ui/EdgeGradientScrim': { __esModule: true, default: 'Scrim', HEADER_FADE_EXTENT: 48 },
   '../../../../../components/attachments/AttachmentManager': 'Attachments',
   '../../../../../config/subjectIcons': { getIconComponent: () => 'SubjectIcon' },
   '../../../../../hooks/useNotificationAccess': () => ({ enableNotifications: async () => true }),

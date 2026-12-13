@@ -292,7 +292,7 @@ async function mountSchedule(t, initialData = {}, initialIntent, {
       return React.createElement('Pager', props);
     }), './components/DaySchedule': 'Day',
     './components/LessonViewer': 'Viewer', '../../components/ui/AppBlur': 'Blur',
-    '../../components/ui/EdgeGradientScrim': 'EdgeGradientScrim',
+    '../../components/ui/EdgeGradientScrim': { __esModule: true, default: 'EdgeGradientScrim', HEADER_FADE_EXTENT: 48 },
     '../../components/ui/FloatingActionButton': 'FloatingActionButton',
     '../../navigation/navigationMetrics': { usesFloatingBottomNavigation: () => false },
     '../../components/CalendarSheet/CalendarSheet': { __esModule: true, default: () => { calendarRenders++; return React.createElement('Calendar'); } },
@@ -732,7 +732,7 @@ async function mountNavigator(t, platform = 'android', { placement = 'bottom' } 
   const environment = {
     insets: { top: 24, bottom: 20, left: 0, right: 0 },
     colors: { backgroundColor: '#111', backgroundColorTabNavigator: '#222' },
-    placement,
+    placement, navigationStyle: 'classic', pendingTaskCount: 2, isPreferencesLoaded: false,
     windowClass: placement === 'bottom' ? 'compact' : 'large',
     reduceMotion: false,
   };
@@ -776,7 +776,7 @@ async function mountNavigator(t, platform = 'android', { placement = 'bottom' } 
     '../context/NotificationDrawerContext': { NotificationDrawerProvider: 'Drawer' },
     '../context/TaskScheduleFilterContext': {
       TaskScheduleFilterProvider: ({ children }) => children,
-      useTaskScheduleFilter: () => ({ pendingTaskCount: 2 }),
+      useTaskScheduleFilter: () => environment,
     },
     '../context/ScheduleDateContext': { ScheduleDateProvider: ({ children }) => children },
     '../components/ui/MorphingLoader': 'Loader', './PlanItTabBar': 'Bar', './PlanItSidebar': 'Sidebar',
@@ -784,7 +784,7 @@ async function mountNavigator(t, platform = 'android', { placement = 'bottom' } 
     '../components/ui/Popover': 'Popover',
     '../hooks/useNavigationPlacement': { __esModule: true, default: () => environment.placement },
     '../hooks/useWindowClass': { __esModule: true, default: () => ({ supportsWideLayout: environment.placement !== 'bottom', windowClass: environment.windowClass }) },
-    './navigationMetrics': { resolveNavigationStyle: () => 'classic', LIQUID_GLASS_NAVIGATION_STYLE: 'liquid-glass' },
+    './navigationMetrics': { resolveNavigationStyle: () => environment.navigationStyle, LIQUID_GLASS_NAVIGATION_STYLE: 'liquid-glass' },
     '../config/layoutMetrics': layoutMetrics,
     '../utils/i18n': { t: key => key }, '../utils/haptics': { triggerHaptic() {} },
     '../pages/Schedule/Schedule': 'Schedule',
@@ -884,6 +884,18 @@ test('notification drawer hides banners until its closing animation finishes, in
 const tabOptions = (navigator, name = 'ScheduleTab') => navigator.props.screenOptions({
   route: { name },
   navigation: { getState: () => ({ index: 0, routes: [{ key: 'schedule', name: 'ScheduleTab' }], history: [] }) },
+});
+
+test('native iOS prepares pending tasks in the background only once saved filters are ready', async t => {
+  const { tabs, update } = await mountNavigator(t, 'ios');
+  await update({ navigationStyle: 'liquid-glass' });
+  const taskTab = () => tabs.root.findAllByType('NativeTab').find(tab => tab.props.name === 'TasksTab');
+  assert.equal(taskTab().props.options.lazy, true);
+  await update({ isPreferencesLoaded: true });
+  assert.equal(taskTab().props.options.lazy, false);
+  await update({ pendingTaskCount: 0 });
+  assert.equal(taskTab().props.options.lazy, true);
+  assert.equal(tabs.root.findByType('NativeTabs').props.screenOptions.lazy, true);
 });
 
 test('hidden tabs detach without freezing while settings screens stay live under pushed pages', async t => {

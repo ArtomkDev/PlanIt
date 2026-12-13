@@ -265,8 +265,10 @@ export default function ShareScheduleModal({ visible, onClose, scheduleToShare, 
   const showShareAction = !generatedCode && (method === "document" || !!user?.uid);
   const showFooter = showShareAction || !!errorMessage || !!successMessage;
   const codeView = !!generatedCode || method === "code";
+  // A floating header lies over the content, whose measured height already leaves room for it.
+  const floatHeader = Platform.OS === "ios";
   const measuredHeight = headerHeight && contentHeight && (!showFooter || footerHeight)
-    ? SHEET_HANDLE_HEIGHT + headerHeight + contentHeight + (showFooter ? footerHeight : 0)
+    ? (floatHeader ? 0 : SHEET_HANDLE_HEIGHT + headerHeight) + contentHeight + (showFooter ? footerHeight : 0)
     : 0;
   const estimatedHeight = codeView ? SHEET_HANDLE_HEIGHT + (generatedCode ? 450 : 350) + footerBottomPadding : height;
   const phoneShareSizing = getFittedSheetSnapPoints({
@@ -280,22 +282,26 @@ export default function ShareScheduleModal({ visible, onClose, scheduleToShare, 
   const snapPoints = usesDialogs ? ["58%", "92%"] : phoneShareSizing.snapPoints;
   const initialSnapIndex = usesDialogs ? 1 : phoneShareSizing.initialSnapIndex;
 
+  const header = (
+    <View style={[styles.header, { borderBottomColor: themeColors.borderColor }]}
+      onLayout={usesDialogs ? undefined : event => setHeaderHeight(event.nativeEvent.layout.height)}>
+      <View style={styles.heading}>
+        <Text style={[styles.title, { color: themeColors.textColor }]}>{t("share.modal_title", lang)}</Text>
+        <Text style={[styles.subtitle, { color: themeColors.textColor2 }]} numberOfLines={2}>{scheduleToShare?.name}</Text>
+      </View>
+      <CloseButton onPress={close} themeColors={themeColors} accessibilityLabel={t("common.close", lang)} disabled={loading} />
+    </View>
+  );
+
   return (
     <>
     <BottomSheet visible={visible} onClose={close} onRequestClose={loading ? () => {} : undefined}
       closeOnBackdropPress={!loading} enablePanDownToClose={!loading}
       snapPoints={snapPoints} initialSnapIndex={initialSnapIndex} maxWidth={680}
       backgroundColor={themeColors.backgroundColor} handleColor={themeColors.textColor3}
-      accessibilityLabel={t("share.modal_title", lang)} closeAccessibilityLabel={t("common.close", lang)} testID="share-schedule-sheet">
-      <View style={[styles.header, { borderBottomColor: themeColors.borderColor }]}
-        onLayout={usesDialogs ? undefined : event => setHeaderHeight(event.nativeEvent.layout.height)}>
-        <View style={styles.heading}>
-          <Text style={[styles.title, { color: themeColors.textColor }]}>{t("share.modal_title", lang)}</Text>
-          <Text style={[styles.subtitle, { color: themeColors.textColor2 }]} numberOfLines={2}>{scheduleToShare?.name}</Text>
-        </View>
-        <CloseButton onPress={close} themeColors={themeColors} accessibilityLabel={t("common.close", lang)} disabled={loading} />
-      </View>
-      <SheetScrollView style={styles.scrollView}
+      accessibilityLabel={t("share.modal_title", lang)} closeAccessibilityLabel={t("common.close", lang)} testID="share-schedule-sheet"
+      header={header} floatingHeader={floatHeader}>
+      <SheetScrollView underHeader style={styles.scrollView}
         onContentSizeChange={usesDialogs ? undefined : (_, nextHeight) => setContentHeight(nextHeight)}
         contentContainerStyle={[
           styles.content,
@@ -528,12 +534,12 @@ export default function ShareScheduleModal({ visible, onClose, scheduleToShare, 
 
 const styles = StyleSheet.create({
   scrollView: { flex: 1 },
-  header: { flexDirection: "row", alignItems: "center", paddingHorizontal: 20, paddingBottom: 12, borderBottomWidth: StyleSheet.hairlineWidth, gap: 12 },
+  header: { flexDirection: "row", alignItems: "center", paddingHorizontal: 20, paddingBottom: 12, borderBottomWidth: Platform.OS === "ios" ? 0 : StyleSheet.hairlineWidth, gap: 12 },
   heading: { flex: 1 },
   title: { fontSize: 20, fontWeight: "700" },
   subtitle: { fontSize: 14, marginTop: 4 },
   content: { padding: 20, paddingBottom: 24 },
-  footer: { borderTopWidth: StyleSheet.hairlineWidth, padding: 16 },
+  footer: { borderTopWidth: Platform.OS === "ios" ? 0 : StyleSheet.hairlineWidth, padding: 16 },
   methodTabs: { marginBottom: 16 },
   description: { fontSize: 14, lineHeight: 21, marginBottom: 16 },
   label: { fontSize: 13, fontWeight: "600", marginBottom: 12 },

@@ -62,7 +62,7 @@ async function mountRoot(t, options = {}) {
     './config/firebase': { auth },
     './utils/analytics/analytics': { trackScreenView: noop },
     './utils/analytics/crashlytics': { setCrashlyticsUser: noop, initGlobalErrorHandling: noop },
-    './utils/authFlags': { consumeManualLogin: () => false, setManualLogin: noop },
+    './utils/authFlags': { consumeManualLogin: () => options.manualLogin ?? false, setManualLogin: noop },
     './hooks/useAppLanguage': () => ({ lang: 'uk', isLangLoading: false }),
     './utils/storage': { getLocalSchedule: options.readGuest || (async () => null) },
     './services/attachmentService': { releaseAttachmentObjectUrls() {} },
@@ -150,7 +150,7 @@ test('main layout renders a loaded schedule and retains the manual onboarding im
       useSafeAreaInsets: () => insets,
     },
     '@react-native-async-storage/async-storage': { getItem: async () => null },
-    '../services/AutoSaveManager': 'AutoSave',
+    '../components/NetworkStatusToast': 'NetworkStatusToast',
     '../context/ScheduleProvider': {
       useScheduleData: () => state,
       useScheduleSync: () => ({ cloudSyncState: 'synced', conflictQueue: [] }),
@@ -431,6 +431,7 @@ test('startup proceeds while device registration is pending and revocation clear
   let registering;
   await act(async () => { registering = env.emit(env.user('owner')); });
   assert.equal(env.tree.root.findByType('schedule-provider').props.user.uid, 'owner');
+  assert.equal(env.listeners.length, 1);
   await act(async () => {
     registration.reject(Object.assign(new Error('Revoked'), { code: 'device/revoked' }));
     await registering;
@@ -441,9 +442,62 @@ test('startup proceeds while device registration is pending and revocation clear
   assert.equal(env.tree.root.findByType('schedule-provider').props.user, null);
 });
 
+test('replacing the Firebase user for the same uid replaces the listener, while refreshing a token keeps it', async t => {
+  const env = await mountRoot(t);
+  const first = env.user('owner');
+  await act(async () => env.emit(first));
+  await act(async () => env.emit(first));
+  assert.equal(env.listeners.length, 1);
+  await act(async () => env.emit(env.user('owner')));
+  assert.equal(env.listeners.length, 2);
+  assert.equal(env.listeners[0].disposed, true);
+  env.listeners[0].callback();
+  assert.deepEqual(env.signouts, []);
+  env.listeners[1].callback();
+  assert.deepEqual(env.signouts, ['owner']);
+});
+
+test('a restored sign-in sends a notification without reactivating a revoked device', async t => {
+  const calls = [];
+  const env = await mountRoot(t, {
+    manualLogin: true,
+    register: async (_uid, options) => calls.push([options.createLoginNotification, options.allowReactivation]),
+  });
+  await act(async () => env.emit({
+    ...env.user('owner'),
+    getIdTokenResult: async () => ({ claims: { email_verified: true, firebase: { sign_in_provider: 'custom' }, restoreAuthTime: 123 } }),
+  }));
+  await act(async () => env.emit(env.user('owner')));
+  assert.deepEqual(calls, [[true, false], [true, true]]);
+});
+
+test('a transient listener setup failure retries before registration', async t => {
+  const events = [];
+  const env = await mountRoot(t, {
+    listen: async () => {
+      events.push('listen');
+      if (events.length === 1) throw new Error('Storage busy');
+      return () => {};
+    },
+    register: async () => events.push('register'),
+  });
+  await act(async () => env.emit(env.user('owner')));
+  assert.deepEqual(events, ['listen', 'listen', 'register']);
+  assert.deepEqual(env.signouts, []);
+});
+
+test('persistent listener setup errors cannot leave a session unmonitored', async t => {
+  let attempts = 0;
+  t.mock.method(console, 'error', () => {});
+  const env = await mountRoot(t, { listen: async () => { attempts++; throw new Error('Storage unavailable'); } });
+  await act(async () => env.emit(env.user('owner')));
+  assert.equal(attempts, 2);
+  assert.deepEqual(env.signouts, ['owner']);
+});
+
 test('device registration finishing after unmount cannot attach listeners', async t => {
   const registration = gate();
-  const env = await mountRoot(t, { register: () => registration.promise });
+  const env = await mountRoot(t, { manualLogin: true, register: () => registration.promise });
   let registering;
   await act(async () => { registering = env.emit(env.user('account')); });
   await act(async () => env.tree.unmount());
@@ -552,6 +606,12 @@ test('the account cutoff ends only the affected online session, including a rest
   claims = { auth_time: 103, restoreAuthTime: 100 };
   await notice(snapshot());
   assert.equal(removals, 2);
+  claims = { auth_time: 103, firebase: { sign_in_provider: 'custom' }, restoreAuthTime: 101 };
+  await notice(snapshot());
+  assert.equal(removals, 2);
+  delete claims.restoreAuthTime;
+  await notice({ metadata: {}, data: () => undefined });
+  assert.equal(removals, 3);
 
   const reading = gate();
   user.getIdTokenResult = () => reading.promise;
@@ -559,7 +619,7 @@ test('the account cutoff ends only the affected online session, including a rest
   auth.currentUser = { uid: 'owner' };
   reading.resolve({ claims });
   await pending;
-  assert.equal(removals, 2);
+  assert.equal(removals, 3);
   unsubscribe();
   assert.equal(listeners.size, 0);
 });

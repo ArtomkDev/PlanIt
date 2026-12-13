@@ -1,23 +1,28 @@
-import React from "react";
-import { Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import React, { useState } from "react";
+import { Platform, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import {
   ArrowDown,
+  ArrowLineDown,
   ArrowUp,
-  CalendarBlank,
   Check,
+  Circle,
   Clock,
   Faders,
   Link as LinkIcon,
   Paperclip,
   SortAscending,
+  Rows,
   Tag,
 } from "phosphor-react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import BottomSheet, { SheetScrollView } from "../../../components/ui/BottomSheet";
-import AppButton, { getInteractionStyle, WEB_TRANSITION } from "../../../components/ui/AppButton";
+import AppButton from "../../../components/ui/AppButton";
 import AppSwitch from "../../../components/ui/AppSwitch";
 import CloseButton from "../../../components/ui/CloseButton";
+import TabSwitcher from "../../../components/ui/TabSwitcher";
+import SettingsGroup from "../../../components/ui/SettingsKit/SettingsGroup";
+import SettingsRow from "../../../components/ui/SettingsKit/SettingsRow";
 import { getIconComponent } from "../../../config/subjectIcons";
 import {
   getFittedSheetSnapPoints,
@@ -25,7 +30,6 @@ import {
   SHEET_HANDLE_HEIGHT,
 } from "../../../config/layoutMetrics";
 import themes from "../../../config/themes";
-import { CONTROL_HEIGHT, RADIUS } from "../../../config/uiTokens";
 import { useBottomSheetPresentation } from "../../../context/BottomSheetPresentationContext";
 import { triggerHaptic } from "../../../utils/haptics";
 import { t } from "../../../utils/i18n";
@@ -51,69 +55,9 @@ const GROUP_ITEMS = [
   { id: "none", labelKey: "tasks.view.group_none" },
 ];
 
-const TIMEFRAME_ITEMS = [
-  { id: "all", labelKey: "tasks.view.timeframe_all" },
-  { id: "today", labelKey: "tasks.view.timeframe_today" },
-  { id: "upcoming", labelKey: "tasks.view.timeframe_upcoming" },
-  { id: "past", labelKey: "tasks.view.timeframe_past" },
-];
-
-function OptionChip({
-  label,
-  selected,
-  onPress,
-  themeColors,
-  accentColor,
-  Icon,
-  dotColor,
-  multi = false,
-}) {
-  const chipAccent = accentColor || themeColors.accentColor;
-  const activeBorder = scheduleColorWithAlpha(chipAccent, 0.45);
-  const activeBackground = scheduleColorWithAlpha(chipAccent, 0.16);
-  const activeTextColor = accentColor ? themeColors.textColor : themeColors.accentTextColor;
-
-  return (
-    <Pressable
-      accessibilityRole={multi ? "checkbox" : "radio"}
-      accessibilityState={multi ? { checked: selected } : { selected }}
-      aria-checked={multi ? selected : undefined}
-      aria-pressed={!multi ? selected : undefined}
-      onPress={onPress}
-      style={({ hovered, pressed }) => [
-        styles.chip,
-        {
-          backgroundColor: selected ? activeBackground : themeColors.backgroundColor2,
-          borderColor: selected ? activeBorder : themeColors.borderColor,
-        },
-        WEB_TRANSITION,
-        !selected && getInteractionStyle({ hovered, pressed, hoverColor: themeColors.hoverColor }),
-      ]}
-    >
-      {dotColor ? (
-        <View style={[styles.chipDot, { backgroundColor: dotColor }]} />
-      ) : Icon ? (
-        <Icon
-          size={15}
-          color={selected ? activeTextColor : themeColors.textColor2}
-          weight={selected ? "bold" : "regular"}
-        />
-      ) : null}
-      <Text
-        numberOfLines={1}
-        style={[
-          styles.chipText,
-          { color: selected ? activeTextColor : themeColors.textColor },
-        ]}
-      >
-        {label}
-      </Text>
-      {selected && multi && (
-        <Check size={14} color={activeTextColor} weight="bold" />
-      )}
-    </Pressable>
-  );
-}
+const TIMEFRAME_ITEMS = ["all", "today", "upcoming", "past"];
+const ROW_HEIGHT = 56;
+const GROUP_CHROME = 49;
 
 export default function TaskViewOptionsSheet({
   visible,
@@ -131,23 +75,28 @@ export default function TaskViewOptionsSheet({
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
   const { usesDialogs } = useBottomSheetPresentation();
+  const [expanded, setExpanded] = useState(null);
   const selectedSubjects = new Set(preferences.subjectKeys || []);
   const hasCustomization = hasActiveTaskViewCustomization(preferences);
   const footerBottomPadding = usesDialogs ? 16 : getSafeBottomPadding(insets.bottom, 16, 10);
   const groupItems = showScheduleGroup
     ? GROUP_ITEMS
     : GROUP_ITEMS.filter((item) => item.id !== "schedule");
+  const sortItem = SORT_ITEMS.find((item) => item.id === preferences.sortBy) || SORT_ITEMS[0];
+  const groupItem = groupItems.find((item) => item.id === preferences.groupBy) || groupItems[0];
 
-  const estimatedContentHeight = SHEET_HANDLE_HEIGHT
-    + 520
-    + (subjectOptions.length > 0 ? Math.min(180, Math.ceil(subjectOptions.length / 2) * 44 + 44) : 0)
-    + footerBottomPadding;
   const sheetSizing = getFittedSheetSnapPoints({
-    contentHeight: estimatedContentHeight,
+    contentHeight: SHEET_HANDLE_HEIGHT + 72
+      + GROUP_CHROME + 68
+      + GROUP_CHROME + ROW_HEIGHT * 3
+      + GROUP_CHROME + ROW_HEIGHT * 2
+      + (subjectOptions.length > 0 ? GROUP_CHROME + ROW_HEIGHT * Math.min(subjectOptions.length, 4) : 0)
+      + 62 + footerBottomPadding,
     windowHeight: height,
     topInset: insets.top,
     minHeight: 380,
     initialMaxRatio: 1,
+    alwaysExpandable: true,
   });
 
   const handleClose = () => {
@@ -155,9 +104,8 @@ export default function TaskViewOptionsSheet({
     onClose?.();
   };
 
-  const selectOption = (patch) => {
-    triggerHaptic("selection");
-    onUpdate?.(patch);
+  const toggleExpanded = (section) => {
+    setExpanded((current) => (current === section ? null : section));
   };
 
   const selectSort = (sortBy) => {
@@ -173,7 +121,18 @@ export default function TaskViewOptionsSheet({
     ) {
       patch.groupBy = "date";
     }
-    selectOption(patch);
+    onUpdate?.(patch);
+    setExpanded(null);
+  };
+
+  const selectGroup = (groupBy) => {
+    onUpdate?.({ groupBy });
+    setExpanded(null);
+  };
+
+  const toggleOption = (key, nextValue) => {
+    triggerHaptic(nextValue ? "toggleOn" : "toggleOff");
+    onUpdate?.({ [key]: nextValue });
   };
 
   const toggleSubject = (key) => {
@@ -190,35 +149,73 @@ export default function TaskViewOptionsSheet({
 
   const handleReset = () => {
     triggerHaptic("warning");
+    setExpanded(null);
     onReset?.();
   };
 
-  const footer = (
-    <View
-      style={[
-        styles.footer,
-        {
-          backgroundColor: themeColors.backgroundColor,
-          borderTopColor: themeColors.borderColor,
-          paddingBottom: footerBottomPadding,
-        },
-      ]}
-    >
-      {hasCustomization && (
-        <AppButton
-          variant="secondary"
-          label={t("tasks.view.reset", lang)}
+  const checkMark = <Check size={20} color={themeColors.accentTextColor} weight="bold" />;
+
+  const renderChoices = (items, selectedId, onSelect, role = "radio") => items.map(({ id, labelKey }) => {
+    const checked = selectedId === id;
+    return (
+      <SettingsRow
+        key={id}
+        label={t(labelKey, lang)}
+        themeColors={themeColors}
+        showCaret={false}
+        accessibilityRole={role}
+        accessibilityState={{ checked }}
+        onPress={() => onSelect(id)}
+        rightContent={checked ? checkMark : undefined}
+      />
+    );
+  });
+
+  const renderSwitchRow = ({ key, label, icon }) => (
+    <SettingsRow
+      key={key}
+      label={label}
+      icon={icon}
+      themeColors={themeColors}
+      showCaret={false}
+      skipHaptic
+      accessibilityRole="switch"
+      accessibilityState={{ checked: preferences[key] }}
+      rightContentPointerEvents="none"
+      onPress={() => toggleOption(key, !preferences[key])}
+      rightContent={(
+        <AppSwitch
+          value={preferences[key]}
+          onValueChange={(nextValue) => toggleOption(key, nextValue)}
           themeColors={themeColors}
-          onPress={handleReset}
-          style={styles.resetButton}
+          interactive={false}
+          accessibilityLabel={label}
         />
       )}
-      <AppButton
-        variant="primary"
-        label={t("common.done", lang)}
+    />
+  );
+
+  const header = (
+    <View style={[styles.header, { borderBottomColor: themeColors.borderColor }]}>
+      <View style={[styles.headerIcon, { backgroundColor: themeColors.accentColor + "18" }]}>
+        <Faders size={23} color={themeColors.accentTextColor} weight="bold" />
+      </View>
+      <View style={styles.headerCopy}>
+        <Text accessibilityRole="header" style={[styles.title, { color: themeColors.textColor }]} numberOfLines={1}>
+          {t("tasks.view.title", lang)}
+        </Text>
+        <Text style={[styles.subtitle, { color: themeColors.textColor2 }]} numberOfLines={1}>
+          {t("tasks.view.showing_count", lang, {
+            visible: String(visibleCount),
+            total: String(totalCount),
+          })}
+        </Text>
+      </View>
+      <CloseButton
         themeColors={themeColors}
+        accessibilityLabel={t("common.close", lang)}
         onPress={handleClose}
-        style={styles.doneButton}
+        style={styles.closeButton}
       />
     </View>
   );
@@ -238,176 +235,132 @@ export default function TaskViewOptionsSheet({
       closeAccessibilityLabel={t("common.close", lang)}
       testID="task-view-options-sheet"
       contentStyle={styles.sheetContent}
+      header={header}
+      floatingHeader={Platform.OS === "ios"}
     >
-      <View style={[styles.header, { borderBottomColor: themeColors.borderColor }]}>
-        <View style={[styles.headerIcon, { backgroundColor: themeColors.accentColor + "18" }]}>
-          <Faders size={22} color={themeColors.accentTextColor} weight="bold" />
-        </View>
-        <View style={styles.headerCopy}>
-          <Text style={[styles.title, { color: themeColors.textColor }]} numberOfLines={1}>
-            {t("tasks.view.title", lang)}
-          </Text>
-          <Text style={[styles.subtitle, { color: themeColors.textColor2 }]} numberOfLines={1}>
-            {t("tasks.view.showing_count", lang, {
-              visible: String(visibleCount),
-              total: String(totalCount),
-            })}
-          </Text>
-        </View>
-        <CloseButton
-          themeColors={themeColors}
-          accessibilityLabel={t("common.close", lang)}
-          onPress={handleClose}
-          style={styles.closeButton}
-        />
-      </View>
-
       <SheetScrollView
+        underHeader
         style={styles.scroll}
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
-        <View style={styles.section}>
-          <Text style={[styles.sectionTitle, { color: themeColors.textColor2 }]}>
-            {t("tasks.view.sort_section", lang)}
-          </Text>
-          <View style={styles.chipsWrap}>
-            {SORT_ITEMS.map(({ id, labelKey, Icon }) => (
-              <OptionChip
-                key={id}
-                label={t(labelKey, lang)}
-                selected={preferences.sortBy === id}
-                onPress={() => selectSort(id)}
-                themeColors={themeColors}
-                Icon={Icon}
-              />
-            ))}
+        <SettingsGroup title={t("tasks.view.timeframe_section", lang)} themeColors={themeColors}>
+          <View style={styles.segmented}>
+            <TabSwitcher
+              tabs={TIMEFRAME_ITEMS.map((id) => ({ id, label: t(`tasks.view.timeframe_${id}`, lang) }))}
+              activeTab={preferences.timeframe}
+              onTabPress={(timeframe) => onUpdate?.({ timeframe })}
+              themeColors={themeColors}
+              containerBackgroundColor={Platform.OS === "android" ? undefined : themeColors.backgroundColor}
+              containerBorderColor={themeColors.borderColor}
+              activeTabBackgroundColor={themeColors.accentSoft}
+              activeTextColor={themeColors.accentTextColor}
+              size="toolbar"
+              style={styles.segmentedControl}
+            />
           </View>
-        </View>
+        </SettingsGroup>
 
-        <View style={styles.section}>
-          <Text style={[styles.sectionTitle, { color: themeColors.textColor2 }]}>
-            {t("tasks.view.group_section", lang)}
-          </Text>
-          <View style={styles.chipsWrap}>
-            {groupItems.map(({ id, labelKey }) => (
-              <OptionChip
-                key={id}
-                label={t(labelKey, lang)}
-                selected={preferences.groupBy === id}
-                onPress={() => selectOption({ groupBy: id })}
-                themeColors={themeColors}
-              />
-            ))}
-          </View>
-        </View>
-
-        <View
-          style={[
-            styles.toggleRow,
-            {
-              backgroundColor: themeColors.backgroundColor2,
-              borderColor: themeColors.borderColor,
-            },
-          ]}
-        >
-          <Text style={[styles.toggleLabel, { color: themeColors.textColor }]}>
-            {t("tasks.view.completed_at_bottom", lang)}
-          </Text>
-          <AppSwitch
-            value={preferences.completedAtBottom}
-            onValueChange={(nextValue) => {
-              triggerHaptic(nextValue ? "toggleOn" : "toggleOff");
-              onUpdate?.({ completedAtBottom: nextValue });
-            }}
+        <SettingsGroup themeColors={themeColors}>
+          <SettingsRow
+            label={t("tasks.view.sort_section", lang)}
+            value={t(sortItem.labelKey, lang)}
+            valuePosition="below"
+            icon={sortItem.Icon}
             themeColors={themeColors}
-            accessibilityLabel={t("tasks.view.completed_at_bottom", lang)}
+            accessibilityState={{ expanded: expanded === "sort" }}
+            onPress={() => toggleExpanded("sort")}
           />
-        </View>
+          {expanded === "sort" && renderChoices(SORT_ITEMS, preferences.sortBy, selectSort)}
+          <SettingsRow
+            label={t("tasks.view.group_section", lang)}
+            value={t(groupItem.labelKey, lang)}
+            valuePosition="below"
+            icon={Rows}
+            themeColors={themeColors}
+            accessibilityState={{ expanded: expanded === "group" }}
+            onPress={() => toggleExpanded("group")}
+          />
+          {expanded === "group" && renderChoices(groupItems, preferences.groupBy, selectGroup)}
+          {renderSwitchRow({
+            key: "completedAtBottom",
+            label: t("tasks.view.completed_at_bottom", lang),
+            icon: ArrowLineDown,
+          })}
+        </SettingsGroup>
 
-        <View style={styles.section}>
-          <Text style={[styles.sectionTitle, { color: themeColors.textColor2 }]}>
-            {t("tasks.view.timeframe_section", lang)}
-          </Text>
-          <View style={styles.chipsWrap}>
-            {TIMEFRAME_ITEMS.map(({ id, labelKey }) => (
-              <OptionChip
-                key={id}
-                label={t(labelKey, lang)}
-                selected={preferences.timeframe === id}
-                onPress={() => selectOption({ timeframe: id })}
-                themeColors={themeColors}
-                Icon={id === "all" ? undefined : CalendarBlank}
-              />
-            ))}
-          </View>
-        </View>
-
-        <View style={styles.section}>
-          <Text style={[styles.sectionTitle, { color: themeColors.textColor2 }]}>
-            {t("tasks.view.content_section", lang)}
-          </Text>
-          <View style={styles.chipsWrap}>
-            <OptionChip
-              label={t("tasks.view.only_with_attachments", lang)}
-              selected={preferences.onlyWithAttachments}
-              onPress={() => {
-                const next = !preferences.onlyWithAttachments;
-                triggerHaptic(next ? "toggleOn" : "toggleOff");
-                onUpdate?.({ onlyWithAttachments: next });
-              }}
-              themeColors={themeColors}
-              Icon={Paperclip}
-              multi
-            />
-            <OptionChip
-              label={t("tasks.view.only_with_links", lang)}
-              selected={preferences.onlyWithLinks}
-              onPress={() => {
-                const next = !preferences.onlyWithLinks;
-                triggerHaptic(next ? "toggleOn" : "toggleOff");
-                onUpdate?.({ onlyWithLinks: next });
-              }}
-              themeColors={themeColors}
-              Icon={LinkIcon}
-              multi
-            />
-          </View>
-        </View>
+        <SettingsGroup title={t("tasks.view.content_section", lang)} themeColors={themeColors}>
+          {renderSwitchRow({
+            key: "onlyWithAttachments",
+            label: t("tasks.view.only_with_attachments", lang),
+            icon: Paperclip,
+          })}
+          {renderSwitchRow({
+            key: "onlyWithLinks",
+            label: t("tasks.view.only_with_links", lang),
+            icon: LinkIcon,
+          })}
+        </SettingsGroup>
 
         {subjectOptions.length > 0 && (
-          <View style={styles.section}>
-            <Text style={[styles.sectionTitle, { color: themeColors.textColor2 }]}>
-              {t("tasks.view.subjects_section", lang)}
-            </Text>
-            <View style={styles.chipsWrap}>
-              {subjectOptions.map((option) => {
-                const SubjectIcon = option.key === NO_SUBJECT_FILTER_KEY
-                  ? Tag
-                  : getIconComponent(option.icon);
-                const resolvedColor = option.color
-                  ? (themes.accentColors[option.color] || option.color)
-                  : null;
-                return (
-                  <OptionChip
-                    key={option.key}
-                    label={option.label}
-                    selected={selectedSubjects.has(option.key)}
-                    onPress={() => toggleSubject(option.key)}
-                    themeColors={themeColors}
-                    accentColor={resolvedColor}
-                    dotColor={resolvedColor && !SubjectIcon ? resolvedColor : null}
-                    Icon={SubjectIcon || undefined}
-                    multi
-                  />
-                );
-              })}
-            </View>
-          </View>
+          <SettingsGroup title={t("tasks.view.subjects_section", lang)} themeColors={themeColors}>
+            {subjectOptions.map((option) => {
+              const checked = selectedSubjects.has(option.key);
+              const color = option.color
+                ? (themes.accentColors[option.color] || option.color)
+                : themeColors.textColor2;
+              const SubjectIcon = option.key === NO_SUBJECT_FILTER_KEY
+                ? Tag
+                : getIconComponent(option.icon) || Circle;
+              return (
+                <SettingsRow
+                  key={option.key}
+                  label={option.label}
+                  icon={SubjectIcon}
+                  iconColor={color}
+                  iconBgColor={scheduleColorWithAlpha(color, 0.16)}
+                  iconWeight={SubjectIcon === Circle ? "fill" : undefined}
+                  themeColors={themeColors}
+                  showCaret={false}
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked }}
+                  onPress={() => toggleSubject(option.key)}
+                  skipHaptic
+                  rightContent={checked ? checkMark : undefined}
+                />
+              );
+            })}
+          </SettingsGroup>
         )}
       </SheetScrollView>
 
-      {footer}
+      <View
+        style={[
+          styles.footer,
+          {
+            backgroundColor: themeColors.backgroundColor,
+            borderTopColor: themeColors.borderColor,
+            paddingBottom: footerBottomPadding,
+          },
+        ]}
+      >
+        {hasCustomization && (
+          <AppButton
+            variant="secondary"
+            label={t("tasks.view.reset", lang)}
+            themeColors={themeColors}
+            onPress={handleReset}
+            style={styles.footerButton}
+          />
+        )}
+        <AppButton
+          variant="primary"
+          label={t("common.done", lang)}
+          themeColors={themeColors}
+          onPress={handleClose}
+          style={styles.footerButton}
+        />
+      </View>
     </BottomSheet>
   );
 }
@@ -421,106 +374,56 @@ const styles = StyleSheet.create({
   header: {
     flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: 18,
+    paddingHorizontal: 16,
     paddingBottom: 14,
-    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomWidth: Platform.OS === "ios" ? 0 : StyleSheet.hairlineWidth,
   },
   headerIcon: {
-    width: 44,
-    height: 44,
+    width: 40,
+    height: 40,
     borderRadius: 14,
     alignItems: "center",
     justifyContent: "center",
-    marginRight: 12,
+    marginRight: 10,
   },
   headerCopy: {
     flex: 1,
     minWidth: 0,
   },
   title: {
-    fontSize: 20,
+    fontSize: 22,
     fontWeight: "800",
   },
   subtitle: {
-    marginTop: 2,
+    marginTop: 3,
     fontSize: 13,
     fontWeight: "500",
   },
   closeButton: {
-    marginLeft: 10,
+    marginLeft: 12,
   },
   scroll: {
     flex: 1,
   },
   scrollContent: {
-    paddingHorizontal: 18,
+    paddingHorizontal: 16,
     paddingTop: 16,
-    paddingBottom: 20,
-    gap: 18,
+    paddingBottom: 8,
   },
-  section: {
-    gap: 10,
-  },
-  sectionTitle: {
-    fontSize: 12,
-    fontWeight: "700",
-    letterSpacing: 0.4,
-    textTransform: "uppercase",
-  },
-  chipsWrap: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 8,
-  },
-  chip: {
-    minHeight: 38,
-    maxWidth: "100%",
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 12,
-    borderWidth: StyleSheet.hairlineWidth,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-  },
-  chipDot: {
-    width: 9,
-    height: 9,
-    borderRadius: 5,
-  },
-  chipText: {
-    flexShrink: 1,
-    fontSize: 13,
-    fontWeight: "600",
-  },
-  toggleRow: {
-    minHeight: CONTROL_HEIGHT?.lg ?? 52,
-    borderRadius: RADIUS?.card ?? 14,
-    borderWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 12,
-  },
-  toggleLabel: {
-    flex: 1,
-    fontSize: 15,
-    fontWeight: "600",
+  // Android groups have no card behind them, so the control lines up with the row cards instead of sitting inset.
+  segmented: Platform.OS === "android" ? { marginBottom: 6 } : { padding: 12 },
+  segmentedControl: {
+    width: "100%",
   },
   footer: {
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
-    paddingHorizontal: 18,
+    paddingHorizontal: 16,
     paddingTop: 12,
-    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopWidth: Platform.OS === "ios" ? 0 : StyleSheet.hairlineWidth,
   },
-  resetButton: {
+  footerButton: {
     flex: 1,
-  },
-  doneButton: {
-    flex: 1.4,
   },
 });

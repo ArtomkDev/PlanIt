@@ -503,7 +503,7 @@ test(`MainLayout scopes screen safe areas without reserving a missing banner on 
     '../components/AdBanner/AdBanner': () => Banner,
   };
   for (const relative of [
-    '../services/AutoSaveManager', '../navigation/TabNavigator',
+    '../components/NetworkStatusToast', '../navigation/TabNavigator',
     '../components/modals/MigrationModal', '../components/ui/AppBlur',
     '../components/ui/MorphingLoader', '../pages/SyncConflict/SyncConflictScreen',
     '../pages/Onboarding/OnboardingWizard', '../components/modals/ImportScheduleModal',

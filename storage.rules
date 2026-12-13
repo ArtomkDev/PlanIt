@@ -9,8 +9,10 @@ service firebase.storage {
     function owner(userId) {
       let security = /databases/(default)/documents/account_security/$(userId);
       return request.auth != null && request.auth.uid == userId
-        && (!firestore.exists(security) || (request.auth.token.auth_time is int
-          && request.auth.token.auth_time >= firestore.get(security).data.minAuthTime
+        && request.auth.token.auth_time is int
+        && (request.auth.token.firebase.sign_in_provider != 'custom' || 'restoreAuthTime' in request.auth.token)
+        && request.auth.token.get('restoreAuthTime', request.auth.token.auth_time) is int
+        && (!firestore.exists(security) || (request.auth.token.auth_time >= firestore.get(security).data.minAuthTime
           && request.auth.token.get('restoreAuthTime', request.auth.token.auth_time) >= firestore.get(security).data.minAuthTime));
     }
 
@@ -31,6 +33,7 @@ service firebase.storage {
 
     function validAttachmentUpload() {
       return request.resource != null
+        && request.resource.size > 0
         && request.resource.size <= 20 * 1024 * 1024
         && request.resource.contentType in [
           'image/bmp', 'image/gif', 'image/heic', 'image/heif', 'image/jpeg', 'image/jpg', 'image/png', 'image/webp',

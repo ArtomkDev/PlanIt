@@ -1007,7 +1007,7 @@ export default function AttachmentImagePreview({
     let pending;
     pending = (async () => {
       try {
-        const cacheState = await getAttachmentCacheState(item);
+        const cacheState = await getAttachmentCacheState(item, { includeUri: true });
         if (previewSessionRef.current !== session) return;
         if (
           (cacheState.status === "local" || cacheState.status === "source")

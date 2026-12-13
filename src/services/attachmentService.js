@@ -1,7 +1,7 @@
 import { Platform, Linking, Image as NativeImage } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as DocumentPicker from "expo-document-picker";
-import { File } from "expo-file-system";
+import { File as NativeFile } from "expo-file-system";
 import * as FileSystem from "expo-file-system/legacy";
 import * as ImageManipulator from "expo-image-manipulator";
 import * as ImagePicker from "expo-image-picker";
@@ -39,10 +39,6 @@ const COMPRESSIBLE_IMAGE_MIME_TYPES = new Set([
   "image/jpeg",
   "image/png",
   "image/webp",
-]);
-const NEVER_REENCODE_IMAGE_MIME_TYPES = new Set([
-  "image/gif",
-  "image/svg+xml",
 ]);
 const IMAGE_UPLOAD_OUTPUT_FORMATS = [
   {
@@ -103,10 +99,10 @@ const EXTENSION_BY_MIME = {
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "docx",
   "application/x-zip-compressed": "zip",
   "application/zip": "zip",
-  "image/bmp": "jpg",
+  "image/bmp": "bmp",
   "image/gif": "gif",
-  "image/heic": "jpg",
-  "image/heif": "jpg",
+  "image/heic": "heic",
+  "image/heif": "heif",
   "image/jpg": "jpg",
   "image/jpeg": "jpg",
   "image/png": "png",
@@ -116,25 +112,22 @@ const EXTENSION_BY_MIME = {
   "text/plain": "txt",
 };
 
-const EXACT_MIME_TYPES = new Set([
-  "application/msword",
-  "application/pdf",
-  "application/vnd.ms-excel",
-  "application/vnd.ms-powerpoint",
-  "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-  "application/x-zip-compressed",
-  "application/zip",
-  "text/csv",
-  "text/markdown",
-  "text/plain",
+const MIME_ALIASES = new Map([
+  ["application/x-pdf", "application/pdf"],
+  ["image/pjpeg", "image/jpeg"],
+  ["image/x-png", "image/png"],
+  ["image/x-ms-bmp", "image/bmp"],
+  ["text/x-csv", "text/csv"],
+  ["application/csv", "text/csv"],
+  ["text/x-markdown", "text/markdown"],
 ]);
 
 const PICKER_MIME_TYPES = [
   "image/*",
   "text/*",
-  ...Array.from(EXACT_MIME_TYPES),
+  ...Object.keys(EXTENSION_BY_MIME).filter((type) => type.startsWith("application/")),
+  ...Array.from(MIME_ALIASES.keys()).filter((type) => type.startsWith("application/")),
+  "application/octet-stream",
 ];
 
 const makeAttachmentError = (code, params = {}) => {
@@ -184,12 +177,14 @@ const getAssetFile = (asset) => (
 
 const getAssetName = (asset = {}, fallbackPrefix = "attachment") => {
   const file = getAssetFile(asset);
-  return (
-    file?.name
-    || asset.name
-    || asset.fileName
-    || `${fallbackPrefix}-${Date.now()}.jpg`
-  );
+  const name = file?.name || asset.name || asset.fileName;
+  if (name) return name;
+
+  const mime = inferAttachmentMimeType("", asset.mimeType || file?.type, "");
+  const extension = Object.hasOwn(EXTENSION_BY_MIME, mime)
+    ? EXTENSION_BY_MIME[mime]
+    : fallbackPrefix === "photo" ? "jpg" : "";
+  return `${fallbackPrefix}-${Date.now()}${extension ? "." + extension : ""}`;
 };
 
 const getAssetSize = (asset = {}) => {
@@ -198,23 +193,38 @@ const getAssetSize = (asset = {}) => {
 };
 
 export const inferAttachmentMimeType = (name, mimeType, fallback = "application/octet-stream") => {
-  const normalizedMime = typeof mimeType === "string" ? mimeType.trim().toLowerCase() : "";
-  if (normalizedMime) return normalizedMime;
-  return MIME_BY_EXTENSION[getExtension(name)] || fallback;
+  if (mimeType !== "text/plain" && mimeType !== "application/vnd.ms-excel"
+    && typeof mimeType === "string" && Object.hasOwn(EXTENSION_BY_MIME, mimeType)) return mimeType;
+  const type = typeof mimeType === "string" ? mimeType.split(";", 1)[0].trim().toLowerCase() : "";
+  const normalized = MIME_ALIASES.get(type) || type;
+  if (normalized && normalized !== "application/octet-stream" && normalized !== "binary/octet-stream") {
+    // Some providers identify CSV as Excel and Markdown as plain text.
+    if (normalized === "text/plain" || normalized === "application/vnd.ms-excel") {
+      const ext = getExtension(name);
+      if (ext === "csv") return MIME_BY_EXTENSION.csv;
+      if (ext === "md" && normalized === "text/plain") return MIME_BY_EXTENSION.md;
+    }
+    return normalized;
+  }
+  const ext = getExtension(name);
+  return Object.hasOwn(MIME_BY_EXTENSION, ext) ? MIME_BY_EXTENSION[ext] : fallback;
 };
 
 export const isAttachmentMimeTypeAllowed = (name, mimeType) => {
   return Object.hasOwn(EXTENSION_BY_MIME, inferAttachmentMimeType(name, mimeType, ""));
 };
 
-const sanitizeFileName = (name = "attachment") => (
-  String(name)
-    .replace(/[\\/#?%*:|"<>]/g, "_")
+const sanitizeFileName = (name = "attachment", maxLength = 140) => {
+  const safe = String(name)
+    .replace(/[\\/#?%*:|"<>\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, "_")
     .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, 140)
-  || "attachment"
-);
+    .trim() || "attachment";
+  if (safe.length <= maxLength) return safe;
+
+  const suffix = safe.match(/\.[a-z0-9]{1,10}$/i)?.[0] || "";
+  const base = safe.slice(0, maxLength - suffix.length).replace(/[\ud800-\udbff]$/, "");
+  return base + suffix;
+};
 
 const isAttachmentCacheSegment = (value) => (
   typeof value === "string" && /^[a-zA-Z0-9._-]+$/.test(value) && value !== "." && value !== ".."
@@ -239,8 +249,8 @@ export const normalizeAttachmentDisplayName = (name, attachment = {}) => {
 export const normalizeAttachmentDisplayNameForMimeType = (name, mimeType) => {
   const displayName = normalizeAttachmentDisplayName(name || "attachment");
   const resolvedMimeType = inferAttachmentMimeType(displayName, mimeType, "");
+  if (!Object.hasOwn(EXTENSION_BY_MIME, resolvedMimeType)) return displayName;
   const extension = EXTENSION_BY_MIME[resolvedMimeType];
-  if (!extension) return displayName;
 
   const currentExtension = getExtension(displayName);
   if (currentExtension === extension) return displayName;
@@ -330,16 +340,14 @@ export const createAttachmentReference = (file) => {
   };
 };
 
-const getAttachmentLibraryMap = (fileLibrary) => new Map(
-  normalizeAttachmentLibrary(fileLibrary).map((file) => [file.id, file])
-);
-
-export const resolveAttachmentList = (attachments, fileLibrary = []) => {
-  const fileById = getAttachmentLibraryMap(fileLibrary);
-
-  return normalizeAttachmentDraftList(attachments)
+export const createAttachmentResolver = (fileLibrary) => {
+  let fileById;
+  return (attachments) => normalizeAttachmentDraftList(attachments)
     .map((attachment) => {
       const fileId = attachment.fileId || attachment.libraryId || null;
+      if (fileId && !fileById) {
+        fileById = new Map(normalizeAttachmentLibrary(fileLibrary).map((file) => [file.id, file]));
+      }
       const libraryFile = fileId ? fileById.get(fileId) : null;
 
       if (!libraryFile) {
@@ -368,8 +376,10 @@ export const resolveAttachmentList = (attachments, fileLibrary = []) => {
     .filter(Boolean);
 };
 
+export const resolveAttachmentList = (attachments, fileLibrary) => createAttachmentResolver(fileLibrary)(attachments);
+
 export const getScheduleAttachmentFiles = (schedule, fileLibrary = []) => {
-  const files = getScheduleAttachmentLists(schedule).flatMap((attachments) => resolveAttachmentList(attachments, fileLibrary))
+  const files = getScheduleAttachmentLists(schedule).flatMap(createAttachmentResolver(fileLibrary))
     .filter((file) => file.storageMode === "local" || file.storagePath);
   return upsertAttachmentLibraryFiles([], files.map((file) => ({ ...file, id: file.fileId || file.id })));
 };
@@ -406,9 +416,10 @@ const mapScheduleAttachments = (schedule, transform) => {
   };
 };
 
-export const resolveScheduleAttachments = (schedule, fileLibrary = []) => mapScheduleAttachments(
-  schedule, (attachments) => normalizeAttachmentList(resolveAttachmentList(attachments, fileLibrary)),
-);
+export const resolveScheduleAttachments = (schedule, fileLibrary = []) => {
+  const resolveAttachments = createAttachmentResolver(fileLibrary);
+  return mapScheduleAttachments(schedule, (attachments) => normalizeAttachmentList(resolveAttachments(attachments)));
+};
 
 export const copyScheduleAttachments = async (schedule, fileLibrary = []) => {
   const resolved = resolveScheduleAttachments(schedule, fileLibrary);
@@ -444,23 +455,19 @@ const getAttachmentContentDisposition = (name = "attachment") => {
   return `attachment; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(fileName)}`;
 };
 
-export const isImageAttachment = (attachment) => (
-  String(attachment?.mimeType || "").toLowerCase().startsWith("image/")
-);
+export const isImageAttachment = (attachment) => {
+  if (!attachment) return false;
+  const mimeType = getAttachmentMimeType(attachment);
+  return mimeType.startsWith("image/") && Object.hasOwn(EXTENSION_BY_MIME, mimeType);
+};
 
 const getAttachmentMimeType = (attachment = {}) => (
   inferAttachmentMimeType(attachment.name, attachment.mimeType, "")
 );
 
-const isCompressibleImageAttachment = (attachment = {}) => {
-  const mimeType = getAttachmentMimeType(attachment);
-  if (NEVER_REENCODE_IMAGE_MIME_TYPES.has(mimeType)) return false;
-  if (COMPRESSIBLE_IMAGE_MIME_TYPES.has(mimeType)) return true;
-  if (mimeType.startsWith("image/")) return true;
-
-  const extension = getExtension(attachment.name);
-  return ["bmp", "heic", "heif", "jpg", "jpeg", "png", "webp"].includes(extension);
-};
+const isCompressibleImageAttachment = (attachment = {}) => (
+  COMPRESSIBLE_IMAGE_MIME_TYPES.has(getAttachmentMimeType(attachment))
+);
 
 const getShortPrivateToken = (value = "") => {
   const source = String(value || generateId());
@@ -486,7 +493,7 @@ const getImageUploadQualitySteps = (outputFormat) => (
 );
 
 const isOversizedImageCompressionCandidate = (asset, source) => {
-  const name = getAssetName(asset, source === "camera" ? "photo" : "attachment");
+  const name = getAssetName(asset, source === "file" ? "attachment" : "photo");
   const mimeType = inferAttachmentMimeType(name, asset?.mimeType || getAssetFile(asset)?.type, "");
   return isCompressibleImageAttachment({ name, mimeType });
 };
@@ -675,6 +682,13 @@ let webAttachmentCacheDbPromise = null;
 const webAttachmentObjectUrls = new Map();
 const inFlightAttachmentDownloads = new Map();
 
+// Use the same confirmed connectivity as schedule sync, including when an
+// external picker stays open while the phone goes offline.
+let networkAvailable = true;
+export const setAttachmentNetworkAvailable = (available) => {
+  networkAvailable = available;
+};
+
 const openWebAttachmentCacheDb = () => {
   if (!canUseWebAttachmentCache()) return Promise.resolve(null);
   if (webAttachmentCacheDbPromise) return webAttachmentCacheDbPromise;
@@ -688,7 +702,15 @@ const openWebAttachmentCacheDb = () => {
         db.createObjectStore(WEB_ATTACHMENT_CACHE_STORE, { keyPath: "cacheKey" });
       }
     };
-    request.onsuccess = () => resolve(request.result);
+    request.onsuccess = () => {
+      const db = request.result;
+      db.onclose = () => { webAttachmentCacheDbPromise = null; };
+      db.onversionchange = () => {
+        webAttachmentCacheDbPromise = null;
+        db.close();
+      };
+      resolve(db);
+    };
     request.onerror = () => reject(request.error);
     request.onblocked = () => reject(request.error || makeAttachmentError("cache_unavailable"));
   }).catch((error) => {
@@ -723,6 +745,7 @@ const runWebAttachmentCacheTransaction = async (mode, handler) => {
 const getWebAttachmentObjectUrlKey = (entry = {}) => (
   [
     entry.cacheKey || "",
+    entry.storagePath || "",
     Number(entry.revision) || 0,
     Number(entry.size) || 0,
     Number(entry.cachedAt) || 0,
@@ -783,15 +806,24 @@ const getWebAttachmentCacheRecord = async (attachment) => {
     const request = store.get(cacheKey);
     request.onsuccess = () => {
       const entry = request.result;
-      resolve(entry && matchesAttachmentCacheSource(attachment, entry) ? entry : null);
+      resolve(entry && matchesAttachmentCacheSource(attachment, entry)
+        && hasValidAttachmentSize(entry.blob?.size, attachment.size || entry.size) ? entry : null);
     };
     request.onerror = () => reject(request.error);
     return null;
   });
 };
 
+const hasValidAttachmentSize = (actual, expected) => (
+  Number.isSafeInteger(actual) && actual > 0 && actual <= MAX_ATTACHMENT_SIZE_BYTES
+  && (!Number(expected) || actual === Number(expected))
+);
+
 const writeWebAttachmentCacheRecord = async (attachment, blob) => {
-  if (!canUseWebAttachmentCache() || !blob?.size) return null;
+  if (!canUseWebAttachmentCache()) return null;
+  if (!hasValidAttachmentSize(blob?.size, attachment.size)) {
+    throw makeAttachmentError("file_read_failed", { name: attachment.name });
+  }
 
   const cacheKey = getAttachmentCacheKey(attachment);
   const entry = {
@@ -799,7 +831,7 @@ const writeWebAttachmentCacheRecord = async (attachment, blob) => {
     blob: withSafeWebAttachmentMimeType(blob, attachment),
     storagePath: attachment.storagePath || null,
     revision: getAttachmentRevision(attachment),
-    size: Number(attachment.size) || Number(blob.size) || 0,
+    size: blob.size,
     name: attachment.name || "attachment",
     mimeType: inferAttachmentMimeType(attachment.name, attachment.mimeType),
     cachedAt: Date.now(),
@@ -868,7 +900,7 @@ const ensureDirectory = async (directory) => {
   await FileSystem.makeDirectoryAsync(directory, { intermediates: true });
 };
 
-const readAttachmentCacheManifest = async () => {
+const loadAttachmentCacheManifest = async () => {
   if (!canUseNativeAttachmentCache()) return {};
 
   const raw = await AsyncStorage.getItem(ATTACHMENT_CACHE_MANIFEST_KEY);
@@ -881,15 +913,29 @@ const readAttachmentCacheManifest = async () => {
   }
 };
 
+// A grid or list asks about several files in the same render. Share only
+// overlapping reads so a later check still observes disk changes and failures.
+let manifestRead = null;
+const readAttachmentCacheManifest = () => {
+  if (!manifestRead) {
+    const pending = loadAttachmentCacheManifest().finally(() => {
+      if (manifestRead === pending) manifestRead = null;
+    });
+    manifestRead = pending;
+  }
+  return manifestRead;
+};
+
 const saveAttachmentCacheManifest = async (manifest) => {
   if (!canUseNativeAttachmentCache()) return;
   await AsyncStorage.setItem(ATTACHMENT_CACHE_MANIFEST_KEY, JSON.stringify(manifest || {}));
+  manifestRead = null;
 };
 
 let attachmentManifestQueue = Promise.resolve();
 const updateAttachmentCacheManifest = (update) => {
   const operation = attachmentManifestQueue.then(async () => {
-    const manifest = await readAttachmentCacheManifest();
+    const manifest = await loadAttachmentCacheManifest();
     await saveAttachmentCacheManifest(update(manifest));
   });
   attachmentManifestQueue = operation.catch(() => {});
@@ -928,11 +974,13 @@ const writeNativeAttachmentCache = async (attachment, writeFile) => {
   // Publish a new file through the durable manifest only after it is complete.
   // Replacing the old path first can destroy the offline copy on a failed read.
   const revision = getAttachmentRevision(attachment) || "local";
-  const uri = `${directory}${revision}-${generateId()}-${sanitizeFileName(attachment?.name || "attachment")}`;
+  // Reserve space for the revision, UUID and multibyte characters on native filesystems.
+  const name = normalizeAttachmentDisplayNameForMimeType(attachment?.name, attachment?.mimeType);
+  const uri = `${directory}${revision}-${generateId()}-${sanitizeFileName(name, 60)}`;
   try {
     await writeFile(uri);
     const info = await FileSystem.getInfoAsync(uri);
-    if (!info.exists || !info.size || info.size > MAX_ATTACHMENT_SIZE_BYTES || (Number(attachment.size) > 0 && info.size !== Number(attachment.size))) {
+    if (!info.exists || info.isDirectory || !hasValidAttachmentSize(info.size, attachment.size)) {
       throw makeAttachmentError("file_read_failed", { name: attachment?.name });
     }
     await writeAttachmentCacheEntry(attachment, uri);
@@ -943,13 +991,24 @@ const writeNativeAttachmentCache = async (attachment, writeFile) => {
   }
 };
 
+const canReadAttachment = (attachment) => {
+  if (!attachment?.storagePath) return true;
+  const user = auth.currentUser;
+  return user?.emailVerified === true && !!user.uid
+    && typeof attachment.storagePath === "string"
+    && attachment.storagePath.startsWith(`users/${user.uid}/attachments/`)
+    && /^users\/[^/]+\/attachments\/[^/]/.test(attachment.storagePath);
+};
+
+const assertAttachmentAccess = (attachment) => {
+  if (!canReadAttachment(attachment)) throw makeAttachmentError("auth_required");
+};
+
 const getAuthorizedAttachmentBytes = async (attachment) => {
-  if (!/^users\/[^/]+\/attachments\/[^/]/.test(attachment.storagePath)) {
-    throw makeAttachmentError("open_failed", { name: attachment.name });
-  }
+  assertAttachmentAccess(attachment);
   const bytes = await getBytes(ref(storage, attachment.storagePath), MAX_ATTACHMENT_SIZE_BYTES + 1);
-  if (!bytes.byteLength || bytes.byteLength > MAX_ATTACHMENT_SIZE_BYTES
-    || (Number(attachment.size) > 0 && bytes.byteLength !== Number(attachment.size))) {
+  assertAttachmentAccess(attachment);
+  if (!hasValidAttachmentSize(bytes.byteLength, attachment.size)) {
     throw makeAttachmentError("file_read_failed", { name: attachment.name });
   }
   return bytes;
@@ -978,10 +1037,17 @@ const isCacheEntryFresh = (attachment, entry) => {
 
 const canUseCachedAttachment = (attachment, cacheState) => (
   CACHE_FRESH_STATUSES.has(cacheState?.status)
-  || (!attachment?.storagePath && cacheState?.status === "stale")
+  || (attachment?.storageMode === "local" && cacheState?.status === "stale")
 );
 
 export const getAttachmentCacheState = async (attachment, { includeUri = false } = {}) => {
+  if (!canReadAttachment(attachment)) return { status: "remote", uri: null, stale: false };
+  const state = await readAttachmentCacheState(attachment, includeUri);
+  assertAttachmentAccess(attachment);
+  return state;
+};
+
+const readAttachmentCacheState = async (attachment, includeUri) => {
   const localSourceUri = attachment?.storagePath ? null : attachment?.localUri || attachment?.uri || null;
   const remoteUri = attachment?.storagePath ? null : attachment?.downloadURL || attachment?.url || null;
   if (localSourceUri && attachment?.storageMode !== "local" && !attachment?.storagePath) {
@@ -1031,7 +1097,7 @@ export const getAttachmentCacheState = async (attachment, { includeUri = false }
   for (const entry of candidates) {
     try {
       const info = await FileSystem.getInfoAsync(entry.uri);
-      if (info.exists && !info.isDirectory) {
+      if (info.exists && !info.isDirectory && hasValidAttachmentSize(info.size, attachment.size || entry.size)) {
         const fresh = isCacheEntryFresh(attachment, entry);
         return {
           status: fresh ? "local" : "stale",
@@ -1052,8 +1118,7 @@ export const getAttachmentCacheState = async (attachment, { includeUri = false }
         const uri = `${directory}${file}`;
         if (!isDirectAttachmentCacheFile(uri, directory)) continue;
         const info = await FileSystem.getInfoAsync(uri);
-        if (!info.exists || !info.size || info.size > MAX_ATTACHMENT_SIZE_BYTES) continue;
-        if (Number(attachment.size) > 0 && info.size !== Number(attachment.size)) continue;
+        if (!info.exists || info.isDirectory || !hasValidAttachmentSize(info.size, attachment.size)) continue;
         await writeAttachmentCacheEntry(attachment, uri);
         return { status: "local", uri, stale: false };
       }
@@ -1067,10 +1132,10 @@ export const getAttachmentCacheState = async (attachment, { includeUri = false }
   };
 };
 
-export const cacheAttachmentFromLocalUri = async (attachment, sourceUri, { required = false } = {}) => {
+export const cacheAttachmentFromLocalUri = async (attachment, sourceUri, { required = false, sourceBlob } = {}) => {
   if (canUseWebAttachmentCache()) {
     try {
-      const blob = await getWebAttachmentSourceBlob(attachment, sourceUri);
+      const blob = sourceBlob || await getWebAttachmentSourceBlob(attachment, sourceUri);
       if (!blob?.size) throw makeAttachmentError("file_read_failed", { name: attachment?.name });
 
       const webEntry = await writeWebAttachmentCacheRecord(attachment, blob);
@@ -1130,7 +1195,8 @@ const mergePreparedAttachment = (attachment, prepared) => ({
 const runEnsureLocalAttachment = async (attachment, { forceDownload = false } = {}, inFlightEntry = null) => {
   const localSourceUri = attachment?.localUri || attachment?.uri || null;
   const cacheState = await getAttachmentCacheState(attachment, { includeUri: true });
-  if ((!forceDownload || !attachment?.storagePath) && canUseCachedAttachment(attachment, cacheState) && cacheState.uri) {
+  const refreshFromCloud = forceDownload && networkAvailable && attachment?.storagePath;
+  if (!refreshFromCloud && canUseCachedAttachment(attachment, cacheState) && cacheState.uri) {
     return {
       ...attachment,
       localUri: cacheState.uri,
@@ -1140,27 +1206,31 @@ const runEnsureLocalAttachment = async (attachment, { forceDownload = false } = 
   }
 
   if (attachment?.storageMode === "local") throw makeAttachmentError("local_missing", { name: attachment?.name });
+  if (!networkAvailable) throw makeAttachmentError("offline_missing", { name: attachment?.name });
 
   if (attachment?.storagePath) {
     if (inFlightEntry) inFlightEntry.downloading = true;
     try {
       const bytes = await getAuthorizedAttachmentBytes(attachment);
       let localUri;
+      let cacheStatus = "local";
       if (Platform.OS === "web") {
         const mimeType = getAttachmentMimeType(attachment);
         const blob = new Blob([bytes], { type: isAttachmentMimeTypeAllowed(attachment.name, mimeType) ? mimeType : "application/octet-stream" });
         const entry = await writeWebAttachmentCacheRecord(attachment, blob).catch(() => null);
+        if (!entry) cacheStatus = "memory";
         localUri = getWebAttachmentCachedObjectUrl(entry || {
-          blob, cacheKey: getAttachmentCacheKey(attachment), revision: getAttachmentRevision(attachment),
+          blob, name: attachment.name, mimeType, size: blob.size, storagePath: attachment.storagePath,
+          cacheKey: getAttachmentCacheKey(attachment), revision: getAttachmentRevision(attachment),
         });
       } else {
         if (!canUseNativeAttachmentCache()) throw makeAttachmentError("cache_unavailable", { name: attachment.name });
         localUri = await writeNativeAttachmentCache(attachment, async (uri) => {
-          await new File(uri).write(new Uint8Array(bytes));
+          await new NativeFile(uri).write(new Uint8Array(bytes));
         });
       }
       if (!localUri) throw makeAttachmentError("cache_unavailable", { name: attachment.name });
-      return { ...attachment, localUri, openUri: localUri, cacheState: "local", cacheRevision: getAttachmentRevision(attachment) };
+      return { ...attachment, localUri, openUri: localUri, cacheState: cacheStatus, cacheRevision: getAttachmentRevision(attachment) };
     } catch (error) {
       if (cacheState.uri && cacheState.status === "local"
         && !["storage/unauthorized", "storage/unauthenticated", "storage/object-not-found"].includes(error?.code)) {
@@ -1171,7 +1241,7 @@ const runEnsureLocalAttachment = async (attachment, { forceDownload = false } = 
   }
 
   const remoteUri = attachment?.downloadURL || attachment?.url || localSourceUri;
-  if (Platform.OS === "web" && remoteUri && !parseWebAttachmentUrl(remoteUri)) {
+  if (remoteUri && !parseAttachmentUrl(remoteUri)) {
     throw makeAttachmentError("open_failed", { name: attachment?.name });
   }
   if (canUseWebAttachmentCache()) {
@@ -1253,7 +1323,7 @@ const runEnsureLocalAttachment = async (attachment, { forceDownload = false } = 
     };
     return cachedAttachment;
   } catch (error) {
-    if (cacheState.uri && (cacheState.status === "local" || cacheState.status === "stale")) {
+    if (cacheState.uri && cacheState.status === "local") {
       return {
         ...attachment,
         localUri: cacheState.uri,
@@ -1269,7 +1339,17 @@ const runEnsureLocalAttachment = async (attachment, { forceDownload = false } = 
 };
 
 export const ensureLocalAttachment = async (attachment, { forceDownload = false } = {}) => {
+  assertAttachmentAccess(attachment);
+  const prepared = await prepareLocalAttachment(attachment, forceDownload);
+  assertAttachmentAccess(attachment);
+  return prepared;
+};
+
+const prepareLocalAttachment = async (attachment, forceDownload) => {
   const localSourceUri = attachment?.localUri || attachment?.uri || null;
+  if (!attachment?.storagePath && isRemoteUri(localSourceUri) && !parseAttachmentUrl(localSourceUri)) {
+    throw makeAttachmentError("open_failed", { name: attachment?.name });
+  }
   if (localSourceUri && attachment?.storageMode !== "local" && !attachment?.storagePath && !forceDownload) {
     return {
       ...attachment,
@@ -1279,7 +1359,11 @@ export const ensureLocalAttachment = async (attachment, { forceDownload = false 
     };
   }
 
+  // Do not wait for an earlier Firebase request to time out after a disconnect.
   const downloadKey = getAttachmentDownloadKey(attachment);
+  if (!networkAvailable && inFlightAttachmentDownloads.get(downloadKey)?.downloading) {
+    return runEnsureLocalAttachment(attachment);
+  }
   while (inFlightAttachmentDownloads.has(downloadKey)) {
     const existing = inFlightAttachmentDownloads.get(downloadKey);
     if (!forceDownload || existing.forceDownload || existing.downloading) {
@@ -1387,8 +1471,9 @@ export const clearAllLocalAttachmentCaches = async ({ preserve = [], ownerId, ow
 };
 
 const createDraftAttachment = (asset, source) => {
-  const name = sanitizeFileName(getAssetName(asset, source === "camera" ? "photo" : "attachment"));
-  const mimeType = inferAttachmentMimeType(name, asset?.mimeType || getAssetFile(asset)?.type);
+  const originalName = getAssetName(asset, source === "file" ? "attachment" : "photo");
+  const mimeType = inferAttachmentMimeType(originalName, asset?.mimeType || getAssetFile(asset)?.type);
+  const name = normalizeAttachmentDisplayNameForMimeType(originalName, mimeType);
   const size = getAssetSize(asset);
 
   return {
@@ -1405,7 +1490,7 @@ const createDraftAttachment = (asset, source) => {
 };
 
 const validateAsset = (asset, source, { allowCompressionCandidate = true } = {}) => {
-  const name = getAssetName(asset, source === "camera" ? "photo" : "attachment");
+  const name = getAssetName(asset, source === "file" ? "attachment" : "photo");
   const size = getAssetSize(asset);
   const mimeType = inferAttachmentMimeType(name, asset?.mimeType || getAssetFile(asset)?.type, "");
 
@@ -1414,6 +1499,10 @@ const validateAsset = (asset, source, { allowCompressionCandidate = true } = {})
     && (!allowCompressionCandidate || !isOversizedImageCompressionCandidate(asset, source))
   ) {
     return makeAttachmentError("file_too_large", { name, size });
+  }
+
+  if (getAssetFile(asset)?.size === 0 || (asset?.size === 0 && !size && asset?.uri)) {
+    return makeAttachmentError("file_read_failed", { name });
   }
 
   if (!isAttachmentMimeTypeAllowed(name, mimeType)) {
@@ -1485,7 +1574,22 @@ const buildPickResult = (assets, source, currentCount = 0) => {
 };
 
 const buildNativePickResult = async (assets, source, currentCount = 0) => {
-  const { attachments, errors, rejectedAssets } = partitionPickAssets(assets, source, currentCount);
+  const picked = Array.isArray(assets) ? assets : [];
+  if (Platform.OS === "web") {
+    // Expo creates an extra URL for each File, even for rejected assets.
+    return buildPickResult(picked.map((asset) => {
+      if (!(asset?.file instanceof Blob) || !asset.uri?.startsWith("blob:")) return asset;
+      revokeWebObjectUrl(asset.uri);
+      return { ...asset, uri: null };
+    }), source, currentCount);
+  }
+  // Android content providers can omit the size even after copying a picker file.
+  const resolved = await Promise.all(picked.map(async (asset) => {
+    if (getAssetSize(asset) || !asset?.uri) return asset;
+    const info = await FileSystem.getInfoAsync(asset.uri).catch(() => null);
+    return { ...asset, size: info?.size || 0 };
+  }));
+  const { attachments, errors, rejectedAssets } = partitionPickAssets(resolved, source, currentCount);
   await cleanupRejectedNativePickerAssets(rejectedAssets, attachments);
   return { attachments, errors };
 };
@@ -1535,7 +1639,10 @@ export const pickAttachmentPhotos = async ({ currentCount = 0 } = {}) => {
       allowsMultipleSelection: true,
       selectionLimit: Math.max(1, MAX_ATTACHMENTS_PER_ENTITY - currentCount),
       exif: false,
-      quality: 0.9,
+      // Android keeps animated GIFs only without picker compression or cropping.
+      // Other photos are sanitized and resized once by prepareAttachmentForUpload.
+      allowsEditing: false,
+      quality: 1,
     });
 
     if (result?.canceled) return { attachments: [], errors: [] };
@@ -2086,13 +2193,8 @@ const compressWebImageAttachment = async (attachment) => {
     }
 
     const privateName = getPrivateImageAttachmentName(attachment, uploadCandidate.outputFormat);
-    const file = typeof File === "function"
-      ? new File([uploadCandidate.blob], privateName, {
-        type: uploadCandidate.outputFormat.mimeType,
-        lastModified: Date.now(),
-      })
-      : uploadCandidate.blob;
-    const objectUrl = getWebObjectUrl(uploadCandidate.blob);
+    const file = uploadCandidate.blob;
+    const objectUrl = getWebObjectUrl(file);
     const compressedAttachment = {
       ...attachment,
       name: privateName,
@@ -2176,8 +2278,11 @@ const uploadWebAttachment = async (storageRef, attachment, metadata, onProgress)
     uploadBody = await response.blob();
   }
 
-  if (!uploadBody) throw makeAttachmentError("file_read_failed", { name: attachment.name });
+  if (!hasValidAttachmentSize(uploadBody?.size, attachment.size)) {
+    throw makeAttachmentError("file_read_failed", { name: attachment.name });
+  }
   await uploadBodyWithProgress(storageRef, uploadBody, attachment, metadata, onProgress);
+  return uploadBody;
 };
 
 const uploadNativeAttachment = async (storageRef, attachment, metadata, onProgress) => {
@@ -2196,6 +2301,9 @@ const uploadNativeAttachment = async (storageRef, attachment, metadata, onProgre
     return;
   }
   try {
+    if (blob?.size != null && !hasValidAttachmentSize(blob.size, attachment.size)) {
+      throw makeAttachmentError("file_read_failed", { name: attachment.name });
+    }
     await uploadBodyWithProgress(storageRef, blob, attachment, metadata, onProgress);
   } finally {
     blob?.close?.();
@@ -2212,6 +2320,7 @@ export const uploadAttachmentDraft = async (attachment, {
 
   if (!storageBucketName) throw makeAttachmentError("storage_not_configured");
 
+  if (!networkAvailable) throw makeAttachmentError("network_failed");
   const uploadUserId = skipAuthRefresh ? userId : await getAttachmentUploadUserId(userId);
   if (!uploadUserId) throw makeAttachmentError("auth_required");
 
@@ -2236,6 +2345,7 @@ export const uploadAttachmentDraft = async (attachment, {
     const imagePreview = normalizeAttachmentImagePreview(normalized.imagePreview);
     const metadata = {
       contentType: normalized.mimeType,
+      cacheControl: "private, no-store",
       contentDisposition: getAttachmentContentDisposition(normalized.name),
       customMetadata: {
         planitAttachment: "true",
@@ -2252,8 +2362,9 @@ export const uploadAttachmentDraft = async (attachment, {
       },
     };
 
+    let sourceBlob;
     if (Platform.OS === "web") {
-      await uploadWebAttachment(storageRef, normalized, metadata, onProgress);
+      sourceBlob = await uploadWebAttachment(storageRef, normalized, metadata, onProgress);
     } else {
       await uploadNativeAttachment(storageRef, normalized, metadata, onProgress);
     }
@@ -2264,7 +2375,7 @@ export const uploadAttachmentDraft = async (attachment, {
       fileId: normalized.fileId || normalized.id,
       name: normalized.name,
       mimeType: normalized.mimeType,
-      size: normalized.size,
+      size: sourceBlob?.size || normalized.size,
       storagePath,
       cacheKey: getAttachmentCacheKey({ ...normalized, storagePath }),
       cloudRevision: uploadedAt,
@@ -2275,7 +2386,9 @@ export const uploadAttachmentDraft = async (attachment, {
       ...(imagePreview ? { imagePreview } : {}),
     };
 
-    const cachedAttachment = await cacheAttachmentFromLocalUri(uploadedAttachment, normalized.localUri || normalized.uri);
+    const cachedAttachment = await cacheAttachmentFromLocalUri(
+      uploadedAttachment, normalized.localUri || normalized.uri, { sourceBlob },
+    );
     keepNormalizedTempUri = Boolean(
       normalized.localUri && cachedAttachment.localUri === normalized.localUri
     );
@@ -2295,7 +2408,7 @@ export const storeAttachmentDrafts = async (attachments, {
   storageMode = "local",
   ...options
 } = {}) => {
-  if (storageMode === "cloud") return uploadAttachmentDrafts(attachments, options);
+  if (storageMode === "cloud" && networkAvailable) return uploadAttachmentDrafts(attachments, options);
 
   const stored = [];
   const created = [];
@@ -2318,12 +2431,12 @@ export const storeAttachmentDrafts = async (attachments, {
           storageMode: "local",
           cloudRevision: Date.now(),
         }]);
-        created.push(file);
         const cached = await cacheAttachmentFromLocalUri(
-          { ...file, file: prepared.file },
+          file,
           prepared.localUri || prepared.uri,
-          { required: true },
+          { required: true, sourceBlob: prepared.file },
         );
+        created.push(file);
         keepPreparedTempUri = Boolean(prepared.localUri && prepared.localUri === cached.localUri);
         stored.push({ ...file, localUri: cached.localUri });
         options.onAttachmentProgress?.(attachment, 1);
@@ -2432,11 +2545,11 @@ export const deleteLocalAttachmentCaches = async (attachments) => {
   await Promise.allSettled(getUniqueAttachments(attachments).map(deleteLocalAttachmentCache));
 };
 
-const parseWebAttachmentUrl = (value) => {
+const parseAttachmentUrl = (value) => {
   if (typeof value !== "string") return null;
   try {
     const url = new URL(value);
-    if (url.protocol === "blob:" && url.origin === globalThis.location?.origin) return url;
+    if (Platform.OS === "web" && url.protocol === "blob:" && url.origin === globalThis.location?.origin) return url;
     if (url.protocol === "https:" && url.hostname && !url.username && !url.password) return url;
   } catch (_) {}
   return null;
@@ -2447,9 +2560,9 @@ const triggerWebAttachmentDownload = async (url, attachment) => {
     throw makeAttachmentError("download_failed", { name: attachment?.name });
   }
 
-  const downloadUrl = parseWebAttachmentUrl(url);
+  const downloadUrl = parseAttachmentUrl(url);
   if (!downloadUrl) throw makeAttachmentError("download_failed", { name: attachment?.name });
-  const fileName = sanitizeFileName(attachment?.name || "attachment");
+  const fileName = normalizeAttachmentDisplayNameForMimeType(attachment?.name, attachment?.mimeType);
 
   if (downloadUrl.protocol === "blob:") {
     const anchor = document.createElement("a");
@@ -2483,7 +2596,7 @@ const shareNativeAttachment = async (attachment) => {
   try {
     await shareLocalFile({
       uri: localUri,
-      name: normalizeAttachmentDisplayNameForMimeType(attachment?.name, attachment?.mimeType),
+      name: sanitizeFileName(normalizeAttachmentDisplayNameForMimeType(attachment?.name, attachment?.mimeType), 84),
       mimeType: inferAttachmentMimeType(attachment?.name, attachment?.mimeType),
       uti: getAttachmentUTI(attachment),
     });
@@ -2497,6 +2610,20 @@ const shareNativeAttachment = async (attachment) => {
 export const getAttachmentShareLabel = (lang) => t("attachments.share", lang);
 
 const getAttachmentUTI = (attachment) => ({
+  "image/jpeg": "public.jpeg",
+  "image/jpg": "public.jpeg",
+  "image/png": "public.png",
+  "image/gif": "com.compuserve.gif",
+  "image/heic": "public.heic",
+  "image/heif": "public.heif",
+  "text/csv": "public.comma-separated-values-text",
+  "text/markdown": "public.plain-text",
+  "application/zip": "public.zip-archive",
+  "application/x-zip-compressed": "public.zip-archive",
+  "application/vnd.ms-excel": "com.microsoft.excel.xls",
+  "application/vnd.ms-powerpoint": "com.microsoft.powerpoint.ppt",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "org.openxmlformats.spreadsheetml.sheet",
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation": "org.openxmlformats.presentationml.presentation",
   "application/pdf": "com.adobe.pdf",
   "application/msword": "com.microsoft.word.doc",
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "org.openxmlformats.wordprocessingml.document",
@@ -2514,9 +2641,11 @@ export const getAttachmentOpenHint = (attachment, lang) => t(
 export const shareAttachment = async (attachment) => {
   const preparedAttachment = await ensureLocalAttachment(attachment);
   if (Platform.OS === "web") {
-    const cached = await getWebAttachmentCacheRecord(attachment);
-    const file = cached?.blob && typeof globalThis.File === "function"
-      ? new globalThis.File([cached.blob], attachment.name, { type: getAttachmentMimeType(attachment) }) : null;
+    const cached = await getWebAttachmentCacheRecord(attachment).catch(() => null);
+    assertAttachmentAccess(attachment);
+    const file = cached?.blob && isCacheEntryFresh(attachment, cached) && typeof globalThis.File === "function"
+      ? new globalThis.File([cached.blob], normalizeAttachmentDisplayNameForMimeType(attachment.name, attachment.mimeType),
+        { type: cached.blob.type }) : null;
     if (file && typeof navigator !== "undefined" && navigator.canShare?.({ files: [file] })) {
       try {
         await navigator.share({ files: [file] });
@@ -2585,10 +2714,7 @@ const makeUniqueDownloadFileName = (fileName) => {
 };
 
 const getAndroidDownloadFileName = (attachment = {}) => (
-  normalizeAttachmentDisplayNameForMimeType(
-    attachment.name || "attachment",
-    attachment.mimeType
-  )
+  sanitizeFileName(normalizeAttachmentDisplayNameForMimeType(attachment.name, attachment.mimeType), 84)
 );
 
 const prepareAndroidDownloadAttachment = async (attachment) => {
@@ -2639,21 +2765,21 @@ const prepareAndroidDownloadAttachment = async (attachment) => {
   };
 };
 
-const readAndroidDownloadSource = async (attachment) => {
-  const sourceUri = attachment?.localUri || attachment?.openUri || attachment?.uri;
-  if (!sourceUri) {
-    throw makeAttachmentError("download_failed", { name: attachment?.name });
-  }
-
+const writeAndroidDownloadContents = async (outputUri, attachment) => {
+  const sourceUri = attachment.localUri || attachment.openUri;
   try {
-    return await FileSystem.readAsStringAsync(sourceUri, {
-      encoding: FileSystem.EncodingType.Base64,
-    });
+    // Use the native binary API so a 20 MB document needs no Base64 string.
+    // Some Android document providers only work with the legacy SAF writer.
+    const bytes = await new NativeFile(sourceUri).bytes();
+    if (!hasValidAttachmentSize(bytes.byteLength, attachment.size)) {
+      throw makeAttachmentError("file_read_failed", { name: attachment.name });
+    }
+    await new NativeFile(outputUri).write(bytes);
   } catch (error) {
-    throw makeAttachmentError("download_failed", {
-      name: attachment?.name,
-      originalError: error,
-    });
+    if (error?.attachmentCode) throw error;
+    const encoding = FileSystem.EncodingType.Base64;
+    const encoded = await FileSystem.readAsStringAsync(sourceUri, { encoding });
+    await FileSystem.StorageAccessFramework.writeAsStringAsync(outputUri, encoded, { encoding });
   }
 };
 
@@ -2667,7 +2793,7 @@ const createAndroidDownloadFile = async (directoryUri, fileName, mimeType) => {
   }
 };
 
-const writeAndroidDownloadFile = async (directoryUri, attachment, base64Contents) => {
+const writeAndroidDownloadFile = async (directoryUri, attachment) => {
   const saf = FileSystem.StorageAccessFramework;
   const fileName = getAndroidDownloadFileName(attachment);
   const mimeType = inferAttachmentMimeType(fileName, attachment?.mimeType);
@@ -2675,9 +2801,7 @@ const writeAndroidDownloadFile = async (directoryUri, attachment, base64Contents
 
   try {
     outputUri = await createAndroidDownloadFile(directoryUri, fileName, mimeType);
-    await saf.writeAsStringAsync(outputUri, base64Contents, {
-      encoding: FileSystem.EncodingType.Base64,
-    });
+    await writeAndroidDownloadContents(outputUri, attachment);
 
     return {
       ...attachment,
@@ -2696,12 +2820,11 @@ const writeAndroidDownloadFile = async (directoryUri, attachment, base64Contents
 
 const saveAndroidAttachmentToDownloads = async (attachment) => {
   const preparedAttachment = await prepareAndroidDownloadAttachment(attachment);
-  const base64Contents = await readAndroidDownloadSource(preparedAttachment);
   const cachedDirectoryUri = await getCachedAndroidDownloadDirectoryUri();
 
   if (cachedDirectoryUri) {
     try {
-      return await writeAndroidDownloadFile(cachedDirectoryUri, preparedAttachment, base64Contents);
+      return await writeAndroidDownloadFile(cachedDirectoryUri, preparedAttachment);
     } catch (error) {
       try {
         await AsyncStorage.removeItem(ANDROID_DOWNLOAD_DIRECTORY_URI_KEY);
@@ -2711,7 +2834,7 @@ const saveAndroidAttachmentToDownloads = async (attachment) => {
 
   try {
     const directoryUri = await getAndroidDownloadDirectoryUri({ forcePrompt: true });
-    return await writeAndroidDownloadFile(directoryUri, preparedAttachment, base64Contents);
+    return await writeAndroidDownloadFile(directoryUri, preparedAttachment);
   } catch (error) {
     throw makeAttachmentError("download_failed", {
       name: attachment?.name,
@@ -2731,7 +2854,7 @@ export const openAttachment = async (attachment, { download = false } = {}) => {
     if (!download && browserPreview && !previewWindow) throw makeAttachmentError("preview_blocked");
     try {
       const prepared = await ensureLocalAttachment(attachment);
-      const webUrl = parseWebAttachmentUrl(prepared.openUri || prepared.localUri || url);
+      const webUrl = parseAttachmentUrl(prepared.openUri || prepared.localUri || url);
       if (!webUrl) throw makeAttachmentError("open_failed", { name: attachment?.name });
       const isCachedObjectUrl = webUrl.protocol === "blob:"
         && Array.from(webAttachmentObjectUrls.values()).some(({ uri }) => uri === webUrl.href);
@@ -2748,12 +2871,7 @@ export const openAttachment = async (attachment, { download = false } = {}) => {
     }
   }
 
-  if (!url && !attachment?.storagePath) {
-    const cacheState = await getAttachmentCacheState(attachment);
-    if (!cacheState?.uri) throw makeAttachmentError("open_failed", { name: attachment?.name });
-  }
-
-  const preparedAttachment = await ensureLocalAttachment(attachment, { forceDownload: download });
+  const preparedAttachment = await ensureLocalAttachment(attachment);
   if (download) {
     if (Platform.OS === "android") {
       return saveAndroidAttachmentToDownloads(preparedAttachment);

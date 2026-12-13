@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { 
   View, Text, TouchableOpacity, StyleSheet,
   KeyboardAvoidingView, Platform, ScrollView, LayoutAnimation, UIManager,
-  Animated, Easing, BackHandler, PanResponder, Linking
+  Animated, Easing, BackHandler, PanResponder, Linking, AccessibilityInfo
 } from 'react-native';
 import TextInput from '../components/ui/AppTextInput';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -12,6 +12,7 @@ import {
   Eye, EyeClosed, ArrowLeft, User, EnvelopeSimple, LockKey, WarningCircle, DownloadSimple, X
 } from 'phosphor-react-native';
 import { StatusBar } from 'expo-status-bar';
+import tinycolor from 'tinycolor2';
 import { 
   signInWithEmailAndPassword, 
   createUserWithEmailAndPassword, 
@@ -19,6 +20,7 @@ import {
   signOut
 } from 'firebase/auth';
 import GradientBackground from '../components/ui/GradientBackground';
+import EdgeGradientScrim, { HEADER_FADE_EXTENT } from '../components/ui/EdgeGradientScrim';
 import AppButton from '../components/ui/AppButton';
 import IconButton from '../components/ui/IconButton';
 
@@ -29,7 +31,7 @@ import { TYPE } from '../config/uiTokens';
 import { isWindowAtLeast } from '../config/layoutMetrics';
 import useWindowClass from '../hooks/useWindowClass';
 import { useScheduleData } from '../context/ScheduleProvider';
-import SignedOutHeader from '../components/ui/SignedOutHeader';
+import SignedOutHeader, { SIGNED_OUT_HEADER_HEIGHT } from '../components/ui/SignedOutHeader';
 import useReducedMotionPreference from '../hooks/useReducedMotionPreference';
 import { t } from '../utils/i18n';
 import MorphingLoader from '../components/ui/MorphingLoader';
@@ -107,6 +109,23 @@ const getIconConfig = (vw, vh) => {
   };
 };
 
+const getAuthPalettes = (isDark) => ({
+  welcome: { secondary: isDark ? '#2a0f18' : '#f6e3e8', accent: isDark ? '#e2537a' : '#e895ab' },
+  signin: { secondary: isDark ? '#0a1a33' : '#e1e9f7', accent: isDark ? '#2563eb' : '#6b9be8' },
+  signup: { secondary: isDark ? '#06302c' : '#e2f1ef', accent: isDark ? '#14b8a6' : '#5eb8ad' },
+  verify: { secondary: isDark ? '#2b1608' : '#f7e8dc', accent: isDark ? '#ea7a2f' : '#eba373' },
+});
+
+// The background runs from the base color at the top left to the view's color at the bottom right,
+// so each edge fade takes the color the background has along that edge.
+const getAuthEdgeColors = (currentView, baseColor, isDark) => {
+  const palette = getAuthPalettes(isDark)[currentView] || getAuthPalettes(isDark).welcome;
+  return {
+    top: tinycolor.mix(baseColor, palette.secondary, 25).toHexString(),
+    bottom: tinycolor.mix(tinycolor.mix(baseColor, palette.secondary, 75), palette.accent, isDark ? 7 : 4).toHexString(),
+  };
+};
+
 const AnimatedGradientBackground = ({ currentView, colors, isDark }) => {
   const reduceMotion = useReducedMotionPreference();
   const useNativeDriver = Platform.OS !== 'web';
@@ -127,13 +146,7 @@ const AnimatedGradientBackground = ({ currentView, colors, isDark }) => {
   }, [currentView, reduceMotion, signinOpacity, signupOpacity, useNativeDriver, verifyOpacity, welcomeOpacity]);
 
   const baseColor = colors.backgroundColor;
-  
-  const palettes = {
-    welcome: { secondary: isDark ? '#2a0f18' : '#f6e3e8', accent: isDark ? '#e2537a' : '#e895ab' },
-    signin: { secondary: isDark ? '#0a1a33' : '#e1e9f7', accent: isDark ? '#2563eb' : '#6b9be8' },
-    signup: { secondary: isDark ? '#06302c' : '#e2f1ef', accent: isDark ? '#14b8a6' : '#5eb8ad' },
-    verify: { secondary: isDark ? '#2b1608' : '#f7e8dc', accent: isDark ? '#ea7a2f' : '#eba373' }
-  };
+  const palettes = getAuthPalettes(isDark);
 
   const renderLayer = (opacityAnim, palette) => (
     <GradientBackground
@@ -410,6 +423,7 @@ const FormErrorBox = ({ message, colors, style }) => (
 );
 
 const WelcomeContent = ({ onNavigate, colors, lang, onGuestLogin, acceptedTerms, onToggleTerms, onTermsMissing, termsRef, termsError, isDark, formError, onOpenLegalDocument, busy, notice, wide }) => {
+  const prioritizeGuest = Platform.OS === 'ios' && !!onGuestLogin;
   const checkTerms = (action) => {
     if (!acceptedTerms) {
       onTermsMissing();
@@ -417,6 +431,20 @@ const WelcomeContent = ({ onNavigate, colors, lang, onGuestLogin, acceptedTerms,
     }
     action();
   };
+
+  const guestAction = onGuestLogin ? (
+    <AppButton
+      label={t('auth.welcome.guest_btn', lang)}
+      accessibilityLabel={t('auth.welcome.guest_btn', lang)}
+      variant={prioritizeGuest ? 'primary' : 'ghost'}
+      themeColors={colors}
+      size={prioritizeGuest ? 'lg' : undefined}
+      fullWidth
+      disabled={busy}
+      style={[!prioritizeGuest && styles.guestAction, !acceptedTerms && styles.dimmed]}
+      onPress={() => checkTerms(onGuestLogin)}
+    />
+  ) : null;
 
   return (
     <View style={[styles.contentBlock, wide && styles.wideWelcome]}>
@@ -433,20 +461,22 @@ const WelcomeContent = ({ onNavigate, colors, lang, onGuestLogin, acceptedTerms,
           <TermsCheckbox ref={termsRef} disabled={busy} acceptedTerms={acceptedTerms} onToggle={onToggleTerms} error={termsError} colors={colors} lang={lang} onOpenDocument={onOpenLegalDocument} />
         </View>
         {/* Dimmed rather than disabled: pressing before the terms are ticked still reports the missing agreement. */}
+        {prioritizeGuest && guestAction}
         <AppButton
           label={t('auth.signin.submit', lang)}
           accessibilityLabel={t('auth.signin.submit', lang)}
+          variant={prioritizeGuest ? 'secondary' : undefined}
           themeColors={colors}
           size="lg"
           fullWidth
           disabled={busy}
-          style={!acceptedTerms && styles.dimmed}
+          style={[prioritizeGuest && styles.secondaryAction, !acceptedTerms && styles.dimmed]}
           onPress={() => checkTerms(() => onNavigate('signin'))}
         />
         <AppButton
           label={t('auth.signup.title', lang)}
           accessibilityLabel={t('auth.signup.title', lang)}
-          variant="secondary"
+          variant={prioritizeGuest ? 'ghost' : 'secondary'}
           themeColors={colors}
           size="lg"
           fullWidth
@@ -454,18 +484,7 @@ const WelcomeContent = ({ onNavigate, colors, lang, onGuestLogin, acceptedTerms,
           style={[styles.secondaryAction, !acceptedTerms && styles.dimmed]}
           onPress={() => checkTerms(() => onNavigate('signup'))}
         />
-        {onGuestLogin && (
-          <AppButton
-            label={t('auth.welcome.guest_btn', lang)}
-            accessibilityLabel={t('auth.welcome.guest_btn', lang)}
-            variant="ghost"
-            themeColors={colors}
-            fullWidth
-            disabled={busy}
-            style={[styles.guestAction, !acceptedTerms && styles.dimmed]}
-            onPress={() => checkTerms(onGuestLogin)}
-          />
-        )}
+        {!prioritizeGuest && guestAction}
       </View>
     </View>
   );
@@ -541,7 +560,7 @@ const AuthScreen = ({ onGuestLogin, onReturnToGuest, navigation, route }) => {
     try {
       if (!await beforeAuth('guest')) return;
       if (pendingImport) await prepareSharedScheduleImport(pendingImport.code, { stage: 'ready', scope: 'guest' });
-      onGuestLogin?.();
+      (onReturnToGuest || onGuestLogin)?.();
     } catch { setFormError('common.action_failed'); }
     finally { entryBusyRef.current = false; setEntryBusy(false); }
   };
@@ -588,7 +607,12 @@ const AuthScreen = ({ onGuestLogin, onReturnToGuest, navigation, route }) => {
     clearMessages();
     setFieldErrors(errors);
     const firstInvalidField = ['name', 'email', 'password'].find((field) => errors[field]);
-    if (firstInvalidField) fieldRefs[firstInvalidField].current?.focus();
+    if (firstInvalidField) {
+      fieldRefs[firstInvalidField].current?.focus();
+    } else if (errors.terms) {
+      if (Platform.OS === 'web') termsRef.current?.focus();
+      if (Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility(t(errors.terms, lang));
+    }
   };
 
   const handleTextChange = (field, setter) => (text) => {
@@ -603,10 +627,7 @@ const AuthScreen = ({ onGuestLogin, onReturnToGuest, navigation, route }) => {
     setFormError('');
   };
 
-  const handleTermsMissing = () => {
-    showFieldErrors({ terms: 'auth.errors.accept_terms' });
-    if (Platform.OS === 'web') termsRef.current?.focus();
-  };
+  const handleTermsMissing = () => showFieldErrors({ terms: 'auth.errors.accept_terms' });
 
   const handleNavigate = (view) => {
     triggerHaptic(view === 'welcome' ? "navigateBack" : "navigation");
@@ -1115,6 +1136,8 @@ const AuthScreen = ({ onGuestLogin, onReturnToGuest, navigation, route }) => {
     return elements;
   };
 
+  const edgeColors = getAuthEdgeColors(currentView, colors.backgroundColor, isDark);
+
   if (isLangLoading) {
     return (
       <View style={[styles.loadingWrapper, { backgroundColor: colors.backgroundColor }]}>
@@ -1138,25 +1161,11 @@ const AuthScreen = ({ onGuestLogin, onReturnToGuest, navigation, route }) => {
           ))}
         </View>
 
-        <View style={{ paddingTop: insets.top }}>
-          <SignedOutHeader>
-            {currentView !== 'welcome' ? <PlanItWordmark fontSize={24} color={colors.textColor} isDark={isDark} /> : onReturnToGuest && (
-              <TouchableOpacity accessibilityRole="button" onPress={onReturnToGuest}
-                style={[styles.returnToGuest, { backgroundColor: colors.backgroundColor2, borderColor: colors.borderColor }]}>
-                <ArrowLeft size={18} color={colors.textColor} weight="bold" />
-                <Text numberOfLines={1} style={[styles.returnToGuestText, { color: colors.textColor }]}>
-                  {t('auth.welcome.back_to_guest', lang)}
-                </Text>
-              </TouchableOpacity>
-            )}
-          </SignedOutHeader>
-        </View>
-
         <ScrollView
           showsVerticalScrollIndicator={false} 
           contentContainerStyle={[
             styles.scrollContent, 
-            { paddingBottom: insets.bottom + 20 },
+            { paddingTop: insets.top + SIGNED_OUT_HEADER_HEIGHT, paddingBottom: insets.bottom + 20 },
             currentView === 'verify' && { flexGrow: 1, justifyContent: 'center' }
           ]} 
           keyboardShouldPersistTaps="handled"
@@ -1167,7 +1176,7 @@ const AuthScreen = ({ onGuestLogin, onReturnToGuest, navigation, route }) => {
                 onNavigate={handleNavigate} 
                 colors={colors} 
                 lang={lang} 
-                onGuestLogin={onReturnToGuest ? undefined : enterGuest}
+                onGuestLogin={enterGuest}
                 busy={entryBusy}
                 acceptedTerms={acceptedTerms}
                 onToggleTerms={handleToggleTerms}
@@ -1194,15 +1203,25 @@ const AuthScreen = ({ onGuestLogin, onReturnToGuest, navigation, route }) => {
             )}
           </View>
         </ScrollView>
-        
+
+        {/* The form scrolls under the header and past the bottom edge, so both edges fade out instead of cutting it off. */}
+        <EdgeGradientScrim edge="bottom" color={edgeColors.bottom} height={insets.bottom + 24} intensity="subtle" iosOnly={false} />
+        <View style={styles.header} pointerEvents="box-none">
+          <EdgeGradientScrim edge="top" color={edgeColors.top} height={insets.top + SIGNED_OUT_HEADER_HEIGHT + HEADER_FADE_EXTENT} intensity="header" iosOnly={false} />
+          <SignedOutHeader style={{ marginTop: insets.top }}>
+            {currentView !== 'welcome' ? <PlanItWordmark fontSize={24} color={colors.textColor} isDark={isDark} /> : onReturnToGuest && (
+              <AppButton variant="glass" icon={ArrowLeft} label={t('auth.welcome.back_to_guest', lang)}
+                themeColors={colors} onPress={onReturnToGuest} />
+            )}
+          </SignedOutHeader>
+        </View>
       </KeyboardAvoidingView>
     </View>
   );
 };
 
 const styles = StyleSheet.create({
-  returnToGuest: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 14, borderRadius: 22, borderWidth: 1 },
-  returnToGuestText: { flexShrink: 1, fontSize: 14, fontWeight: '700' },
+  header: { position: 'absolute', top: 0, left: 0, right: 0 },
   container: { flex: 1, overflow: 'hidden' },
   loadingWrapper: { flex: 1, justifyContent: 'center', alignItems: 'center' },
   backgroundIconWrapper: { position: 'absolute', top: 0, left: 0 },

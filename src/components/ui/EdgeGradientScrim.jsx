@@ -22,7 +22,20 @@ const SCRIM_CURVES = Object.freeze({
     locations: [0, 0.20, 0.38, 0.52, 0.64, 0.74, 0.82, 0.89, 0.95, 1],
     alphas: [1, 0.98, 0.94, 0.86, 0.72, 0.54, 0.35, 0.18, 0.06, 0],
   },
+  // The part of the `header` curve that reaches past a header, from the header's own colour down to nothing.
+  // Content below any solid header or above a footer fades this way, so every surface matches the settings header.
+  tail: {
+    locations: [0, 0.23, 0.43, 0.63, 0.8, 0.92, 1],
+    alphas: [1, 0.62, 0.4, 0.23, 0.1, 0.03, 0],
+  },
+  scrollEdge: {
+    locations: [0, 0.10, 0.20, 0.32, 0.46, 0.62, 0.82, 1],
+    alphas: [1, 0.77, 0.53, 0.28, 0.10, 0.04, 0.01, 0],
+  },
 });
+
+// How far a header's fade reaches past the header itself. Every header and sheet uses the same reach.
+export const HEADER_FADE_EXTENT = 48;
 
 export const getEdgeScrimStops = (color, edge = "bottom", intensity = "medium") => {
   const curve = SCRIM_CURVES[intensity] || SCRIM_CURVES.medium;

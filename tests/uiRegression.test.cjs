@@ -34,92 +34,222 @@ function load(relative, mocks = {}) {
 
 const themes = load('src/config/themes.js').default;
 
-async function mountAutoSave(t, online = true, { platform = 'android', reduceMotion = false } = {}) {
-  const timers = new Set(), animations = [];
+function mockTimers(t, delays) {
+  const timers = new Set();
   const nativeSet = global.setTimeout, nativeClear = global.clearTimeout;
   t.mock.method(global, 'setTimeout', (callback, delay, ...args) => {
-    if (delay !== 2000 && delay !== 60000 && delay !== 4000) return nativeSet(callback, delay, ...args);
+    if (!delays.includes(delay)) return nativeSet(callback, delay, ...args);
     const timer = { callback, delay };
     timers.add(timer);
     return timer;
   });
   t.mock.method(global, 'clearTimeout', timer => { if (!timers.delete(timer)) nativeClear(timer); });
-  let saves = 0;
-  let saveNow = () => { saves++; };
-  class Value {
-    constructor(value) { this.value = value; }
-    interpolate() { return 0; }
-    setValue(value) { this.value = value; }
-    stopAnimation() {}
-  }
-  const AutoSave = load('src/services/AutoSaveManager.jsx', {
-    'react-native': {
-      StyleSheet: { create: value => value },
-      Platform: { OS: platform },
-      useColorScheme: () => 'light',
-      Animated: {
-        Value, View: 'view', Text: 'text',
-        timing: () => ({ start() {} }),
-        parallel: () => ({ start: callback => { if (callback) animations.push(callback); } }),
-      },
-    },
-    '../context/ScheduleProvider': {
-      useScheduleActions: () => ({ saveNow }),
-      useScheduleData: () => ({ user: { uid: 'test' }, lang: 'uk' }),
-      useScheduleSync: () => ({ isDirty: true, isOnline: online, isCloudSaving: false, cloudSyncState: 'synced', conflictQueue: [] }),
-    },
-    '../utils/i18n': { t: value => value },
-    '../hooks/useReducedMotionPreference': () => reduceMotion,
-  }).default;
-  let tree;
-  await act(async () => { tree = create(React.createElement(AutoSave)); });
-  t.after(async () => act(async () => tree.unmount()));
   return {
-    timers, animations, tree, saves: () => saves,
-    async replaceSaveAction() {
-      saveNow = () => { saves += 10; };
-      await act(async () => tree.update(React.createElement(AutoSave, { revision: 1 })));
-    },
-    async setOnline(value) {
-      online = value;
-      await act(async () => tree.update(React.createElement(AutoSave)));
+    timers,
+    async run(delay) {
+      const timer = [...timers].find(item => item.delay === delay);
+      assert.ok(timer, `a ${delay} ms timer is pending`);
+      timers.delete(timer);
+      await act(async () => timer.callback());
     },
   };
 }
 
-test('autosave status UI does not start a second cloud save scheduler', async t => {
-  const ui = await mountAutoSave(t);
-  await ui.replaceSaveAction();
-  assert.equal(ui.timers.size, 0);
-  assert.equal(ui.saves(), 0);
+async function mountNetworkStatus(t, { appState = 'active' } = {}) {
+  const clock = mockTimers(t, [1500, 3000]);
+  let netListener, appListener, refreshes = 0, now = 1_000_000;
+  t.mock.method(Date, 'now', () => now);
+  const useNetworkStatus = load('src/hooks/useNetworkStatus.js', {
+    'react-native': {
+      AppState: {
+        currentState: appState,
+        addEventListener: (_event, listener) => { appListener = listener; return { remove() {} }; },
+      },
+    },
+    '@react-native-community/netinfo': {
+      addEventListener: listener => { netListener = listener; return () => {}; },
+      refresh: async () => { refreshes++; return {}; },
+    },
+  }).default;
+  const seen = [];
+  function Probe() { seen.push(useNetworkStatus()); return null; }
+  let tree;
+  await act(async () => { tree = create(React.createElement(Probe)); });
+  t.after(async () => act(async () => tree.unmount()));
+  return {
+    ...clock,
+    online: () => seen.at(-1),
+    everOffline: () => seen.includes(false),
+    refreshes: () => refreshes,
+    emit: state => act(async () => netListener(state)),
+    app: state => act(async () => appListener(state)),
+    wait: ms => { now += ms; },
+  };
+}
+
+const ONLINE = { isConnected: true, isInternetReachable: true };
+const CHECKING = { isConnected: true, isInternetReachable: null };
+const UNREACHABLE = { isConnected: true, isInternetReachable: false };
+const DISCONNECTED = { isConnected: false, isInternetReachable: false };
+
+test('a reachability probe cut off in the background does not report an outage on return', async t => {
+  const net = await mountNetworkStatus(t);
+  await net.emit(ONLINE);
+  await net.app('background');
+  await net.emit(UNREACHABLE);
+  net.wait(5000);
+  await net.app('active');
+  assert.equal(net.refreshes(), 1, 'the stale failure is probed again once the app is in front');
+  await net.emit(CHECKING);
+  await net.emit(ONLINE);
+  assert.equal(net.timers.size, 0);
+  assert.equal(net.everOffline(), false);
 });
 
-test('an animation finishing after autosave UI unmount cannot leave a timer', async t => {
-  const ui = await mountAutoSave(t, false);
-  assert.equal(ui.animations.length, 1);
-  await act(async () => ui.tree.unmount());
-  ui.animations[0]({ finished: true });
-  assert.equal(ui.timers.size, 0);
+test('returning to the app or browser tab re-probes only after a long absence', async t => {
+  const net = await mountNetworkStatus(t);
+  await net.emit(ONLINE);
+  await net.app('background');
+  net.wait(20_000);
+  await net.app('active');
+  await net.app('inactive');
+  assert.equal(net.refreshes(), 0, 'a short switch away and iOS inactive states need no probe');
+  await net.app('background');
+  net.wait(60_000);
+  await net.app('active');
+  assert.equal(net.refreshes(), 1);
+  assert.equal(net.online(), true);
 });
 
-test('the web connectivity status snaps to each height with reduced motion and uses readable recovery text', async t => {
-  const ui = await mountAutoSave(t, false, { platform: 'web', reduceMotion: true });
-  const banner = () => ui.tree.root.findByType('view').props;
-  const message = () => ui.tree.root.findByType('text').props;
-  assert.equal(banner().role, 'status');
-  assert.equal(banner().accessibilityLiveRegion, 'polite');
-  assert.equal(message().children, 'autosave.no_internet');
-  assert.equal(banner().style[1].height.value, 64);
-  await act(async () => [...ui.timers][0].callback());
-  assert.equal(banner().style[1].height.value, 6);
-  assert.equal(message()['aria-hidden'], true);
-  await ui.setOnline(true);
-  assert.equal(banner().style[1].height.value, 64);
-  assert.equal(message().children, 'autosave.internet_restored');
-  assert.ok(tinycolor.readability(message().style[1].color, banner().style[1].backgroundColor) >= 4.5);
-  await act(async () => [...ui.timers][0].callback());
-  assert.equal(banner().style[1].height.value, 0);
-  assert.equal(ui.animations.length, 0);
+test('an outage in the foreground is reported after a fresh probe confirms it, and recovery is immediate', async t => {
+  const net = await mountNetworkStatus(t);
+  await net.emit(ONLINE);
+  await net.emit(UNREACHABLE);
+  assert.equal(net.refreshes(), 1);
+  assert.equal(net.timers.size, 0, 'the first failure is only re-probed');
+  await net.emit(CHECKING);
+  await net.emit(UNREACHABLE);
+  assert.equal(net.online(), true);
+  await net.run(3000);
+  assert.equal(net.online(), false);
+  await net.emit(ONLINE);
+  assert.equal(net.online(), true);
+});
+
+test('a network handover is not an outage, but a disconnect at launch is reported at once', async t => {
+  const net = await mountNetworkStatus(t);
+  await net.emit(ONLINE);
+  await net.emit(DISCONNECTED);
+  await net.emit(ONLINE);
+  assert.equal(net.timers.size, 0);
+  assert.equal(net.everOffline(), false);
+  await net.emit(DISCONNECTED);
+  await net.run(1500);
+  assert.equal(net.online(), false);
+
+  const launch = await mountNetworkStatus(t);
+  await launch.emit(DISCONNECTED);
+  assert.equal(launch.online(), false);
+});
+
+test('readings delivered while the app is in the background are ignored until it returns', async t => {
+  const net = await mountNetworkStatus(t, { appState: 'background' });
+  await net.emit(DISCONNECTED);
+  assert.equal(net.online(), true);
+  assert.equal(net.timers.size, 0);
+  await net.app('active');
+  assert.equal(net.refreshes(), 1);
+  await net.emit(DISCONNECTED);
+  assert.equal(net.online(), false, 'the first fresh reading after launch is trusted');
+});
+
+async function mountNetworkToast(t, { online = false, platform = 'android', scheme = 'light', reduceMotion = false, user = { uid: 'test' } } = {}) {
+  const clock = mockTimers(t, [5000, 2500]);
+  const announcements = [];
+  class Value {
+    constructor(value) { this.value = value; }
+    interpolate() { return this; }
+    setValue(value) { this.value = value; }
+  }
+  const run = callback => ({ start: done => done?.({ finished: true }), stop() {} });
+  const colors = themes.getColors(scheme, 'blue');
+  const Toast = load('src/components/NetworkStatusToast.jsx', {
+    'react-native': {
+      StyleSheet: { create: value => value },
+      Platform: { OS: platform, select: options => options[platform] ?? options.default },
+      Animated: { Value, View: 'view', timing: run, spring: run, sequence: run, multiply: () => 1 },
+      Easing: { in: x => x, out: x => x, cubic: 'cubic', quad: 'quad' },
+      AccessibilityInfo: { announceForAccessibility: text => announcements.push(text) },
+      Pressable: 'pressable', Text: 'text', View: 'View',
+    },
+    'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 47, bottom: 34, left: 0, right: 0 }) },
+    'phosphor-react-native': { WifiHigh: 'WifiHigh', WifiSlash: 'WifiSlash' },
+    './ui/AppGlass': 'Glass',
+    '../context/ScheduleProvider': {
+      useScheduleData: () => ({ user, lang: 'uk' }),
+      useScheduleSync: () => ({ isOnline: online }),
+    },
+    '../hooks/useAppTheme': () => ({ colors, colorScheme: scheme === 'light' ? 'light' : 'dark' }),
+    '../hooks/useReducedMotionPreference': () => reduceMotion,
+    '../utils/i18n': { t: value => value },
+  }).default;
+  let tree;
+  await act(async () => { tree = create(React.createElement(Toast)); });
+  t.after(async () => act(async () => tree.unmount()));
+  const find = type => tree.root.findAllByType(type);
+  return {
+    ...clock, announcements, colors,
+    message: () => find('text')[0]?.props,
+    icon: () => (find('WifiSlash')[0] || find('WifiHigh')[0])?.type,
+    capsule: () => find('view')[0]?.props,
+    dock: () => find('View')[0]?.props,
+    surface: () => find('View').find(node => node.props.style?.[0]?.borderRadius === 999)?.props,
+    badge: () => find('View').find(node => node.props.style?.[0]?.width === 32)?.props,
+    press: () => act(async () => find('pressable')[0].props.onPress()),
+    async setOnline(value) {
+      online = value;
+      await act(async () => tree.update(React.createElement(Toast)));
+    },
+  };
+}
+
+test('the offline capsule floats below the safe area, hides on its own and announces recovery', async t => {
+  const toast = await mountNetworkToast(t, { platform: 'ios' });
+  assert.equal(toast.message().children, 'connectivity.offline');
+  assert.equal(toast.icon(), 'WifiSlash');
+  assert.equal(toast.dock().style[1].top, 55, 'below the status bar or Dynamic Island, or below a top ad banner');
+  assert.deepEqual(toast.announcements, ['connectivity.offline'], 'VoiceOver hears the change; iOS has no live regions');
+  await toast.run(5000);
+  assert.equal(toast.message(), undefined, 'the capsule leaves after a few seconds instead of covering the header');
+  await toast.setOnline(true);
+  assert.equal(toast.message().children, 'connectivity.restored');
+  assert.equal(toast.icon(), 'WifiHigh');
+  assert.ok(tinycolor.readability('#FFFFFF', toast.badge().style[1].backgroundColor) >= 4.5);
+  await toast.run(2500);
+  assert.equal(toast.message(), undefined);
+});
+
+for (const scheme of ['light', 'dark', 'oled']) {
+  test(`the ${scheme} Android capsule uses a readable inverse surface and dismisses on tap`, async t => {
+    const toast = await mountNetworkToast(t, { scheme });
+    const surface = toast.surface().style[1].backgroundColor;
+    assert.ok(tinycolor.readability(toast.message().style[1].color, surface) >= 4.5);
+    assert.ok(tinycolor.readability('#FFFFFF', toast.badge().style[1].backgroundColor) >= 4.5);
+    assert.equal(toast.capsule().accessibilityLiveRegion, 'polite');
+    assert.deepEqual(toast.announcements, []);
+    await toast.press();
+    assert.equal(toast.message(), undefined);
+    assert.equal(toast.timers.size, 0);
+  });
+}
+
+test('the web capsule is a status region and a fresh session that starts online shows nothing', async t => {
+  const offline = await mountNetworkToast(t, { platform: 'web', reduceMotion: true });
+  assert.equal(offline.capsule().role, 'status');
+  const online = await mountNetworkToast(t, { online: true });
+  assert.equal(online.message(), undefined);
+  const signedOut = await mountNetworkToast(t, { user: null });
+  assert.equal(signedOut.message(), undefined);
 });
 
 test('a schedule colour on its own tint stays readable as text in every theme', () => {
@@ -168,10 +298,14 @@ const fixture = () => ({
 
 async function mountProvider(t, options = {}) {
   const writes = [], prefsWrites = [];
-  let appStateListener;
+  let appStateListener, networkListener;
   const mocks = {
     'react-native': { Platform: { OS: options.platform || 'ios' }, useColorScheme: () => 'light', AppState: { addEventListener: (_event, listener) => { appStateListener = listener; return { remove() {} }; } } },
-    '@react-native-community/netinfo': { addEventListener(callback) { callback({ isConnected: options.online === true }); return () => {}; } },
+    '@react-native-community/netinfo': { addEventListener(callback) {
+      networkListener = callback;
+      callback(options.online ? ONLINE : DISCONNECTED);
+      return () => {};
+    } },
     'firebase/auth': { signOut: async () => {} },
     '@react-native-async-storage/async-storage': { removeItem: async () => {} },
     'expo-crypto': { randomUUID: () => 'generated-id' },
@@ -197,6 +331,7 @@ async function mountProvider(t, options = {}) {
     '../utils/deviceService': { syncCurrentDeviceLanguage: async () => {} },
     '../utils/haptics': { setHapticsEnabled() {} },
     '../services/attachmentService': {
+      setAttachmentNetworkAvailable() {},
       deleteCloudAttachmentObject: (...args) => options.deleteCloudFile?.(...args),
       isCloudAttachmentReferenced: (data, file) => data?.global?.fileLibrary?.some(item => item.storagePath === file.storagePath),
     },
@@ -218,6 +353,7 @@ async function mountProvider(t, options = {}) {
   t.after(async () => act(async () => tree.unmount()));
   return {
     state: () => snapshot, writes, prefsWrites, appState: value => appStateListener(value),
+    connect: () => act(async () => networkListener(ONLINE)),
     async refreshUser(uid = 'user-1') { await act(async () => tree.update(render({ uid }))); },
   };
 }
@@ -349,6 +485,55 @@ function captureProviderTimers(t) {
   };
 }
 
+test('offline edits reach disk immediately and reconnect sends just the latest changed schedule', async t => {
+  const clock = captureProviderTimers(t);
+  const outgoing = [];
+  let deliver;
+  const provider = await mountProvider(t, {
+    readLocal: async () => fixture(),
+    subscribe: (_uid, callback) => { deliver = callback; return () => {}; },
+    saveCloud: async (uid, data) => {
+      outgoing.push({ uid, data });
+      return { schedules: data.schedules.map(item => ({ ...item, version: 2, baseVersion: 2, lastSynced: item.lastModified })) };
+    },
+  });
+  assert.equal(provider.state().cloudSyncState, 'offline');
+  assert.equal(provider.writes.length, 0);
+  for (const text of ['First', 'Final']) {
+    await act(async () => provider.state().setData(prev => ({
+      ...prev, schedules: [{ ...prev.schedules[0], tasks: [{ id: 'task-1', text }] }],
+    })));
+    assert.equal(provider.writes.at(-1).data.schedules[0].tasks[0].text, text);
+    assert.equal(provider.writes.at(-1).scope, 'user-1');
+  }
+  await act(async () => deliver(fixture(), true));
+  assert.equal(provider.state().cloudSyncState, 'offline');
+  await clock.advance(60000);
+  assert.equal(outgoing.length, 0);
+  await provider.connect();
+  await act(async () => deliver(fixture(), false));
+  await clock.advance(5000);
+  assert.equal(outgoing.length, 1);
+  assert.equal(outgoing[0].uid, 'user-1');
+  assert.equal(outgoing[0].data.global, undefined);
+  assert.equal(outgoing[0].data.schedules[0].tasks[0].text, 'Final');
+  assert.equal(provider.state().isDirty, false);
+  assert.equal(provider.writes.at(-1).data.schedules[0].version, 2);
+});
+
+test('cold start reads the local schedule alongside preferences and skips a redundant save', async t => {
+  const prefs = gate();
+  let reads = 0;
+  const provider = await mountProvider(t, {
+    readPrefs: () => prefs.promise,
+    readLocal: async () => { reads++; return fixture(); },
+  });
+  assert.equal(reads, 1);
+  await act(async () => prefs.resolve({ currentScheduleId: 'existing' }));
+  assert.equal(provider.state().schedule.name, 'Existing schedule');
+  assert.equal(provider.writes.length, 0);
+});
+
 test('continuous edits cannot postpone provider autosave past one minute', async t => {
   const clock = captureProviderTimers(t);
   let saves = 0;
@@ -399,6 +584,18 @@ test('an offline local save failure retries the draft without another edit', asy
   assert.equal(provider.writes.length, 2);
   assert.equal(provider.writes.at(-1).data.schedules[0].name, 'Keep offline');
   assert.equal(provider.state().error, null);
+});
+
+test('a failed journal commit invalidates the cached success even when restoring the previous snapshot', async t => {
+  const initial = fixture();
+  const options = { guest: true, readLocal: async () => initial, failWrite: true };
+  const provider = await mountProvider(t, options);
+  await act(async () => provider.state().setData(previous => ({ ...previous, extra: 'Interrupted' })));
+  assert.equal(provider.state().error, 'Disk unavailable');
+  options.failWrite = false;
+  await act(async () => provider.state().setData(initial, { persistLocally: true }));
+  assert.equal(provider.writes.length, 2);
+  assert.deepEqual(provider.writes.at(-1).data, initial);
 });
 
 test('concurrent local flushes of the same draft share the durable write', async t => {
@@ -731,6 +928,39 @@ test('a failed selection write is retryable and cannot create a duplicate import
   assert.equal(provider.state().schedules.filter(item => item.id === copy.id).length, 1);
 });
 
+test('an echoed transaction avoids a full fetch but a concurrent server edit still triggers reconciliation', async t => {
+  for (const concurrent of [false, true]) {
+    let deliver, reads = 0;
+    const cloudSave = gate();
+    const ack = fixture();
+    const provider = await mountProvider(t, {
+      online: true,
+      readLocal: async () => fixture(),
+      subscribe: (_uid, callback) => { deliver = callback; return () => {}; },
+      readCloud: async () => { reads++; return ack; },
+      saveCloud: (_uid, data) => {
+        ack.schedules = data.schedules.map(item => ({ ...item, version: 2, baseVersion: 2, lastSynced: item.lastModified }));
+        return cloudSave.promise;
+      },
+    });
+    let saving;
+    await act(async () => {
+      provider.state().setData(prev => ({
+        ...prev, schedules: [{ ...prev.schedules[0], name: 'Outgoing' }],
+      }));
+      saving = provider.state().saveNow();
+    });
+    const { global, schedules } = ack;
+    await act(async () => deliver({ global, schedules }, false, { hasPendingWrites: true }));
+    if (concurrent) ack.global = { ...global, version: 2, baseVersion: 2, unrelated: 'Other device' };
+    await act(async () => deliver({ global: ack.global, schedules }, false, { pendingStateChanged: true }));
+    await act(async () => { cloudSave.resolve({ schedules }); await saving; });
+    assert.equal(reads, concurrent ? 1 : 0);
+    assert.equal(provider.state().global.unrelated, concurrent ? 'Other device' : undefined);
+    assert.equal(provider.state().isDirty, false);
+  }
+});
+
 test('manual refresh defers reconciliation until an active cloud save finishes', async t => {
   const cloudSave = gate();
   let cloudReads = 0, outgoing;
@@ -866,6 +1096,25 @@ test('a failed cloud read cannot persist an empty replacement, and retry restore
   assert.equal(provider.state().schedule.id, 'existing');
   assert.equal(provider.writes.length, 1);
   assert.equal(provider.writes[0].scope, 'user-1');
+});
+
+test('the first confirmed server snapshot recovers an account that started offline without a local schedule', async t => {
+  let deliver;
+  const provider = await mountProvider(t, {
+    readCloud: async () => { throw new Error('Offline'); },
+    subscribe: (_uid, callback) => { deliver = callback; return () => {}; },
+  });
+  assert.equal(provider.state().error, 'Offline');
+
+  await act(async () => deliver(fixture(), true));
+  await act(async () => deliver(fixture(), false, { hasPendingWrites: true }));
+  assert.deepEqual(provider.writes, []);
+  assert.equal(provider.state().error, 'Offline');
+
+  await act(async () => deliver(fixture(), false));
+  assert.equal(provider.state().error, null);
+  assert.equal(provider.state().schedule.id, 'existing');
+  assert.deepEqual(provider.writes.map(write => write.scope), ['user-1']);
 });
 
 test('a disk failure after receiving cloud data retains the fetched schedule instead of creating empty data', async t => {
@@ -1064,6 +1313,27 @@ test('numeric buildings and rooms are distinguishable in both locales', () => {
   assert.equal(formatLessonLocation('', 'Dance studio', 'en'), 'Dance studio');
 });
 
+function motionMocks(calls = {}) {
+  calls.animations ??= [];
+  const animate = kind => (toValue, config) => { calls.animations.push({ kind, toValue, ...config }); return toValue; };
+  return {
+    'react-native-reanimated': {
+      __esModule: true, default: { View: 'AnimatedView' }, Easing: { out: x => x, cubic: 1 }, runOnJS: fn => fn,
+      useSharedValue: initial => React.useState(() => ({ value: initial }))[0],
+      useAnimatedStyle: style => ({ get transform() { return style().transform; } }),
+      withTiming: animate('timing'), withSpring: animate('spring'),
+    },
+    'react-native-gesture-handler': {
+      Gesture: { Pan: () => {
+        const handlers = {};
+        const chain = new Proxy({}, { get: (_, key) => key === 'handlers' ? handlers : value => { handlers[key] = value; return chain; } });
+        return chain;
+      } },
+      GestureDetector: ({ gesture, children }) => { calls.gesture = gesture.handlers; return children; },
+    },
+  };
+}
+
 class AnimatedValue {
   constructor(value) { this.value = value; this.listeners = new Map(); }
   setValue(value) { this.value = value; for (const callback of this.listeners.values()) callback({ value }); }
@@ -1081,7 +1351,9 @@ class AnimatedValue {
 
 test('segmented controls use readable labels for both default and explicitly supplied accent backgrounds', async t => {
   const Component = load('src/components/ui/TabSwitcher.jsx', {
+    ...motionMocks(),
     'react-native': { View: 'View', Text: 'Text', Pressable: 'Button', StyleSheet: { create: x => x }, Platform: { OS: 'android', select: options => options.android ?? options.default }, Animated: { Value: AnimatedValue }, Easing: {} },
+    '../../context/ScheduleProvider': { useOptionalScheduleData: () => null },
     '../../utils/haptics': { triggerHaptic() {} }, '../../hooks/useReducedMotionPreference': () => true,
   }).default;
   const colors = themes.getColors('dark', 'pastelYellow');
@@ -1101,11 +1373,13 @@ test('segmented controls use readable labels for both default and explicitly sup
 test('the web tab switcher keeps a single Tab stop and selects tabs from the keyboard', async t => {
   const focus = [];
   const Component = load('src/components/ui/TabSwitcher.jsx', {
+    ...motionMocks(),
     'react-native': {
       View: 'View', Text: 'Text', Pressable: 'Pressable', StyleSheet: { create: x => x },
       Platform: { OS: 'web', select: options => options.web ?? options.default },
       Animated: { Value: AnimatedValue }, Easing: {},
     },
+    '../../context/ScheduleProvider': { useOptionalScheduleData: () => null },
     '../../utils/haptics': { triggerHaptic() {} }, '../../hooks/useReducedMotionPreference': () => true,
   }).default;
   const tabs = [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }, { id: 'c', label: 'C' }];
@@ -1175,6 +1449,7 @@ test('web consent links open their documents with Enter or Space', async t => {
 
 async function mountOnboarding(t, platform = 'android', options = {}) {
   const added = [], alerts = [], scrolls = [], restored = [], announcements = [], focusedHeadings = [];
+  const globalUpdates = [];
   let gestures, back, tree;
   const Component = load('src/pages/Onboarding/OnboardingWizard.jsx', {
     '../Schedule/components/WeekGrid': 'WeekGrid',
@@ -1196,7 +1471,7 @@ async function mountOnboarding(t, platform = 'android', options = {}) {
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 24, bottom: 20, left: 0, right: 0 }) },
     '../../context/ScheduleProvider': {
       useScheduleData: () => ({ lang: 'uk', global: {}, guest: Boolean(options.guest), deletedSchedules: options.deleted || [] }),
-      useScheduleActions: () => ({ addSchedule: data => added.push(data), setGlobalDraft() {}, restoreSchedule: async id => {
+      useScheduleActions: () => ({ addSchedule: data => added.push(data), setGlobalDraft: update => globalUpdates.push(update({})), restoreSchedule: async id => {
         restored.push(id);
         if (options.failRestore) throw new Error('Disk full');
       } }),
@@ -1210,12 +1485,13 @@ async function mountOnboarding(t, platform = 'android', options = {}) {
     '../context/AppDialogContext': { useAppDialog: () => ({ alert: async (options) => alerts.push(options) }) },
     '../../components/ui/GradientBackground': props => React.createElement(props.component || 'View', props),
     '../../components/ui/TabSwitcher': 'Tabs',
+    './TabSwitcher': 'Tabs', './IconButton': 'IconButton',
     './ui/TabSwitcher': 'Tabs', './ui/SettingsKit/SettingsGroup': 'Group', './ui/SettingsKit/SettingsRow': 'Row', '../utils/haptics': { triggerHaptic() {} },
     './ui/AdvancedColorPicker': 'ColorPicker', './ScheduleIcon': 'ScheduleIcon', './ScheduleIconPickerSheet': 'IconPicker',
     './CalendarSheet/CalendarSheet': 'Calendar', './ui/AppSwitch': 'Switch',
     '../hooks/useNotificationAccess': () => ({ enableNotifications: async () => true }),
     '../../components/CalendarSheet/CalendarSheet': 'Calendar',
-    '../../components/ui/AppBlur': 'Blur', '../../components/ui/AppSwitch': 'Switch',
+    '../../components/ui/AppBlur': 'Blur', '../../components/ui/EdgeGradientScrim': { __esModule: true, default: 'EdgeScrim', HEADER_FADE_EXTENT: 48 }, '../../components/ui/ScrollEdgeBackground': 'ScrollEdge', '../../components/ui/AppSwitch': 'Switch',
     '../../components/ui/SettingsKit/SettingsGroup': 'Group', '../../components/ui/SettingsKit/SettingsRow': 'Row', '../../components/ui/SettingsKit/SettingsActionRow': 'Action',
     '../../utils/haptics': { triggerHaptic() {} },
     '../../hooks/useReducedMotionPreference': () => true,
@@ -1230,7 +1506,7 @@ async function mountOnboarding(t, platform = 'android', options = {}) {
     });
   });
   t.after(async () => act(async () => tree.unmount()));
-  return { root: () => tree.root, gestures: () => gestures, back: () => back(), added, alerts, scrolls, restored, announcements, focusedHeadings };
+  return { root: () => tree.root, gestures: () => gestures, back: () => back(), added, alerts, scrolls, restored, announcements, focusedHeadings, globalUpdates };
 }
 
 test('after every schedule was deleted, onboarding offers the deleted ones back, newest first', async t => {
@@ -1844,6 +2120,14 @@ test('web onboarding hides inactive steps from focus and preserves input focus d
   assert.equal(steps.filter(node => node.props['aria-hidden'] === false).length, 1);
   assert.ok(steps.slice(1).every(node => node.props['aria-hidden'] && Object.assign({}, ...node.props.style).visibility === 'hidden'));
   assert.equal(wizard.root().findByType('Scroll').props.keyboardDismissMode, 'none');
+});
+
+test('onboarding language segments use the shared switcher and set the selected language', async t => {
+  const wizard = await mountOnboarding(t, 'web');
+  const switcher = wizard.root().findAllByType('Tabs').find(node => node.props.activeTab === 'uk');
+  assert.deepEqual(switcher.props.tabs.map(tab => [tab.id, tab.label]), [['uk', 'UA'], ['en', 'EN']]);
+  await act(async () => switcher.props.onTabPress('en'));
+  assert.deepEqual(wizard.globalUpdates, [{ language: 'en' }]);
 });
 
 async function mountTimeEditor(t, platform = 'android', options = {}) {

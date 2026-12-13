@@ -33,6 +33,10 @@ const makeStorage = () => {
         return values.has(key) ? values.get(key) : null;
       },
       async getAllKeys() { return [...values.keys()]; },
+      async multiGet(keys) { return Promise.all(keys.map(async key => [key, await this.getItem(key)])); },
+      async multiSet(entries) {
+        for (const [key, value] of entries) await this.setItem(key, value);
+      },
       async setItem(key, value) {
         if (failNextSet.delete(key)) {
           const error = new Error(`Injected write failure: ${key}`);
@@ -577,6 +581,51 @@ test('orphaned chunk keys are swept while every referenced generation and other 
   await storage.saveLocalSchedule(third, 'sweep-user');
   assert.equal(fake.values.has('user_schedule_sweep-user.pending.chunks.crashed.0'), false);
   assert.equal((await storage.getLocalSchedule('sweep-user')).schedules[0].name, 'Third large');
+});
+
+test('identical saves skip writes only with an empty journal and matching mirror', async t => {
+  const fake = makeStorage();
+  const storage = loadStorageModule(fake);
+  const data = makeData('Verified');
+  const key = 'user_schedule_cache';
+  await storage.saveLocalSchedule(data, 'cache');
+  const writes = t.mock.method(fake.api, 'setItem');
+  await storage.saveLocalSchedule(data, 'cache');
+  assert.equal(writes.mock.callCount(), 0);
+
+  fake.values.set(key + '.mirror', 'corrupt');
+  await storage.saveLocalSchedule(data, 'cache');
+  assert.equal(fake.values.get(key + '.mirror'), fake.values.get(key));
+  fake.values.set(key + '.pending', JSON.stringify(makeData('Interrupted')));
+  await storage.saveLocalSchedule(data, 'cache');
+  assert.equal(fake.values.has(key + '.pending'), false);
+  assert.deepEqual(await storage.getLocalSchedule('cache'), data);
+});
+
+test('chunked saves batch the bridge calls and publish the descriptor only after all chunks succeed', async t => {
+  const fake = makeStorage();
+  const storage = loadStorageModule(fake);
+  const previous = makeData('Previous');
+  await storage.saveLocalSchedule(previous, 'batch');
+  const large = makeData('Batch', 2);
+  large.schedules[0].notes = 'x'.repeat(600000);
+  const set = fake.api.multiSet;
+  const batches = t.mock.method(fake.api, 'multiSet', async function (entries) {
+    assert.equal(entries.length, 3);
+    await this.setItem(...entries[0]);
+    throw new Error('Partial batch');
+  });
+  await assert.rejects(storage.saveLocalSchedule(large, 'batch'), /Partial batch/);
+  assert.equal(fake.values.has('user_schedule_batch.pending'), false);
+  assert.equal([...fake.values.keys()].some(key => key.includes('.chunks.')), false);
+  assert.deepEqual(await storage.getLocalSchedule('batch'), previous);
+  batches.mock.mockImplementation(set);
+  const gets = t.mock.method(fake.api, 'multiGet');
+  await storage.saveLocalSchedule(large, 'batch');
+  assert.equal(batches.mock.callCount(), 4);
+  assert.equal(gets.mock.callCount(), 1);
+  assert.deepEqual(await storage.getLocalSchedule('batch'), large);
+  assert.equal(gets.mock.callCount(), 2);
 });
 
 test('saveLocalSchedule avoids redundant JSON.parse churn for verified writes', async (t) => {

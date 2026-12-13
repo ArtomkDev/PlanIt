@@ -40,6 +40,10 @@ export const LOCAL_NOTIFICATION_TYPES = Object.freeze(
   Object.keys(NOTIFICATION_TYPE_CONFIG).filter((type) => NOTIFICATION_TYPE_CONFIG[type].local)
 );
 
+export const LOCAL_NOTIFICATION_HORIZON_DAYS = 21;
+// Stay below the 64 pending notifications iOS can keep per app.
+export const MAX_LOCAL_NOTIFICATIONS = 60;
+
 export const DAILY_SUMMARY_DAYS = Object.freeze({
   TODAY: "today",
   TOMORROW: "tomorrow",
