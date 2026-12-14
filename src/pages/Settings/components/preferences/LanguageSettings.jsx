@@ -66,7 +66,7 @@ const LanguageSettings = () => {
           {t('settings.language_screen.subtitle', currentAppLang)}
         </Text>
         <Text style={[styles.desc, { color: themeColors.textColor2 }]}>
-          {t(Platform.OS === 'android' ? 'settings.language_screen.desc' : 'settings.language_screen.desc_without_widget', currentAppLang)}
+          {t(Platform.OS === 'web' ? 'settings.language_screen.desc_without_widget' : 'settings.language_screen.desc', currentAppLang)}
         </Text>
 
         <View style={styles.listContent}>

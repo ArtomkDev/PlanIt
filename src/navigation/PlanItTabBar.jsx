@@ -5,7 +5,7 @@ import themes from '../config/themes';
 import AppBlur from '../components/ui/AppBlur';
 import AppGlass from '../components/ui/AppGlass';
 import { formatBadge } from '../components/ui/MenuItem';
-import { NAVIGATION_METRICS, resolveNavigationStyle } from './navigationMetrics';
+import { LIQUID_GLASS_NAVIGATION_STYLE, NAVIGATION_METRICS, resolveNavigationStyle } from './navigationMetrics';
 import { triggerHaptic } from '../utils/haptics';
 import useReducedMotionPreference from '../hooks/useReducedMotionPreference';
 
@@ -129,14 +129,13 @@ function SurfaceBackground({ fallbackColor, strategy, mode, themeColors }) {
 
   if (Platform.OS === 'ios') {
     const isOled = mode === 'oled';
-    const isDark = mode === 'dark' || isOled;
     return (
       <AppBlur
         intensity={strategy.blurIntensity}
         material="chrome"
         backgroundColor={themeColors.backgroundColor2}
         overlayColor={isOled ? '#0B0B0D' : themeColors.backgroundColor2}
-        overlayOpacity={isOled ? 0.56 : isDark ? 0.42 : 0.38}
+        overlayOpacity={isOled ? 0.24 : 0.12}
         style={[StyleSheet.absoluteFill, styles.surfaceBackground]}
       />
     );
@@ -358,7 +357,9 @@ export default function PlanItTabBar({ state, descriptors, navigation, insets, o
   const [mode, accent] = global?.theme || ['light', 'blue'];
   const themeColors = themes.getColors(mode, accent);
   const isDark = mode === 'dark' || mode === 'oled';
-  const styleVariant = resolveNavigationStyle(global?.navigationStyle, 'classic');
+  const selectedStyle = resolveNavigationStyle(global?.navigationStyle);
+  // When the native tab bar is disabled, keep its floating layout with the user's chosen material.
+  const styleVariant = selectedStyle === LIQUID_GLASS_NAVIGATION_STYLE ? 'floating' : selectedStyle;
   const showLabels = global?.navigationLabels ?? true;
   const animationsEnabled = (global?.navigationAnimations ?? true) && !reduceMotion;
   const metrics = NAVIGATION_METRICS[styleVariant];

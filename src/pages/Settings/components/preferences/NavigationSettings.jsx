@@ -54,7 +54,7 @@ function NavigationPreview({ variant, showLabels, themeColors, mode, lang }) {
     : Math.round((showLabels ? metrics.heightWithLabels : metrics.heightIconsOnly) * scale);
   const previewRadius = isLiquidGlass ? 25 : isFloating ? 20 : 0;
 
-  const activeIconColor = themeColors.accentColor;
+  const activeIconColor = Platform.OS === 'ios' ? themeColors.accentTextColor : themeColors.accentColor;
   const activeLabelColor = themeColors.accentTextColor;
   const inactiveColor = isLiquidGlass
     ? (isDark ? 'rgba(255,255,255,0.78)' : 'rgba(15,23,42,0.72)')
@@ -120,8 +120,8 @@ function NavigationPreview({ variant, showLabels, themeColors, mode, lang }) {
           <View style={styles.previewBadgeAnchor}>
             <CheckSquare size={16} color={inactiveColor} />
             {isLiquidGlass && (
-              <View style={[styles.previewMiniBadge, { backgroundColor: themeColors.accentColor }]}>
-                <Text style={[styles.previewMiniBadgeText, { color: themeColors.textOnAccent }]}>3</Text>
+              <View style={[styles.previewMiniBadge, { backgroundColor: themeColors.dangerFill }]}>
+                <Text style={[styles.previewMiniBadgeText, { color: themeColors.onDanger }]}>3</Text>
               </View>
             )}
           </View>
@@ -316,7 +316,7 @@ function BottomBarPreferences() {
                 accessibilityRole="radio"
                 accessibilityState={{ checked: selected }} aria-checked={selected}
                 accessibilityLabel={t(`settings.navigation_screen.styles.${variant}.title`, lang)}
-                activeOpacity={0.78}
+                activeOpacity={variant === LIQUID_GLASS_NAVIGATION_STYLE ? 1 : 0.78}
                 onPress={() => updatePreference({ navigationStyle: variant }, selected ? "selection" : "success")}
                 style={[
                   styles.card,

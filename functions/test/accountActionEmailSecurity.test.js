@@ -90,6 +90,8 @@ const loadHandlers = ({
     Timestamp: { fromMillis: (millis) => millis },
     FieldValue: { serverTimestamp: () => now },
     widgetSyncHandler: () => {},
+    iosWidgetCloudHandler: () => {},
+    iosWidgetPushHandler: () => {},
     accountDeletionHandler: () => {},
     restoreCredentialsHandler: () => {},
     createAccountActionEmailContent,

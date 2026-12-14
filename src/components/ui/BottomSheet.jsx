@@ -39,6 +39,8 @@ import { getSheetTopInset, SHEET_HANDLE_HEIGHT } from "../../config/layoutMetric
 import { SURFACE } from "../../config/uiTokens";
 import { useBottomSheetPresentation } from "../../context/BottomSheetPresentationContext";
 import { BottomSheetSurfaceContext } from "../../context/BottomSheetSurfaceContext";
+import { useScheduleTheme } from "../../context/ScheduleProvider";
+import { t } from "../../utils/i18n";
 import useAppTheme from "../../hooks/useAppTheme";
 import usePresence from "../../hooks/usePresence";
 import useReducedMotionPreference from "../../hooks/useReducedMotionPreference";
@@ -152,7 +154,7 @@ const BottomSheet = forwardRef(function BottomSheet(
     contentStyle,
     sheetStyle,
     accessibilityLabel,
-    closeAccessibilityLabel = "Close dialog",
+    closeAccessibilityLabel,
     testID,
     // Wide windows open the sheet as a popover at this control instead of a centered dialog.
     anchorRef,
@@ -168,6 +170,8 @@ const BottomSheet = forwardRef(function BottomSheet(
   const animatedIndex = useSharedValue(-1);
   const { registerSheet, unregisterSheet, isTopSheet, usesDialogs } = useBottomSheetPresentation();
   const { colors, colorScheme } = useAppTheme();
+  const { lang } = useScheduleTheme();
+  const closeLabel = closeAccessibilityLabel || t("common.close", lang);
   const reduceMotion = useReducedMotionPreference();
   const visibleRef = useRef(visible);
   const mountedRef = useRef(true);
@@ -198,6 +202,7 @@ const BottomSheet = forwardRef(function BottomSheet(
     Math.min(initialSnapIndex ?? resolvedSnapPoints.length - 1, resolvedSnapPoints.length - 1)
   );
   const currentSnapIndexRef = useRef(openIndex);
+  const [handleIndex, setHandleIndex] = useState(openIndex);
   const modalOpenIndexRef = useRef(openIndex);
   const modalIndex = phaseRef.current === "presented"
     ? Math.min(modalOpenIndexRef.current, resolvedSnapPoints.length - 1)
@@ -269,6 +274,7 @@ const BottomSheet = forwardRef(function BottomSheet(
     phaseRef.current = "presented";
     dismissReasonRef.current = null;
     currentSnapIndexRef.current = openIndex;
+    if (Platform.OS === "ios") setHandleIndex(openIndex);
     modalOpenIndexRef.current = openIndex;
     presentationRef.current = usesDialogs ? "dialog" : "sheet";
     if (usesDialogs && typeof document !== "undefined") {
@@ -415,7 +421,10 @@ const BottomSheet = forwardRef(function BottomSheet(
   }, [snapPointsKey, openIndex, resolvedSnapPoints.length]);
 
   const handleSheetChange = useCallback((index, position, type) => {
-    if (index >= 0) currentSnapIndexRef.current = index;
+    if (index >= 0) {
+      currentSnapIndexRef.current = index;
+      if (Platform.OS === "ios") setHandleIndex(index);
+    }
     onChange?.(index, position, type);
   }, [onChange]);
 
@@ -519,31 +528,60 @@ const BottomSheet = forwardRef(function BottomSheet(
   }, [isTopSheet, onKeyDown, sheetId]);
   const webKeyDown = Platform.OS === 'web' && onKeyDown ? handleKeyDown : undefined;
 
+  const accessibilityEscape = Platform.OS === "ios" && (onClose || onMinimize || onRequestClose)
+    ? handleCloseRequest : undefined;
+  const snapCount = resolvedSnapPoints.length;
+  const grabber = useMemo(() => {
+    const indicator = <View style={[styles.handle, { backgroundColor: handleColor }]} />;
+    const style = [styles.handleArea, styles.floatingHandleArea];
+    if (Platform.OS !== "ios" || snapCount < 2) return <View style={style}>{indicator}</View>;
+    const index = Math.min(handleIndex, snapCount - 1);
+    const resize = (next) => {
+      if (next >= 0 && next < snapCount && isTopSheet(sheetId)) modalRef.current?.snapToIndex(next);
+    };
+    return (
+      <Pressable
+        style={style}
+        accessibilityRole="adjustable"
+        accessibilityLabel={t("common.sheet_size", lang)}
+        accessibilityValue={{ text: t("common.sheet_position", lang, { position: index + 1, total: snapCount }) }}
+        accessibilityActions={[{ name: "increment" }, { name: "decrement" }]}
+        onAccessibilityAction={({ nativeEvent }) => {
+          if (nativeEvent.actionName === "increment") resize(index + 1);
+          if (nativeEvent.actionName === "decrement") resize(index - 1);
+        }}
+        onPress={() => resize((index + 1) % snapCount)}
+      >
+        {indicator}
+      </Pressable>
+    );
+  }, [handleColor, handleIndex, isTopSheet, lang, sheetId, snapCount]);
+
   const renderHandle = useCallback((props) => (
-    <View ref={headerRef} style={[IOS_SHEET_CORNERS && styles.iosHandleClip, { backgroundColor }]} onKeyDown={webKeyDown}>
+    <View ref={headerRef} style={[IOS_SHEET_CORNERS && styles.iosHandleClip, { backgroundColor }]}
+      onAccessibilityEscape={accessibilityEscape} onKeyDown={webKeyDown}>
       {headerBackground && (
         <View pointerEvents="none" style={StyleSheet.absoluteFill}>
           {headerBackground}
         </View>
       )}
-      <BottomSheetHandle
+      {Platform.OS === "ios" ? grabber : <BottomSheetHandle
         {...props}
         style={styles.handleArea}
         indicatorStyle={[styles.handle, { backgroundColor: handleColor }]}
         accessible={false}
-      />
+      />}
       {header}
     </View>
-  ), [backgroundColor, handleColor, header, headerBackground, webKeyDown]);
+  ), [accessibilityEscape, backgroundColor, grabber, handleColor, header, headerBackground, webKeyDown]);
 
   const renderBackdrop = useCallback(
     (props) => (
       <BottomSheetBackdrop
         {...props}
         accessibilityRole="button"
-        accessibilityLabel={closeAccessibilityLabel}
+        accessibilityLabel={closeLabel}
         accessible={closeOnBackdropPress && !onRequestClose}
-        accessibilityHint={closeAccessibilityLabel}
         appearsOnIndex={0}
         disappearsOnIndex={-1}
         opacity={backdropOpacity}
@@ -561,7 +599,7 @@ const BottomSheet = forwardRef(function BottomSheet(
         )}
       </BottomSheetBackdrop>
     ),
-    [backdropOpacity, closeAccessibilityLabel, closeOnBackdropPress, handleCloseRequest, onMinimize, onRequestClose]
+    [backdropOpacity, closeLabel, closeOnBackdropPress, handleCloseRequest, onMinimize, onRequestClose]
   );
 
   const dialogWidth = Math.min(maxWidth, Math.max(320, width - 32));
@@ -573,6 +611,7 @@ const BottomSheet = forwardRef(function BottomSheet(
     { width: Math.min(popoverWidth, dialogWidth), height: dialogHeight },
     { width, height: availableDialogHeight },
     popoverPlacement,
+    Platform.OS === "ios" ? insets : undefined,
   );
   // On the web a popover shrinks to its content; one that opens upward stays attached to its anchor.
   const popoverStyle = popoverFrame && (Platform.OS === "web" ? {
@@ -640,6 +679,7 @@ const BottomSheet = forwardRef(function BottomSheet(
           as={Animated.View}
           ref={setDialogCard}
           modal
+          onAccessibilityEscape={accessibilityEscape}
           surface={!popoverFrame}
           wide={wideDialog && !popoverFrame}
           tabIndex={-1}
@@ -680,6 +720,8 @@ const BottomSheet = forwardRef(function BottomSheet(
       role={Platform.OS === 'web' ? 'dialog' : undefined}
       aria-modal={Platform.OS === 'web' ? true : undefined}
       accessibilityLabel={accessibilityLabel}
+      accessibilityViewIsModal={Platform.OS === "ios" && floatingHeader}
+      onAccessibilityEscape={accessibilityEscape}
       // Without the drag handle above it the content reaches the sheet's top, and an iOS sheet does not clip its corners.
       style={[styles.content, { backgroundColor, paddingTop: headerInset }, floatingHeader && IOS_SHEET_CORNERS, contentStyle]}
       ref={contentRef}
@@ -687,7 +729,7 @@ const BottomSheet = forwardRef(function BottomSheet(
       testID={testID}
     >
       {floatingHeader && IOS_SHEET_CORNERS && (
-        <View pointerEvents="none" style={[styles.floatingHeader, IOS_SHEET_CORNERS, { height: headerInset + HEADER_FADE_EXTENT }]}>
+        <View pointerEvents="none" style={[styles.floatingHeader, styles.floatingHeaderClip, { height: headerInset + HEADER_FADE_EXTENT }]}>
           <EdgeGradientScrim edge="top" color={backgroundColor} height={headerInset + HEADER_FADE_EXTENT} intensity="header" />
         </View>
       )}
@@ -703,9 +745,7 @@ const BottomSheet = forwardRef(function BottomSheet(
         >
           {!IOS_SHEET_CORNERS && <BlurSurface pointerEvents="none" style={StyleSheet.absoluteFill} material="header"
             backgroundColor={backgroundColor} overlayColor={backgroundColor} />}
-          <View style={[styles.handleArea, styles.floatingHandleArea]}>
-            <View style={[styles.handle, { backgroundColor: handleColor }]} />
-          </View>
+          {grabber}
           {header}
         </FloatingSheetHeader>
       )}

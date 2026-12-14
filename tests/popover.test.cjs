@@ -54,6 +54,38 @@ const { default: Popover, getPopoverFrame, getPopoverMotion } = loadModule('src/
 const windowSize = { width: 1440, height: 900 };
 const size = { width: 380, height: 560 };
 
+test('iPhone popovers keep glass at full opacity, respect safe areas and support VoiceOver escape', async t => {
+  const { act, create } = require('react-test-renderer');
+  global.IS_REACT_ACT_ENVIRONMENT = true;
+  const ios = { ...native, Platform: { OS: 'ios', select: values => values.ios ?? values.default },
+    useWindowDimensions: () => ({ width: 390, height: 844 }) };
+  const { default: IOSPopover } = loadModule('src/components/ui/Popover.jsx', {
+    react: React, 'react-native': ios,
+    'react-native-safe-area-context': { SafeAreaInsetsContext: React.createContext({ top: 59, bottom: 34, left: 0, right: 0 }) },
+    '../../config/motion': motion, '../../config/uiTokens': require('../src/config/uiTokens.js'),
+    '../../hooks/usePresence': { __esModule: true, default: () => ({ mounted: true, progress: new AnimatedValue(0) }) },
+    '../../hooks/useReducedMotionPreference': { __esModule: true, default: () => false },
+    './AppGlass': { __esModule: true, default: 'AppGlass' },
+  });
+  let closed = false, tree;
+  await act(async () => {
+    tree = create(React.createElement(IOSPopover, {
+      visible: true, anchor: { x: 140, y: 5, width: 42, height: 42 }, width: 390, height: 844,
+      onClose() { closed = true; }, themeColors: {},
+    }));
+  });
+  t.after(async () => act(async () => tree.unmount()));
+  const surface = tree.root.findByProps({ testID: 'popover' });
+  const style = Object.assign({}, ...surface.props.style);
+  assert.equal(style.opacity, 1);
+  assert.equal(style.top, 71);
+  assert.equal(style.top + style.height, 798);
+  assert.equal(surface.props.accessibilityViewIsModal, true);
+  assert.notEqual(tree.root.findByType('AppGlass').props.allowNativeGlass, false);
+  surface.props.onAccessibilityEscape();
+  assert.equal(closed, true);
+});
+
 test('a popover from a low sidebar item opens upward and ends level with the item', () => {
   const bell = { x: 12, y: 780, width: 232, height: 44 };
   assert.deepEqual(getPopoverFrame(bell, size, windowSize), { left: 252, top: 264, width: 380, height: 560 });

@@ -134,11 +134,15 @@ test('AppGlass selects native GlassView, iOS BlurView, or solid View according t
     return tree;
   }
 
-  const nativeTree = await mountGlass({ nativeSupported: true });
+  const nativeTree = await mountGlass({ nativeSupported: true, props: { elevated: true } });
   assert.equal(nativeTree.root.findAllByType('NativeGlassContainer').length, 1);
   const glass = nativeTree.root.findByType('NativeGlassView');
   assert.equal(glass.props.isInteractive, true);
   assert.equal(glass.props.colorScheme, 'dark');
+  assert.equal(glass.props.glassEffectStyle, 'regular');
+  const nativeStyle = Object.assign({}, ...glass.props.style.flat().filter(Boolean));
+  assert.equal(nativeStyle.shadowOpacity, undefined);
+  assert.equal(nativeStyle.backgroundColor, undefined);
   assert.equal(nativeTree.root.findAllByType('BlurView').length, 0);
 
   const blurTree = await mountGlass({ nativeSupported: false });
@@ -175,8 +179,9 @@ test('AppGlass selects native GlassView, iOS BlurView, or solid View according t
 });
 
 test('EdgeGradientScrim renders seamless multi-stop gradients on iOS only', async (t) => {
-  const loadScrim = (os) => loadStrict('src/components/ui/EdgeGradientScrim.jsx', {
+  const loadScrim = (os, reduced = false) => loadStrict('src/components/ui/EdgeGradientScrim.jsx', {
     react: React,
+    '../../hooks/useReduceTransparencyPreference': { __esModule: true, default: () => reduced },
     'react-native': {
       Platform: { OS: os },
       StyleSheet: { create: (v) => v, absoluteFill: { position: 'absolute' } },
@@ -204,6 +209,18 @@ test('EdgeGradientScrim renders seamless multi-stop gradients on iOS only', asyn
   assert.equal(wrapper.props.pointerEvents, 'none');
   assert.equal(wrapper.props.accessibilityElementsHidden, true);
   assert.equal(iosTree.root.findByType('LinearGradient').props.colors.length, 12);
+  const gradient = () => iosTree.root.findByType('LinearGradient').props;
+  const alphaAt = position => tinycolor(gradient().colors[gradient().locations.indexOf(position)]).getAlpha();
+  assert.equal(alphaAt(0), 1);
+  assert.equal(alphaAt(1), 0);
+  assert.ok(alphaAt(0.52) >= 0.75, 'the plain title stays legible');
+  assert.ok(alphaAt(0.7) < 0.5, 'glass controls see the content below them');
+  const reducedScrim = loadScrim('ios', true);
+  await act(async () => iosTree.update(React.createElement(reducedScrim.default, { edge: 'top', color: '#121214', intensity: 'header' })));
+  assert.deepEqual(gradient().colors, headerStops, 'Reduce Transparency keeps the stronger background');
+  await act(async () => iosTree.update(React.createElement(iosScrim.default, { edge: 'bottom', color: '#121214', intensity: 'subtle' })));
+  assert.equal(alphaAt(0), 0);
+  assert.equal(alphaAt(1), 0.5);
 
   const androidScrim = loadScrim('android');
   let androidTree;
@@ -287,6 +304,18 @@ test('usesFloatingBottomNavigation distinguishes floating and native Liquid Glas
   assert.equal(ios18.usesFloatingBottomNavigation('liquidGlass'), false, 'older iOS falls back to classic');
   assert.deepEqual(ios18.getAvailableNavigationStyleKeys(), ['classic', 'floating', 'dot']);
   assert.equal(ios18.usesFloatingBottomNavigation('floating'), true);
+
+  assert.equal(ios26.getFloatingActionGap({ navigationStyle: 'liquidGlass' }), 0, 'native bar height already includes the gap');
+  assert.equal(ios26.getFloatingActionGap({ navigationStyle: 'liquidGlass', liquidGlass: false }), 16, 'custom bar replaces the native one');
+  assert.equal(ios26.getFloatingActionGap({ navigationStyle: 'liquidGlass', blur: false }), 16);
+  assert.equal(ios26.getFloatingActionGap({ navigationStyle: 'floating' }), 16);
+  assert.equal(ios18.getFloatingActionGap({ navigationStyle: 'liquidGlass' }), 16);
+
+  assert.equal(ios26.usesNativeCreateButton({ navigationStyle: 'liquidGlass' }), true);
+  assert.equal(ios26.usesNativeCreateButton({ navigationStyle: 'liquidGlass', liquidGlass: false }), false);
+  assert.equal(ios26.usesNativeCreateButton({ navigationStyle: 'floating' }), false);
+  assert.equal(loadMetrics('27.0').usesNativeCreateButton({ navigationStyle: 'liquidGlass' }), true, 'iOS 27 detaches the prominent tab');
+  assert.equal(ios18.usesNativeCreateButton({ navigationStyle: 'liquidGlass' }), false);
 
   // First launch on an iOS 26+ iPhone defaults to Liquid Glass even when cloud synced an Android/Web style.
   assert.equal(ios26.resolveInitialDeviceNavigationStyle('floating'), 'liquidGlass');
@@ -555,7 +584,7 @@ test('iOS switchers use the system segmented control when the build has @expo/ui
   const pressed = [];
   const loadTabs = ({ expoUI = {}, runtime = true } = {}) => loadStrict('src/components/ui/NativeSegmentedTabs.ios.jsx', {
     react: React,
-    'react-native': { StyleSheet: { create: (v) => v } },
+    'react-native': { StyleSheet: { create: (v) => v }, View: 'View' },
     expo: { requireOptionalNativeModule: (name) => (name === 'ExpoUI' ? expoUI : null) },
     '../../utils/iosGlass': { isIOSLiquidGlassRuntimeSupported: () => runtime },
     '@expo/ui/swift-ui': { Host: 'Host', Picker: 'Picker', Text: 'SwiftText' },
@@ -581,7 +610,10 @@ test('iOS switchers use the system segmented control when the build has @expo/ui
   t.after(async () => act(async () => tree.unmount()));
   const host = tree.root.findByType('Host');
   assert.equal(host.props.colorScheme, 'dark');
-  assert.deepEqual(host.props.style.at(-1), { width: 98 });
+  const wrapper = tree.root.findByType('View');
+  assert.deepEqual(wrapper.props.style.at(-1), { width: 98 });
+  assert.equal(wrapper.props.onStartShouldSetResponder(), true, 'the control owns its touches');
+  assert.equal(wrapper.props.onResponderTerminationRequest(), false, 'a parent swipe cannot take a drag across segments');
   const picker = tree.root.findByType('Picker');
   assert.equal(picker.props.selection, '0');
   assert.deepEqual(picker.props.modifiers, [{ pickerStyle: 'segmented' }, { controlSize: 'large' }]);
@@ -597,4 +629,18 @@ test('iOS switchers use the system segmented control when the build has @expo/ui
   assert.equal(tree.root.findByType('Picker').props.selection, null);
   assert.deepEqual(tree.root.findByType('Picker').props.modifiers[1], { controlSize: 'regular' });
   assert.equal(tree.root.findByType('Host').props.colorScheme, 'light');
+});
+
+test('the screen corner radius comes from the iPhone model and stays unknown elsewhere', () => {
+  const radius = (os, modelId) => loadStrict('src/utils/displayCornerRadius.js', {
+    'react-native': { Platform: { OS: os } },
+    'expo-device': { modelId },
+  }).getDisplayCornerRadius();
+  assert.equal(radius('ios', 'iPhone17,1'), 62);
+  assert.equal(radius('ios', 'iPhone15,4'), 55);
+  assert.equal(radius('ios', 'iPhone14,7'), 142 / 3);
+  assert.equal(radius('ios', 'iPhone10,3'), 39);
+  assert.equal(radius('ios', 'iPhone99,1'), null, 'a model newer than the list keeps the previous rounding');
+  assert.equal(radius('ios', 'arm64'), null, 'simulators report no model');
+  assert.equal(radius('android', 'iPhone17,1'), null);
 });

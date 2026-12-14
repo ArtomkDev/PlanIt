@@ -12,11 +12,13 @@ import {
   BookOpen,
   CalendarDots,
   CaretLeft,
+  Check,
   CheckCircle,
   Clock,
   Link as LinkIcon,
   NotePencil,
   Trash,
+  X,
   XCircle,
 } from "phosphor-react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -652,6 +654,7 @@ export default function TaskEditor({
   presentation = "sheet",
   allowMinimize = true,
   minimizedBottomInset = 0,
+  minimizedInTabBar = false,
   panelMode = "docked",
   windowClass,
   visible = true,
@@ -1370,9 +1373,14 @@ export default function TaskEditor({
   };
 
   const showCancel = currentScreen === "main" || isInitialLessonPicker;
+  const iosSheet = Platform.OS === "ios" && !usesDialogs;
+  const saveLabel = t(attachmentUploadState.uploading ? "attachments.uploading" : "common.save", lang);
   const renderHeader = () => (
     <View style={[styles.header, { borderBottomColor: themeColors.borderColor }]}>
-      {showCancel ? (
+      {iosSheet ? (
+        <IconButton icon={showCancel ? X : CaretLeft} variant="glass" iconWeight="bold" themeColors={themeColors}
+          onPress={showCancel ? handleCancel : goBack} accessibilityLabel={t(showCancel ? "common.cancel" : "common.back", lang)} />
+      ) : showCancel ? (
         <TouchableOpacity onPress={handleCancel} hitSlop={15} accessibilityRole="button" accessibilityLabel={t("common.cancel", lang)}>
           <Text style={{ color: themeColors.accentTextColor, fontSize: 17 }}>{t("common.cancel", lang)}</Text>
         </TouchableOpacity>
@@ -1383,18 +1391,23 @@ export default function TaskEditor({
         </TouchableOpacity>
       )}
 
-      <Text accessibilityRole="header" accessibilityLabel={getScreenTitle()} style={[styles.headerTitle, { color: themeColors.textColor }]} numberOfLines={1}>
+      <Text accessibilityRole="header" accessibilityLabel={getScreenTitle()} style={[styles.headerTitle, { color: themeColors.textColor }]} numberOfLines={iosSheet ? 2 : 1}>
         {currentScreen === 'main' ? t('tasks.editor.short_title', lang) : getScreenTitle()}
       </Text>
 
-      <View style={styles.headerRight}>
-        {currentScreen === "main" && (
-          <TouchableOpacity onPress={handleSave} disabled={!canSave} hitSlop={15} accessibilityRole="button" accessibilityLabel={attachmentUploadState.uploading ? t("attachments.uploading", lang) : t("common.save", lang)} accessibilityState={{ disabled: !canSave, busy: attachmentUploadState.uploading }} aria-disabled={!canSave} aria-busy={attachmentUploadState.uploading}>
+      <View style={iosSheet ? styles.iosHeaderRight : styles.headerRight}>
+        {currentScreen === "main" && (iosSheet ? (
+          <IconButton icon={Check} iconWeight="bold" themeColors={themeColors} accessibilityLabel={saveLabel}
+            onPress={handleSave} disabled={!canSave} loading={attachmentUploadState.uploading}
+            iconColor={canSave && !isSaveMuted ? themeColors.textOnAccent : themeColors.textColor}
+            style={[styles.iosSave, { backgroundColor: canSave && !isSaveMuted ? themeColors.accentColor : themeColors.backgroundColor3 }]} />
+        ) : (
+          <TouchableOpacity onPress={handleSave} disabled={!canSave} hitSlop={15} accessibilityRole="button" accessibilityLabel={saveLabel} accessibilityState={{ disabled: !canSave, busy: attachmentUploadState.uploading }} aria-disabled={!canSave} aria-busy={attachmentUploadState.uploading}>
             <Text style={{ color: canSave && !isSaveMuted ? themeColors.accentTextColor : themeColors.textColor2, fontSize: 17, fontWeight: "600" }}>
-              {attachmentUploadState.uploading ? t("attachments.uploading", lang) : t("common.save", lang)}
+              {saveLabel}
             </Text>
           </TouchableOpacity>
-        )}
+        ))}
       </View>
     </View>
   );
@@ -1830,6 +1843,7 @@ export default function TaskEditor({
           reduceMotion={reduceMotion}
           spring
           bottomInset={minimizedBottomInset}
+          tabBarAccessory={minimizedInTabBar}
           onExpand={handleExpand}
           onClose={handleCloseMinimized}
           closeLabel={t("common.close", lang)}
@@ -1893,6 +1907,8 @@ const styles = StyleSheet.create({
     minWidth: 60,
     alignItems: "flex-end",
   },
+  iosHeaderRight: { width: 44 },
+  iosSave: { borderRadius: 22 },
   scrollContent: {
     paddingHorizontal: 16,
     paddingTop: 20,

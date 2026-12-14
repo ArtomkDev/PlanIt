@@ -31,7 +31,7 @@ import { formatBadge } from '../components/ui/MenuItem';
 import PlanItTabBar from './PlanItTabBar';
 import PlanItSidebar from './PlanItSidebar';
 import useGuestSignIn from '../hooks/useGuestSignIn';
-import { LIQUID_GLASS_NAVIGATION_STYLE, resolveNavigationStyle } from './navigationMetrics';
+import { usesNativeCreateButton, usesNativeTabBar } from './navigationMetrics';
 import Popover from '../components/ui/Popover';
 import useNavigationPlacement from '../hooks/useNavigationPlacement';
 import useWindowClass from '../hooks/useWindowClass';
@@ -39,6 +39,8 @@ import { getSettingsBackdropTab, isSettingsDialog } from '../layouts/SettingsPre
 import { t } from '../utils/i18n';
 import Schedule from '../pages/Schedule/Schedule';
 import { triggerHaptic } from '../utils/haptics';
+import { getDisplayCornerRadius } from '../utils/displayCornerRadius';
+import { supportsAppIcons } from '../services/appIconService';
 import useReducedMotionPreference from '../hooks/useReducedMotionPreference';
 
 const Tab = createBottomTabNavigator();
@@ -47,6 +49,7 @@ const Stack = createNativeStackNavigator();
 const DRAWER_OPEN_DURATION = 285;
 const DRAWER_CLOSE_DURATION = 240;
 const DRAWER_MOTION_EASING = Easing.bezier(0.2, 0, 0, 1);
+const APP_SHELL_OPEN_SCALE = 0.975;
 // Beside the sidebar the inbox is a tall panel with room for its filters and two-line cards.
 const NOTIFICATION_POPOVER_WIDTH = 460;
 const NOTIFICATION_POPOVER_MAX_HEIGHT = 760;
@@ -55,6 +58,7 @@ const getNativeTabIcon = (name, selectedName = name) => ({ focused }) => ({
   type: 'sfSymbol',
   name: focused ? selectedName : name,
 });
+const EmptyScreen = () => null;
 
 function SettingsStack({ screenProps, navigation, route }) {
   const { global: globalSettings, lang } = useScheduleData();
@@ -90,6 +94,7 @@ function SettingsStack({ screenProps, navigation, route }) {
         <Stack.Screen name="ScheduleEditorScreen" getComponent={() => require('../pages/Settings/components/ScheduleEditorScreen').default} />
         <Stack.Screen name="Theme" getComponent={() => require('../pages/Settings/components/preferences/ThemeSettings').default} />
         <Stack.Screen name="Navigation" getComponent={() => require('../pages/Settings/components/preferences/NavigationSettings').default} />
+        {supportsAppIcons && <Stack.Screen name="AppIcon" getComponent={() => require('../pages/Settings/components/preferences/AppIconSettings').default} />}
         <Stack.Screen name="Language" getComponent={() => require('../pages/Settings/components/preferences/LanguageSettings').default} />
         {supportsWideLayout && <Stack.Screen name="General" getComponent={() => require('../pages/Settings/components/preferences/GeneralSettings').default} />}
         {supportsWideLayout && Platform.OS === 'web' && <Stack.Screen name="KeyboardShortcuts" getComponent={() => require('../pages/Settings/components/preferences/KeyboardShortcutsSettings').default} />}
@@ -130,10 +135,8 @@ function AppTabs({ screenProps, onNotificationsVisibilityChange, onLayout }) {
   const [mode, accent] = globalSettings?.theme || ["light", "blue"];
   const themeColors = themes.getColors(mode, accent);
   const hasAccentPreview = accentPreview != null;
-  const navigationStyle = resolveNavigationStyle(globalSettings?.navigationStyle);
-  const blurEnabled = globalSettings?.blur ?? true;
-  const liquidGlassEnabled = blurEnabled && (globalSettings?.liquidGlass ?? true);
-  const useLiquidGlassTabs = navigationStyle === LIQUID_GLASS_NAVIGATION_STYLE && Boolean(NativeTab) && liquidGlassEnabled;
+  const useLiquidGlassTabs = Boolean(NativeTab) && usesNativeTabBar(globalSettings);
+  const showNativeCreateButton = usesNativeCreateButton(globalSettings);
   const showLabels = globalSettings?.navigationLabels ?? true;
   const scheduleTabLabel = t('common.schedule', lang);
   const tasksTabLabel = t('common.tasks', lang);
@@ -160,16 +163,23 @@ function AppTabs({ screenProps, onNotificationsVisibilityChange, onLayout }) {
         ),
       },
       {
-        scale: interpolate(drawerProgress.value, [0, 1], [1, 0.975]),
+        scale: interpolate(drawerProgress.value, [0, 1], [1, APP_SHELL_OPEN_SCALE]),
       },
     ],
   }));
   const appShellTargetRadius = Platform.OS === 'ios'
     ? (insets.bottom > 0 ? (insets.top >= 54 ? 44 : 38) : 20)
     : 20;
-  const appShellStyle = useAnimatedStyle(() => ({
-    borderRadius: interpolate(drawerProgress.value, [0, 1], [0, appShellTargetRadius]),
-  }));
+  const displayCornerRadius = getDisplayCornerRadius();
+  const appShellStyle = useAnimatedStyle(() => {
+    const progress = drawerProgress.value;
+    if (displayCornerRadius == null) {
+      return { borderRadius: interpolate(progress, [0, 1], [0, appShellTargetRadius]) };
+    }
+    // A known screen radius stays for the whole slide, undoing the shell's scale so the corners match the glass.
+    const scale = interpolate(progress, [0, 1], [1, APP_SHELL_OPEN_SCALE]);
+    return { borderRadius: progress > 0 ? displayCornerRadius / scale : 0 };
+  });
   const inactiveOverlayStyle = useAnimatedStyle(() => ({
     opacity: interpolate(
       drawerProgress.value,
@@ -349,10 +359,12 @@ function AppTabs({ screenProps, onNotificationsVisibilityChange, onLayout }) {
                 screenOptions={{
                   lazy: true,
                   headerShown: false,
-                  tabBarActiveTintColor: themeColors.accentColor,
+                  tabBarActiveTintColor: themeColors.accentTextColor,
                   tabBarBlurEffect: 'systemDefault',
                   tabBarControllerMode: 'tabBar',
                   tabBarMinimizeBehavior: 'none',
+                  // UIKit takes the bar's badge appearance from the selected tab, so every tab carries the same colour.
+                  tabBarBadgeStyle: { backgroundColor: themeColors.dangerFill },
                   // Screens reserve explicit bottom padding from `tabBarHeight`; disabling UIKit's
                   // automatic first-ScrollView adjustment prevents inconsistent double-padding.
                   overrideScrollViewContentInsetAdjustmentBehavior: false,
@@ -379,7 +391,6 @@ function AppTabs({ screenProps, onNotificationsVisibilityChange, onLayout }) {
                     tabBarIcon: getNativeTabIcon('checkmark.square', 'checkmark.square.fill'),
                     tabBarSelectionEnabled: !hasAccentPreview,
                     tabBarBadge: pendingTaskCount > 0 ? formatBadge(pendingTaskCount) : undefined,
-                    tabBarBadgeStyle: { backgroundColor: themeColors.accentColor },
                   }}
                 />
                 <NativeTab.Screen
@@ -391,6 +402,29 @@ function AppTabs({ screenProps, onNotificationsVisibilityChange, onLayout }) {
                     tabBarIcon: getNativeTabIcon('gearshape', 'gearshape.fill'),
                   }}
                 />
+                {showNativeCreateButton && (
+                  // A detached action, not a tab: it never gets selected and asks the current tab to create its item.
+                  <NativeTab.Screen
+                    name="CreateTab"
+                    component={EmptyScreen}
+                    listeners={({ navigation: tabNavigation }) => ({
+                      tabPress: () => {
+                        if (hasAccentPreview) return;
+                        const tabState = tabNavigation.getState();
+                        const target = tabState.routes[tabState.index]?.name === 'TasksTab' ? 'TasksTab' : 'ScheduleTab';
+                        tabNavigation.navigate(target, { createRequest: Date.now() });
+                      },
+                    })}
+                    options={{
+                      title: t('common.create', lang),
+                      tabBarLabel: t('common.create', lang),
+                      tabBarSystemItem: 'search',
+                      tabBarRole: 'prominent',
+                      tabBarIcon: getNativeTabIcon('plus'),
+                      tabBarSelectionEnabled: false,
+                    }}
+                  />
+                )}
               </NativeTab.Navigator>
             ) : (
               <Tab.Navigator

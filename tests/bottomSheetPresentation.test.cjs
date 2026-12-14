@@ -161,6 +161,8 @@ function runtime({
   const sheetModule = load('src/components/ui/BottomSheet.jsx', {
     ...mocks,
     '../../context/BottomSheetPresentationContext': provider,
+    '../../context/ScheduleProvider': { useScheduleTheme: () => ({ lang: 'uk' }) },
+    '../../utils/i18n': load('src/utils/i18n.js', {}),
     '../../hooks/useAppTheme': () => ({ colors: THEME }),
     '../../hooks/usePresence': presence,
     '../../hooks/useReducedMotionPreference': () => reduceMotion,
@@ -459,6 +461,17 @@ test('a floating header lies over the content on a blurred surface and still dra
   const floating = app.root().findAll(node => node.type === 'View' && node.props.onLayout).at(-1);
   assert.ok(floating.findByType('EditorHeader'));
   const edge = app.root().findByType('EdgeGradientScrim');
+  const grabber = floating.findByProps({ accessibilityRole: 'adjustable' });
+  assert.equal(grabber.props.accessibilityLabel, 'Висота панелі');
+  assert.equal(grabber.props.accessibilityValue.text, '2 з 2');
+  const modal = [...app.modals.values()][0];
+  await act(async () => grabber.props.onPress());
+  assert.deepEqual(modal.snaps, [0]);
+  await act(async () => modal.props.onChange(0));
+  assert.equal(grabber.props.accessibilityValue.text, '1 з 2');
+  const adjust = actionName => grabber.props.onAccessibilityAction({ nativeEvent: { actionName } });
+  await act(async () => { adjust('decrement'); adjust('increment'); });
+  assert.deepEqual(modal.snaps, [0, 1], 'VoiceOver adjusts the height without dismissing the sheet');
   assert.deepEqual([edge.props.edge, edge.props.intensity, edge.props.height], ['top', 'header', 44 + 48],
     'the header fades into the content like the settings header');
   assert.equal(edge.parent.props.pointerEvents, 'none');

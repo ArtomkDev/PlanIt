@@ -127,7 +127,7 @@ export default function LessonMoveSheet({ draft, schedule, themeColors, lang, on
       initialSnapIndex={split ? 1 : phoneSizing.initialSnapIndex}
       maxWidth={split ? SURFACE.dialogWidth.xl : SURFACE.dialogWidth.lg}
       backgroundColor={themeColors.backgroundColor2} handleColor={themeColors.textColor3} accessibilityLabel={t('schedule.scope.move_title', lang)}
-      header={<View style={{ flexDirection: 'row', alignItems: 'center', padding: 16, gap: 12 }}>
+      header={<View style={{ flexDirection: Platform.OS === 'ios' ? 'row-reverse' : 'row', alignItems: 'center', padding: 16, gap: 12 }}>
         <View style={{ flex: 1 }}>
           <Text accessibilityRole="header" style={{ fontSize: 20, fontWeight: '600', color: themeColors.textColor }}>{t('schedule.scope.move_title', lang)}</Text>
           <Text style={{ color: themeColors.textColor2, marginTop: 4 }}>{schedule.subjects?.find(subject => subject.id === source.lesson.subjectId)?.name}</Text>

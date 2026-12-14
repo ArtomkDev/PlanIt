@@ -6,9 +6,11 @@ import {
   setWidgetSelectedScheduleId as writeSelectedScheduleId,
 } from './widgetCore';
 import { refreshScheduleWidgets } from './widgetRenderer';
-import { syncWidgetPushSubscription } from './widgetSync';
+import { syncWidgetPushSubscription as syncAndroidSubscription } from './widgetSync';
 
-export { syncWidgetPushSubscription };
+export const syncWidgetPushSubscription = () => Platform.OS === 'ios'
+  ? require('./iosWidget').syncWidgetAccess()
+  : syncAndroidSubscription();
 
 const NO_PENDING_SCHEDULE = Symbol('no-pending-widget-schedule');
 const SYNC_DEBOUNCE_MS = 100;
@@ -42,7 +44,15 @@ const flushPendingSchedule = () => {
   });
 };
 
-export const syncScheduleToWidget = (schedule, lang = 'en', userId = null) => {
+export const syncScheduleToWidget = (schedule, lang = 'en', userId = null, schedules) => {
+  if (Platform.OS === 'ios') {
+    try {
+      require('./iosWidget').publishWidgetSchedule(schedule, lang, schedules, userId);
+    } catch (error) {
+      console.warn('Widget update failed:', error?.message);
+    }
+    return;
+  }
   pendingSchedule = { schedule, lang, userId };
   if (syncDebounceTimer) clearTimeout(syncDebounceTimer);
   syncDebounceTimer = setTimeout(flushPendingSchedule, SYNC_DEBOUNCE_MS);
@@ -59,6 +69,10 @@ export const setWidgetSelectedScheduleId = async (scheduleId) => {
 };
 
 export const clearWidgetScheduleData = async () => {
+  if (Platform.OS === 'ios') {
+    require('./iosWidget').publishWidgetSchedule(null);
+    return;
+  }
   pendingSchedule = NO_PENDING_SCHEDULE;
   if (syncDebounceTimer) {
     clearTimeout(syncDebounceTimer);

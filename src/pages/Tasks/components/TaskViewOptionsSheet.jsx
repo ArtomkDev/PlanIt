@@ -20,6 +20,7 @@ import BottomSheet, { SheetScrollView } from "../../../components/ui/BottomSheet
 import AppButton from "../../../components/ui/AppButton";
 import AppSwitch from "../../../components/ui/AppSwitch";
 import CloseButton from "../../../components/ui/CloseButton";
+import { IOS_SHEET_HEADER } from "../../../config/uiTokens";
 import TabSwitcher from "../../../components/ui/TabSwitcher";
 import SettingsGroup from "../../../components/ui/SettingsKit/SettingsGroup";
 import SettingsRow from "../../../components/ui/SettingsKit/SettingsRow";
@@ -372,13 +373,14 @@ const styles = StyleSheet.create({
     paddingBottom: 0,
   },
   header: {
-    flexDirection: "row",
+    ...(Platform.OS === "ios" ? IOS_SHEET_HEADER.row : { flexDirection: "row" }),
     alignItems: "center",
     paddingHorizontal: 16,
     paddingBottom: 14,
     borderBottomWidth: Platform.OS === "ios" ? 0 : StyleSheet.hairlineWidth,
   },
   headerIcon: {
+    display: Platform.OS === "ios" ? "none" : "flex",
     width: 40,
     height: 40,
     borderRadius: 14,
@@ -391,8 +393,7 @@ const styles = StyleSheet.create({
     minWidth: 0,
   },
   title: {
-    fontSize: 22,
-    fontWeight: "800",
+    ...(Platform.OS === "ios" ? IOS_SHEET_HEADER.title : { fontSize: 22, fontWeight: "800" }),
   },
   subtitle: {
     marginTop: 3,
@@ -400,7 +401,7 @@ const styles = StyleSheet.create({
     fontWeight: "500",
   },
   closeButton: {
-    marginLeft: 12,
+    marginLeft: Platform.OS === "ios" ? 0 : 12,
   },
   scroll: {
     flex: 1,

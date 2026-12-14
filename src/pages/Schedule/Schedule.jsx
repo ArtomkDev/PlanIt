@@ -31,7 +31,7 @@ import AppButton from '../../components/ui/AppButton';
 import EdgeGradientScrim, { HEADER_FADE_EXTENT } from "../../components/ui/EdgeGradientScrim";
 import FloatingActionButton from "../../components/ui/FloatingActionButton";
 import TabSwitcher from "../../components/ui/TabSwitcher";
-import { usesFloatingBottomNavigation } from "../../navigation/navigationMetrics";
+import { getFloatingActionGap, usesFloatingBottomNavigation, usesNativeCreateButton } from "../../navigation/navigationMetrics";
 
 import { useAppDialog } from "../../context/AppDialogContext";
 import { useBottomSheetPresentation } from "../../context/BottomSheetPresentationContext";
@@ -208,8 +208,9 @@ function LoadedSchedule({ route, navigation }) {
   }, [schedule?.id]);
 
   const safeTabBarHeight = getTabBarHeight(tabBarHeight, insets.bottom);
-  const dynamicBottomOffset = safeTabBarHeight + 16;
-  
+  const dynamicBottomOffset = safeTabBarHeight + getFloatingActionGap(globalSettings);
+  const nativeCreateButton = usesNativeCreateButton(globalSettings);
+
   const [currentDate, setCurrentDate] = useState(() => (
     getInitialScheduleDate(schedule, new Date(), globalSettings?.autoSelectLessonDay !== false)
   ));
@@ -237,7 +238,8 @@ function LoadedSchedule({ route, navigation }) {
   useEffect(() => {
     if (sidebarCalendar) setCalendarVisible(false);
   }, [sidebarCalendar]);
-  const headerHeight = getScheduleHeaderHeight(insets.top, !sidebarCalendar);
+  const [iosHeaderHeight, setIosHeaderHeight] = useState(0);
+  const headerHeight = iosHeaderHeight || getScheduleHeaderHeight(insets.top, !sidebarCalendar);
   // The phone header floats over the day's classes; the wide toolbar sits above them.
   const dayContentTop = sideNavigation ? 0 : headerHeight;
   const [editingLesson, setEditingLesson] = useState(null);
@@ -347,6 +349,18 @@ function LoadedSchedule({ route, navigation }) {
     setEditorDate(null);
     setEditorVisible(true);
   }, []);
+
+  const createLesson = useCallback(() => {
+    triggerHaptic("open");
+    openNewLessonEditor();
+  }, [openNewLessonEditor]);
+
+  const createRequest = route?.params?.createRequest;
+  useEffect(() => {
+    if (!createRequest) return;
+    navigation?.setParams?.({ createRequest: undefined });
+    if (schedule) createLesson();
+  }, [createLesson, createRequest, navigation, schedule]);
 
   const openWeekLesson = useCallback((date, lesson) => {
     handleDateChange(date);
@@ -989,7 +1003,7 @@ function LoadedSchedule({ route, navigation }) {
         // A toast at the bottom, beside the add button, so it covers neither the header nor the day.
         <View accessibilityLiveRegion="polite" role="status" style={[styles.moveUndo, {
           backgroundColor: themeColors.backgroundColor2, borderColor: themeColors.borderColor,
-          bottom: sideNavigation ? 16 : dynamicBottomOffset, right: sideNavigation ? 16 : 88,
+          bottom: sideNavigation ? 16 : dynamicBottomOffset, right: sideNavigation || nativeCreateButton ? 16 : 88,
         }]}>
           <Text style={{ flex: 1, color: themeColors.textColor, fontSize: 14 }}>{t('schedule.scope.move_saved', lang)}</Text>
           <AppButton variant="ghost" label={t('schedule.scope.undo', lang)} themeColors={themeColors} onPress={undoLessonChange} />
@@ -1109,7 +1123,10 @@ function LoadedSchedule({ route, navigation }) {
                 />
               )}
             </View>
-            <View style={[styles.headerContent, { maxWidth: getDayColumnMaxWidth(width) }]}>
+            <View
+              style={[styles.headerContent, { maxWidth: getDayColumnMaxWidth(width) }]}
+              onLayout={Platform.OS === 'ios' ? event => setIosHeaderHeight(Math.ceil(event.nativeEvent.layout.height)) : undefined}
+            >
               <Header
                 currentDate={currentDate}
                 onTodayPress={goToToday}
@@ -1148,16 +1165,13 @@ function LoadedSchedule({ route, navigation }) {
         />
       )}
 
-      {schedule && (
+      {schedule && !nativeCreateButton && (
         <FloatingActionButton
           themeColors={themeColors}
           mode={mode}
           bottomOffset={dynamicBottomOffset}
           accessibilityLabel={t('schedule.lesson_editor.new_lesson', lang)}
-          onPress={() => {
-            triggerHaptic("open");
-            openNewLessonEditor();
-          }}
+          onPress={createLesson}
         />
       )}
       </View>
@@ -1172,6 +1186,7 @@ function LoadedSchedule({ route, navigation }) {
             <LessonEditor
               lesson={editingLesson}
               initialEditTarget={editorInitialTarget}
+              minimizedInTabBar={nativeCreateButton}
               onPlaced={goToDate}
               onDelete={async () => {
                 const targetDate = editorDate || currentDate;

@@ -99,10 +99,11 @@ async function mount(t, element) {
 }
 const rows = tree => tree.root.findAllByType('MenuItem');
 
-function schedulePicker(props, realRows = false, platform = 'android') {
+function schedulePicker(props, realRows = false, platform = 'android', widget = null) {
   const Sheet = load('src/pages/Schedule/components/SchedulePickerSheet.jsx', {
     ...shared,
-    'react-native': { ...reactNative, Platform: { OS: platform } },
+    'react-native': { ...reactNative, Platform: { OS: platform, Version: '17.0' } },
+    expo: { requireOptionalNativeModule: name => name === 'PlanItWidget' ? widget : null },
     '../../../components/ui/BottomSheet': { __esModule: true, default: 'BottomSheet', SheetScrollView: 'SheetScrollView' },
     '../../../components/ui/CloseButton': stub('CloseButton'),
     '../../../components/ui/IconButton': stub('IconButton'),
@@ -170,6 +171,42 @@ test('every switcher row keeps the shared 44 px height and radius, so the popove
     assert.equal(style.height, undefined);
     assert.equal(style.paddingVertical, undefined, 'a caller cannot squeeze the row');
   }
+});
+
+test('the iPhone picker explains pinning only for installed widgets and remembers dismissal', async t => {
+  let dismissed = false;
+  const widget = {
+    shouldShowScheduleTip: async () => !dismissed,
+    dismissScheduleTip: () => { dismissed = true; },
+  };
+  const tip = tree => tree.root.findAllByType('Text').some(item => item.props.children === 'widget.schedule_steps');
+  const tree = await mount(t, schedulePicker({}, false, 'ios', widget));
+  assert.ok(tip(tree));
+  const ok = tree.root.findAllByType('Text').find(item => item.props.children === 'common.ok');
+  await act(async () => ok.parent.props.onPress());
+  assert.equal(dismissed, true);
+  assert.equal(tip(tree), false);
+  assert.equal(tip(await mount(t, schedulePicker({}, false, 'ios', widget))), false);
+  dismissed = false;
+  assert.equal(tip(await mount(t, schedulePicker({}, false, 'ios'))), false);
+  assert.equal(tip(await mount(t, schedulePicker({}, false, 'android', widget))), false);
+  const original = state.schedules;
+  try {
+    state.schedules = original.slice(0, 1);
+    assert.equal(tip(await mount(t, schedulePicker({}, false, 'ios', widget))), false);
+  } finally {
+    state.schedules = original;
+  }
+});
+
+test('the iPhone picker places its close button at the leading edge of the floating header', async t => {
+  state.usesDialogs = false;
+  const tree = await mount(t, schedulePicker({ onClose() {} }, false, 'ios'));
+  const header = await mount(t, tree.root.findByType('BottomSheet').props.header);
+  const close = header.root.findByType('CloseButton');
+  assert.equal(flatten(close.parent.props.style).flexDirection, 'row-reverse');
+  assert.equal(close.parent.children.at(-1), close);
+  assert.equal(flatten(header.root.findByProps({ accessibilityRole: 'header' }).props.style).fontSize, 20);
 });
 
 test('on a phone the switcher is a sheet with the shared close button and the widget picker keeps its copy', async t => {

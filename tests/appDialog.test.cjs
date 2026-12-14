@@ -49,14 +49,17 @@ async function mountDialogs(t, {
   platform = 'android', theme = ['light', 'blue'], reduceMotion = false, lang = 'uk', manualAnimations = false,
 } = {}) {
   const { Animated, Easing, running } = animatedMock(manualAnimations);
+  const alerts = [], sheets = [];
   const native = {
+    Alert: { alert: (title, message, buttons, options) => alerts.push({ title, message, buttons, options }) },
+    ActionSheetIOS: { showActionSheetWithOptions: (options, select) => sheets.push({ options, select }) },
     View: 'View', Text: 'Text', Pressable: 'Pressable', ScrollView: 'ScrollView', KeyboardAvoidingView: 'KeyboardAvoidingView', Animated, Easing,
     Modal: ({ children, ...props }) => React.createElement('Modal', props, props.visible ? children : null),
     Platform: { OS: platform, select: values => values[platform] ?? values.default },
     StyleSheet: { create: value => value, hairlineWidth: 1, absoluteFill: { position: 'absolute' } },
     useColorScheme: () => 'light',
   };
-  const AppDialog = load('src/components/ui/AppDialog.jsx', {
+  const AppDialog = load(platform === 'ios' ? 'src/components/ui/AppDialog.ios.jsx' : 'src/components/ui/AppDialog.jsx', {
     'react-native': native,
     '../../hooks/usePresence': load('src/hooks/usePresence.js', { 'react-native': native }),
     './DialogCard': load('src/components/ui/DialogCard.jsx', { 'react-native': native }),
@@ -87,7 +90,7 @@ async function mountDialogs(t, {
   const modal = () => tree.root.findByType('Modal');
   const buttons = () => tree.root.findAll(node => node.type === 'Pressable' && node.props.accessibilityRole === 'button');
   return {
-    state, focused, modal, buttons, running,
+    state, focused, modal, buttons, running, alerts, sheets,
     modals: () => tree.root.findAllByType('Modal'),
     labels: () => buttons().map(node => node.props.accessibilityLabel),
     press: label => act(async () => buttons().find(node => node.props.accessibilityLabel === label).props.onPress()),
@@ -101,6 +104,41 @@ async function mountDialogs(t, {
 }
 
 const flatten = style => Object.assign({}, ...[style].flat(Infinity).filter(Boolean));
+
+test('iOS presents each queued dialog once and preserves action roles and results in UIKit', async t => {
+  const ui = await mountDialogs(t, { platform: 'ios', theme: ['oled', 'blue'], lang: 'en' });
+  const confirm = { title: 'Delete?', message: 'This cannot be undone.', confirmLabel: 'Delete', destructive: true };
+  let first, choice, last;
+  await act(async () => { first = ui.state.dialog.confirm(confirm); });
+  await act(async () => {
+    assert.equal(ui.state.dialog.confirm(confirm), first);
+    choice = ui.state.dialog.choose({ title: 'Changes', options: [
+      { label: 'Save', primary: true, value: 'save' },
+      { label: 'Discard', destructive: true, value: 'discard' },
+    ] });
+    last = ui.state.dialog.alert({ title: 'Done' });
+  });
+  assert.equal(ui.alerts.length, 1);
+  assert.equal(ui.sheets.length, 0);
+  assert.equal(ui.modals().length, 0);
+  const alert = ui.alerts[0];
+  assert.equal(alert.options.userInterfaceStyle, 'dark');
+  assert.equal(alert.message, confirm.message);
+  assert.deepEqual(alert.buttons.map(b => b.style), ['cancel', 'destructive']);
+  await act(async () => alert.buttons[0].onPress());
+  assert.equal(await first, false);
+  assert.equal(ui.sheets.length, 1);
+  const sheet = ui.sheets[0];
+  assert.deepEqual(sheet.options.options, ['Cancel', 'Save', 'Discard']);
+  assert.equal(sheet.options.cancelButtonIndex, 0);
+  assert.deepEqual(sheet.options.destructiveButtonIndex, [2]);
+  await act(async () => sheet.select(1));
+  assert.equal(await choice, 'save');
+  assert.equal(ui.alerts.length, 2);
+  await act(async () => ui.alerts[1].buttons[0].onPress());
+  assert.equal(await last, undefined);
+  assert.equal(ui.state.visible, false);
+});
 
 test('confirmations resolve from the chosen button and every dismissal path cancels', async t => {
   const ui = await mountDialogs(t);
@@ -297,17 +335,17 @@ test('on web Escape closes the dialog before a sheet underneath can take the sam
 });
 
 
-test('application code uses the shared dialog instead of system alerts', () => {
+test('only the shared iOS dialog can present system alerts and action sheets', () => {
   const offenders = [];
   const visit = directory => {
     for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
       const file = path.join(directory, entry.name);
       if (entry.isDirectory()) visit(file);
-      else if (/\.(js|jsx)$/.test(entry.name) && /\bAlert\.alert\(|window\.(confirm|alert)\(/.test(fs.readFileSync(file, 'utf8'))) {
+      else if (/\.(js|jsx)$/.test(entry.name) && /\bAlert\.alert\(|ActionSheetIOS\.showActionSheetWithOptions\(|window\.(confirm|alert)\(/.test(fs.readFileSync(file, 'utf8'))) {
         offenders.push(path.relative(root, file));
       }
     }
   };
   visit(path.join(root, 'src'));
-  assert.deepEqual(offenders, []);
+  assert.deepEqual(offenders, [path.join('src', 'components', 'ui', 'AppDialog.ios.jsx')]);
 });

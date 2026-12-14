@@ -261,6 +261,20 @@ test('Escape steps back, closes the calendar or cancels, and Ctrl+Enter saves fr
   assert.equal(ui.calls.closed.length, 2, 'keys from outside the panel are ignored');
 });
 
+test('the iPhone task sheet leaves the title between labelled cancel and save buttons', async t => {
+  const ui = await mount(t, { presentation: 'sheet', platform: 'ios' });
+  const header = ui.tree.root.findByType('Sheet').props.header;
+  let tree;
+  await act(async () => { tree = create(header); });
+  t.after(async () => act(async () => tree.unmount()));
+  const [cancel, save] = tree.root.findAllByType('IconButton');
+  assert.equal(cancel.props.variant, 'glass');
+  assert.equal(cancel.props.accessibilityLabel, tr('common.cancel'));
+  assert.equal(save.props.accessibilityLabel, tr('common.save'));
+  assert.equal(save.props.disabled, false);
+  assert.equal(tree.root.findByType('Text').props.numberOfLines, 2);
+});
+
 test('the phone sheet keeps its own header, save control and bottom sheet', async t => {
   const ui = await mount(t, { presentation: 'sheet' });
   assert.equal(ui.tree.root.findAllByType('SidePanel').length, 0);
@@ -435,6 +449,7 @@ test('the shared minimized bar cancels an active animation when the editor unmou
       StyleSheet: { create: styles => styles, absoluteFill: {} },
       Text: 'Text', TouchableOpacity: 'Touchable', View: 'View',
     },
+    '@react-navigation/native': {},
     'phosphor-react-native': { CheckCircle: 'Check', XCircle: 'Close' },
     './AppBlur': 'Blur',
   }).default;
@@ -451,4 +466,40 @@ test('the shared minimized bar cancels an active animation when the editor unmou
   assert.equal(active[1].stopped, true);
   active[1].finish({ finished: true });
   assert.equal(dismissals, 0);
+});
+
+test('above the native tab bar the minimized bar becomes its bottom accessory', async () => {
+  const options = [];
+  const navigation = { setOptions: next => options.push(next) };
+  const Bar = load('src/components/ui/MinimizedEditorBar.jsx', {
+    'react-native': {
+      Animated: { Value: class {}, View: 'AnimatedView' },
+      Easing: {},
+      Platform: { OS: 'ios', select: values => values.ios },
+      StyleSheet: { create: styles => styles, absoluteFill: {} },
+      Text: 'Text', TouchableOpacity: 'Touchable', View: 'View',
+    },
+    '@react-navigation/native': { useNavigation: () => navigation },
+    'phosphor-react-native': { CheckCircle: 'Check', XCircle: 'Close' },
+    './AppBlur': 'Blur',
+  }).default;
+  const ref = React.createRef();
+  const props = { ref, tabBarAccessory: true, title: 'Task', closeLabel: 'Close', icon: 'Pencil', themeColors: themes.getColors('light', 'blue') };
+  let tree, accessory;
+  await act(async () => { tree = create(React.createElement(Bar, { ...props, subtitle: 'Math' })); });
+  assert.equal(tree.toJSON(), null);
+  assert.equal(options.length, 1);
+  await act(async () => { accessory = create(options[0].bottomAccessory({ placement: 'regular' })); });
+  assert.equal(accessory.root.findByProps({ accessibilityRole: 'button', accessibilityLabel: 'Task: Math' }).type, 'Touchable');
+
+  await act(async () => tree.update(React.createElement(Bar, { ...props, subtitle: 'Physics' })));
+  assert.equal(options.length, 1, 'content updates do not reset the screen options');
+  assert.ok(accessory.root.findByProps({ accessibilityLabel: 'Task: Physics' }));
+
+  let dismissed = false;
+  ref.current.dismiss(() => { dismissed = true; });
+  assert.equal(dismissed, true);
+  await act(async () => tree.unmount());
+  assert.deepEqual(options.at(-1), { bottomAccessory: undefined });
+  await act(async () => accessory.unmount());
 });

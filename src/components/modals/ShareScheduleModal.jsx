@@ -286,7 +286,7 @@ export default function ShareScheduleModal({ visible, onClose, scheduleToShare, 
     <View style={[styles.header, { borderBottomColor: themeColors.borderColor }]}
       onLayout={usesDialogs ? undefined : event => setHeaderHeight(event.nativeEvent.layout.height)}>
       <View style={styles.heading}>
-        <Text style={[styles.title, { color: themeColors.textColor }]}>{t("share.modal_title", lang)}</Text>
+        <Text accessibilityRole="header" style={[styles.title, { color: themeColors.textColor }]}>{t("share.modal_title", lang)}</Text>
         <Text style={[styles.subtitle, { color: themeColors.textColor2 }]} numberOfLines={2}>{scheduleToShare?.name}</Text>
       </View>
       <CloseButton onPress={close} themeColors={themeColors} accessibilityLabel={t("common.close", lang)} disabled={loading} />
@@ -534,7 +534,7 @@ export default function ShareScheduleModal({ visible, onClose, scheduleToShare, 
 
 const styles = StyleSheet.create({
   scrollView: { flex: 1 },
-  header: { flexDirection: "row", alignItems: "center", paddingHorizontal: 20, paddingBottom: 12, borderBottomWidth: Platform.OS === "ios" ? 0 : StyleSheet.hairlineWidth, gap: 12 },
+  header: { flexDirection: Platform.OS === "ios" ? "row-reverse" : "row", alignItems: "center", paddingHorizontal: 20, paddingBottom: 12, borderBottomWidth: Platform.OS === "ios" ? 0 : StyleSheet.hairlineWidth, gap: 12 },
   heading: { flex: 1 },
   title: { fontSize: 20, fontWeight: "700" },
   subtitle: { fontSize: 14, marginTop: 4 },

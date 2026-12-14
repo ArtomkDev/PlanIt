@@ -3,7 +3,6 @@ import { Animated, Platform, StyleSheet, TouchableOpacity } from "react-native";
 import { Plus } from "phosphor-react-native";
 import AppGlass from "./AppGlass";
 import useReducedMotionPreference from "../../hooks/useReducedMotionPreference";
-import { colorWithAlpha } from "../../utils/gradientColors";
 
 const AnimatedTouchable = Animated.createAnimatedComponent(TouchableOpacity);
 
@@ -14,14 +13,13 @@ export default function FloatingActionButton({
   mode = "light",
   bottomOffset = 16,
   icon: Icon = Plus,
-  iconSize = 28,
+  iconSize = 24,
   style,
   testID,
 }) {
   const isIos = Platform.OS === "ios";
   const reduceMotion = useReducedMotionPreference();
   const scale = useRef(new Animated.Value(1)).current;
-  const isDark = mode === "dark" || mode === "oled";
 
   const animatePress = (toValue) => {
     if (!isIos || reduceMotion) {
@@ -61,34 +59,27 @@ export default function FloatingActionButton({
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
       activeOpacity={1}
-      onPressIn={() => animatePress(0.92)}
+      onPressIn={() => animatePress(0.97)}
       onPressOut={() => animatePress(1)}
       onPress={onPress}
       style={[
         styles.iosFabWrap,
-        {
-          bottom: bottomOffset,
-          shadowColor: isDark ? "#000000" : themeColors.accentColor,
-          shadowOpacity: isDark ? 0.36 : 0.28,
-        },
-        { transform: [{ scale }] },
+        { bottom: bottomOffset, transform: [{ scale }] },
         style,
       ]}
     >
-      {/* Pure tinted UIGlassEffect on iOS 26 (no opaque child paint over GlassView) so cards refract through the lens. */}
+      {/* Same untinted material as the tab bar; only the glyph carries the accent. */}
       <AppGlass
-        variant="prominent"
+        variant="chrome"
         glassStyle="regular"
         interactive
-        tintColor={themeColors.accentColor}
-        solidColor={themeColors.accentColor}
-        solidBorderColor={colorWithAlpha("#FFFFFF", 0.22, themeColors.accentColor)}
-        borderRadius={29}
+        elevated
+        borderRadius={26}
         themeColors={themeColors}
         mode={mode}
         style={styles.iosFabGlass}
       >
-        <Icon size={iconSize} color={themeColors.textOnAccent} weight="bold" />
+        <Icon size={iconSize} color={themeColors.accentTextColor} weight="bold" />
       </AppGlass>
     </AnimatedTouchable>
   );
@@ -118,17 +109,13 @@ const styles = StyleSheet.create({
   iosFabWrap: {
     position: "absolute",
     right: 20,
-    width: 58,
-    height: 58,
-    borderRadius: 29,
+    width: 52,
+    height: 52,
     zIndex: 10,
-    shadowOffset: { width: 0, height: 6 },
-    shadowRadius: 16,
   },
   iosFabGlass: {
-    width: 58,
-    height: 58,
-    borderRadius: 29,
+    width: 52,
+    height: 52,
     justifyContent: "center",
     alignItems: "center",
   },

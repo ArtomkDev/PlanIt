@@ -87,6 +87,18 @@ export const resolveCloudNavigationStyle = (nextStyle, previousCloudStyle) => {
   return nextStyle;
 };
 
+export const usesNativeTabBar = (settings) => (
+  resolveNavigationStyle(settings?.navigationStyle) === LIQUID_GLASS_NAVIGATION_STYLE
+  && (settings?.blur ?? true)
+  && (settings?.liquidGlass ?? true)
+);
+
+// The create tab sits detached beside the native bar: iOS 26 detaches the search item, iOS 27 the prominent tab.
+export const usesNativeCreateButton = usesNativeTabBar;
+
+// The native bar's reserved height already leaves room above the glass; custom bars are measured edge to edge.
+export const getFloatingActionGap = (settings) => (usesNativeTabBar(settings) ? 0 : 16);
+
 export const usesFloatingBottomNavigation = (style) => {
   const resolved = resolveNavigationStyle(style);
   return resolved === 'floating' || resolved === LIQUID_GLASS_NAVIGATION_STYLE;

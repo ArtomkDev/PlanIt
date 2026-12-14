@@ -18,7 +18,7 @@ import Popover from "../../../components/ui/Popover";
 import ScheduleIcon from "../../../components/ScheduleIcon";
 import { getFittedSheetSnapPoints, getSafeBottomPadding, SHEET_HANDLE_HEIGHT } from "../../../config/layoutMetrics";
 import themes, { getTextOnAccent } from "../../../config/themes";
-import { CONTROL_HEIGHT, SURFACE } from "../../../config/uiTokens";
+import { CONTROL_HEIGHT, IOS_SHEET_HEADER, SURFACE } from "../../../config/uiTokens";
 import { useScheduleData } from "../../../context/ScheduleProvider";
 import { t } from "../../../utils/i18n";
 import { triggerHaptic } from "../../../utils/haptics";
@@ -114,7 +114,7 @@ export default function TaskScheduleFilterSheet({
         <CalendarDots size={23} color={themeColors.accentTextColor} weight="bold" />
       </View>
       <View style={styles.headerCopy}>
-        <Text style={[styles.title, { color: themeColors.textColor }]}>
+        <Text accessibilityRole="header" style={[styles.title, { color: themeColors.textColor }]}>
           {t("tasks.filter.title", lang)}
         </Text>
         <Text style={[styles.subtitle, { color: themeColors.textColor2 }]}>
@@ -295,11 +295,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
   },
   header: {
-    flexDirection: "row",
+    ...(Platform.OS === "ios" ? IOS_SHEET_HEADER.row : { flexDirection: "row" }),
     alignItems: "center",
     marginBottom: 14,
   },
   headerIcon: {
+    display: Platform.OS === "ios" ? "none" : "flex",
     width: 40,
     height: 40,
     borderRadius: 14,
@@ -311,8 +312,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   title: {
-    fontSize: 22,
-    fontWeight: "800",
+    ...(Platform.OS === "ios" ? IOS_SHEET_HEADER.title : { fontSize: 22, fontWeight: "800" }),
     letterSpacing: 0,
   },
   subtitle: {
@@ -321,7 +321,7 @@ const styles = StyleSheet.create({
     fontWeight: "500",
   },
   closeButton: {
-    marginLeft: 12,
+    marginLeft: Platform.OS === "ios" ? 0 : 12,
   },
   actionsRow: {
     flexDirection: "row",

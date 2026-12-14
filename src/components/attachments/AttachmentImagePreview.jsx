@@ -1823,7 +1823,8 @@ export default function AttachmentImagePreview({
       onRequestClose={close}
       statusBarTranslucent
     >
-      <GestureHandlerRootView style={styles.modalRoot}>
+      <GestureHandlerRootView style={styles.modalRoot} accessibilityViewIsModal={IS_IOS}
+        onAccessibilityEscape={IS_IOS ? close : undefined}>
         <Animated.View
           pointerEvents="none"
           style={[

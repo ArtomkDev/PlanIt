@@ -9,8 +9,8 @@ import { useScheduleData } from "./ScheduleProvider";
 const AppDialogContext = createContext(null);
 const AppDialogVisibilityContext = createContext(false);
 
-const getDialogKey = ({ title, message, actions }) => JSON.stringify([
-  title, message, actions.map((action) => [action.label, action.style]),
+const getDialogKey = ({ presentation, title, message, actions }) => JSON.stringify([
+  presentation, title, message, actions.map((action) => [action.label, action.style]),
 ]);
 
 export function AppDialogProvider({ children }) {
@@ -33,8 +33,8 @@ export function AppDialogProvider({ children }) {
     setQueue(next);
   }, []);
 
-  const present = useCallback(({ title, message, actions, dismissValue }) => {
-    const dialog = { title, message, actions, dismissValue };
+  const present = useCallback(({ presentation = "alert", title, message, actions, dismissValue }) => {
+    const dialog = { presentation, title, message, actions, dismissValue };
     const key = getDialogKey(dialog);
     const duplicate = queueRef.current.find((entry) => entry.key === key);
     if (duplicate) return duplicate.promise;
@@ -70,6 +70,7 @@ export function AppDialogProvider({ children }) {
   }), [present]);
 
   const choose = useCallback(({ title, message, options, cancelLabel }) => present({
+    presentation: "actionSheet",
     title,
     message,
     actions: [
@@ -96,6 +97,7 @@ export function AppDialogProvider({ children }) {
           dialog={currentDialog || lastDialogRef.current}
           visible={!!currentDialog}
           themeColors={themeColors}
+          colorScheme={mode === "light" ? "light" : "dark"}
           reduceMotion={reduceMotion}
           onAction={(action) => close(currentDialog?.id, action.value)}
           onDismiss={() => close(currentDialog?.id, currentDialog?.dismissValue)}

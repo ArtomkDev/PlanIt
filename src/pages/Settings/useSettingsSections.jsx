@@ -2,7 +2,7 @@ import React, { useCallback, useState } from 'react';
 import { Platform } from 'react-native';
 import {
   Table, Stack, CalendarCheck, Palette, Translate, SignIn, UserCircle, Cpu, SlidersHorizontal,
-  SignOut, Trash, Info, ShareNetwork, SquaresFour, Bell, Vibrate, Files, Cookie, ShieldCheck, Keyboard,
+  SignOut, Trash, Info, ShareNetwork, SquaresFour, Bell, Vibrate, Files, Cookie, ShieldCheck, Keyboard, Planet,
 } from 'phosphor-react-native';
 import { useScheduleActions, useScheduleData } from '../../context/ScheduleProvider';
 import themes from '../../config/themes';
@@ -13,6 +13,7 @@ import { triggerHaptic } from '../../utils/haptics';
 import { useAds } from '../../context/AdsContext';
 import { useAppDialog } from '../../context/AppDialogContext';
 import { requestCookiePreferences } from '../../services/cookieConsentService';
+import { supportsAppIcons } from '../../services/appIconService';
 
 function useGeneralPreferences(global, lang, themeColors) {
   const { setGlobalDraft } = useScheduleActions();
@@ -131,6 +132,7 @@ export default function useSettingsSections({ guest, onExitGuest, embedded = fal
     }
   }, [dialog, lang, openPrivacyOptions]);
 
+  const appIcon = { label: t('settings.menu.app_icon.title', lang), screen: 'AppIcon', icon: Planet, desc: t('settings.menu.app_icon.desc', lang) };
   const signOut = { label: t('settings.menu.logout.title', lang), action: handleSignOut, icon: SignOut,
     desc: t('settings.menu.logout.desc', lang), danger: true, leavesSettings: true };
   const sections = [
@@ -152,6 +154,15 @@ export default function useSettingsSections({ guest, onExitGuest, embedded = fal
           icon: Stack,
           desc: t('settings.menu.global_schedule.desc', lang)
         },
+        ...(Platform.OS === 'ios' && parseInt(Platform.Version, 10) >= 17 ? [{
+          label: t('widget.schedule_help', lang),
+          icon: SquaresFour,
+          showCaret: false,
+          action: () => dialog.alert({
+            title: t('widget.schedule_help', lang),
+            message: [t('widget.schedule_steps', lang), t('widget.schedule_modes', lang)].join('\n\n'),
+          }),
+        }] : []),
         ...(!embedded ? [autoLessonDay] : []),
         // Reminders work without an account, so guests reach this page too.
         { label: t('settings.menu.notifications.title', lang), screen: 'NotificationsScreen', icon: Bell, desc: t('settings.menu.notifications.desc', lang) },
@@ -169,10 +180,12 @@ export default function useSettingsSections({ guest, onExitGuest, embedded = fal
       title: t(embedded ? 'settings.layer.app_section' : 'settings.sections.appearance', lang),
       data: embedded ? [
         { label: t('settings.layer.appearance', lang), screen: 'Theme', icon: Palette },
+        ...(supportsAppIcons ? [appIcon] : []),
         { label: t('settings.layer.general', lang), screen: 'General', icon: SlidersHorizontal },
         ...(Platform.OS === 'web' ? [{ label: t('settings.layer.keyboard', lang), screen: 'KeyboardShortcuts', icon: Keyboard }] : []),
       ] : [
         { label: t('settings.menu.themes.title', lang), screen: 'Theme', icon: Palette, desc: t('settings.menu.themes.desc', lang) },
+        ...(supportsAppIcons ? [appIcon] : []),
         { label: t('settings.menu.navigation.title', lang), screen: 'Navigation', icon: SquaresFour, desc: t('settings.menu.navigation.desc', lang) },
         ...(Platform.OS !== 'web' ? [haptics] : []),
         {

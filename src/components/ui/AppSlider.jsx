@@ -193,6 +193,7 @@ export default function AppSlider({
         disabled && styles.disabled,
         style,
       ]}
+      accessible
       accessibilityRole="adjustable"
       accessibilityLabel={accessibilityLabel}
       accessibilityState={{ disabled }}
@@ -338,7 +339,7 @@ const styles = StyleSheet.create({
     paddingTop: 15,
   },
   compactTouchArea: {
-    minHeight: 40,
+    minHeight: Platform.OS === "ios" ? 44 : 40,
   },
   track: {
     overflow: "hidden",

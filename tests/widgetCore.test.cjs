@@ -5,6 +5,7 @@ const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
 const babel = require('@babel/core');
+const { execFileSync } = require('node:child_process');
 
 process.env.TZ = 'Europe/Kyiv';
 
@@ -79,6 +80,285 @@ const createSchedule = () => ({
       ],
     },
   ],
+});
+
+function loadIosWidget(ExtensionStorage, native, mocks = []) {
+  const cycle = compileCommonJsModule(path.resolve(__dirname, '../src/widgets/widgetCycle.js'), new Map([
+    ['./scheduleCore', scheduleCore],
+    ['../utils/gradientColors', gradientColors],
+    ['../utils/i18n', i18n],
+    ['../utils/scheduleTime', scheduleTime],
+  ]));
+  const ios = compileCommonJsModule(path.resolve(__dirname, '../src/widgets/iosWidget.js'), new Map([
+    ['expo', { requireOptionalNativeModule: name => name === 'ExtensionStorage' ? ExtensionStorage : native }],
+    ['@bacons/apple-targets', { ExtensionStorage }],
+    ['./widgetCycle', cycle],
+    ...mocks,
+  ]));
+  return { ...cycle, ...ios };
+}
+
+test('iOS publishes one local calendar cycle with original indices and only display data', () => {
+  const { buildWidgetCycle } = loadIosWidget();
+  const schedule = { ...createSchedule(), id: 'my-schedule', name: 'Main schedule' };
+  const monday = schedule.schedule[0].week2;
+  Object.assign(monday[0], { room: '204', note: 'private', teacherName: 'private', attachments: ['private'] });
+  monday.reverse();
+  const cycle = buildWidgetCycle(schedule, 'en');
+  assert.equal(cycle.anchor, '2026-03-23');
+  assert.equal(cycle.labels.timeLeft, 'Time left');
+  assert.equal(cycle.labels.startsIn, 'Starts in');
+  assert.equal(cycle.days.length, 14);
+  assert.deepEqual(cycle.days[0], []);
+  assert.deepEqual(cycle.days[7][0], {
+    index: 1, subject: 'Математика', location: 'Room 204', color: '#0A84FF', start: 600, end: 645,
+  });
+  assert.equal(cycle.days[7][1].index, 0);
+  assert.doesNotMatch(JSON.stringify(cycle), /private/);
+  assert.equal(buildWidgetCycle(schedule, 'uk').name, 'Основний розклад');
+  assert.equal(buildWidgetCycle(schedule, 'uk').labels.tomorrow, 'Завтра');
+  assert.equal(buildWidgetCycle(schedule, 'uk').labels.timeLeft, 'До кінця');
+  assert.equal(buildWidgetCycle(schedule, 'uk').labels.startsIn, 'Через');
+  assert.equal(buildWidgetCycle({ ...schedule, repeat: 99 }, 'en').days.length, 84);
+  assert.equal(buildWidgetCycle({ ...schedule, starting_week: null }, 'en').days.length, 7);
+});
+
+test('iOS keeps the subject gradient once per schedule with the editor angle and stop positions', () => {
+  const schedule = createSchedule();
+  schedule.gradients = [{
+    id: 'private-id', name: 'private-name', angle: -30,
+    colors: ['#314BD2', '#007D86', '#26AB80'].map((color, i) => ({ color, position: [0, 0.35, 1][i] })),
+  }];
+  Object.assign(schedule.subjects[0], { typeColor: 'gradient', colorGradient: 'private-id' });
+  schedule.schedule[0].week2[1].gradient = 'private-id';
+  const cycle = loadIosWidget().buildWidgetCycle(schedule, 'uk');
+  assert.equal(cycle.gradients.length, 1);
+  const [gradient] = cycle.gradients;
+  assert.equal(gradient.angle, 330);
+  assert.equal(gradient.radial, false);
+  assert.deepEqual(gradient.stops.filter(stop => [0, 0.35, 1].includes(stop.position)), schedule.gradients[0].colors);
+  assert.ok(gradient.stops.every(stop => /^#[0-9A-F]{6}$/.test(stop.color)));
+  assert.deepEqual(cycle.days[7].map(item => item.gradientIndex), [0, 0]);
+  assert.doesNotMatch(JSON.stringify(cycle), /private/);
+  const date = new Date(2026, 2, 30, 10);
+  const android = scheduleCore.parseRealSchedule(schedule, date, 0, date);
+  assert.equal(android.items[0].color, '#314BD2');
+  assert.equal('gradient' in android.items[0], false);
+});
+
+test('iOS respects class overrides, radial fills and a solid fallback for broken gradients', () => {
+  const schedule = createSchedule();
+  schedule.gradients = [{ id: 10, colors: ['#ffffff', '#aaaaaa'] }];
+  for (const subject of schedule.subjects) {
+    Object.assign(subject, { typeColor: 'gradient', colorGradient: 10 });
+  }
+  const [first, second] = schedule.schedule[0].week2;
+  first.gradient = { type: 'radial', colors: ['#123456', '#abcdef'] };
+  second.color = '#456abc';
+  const { buildWidgetCycle } = loadIosWidget();
+  const cycle = buildWidgetCycle(schedule, 'en');
+  assert.equal(cycle.gradients.length, 1);
+  assert.equal(cycle.gradients[0].radial, true);
+  assert.equal(cycle.gradients[0].stops.at(-1).color, '#ABCDEF');
+  assert.equal(cycle.days[7][0].color, '#123456');
+  assert.equal(cycle.days[7][1].gradientIndex, undefined);
+  assert.equal(cycle.days[7][1].color, '#456ABC');
+  first.gradient = 10;
+  schedule.gradients[0].colors = [null, 'invalid', '#555555'];
+  const solid = buildWidgetCycle(schedule, 'en');
+  assert.equal(solid.gradients, undefined);
+  assert.equal(solid.days[7][0].gradientIndex, undefined);
+  assert.equal(solid.days[7][0].color, '#555555');
+});
+
+test('iOS reloads when only the far end of a pinned gradient changes', () => {
+  let stored, reloads = 0;
+  const ios = loadIosWidget(class {
+    get() { return stored; }
+    set(key, value) { stored = value; }
+    static reloadWidget() { reloads++; }
+  });
+  const main = { ...createSchedule(), id: 'one' };
+  const pinned = { ...createSchedule(), id: 'two' };
+  pinned.schedule[0].week2[0].gradient = 'g';
+  for (const end of ['#007D86', '#26AB80', '#26AB80']) {
+    const gradients = [{ id: 'g', angle: 45, colors: ['#314BD2', end] }];
+    ios.publishWidgetSchedule(main, 'uk', [{ ...pinned, gradients }]);
+  }
+  assert.equal(reloads, 2);
+  const snapshot = JSON.parse(stored);
+  assert.equal(snapshot.gradients, undefined);
+  assert.equal(snapshot.alternatives[0].gradients[0].stops.at(-1).color, '#26AB80');
+});
+
+test('iOS refreshes only changed snapshots and clears on deletion and sign-out', async () => {
+  let stored = null;
+  let reloads = 0;
+  const ios = loadIosWidget(class {
+    constructor(group) { assert.equal(group, 'group.com.artomk.planit.widgets'); }
+    get(key) { assert.equal(key, 'schedule.v1'); return stored; }
+    set(key, value) { assert.equal(key, 'schedule.v1'); stored = value; }
+    remove(key) { assert.equal(key, 'schedule.v1'); stored = null; }
+    static reloadWidget() { reloads++; }
+  });
+  const service = compileCommonJsModule(path.resolve(__dirname, '../src/widgets/widgetService.js'), new Map([
+    ['react-native', { Platform: { OS: 'ios' } }],
+    ['./iosWidget', ios], ['./widgetCore', {}], ['./widgetRenderer', {}], ['./widgetSync', {}],
+  ]));
+  const schedule = { ...createSchedule(), id: 'one' };
+  service.syncScheduleToWidget(schedule, 'en', 'private-account');
+  assert.doesNotMatch(stored, /private-account/);
+  service.syncScheduleToWidget({ ...schedule, version: 2 }, 'en');
+  assert.equal(reloads, 1);
+  service.syncScheduleToWidget(schedule, 'uk');
+  assert.equal(JSON.parse(stored).locale, 'uk-UA');
+  const pinned = { ...createSchedule(), id: 'pinned', name: 'Lab' };
+  pinned.subjects[0].icon = 'math';
+  pinned.schedule[0].week2[0].note = 'private';
+  const deleted = { ...schedule, id: 'deleted', isDeleted: true };
+  service.syncScheduleToWidget(schedule, 'uk', 'private-account', [schedule, pinned, deleted]);
+  const choices = JSON.parse(stored).alternatives;
+  assert.deepEqual(choices.map(item => item.scheduleId), ['pinned']);
+  assert.equal(choices[0].days[7][0].icon, 'math');
+  assert.doesNotMatch(stored, /private|deleted/);
+  service.syncScheduleToWidget(schedule, 'uk', 'private-account', [schedule, { ...pinned, isDeleted: true }]);
+  assert.deepEqual(JSON.parse(stored).alternatives, []);
+  service.syncScheduleToWidget({ ...schedule, isDeleted: true }, 'uk');
+  assert.equal(stored, null);
+  service.syncScheduleToWidget({ ...schedule, id: 'two' });
+  assert.equal(JSON.parse(stored).scheduleId, 'two');
+  await service.clearWidgetScheduleData();
+  await service.clearWidgetScheduleData();
+  assert.equal(reloads, 7);
+  assert.equal(stored, null);
+  assert.doesNotThrow(() => loadIosWidget().publishWidgetSchedule(schedule, 'uk'));
+});
+
+test('the deployable server projection is identical to iOS and does not include private class fields', () => {
+  const { outputFiles } = require('esbuild').buildSync({
+    entryPoints: [path.resolve(__dirname, '../src/widgets/widgetCycle.js')],
+    bundle: true, write: false, platform: 'node', target: 'node22', format: 'cjs',
+  });
+  const server = new Module('widgetCycle');
+  server._compile(outputFiles[0].text, 'widgetCycle.cjs');
+  const local = loadIosWidget();
+  const schedule = { ...createSchedule(), id: 'college' };
+  Object.assign(schedule.schedule[0].week2[0], {
+    notes: 'private', attachments: ['private'], teacherName: 'private',
+    gradient: { angle: 120, colors: ['#003399', '#5588AA'] },
+  });
+  for (const lang of ['uk', 'en']) {
+    const projection = server.exports.buildWidgetCycle(schedule, lang);
+    assert.deepEqual(projection, local.buildWidgetCycle(schedule, lang));
+    assert.doesNotMatch(JSON.stringify(projection), /private/);
+  }
+});
+
+test('iOS binds the account without exposing the user or credential and excludes pending edits from cloud replacement', async t => {
+  const oldProject = process.env.EXPO_PUBLIC_FIREBASE_PROJECT_ID;
+  process.env.EXPO_PUBLIC_FIREBASE_PROJECT_ID = 'demo-planit';
+  t.after(() => {
+    if (oldProject === undefined) delete process.env.EXPO_PUBLIC_FIREBASE_PROJECT_ID;
+    else process.env.EXPO_PUBLIC_FIREBASE_PROJECT_ID = oldProject;
+  });
+  let stored, ready = 0, cleared = 0;
+  const user = { uid: 'private-account', emailVerified: true, getIdToken: async () => 'private-token' };
+  const calls = [];
+  t.mock.method(global, 'fetch', async (url, options) => {
+    calls.push({ url, options });
+    return { ok: true };
+  });
+  const ios = loadIosWidget(class {
+    get() { return stored; }
+    set(key, value) { stored = value; }
+    remove() { stored = null; }
+    static reloadWidget() {}
+  }, {
+    accountScope: () => 'scope-only', prepareAccess: () => 'digest',
+    clearAccess: () => cleared++, accessReady: () => ready++,
+  }, [
+    ['../config/firebase', { auth: { currentUser: user } }],
+    ['../utils/deviceService', { getDeviceId: async () => 'device-1' }],
+  ]);
+  const schedule = { ...createSchedule(), id: 'main', version: 4, lastSynced: 1, lastModified: 1 };
+  const pinned = { ...schedule, id: 'pinned', lastModified: 2 };
+  ios.publishWidgetSchedule(schedule, 'en', [pinned], user.uid);
+  assert.doesNotMatch(stored, /private|digest/);
+  assert.equal(JSON.parse(stored).cloudScope, 'scope-only');
+  assert.equal(JSON.parse(stored).cloudVersion, 4);
+  assert.equal(JSON.parse(stored).alternatives[0].cloudVersion, undefined);
+  await Promise.all([ios.syncWidgetAccess(), ios.syncWidgetAccess()]);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, 'https://europe-west1-demo-planit.cloudfunctions.net/iosWidgetCloud');
+  assert.deepEqual(JSON.parse(calls[0].options.body), { action: 'register', deviceId: 'device-1', keyHash: 'digest' });
+  assert.equal(ready, 1);
+  ios.publishWidgetSchedule(null);
+  assert.equal(cleared, 1);
+  assert.equal(stored, null);
+  const pending = ios.syncWidgetAccess();
+  ios.publishWidgetSchedule(null);
+  await pending;
+  assert.equal(ready, 1);
+  assert.equal(calls.length, 1);
+});
+
+test('two Expo prebuilds embed one iOS widget extension with the shared App Group', async t => {
+  const { compileModsAsync, withPlugins } = require('expo/config-plugins');
+  const plugin = require('@bacons/apple-targets/app.plugin');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'planit-widget-build-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const template = path.join(path.dirname(require.resolve('expo/package.json')), 'template.tgz');
+  execFileSync('tar', ['-xzf', template, '-C', root, '--strip-components=1', 'package/ios']);
+  fs.cpSync(path.resolve(__dirname, '../targets/PlanItWidgets'), path.join(root, 'targets/PlanItWidgets'), { recursive: true });
+  const groups = { 'com.apple.security.application-groups': ['group.com.artomk.planit.widgets'] };
+  const cwd = process.cwd();
+  try {
+    process.chdir(root);
+    for (let pass = 0; pass < 2; pass++) {
+      const config = withPlugins({
+        name: 'PlanIt', slug: 'planit', version: '1.0.0', _internal: { projectRoot: root },
+        ios: { bundleIdentifier: 'com.artomk.planit', supportsTablet: false, entitlements: groups },
+      }, [plugin]);
+      assert.deepEqual(config.extra.eas.build.experimental.ios.appExtensions, [{
+        targetName: 'PlanItWidgets', bundleIdentifier: 'com.artomk.planit.widgets',
+        entitlements: { ...groups, 'aps-environment': 'development' },
+      }]);
+      await compileModsAsync(config, { projectRoot: root, platforms: ['ios'] });
+      const project = fs.readFileSync('ios/HelloWorld.xcodeproj/project.pbxproj', 'utf8');
+      assert.equal(project.match(/name = PlanItWidgets;/g)?.length, 1);
+      assert.match(project, /PlanItWidgets\.appex in Embed Foundation Extensions/);
+      assert.match(fs.readFileSync('ios/.targets/PlanItWidgets/generated.entitlements', 'utf8'),
+        /<string>group\.com\.artomk\.planit\.widgets<\/string>/);
+    }
+  } finally {
+    process.chdir(cwd);
+  }
+});
+
+test('WidgetKit typechecks and handles colors, day navigation, DST, breaks and rollover', {
+  skip: process.platform !== 'darwin' && 'Requires Xcode and the iOS simulator SDK',
+}, t => {
+  const target = path.resolve(__dirname, '../targets/PlanItWidgets');
+  const sdk = execFileSync('xcrun', ['--sdk', 'iphonesimulator', '--show-sdk-path'], { encoding: 'utf8' }).trim();
+  const arch = process.arch === 'arm64' ? 'arm64' : 'x86_64';
+  execFileSync('xcrun', ['swiftc', '-typecheck', '-parse-as-library', '-sdk', sdk,
+    '-target', arch + '-apple-ios16.4-simulator', ...fs.readdirSync(target).filter(f => f.endsWith('.swift'))],
+  { cwd: target });
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'planit-widget-test-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const binary = path.join(dir, 'timeline');
+  execFileSync('xcrun', ['swiftc', path.join(target, 'ScheduleTimeline.swift'),
+    path.join(target, 'AgendaNavigation.swift'),
+    path.join(target, 'AgendaPalette.swift'), path.join(__dirname, 'widgetTimeline.swift'), '-o', binary]);
+  const { buildWidgetCycle } = loadIosWidget();
+  const main = { ...createSchedule(), id: 'a+b & c' };
+  main.schedule[0].week2[0].gradient = { angle: 30, colors: ['#314BD2', '#007D86'] };
+  const cycle = buildWidgetCycle(main, 'uk');
+  cycle.alternatives = [buildWidgetCycle({ ...createSchedule(), id: 'pinned' }, 'uk')];
+  const url = execFileSync(binary, [], { input: JSON.stringify(cycle), encoding: 'utf8' }).trim();
+  assert.deepEqual(widgetLinking.parseWidgetLessonIntent(new URL(url).searchParams.get('lessonViewIntent')).lessonRef,
+    { scheduleId: cycle.scheduleId, date: '2026-04-13', lessonIndex: 0 });
 });
 
 test('uses DST-safe calendar weeks and one injected clock snapshot', () => {

@@ -356,8 +356,8 @@ function LessonViewerContent({
             accessibilityLabel={t('common.close', lang)}
             themeColors={themeColors}
             iconSize={22}
-            iconColor={headerForeground}
-            style={[styles.closeBtn, { backgroundColor: headerControlColor }]}
+            iconColor={Platform.OS === 'ios' ? themeColors.textColor : headerForeground}
+            style={Platform.OS !== 'ios' && [styles.closeBtn, { backgroundColor: headerControlColor }]}
             onPress={handleClose}
           />
         </View>
@@ -749,7 +749,7 @@ function LessonViewerContent({
 
 const styles = StyleSheet.create({
   headerContent: {
-    flexDirection: 'row',
+    flexDirection: Platform.OS === 'ios' ? 'row-reverse' : 'row',
     alignItems: 'flex-start',
     gap: 12,
     paddingHorizontal: 20,

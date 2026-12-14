@@ -79,8 +79,7 @@ export default function AppGlass({
     const nativeGlass = getExpoGlassEffectComponents();
     if (nativeGlass?.GlassView) {
       const { GlassView } = nativeGlass;
-      // Pure UIKit UIGlassEffect: never paint opaque overlays or fake borders over GlassView,
-      // so real optical refraction, edge lensing, and iOS 26.1+ Clear/Tinted settings work natively.
+      // UIKit supplies the rim and shadow. Additional shadows belong to fallback materials only.
       return (
         <GlassView
           glassEffectStyle={glassStyle}
@@ -90,7 +89,6 @@ export default function AppGlass({
           style={[
             radiusStyle,
             CONTINUOUS_CURVE,
-            elevated && tokens.shadow,
             style,
             contentStyle,
           ]}

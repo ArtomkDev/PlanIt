@@ -3,6 +3,7 @@
   "version": "0.2.9",
   "main": "index.js",
   "scripts": {
+    "postinstall": "node scripts/patch-apple-targets.cjs",
     "icons:generate": "node scripts/generate-subject-patterns.cjs",
     "icons:check": "node scripts/generate-subject-patterns.cjs --check",
     "build": "node scripts/build-menu.cjs",
@@ -16,6 +17,7 @@
     "deploy:web:major": "npm version major --no-git-tag-version && npm run deploy:web",
     "check:web:live": "node scripts/check-web.cjs --live",
     "config:sync": "node scripts/sync-website-config.cjs",
+    "widgets:sync": "esbuild src/widgets/widgetCycle.js --bundle --platform=node --target=node22 --format=esm --outfile=functions/lib/widgetCycle.mjs",
     "config:check": "node scripts/sync-website-config.cjs --check",
     "test": "node --test tests/*.test.cjs",
     "test:sessions": "node --test tests/sessionLifecycle.test.cjs tests/restoreCredentialService.test.cjs",
@@ -86,6 +88,7 @@
     "test:sync": "node --test tests/scheduleSync.test.cjs tests/localStorageDurability.test.cjs tests/scheduleOwnership.test.cjs tests/firestoreSync.test.cjs tests/uiRegression.test.cjs"
   },
   "dependencies": {
+    "@bacons/apple-targets": "5.0.0",
     "@expo/metro-runtime": "~58.0.19",
     "@expo/ui": "~58.1.2",
     "@gorhom/bottom-sheet": "^5.2.8",
@@ -96,11 +99,12 @@
     "@react-native-firebase/app": "^24.0.0",
     "@react-native-firebase/crashlytics": "^24.0.0",
     "@react-native-google-signin/google-signin": "^16.1.2",
-    "@react-navigation/bottom-tabs": "^7.2.0",
-    "@react-navigation/native": "^7.0.14",
-    "@react-navigation/native-stack": "^7.2.0",
+    "@react-navigation/bottom-tabs": "^7.22.1",
+    "@react-navigation/native": "^7.5.3",
+    "@react-navigation/native-stack": "^7.21.2",
     "docx": "^9.11.0",
     "expo": "~58.1.2",
+    "expo-alternate-app-icons": "^11.0.0",
     "expo-apple-authentication": "~58.0.3",
     "expo-blur": "~58.0.6",
     "expo-build-properties": "~58.0.12",
@@ -154,10 +158,19 @@
     "@firebase/rules-unit-testing": "^4.0.1",
     "@resvg/resvg-js": "2.6.2",
     "cross-env": "^7.0.3",
+    "esbuild": "^0.28.2",
     "fake-indexeddb": "^6.2.5",
     "react-test-renderer": "^19.3.0"
   },
   "overrides": {
+    "@bacons/apple-targets": {
+      "@expo/prebuild-config": "~58.0.21",
+      "glob": "^14.0.6"
+    },
+    "@bacons/xcode": {
+      "@expo/plist": "~0.10.2",
+      "uuid": "^11.1.1"
+    },
     "@grpc/grpc-js": "^1.14.6",
     "@expo/fingerprint": {
       "minimatch": "11.0.12"

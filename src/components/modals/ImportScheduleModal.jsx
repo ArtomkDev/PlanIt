@@ -240,7 +240,7 @@ export default function ImportScheduleModal({ visible, onClose, initialCode = ""
 
   const header = (
     <View style={[styles.header, { borderBottomColor: themeColors.borderColor }]}>
-      <Text style={[styles.title, { color: themeColors.textColor }]}>
+      <Text accessibilityRole="header" style={[styles.title, { color: themeColors.textColor }]}>
         {initialCode ? t("share.open_title", lang) : t("share.import_title", lang)}
       </Text>
       <CloseButton onPress={resetAndClose} disabled={importing} themeColors={themeColors} accessibilityLabel={t('common.close', lang)} />
@@ -425,7 +425,8 @@ export default function ImportScheduleModal({ visible, onClose, initialCode = ""
 
 const styles = StyleSheet.create({
   scrollView: { flex: 1 },
-  header: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingHorizontal: 20, paddingBottom: 16, borderBottomWidth: Platform.OS === "ios" ? 0 : StyleSheet.hairlineWidth },
+  header: { flexDirection: Platform.OS === "ios" ? "row-reverse" : "row", gap: Platform.OS === "ios" ? 12 : 0,
+    justifyContent: "space-between", alignItems: "center", paddingHorizontal: 20, paddingBottom: 16, borderBottomWidth: Platform.OS === "ios" ? 0 : StyleSheet.hairlineWidth },
   title: { flex: 1, fontSize: 20, fontWeight: "700" },
   content: { padding: 20, paddingBottom: 40 },
   label: { fontSize: 14, fontWeight: "600", marginBottom: 12, textTransform: "uppercase", letterSpacing: 0.5 },

@@ -287,6 +287,19 @@ test('CloseButton defaults to the localized close label and shows the Esc hint o
   assert.equal(onNative.root.findAllByType('Text').length, 0);
 });
 
+test('iOS glass buttons keep full surface opacity and a 44 pt target for small icons', async t => {
+  const ui = mount('ios');
+  const props = { variant: 'glass', themeColors: themes.getColors('light', 'blue'), icon: 'PlusIcon', disabled: true };
+  for (const Component of [ui.IconButton, ui.AppButton.default]) {
+    const tree = await render(t, React.createElement(Component, { ...props, label: 'Add', size: Component === ui.IconButton ? 32 : 'md' }));
+    const button = tree.root.findByType('Pressable');
+    assert.equal(flat(button.props.style({ pressed: true })).opacity, undefined);
+    assert.equal(tree.root.findByType('AppGlass').props.interactive, false);
+    assert.equal(flat(tree.root.findByType('PlusIcon').parent.props.style).opacity, 0.45);
+    if (Component === ui.IconButton) assert.equal(button.props.hitSlop, 6);
+  }
+});
+
 test('the icon sits before the label by default and after it with iconPosition end', async t => {
   const colors = themes.getColors('light', 'blue');
   const AppButton = mount().AppButton.default;
@@ -415,15 +428,15 @@ test('AppButton and IconButton glass variant renders interactive iOS glass with 
   assert.equal(flat(btn.props.style({})).borderRadius, RADIUS.pill);
   assert.deepEqual(flat(btn.props.style({ pressed: true })).transform, [{ scale: 0.97 }], 'glass press uses scale rather than dimming GlassView opacity');
   assert.equal(flat(btn.props.style({ pressed: true })).opacity, undefined);
-  assert.equal(ios.glassProps[0].pointerEvents, 'none');
+  assert.equal(ios.glassProps[0].pointerEvents, 'auto', 'UIKit receives the touch for the interactive lens');
   assert.equal(ios.glassProps[0].interactive, true);
 
   const iconTree = await render(t, React.createElement(ios.IconButton, { icon: 'Gear', accessibilityLabel: 'Settings', variant: 'glass', themeColors: colors, onPress() {} }));
   const iconBtn = iconTree.root.findByType('Pressable');
   assert.equal(flat(iconBtn.props.style({})).backgroundColor, 'transparent');
-  assert.deepEqual(flat(iconBtn.props.style({ pressed: true })).transform, [{ scale: 0.94 }]);
+  assert.deepEqual(flat(iconBtn.props.style({ pressed: true })).transform, [{ scale: 0.97 }]);
   assert.equal(flat(iconBtn.props.style({ pressed: true })).opacity, undefined);
-  assert.equal(ios.glassProps[1].pointerEvents, 'none');
+  assert.equal(ios.glassProps[1].pointerEvents, 'auto');
 
   const android = mountWithGlass('android');
   const fallbackTree = await render(t, React.createElement(android.AppButton, { label: 'Filter', variant: 'glass', themeColors: colors, onPress() {} }));

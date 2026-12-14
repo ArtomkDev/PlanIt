@@ -254,6 +254,7 @@ export default function RootApp() {
           if (!isCurrentSession()) return;
           if (signedInUid && signedInUid !== firebaseUser.uid) {
             clearAllLocalNotifications().catch(console.error);
+            clearWidgetScheduleData().catch(console.error);
           }
           signedInUid = firebaseUser.uid;
           startupResolved = true;

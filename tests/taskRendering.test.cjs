@@ -151,7 +151,7 @@ async function mountTasks(t, platform = 'android', {
       accessibilityRole: 'button',
       style: { position: 'absolute', bottom: bottomOffset, right: 20, width: 56, height: 56, borderRadius: 28, backgroundColor: themeColors?.accentColor },
     }),
-    '../../navigation/navigationMetrics': { usesFloatingBottomNavigation: () => false },
+    '../../navigation/navigationMetrics': { usesFloatingBottomNavigation: () => false, getFloatingActionGap: () => 16, usesNativeCreateButton: () => false },
     '../../components/ui/AppTextInput': 'QuickInput',
     '../../components/ui/Popover': 'Popover',
     '../../components/ui/GradientBackground': 'Gradient',
@@ -880,6 +880,10 @@ test('phone header houses the status filter with list clearance, avoids duplicat
 
   const listStyle = flattenStyle(tree.root.findByType('List').props.contentContainerStyle);
   assert.equal(listStyle.paddingTop, headerHeight + 10, 'list content starts below the glass header with breathing room');
+  const content = headerContainer.findAll(node => node.type === 'View' && node.props.onLayout)[0];
+  await act(async () => content.props.onLayout({ nativeEvent: { layout: { height: 174.5 } } }));
+  assert.equal(flattenStyle(headerContainer.props.style).height, 175);
+  assert.equal(flattenStyle(tree.root.findByType('List').props.contentContainerStyle).paddingTop, 185);
 
   // Filtering to open when all tasks are completed shows a clear empty state while keeping the filter accessible.
   const allDone = await mountTasks(t, 'ios', {

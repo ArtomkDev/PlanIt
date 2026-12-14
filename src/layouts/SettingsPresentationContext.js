@@ -38,6 +38,7 @@ const SETTINGS_ROUTE_TITLE_KEYS = Object.freeze({
   ScheduleSwitcher: ['settings.menu.global_schedule.title', 'settings.layer.schedules'],
   Theme: ['settings.menu.themes.title', 'settings.layer.appearance'],
   Navigation: ['settings.menu.navigation.title', 'settings.layer.sidebar'],
+  AppIcon: 'settings.menu.app_icon.title',
   Language: 'settings.menu.language.title',
   General: 'settings.layer.general',
   KeyboardShortcuts: 'settings.layer.keyboard',

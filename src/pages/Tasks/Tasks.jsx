@@ -47,7 +47,7 @@ import IconButton from "../../components/ui/IconButton";
 import SelectionButton from "../../components/ui/SelectionButton";
 import Popover from "../../components/ui/Popover";
 import SidePanel, { getSidePanelWidth } from "../../components/ui/SidePanel";
-import { usesFloatingBottomNavigation } from "../../navigation/navigationMetrics";
+import { getFloatingActionGap, usesFloatingBottomNavigation, usesNativeCreateButton } from "../../navigation/navigationMetrics";
 import SubjectPattern from "../../components/SubjectPattern";
 import ScheduleIcon from "../../components/ScheduleIcon";
 import LessonViewer from "../Schedule/components/LessonViewer";
@@ -979,7 +979,8 @@ export default function Tasks({ route, navigation }) {
   const [mode, accent] = global?.theme || ["light", "blue"];
   const themeColors = useMemo(() => themes.getColors(mode, accent), [mode, accent]);
   const safeTabBarHeight = getTabBarHeight(tabBarHeight, insets.bottom);
-  const dynamicBottomOffset = safeTabBarHeight + 16;
+  const dynamicBottomOffset = safeTabBarHeight + getFloatingActionGap(global);
+  const nativeCreateButton = usesNativeCreateButton(global);
   const navigationPlacement = useNavigationPlacement();
   const sideNavigation = navigationPlacement !== 'bottom';
   const { width, windowClass, isShort } = useWindowClass();
@@ -1193,11 +1194,13 @@ export default function Tasks({ route, navigation }) {
   const showStatusFilter = flatTasks.length > 0;
   const activeViewOptionsCount = countActiveTaskViewOptions(effectiveViewPreferences);
 
-  const phoneHeaderHeight = headerTopInset
+  const [iosHeaderHeight, setIosHeaderHeight] = useState(0);
+  const estimatedHeaderHeight = headerTopInset
     + TASKS_HEADER_TOP_PADDING
     + FILTER_BUTTON_HEIGHT
     + (showStatusFilter ? TASKS_STATUS_FILTER_GAP + TASKS_STATUS_FILTER_HEIGHT : 0)
     + TASKS_HEADER_BOTTOM_PADDING;
+  const phoneHeaderHeight = iosHeaderHeight || estimatedHeaderHeight;
 
   const selectedCountLabel = useMemo(() => {
     if (singleSelectedSchedule) {
@@ -1242,6 +1245,13 @@ export default function Tasks({ route, navigation }) {
     setEditorVisible(true);
     return true;
   }, [editorVisible, newTaskSchedule, sideNavigation]);
+
+  const createRequest = route?.params?.createRequest;
+  useEffect(() => {
+    if (!createRequest) return;
+    navigation?.setParams?.({ createRequest: undefined });
+    openNewTask();
+  }, [createRequest, navigation, openNewTask]);
 
   const submitQuickTask = useCallback(async (text, openEditor = false) => {
     if ((!text && !openEditor) || !newTaskSchedule) return false;
@@ -1828,7 +1838,10 @@ export default function Tasks({ route, navigation }) {
           intensity={50}
         />
       )}
-      <View style={[styles.header, { paddingTop: headerTopInset + TASKS_HEADER_TOP_PADDING }]}>
+      <View
+        style={[styles.header, { paddingTop: headerTopInset + TASKS_HEADER_TOP_PADDING }]}
+        onLayout={isIosPhone ? event => setIosHeaderHeight(Math.ceil(event.nativeEvent.layout.height)) : undefined}
+      >
         <View
           style={styles.headerRow}
           onLayout={(event) => {
@@ -2061,6 +2074,7 @@ export default function Tasks({ route, navigation }) {
             onExited={clearEditor}
             canFocus={!hasPresentedSheets}
             minimizedBottomInset={safeTabBarHeight}
+            minimizedInTabBar={nativeCreateButton}
             task={editingEntry?.task || draftTask || null}
             sourceSchedule={editorSourceSchedule}
             selectedScheduleIds={normalizedSelectedScheduleIds}
@@ -2092,7 +2106,7 @@ export default function Tasks({ route, navigation }) {
         />
       )}
 
-      {!!newTaskSchedule && !sideNavigation && flatTasks.length > 0 && (
+      {!!newTaskSchedule && !sideNavigation && !nativeCreateButton && flatTasks.length > 0 && (
         <FloatingActionButton
           themeColors={themeColors}
           mode={mode}
@@ -2308,7 +2322,7 @@ const styles = StyleSheet.create({
     paddingBottom: TASKS_HEADER_BOTTOM_PADDING,
   },
   headerRow: {
-    height: FILTER_BUTTON_HEIGHT,
+    ...(Platform.OS === "ios" ? { minHeight: FILTER_BUTTON_HEIGHT } : { height: FILTER_BUTTON_HEIGHT }),
     flexDirection: "row",
     alignItems: "center",
     gap: TASKS_HEADER_GAP,

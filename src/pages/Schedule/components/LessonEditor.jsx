@@ -123,7 +123,7 @@ const getInitialEditorRoute = (initialEditTarget, dataSource, subjectId) => {
   };
 };
 
-export default function LessonEditor({ lesson, initialEditTarget = null, onClose, onDelete, onPlaced }) {
+export default function LessonEditor({ lesson, initialEditTarget = null, onClose, onDelete, onPlaced, minimizedInTabBar = false }) {
   const { global, schedule, lang, user } = useScheduleData();
   const { setGlobalDraft, setScheduleDraft } = useScheduleActions();
   const { getDayIndex, calculateCurrentWeek, currentDate } = useDaySchedule();
@@ -1470,7 +1470,7 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
           onPress={handleBack} accessibilityLabel={t('common.back', lang)} />;
     return (
       <View style={[styles.header, dialogLayout ? styles.dialogHeader : styles.sheetHeader, { borderBottomColor: themeColors.borderColor }]}>
-        {!closesEditor && headerAction}
+        {(iosSheet || !closesEditor) && headerAction}
         <View style={styles.headerText}>
           <Text accessibilityRole="header" style={[styles.headerTitle, { color: themeColors.textColor }]}>
             {splitEditor || choosingFirstSubject ? editorTitle : getHeaderTitle()}
@@ -1481,7 +1481,7 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
             </Text>
           )}
         </View>
-        {closesEditor && headerAction}
+        {!iosSheet && closesEditor && headerAction}
       </View>
     );
   };
@@ -1496,6 +1496,7 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
           icon={PencilSimple}
           themeColors={themeColors}
           reduceMotion={reduceMotion}
+          tabBarAccessory={minimizedInTabBar}
           onExpand={handleExpand}
           onClose={handleCloseMinimized}
           closeLabel={t('common.close', lang)}

@@ -15,7 +15,7 @@ const code = babel.transformFileSync(filename, {
   plugins: ['@babel/plugin-transform-modules-commonjs', '@babel/plugin-transform-react-jsx'],
 }).code;
 
-async function mountBar(t, platform = 'android') {
+async function mountBar(t, platform = 'android', style = 'classic') {
   const timers = new Map(), idle = new Map(), animations = [], calls = [];
   let sequence = 0, reduced = false, prevented = false;
   const schedule = (map, callback, delay) => { const id = ++sequence; map.set(id, { callback, delay }); return id; };
@@ -66,8 +66,13 @@ async function mountBar(t, platform = 'android') {
     '../components/ui/AppGlass': 'AppGlass',
     '../components/ui/MenuItem': { formatBadge },
     './navigationMetrics': {
-      resolveNavigationStyle: () => 'classic',
-      NAVIGATION_METRICS: { classic: { heightWithLabels: 64, heightIconsOnly: 52, iconSize: 24, indicator: { width: 30, height: 3, radius: 2 } } },
+      LIQUID_GLASS_NAVIGATION_STYLE: 'liquidGlass',
+      resolveNavigationStyle: () => style,
+      NAVIGATION_METRICS: {
+        classic: { heightWithLabels: 64, heightIconsOnly: 52, iconSize: 24, indicator: { width: 30, height: 3, radius: 2 } },
+        floating: { placement: 'floating', heightWithLabels: 58, heightIconsOnly: 52, bottomGap: 10, radius: 29, iconSize: 22,
+          indicator: { width: '82%', heightWithLabels: 42, heightIconsOnly: 38 } },
+      },
     },
     '../utils/haptics': { triggerHaptic: event => calls.push(['haptic', event]) },
     '../hooks/useReducedMotionPreference': { __esModule: true, default: () => reduced },
@@ -294,7 +299,7 @@ async function mountSchedule(t, initialData = {}, initialIntent, {
     './components/LessonViewer': 'Viewer', '../../components/ui/AppBlur': 'Blur',
     '../../components/ui/EdgeGradientScrim': { __esModule: true, default: 'EdgeGradientScrim', HEADER_FADE_EXTENT: 48 },
     '../../components/ui/FloatingActionButton': 'FloatingActionButton',
-    '../../navigation/navigationMetrics': { usesFloatingBottomNavigation: () => false },
+    '../../navigation/navigationMetrics': { usesFloatingBottomNavigation: () => false, getFloatingActionGap: () => 16, usesNativeCreateButton: () => false },
     '../../components/CalendarSheet/CalendarSheet': { __esModule: true, default: () => { calendarRenders++; return React.createElement('Calendar'); } },
     '../../context/DayScheduleProvider': { DayScheduleProvider: 'DayProvider' },
     '../../context/NotificationDrawerContext': { useNotificationDrawer: () => ({ drawerProgress: shared }) },
@@ -371,10 +376,19 @@ async function mountSchedule(t, initialData = {}, initialIntent, {
     },
     update: async changes => { Object.assign(data, changes); await act(async () => tree.update(element())); },
     intent: async value => { route = { params: { lessonViewIntent: value } }; await act(async () => tree.update(element())); },
+    routeParams: async value => { route = { params: value }; await act(async () => tree.update(element())); },
     frame: async () => { const callbacks = [...frames.values()]; frames.clear(); await act(async () => callbacks.forEach(callback => callback())); },
     frames,
   };
 }
+
+test('a create request from the native tab bar opens a new class once and clears itself', async t => {
+  const screen = await mountSchedule(t);
+  assert.equal(screen.tree.root.findAllByType('Editor').length, 0);
+  await screen.routeParams({ createRequest: 1 });
+  assert.deepEqual(screen.params.at(-1), { createRequest: undefined });
+  assert.equal(screen.tree.root.findByType('Editor').props.lesson.index, null);
+});
 
 test('tab focus updates the schedule clock without rendering the schedule header and calendar again', async t => {
   const screen = await mountSchedule(t);
@@ -784,9 +798,11 @@ async function mountNavigator(t, platform = 'android', { placement = 'bottom' } 
     '../components/ui/Popover': 'Popover',
     '../hooks/useNavigationPlacement': { __esModule: true, default: () => environment.placement },
     '../hooks/useWindowClass': { __esModule: true, default: () => ({ supportsWideLayout: environment.placement !== 'bottom', windowClass: environment.windowClass }) },
-    './navigationMetrics': { resolveNavigationStyle: () => environment.navigationStyle, LIQUID_GLASS_NAVIGATION_STYLE: 'liquid-glass' },
+    './navigationMetrics': { usesNativeTabBar: () => environment.navigationStyle === 'liquid-glass', usesNativeCreateButton: () => environment.nativeCreateButton === true },
     '../config/layoutMetrics': layoutMetrics,
     '../utils/i18n': { t: key => key }, '../utils/haptics': { triggerHaptic() {} },
+    '../utils/displayCornerRadius': { getDisplayCornerRadius: () => null },
+    '../services/appIconService': { supportsAppIcons: false },
     '../pages/Schedule/Schedule': 'Schedule',
     '../pages/Settings/SettingsLayer': { default: 'SettingsLayer' },
     '../hooks/useGuestSignIn': () => async () => {},
@@ -886,6 +902,41 @@ const tabOptions = (navigator, name = 'ScheduleTab') => navigator.props.screenOp
   navigation: { getState: () => ({ index: 0, routes: [{ key: 'schedule', name: 'ScheduleTab' }], history: [] }) },
 });
 
+test('the iOS fallback for native tabs keeps a floating bar when glass is disabled', async t => {
+  const { tree } = await mountBar(t, 'ios', 'liquidGlass');
+  const surface = tree.root.findByType('AppGlass');
+  const style = Object.assign({}, ...surface.props.style);
+  assert.equal(surface.props.borderRadius, 29);
+  assert.equal(style.marginBottom, 30);
+  assert.equal(style.height, 58);
+});
+
+test('native iOS create button asks the current tab to create and falls back to the schedule', async t => {
+  const { tabs, update } = await mountNavigator(t, 'ios');
+  await update({ navigationStyle: 'liquid-glass' });
+  const createTab = () => tabs.root.findAllByType('NativeTab').find(tab => tab.props.name === 'CreateTab');
+  assert.equal(createTab(), undefined);
+
+  await update({ nativeCreateButton: true });
+  assert.equal(createTab().props.options.tabBarSystemItem, 'search');
+  assert.equal(createTab().props.options.tabBarRole, 'prominent');
+  assert.equal(createTab().props.options.tabBarSelectionEnabled, false);
+  assert.deepEqual(createTab().props.options.tabBarIcon({ focused: false }), { type: 'sfSymbol', name: 'plus' });
+
+  const press = (current) => {
+    const calls = [];
+    const routes = [{ name: 'ScheduleTab' }, { name: 'TasksTab' }, { name: 'SettingsTab' }];
+    createTab().props.listeners({ navigation: {
+      getState: () => ({ routes, index: routes.findIndex(route => route.name === current) }),
+      navigate: (name, params) => calls.push([name, typeof params.createRequest]),
+    } }).tabPress();
+    return calls;
+  };
+  assert.deepEqual(press('ScheduleTab'), [['ScheduleTab', 'number']]);
+  assert.deepEqual(press('TasksTab'), [['TasksTab', 'number']]);
+  assert.deepEqual(press('SettingsTab'), [['ScheduleTab', 'number']]);
+});
+
 test('native iOS prepares pending tasks in the background only once saved filters are ready', async t => {
   const { tabs, update } = await mountNavigator(t, 'ios');
   await update({ navigationStyle: 'liquid-glass' });
@@ -896,6 +947,8 @@ test('native iOS prepares pending tasks in the background only once saved filter
   await update({ pendingTaskCount: 0 });
   assert.equal(taskTab().props.options.lazy, true);
   assert.equal(tabs.root.findByType('NativeTabs').props.screenOptions.lazy, true);
+  assert.ok('tabBarBadgeStyle' in tabs.root.findByType('NativeTabs').props.screenOptions, 'badge colour must not depend on the selected tab');
+  assert.equal(taskTab().props.options.tabBarBadgeStyle, undefined);
 });
 
 test('hidden tabs detach without freezing while settings screens stay live under pushed pages', async t => {

@@ -24,6 +24,7 @@ export default {
             ScheduleEditorScreen: 'schedule/:scheduleId?',
             Theme: 'theme',
             Navigation: 'navigation',
+            AppIcon: 'app-icon',
             Language: 'language',
             General: 'general',
             KeyboardShortcuts: 'keyboard',

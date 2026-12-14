@@ -105,7 +105,7 @@ export default function SettingsHeader({
   }, [reduceMotion, subTitle, subTitleIndex, textFade, textTranslate]);
 
   const combinedOpacity = Animated.multiply(subTitleScrollOpacity, textFade);
-  const combinedTranslateY = Animated.add(subTitleScrollTranslateY, textTranslate);
+  const combinedTranslateY = reduceMotion ? 0 : Animated.add(subTitleScrollTranslateY, textTranslate);
 
   const canGoBack = navigation.canGoBack();
   const shouldShowBack = canGoBack && showBackButton;
@@ -130,7 +130,7 @@ export default function SettingsHeader({
       return;
     }
     Animated.spring(backScale, {
-      toValue: pressed ? 0.92 : 1,
+      toValue: pressed ? 0.97 : 1,
       speed: 32,
       bounciness: 3,
       useNativeDriver: true,
@@ -230,7 +230,8 @@ export default function SettingsHeader({
             !subTitle && { paddingBottom: 0, paddingTop: 0 },
           ]}
         >
-          <Text accessibilityRole="header" style={[styles.mainTitle, { color: themeColors.textColor, marginBottom: subTitle ? 2 : 0 }]} numberOfLines={1}>
+          <Text accessibilityRole="header" adjustsFontSizeToFit={isIos} minimumFontScale={0.8}
+            style={[styles.mainTitle, { color: themeColors.textColor, marginBottom: subTitle ? 2 : 0 }]} numberOfLines={1}>
             {title}
           </Text>
 

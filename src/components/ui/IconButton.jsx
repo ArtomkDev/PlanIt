@@ -32,10 +32,12 @@ export const getIconButtonColors = (variant, colors, color) => {
 const IconButton = React.forwardRef(function IconButton({
   icon: Icon, onPress, accessibilityLabel, themeColors, variant = 'plain', color, size = CONTROL_HEIGHT.md, iconSize = 20,
   iconWeight = 'regular', iconColor, disabled = false, loading = false, accessibilityState, haptic, tooltip, shortcut, style,
-  children, ...rest
+  children, hitSlop, ...rest
 }, ref) {
   const colors = getIconButtonColors(variant, themeColors, color);
   const hasGlass = Platform.OS === 'ios' && variant === 'glass';
+  const extraInset = Platform.OS === 'ios' && size < CONTROL_HEIGHT.md ? (CONTROL_HEIGHT.md - size) / 2 : undefined;
+  const icon = !loading && <Icon size={iconSize} color={iconColor || colors.icon} weight={iconWeight} />;
   const hoverTip = useHoverTip({
     label: tooltip || (shortcut ? accessibilityLabel : undefined), shortcut, themeColors, disabled: disabled || loading,
   });
@@ -46,6 +48,7 @@ const IconButton = React.forwardRef(function IconButton({
 
   return (
     <Pressable
+      hitSlop={hitSlop ?? extraInset}
       {...rest}
       {...hoverTip.hoverProps}
       {...(shortcut && { 'aria-keyshortcuts': toAriaKeyShortcuts(shortcut) })}
@@ -61,8 +64,8 @@ const IconButton = React.forwardRef(function IconButton({
         hasGlass && { borderRadius: size / 2 },
         colors.border && { borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
         WEB_TRANSITION,
-        !loading && (hasGlass && pressed && !disabled
-          ? styles.glassPressed
+        !loading && (hasGlass
+          ? pressed && !disabled && styles.glassPressed
           : getInteractionStyle({ hovered, pressed, disabled, hoverColor: colors.hover })),
         style,
       ]}
@@ -71,7 +74,7 @@ const IconButton = React.forwardRef(function IconButton({
         solidColor={colors.background} interactive={!disabled && !loading} />}
       {loading
         ? <View pointerEvents="none"><MorphingLoader size={LOADER_SIZE} /></View>
-        : <Icon size={iconSize} color={iconColor || colors.icon} weight={iconWeight} />}
+        : hasGlass ? <View pointerEvents="none" style={getInteractionStyle({ disabled })}>{icon}</View> : icon}
       {!loading && children}
       {hoverTip.tip}
     </Pressable>
@@ -87,5 +90,5 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     ...(Platform.OS === 'ios' && { borderCurve: 'continuous' }),
   },
-  glassPressed: { transform: [{ scale: 0.94 }] },
+  glassPressed: { transform: [{ scale: 0.97 }] },
 });

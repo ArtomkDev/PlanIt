@@ -92,6 +92,7 @@ export default function NetworkStatusToast() {
     <Pressable
       onPress={() => setStatus(null)}
       hitSlop={8}
+      accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityHint={t("common.close", lang)}
       style={styles.content}

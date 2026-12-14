@@ -67,18 +67,20 @@ export const getPopoverMotion = (anchor, frame) => {
   };
 };
 
-// Driven by usePresence: it enters with a fade, scale and shift and leaves with a fade only.
-export const getPopoverMotionStyle = (progress, motion, { closing, reduceMotion }) => (
-  closing || reduceMotion ? { opacity: progress } : {
-    opacity: progress,
+// UIKit needs full opacity on the glass and its ancestors throughout the transition.
+export const getPopoverMotionStyle = (progress, motion, { closing, reduceMotion }) => {
+  const ios = Platform.OS === "ios";
+  if (reduceMotion || (closing && !ios)) return ios ? {} : { opacity: progress };
+  return {
+    opacity: ios ? 1 : progress,
     transformOrigin: motion.transformOrigin,
     transform: [
       { translateX: progress.interpolate({ inputRange: [0, 1], outputRange: [motion.translateX, 0] }) },
       { translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [motion.translateY, 0] }) },
       { scale: progress.interpolate({ inputRange: [0, 1], outputRange: [ENTER_SCALE, 1] }) },
     ],
-  }
-);
+  };
+};
 
 // `anchor` is a window rectangle, such as a pointer position; otherwise the popover measures `anchorRef`.
 export default function Popover({
@@ -139,6 +141,8 @@ export default function Popover({
       />
       {frame && (
         <Animated.View
+          accessibilityViewIsModal={isIOS}
+          onAccessibilityEscape={isIOS ? onClose : undefined}
           style={[
             styles.surface,
             frame,
@@ -149,12 +153,14 @@ export default function Popover({
           testID="popover"
         >
           {isIOS ? (
-            <View style={styles.iosContentClip}>
-              <AppGlass variant="prominent" allowNativeGlass={false} themeColors={themeColors}
+            <>
+              <AppGlass variant="prominent" themeColors={themeColors}
                 borderRadius={RADIUS.surface} style={StyleSheet.absoluteFill} pointerEvents="none"
                 accessible={false} accessibilityElementsHidden />
-              {typeof children === "function" ? children(frame) : children}
-            </View>
+              <View style={styles.iosContentClip}>
+                {typeof children === "function" ? children(frame) : children}
+              </View>
+            </>
           ) : (
             typeof children === "function" ? children(frame) : children
           )}

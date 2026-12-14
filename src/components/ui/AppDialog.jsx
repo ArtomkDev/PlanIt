@@ -1,14 +1,11 @@
 import React, { useEffect, useRef } from "react";
-import { Animated, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Animated, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { DURATION, EXIT_DURATION } from "../../config/motion";
-import { RADIUS, SURFACE } from "../../config/uiTokens";
+import { SURFACE } from "../../config/uiTokens";
 import usePresence from "../../hooks/usePresence";
 import DialogCard, { DialogScrim, getDialogMotionStyle } from "./DialogCard";
 
-const IOS_DIALOG_RADIUS = 24;
-
 export default function AppDialog({ dialog, visible, themeColors, reduceMotion, onAction, onDismiss }) {
-  const isIOS = Platform.OS === "ios";
   const initialFocusRef = useRef(null);
   const { mounted, progress } = usePresence(visible, {
     enterDuration: DURATION.slow,
@@ -43,7 +40,6 @@ export default function AppDialog({ dialog, visible, themeColors, reduceMotion, 
   // dialog that stayed mounted after its first use would paint under any sheet opened later.
   if (!dialog || (Platform.OS === "web" && !mounted)) return null;
 
-  const AppGlass = isIOS ? require("./AppGlass").default : null;
   const initialFocusAction = actions.find((action) => action.style === "cancel") || actions[0];
 
   const getButtonColors = (style) => {
@@ -62,11 +58,7 @@ export default function AppDialog({ dialog, visible, themeColors, reduceMotion, 
       statusBarTranslucent
       navigationBarTranslucent
     >
-      <KeyboardAvoidingView
-        style={styles.root}
-        behavior="padding"
-        enabled={isIOS}
-      >
+      <View style={styles.root}>
         <DialogScrim progress={progress} color={themeColors.scrimColor} onPress={onDismiss} testID="app-dialog-backdrop" />
         <DialogCard
           as={Animated.View}
@@ -78,16 +70,11 @@ export default function AppDialog({ dialog, visible, themeColors, reduceMotion, 
           aria-label={dialog.title || dialog.message}
           style={[
             styles.card,
-            isIOS ? styles.iosCard : { backgroundColor: themeColors.backgroundColor2, borderColor: themeColors.borderColor },
+            { backgroundColor: themeColors.backgroundColor2, borderColor: themeColors.borderColor },
             getDialogMotionStyle(progress, reduceMotion),
           ]}
           testID="app-dialog"
         >
-          {isIOS && (
-            <AppGlass variant="prominent" allowNativeGlass={false} themeColors={themeColors}
-              borderRadius={IOS_DIALOG_RADIUS} style={StyleSheet.absoluteFill} pointerEvents="none"
-              accessible={false} accessibilityElementsHidden />
-          )}
           {!!dialog.title && (
             <Text accessibilityRole="header" style={[styles.title, { color: themeColors.textColor }]}>
               {dialog.title}
@@ -110,7 +97,6 @@ export default function AppDialog({ dialog, visible, themeColors, reduceMotion, 
                   onPress={() => onAction(action)}
                   style={({ pressed }) => [
                     styles.button,
-                    isIOS && styles.iosButton,
                     !stacked && styles.buttonInRow,
                     { backgroundColor: colors.backgroundColor, opacity: pressed ? 0.75 : 1 },
                   ]}
@@ -123,7 +109,7 @@ export default function AppDialog({ dialog, visible, themeColors, reduceMotion, 
             })}
           </View>
         </DialogCard>
-      </KeyboardAvoidingView>
+      </View>
     </Modal>
   );
 }
@@ -143,7 +129,6 @@ const styles = StyleSheet.create({
     paddingTop: 22,
     paddingBottom: 18,
   },
-  iosCard: { borderRadius: IOS_DIALOG_RADIUS, borderCurve: "continuous", borderWidth: 0, overflow: "visible" },
   title: {
     fontSize: 19,
     fontWeight: "700",
@@ -181,7 +166,6 @@ const styles = StyleSheet.create({
   buttonInRow: {
     flex: 1,
   },
-  iosButton: { borderRadius: RADIUS.pill, borderCurve: "continuous" },
   buttonText: {
     fontSize: 16,
     fontWeight: "600",

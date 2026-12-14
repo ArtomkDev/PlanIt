@@ -328,7 +328,9 @@ test('keeps notification movement and corner radius on the Reanimated UI thread'
   assert.match(source, /useSharedValue\(0\)/);
   assert.match(source, /drawerProgress\.value\s*=\s*withTiming\(toValue/);
   assert.match(source, /drawerProgress\.value\s*=\s*nextProgress/);
-  assert.match(source, /borderRadius:\s*interpolate\(drawerProgress\.value,\s*\[0,\s*1\],\s*\[0,\s*appShellTargetRadius\]\)/);
+  assert.match(source, /const progress = drawerProgress\.value;/);
+  assert.match(source, /borderRadius:\s*interpolate\(progress,\s*\[0,\s*1\],\s*\[0,\s*appShellTargetRadius\]\)/);
+  assert.match(source, /borderRadius:\s*progress > 0 \? displayCornerRadius \/ scale : 0/);
   assert.match(source, /borderCurve:\s*'continuous'/);
   assert.doesNotMatch(source, /Animated\.timing\(drawerProgress/);
   assert.doesNotMatch(source, /drawerMotionProgress/);

@@ -5,6 +5,7 @@ import nativeEnglish from './src/locales/native/en.json';
 import { getAndroidVersionCode } from './src/config/appVersion.cjs';
 import { FIREBASE_PRODUCTION_PROJECT_ID } from './src/config/firebaseProjects.cjs';
 import { WEB_APP_URL } from './src/config/website.cjs';
+import { APP_ICONS } from './src/config/appIcons.cjs';
 
 const versionCode = getAndroidVersionCode(pkg.version);
 
@@ -111,6 +112,7 @@ const shareLinkIntentFilters = [{
   category: ['BROWSABLE', 'DEFAULT'],
 }];
 
+const androidIconBackgroundColor = "#100F12";
 const iosAdsEnabled = false;
 const resolveAdMobAppId = (platform, configuredId) => {
   if (platform === 'ios' && !iosAdsEnabled) return undefined;
@@ -160,8 +162,17 @@ export default {
     userInterfaceStyle: "automatic",
     newArchEnabled: true,
     ios: {
+      icon: {
+        light: "./assets/icon.png",
+        dark: "./assets/icon.png",
+        tinted: "./assets/app-icons/classic-tinted.png",
+      },
       supportsTablet: false,
       bundleIdentifier: iosBundleIdentifier,
+      appleTeamId: process.env.APPLE_TEAM_ID,
+      entitlements: {
+        "com.apple.security.application-groups": [`group.${iosBundleIdentifier}.widgets`],
+      },
       userInterfaceStyle: "automatic",
       usesAppleSignIn: true,
       googleServicesFile: iosGoogleServicesFile,
@@ -174,7 +185,7 @@ export default {
           },
           {
             NSPrivacyAccessedAPIType: "NSPrivacyAccessedAPICategoryUserDefaults",
-            NSPrivacyAccessedAPITypeReasons: ["CA92.1"],
+            NSPrivacyAccessedAPITypeReasons: ["CA92.1", "1C8F.1"],
           },
           {
             NSPrivacyAccessedAPIType: "NSPrivacyAccessedAPICategorySystemBootTime",
@@ -210,7 +221,7 @@ export default {
       ],
       adaptiveIcon: {
         foregroundImage: "./assets/adaptive-icon.png",
-        backgroundColor: "#100F12"
+        backgroundColor: androidIconBackgroundColor
       },
       userInterfaceStyle: "automatic"
     },
@@ -282,6 +293,7 @@ export default {
       "expo-sharing",
       "@react-native-google-signin/google-signin",
       "expo-apple-authentication",
+      "@bacons/apple-targets",
       "@react-native-community/datetimepicker",
       ...(activeBuildPlatform === 'ios' && !iosAdsEnabled
         ? []
@@ -317,6 +329,24 @@ export default {
             }
           ]
         }
+      ],
+      [
+        "./plugins/withAlternateAppIcons",
+        APP_ICONS.filter(({ nativeName }) => nativeName).map(({ id, nativeName, hasBackgroundImage, hasDistinctDark }) => ({
+          name: nativeName,
+          ios: {
+            light: `./assets/app-icons/${id}.png`,
+            dark: `./assets/app-icons/${hasDistinctDark ? `${id}-dark` : id}.png`,
+            tinted: `./assets/app-icons/${id}-tinted.png`,
+          },
+          android: {
+            foregroundImage: `./assets/app-icons/${id}-adaptive.png`,
+            monochromeImage: `./assets/app-icons/${id}-monochrome.png`,
+            ...(hasBackgroundImage
+              ? { backgroundImage: `./assets/app-icons/${id}-background.png` }
+              : { backgroundColor: androidIconBackgroundColor }),
+          },
+        })),
       ],
       "./plugins/withWidgetUpdateScheduler",
       "./plugins/withRestoreCredentials",

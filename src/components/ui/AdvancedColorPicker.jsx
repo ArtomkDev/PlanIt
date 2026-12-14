@@ -21,6 +21,7 @@ import tinycolor from "tinycolor2";
 import BottomSheet, { SheetScrollView } from "./BottomSheet";
 import AppButton from "./AppButton";
 import CloseButton from "./CloseButton";
+import { IOS_SHEET_HEADER } from "../../config/uiTokens";
 import ColorSpectrumPicker from "./ColorSpectrumPicker";
 import { getFittedSheetSnapPoints, getSafeBottomPadding, SHEET_HANDLE_HEIGHT } from "../../config/layoutMetrics";
 import { getTextOnAccent } from "../../config/themes";
@@ -161,7 +162,7 @@ function AdvancedColorPickerContent({
         <Palette size={23} color={themeColors.accentTextColor} weight="bold" />
       </View>
       <View style={styles.headerCopy}>
-        <Text style={[styles.title, { color: themeColors.textColor }]}>{title}</Text>
+        <Text accessibilityRole="header" style={[styles.title, { color: themeColors.textColor }]}>{title}</Text>
         <Text style={[styles.subtitle, { color: themeColors.textColor2 }]}>
           {t("color_picker.subtitle", lang)}
         </Text>
@@ -171,7 +172,7 @@ function AdvancedColorPickerContent({
         themeColors={themeColors}
         accessibilityLabel={t("common.close", lang)}
         iconSize={20}
-        style={[styles.closeButton, { backgroundColor: themeColors.backgroundColor3 }]}
+        style={Platform.OS !== "ios" && [styles.closeButton, { backgroundColor: themeColors.backgroundColor3 }]}
       />
     </View>
   );
@@ -452,11 +453,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
   },
   header: {
-    flexDirection: "row",
+    ...(Platform.OS === "ios" ? IOS_SHEET_HEADER.row : { flexDirection: "row" }),
     alignItems: "center",
     marginBottom: 16,
   },
   headerIcon: {
+    display: Platform.OS === "ios" ? "none" : "flex",
     width: 44,
     height: 44,
     borderRadius: 15,
@@ -469,9 +471,8 @@ const styles = StyleSheet.create({
     minWidth: 0,
   },
   title: {
-    fontSize: 22,
     lineHeight: 27,
-    fontWeight: "800",
+    ...(Platform.OS === "ios" ? IOS_SHEET_HEADER.title : { fontSize: 22, fontWeight: "800" }),
   },
   subtitle: {
     marginTop: 2,

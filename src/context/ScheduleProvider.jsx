@@ -26,6 +26,7 @@ import {
   getWidgetSelectedScheduleId,
   setWidgetSelectedScheduleId,
   syncScheduleToWidget,
+  syncWidgetPushSubscription,
 } from "../widgets/widgetService";
 import { getScheduleDataFingerprint, hasScheduleDataChanged } from "../utils/scheduleDataFingerprint";
 import {
@@ -626,6 +627,7 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
       setCloudSyncState('offline');
     } else if (!prevOnlineRef.current && user && !guest) {
       setCloudSyncState('syncing');
+      if (Platform.OS === 'ios') syncWidgetPushSubscription();
     }
     prevOnlineRef.current = isOnline;
   }, [isOnline, user, guest]);
@@ -945,19 +947,28 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
   }, [activeSchedules, schedule, widgetScheduleId]);
 
   const previousWidget = useRef(null);
+  const widgetSchedules = Platform.OS === 'ios' ? activeSchedules : undefined;
 
   useEffect(() => {
-    if (Platform.OS !== 'android' || isLoading) return;
-    if (widgetScheduleId === undefined) return;
+    if (Platform.OS === 'ios') {
+      if (!guest && !user?.uid) {
+        previousWidget.current = null;
+        syncScheduleToWidget(null);
+        return;
+      }
+      if (isLoading || isLangLoading || !isDevicePrefsReady || loadedScopeKey !== (guest ? 'guest' : user.uid)) return;
+      if (!widgetSchedule && (error || activeSchedules.length || (!guest && cloudSyncState === 'syncing'))) return;
+    } else if (Platform.OS !== 'android' || isLoading || widgetScheduleId === undefined) return;
 
-    const next = { schedule: widgetSchedule, lang, userId: guest ? null : user?.uid || null };
+    const next = { schedule: widgetSchedule, schedules: widgetSchedules, lang, userId: guest ? null : user?.uid || null };
     if (!hasScheduleDataChanged(previousWidget.current, next)) return;
     const timeoutId = setTimeout(() => {
       previousWidget.current = next;
-      syncScheduleToWidget(next.schedule, next.lang, next.userId);
+      syncScheduleToWidget(next.schedule, next.lang, next.userId, next.schedules);
     }, 0);
     return () => clearTimeout(timeoutId);
-  }, [widgetSchedule, widgetScheduleId, isLoading, lang, guest, user?.uid]);
+  }, [widgetSchedule, widgetSchedules, widgetScheduleId, isLoading, lang, guest, user?.uid, isLangLoading,
+    isDevicePrefsReady, loadedScopeKey, error, activeSchedules.length, cloudSyncState]);
 
   const selectWidgetSchedule = useCallback(async (scheduleId) => {
     const selected = (dataRef.current?.schedules || []).find((item) => item && !item.isDeleted && item.id === scheduleId) || null;
@@ -1721,6 +1732,7 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
         }
       } else if (nextAppState === "active") {
         refreshActiveLessonReminders();
+        if (Platform.OS === 'ios' && user && !guest && isOnline) syncWidgetPushSubscription();
         // iOS may suspend Firestore listeners while the app is backgrounded.
         // Reconcile on resume if the listener hasn't just confirmed server data.
         const lastServerSnapshot = lastServerSnapshotRef.current;

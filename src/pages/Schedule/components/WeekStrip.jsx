@@ -19,7 +19,7 @@ import { dateFromCalendarDayNumber, getCalendarDayNumber } from "../dayNavigatio
 const DAY_LABEL_OPTIONS = { weekday: "long", day: "numeric", month: "long" };
 const dayLabelFormatters = new Map();
 const IS_IOS = Platform.OS === "ios";
-const DAY_LABEL_LINE_HEIGHT = 10;
+const DAY_LABEL_LINE_HEIGHT = IS_IOS ? 13 : 10;
 const DAY_NUMBER_LINE_HEIGHT = 18;
 const DAY_LABEL_GAP = 1;
 const dayTextProps = IS_IOS
@@ -482,7 +482,7 @@ const styles = StyleSheet.create({
   },
   iosDay: { height: "100%" },
   iosDayText: { width: "100%", textAlign: "center" },
-  name: { fontSize: 8, lineHeight: DAY_LABEL_LINE_HEIGHT, marginBottom: DAY_LABEL_GAP, fontWeight: "800", letterSpacing: 0.25, textTransform: "uppercase" },
+  name: { fontSize: IS_IOS ? 11 : 8, lineHeight: DAY_LABEL_LINE_HEIGHT, marginBottom: DAY_LABEL_GAP, fontWeight: IS_IOS ? "600" : "800", letterSpacing: 0.25, textTransform: "uppercase" },
   number: { fontSize: 15, lineHeight: DAY_NUMBER_LINE_HEIGHT, fontWeight: "800" },
   dot: { position: "absolute", bottom: 2, width: 3, height: 3, borderRadius: 2 },
 });

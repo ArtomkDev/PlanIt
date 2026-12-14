@@ -66,7 +66,7 @@ export const getButtonColors = (variant, colors, color) => {
 export function ButtonGlassBackground({ borderRadius, themeColors, solidColor, interactive }) {
   const AppGlass = require('./AppGlass').default;
   return <AppGlass variant="control" borderRadius={borderRadius} themeColors={themeColors} solidColor={solidColor}
-    interactive={interactive} elevated={false} pointerEvents="none" style={styles.glassBackground}
+    interactive={interactive} pointerEvents={interactive ? 'auto' : 'none'} style={styles.glassBackground}
     accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />;
 }
 
@@ -103,15 +103,16 @@ export default function AppButton({
         colors.border && { borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
         fullWidth ? styles.fullWidth : styles.inline,
         WEB_TRANSITION,
-        !loading && (hasGlass && pressed && !disabled
-          ? styles.glassPressed
+        !loading && (hasGlass
+          ? pressed && !disabled && styles.glassPressed
           : getInteractionStyle({ hovered, pressed, disabled, filled: colors.filled, hoverColor: themeColors.hoverColor })),
         style,
       ]}
     >
       {hasGlass && <ButtonGlassBackground borderRadius={RADIUS.pill} themeColors={themeColors}
         solidColor={colors.background} interactive={!disabled && !loading} />}
-      <View style={[styles.content, loading && styles.hidden]}>
+      <View pointerEvents={hasGlass ? 'none' : undefined}
+        style={[styles.content, hasGlass && disabled && { opacity: DISABLED_OPACITY }, loading && styles.hidden]}>
         {iconPosition !== 'end' && icon}
         <Text style={[styles.label, metrics.text, { color: colors.text }]}>{label}</Text>
         {iconPosition === 'end' && icon}

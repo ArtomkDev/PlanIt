@@ -8,7 +8,7 @@
     "node": "22"
   },
   "scripts": {
-    "check": "node -e \"import('node:child_process').then(({execFileSync})=>{for(const f of ['src/index.js','src/accountActionEmailTemplates.js','src/accountDeletion.js','src/accountEmailConfig.js','src/restoreCredentials.js','src/httpUtils.js','src/widgetSync.js','scripts/configure-auth-email-templates.js'])execFileSync(process.execPath,['--check',f],{stdio:'inherit'})})\"",
+    "check": "node -e \"import('node:child_process').then(({execFileSync})=>{for(const f of ['src/index.js','src/accountActionEmailTemplates.js','src/accountDeletion.js','src/accountEmailConfig.js','src/restoreCredentials.js','src/httpUtils.js','src/widgetSync.js','src/iosWidgetCloud.js','src/iosWidgetPush.js','scripts/configure-auth-email-templates.js'])execFileSync(process.execPath,['--check',f],{stdio:'inherit'})})\"",
     "configure:auth-emails": "node scripts/configure-auth-email-templates.js",
     "test": "node --test test/*.test.js"
   },

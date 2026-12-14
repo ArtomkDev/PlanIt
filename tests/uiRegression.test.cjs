@@ -336,7 +336,12 @@ async function mountProvider(t, options = {}) {
       isCloudAttachmentReferenced: (data, file) => data?.global?.fileLibrary?.some(item => item.storagePath === file.storagePath),
     },
     '../utils/analytics/crashlytics': { logCrashlyticsError() {} },
-    '../widgets/widgetService': { getWidgetSelectedScheduleId: async () => null, setWidgetSelectedScheduleId: async () => {}, syncScheduleToWidget: async () => {} },
+    '../widgets/widgetService': {
+      getWidgetSelectedScheduleId: async () => null,
+      setWidgetSelectedScheduleId: async () => {},
+      syncScheduleToWidget: (...args) => options.syncWidget?.(...args),
+      syncWidgetPushSubscription: async () => options.syncWidgetAccess?.(),
+    },
     '../services/notificationService': { cancelScheduleNotifications: async () => {}, reconcileScheduleNotifications: async () => {} },
     '../navigation/navigationMetrics': {
       getDefaultNavigationStyle: () => 'classic',
@@ -363,6 +368,42 @@ const gate = () => {
   const promise = new Promise(done => { resolve = done; });
   return { promise, resolve };
 };
+
+test('the iOS widget follows the loaded active schedule, edits and removal of the last schedule', async t => {
+  const timers = mockTimers(t, [0]);
+  const data = fixture();
+  data.schedules.push({ ...data.schedules[0], id: 'second', name: 'Other' });
+  const updates = [];
+  const choices = [];
+  const provider = await mountProvider(t, {
+    guest: true, platform: 'ios', readLocal: async () => data,
+    syncWidget: (schedule, lang, userId, schedules) => {
+      updates.push([schedule?.name, lang, userId]);
+      choices.push(schedules.map(item => item.name));
+    },
+  });
+  await timers.run(0);
+  await act(async () => provider.state().setData(prev => ({
+    ...prev, schedules: prev.schedules.map(s => s.id === 'second' ? { ...s, name: 'Pinned' } : s),
+  })));
+  await timers.run(0);
+  await act(async () => provider.state().setGlobalDraft(prev => ({ ...prev, currentScheduleId: 'second' })));
+  await timers.run(0);
+  await act(async () => provider.state().setData(prev => ({
+    ...prev, schedules: prev.schedules.map(s => s.id === 'second' ? { ...s, name: 'Updated' } : s),
+  })));
+  await timers.run(0);
+  await act(async () => provider.state().setData(prev => ({ ...prev, schedules: [] })));
+  await timers.run(0);
+  assert.deepEqual(updates, [
+    ['Existing schedule', 'uk', null], ['Existing schedule', 'uk', null], ['Pinned', 'uk', null],
+    ['Updated', 'uk', null], [undefined, 'uk', null],
+  ]);
+  assert.deepEqual(choices, [
+    ['Existing schedule', 'Other'], ['Existing schedule', 'Pinned'],
+    ['Existing schedule', 'Pinned'], ['Existing schedule', 'Updated'], [],
+  ]);
+});
 
 test('guest web edits start saving on commit and protect reload until the local write finishes', async t => {
   const previousWindow = globalThis.window;
@@ -488,8 +529,10 @@ function captureProviderTimers(t) {
 test('offline edits reach disk immediately and reconnect sends just the latest changed schedule', async t => {
   const clock = captureProviderTimers(t);
   const outgoing = [];
+  let widgetRegistrations = 0;
   let deliver;
   const provider = await mountProvider(t, {
+    syncWidgetAccess: () => { widgetRegistrations++; },
     readLocal: async () => fixture(),
     subscribe: (_uid, callback) => { deliver = callback; return () => {}; },
     saveCloud: async (uid, data) => {
@@ -510,7 +553,9 @@ test('offline edits reach disk immediately and reconnect sends just the latest c
   assert.equal(provider.state().cloudSyncState, 'offline');
   await clock.advance(60000);
   assert.equal(outgoing.length, 0);
+  assert.equal(widgetRegistrations, 0);
   await provider.connect();
+  assert.equal(widgetRegistrations, 1);
   await act(async () => deliver(fixture(), false));
   await clock.advance(5000);
   assert.equal(outgoing.length, 1);
@@ -774,11 +819,13 @@ const newerCloudData = () => {
 
 test('foreground refresh only reuses a recent authoritative snapshot for the active account', async t => {
   let now = Date.now();
+  let widgetRegistrations = 0;
   t.mock.method(Date, 'now', () => now);
   const subscriptions = new Map();
   const serverReads = [];
   const provider = await mountProvider(t, {
     online: true,
+    syncWidgetAccess: () => { widgetRegistrations++; },
     readLocal: async () => fixture(),
     readCloud: async uid => { serverReads.push(uid); return fixture(); },
     subscribe: (uid, deliver) => { subscriptions.set(uid, deliver); return () => {}; },
@@ -788,6 +835,7 @@ test('foreground refresh only reuses a recent authoritative snapshot for the act
   await act(async () => provider.appState('background'));
   await act(async () => deliver(fixture(), false));
   await foreground();
+  assert.equal(widgetRegistrations, 1);
   assert.deepEqual(serverReads, []);
 
   await act(async () => deliver(fixture(), false));

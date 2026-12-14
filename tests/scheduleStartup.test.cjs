@@ -134,7 +134,7 @@ test('startup mounts header and pager only after hydration, already on the chose
     '../../utils/taskLessonLinking': {},
     '../../utils/haptics': { triggerHaptic() {} },
     '../../utils/i18n': { t: key => key },
-    '../../navigation/navigationMetrics': { usesFloatingBottomNavigation: () => false },
+    '../../navigation/navigationMetrics': { usesFloatingBottomNavigation: () => false, getFloatingActionGap: () => 16, usesNativeCreateButton: () => false },
     './components/Header': props => { seen.push(+props.currentDate); return React.createElement('Header', props); },
     './components/DayPager': props => React.createElement('Pager', props),
   };

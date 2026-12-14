@@ -13,7 +13,7 @@ import BottomSheet, { SheetScrollView } from "./ui/BottomSheet";
 import AppIconPickerGrid from "./ui/AppIconPickerGrid";
 import CloseButton from "./ui/CloseButton";
 import { getSafeBottomPadding, getSheetUsableHeight } from "../config/layoutMetrics";
-import { SURFACE } from "../config/uiTokens";
+import { IOS_SHEET_HEADER, SURFACE } from "../config/uiTokens";
 import { useBottomSheetPresentation } from "../context/BottomSheetPresentationContext";
 import { triggerHaptic } from "../utils/haptics";
 import { t } from "../utils/i18n";
@@ -55,7 +55,7 @@ export default function ScheduleIconPickerSheet({
   const sheetHeader = popover ? null : (
     <View style={styles.header}>
       <View style={styles.headerCopy}>
-        <Text style={[styles.title, { color: themeColors.textColor }]}>
+        <Text accessibilityRole="header" style={[styles.title, { color: themeColors.textColor }]}>
           {t("settings.schedule_editor.choose_icon", lang)}
         </Text>
         <Text style={[styles.subtitle, { color: themeColors.textColor2 }]}>
@@ -125,7 +125,7 @@ const styles = StyleSheet.create({
   header: {
     paddingHorizontal: 16,
     paddingBottom: 14,
-    flexDirection: "row",
+    ...(Platform.OS === "ios" ? IOS_SHEET_HEADER.row : { flexDirection: "row" }),
     alignItems: "center",
   },
   headerCopy: {
@@ -133,8 +133,7 @@ const styles = StyleSheet.create({
     minWidth: 0,
   },
   title: {
-    fontSize: 22,
-    fontWeight: "800",
+    ...(Platform.OS === "ios" ? IOS_SHEET_HEADER.title : { fontSize: 22, fontWeight: "800" }),
   },
   subtitle: {
     marginTop: 3,
@@ -142,7 +141,7 @@ const styles = StyleSheet.create({
     lineHeight: 18,
   },
   closeButton: {
-    marginLeft: 12,
+    marginLeft: Platform.OS === "ios" ? 0 : 12,
   },
   list: {
     flex: 1,

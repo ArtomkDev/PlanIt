@@ -81,6 +81,21 @@ for (const key of new Set([...Object.keys(nativeEn), ...Object.keys(nativeUk)]))
   checkCharacters('native uk ' + key, nativeUk[key] ?? '');
 }
 const references = new Set(['locale']);
+// WidgetKit renders gallery entries before the app has published any data.
+for (const [lang, catalog] of Object.entries(catalogs)) {
+  const file = path.join(root, 'targets/PlanItWidgets', lang + '.lproj', 'Localizable.strings');
+  const strings = fs.readFileSync(file, 'utf8');
+  for (const key of ['common.schedule', 'widget.gallery_description', 'widget.gallery_legacy', 'widget.open_app',
+    'common.today', 'schedule.header.view_day', 'schedule.header.previous_day', 'schedule.header.next_day',
+    'schedule.day_schedule.break', 'widget.short_name', 'widget.browse_day', 'widget.finished', 'widget.day_progress',
+    'widget.time_left', 'widget.follow_app', 'widget.classes', 'widget.now',
+    'widget.unavailable', 'widget.choose_another', 'widget.preview_math',
+    'widget.preview_physics', 'widget.preview_art', 'widget.preview_music', 'widget.preview_code']) {
+    const line = JSON.stringify(key) + ' = ' + JSON.stringify(catalog.get(key)) + ';';
+    if (!strings.includes(line)) errors.push(lang + ': widget translation mismatch for ' + key);
+    references.add(key);
+  }
+}
 const patterns = [];
 let calls = 0;
 const escapeRegex = (value) => value.replace(/[.*+?^$()|[\]\\]/g, '\\$&');

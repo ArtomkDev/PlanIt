@@ -7,21 +7,18 @@ import { t } from '../../utils/i18n';
 
 // `showEscHint` labels the key under the icon on the web, where the surrounding dialog closes on Escape.
 const CloseButton = React.forwardRef(function CloseButton({
-  themeColors, accessibilityLabel, showEscHint = false, variant, size, hitSlop, ...rest
+  themeColors, accessibilityLabel, showEscHint = false, variant, size, ...rest
 }, ref) {
   const { lang } = useScheduleData();
   const hint = showEscHint && Platform.OS === 'web';
   const isIos = Platform.OS === 'ios';
   const resolvedVariant = variant ?? (isIos ? 'glass' : 'plain');
-  const resolvedSize = size ?? (isIos ? 38 : undefined);
-  const resolvedHitSlop = hitSlop ?? (isIos ? 4 : undefined);
   return (
     <IconButton
       {...rest}
       ref={ref}
       variant={resolvedVariant}
-      size={resolvedSize}
-      hitSlop={resolvedHitSlop}
+      size={size}
       icon={X}
       iconSize={18}
       iconWeight="bold"

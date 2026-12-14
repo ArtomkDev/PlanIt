@@ -4,6 +4,12 @@ export const CONTROL_HEIGHT = Object.freeze({ compact: 36, md: 44, lg: 52 });
 
 export const SPACE = Object.freeze({ xs: 4, sm: 8, md: 12, lg: 16, xl: 24, xxl: 32 });
 
+// Sheet pickers put the close button after the heading in JSX. On iOS it leads the toolbar.
+export const IOS_SHEET_HEADER = Object.freeze({
+  row: { flexDirection: 'row-reverse', gap: SPACE.md },
+  title: { fontSize: 20, fontWeight: '600' },
+});
+
 export const TYPE = Object.freeze({
   display: { fontSize: 28, fontWeight: '800', lineHeight: 34 },
   title: { fontSize: 18, fontWeight: '700', lineHeight: 24 },

@@ -18,7 +18,7 @@ import MenuItem from "../../../components/ui/MenuItem";
 import ScheduleIcon from "../../../components/ScheduleIcon";
 import { getFittedSheetSnapPoints, getSafeBottomPadding, SHEET_HANDLE_HEIGHT } from "../../../config/layoutMetrics";
 import themes, { getTextOnAccent } from "../../../config/themes";
-import { SURFACE } from "../../../config/uiTokens";
+import { IOS_SHEET_HEADER, RADIUS, SURFACE } from "../../../config/uiTokens";
 import { useBottomSheetPresentation } from "../../../context/BottomSheetPresentationContext";
 import { useScheduleActions, useScheduleData } from "../../../context/ScheduleProvider";
 import { triggerHaptic } from "../../../utils/haptics";
@@ -53,6 +53,21 @@ export default function SchedulePickerSheet({
   const [mode, accent] = global?.theme || ["light", "blue"];
   const themeColors = themes.getColors(mode, accent);
   const isWidgetPicker = variant === "widget";
+  const [showWidgetTip, setShowWidgetTip] = React.useState(false);
+  const canShowWidgetTip = visible && Platform.OS === "ios" && parseInt(Platform.Version, 10) >= 17
+    && !isWidgetPicker && schedules.length > 1;
+  React.useEffect(() => {
+    if (!canShowWidgetTip) return;
+    let active = true;
+    const widget = require("expo").requireOptionalNativeModule("PlanItWidget");
+    widget?.shouldShowScheduleTip().then(show => {
+      if (active) setShowWidgetTip(show);
+    }).catch(() => {
+      if (active) setShowWidgetTip(false);
+    });
+    return () => { active = false; };
+  }, [canShowWidgetTip]);
+  const tipVisible = canShowWidgetTip && showWidgetTip;
   const titleKey = isWidgetPicker
     ? "schedule.header.widget_schedule"
     : "schedule.header.home_schedule";
@@ -113,6 +128,7 @@ export default function SchedulePickerSheet({
   const phoneContentHeight = SHEET_HANDLE_HEIGHT
     + 86
     + schedules.length * 71
+    + (tipVisible ? 152 : 0)
     + actionCount * 67
     + scrollBottomPadding
     + 8;
@@ -130,7 +146,7 @@ export default function SchedulePickerSheet({
   const sheetHeader = popover ? null : (
     <View style={styles.header}>
       <View style={styles.headerCopy}>
-        <Text style={[styles.title, { color: themeColors.textColor }]}>
+        <Text accessibilityRole="header" style={[styles.title, { color: themeColors.textColor }]}>
           {t(titleKey, lang)}
         </Text>
         <Text style={[styles.subtitle, { color: themeColors.textColor2 }]}>
@@ -174,6 +190,24 @@ export default function SchedulePickerSheet({
             contentContainerStyle={popover ? styles.popoverList : [styles.listContent, { paddingBottom: scrollBottomPadding }]}
             showsVerticalScrollIndicator={false}
           >
+            {tipVisible && (
+              <View style={[styles.widgetTip, { backgroundColor: scheduleColorWithAlpha(themeColors.accentColor, 0.09) }]}>
+                <Text accessibilityRole="header" style={[styles.tipTitle, { color: themeColors.textColor }]}>
+                  {t("widget.schedule_help", lang)}
+                </Text>
+                <Text style={[styles.tipText, { color: themeColors.textColor2 }]}>{t("widget.schedule_steps", lang)}</Text>
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  style={styles.tipAction}
+                  onPress={() => {
+                    require("expo").requireOptionalNativeModule("PlanItWidget")?.dismissScheduleTip();
+                    setShowWidgetTip(false);
+                  }}
+                >
+                  <Text style={[styles.tipTitle, { color: themeColors.accentColor }]}>{t("common.ok", lang)}</Text>
+                </TouchableOpacity>
+              </View>
+            )}
             {schedules.map((item) => {
               const isActive = item.id === (selectedScheduleId ?? global?.currentScheduleId);
               const name = getScheduleDisplayName(item, lang);
@@ -353,6 +387,10 @@ export default function SchedulePickerSheet({
 }
 
 const styles = StyleSheet.create({
+  widgetTip: { borderRadius: RADIUS.card, paddingHorizontal: 14, paddingTop: 13, marginBottom: 12 },
+  tipTitle: { fontSize: 15, fontWeight: "600" },
+  tipText: { fontSize: 14, lineHeight: 19, marginTop: 5 },
+  tipAction: { minHeight: 44, alignSelf: "flex-end", justifyContent: "center" },
   sheetContent: {
     paddingHorizontal: 16,
   },
@@ -363,7 +401,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
   },
   header: {
-    flexDirection: "row",
+    ...(Platform.OS === "ios" ? IOS_SHEET_HEADER.row : { flexDirection: "row" }),
     alignItems: "center",
     marginBottom: 16,
   },
@@ -372,8 +410,7 @@ const styles = StyleSheet.create({
     paddingLeft: 2,
   },
   title: {
-    fontSize: 22,
-    fontWeight: "800",
+    ...(Platform.OS === "ios" ? IOS_SHEET_HEADER.title : { fontSize: 22, fontWeight: "800" }),
     letterSpacing: 0,
   },
   subtitle: {
@@ -381,7 +418,7 @@ const styles = StyleSheet.create({
     marginTop: 3,
   },
   closeButton: {
-    marginLeft: 12,
+    marginLeft: Platform.OS === "ios" ? 0 : 12,
   },
   list: {
     flex: 1,
