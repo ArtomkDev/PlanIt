@@ -60,6 +60,7 @@ workflows:
         PLANIT_BUILD_PLATFORM: ios
         GOOGLE_SERVICE_INFO_PLIST: ./GoogleService-Info.plist
         NODE_ENV: production
+        __EXPO_CONFIG_MODE: production
         EXPO_PUBLIC_FIREBASE_PROJECT_ID: planit-hub
         EXPO_PUBLIC_FORCE_TEST_ADS: "false"
     scripts:
