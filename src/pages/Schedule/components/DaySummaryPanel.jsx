@@ -8,6 +8,7 @@ import { SPACE, TYPE } from "../../../config/uiTokens";
 import { useNowTick } from "../../../hooks/useNowTick";
 import { createDateAtTime } from "../../../utils/scheduleTime";
 import { getLessonColors } from "../../../utils/scheduleColors";
+import { useTimeFormat } from "../../../context/TimeFormatContext";
 import { t } from "../../../utils/i18n";
 import { formatDurationLabel, formatLessonLocation } from "../../../utils/scheduleDisplay";
 
@@ -44,6 +45,7 @@ export default function DaySummaryPanel({
   date, dayData, schedule, themeColors, lang, getRelatedTasks, onLessonPress, placement = "side", contentMaxWidth,
   visible = true, windowClass,
 }) {
+  const clock = useTimeFormat();
   const timeline = dayData?.timeline || [];
   const lessons = timeline.filter((entry) => entry.type === "lesson").map((entry) => entry.lesson);
   const isToday = date.toDateString() === new Date().toDateString();
@@ -89,7 +91,7 @@ export default function DaySummaryPanel({
           {subject.name || t("common.untitled", lang)}
         </Text>
         <Text style={[styles.focusMeta, { color: themeColors.textColor2 }]}>
-          {[lesson.timeInfo?.start && `${lesson.timeInfo.start} – ${lesson.timeInfo.end}`, room].filter(Boolean).join(" · ")}
+          {[lesson.timeInfo?.start && clock.range(lesson.timeInfo.start, lesson.timeInfo.end), room].filter(Boolean).join(" · ")}
         </Text>
         {!!detail && <Text style={[styles.focusDetail, { color: themeColors.textColor }]}>{detail}</Text>}
       </Pressable>
@@ -98,7 +100,7 @@ export default function DaySummaryPanel({
 
   // The toolbar already names the day, so the panel opens with what the day holds.
   const title = lessons.length
-    ? `${t("schedule.day_panel.classes", lang, { count: lessons.length })} · ${lessons[0].timeInfo.start} – ${lessons[lessons.length - 1].timeInfo.end}`
+    ? `${t("schedule.day_panel.classes", lang, { count: lessons.length })} · ${clock.range(lessons[0].timeInfo.start, lessons[lessons.length - 1].timeInfo.end)}`
     : t("schedule.day_schedule.no_classes", lang);
   const below = placement === "below";
   const content = (
@@ -115,7 +117,7 @@ export default function DaySummaryPanel({
           <Text style={[styles.sectionTitle, { color: themeColors.textColor2 }]}>{t("schedule.day_schedule.free_time", lang)}</Text>
           {freeTime.map((interval) => (
             <View key={`${interval.start}-${interval.end}`} style={styles.row}>
-              <Text style={[styles.rowText, { color: themeColors.textColor }]}>{interval.start} – {interval.end}</Text>
+              <Text style={[styles.rowText, { color: themeColors.textColor }]}>{clock.range(interval.start, interval.end)}</Text>
               <Text style={[styles.rowMeta, { color: themeColors.textColor2 }]}>{formatDurationLabel(interval.duration, lang)}</Text>
             </View>
           ))}

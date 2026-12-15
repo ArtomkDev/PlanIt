@@ -3,6 +3,7 @@ import { View, Text, StyleSheet, TouchableOpacity, Animated, KeyboardAvoidingVie
 import { useFocusEffect, useNavigation, usePreventRemove, useRoute } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ShareNetwork } from 'phosphor-react-native';
+import { useTimeFormat } from '../../../context/TimeFormatContext';
 import { useScheduleActions, useScheduleData, useScheduleLayout } from '../../../context/ScheduleProvider';
 import { useAppDialog } from '../../../context/AppDialogContext';
 import themes from '../../../config/themes';
@@ -17,7 +18,7 @@ import IconButton from '../../../components/ui/IconButton';
 import useSettingsScreenEnter from '../../../hooks/useSettingsScreenEnter';
 import { generateId } from '../../../utils/idGenerator';
 import { resolveScheduleColor } from '../../../utils/scheduleColors';
-import { normalizeScheduleReminder } from '../../../utils/reminderSettings';
+import { normalizeReminder } from '../../../utils/reminderSettings';
 import { getTaskAutoLinkMode, refreshScheduleTaskRefs } from '../../../utils/taskLessonLinking';
 import { getLastMondayISODate, normalizeScheduleRepeat, normalizeScheduleTiming, buildScheduleSlots, createScheduleTimingDraft, findScheduleTimingConflict } from '../../../utils/scheduleTime';
 import { reconcileScheduleRepeat } from '../../../utils/lessonRecurrence';
@@ -33,6 +34,7 @@ export default function ScheduleEditorScreen({ route: propsRoute, onFinish }) {
   const insets = useSafeAreaInsets();
   const params = route.params || propsRoute?.params || {};
   const { scheduleId, isInitialSetup, isNew, section } = params;
+  const clock = useTimeFormat();
   const { global, schedules, schedule: currentActiveSchedule, lang } = useScheduleData();
   const dialog = useAppDialog();
   const { setData, setGlobalDraft, addSchedule } = useScheduleActions();
@@ -54,7 +56,7 @@ export default function ScheduleEditorScreen({ route: propsRoute, onFinish }) {
     repeat: String(normalizeScheduleRepeat(scheduleObj?.repeat)),
     ...createScheduleTimingDraft(scheduleObj),
     starting_week: scheduleObj?.starting_week || getLastMondayISODate(),
-    reminder: normalizeScheduleReminder(scheduleObj?.reminder),
+    reminder: normalizeReminder(scheduleObj?.reminder),
     taskAutoLinkMode: getTaskAutoLinkMode(scheduleObj),
   }), [themeColors.accentColor]);
   const [localData, setLocalData] = useState(() => buildDraft(targetSchedule));
@@ -152,6 +154,7 @@ export default function ScheduleEditorScreen({ route: propsRoute, onFinish }) {
       breaks: finalBreaks
     };
     if (!localData.icon) delete scheduleData.icon;
+    if (!localData.reminder) delete scheduleData.reminder;
     const slots = buildScheduleSlots(localData.start_time, localData.duration, localData.breaks, localData.slotDurations);
     if (slots.length === 0) {
       dialog.alert({ title: t('schedule.main_screen.time', lang), message: t('settings.schedule_editor.timing.invalid', lang) });
@@ -160,7 +163,7 @@ export default function ScheduleEditorScreen({ route: propsRoute, onFinish }) {
     const conflict = findScheduleTimingConflict(placedSchedule, scheduleData);
     if (conflict) {
       const day = new Date(2024, 0, 1 + conflict.dayIndex).toLocaleDateString(lang, { weekday: 'long' });
-      dialog.alert({ title: t('schedule.main_screen.time', lang), message: t('settings.schedule_editor.timing.conflict', lang, { ...conflict, day }) });
+      dialog.alert({ title: t('schedule.main_screen.time', lang), message: t('settings.schedule_editor.timing.conflict', lang, { ...conflict, day, start: clock.time(conflict.start), end: clock.time(conflict.end) }) });
       return false;
     }
     const reconciledSchedule = refreshScheduleTaskRefs(reconcileScheduleRepeat(
@@ -180,6 +183,7 @@ export default function ScheduleEditorScreen({ route: propsRoute, onFinish }) {
             if (s.id !== reconciledSchedule.id) return s;
             const next = { ...s, ...reconciledSchedule, lastModified: Date.now() };
             if (!localData.icon) delete next.icon;
+            if (!localData.reminder) delete next.reminder;
             return next;
           });
           return { ...prev, schedules: nextSchedules };

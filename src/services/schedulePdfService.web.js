@@ -1,3 +1,4 @@
+import { getTimeFormat } from "../utils/timeFormat";
 import { getScheduleExportRows, getScheduleExportContent, getScheduleExportCombinedRows } from "../utils/scheduleExport";
 import { t } from "../utils/i18n";
 import { downloadWebFile } from "./fileSharingService";
@@ -24,6 +25,7 @@ const loadPdfMake = () => {
 export const createSchedulePdfDocument = async (document) => {
   const pdfMake = await loadPdfMake();
   const { settings, lang } = document;
+  const clock = getTimeFormat(settings.is24Hour);
   const brand = settings.showBranding ? getDocumentBranding(settings.color) : null;
   const { horizontal, top, bottom } = settings.margins;
   const accent = settings.color ? "#176B78" : "#303030";
@@ -46,7 +48,7 @@ export const createSchedulePdfDocument = async (document) => {
       color: accent, decoration: "underline", fontSize: settings.fontSize * 0.9, margin: [0, 3, 0, 0] })),
   ];
   const timeCell = (lesson) => ({ stack: [
-    { text: lesson.start, bold: true }, { text: lesson.end, color: muted },
+    { text: clock.time(lesson.start), bold: true }, { text: clock.time(lesson.end), color: muted },
   ], fontSize: 10, fillColor: settings.color ? "#F5F7F9" : "#F5F5F5" });
   const table = (widths, body, grid, lessons, headerRows = 1) => {
     const breakRows = lessons.some((lesson) => [lesson.title, lesson.type, lesson.location, lesson.teacher,

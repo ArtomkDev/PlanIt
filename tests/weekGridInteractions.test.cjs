@@ -39,6 +39,8 @@ function load(relative, mocks) {
   return mod.exports;
 }
 
+const timeContext = require('../src/context/TimeFormatContext.js');
+const { getTimeFormat } = require('../src/utils/timeFormat.js');
 const animations = [];
 class AnimatedValue {
   constructor(value) { this.value = value; }
@@ -78,6 +80,7 @@ const WeekGridModule = load('src/pages/Schedule/components/WeekGrid.jsx', {
   react: React,
   'react-native': reactNative,
   'phosphor-react-native': { Plus: 'Plus', Prohibit: 'Prohibit' },
+  '../../../context/TimeFormatContext': timeContext,
   './LessonCard': 'LessonCard',
   '../../../context/DayScheduleProvider': { DayScheduleProvider: ({ children }) => children },
   '../../../hooks/useReducedMotionPreference': { __esModule: true, default: () => reducedMotion },
@@ -442,7 +445,8 @@ function loadTimeRangePopover(windowClass) {
   const scheduleTime = loadPure('src/utils/scheduleTime.js');
   const uiTokens = loadPure('src/config/uiTokens.js');
   const i18n = { t: key => key };
-  const { WebTimeChoices } = load('src/components/ui/WebTimePicker.jsx', {
+  const { TimePeriod, WebTimeChoices } = load('src/components/ui/WebTimePicker.jsx', {
+    '../../context/TimeFormatContext': timeContext,
     react: React,
     'phosphor-react-native': { Clock: 'Clock', PencilSimple: 'PencilSimple' },
     '../../config/uiTokens': uiTokens,
@@ -456,7 +460,8 @@ function loadTimeRangePopover(windowClass) {
     '../../../components/ui/AppTextInput': 'AppTextInput',
     '../../../components/ui/Popover': 'Popover',
     '../../../components/ui/TabSwitcher': 'TabSwitcher',
-    '../../../components/ui/WebTimePicker': { __esModule: true, default: 'WebTimePicker', WebTimeChoices },
+    '../../../context/TimeFormatContext': timeContext,
+    '../../../components/ui/WebTimePicker': { __esModule: true, default: 'WebTimePicker', TimePeriod, WebTimeChoices },
     '../../../config/layoutMetrics': loadPure('src/config/layoutMetrics.js'),
     '../../../config/uiTokens': uiTokens,
     '../../../hooks/useWindowClass': { default: () => ({ windowClass }), __esModule: true },
@@ -547,6 +552,32 @@ test('a wide time popover accepts quick keyboard entry, shows the new end, and s
   assert.equal(end().value, '02:59');
   await act(async () => end().onSubmitEditing());
   assert.deepEqual(confirmed, [{ start: '01:23', end: '02:59' }]);
+});
+
+test('12-hour input crosses noon and submits canonical times with a separate period per field', async t => {
+  const Popover = loadTimeRangePopover('expanded');
+  const confirmed = [];
+  let tree;
+  await act(async () => {
+    tree = create(React.createElement(timeContext.TimeFormatContext.Provider, { value: getTimeFormat(false) },
+      React.createElement(Popover, {
+        request: { start: '11:30', end: '12:15', title: 'Custom time', confirmLabel: 'Move class' },
+        themeColors, lang: 'en', onConfirm: value => confirmed.push(value), onClose() {},
+      })));
+  });
+  t.after(async () => act(async () => tree.unmount()));
+  const fields = () => tree.root.findAllByType('AppTextInput').map(node => node.props);
+  const periods = () => tree.root.findAllByType('select').map(node => node.props);
+  assert.deepEqual(fields().map(field => field.value), ['11:30', '12:15']);
+  assert.deepEqual(periods().map(field => field.value), ['AM', 'PM']);
+  assert.equal(tree.root.findAllByType('fieldset')[0].findAllByType('input').length, 12);
+  await act(async () => fields()[0].onChangeText('00:05'));
+  assert.equal(fields()[0]['aria-invalid'], true);
+  await act(async () => fields()[0].onChangeText('01:05'));
+  await act(async () => periods()[0].onChange({ target: { value: 'PM' } }));
+  assert.equal(fields()[1].value, '01:50');
+  await act(async () => fields()[1].onSubmitEditing());
+  assert.deepEqual(confirmed, [{ start: '13:05', end: '13:50' }]);
 });
 
 test('the wide popover switches the quick choice grid and keyboard focus together', async t => {

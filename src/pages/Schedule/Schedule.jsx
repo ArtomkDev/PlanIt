@@ -40,6 +40,7 @@ import { KEY_BINDING_ACTIONS } from "../../config/keyBindings";
 import { useScheduleDate } from "../../context/ScheduleDateContext";
 import { DayScheduleProvider } from "../../context/DayScheduleProvider";
 import { useNotificationDrawer } from "../../context/NotificationDrawerContext";
+import { useTimeFormat } from "../../context/TimeFormatContext";
 import { useScheduleActions, useScheduleData, useScheduleLayout } from "../../context/ScheduleProvider";
 import { NowTickProvider } from "../../hooks/useNowTick";
 import useLessonDeletion from "../../hooks/useLessonDeletion";
@@ -167,6 +168,7 @@ export default function Schedule({ route, navigation }) {
 }
 
 function LoadedSchedule({ route, navigation }) {
+  const clock = useTimeFormat();
   const { global: globalSettings, schedule, schedules, lang } = useScheduleData();
   const { drawerProgress } = useNotificationDrawer();
   const { setGlobalDraft, setScheduleDraft } = useScheduleActions();
@@ -458,7 +460,7 @@ function LoadedSchedule({ route, navigation }) {
       name: schedule.subjects?.find(subject => subject.id === lesson.subjectId)?.name || '',
       week: calculateScheduleWeek(schedule, date),
       day: date.toLocaleDateString(t('locale', lang), { weekday: 'short' }),
-      time: `${lesson.timeInfo.start}–${lesson.timeInfo.end}`,
+      time: clock.range(lesson.timeInfo.start, lesson.timeInfo.end, '–'),
     });
     if (!await dialog.confirm({
       title: t('schedule.scope.swap_title', lang),

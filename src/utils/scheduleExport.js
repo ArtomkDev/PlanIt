@@ -1,3 +1,4 @@
+import { getTimeFormat } from "./timeFormat";
 import { buildDayTimeline, calculateScheduleWeek, formatLocalDateKey, getLastMondayDate, getScheduleWeekNumbers, parseScheduleCycleStart } from "./scheduleTime";
 import { getLinkOpenUrl } from "./contactData";
 import { getLocale, normalizeLanguage, t } from "./i18n";
@@ -108,7 +109,7 @@ export const getScheduleExportSettings = (overrides = {}) => {
   const dimensions = paper === "letter" ? [612, 792] : [595.28, 841.89];
   const density = ["compact", "large"].includes(options.density) ? options.density : "comfortable";
   return {
-    layout, orientation, paper, density,
+    layout, orientation, paper, density, is24Hour: options.is24Hour !== false,
     margins: PAGE_MARGINS[SCHEDULE_EXPORT_CHOICES.margins.includes(options.margins) ? options.margins : "standard"],
     fontSize: density === "compact" ? 9 : density === "large" ? 12 : 10,
     width: dimensions[orientation === "landscape" ? 1 : 0],
@@ -125,6 +126,7 @@ export const buildScheduleExport = (schedule, language, options = {}) => {
     || (schedule.schedule != null && !Array.isArray(schedule.schedule))) throw new Error("invalid_schedule");
   const lang = normalizeLanguage(language);
   const settings = getScheduleExportSettings(options);
+  const clock = getTimeFormat(settings.is24Hour);
   const grid = schedule.schedule || [];
   const subjects = new Map((schedule.subjects || []).map((item) => [item.id, item]));
   const teachers = new Map((schedule.teachers || []).map((item) => [item.id, item]));
@@ -167,7 +169,7 @@ export const buildScheduleExport = (schedule, language, options = {}) => {
           const note = options.shareNotes === true ? text(instance.note ?? subject.note) : "";
           return {
             start: lesson.timeInfo.start, end: lesson.timeInfo.end,
-            time: `${lesson.timeInfo.start} – ${lesson.timeInfo.end}`, number: lesson.slotNumber,
+            time: clock.range(lesson.timeInfo.start, lesson.timeInfo.end), number: lesson.slotNumber,
             title: text(subject.name) || t("common.subject", lang), icon: text(subject.icon),
             type, location, teacher, note, links: lessonLinks,
             details: [type, location, teacher, note].filter(Boolean),
@@ -260,19 +262,22 @@ export const scheduleExportToText = (document) => [
 ].filter((line) => line !== undefined && line !== null).join("\n");
 
 export const scheduleExportToCsv = (document) => {
+  const clock = getTimeFormat(document.settings.is24Hour);
   const cell = (value) => {
     const safe = /^[\s\uFEFF]*[=+@\-]/.test(value) ? `'${value}` : value;
     return `"${String(safe).replace(/"/g, '""')}"`;
   };
   const rows = [document.csvColumns.map((column) => column.title)];
   getScheduleExportRecords(document).forEach((record) => rows.push(document.csvColumns.map((column) => (
-    column.key === "links" ? record.links.map((link) => link.url).join("\n") : record[column.key]
+    column.key === "start" || column.key === "end" ? clock.time(record[column.key])
+      : column.key === "links" ? record.links.map((link) => link.url).join("\n") : record[column.key]
   ))));
   return "\uFEFF" + rows.map((row) => row.map(cell).join(document.settings.csvSeparator)).join("\r\n");
 };
 
 export const scheduleExportToHtml = (document) => {
   const { settings } = document;
+  const clock = getTimeFormat(settings.is24Hour);
   const { sections, emptyWeeksSummary } = getScheduleExportContent(document);
   const brand = settings.showBranding ? getDocumentBranding(settings.color) : null;
   const lines = (value) => escapeHtml(value).replace(/\n/g, "<br>");
@@ -287,15 +292,15 @@ ${document.author || document.cycleStart ? `<p class="meta">${[document.author, 
   const grid = (week) => {
     const rows = getScheduleExportRows(week);
     return `<table class="grid"><colgroup><col style="width:76pt">${week.days.map(() => "<col>").join("")}</colgroup><thead><tr><th scope="col"><small>${escapeHtml(week.title)}</small><br>${escapeHtml(document.columns[0])}</th>${week.days.map((day) => `<th scope="col">${escapeHtml(day.title)}</th>`).join("")}</tr></thead><tbody>
-${rows.map((row) => `<tr><th scope="row" class="time">${row.start}<br><span>${row.end}</span></th>${row.cells.map((lessons) => `<td>${lessons.length ? lessons.map(card).join("") : '<span class="dash">—</span>'}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+${rows.map((row) => `<tr><th scope="row" class="time">${clock.time(row.start)}<br><span>${clock.time(row.end)}</span></th>${row.cells.map((lessons) => `<td>${lessons.length ? lessons.map(card).join("") : '<span class="dash">—</span>'}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
   };
   const combinedGrid = (section) => {
     const rows = getScheduleExportCombinedRows(section);
     return `<table class="grid combined"><colgroup><col style="width:64pt"><col style="width:42pt">${section.days.map(() => "<col>").join("")}</colgroup><thead><tr><th scope="col">${escapeHtml(document.columns[0])}</th><th scope="col">${escapeHtml(t("share.week_column", document.lang))}</th>${section.days.map(day => `<th scope="col">${escapeHtml(day.title)}</th>`).join("")}</tr></thead>
-${rows.map(row => `${row.timeRowSpan ? '<tbody class="time-group">' : ""}<tr>${row.timeRowSpan ? `<th scope="row" rowspan="${row.timeRowSpan}" class="time">${row.start}<br><span>${row.end}</span></th>` : ""}<th scope="row" class="cycle-week">${row.weeks.join(", ")}</th>${row.cells.map(cell => cell.rowSpan ? `<td rowspan="${cell.rowSpan}" class="${!cell.shared ? "week-specific" : ""}">${cell.lessons.length ? cell.lessons.map(card).join("") : '<span class="dash">—</span>'}</td>` : "").join("")}</tr>${row.timeRowSpan === 2 ? "" : "</tbody>"}`).join("")}</table>`;
+${rows.map(row => `${row.timeRowSpan ? '<tbody class="time-group">' : ""}<tr>${row.timeRowSpan ? `<th scope="row" rowspan="${row.timeRowSpan}" class="time">${clock.time(row.start)}<br><span>${clock.time(row.end)}</span></th>` : ""}<th scope="row" class="cycle-week">${row.weeks.join(", ")}</th>${row.cells.map(cell => cell.rowSpan ? `<td rowspan="${cell.rowSpan}" class="${!cell.shared ? "week-specific" : ""}">${cell.lessons.length ? cell.lessons.map(card).join("") : '<span class="dash">—</span>'}</td>` : "").join("")}</tr>${row.timeRowSpan === 2 ? "" : "</tbody>"}`).join("")}</table>`;
   };
   const agenda = (week) => week.days.map((day) => !settings.showEmptyDays && !day.lessons.length ? "" : `<section class="day">${day.lessons.length
-    ? `<table class="agenda"><colgroup><col style="width:100pt"><col></colgroup><thead><tr><th colspan="2"><h3>${escapeHtml(day.title)}<span>${escapeHtml(week.title)} · ${lines(document.title)}</span></h3></th></tr></thead><tbody>${day.lessons.map((lesson) => `<tr><th scope="row" class="time">${lesson.start}<br><span>${lesson.end}</span></th><td>${card(lesson)}</td></tr>`).join("")}</tbody></table>`
+    ? `<table class="agenda"><colgroup><col style="width:100pt"><col></colgroup><thead><tr><th colspan="2"><h3>${escapeHtml(day.title)}<span>${escapeHtml(week.title)} · ${lines(document.title)}</span></h3></th></tr></thead><tbody>${day.lessons.map((lesson) => `<tr><th scope="row" class="time">${clock.time(lesson.start)}<br><span>${clock.time(lesson.end)}</span></th><td>${card(lesson)}</td></tr>`).join("")}</tbody></table>`
     : `<h3>${escapeHtml(day.title)}</h3><p class="empty">${escapeHtml(document.empty)}</p>`}</section>`).join("");
   const summary = emptyWeeksSummary ? `<p class="empty-weeks">${escapeHtml(emptyWeeksSummary)}</p>` : "";
   const calendar = document.weekCalendar;

@@ -1,9 +1,10 @@
 import React, { useCallback, useState } from 'react';
 import { Platform } from 'react-native';
 import {
-  Table, Stack, CalendarCheck, Palette, Translate, SignIn, UserCircle, Cpu, SlidersHorizontal,
+  Table, Stack, Clock, CalendarCheck, Palette, Translate, SignIn, UserCircle, Cpu, SlidersHorizontal,
   SignOut, Trash, Info, ShareNetwork, SquaresFour, Bell, Vibrate, Files, Cookie, ShieldCheck, Keyboard, Planet,
 } from 'phosphor-react-native';
+import { useTimeFormat } from '../../context/TimeFormatContext';
 import { useScheduleActions, useScheduleData } from '../../context/ScheduleProvider';
 import themes from '../../config/themes';
 import { t } from '../../utils/i18n';
@@ -16,7 +17,24 @@ import { requestCookiePreferences } from '../../services/cookieConsentService';
 import { supportsAppIcons } from '../../services/appIconService';
 
 function useGeneralPreferences(global, lang, themeColors) {
-  const { setGlobalDraft } = useScheduleActions();
+  const clock = useTimeFormat();
+  const { setGlobalDraft, setIs24Hour } = useScheduleActions();
+  const handleToggleTimeFormat = () => {
+    triggerHaptic(clock.is24Hour ? 'toggleOff' : 'toggleOn');
+    setIs24Hour(!clock.is24Hour);
+  };
+  const timeFormat = {
+    label: t('settings.menu.clock_24', lang),
+    desc: clock.time('13:30'),
+    icon: Clock,
+    action: handleToggleTimeFormat,
+    showCaret: false,
+    skipHaptic: true,
+    accessibilityRole: 'switch',
+    accessibilityState: { checked: clock.is24Hour },
+    rightContentPointerEvents: 'none',
+    rightContent: <AppSwitch value={clock.is24Hour} onValueChange={handleToggleTimeFormat} themeColors={themeColors} interactive={false} />,
+  };
   const hapticsEnabled = global?.hapticsEnabled !== false;
   const autoSelectLessonDay = global?.autoSelectLessonDay !== false;
 
@@ -70,21 +88,21 @@ function useGeneralPreferences(global, lang, themeColors) {
       />
     ),
   };
-  return { autoLessonDay, haptics };
+  return { autoLessonDay, haptics, timeFormat };
 }
 
 export function useGeneralSettingsRows() {
   const { global, lang } = useScheduleData();
   const themeColors = themes.getColors(...(global?.theme || ['light', 'blue']));
-  const { autoLessonDay, haptics } = useGeneralPreferences(global, lang, themeColors);
-  return { rows: Platform.OS === 'web' ? [autoLessonDay] : [autoLessonDay, haptics], themeColors };
+  const { autoLessonDay, haptics, timeFormat } = useGeneralPreferences(global, lang, themeColors);
+  return { rows: Platform.OS === 'web' ? [timeFormat, autoLessonDay] : [timeFormat, autoLessonDay, haptics], themeColors };
 }
 
 export default function useSettingsSections({ guest, onExitGuest, embedded = false } = {}) {
   const { user, global, schedule, lang } = useScheduleData();
   const { safeLogout } = useScheduleActions();
   const themeColors = themes.getColors(...(global?.theme || ['light', 'blue']));
-  const { autoLessonDay, haptics } = useGeneralPreferences(global, lang, themeColors);
+  const { autoLessonDay, haptics, timeFormat } = useGeneralPreferences(global, lang, themeColors);
   const {
     isPrivacyOptionsLoading,
     openPrivacyOptions,
@@ -195,6 +213,7 @@ export default function useSettingsSections({ guest, onExitGuest, embedded = fal
           meta: t(`languages.${lang}`, lang),
           desc: t('settings.menu.language.desc', lang)
         },
+        timeFormat,
       ],
     },
     {

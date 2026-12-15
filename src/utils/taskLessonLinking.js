@@ -135,7 +135,7 @@ export const formatLessonRefDate = (lessonRef, lang = "en") => {
   });
 };
 
-export const formatLessonRefLabel = (lessonRef, lang = "en") => {
+export const formatLessonRefLabel = (lessonRef, lang, clock) => {
   const ref = normalizeLessonRef(lessonRef);
   if (!ref) return "";
 
@@ -145,7 +145,7 @@ export const formatLessonRefLabel = (lessonRef, lang = "en") => {
   else if (ref.weekKey) parts.push(ref.weekKey);
 
   if (ref.start || ref.end) {
-    parts.push([ref.start, ref.end].filter(Boolean).join(" – "));
+    parts.push(clock.range(ref.start, ref.end));
   }
 
   return parts.filter(Boolean).join(" · ");
@@ -170,10 +170,6 @@ export const formatOccurrenceDayLabel = (dateInput, lang = "en") => {
     month: "short",
   });
 };
-
-export const formatOccurrenceTimeLabel = (occurrence) => (
-  [occurrence?.timeInfo?.start, occurrence?.timeInfo?.end].filter(Boolean).join(" – ")
-);
 
 export const createTaskDateRef = (scheduleId, date, subjectId = null) => normalizeLessonRef({
   scheduleId,

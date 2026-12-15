@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ShareNetwork, Copy, CheckCircle, FilePdf, FileDoc, Table, ChatText, Check, CalendarBlank,
   Stack, SquaresFour, ListBullets, ListChecks, Translate, SlidersHorizontal, CaretDown, CaretUp, FileArrowDown, ArrowCounterClockwise } from "phosphor-react-native";
 import * as Clipboard from "expo-clipboard";
+import { useTimeFormat } from "../../context/TimeFormatContext";
 import { useScheduleData } from "../../context/ScheduleProvider";
 import { createSharedSchedule, createSharedScheduleLink, createSharedSchedulePath } from "../../services/shareService";
 import { exportSchedule } from "../../services/scheduleExportService";
@@ -61,6 +62,7 @@ function ExportSection({ title, icon, value, desc, expanded, onPress, disabled, 
 
 export default function ShareScheduleModal({ visible, onClose, scheduleToShare, initialMethod = 'document' }) {
   const signIn = useGuestSignIn();
+  const clock = useTimeFormat();
   const { user, lang } = useScheduleData();
   const { usesDialogs } = useBottomSheetPresentation();
   const { height } = useWindowDimensions();
@@ -169,7 +171,7 @@ export default function ShareScheduleModal({ visible, onClose, scheduleToShare, 
     try {
       if (method === "document") {
         await exportSchedule(scheduleToShare, format, exportLanguage === "auto" ? lang : exportLanguage, {
-          ...documentOptions, includeWeekCalendar: calendarAvailable && documentOptions.includeWeekCalendar,
+          ...documentOptions, is24Hour: clock.is24Hour, includeWeekCalendar: calendarAvailable && documentOptions.includeWeekCalendar,
           selectedWeeks, authorName: user?.displayName,
         });
         if (session !== sessionRef.current) return;

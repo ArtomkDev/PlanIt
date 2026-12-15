@@ -98,6 +98,46 @@ function loadIosWidget(ExtensionStorage, native, mocks = []) {
   return { ...cycle, ...ios };
 }
 
+test('live classes use widget colors, local times and original slots, including across midnight', () => {
+  const { buildLiveClasses } = compileCommonJsModule(path.resolve(__dirname, '../src/services/liveClass.js'), new Map([
+    ['../widgets/scheduleCore', scheduleCore],
+    ['../widgets/widgetCycle', loadIosWidget()],
+    ['../widgets/widgetLinking', widgetLinking],
+    ['../utils/scheduleTime', scheduleTime],
+    ['../utils/i18n', i18n],
+  ]));
+  const schedule = { ...createSchedule(), id: 'active', gradients: [{
+    id: 'rain', type: 'radial', colors: ['#4455FF', '#223366'],
+  }] };
+  schedule.subjects[1].icon = 'code_simple';
+  schedule.schedule[0].week2[1] = {
+    subjectId: 'physics', startTime: '23:40', endTime: '00:25', room: '107', note: 'private', gradient: 'rain',
+  };
+  const options = { now: new Date(2026, 2, 31, 0, 5), is24Hour: false, lang: 'uk' };
+  const plan = buildLiveClasses(schedule, options);
+  const first = plan.classes[0];
+  assert.equal(first.subject, 'Фізика');
+  assert.equal(first.icon, 'code_simple');
+  assert.equal(plan.classes.find(card => card.subject === 'Математика').icon, undefined);
+  assert.equal(first.start, new Date(2026, 2, 30, 23, 40).getTime());
+  assert.equal(first.end, new Date(2026, 2, 31, 0, 25).getTime());
+  assert.equal(first.gradient.radial, true);
+  assert.equal(first.gradient.stops[0].color, '#4455FF');
+  assert.match(first.detail, /^11:40 PM–12:25 AM · .*107/);
+  assert.equal(plan.timeLeft, 'До кінця');
+  assert.doesNotMatch(JSON.stringify(plan), /private/);
+  assert.deepEqual(widgetLinking.parseWidgetLessonIntent(
+    decodeURIComponent(first.url.split('lessonViewIntent=')[1])).lessonRef,
+  { scheduleId: 'active', lessonIndex: 1, date: '2026-03-30' });
+  assert.ok(buildLiveClasses(schedule, { now: new Date(first.end) }).classes[0].start > first.end);
+  schedule.schedule[0].week2[1].color = '#BB7733';
+  schedule.subjects[1].icon = '../private';
+  const changed = buildLiveClasses(schedule, options).classes[0];
+  assert.equal(changed.icon, undefined);
+  assert.equal(changed.color, '#BB7733');
+  assert.equal(changed.gradient, undefined);
+});
+
 test('iOS publishes one local calendar cycle with original indices and only display data', () => {
   const { buildWidgetCycle } = loadIosWidget();
   const schedule = { ...createSchedule(), id: 'my-schedule', name: 'Main schedule' };
@@ -216,7 +256,9 @@ test('iOS refreshes only changed snapshots and clears on deletion and sign-out',
   pinned.subjects[0].icon = 'math';
   pinned.schedule[0].week2[0].note = 'private';
   const deleted = { ...schedule, id: 'deleted', isDeleted: true };
-  service.syncScheduleToWidget(schedule, 'uk', 'private-account', [schedule, pinned, deleted]);
+  service.syncScheduleToWidget(schedule, 'uk', 'private-account', [schedule, pinned, deleted], false);
+  assert.equal(JSON.parse(stored).is24Hour, false);
+  assert.equal(JSON.parse(stored).alternatives[0].is24Hour, false);
   const choices = JSON.parse(stored).alternatives;
   assert.deepEqual(choices.map(item => item.scheduleId), ['pinned']);
   assert.equal(choices[0].days[7][0].icon, 'math');
@@ -310,6 +352,15 @@ test('two Expo prebuilds embed one iOS widget extension with the shared App Grou
   const template = path.join(path.dirname(require.resolve('expo/package.json')), 'template.tgz');
   execFileSync('tar', ['-xzf', template, '-C', root, '--strip-components=1', 'package/ios']);
   fs.cpSync(path.resolve(__dirname, '../targets/PlanItWidgets'), path.join(root, 'targets/PlanItWidgets'), { recursive: true });
+  fs.cpSync(path.resolve(__dirname, '../assets/subject-patterns'), path.join(root, 'assets/subject-patterns'), { recursive: true });
+  const pod = path.join(root, 'modules/planit-widget/apple');
+  fs.mkdirSync(pod, { recursive: true });
+  const sharedActivity = require('../plugins/withClassActivity');
+  const notifications = require('expo-notifications/app.plugin.js').default;
+  const background = require('expo-background-task/app.plugin.js').default;
+  const soundPath = 'assets/sounds/planit.wav';
+  fs.mkdirSync(path.join(root, 'assets/sounds'), { recursive: true });
+  fs.copyFileSync(path.resolve(__dirname, '..', soundPath), path.join(root, soundPath));
   const groups = { 'com.apple.security.application-groups': ['group.com.artomk.planit.widgets'] };
   const cwd = process.cwd();
   try {
@@ -318,13 +369,33 @@ test('two Expo prebuilds embed one iOS widget extension with the shared App Grou
       const config = withPlugins({
         name: 'PlanIt', slug: 'planit', version: '1.0.0', _internal: { projectRoot: root },
         ios: { bundleIdentifier: 'com.artomk.planit', supportsTablet: false, entitlements: groups },
-      }, [plugin]);
+      }, [[notifications, { sounds: [soundPath], enableBackgroundRemoteNotifications: true }], background, plugin, sharedActivity]);
       assert.deepEqual(config.extra.eas.build.experimental.ios.appExtensions, [{
         targetName: 'PlanItWidgets', bundleIdentifier: 'com.artomk.planit.widgets',
         entitlements: { ...groups, 'aps-environment': 'development' },
       }]);
       await compileModsAsync(config, { projectRoot: root, platforms: ['ios'] });
+      assert.equal(fs.readFileSync(path.join(pod, 'ClassActivityAttributes.swift'), 'utf8'),
+        fs.readFileSync('targets/PlanItWidgets/ClassActivityAttributes.swift', 'utf8'));
+      const catalog = 'targets/PlanItWidgets/Assets.xcassets';
+      const tiles = fs.readdirSync('assets/subject-patterns').filter(file => file.endsWith('.png') && !file.includes('@'));
+      for (const tile of tiles) {
+        const set = path.join(catalog, `subject-${path.basename(tile, '.png')}.imageset`);
+        const { images } = JSON.parse(fs.readFileSync(path.join(set, 'Contents.json'), 'utf8'));
+        assert.deepEqual(images.map(image => image.scale), ['1x', '2x', '3x']);
+        for (const { scale, filename } of images) {
+          const png = fs.readFileSync(path.join(set, filename));
+          assert.equal(png.readUInt32BE(16), 92 * parseInt(scale, 10));
+          assert.equal(png.readUInt32BE(20), 76 * parseInt(scale, 10));
+        }
+      }
+      const plist = fs.readFileSync('ios/HelloWorld/Info.plist', 'utf8');
+      assert.match(plist, /<string>remote-notification<\/string>/);
+      assert.match(plist, /<string>processing<\/string>/);
+      assert.match(plist, /com\.expo\.modules\.backgroundtask\.processing/);
       const project = fs.readFileSync('ios/HelloWorld.xcodeproj/project.pbxproj', 'utf8');
+      assert.match(project, /planit\.wav in Resources/);
+      assert.deepEqual(fs.readFileSync('ios/HelloWorld/planit.wav'), fs.readFileSync(soundPath));
       assert.equal(project.match(/name = PlanItWidgets;/g)?.length, 1);
       assert.match(project, /PlanItWidgets\.appex in Embed Foundation Extensions/);
       assert.match(fs.readFileSync('ios/.targets/PlanItWidgets/generated.entitlements', 'utf8'),
@@ -344,6 +415,10 @@ test('WidgetKit typechecks and handles colors, day navigation, DST, breaks and r
   execFileSync('xcrun', ['swiftc', '-typecheck', '-parse-as-library', '-sdk', sdk,
     '-target', arch + '-apple-ios16.4-simulator', ...fs.readdirSync(target).filter(f => f.endsWith('.swift'))],
   { cwd: target });
+
+  execFileSync('xcrun', ['swiftc', '-typecheck', '-parse-as-library', '-sdk', sdk,
+    '-target', arch + '-apple-ios16.4-simulator', path.join(target, 'ClassActivityAttributes.swift'),
+    path.resolve(__dirname, '../modules/planit-widget/apple/ClassActivityScheduler.swift')]);
 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'planit-widget-test-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -585,9 +660,11 @@ test('persists widget language and uses it for background rendering', async () =
   const now = new Date(2026, 2, 30, 10, 15);
   await widgetCore.persistWidgetSchedule(createSchedule(), 'uk-UA');
   assert.equal((await widgetCore.getScheduleWidgetSnapshot(now)).headerText, 'Сьогодні');
-  await widgetCore.persistWidgetSchedule(createSchedule(), 'en-US');
+  await widgetCore.persistWidgetSchedule(createSchedule(), 'en-US', null, false);
   const english = await widgetCore.getScheduleWidgetSnapshot(now);
   assert.equal(english.headerText, 'Today');
+  assert.match(english.items[0].subtitle, /^10:00 AM - 10:45 AM/);
+  assert.equal(english.items[0].startTime, '10:00');
   assert.match(english.dateInfo, /March 30.*Week 2/);
   await widgetCore.persistWidgetSchedule(null, 'uk');
   const empty = await widgetCore.readWidgetState();
@@ -668,6 +745,12 @@ public class ScheduleWidget extends RNWidgetProvider {}`);
   assert.equal(actions.length, 6);
   assert.ok(actions.every((entry) => typeof entry.$['android:name'] === 'string'));
 
+  const live = manifest.manifest.application[0].receiver.filter(entry => entry.$['android:name'].endsWith('.LiveClassReceiver'));
+  assert.equal(live.length, 1);
+  assert.equal(live[0].$['android:exported'], 'false');
+  assert.ok(live[0]['intent-filter'][0].action.some(action => action.$['android:name'] === 'android.intent.action.BOOT_COMPLETED'));
+  assert.doesNotMatch(fs.readFileSync(path.join(sourceDir, 'LiveClassReceiver.java'), 'utf8'), /__PACKAGE__/);
+  assert.ok(fs.existsSync(path.join(projectRoot, 'app/src/main/res/layout/planit_live_class.xml')));
   const scheduler = fs.readFileSync(path.join(sourceDir, 'WidgetUpdateScheduler.java'), 'utf8');
   assert.match(scheduler, /ScheduleWidgetSyncWorker.class, 15, TimeUnit.MINUTES/);
   assert.match(scheduler, /setRequiredNetworkType\(NetworkType.CONNECTED\)/);
@@ -964,8 +1047,8 @@ test('notification tasks process only widget invalidations and preserve the nati
   let task;
   const updates = [];
   compileCommonJsModule(path.resolve(__dirname, '../src/widgets/widgetPushTask.js'), new Map([
-    ['expo', { requireOptionalNativeModule: () => ({}) }],
-    ['react-native', { AppRegistry: { registerHeadlessTask: () => {} } }],
+    ['expo', { requireOptionalNativeModule: name => name === 'ExpoTaskManager' ? {} : null }],
+    ['react-native', { Platform: { OS: 'android' }, AppRegistry: { registerHeadlessTask: () => {} } }],
     ['expo-task-manager', { defineTask: (_name, handler) => { task = handler; } }],
     ['expo-notifications', { registerTaskAsync: async () => {}, addPushTokenListener: () => {} }],
     ['./widgetSync', { syncWidgetFromCloud: async value => updates.push(value) }],
@@ -979,8 +1062,8 @@ test('notification tasks process only widget invalidations and preserve the nati
 test('notification keep-alive does not finish before TaskService completes asynchronous work', async () => {
   const providers = new Map([['expo-task-manager', () => async () => {}]]);
   compileCommonJsModule(path.resolve(__dirname, '../src/widgets/widgetPushTask.js'), new Map([
-    ['expo', { requireOptionalNativeModule: () => ({}) }],
-    ['react-native', { AppRegistry: { registerHeadlessTask: (name, provider) => providers.set(name, provider) } }],
+    ['expo', { requireOptionalNativeModule: name => name === 'ExpoTaskManager' ? {} : null }],
+    ['react-native', { Platform: { OS: 'android' }, AppRegistry: { registerHeadlessTask: (name, provider) => providers.set(name, provider) } }],
     ['expo-task-manager', { defineTask: () => {} }],
     ['expo-notifications', { registerTaskAsync: async () => {}, addPushTokenListener: () => {} }],
     ['./widgetSync', {}],
@@ -1159,4 +1242,290 @@ test('older widget lesson clicks use the same deep link without a competing stor
   assert.equal(intent.scheduleId, 'widget-schedule');
   assert.equal(intent.lessonRef.date, '2026-10-30');
   assert.equal(intent.lessonRef.lessonIndex, 2);
+});
+
+const signal = { type: 'schedule_sync', userId: 'user-1', scheduleId: 'schedule-1', version: 3,
+  widgetId: 'schedule-1', widgetVersion: 3 };
+
+async function backgroundHarness(options = {}) {
+  const h = await createCloudHarness();
+  const AppState = { currentState: 'background' };
+  const reads = [], applied = [], removed = [], cycles = [];
+  const draft = { ...cleanSchedule(), id: options.selected || signal.scheduleId };
+  const prefs = { currentScheduleId: draft.id };
+  let state = {
+    userId: signal.userId, lang: 'uk', is24Hour: false,
+    subscription: { scheduleId: draft.id, version: 1, settingsVersion: 2, lessons: true, ...options.subscription },
+  };
+  const preferences = compileCommonJsModule(path.resolve(__dirname, '../src/utils/notificationPreferences.js'), new Map([
+    ['../config/notificationTypes', compileCommonJsModule(path.resolve(__dirname, '../src/config/notificationTypes.js'))],
+    ['./reminderSettings', compileCommonJsModule(path.resolve(__dirname, '../src/utils/reminderSettings.js'))],
+  ]));
+  const read = async (uid, id) => {
+    reads.push([uid, id]);
+    if (options.read) return options.read(id);
+    return { ...cleanSchedule(3), id };
+  };
+  const { refreshBackgroundSchedule } = compileCommonJsModule(path.resolve(__dirname, '../src/services/scheduleRefresh.js'), new Map([
+    ['react-native', { AppState, Platform: { OS: options.platform || 'android' } }],
+    ['../config/firebase', { auth: h.auth }],
+    ['../config/firestore', {
+      getWidgetScheduleFromServer: read,
+      getBackgroundSchedulesFromServer: async (uid, ids) => (
+        await Promise.all((ids ?? options.cloudIds).map(id => read(uid, id)))
+      ).filter(Boolean),
+      getGlobalSettingsFromServer: async () => ({ version: 4,
+        notificationPreferences: { defaultReminderMinutes: 15, hybrid: options.hybrid } }),
+    }],
+    ['../utils/storage', { getDevicePrefs: async () => prefs,
+      getLocalSchedule: async () => ({ schedules: [draft], global: { version: 2 } }) }],
+    ['../utils/notificationPreferences', preferences],
+    ['../widgets/widgetSync', h.sync],
+    ['../widgets/iosWidget', { publishCloudCycle: (...args) => cycles.push(args) }],
+    ['./notificationService', {
+      readReminderSync: async () => state,
+      cancelScheduleNotifications: async (id, opts) => { if (await opts.isCurrent()) removed.push(id); },
+      reconcileScheduleNotifications: async (schedule, opts) => {
+        assert.ok(await opts.isCurrent());
+        applied.push({ schedule, opts });
+        state = { ...state, subscription: { ...state.subscription, version: schedule.version, settingsVersion: opts.settingsVersion } };
+        return { status: 'scheduled' };
+      },
+    }],
+  ]));
+  return { ...h, widgetReads: h.reads, AppState, prefs, draft, reads, applied, removed, cycles, refresh: refreshBackgroundSchedule };
+}
+
+test('the reminder and Android widget share one read and a duplicate push does no extra work', async () => {
+  const h = await backgroundHarness();
+  await Promise.all([h.refresh(signal), h.refresh(signal)]);
+  assert.deepEqual(h.reads, [['user-1', 'schedule-1']]);
+  assert.equal(h.applied.length, 1);
+  assert.equal(h.renders(), 1);
+  assert.equal(h.widgetReads(), 0);
+  assert.equal(h.applied[0].opts.is24Hour, false);
+  assert.equal(h.applied[0].opts.notificationPreferences.defaultReminderMinutes, 15);
+});
+
+test('a pinned schedule and a different active schedule update independently', async () => {
+  const h = await backgroundHarness({ selected: 'other' });
+  await h.refresh({ ...signal, scheduleId: 'other' });
+  assert.deepEqual(h.reads.map(([, id]) => id).sort(), ['other', 'schedule-1']);
+  assert.equal(h.applied[0].schedule.id, 'other');
+  assert.equal((await h.core.readWidgetState()).schedule.version, 3);
+});
+
+test('background refresh ignores wrong accounts, foreground, dirty data, stale selection and logout during a read', async () => {
+  const h = await backgroundHarness({ platform: 'ios', read: () => {
+    h.auth.currentUser = null;
+    return cleanSchedule(3);
+  } });
+  await h.refresh({ ...signal, userId: 'other' });
+  h.AppState.currentState = 'active';
+  await h.refresh(signal);
+  h.AppState.currentState = 'background';
+  h.draft.lastModified++;
+  await h.refresh(signal);
+  h.draft.lastModified--;
+  h.prefs.currentScheduleId = 'changed';
+  await h.refresh(signal);
+  assert.equal(h.reads.length, 0);
+  h.prefs.currentScheduleId = h.draft.id;
+  await h.refresh(signal);
+  await h.refresh(signal);
+  assert.equal(h.reads.length, 1);
+  assert.equal(h.applied.length + h.cycles.length + h.removed.length, 0);
+});
+
+test('confirmed deletion and session revocation cancel reminders, offline failures keep them', async () => {
+  for (const code of ['deleted', 'device/revoked', 'offline']) {
+    const h = await backgroundHarness({ platform: 'ios', read: () => {
+      if (code === 'deleted') return null;
+      throw Object.assign(new Error(code), { code });
+    } });
+    if (code === 'offline') await assert.rejects(h.refresh(signal), /offline/);
+    else await h.refresh(signal);
+    assert.deepEqual(h.removed, code === 'offline' ? [] : [code === 'device/revoked' ? null : 'schedule-1']);
+    assert.equal(h.applied.length, 0);
+  }
+});
+
+test('iOS handles settings-only pushes and refills reminders on a periodic wake', async () => {
+  const h = await backgroundHarness({ platform: 'ios' });
+  await h.refresh({ ...signal, version: 0, settingsVersion: 4 });
+  await h.refresh({ ...signal, version: 0, settingsVersion: 4 });
+  await h.refresh();
+  assert.equal(h.applied.length, 2);
+  assert.equal(h.cycles.length, 1);
+  assert.equal(h.cycles[0][0].version, 3);
+});
+
+test('iOS saves only a newer matching WidgetKit display cycle to the shared cache', t => {
+  const original = process.env.EXPO_PUBLIC_FIREBASE_PROJECT_ID;
+  process.env.EXPO_PUBLIC_FIREBASE_PROJECT_ID = 'demo-planit';
+  t.after(() => {
+    if (original === undefined) delete process.env.EXPO_PUBLIC_FIREBASE_PROJECT_ID;
+    else process.env.EXPO_PUBLIC_FIREBASE_PROJECT_ID = original;
+  });
+  const values = new Map(), reloads = [];
+  const ios = loadIosWidget(class {
+    get(key) { return values.get(key); }
+    set(key, value) { values.set(key, typeof value === 'string' ? value : JSON.stringify(value)); }
+    static reloadWidget(kind) { reloads.push(kind); }
+  }, { accountScope: (_, uid) => uid });
+  ios.publishWidgetSchedule(cleanSchedule(), 'uk', [], 'demo');
+  const root = values.get('schedule.v1');
+  ios.publishCloudCycle(cleanSchedule(4), 'other', 'uk');
+  ios.publishCloudCycle(cleanSchedule(3), 'demo', 'uk');
+  ios.publishCloudCycle(cleanSchedule(2), 'demo', 'uk');
+  const remote = JSON.parse(values.get('widget.remote.demo.' + JSON.parse(root).locale + '.schedule-1'));
+  assert.equal(remote.version, 3);
+  assert.equal(remote.cycle.scheduleId, 'schedule-1');
+  assert.equal(values.get('schedule.v1'), root);
+  assert.deepEqual(reloads, [undefined, 'PlanItAgenda']);
+});
+
+test('iOS push and periodic tasks invoke the same refresh and ignore malformed data', async () => {
+  const tasks = new Map(), calls = [], registrations = [];
+  let registered = false;
+  const { setReminderRefreshEnabled } = compileCommonJsModule(path.resolve(__dirname, '../src/widgets/widgetPushTask.js'), new Map([
+    ['expo', { requireOptionalNativeModule: () => ({}) }],
+    ['react-native', { Platform: { OS: 'ios' } }],
+    ['expo-task-manager', { defineTask: (name, task) => tasks.set(name, task), isTaskRegisteredAsync: async () => registered }],
+    ['expo-notifications', { registerTaskAsync: async () => {}, addPushTokenListener: () => {} }],
+    ['expo-background-task', {
+      registerTaskAsync: async (_, opts) => { registered = true; registrations.push(opts.minimumInterval); },
+      unregisterTaskAsync: async () => { registered = false; registrations.push('off'); },
+      BackgroundTaskResult: { Success: 1, Failed: 2 },
+    }],
+    ['./widgetSync', {}],
+    ['../services/scheduleRefresh', { refreshBackgroundSchedule: async value => calls.push(value) }],
+  ]));
+  await setReminderRefreshEnabled(false);
+  await setReminderRefreshEnabled(true);
+  await setReminderRefreshEnabled(true);
+  const push = tasks.get('planit-widget-cloud-update');
+  await push({ data: { data: { dataString: '{' } } });
+  await push({ data: { data: { dataString: JSON.stringify(signal) } } });
+  assert.equal(await tasks.get('planit-schedule-refresh')({}), 1);
+  assert.deepEqual(calls, [signal, undefined]);
+  await setReminderRefreshEnabled(false);
+  assert.deepEqual(registrations, [360, 'off']);
+});
+
+test('a hybrid update reads the active and selected schedules once, including the pinned widget', async () => {
+  const h = await backgroundHarness({
+    selected: 'other', hybrid: { enabled: true, mode: 'selected', scheduleIds: ['schedule-1', 'extra'] },
+    subscription: { allSchedules: false, versions: { 'schedule-1': 1, extra: 2 } },
+  });
+  await h.refresh(signal);
+  assert.deepEqual(h.reads.map(([, id]) => id).sort(), ['extra', 'other', 'schedule-1']);
+  assert.equal(h.applied[0].schedule.id, 'other');
+  assert.equal(h.applied[0].schedule.version, 3);
+  assert.deepEqual(h.applied[0].opts.schedules.map(schedule => schedule.id).sort(), ['extra', 'other', 'schedule-1']);
+  assert.equal(h.renders(), 1);
+  await h.refresh({ ...signal, scheduleId: 'unselected', widgetId: undefined });
+  assert.equal(h.applied.length, 1);
+});
+
+test('active schedule edits wake a previous hybrid subscription even without a checkmark or any selected schedules', async () => {
+  for (const scheduleIds of [[], ['schedule-1']]) {
+    const h = await backgroundHarness({
+      platform: 'ios', hybrid: { enabled: true, mode: 'selected', scheduleIds },
+      subscription: { allSchedules: false, versions: {}, version: 0 },
+    });
+    await h.refresh(signal);
+    await h.refresh(signal);
+    assert.deepEqual(h.reads, [['user-1', 'schedule-1']]);
+    assert.equal(h.applied.length, 1);
+    assert.equal(h.cycles.length, 1);
+  }
+});
+
+test('all mode discovers a new schedule in the background and removes only deleted schedules', async () => {
+  const h = await backgroundHarness({
+    platform: 'ios', hybrid: { enabled: true, mode: 'all' },
+    subscription: { allSchedules: true, versions: { 'schedule-1': 1 } },
+    cloudIds: ['new'],
+  });
+  await h.refresh({ ...signal, scheduleId: 'new' });
+  assert.deepEqual(h.reads, [['user-1', 'new']]);
+  assert.equal(h.removed.length, 0);
+  assert.equal(h.applied[0].opts.schedules[0].id, 'new');
+  assert.deepEqual(h.applied[0].opts.missingVersions, { 'schedule-1': 1 });
+});
+
+function loadClassProjection() {
+  const { outputFiles } = require('esbuild').buildSync({
+    entryPoints: [path.resolve(__dirname, '../functions/scripts/liveClassPlan.js')],
+    bundle: true, platform: 'node', format: 'cjs', write: false,
+  });
+  const mod = new Module('class-projection', module);
+  mod._compile(outputFiles[0].text, 'class-projection.cjs');
+  return mod.exports;
+}
+
+test('server ActivityKit projection uses the phone time zone, hybrid scope and local class design', () => {
+  const { liveScheduleIds, liveClassPlan } = loadClassProjection();
+  const prefs = { hybrid: { enabled: true, mode: 'selected', scheduleIds: ['extra', 'active'] } };
+  assert.deepEqual([...liveScheduleIds('active', prefs)].sort(), ['active', 'extra']);
+  assert.deepEqual([...liveScheduleIds('other', prefs)].sort(), ['active', 'extra', 'other']);
+  assert.equal(liveScheduleIds('active', { hybrid: { enabled: true } }), null);
+  assert.equal(liveScheduleIds('active', { pushByType: { live_class: false } }).size, 0);
+  const schedule = { id: 'active', name: 'College', start_time: '13:05', duration: 80,
+    subjects: [{ id: 'math', name: 'Math', icon: 'music', color: '#9876FF' }],
+    schedule: Array.from({ length: 7 }, () => ({ week1: [{ subjectId: 'math' }] })) };
+  const live = { zone: 'America/New_York', is24Hour: true, lang: 'uk' };
+  for (const [date, hour] of [['2026-12-15', 18], ['2026-03-08', 17], ['2026-11-01', 18]]) {
+    const start = Date.parse(date + 'T' + hour + ':05:00Z');
+    assert.deepEqual(liveClassPlan([schedule], prefs, live, start - 1), { wake: start });
+    const { current, wake } = liveClassPlan([schedule], prefs, live, start + 3000);
+    assert.equal(current.lesson.start, start);
+    assert.equal(current.lesson.end, start + 80 * 60000);
+    assert.equal(wake, current.lesson.end);
+    assert.equal(current.lesson.icon, 'music');
+    assert.equal(current.lesson.detail, '13:05–14:25 · College');
+    assert.equal(current.lesson.color, '#9876FF');
+    assert.equal(current.timeLeft, 'До кінця');
+    assert.ok(decodeURIComponent(current.lesson.url).includes(date));
+  }
+});
+
+test('Kyiv hybrid overlap wakes at 13:49 for a missing reminder and hands off the card at 13:50', () => {
+  const { liveClassPlan, missingReminderCandidates } = loadClassProjection();
+  const schedule = (id, start_time, name) => ({
+    id, name: id, start_time, duration: 80, version: 174, reminder: { enabled: true, minutesBefore: 1 },
+    subjects: [{ id: 'math', name }], schedule: Array.from({ length: 7 }, () => ({ week1: [{ subjectId: 'math' }] })),
+  });
+  const a = schedule('active', '13:10', 'Архітектура');
+  const b = schedule('extra', '13:50', 'нова');
+  const prefs = { hybrid: { enabled: true, mode: 'selected', scheduleIds: ['extra'] } };
+  const settings = { version: 170, notificationPreferences: prefs };
+  const live = { zone: 'Europe/Kyiv', is24Hour: true, lang: 'uk', reminders: [] };
+  const sub = { lessons: true, scheduleId: a.id, version: 174, versions: { extra: 173 }, settingsVersion: 170 };
+  const start = Date.parse('2026-12-15T11:50:00Z');
+  const before = start - 120000;
+  for (const sources of [[a, b], [b, a]]) {
+    const first = liveClassPlan(sources, prefs, live, before);
+    assert.equal(first.current.lesson.subject, 'Архітектура');
+    assert.equal(first.wake, start);
+    const second = liveClassPlan(sources, prefs, live, start);
+    assert.equal(second.current.lesson.subject, 'нова');
+    assert.equal(second.wake, start + 80 * 60000);
+    assert.equal(liveClassPlan(sources, prefs, live, start + 180000).current.lesson.subject, 'нова');
+  }
+  const short = { ...b, duration: 10 };
+  assert.equal(liveClassPlan([short, a], prefs, live, start + 600000).current.lesson.subject, 'Архітектура');
+  const missing = (sources, device = live) => missingReminderCandidates(sources, settings, sub, device, before);
+  const [reminder] = missing([a, b]);
+  assert.equal(reminder.fireAt, start - 60000);
+  assert.equal(reminder.identifier, 'lesson-reminder-extra-202612151150-1-0-math-1');
+  assert.match(reminder.title, /нова/);
+  assert.equal(reminder.body, '13:50–15:10 · extra');
+  assert.equal(missing([a]).length, 0);
+  assert.equal(missing([b], { ...live, reminders: undefined }).length, 0);
+  assert.equal(missing([{ ...b, reminder: { enabled: false } }]).length, 0);
+  assert.equal(missing([{ ...b, reminder: { enabled: true, minutesBefore: 0 } }]).length, 0);
+  sub.versions.extra = 174;
+  assert.equal(missing([a, b]).length, 0);
 });

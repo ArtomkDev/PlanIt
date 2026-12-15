@@ -1,10 +1,12 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { Clock, PencilSimple } from 'phosphor-react-native';
 import { CONTROL_HEIGHT, RADIUS, SHADOW } from '../../config/uiTokens';
+import { useTimeFormat } from '../../context/TimeFormatContext';
 import { t } from '../../utils/i18n';
 import { formatMinutesToTime, parseTimeToMinutes } from '../../utils/scheduleTime';
 
 const HOURS = Array.from({ length: 24 }, (_, hour) => hour);
+const HALF_DAY = HOURS.slice(1, 13);
 const MINUTES = Array.from({ length: 12 }, (_, step) => step * 5);
 const twoDigits = (number) => String(number).padStart(2, '0');
 const digitsOnly = (text) => text.replace(/[^0-9]/g, '');
@@ -82,12 +84,23 @@ function TimeChoices({ id, label, part, values, selected, onSelect, onClick }) {
   );
 }
 
+export function TimePeriod({ label, pm, onChange, themeColors }) {
+  return (
+    <select className="planit-time-period" aria-label={label} style={timeChoiceStyles(themeColors)}
+      value={pm ? 'PM' : 'AM'} onChange={event => onChange(event.target.value === 'PM')}>
+      <option>AM</option>
+      <option>PM</option>
+    </select>
+  );
+}
+
 export function WebTimeChoices({
   id, lang, selectedHour, selectedMinute, onSelectHour, onSelectMinute, themeColors, part, onHourClick,
 }) {
+  const clock = useTimeFormat();
   return (
     <div className="planit-time-groups" data-part={part} style={themeColors && timeChoiceStyles(themeColors)}>
-      <TimeChoices id={`${id}-hours`} label={t('time_picker.hours', lang)} part="hours" values={HOURS}
+      <TimeChoices id={`${id}-hours`} label={t('time_picker.hours', lang)} part="hours" values={clock.is24Hour ? HOURS : HALF_DAY}
         selected={selectedHour} onSelect={onSelectHour} onClick={onHourClick} />
       <TimeChoices id={`${id}-minutes`} label={t('time_picker.minutes', lang)} part="minutes" values={MINUTES}
         selected={selectedMinute} onSelect={onSelectMinute} />
@@ -96,13 +109,15 @@ export function WebTimeChoices({
 }
 
 function TimeDialog({ id, label, value, themeColors, lang, onChange, onDismiss }) {
+  const clock = useTimeFormat();
   const dialogRef = useRef(null);
   const headingRef = useRef(null);
   const inputRef = useRef(null);
   const optionsRef = useRef(null);
   const minutesButtonRef = useRef(null);
   const pressedBackdrop = useRef(false);
-  const [draft, setDraft] = useState(value || '');
+  const [draft, setDraft] = useState(clock.input(value) || '');
+  const [pm, setPm] = useState(value >= '12:00');
   const [error, setError] = useState('');
   const [part, setPart] = useState('hours');
   const parsed = parseTimeToMinutes(draft[1] === ':' ? `0${draft}` : draft);
@@ -112,7 +127,7 @@ function TimeDialog({ id, label, value, themeColors, lang, onChange, onDismiss }
     : null;
   const selectedHour = enteredHour === null ? null : enteredHour / 60;
   const selectedMinute = parseTimeToMinutes(`00:${draftMinute ?? ''}`);
-  const previous = parseTimeToMinutes(value) ?? 0;
+  const previous = parseTimeToMinutes(clock.input(value)) ?? (clock.is24Hour ? 0 : 720);
   const hour = selectedHour ?? Math.floor(previous / 60);
   const minute = selectedMinute ?? previous % 60;
   const hoursLabel = t('time_picker.hours', lang);
@@ -165,6 +180,14 @@ function TimeDialog({ id, label, value, themeColors, lang, onChange, onDismiss }
     const raw = input.value;
     const caret = input.selectionStart ?? raw.length;
     const { data, inputType } = event.nativeEvent;
+    if (!clock.is24Hour && inputType === 'insertFromPaste') {
+      const pasted = /^(0?[1-9]|1[0-2]):([0-5]\d)\s*(am|pm)$/i.exec(raw.trim());
+      if (pasted) {
+        setPm(pasted[3].toUpperCase() === 'PM');
+        update(`${twoDigits(pasted[1])}:${pasted[2]}`);
+        return;
+      }
+    }
     const edit = data && !digitsOnly(data) ? null : formatTimeInput(raw, caret, draft, inputType);
     const next = edit?.value ?? draft;
     if (next !== raw) {
@@ -178,9 +201,8 @@ function TimeDialog({ id, label, value, themeColors, lang, onChange, onDismiss }
   };
   const submit = (event) => {
     event.preventDefault();
-    const message = parsed === null
-      ? t('time_picker.invalid_time', lang)
-      : onChange(formatMinutesToTime(parsed));
+    const time = parsed === null ? null : clock.fromInput(formatMinutesToTime(parsed), pm);
+    const message = time ? onChange(time) : t('time_picker.invalid_time', lang);
     if (message) {
       setError(message);
       inputRef.current.focus();
@@ -227,11 +249,11 @@ function TimeDialog({ id, label, value, themeColors, lang, onChange, onDismiss }
             <Clock size={22} color={themeColors.accentTextColor} weight="duotone" aria-hidden="true" />
             <h2 ref={headingRef} tabIndex={-1} id={`${id}-title`}>{label}</h2>
           </div>
-          <label className="planit-time-entry">
-            <span>{t('time_picker.exact_time', lang)}</span>
+          <div className="planit-time-entry">
+            <label htmlFor={`${id}-input`}>{t('time_picker.exact_time', lang)}</label>
             <span className="planit-time-entry-control">
               <input
-                ref={inputRef}
+                id={`${id}-input`} ref={inputRef}
                 className="planit-time-input"
                 name="time"
                 aria-invalid={!!error}
@@ -240,14 +262,16 @@ function TimeDialog({ id, label, value, themeColors, lang, onChange, onDismiss }
                 enterKeyHint="done"
                 autoComplete="off"
                 spellCheck={false}
-                placeholder="00:00"
+                placeholder={clock.is24Hour ? '00:00' : '12:00'}
                 value={draft}
                 onFocus={(event) => event.currentTarget.select()}
                 onChange={handleInput}
               />
-              <PencilSimple size={16} color={themeColors.textColor2} aria-hidden="true" />
+              {clock.is24Hour ? <PencilSimple size={16} color={themeColors.textColor2} aria-hidden="true" />
+                : <TimePeriod label={t('time_picker.period', lang)} pm={pm} themeColors={themeColors}
+                    onChange={next => { setPm(next); setError(''); }} />}
             </span>
-          </label>
+          </div>
         </div>
         <div className="planit-time-part-buttons">
           <button type="button" aria-controls={`${id}-hours`} aria-pressed={part === 'hours'} onClick={() => showPart('hours')}>
@@ -277,6 +301,7 @@ function TimeDialog({ id, label, value, themeColors, lang, onChange, onDismiss }
 // onChange may return a localized validation message to keep the draft open.
 export default function WebTimePicker({ label, value, themeColors, lang, onChange, invalid, renderTrigger }) {
   const id = useId();
+  const clock = useTimeFormat();
   const [open, setOpen] = useState(false);
   const openPicker = () => setOpen(true);
 
@@ -286,7 +311,7 @@ export default function WebTimePicker({ label, value, themeColors, lang, onChang
         <button
           type="button"
           className="planit-time-trigger"
-          aria-label={value ? `${label}, ${value}` : label}
+          aria-label={value ? `${label}, ${clock.time(value)}` : label}
           aria-haspopup="dialog"
           aria-expanded={open}
           aria-controls={open ? id : undefined}
@@ -302,7 +327,7 @@ export default function WebTimePicker({ label, value, themeColors, lang, onChang
             '--time-hover': themeColors.hoverColor,
           }}
         >
-          <span>{value || '—'}</span>
+          <span>{clock.time(value) || '—'}</span>
           <Clock size={16} aria-hidden="true" />
         </button>
       )}

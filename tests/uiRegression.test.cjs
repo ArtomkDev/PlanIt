@@ -327,8 +327,10 @@ async function mountProvider(t, options = {}) {
       },
       clearLocalSchedule: async () => {}, saveScheduleRecoverySnapshot: (...args) => options.saveRecovery?.(...args) ?? Promise.resolve(),
     },
+    'expo-localization': { useCalendars: () => [{ uses24hourClock: options.systemClock ?? true }] },
+    './TimeFormatContext': require('../src/context/TimeFormatContext.js'),
     '../hooks/useAppLanguage': () => ({ lang: 'uk', isLangLoading: false }),
-    '../utils/deviceService': { syncCurrentDeviceLanguage: async () => {} },
+    '../utils/deviceService': { syncCurrentDeviceLanguage: async () => {}, syncScheduleSubscription: async () => {} },
     '../utils/haptics': { setHapticsEnabled() {} },
     '../services/attachmentService': {
       setAttachmentNetworkAvailable() {},
@@ -352,7 +354,8 @@ async function mountProvider(t, options = {}) {
   };
   const { ScheduleProvider, useSchedule } = load('src/context/ScheduleProvider.jsx', mocks);
   let snapshot, tree;
-  function Probe() { snapshot = useSchedule(); return null; }
+  const { useTimeFormat } = mocks['./TimeFormatContext'];
+  function Probe() { snapshot = { ...useSchedule(), clock: useTimeFormat() }; return null; }
   const render = user => React.createElement(ScheduleProvider, { guest: options.guest, user }, React.createElement(Probe));
   await act(async () => { tree = create(render(options.guest ? null : { uid: 'user-1' })); });
   t.after(async () => act(async () => tree.unmount()));
@@ -430,6 +433,22 @@ test('guest web edits start saving on commit and protect reload until the local 
 
   await act(async () => write.resolve());
   assert.equal(reload(), true, 'the protection ends once the write completes');
+});
+
+test('clock follows the device until a local choice overrides it across launches', async t => {
+  const defaults = { guest: true, readLocal: async () => fixture() };
+  for (const systemClock of [true, false]) {
+    const provider = await mountProvider(t, { ...defaults, systemClock });
+    assert.equal(provider.state().clock.is24Hour, systemClock);
+    await act(async () => provider.state().setIs24Hour(!systemClock));
+    assert.equal(provider.state().clock.is24Hour, !systemClock);
+    assert.equal(provider.state().global.is24Hour, undefined);
+    await act(async () => provider.state().setGlobalDraft(prev => ({ ...prev, blur: false })));
+    const saved = provider.prefsWrites.at(-1);
+    assert.equal(saved.is24Hour, !systemClock);
+    const reopened = await mountProvider(t, { ...defaults, systemClock, readPrefs: async () => saved });
+    assert.equal(reopened.state().clock.is24Hour, !systemClock);
+  }
 });
 
 test('automatic lesson-day preference survives unrelated edits and is saved on the device', async t => {
@@ -1645,6 +1664,7 @@ test('manual onboarding can create a schedule after identity and duration withou
   await act(async () => button(wizard.root(), 'onboarding.create_schedule').props.onPress());
   assert.equal(wizard.added.length, 1);
   assert.equal(wizard.added[0].duration, 45);
+  assert.equal(Object.hasOwn(wizard.added[0], 'reminder'), false);
   assert.deepEqual(wizard.added[0].slotDurations, [45, 45, 45, 45, 45, 45]);
   assert.ok(wizard.added[0].name);
   assert.ok(wizard.added[0].starting_week);
@@ -2034,6 +2054,23 @@ test('a link to the reminders scrolls to them once, opens them and clears the li
   assert.equal(reminder.props['aria-expanded'], true);
 });
 
+test('saving Auto removes the old reminder even when editing an existing schedule', async t => {
+  const schedules = [{ id: 'course', name: 'Курс', repeat: 1, reminder: { enabled: false } }];
+  let saved;
+  const Component = loadScheduleEditor({
+    navigation: { canGoBack: () => true, goBack() {} },
+    dialog: {}, route: { params: { scheduleId: 'course' } }, schedules, onPreventRemove() {},
+    actions: { setData: update => { saved = update({ schedules }); } },
+  });
+  let tree;
+  await act(async () => { tree = create(React.createElement(Component)); });
+  t.after(async () => act(async () => tree.unmount()));
+  await act(async () => tree.root.findAllByType('Row').find(node => node.props.label === tr('schedule.reminders.title')).props.onPress());
+  await act(async () => tree.root.findAllByType('Button').find(node => node.props.accessibilityLabel === 'Авто (за 5 хв)').props.onPress());
+  await act(async () => button(tree.root, 'common.save').props.onPress());
+  assert.equal(Object.hasOwn(saved.schedules[0], 'reminder'), false);
+});
+
 test('the schedule editor protects an unsaved draft and allows leaving after a successful save', async t => {
   let guard, tree, wentBack = 0;
   const alerts = [], confirms = [], dispatched = [], added = [];
@@ -2075,6 +2112,7 @@ test('the schedule editor protects an unsaved draft and allows leaving after a s
   });
   assert.equal(added.length, 1);
   assert.equal(added[0].name, 'Changed draft');
+  assert.equal(Object.hasOwn(added[0], 'reminder'), false);
   assert.equal(wentBack, 1);
 });
 
@@ -2179,7 +2217,10 @@ test('onboarding language segments use the shared switcher and set the selected 
 });
 
 async function mountTimeEditor(t, platform = 'android', options = {}) {
+  const clock = require('../src/utils/timeFormat.js').getTimeFormat(options.is24Hour);
   const Component = load('src/components/ScheduleTimeEditor.jsx', {
+    '../context/TimeFormatContext': { useTimeFormat: () => clock },
+    '../../context/TimeFormatContext': { useTimeFormat: () => clock },
     'react-native': { View: 'View', Text: 'Text', TextInput: 'Input', TouchableOpacity: 'Button', StyleSheet: { create: x => x }, Platform: { OS: platform } },
     '@react-native-community/datetimepicker': 'TimePicker',
     'phosphor-react-native': new Proxy({}, { get: (_, key) => key }),
@@ -2212,7 +2253,7 @@ async function mountTimeEditor(t, platform = 'android', options = {}) {
     slots: () => time.buildScheduleSlots(value.start_time, value.duration, value.breaks, value.slotDurations),
     async setActive(next) { await act(async () => { active = next; tree.update(render()); }); },
     async open(number, field) {
-      const label = i18n.t('settings.schedule_editor.timing.slot_time', 'uk', { number, field: i18n.t(`settings.schedule_editor.timing.${field}`, 'uk'), time: this.slots()[number - 1][field] });
+      const label = i18n.t('settings.schedule_editor.timing.slot_time', 'uk', { number, field: i18n.t(`settings.schedule_editor.timing.${field}`, 'uk'), time: clock.time(this.slots()[number - 1][field]) });
       await act(async () => tree.root.findAllByType('Button').find(node => node.props.accessibilityLabel === label).props.onPress());
     },
     async submitTime(value) {
@@ -2260,6 +2301,26 @@ test('iOS spinner edits apply immediately and leaving onboarding closes the pick
   await editor.setActive(false);
   await editor.setActive(true);
   assert.equal(editor.root().findAllByType('TimePicker').length, 0);
+});
+
+test('web time editing maps noon and midnight to different hours and validates 12-hour input', async t => {
+  const editor = await mountTimeEditor(t, 'web', { is24Hour: false });
+  await editor.open(1, 'start');
+  const period = () => editor.root().findByType('select').props;
+  assert.equal(period().value, 'AM');
+  await editor.submitTime('13:00');
+  assert.equal(editor.value().start_time, '08:30');
+  await act(async () => period().onChange({ target: { value: 'PM' } }));
+  await editor.submitTime('12:00');
+  assert.equal(editor.value().start_time, '12:00');
+  await editor.open(1, 'start');
+  assert.equal(period().value, 'PM');
+  await act(async () => period().onChange({ target: { value: 'AM' } }));
+  await editor.submitTime('12:00');
+  assert.equal(editor.value().start_time, '00:00');
+  await editor.open(1, 'start');
+  await editor.submitTime('1:25 PM');
+  assert.equal(editor.value().start_time, '13:25');
 });
 
 test('web time editing commits a validated time through the same adjustment logic', async t => {
@@ -2338,7 +2399,7 @@ test('slots past midnight keep their real times, name what does not fit and can 
   const late = { start_time: '22:00', duration: 45, breaks: [10, 20], slotDurations: [45, 60, 80] };
   const editor = await mountTimeEditor(t, 'android', { initialValue: late });
   const alerts = () => editor.root().findAllByType('Text').filter(node => node.props.accessibilityRole === 'alert').map(node => node.props.children);
-  assert.deepEqual(alerts(), [i18n.t(timing('overflow_one'), 'uk', { number: 3 })]);
+  assert.deepEqual(alerts(), [i18n.t(timing('overflow_one'), 'uk', { number: 3, limit: '23:59' })]);
   const lateStart = i18n.t(timing('slot_time'), 'uk', { number: 3, field: tr(timing('start')), time: `00:15 ${tr(timing('next_day'))}` });
   assert.equal(editor.root().findAllByType('Button').find(node => node.props.accessibilityLabel === lateStart).props.disabled, false);
   assert.equal(button(editor.root(), timing('add')).props.disabled, true);
@@ -2352,7 +2413,7 @@ test('slots past midnight keep their real times, name what does not fit and can 
   await editor.open(1, 'start');
   await act(async () => editor.root().findByType('TimePicker').props.onChange({ type: 'set' }, clockDate(23, 0)));
   assert.equal(editor.value().start_time, '22:00');
-  assert.deepEqual(alerts(), [tr(timing('time_overflow'))]);
+  assert.deepEqual(alerts(), [i18n.t(timing('time_overflow'), 'uk', { limit: '23:59' })]);
 });
 
 test('removing slots past midnight that hold classes names the range and waits for confirmation', async t => {
@@ -2512,6 +2573,24 @@ test('identity editor applies custom colors and icons without losing schedule fi
   assert.equal(editor.root().findByType('IconPicker').props.visible, false);
 });
 
+test('Auto shows the global time and can replace a fixed reminder with the same duration', async t => {
+  const editor = await mountScheduleControl(t, 'SchedulePreferencesEditor', { name: 'Course' }, {
+    notificationPreferences: { defaultReminderMinutes: 15 },
+  });
+  const row = () => editor.root().findAllByType('Row')[0];
+  assert.equal(row().props.value, 'Авто (за 15 хв)');
+  await act(async () => row().props.onPress());
+  const choice = label => editor.root().findAllByType('Button').find(node => node.props.accessibilityLabel === label);
+  assert.equal(choice('Авто (за 15 хв)').props.accessibilityState.checked, true);
+  assert.ok(editor.root().findAllByType('Text').some(node => node.props.children === tr('schedule.reminders.auto_hint')));
+  await act(async () => choice('за 15 хв').props.onPress());
+  assert.equal(row().props.value, 'за 15 хв');
+  assert.deepEqual(editor.value().reminder, { enabled: true, minutesBefore: 15 });
+  await act(async () => choice('Авто (за 15 хв)').props.onPress());
+  assert.deepEqual(editor.value(), { name: 'Course' });
+  assert.equal(row().props.value, 'Авто (за 15 хв)');
+});
+
 test('reminder permission preserves concurrent schedule edits and switching off cancels a pending enable', async t => {
   const permission = gate();
   const editor = await mountScheduleControl(t, 'SchedulePreferencesEditor', { name: 'Before', reminder: { enabled: false } }, { permission: () => permission.promise });
@@ -2628,4 +2707,256 @@ test('on a phone import opens fitted to the entry form with interactive keyboard
   await act(async () => modal.root().findByType('Input').props.onChangeText('ABCDEFGH'));
   await act(async () => button(modal.root(), 'share.find_btn').props.onPress());
   assert.deepEqual([sheet().snapPoints, sheet().initialSnapIndex], [['72%', '100%'], 1]);
+});
+
+test('a failed keep-both choice leaves the original draft intact and a retry creates one copy', async t => {
+  let deliver;
+  const options = {
+    online: true, readLocal: async () => fixture(), readCloud: async () => newerCloudData(),
+    subscribe: (_uid, callback) => { deliver = callback; },
+  };
+  const provider = await mountProvider(t, options);
+  await act(async () => provider.state().setScheduleDraft(prev => ({ ...prev, name: 'Local' })));
+  await act(async () => deliver(newerCloudData(), false));
+  options.failWrite = true;
+  const choose = () => provider.state().handleResolveConflict('existing', 'both');
+  await act(async () => assert.equal(await choose(), false));
+  assert.deepEqual(provider.state().schedules.map(item => item.name), ['Local']);
+  assert.equal(provider.state().conflictQueue.length, 1);
+  options.failWrite = false;
+  await act(async () => assert.equal(await choose(), true));
+  assert.deepEqual(provider.state().schedules.map(item => item.name), ['Cloud update', 'Local (відновлена копія)']);
+  assert.equal(provider.state().conflictQueue.length, 0);
+  assert.equal(provider.state().isDirty, true);
+});
+
+test('switching accounts during conflict recovery cannot copy the old cloud document to the next account', async t => {
+  let deliver;
+  const recovery = gate();
+  const provider = await mountProvider(t, {
+    readLocal: async () => fixture(),
+    subscribe: (_uid, callback) => { deliver = callback; },
+    saveRecovery: (_data, _uid, reason) => reason === 'before-conflict-choice:cloud' ? recovery.promise : undefined,
+  });
+  await act(async () => provider.state().setScheduleDraft(prev => ({ ...prev, name: 'Private draft' })));
+  await act(async () => deliver(newerCloudData(), false));
+  let resolving;
+  await act(async () => { resolving = provider.state().handleResolveConflict('existing', 'cloud'); });
+  await provider.refreshUser('user-2');
+  await act(async () => {
+    recovery.resolve();
+    assert.equal(await resolving, false);
+  });
+  assert.equal(provider.state().schedule.name, 'Existing schedule');
+  assert.equal(provider.state().conflictQueue.length, 0);
+  assert.ok(provider.writes.every(write => write.data.schedules[0].name !== 'Cloud update'));
+});
+
+test('a conflict in one schedule does not withhold other server changes', async t => {
+  let deliver;
+  const provider = await mountProvider(t, {
+    readLocal: async () => fixture(),
+    subscribe: (_uid, callback) => { deliver = callback; },
+  });
+  await act(async () => provider.state().setScheduleDraft(prev => ({ ...prev, name: 'Local' })));
+  const remote = newerCloudData();
+  remote.schedules.push({ ...remote.schedules[0], id: 'new', name: 'Other schedule' });
+  await act(async () => deliver(remote, false));
+  assert.equal(provider.state().conflictQueue.length, 1);
+  assert.deepEqual(provider.state().schedules.map(item => item.name), ['Local', 'Other schedule']);
+  assert.equal(provider.writes.at(-1).data.schedules[1].id, 'new');
+});
+
+test('a refresh started before a successful save cannot raise a false rollback conflict', async t => {
+  const read = gate();
+  const provider = await mountProvider(t, {
+    readLocal: async () => fixture(), readCloud: () => read.promise,
+    saveCloud: async (_uid, data) => ({
+      schedules: data.schedules.map(item => ({ ...item, version: 2, baseVersion: 2, lastSynced: item.lastModified })),
+    }),
+  });
+  let refresh;
+  await act(async () => { refresh = provider.state().reloadAllSchedules(); });
+  await act(async () => {
+    provider.state().setScheduleDraft(prev => ({ ...prev, name: 'Saved' }));
+    assert.equal(await provider.state().saveNow(), true);
+  });
+  await act(async () => { read.resolve(fixture()); await refresh; });
+  assert.equal(provider.state().conflictQueue.length, 0);
+  assert.equal(provider.state().schedule.name, 'Saved');
+  assert.equal(provider.state().isDirty, false);
+});
+
+test('manual refresh treats an empty server as a missing remote copy, preserving the local schedule', async t => {
+  const provider = await mountProvider(t, { readLocal: async () => fixture(), readCloud: async () => null });
+  await act(async () => provider.state().reloadAllSchedules());
+  assert.equal(provider.state().conflictQueue[0]?.reason, 'remote-missing');
+  assert.equal(provider.state().schedule.name, 'Existing schedule');
+});
+
+test('a terminated listener retries with backoff, clears its error on recovery and stops after sign-out', async t => {
+  const clock = captureProviderTimers(t);
+  const listeners = [];
+  const provider = await mountProvider(t, {
+    online: true, readLocal: async () => fixture(),
+    subscribe: (uid, deliver, fail) => { listeners.push({ uid, deliver, fail }); },
+  });
+  const failure = { code: 'unavailable', message: 'Connection lost' };
+  await act(async () => listeners[0].fail(failure));
+  assert.equal(provider.state().error, failure.message);
+  await clock.advance(1999);
+  assert.equal(listeners.length, 1);
+  await clock.advance(1);
+  await act(async () => listeners[1].fail(failure));
+  await clock.advance(3999);
+  assert.equal(listeners.length, 2);
+  await clock.advance(1);
+  await act(async () => listeners[2].deliver(newerCloudData(), false));
+  assert.equal(provider.state().error, null);
+  assert.equal(provider.state().schedule.name, 'Cloud update');
+  await act(async () => listeners[2].fail(failure));
+  await provider.refreshUser('user-2');
+  await clock.advance(60000);
+  assert.deepEqual(listeners.map(item => item.uid), ['user-1', 'user-1', 'user-1', 'user-2']);
+});
+
+test('editing account files does not copy unchanged per-device preferences into the cloud', async t => {
+  let saved;
+  const provider = await mountProvider(t, {
+    readLocal: async () => fixture(),
+    readPrefs: async () => ({ theme: ['dark', 'cyan'], language: 'en', navigationStyle: 'floating' }),
+    saveCloud: async (_uid, outgoing) => {
+      saved = outgoing.global;
+      return { global: { ...saved, version: 2, baseVersion: 2, lastSynced: saved.lastModified } };
+    },
+  });
+  await act(async () => {
+    provider.state().setGlobalDraft(prev => ({ ...prev, fileLibrary: [{ id: 'new-file' }] }));
+    await provider.state().saveNow();
+  });
+  assert.deepEqual(saved.theme, ['light', 'blue']);
+  assert.equal(saved.language, 'uk');
+  assert.equal(saved.navigationStyle, undefined);
+  assert.deepEqual(saved.fileLibrary, [{ id: 'new-file' }]);
+  assert.deepEqual(provider.state().global.theme, ['dark', 'cyan']);
+});
+
+test('a guest transfer with files retries against current account settings without reapplying a device draft', async t => {
+  const writes = [], guestWrites = [];
+  let reads = 0, copies = 0;
+  const original = { global: {}, schedules: [{ id: 'local', name: 'Local' }] };
+  const file = { id: 'copied', storageMode: 'local' };
+  const Modal = load('src/components/modals/MigrationModal.jsx', {
+    'react-native': { View: 'View', Text: 'Text', StyleSheet: { create: x => x }, useWindowDimensions: () => ({ height: 800 }) },
+    'react-native-safe-area-context': { useSafeAreaInsets: () => ({ bottom: 0, top: 0 }) },
+    'phosphor-react-native': { CloudArrowUp: 'Upload' },
+    '../ui/SelectionButton': 'Selection',
+    '../ui/BottomSheet': { __esModule: true, default: 'Sheet', SheetFlatList: 'List' },
+    '../../hooks/useAppTheme': () => ({ colors: themes.getColors('light', 'blue') }),
+    '../../context/BottomSheetPresentationContext': { useBottomSheetPresentation: () => ({ usesDialogs: false }) },
+    '../../config/layoutMetrics': { getFittedSheetSnapPoints: () => ['80%'], getSafeBottomPadding: () => 12, SHEET_HANDLE_HEIGHT: 24 },
+    '../../context/ScheduleProvider': { useScheduleData: () => ({ lang: 'uk', global: { theme: ['dark', 'cyan'] } }) },
+    '../../utils/haptics': { triggerHaptic() {} },
+    '../../utils/idGenerator': { generateId: () => 'target' },
+    '../../utils/storage': { getLocalSchedule: async () => original, saveLocalSchedule: async draft => guestWrites.push(draft) },
+    '../../services/attachmentService': {
+      copyScheduleAttachments: async schedule => { copies++; return { schedule, files: [file] }; },
+      upsertAttachmentLibraryFiles: (current, added) => [...current, ...added],
+    },
+    '../../config/firestore': {
+      getGlobalSettingsFromServer: async () => ({ version: ++reads, theme: ['light', 'blue'], fileLibrary: [{ id: 'existing' }] }),
+      saveSchedule: async (_uid, payload) => {
+        writes.push(payload);
+        if (writes.length === 1) throw Object.assign(new Error('Conflict'), { code: 'sync/conflict' });
+        return payload;
+      },
+    },
+  }).default;
+  let tree;
+  await act(async () => { tree = create(React.createElement(Modal, { userId: 'owner' })); });
+  t.after(async () => act(async () => tree.unmount()));
+  const migrate = () => tree.root.findAllByType('Button')[1].props.onPress();
+  await act(migrate);
+  assert.equal(guestWrites.at(-1).schedules[0].isDeleted, undefined);
+  await act(migrate);
+  assert.equal(copies, 1);
+  assert.deepEqual(writes.map(write => write.global.version), [1, 2]);
+  assert.deepEqual(writes.map(write => write.schedules[0].id), ['target', 'target']);
+  assert.deepEqual(writes[1].global.theme, ['light', 'blue']);
+  assert.deepEqual(writes[1].global.fileLibrary, [{ id: 'existing' }, file]);
+  assert.equal(guestWrites.at(-1).schedules[0].isDeleted, true);
+});
+
+test('choosing the cloud cannot discard an edit made after the conflict was shown', async t => {
+  let deliver;
+  const provider = await mountProvider(t, {
+    readLocal: async () => fixture(),
+    subscribe: (_uid, callback) => { deliver = callback; },
+  });
+  await act(async () => provider.state().setScheduleDraft(prev => ({ ...prev, name: 'First edit' })));
+  await act(async () => deliver(newerCloudData(), false));
+  await act(async () => provider.state().setScheduleDraft(prev => ({ ...prev, name: 'New edit' })));
+  const choose = () => provider.state().handleResolveConflict('existing', 'cloud');
+  await act(async () => assert.equal(await choose(), false));
+  assert.equal(provider.state().conflictQueue[0].local.name, 'New edit');
+  assert.equal(provider.state().schedule.name, 'New edit');
+  await act(async () => assert.equal(await choose(), true));
+  assert.equal(provider.state().schedule.name, 'Cloud update');
+});
+
+test('two devices converge after an offline edit, another change during the choice, and keeping both', async t => {
+  const clock = captureProviderTimers(t);
+  const server = fixture();
+  const uploads = [];
+  const device = async online => {
+    let deliver;
+    const provider = await mountProvider(t, {
+      online, readLocal: async () => fixture(), readCloud: async () => structuredClone(server),
+      subscribe: (_uid, callback) => { deliver = callback; },
+      saveCloud: async (_uid, { schedules }) => {
+        const committed = schedules.map(draft => {
+          const index = server.schedules.findIndex(item => item.id === draft.id);
+          const base = server.schedules[index]?.version || 0;
+          assert.equal(draft.baseVersion, base);
+          const saved = { ...draft, version: base + 1, baseVersion: base + 1, lastSynced: draft.lastModified };
+          if (index < 0) server.schedules.push(saved);
+          else server.schedules[index] = saved;
+          uploads.push(saved.name);
+          return saved;
+        });
+        return { schedules: committed };
+      },
+    });
+    return {
+      ...provider,
+      edit: name => act(async () => provider.state().setScheduleDraft(prev => ({ ...prev, name }))),
+      receive: () => act(async () => deliver(structuredClone(server), false)),
+    };
+  };
+  const first = await device(true);
+  const second = await device(false);
+  await second.edit('Offline');
+  await first.edit('First change');
+  await clock.advance(2500);
+  await second.connect();
+  await second.receive();
+  assert.equal(second.state().conflictQueue[0].cloud.name, 'First change');
+  await first.edit('Later change');
+  await clock.advance(2500);
+  await second.receive();
+  const choose = action => act(async () => assert.equal(await second.state().handleResolveConflict('existing', action), true));
+  await choose('local');
+  assert.equal(second.state().conflictQueue[0].cloud.name, 'Later change');
+  assert.equal(second.state().conflictQueue[0].local.name, 'Offline');
+  await choose('both');
+  await clock.advance(3000);
+  await first.receive();
+  await second.receive();
+  assert.deepEqual(uploads, ['First change', 'Later change', 'Offline (відновлена копія)']);
+  assert.deepEqual(first.state().schedules, second.state().schedules);
+  assert.deepEqual(first.state().schedules, server.schedules);
+  for (const client of [first, second]) {
+    assert.equal(client.state().isDirty, false);
+    assert.deepEqual(client.state().conflictQueue, []);
+  }
 });

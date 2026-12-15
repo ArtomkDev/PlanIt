@@ -1,0 +1,43 @@
+workflows:
+  planit-ios-dev:
+    name: PlanIt iOS Dev Client
+    instance_type: mac_mini_m2
+    max_build_duration: 45
+    environment:
+      xcode: latest
+      node: 22
+      cocoapods: default
+      ios_signing:
+        distribution_type: ad_hoc
+        bundle_identifier: com.artomk.planit
+      groups:
+        - planit_ios_dev
+      vars:
+        PLANIT_BUILD_PLATFORM: ios
+        GOOGLE_SERVICE_INFO_PLIST: ./GoogleService-Info.dev.plist
+        EXPO_PUBLIC_FORCE_TEST_ADS: "true"
+        EXPO_PUBLIC_FIREBASE_PROJECT_ID: planitflow-dev
+    scripts:
+      - name: Restore development Firebase configuration
+        script: |
+          node -e '
+            const fs = require("node:fs");
+            const plist = process.env.PLANIT_DEV_GOOGLE_SERVICE_INFO_BASE64;
+            if (!plist) throw new Error("Missing development Firebase plist in planit_ios_dev");
+            fs.writeFileSync(process.env.GOOGLE_SERVICE_INFO_PLIST, Buffer.from(plist, "base64"));
+          '
+          test "$(/usr/libexec/PlistBuddy -c 'Print PROJECT_ID' "$GOOGLE_SERVICE_INFO_PLIST")" = "planitflow-dev"
+          test "$(/usr/libexec/PlistBuddy -c 'Print BUNDLE_ID' "$GOOGLE_SERVICE_INFO_PLIST")" = "com.artomk.planit"
+      - name: Generate and install iOS project
+        script: |
+          : "${APPLE_TEAM_ID:?Set APPLE_TEAM_ID in the planit_ios_dev group}"
+          npm ci --legacy-peer-deps
+          npm run legal:sync
+          npx --no-install expo prebuild --platform ios --no-install
+          pod install --project-directory=ios
+      - name: Archive signed Dev Client
+        script: |
+          xcode-project use-profiles --project ios/PlanIt.xcodeproj
+          xcode-project build-ipa --workspace ios/PlanIt.xcworkspace --scheme PlanIt --config Debug
+    artifacts:
+      - build/ios/ipa/*.ipa

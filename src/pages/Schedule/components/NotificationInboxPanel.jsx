@@ -29,7 +29,8 @@ import { NOTIFICATION_TYPES } from "../../../config/notificationTypes";
 import { RADIUS, SPACE, TYPE } from "../../../config/uiTokens";
 import { useNotificationDrawer } from "../../../context/NotificationDrawerContext";
 import { useScheduleDate } from "../../../context/ScheduleDateContext";
-import { useScheduleData } from "../../../context/ScheduleProvider";
+import { useTimeFormat } from "../../../context/TimeFormatContext";
+import { useScheduleActions, useScheduleData } from "../../../context/ScheduleProvider";
 import useNotifications from "../../../hooks/useNotifications";
 import useReducedMotionPreference from "../../../hooks/useReducedMotionPreference";
 import AppButton from "../../../components/ui/AppButton";
@@ -39,7 +40,7 @@ import MorphingLoader from "../../../components/ui/MorphingLoader";
 import TabSwitcher from "../../../components/ui/TabSwitcher";
 import { t, getLocale } from "../../../utils/i18n";
 import { triggerHaptic } from "../../../utils/haptics";
-import { formatCalendarDate } from "../../../utils/scheduleTime";
+import { formatCalendarDate, formatMinutesToTime } from "../../../utils/scheduleTime";
 import { getLocalISODate } from "../../../utils/taskLessonLinking";
 
 if (Platform.OS === "android" && UIManager.setLayoutAnimationEnabledExperimental && global._IS_FABRIC !== true) {
@@ -77,9 +78,7 @@ const TYPE_ICONS = {
 };
 
 const LONG_DATE_OPTIONS = { weekday: "long", day: "numeric", month: "long" };
-const SHORT_TIME_OPTIONS = { hour: "2-digit", minute: "2-digit" };
 const dateFormatters = new Map();
-const timeFormatters = new Map();
 
 const getCachedFormatter = (cache, locale, options) => {
   if (!cache.has(locale)) {
@@ -98,12 +97,11 @@ const formatLongDate = (date, locale) => {
   return formatter ? formatter.format(date) : date.toLocaleDateString(locale, LONG_DATE_OPTIONS);
 };
 
-const formatShortTime = (ms, locale) => {
+const formatShortTime = (ms, clock) => {
   if (!ms) return "";
   const date = new Date(ms);
   if (Number.isNaN(date.getTime())) return "";
-  const formatter = getCachedFormatter(timeFormatters, locale, SHORT_TIME_OPTIONS);
-  return formatter ? formatter.format(date) : date.toLocaleTimeString(locale, SHORT_TIME_OPTIONS);
+  return clock.time(formatMinutesToTime(date.getHours() * 60 + date.getMinutes()));
 };
 
 const parseSummaryDate = (value) => {
@@ -143,12 +141,12 @@ const getNotificationKey = (item) => item.id;
 const NotificationSeparator = () => <View style={styles.itemSeparator} />;
 
 // The center states what the notification was about; "in 15 min" would be wrong by the time it is read here.
-const getNotificationContent = (notification, lang, locale) => {
+const getNotificationContent = (notification, lang, locale, clock) => {
   const data = notification.data || {};
   if (notification.type === NOTIFICATION_TYPES.LESSON_REMINDER) {
     return {
       title: data.subject || t("common.class", lang),
-      message: [data.end ? `${data.start}–${data.end}` : data.start, data.location].filter(Boolean).join(" · "),
+      message: [clock.range(data.start, data.end, "–"), data.location, data.scheduleName].filter(Boolean).join(" · "),
     };
   }
   if (notification.type === NOTIFICATION_TYPES.DAILY_SUMMARY) {
@@ -158,7 +156,10 @@ const getNotificationContent = (notification, lang, locale) => {
         count: data.count,
         date: date.charAt(0).toUpperCase() + date.slice(1),
       }) : t("settings.notifications.types.daily_summary.title", lang),
-      message: t("schedule.reminders.summary_body", lang, data),
+      message: [
+        t("schedule.reminders.summary_body", lang, { ...data, start: clock.time(data.start), end: clock.time(data.end) }),
+        data.scheduleName,
+      ].filter(Boolean).join(" · "),
     };
   }
   if (notification.type === NOTIFICATION_TYPES.ACCOUNT_LOGIN) {
@@ -184,16 +185,17 @@ const NotificationCard = React.memo(function NotificationCard({
   onPress,
   onOpenDevices,
 }) {
+  const clock = useTimeFormat();
   const isUnread = !notification.readAt;
   const isAccount = notification.type === NOTIFICATION_TYPES.ACCOUNT_LOGIN;
   const { title, message } = useMemo(
-    () => getNotificationContent(notification, lang, locale),
-    [lang, locale, notification],
+    () => getNotificationContent(notification, lang, locale, clock),
+    [lang, locale, notification, clock],
   );
   const Icon = TYPE_ICONS[notification.type] || Bell;
   const time = useMemo(
-    () => formatShortTime(notification.createdAt, locale),
-    [locale, notification.createdAt],
+    () => formatShortTime(notification.createdAt, clock),
+    [clock, notification.createdAt],
   );
   const handlePress = useCallback(() => onPress(notification), [notification, onPress]);
 
@@ -287,7 +289,8 @@ const NotificationCard = React.memo(function NotificationCard({
 });
 
 export default function NotificationInboxPanel({ backgroundColor, compact = false, onClose }) {
-  const { global, lang } = useScheduleData();
+  const { global, lang, schedules } = useScheduleData();
+  const { setGlobalDraft } = useScheduleActions();
   const navigation = useNavigation();
   const scheduleDate = useScheduleDate();
   const { drawerContentInset } = useNotificationDrawer();
@@ -367,7 +370,7 @@ export default function NotificationInboxPanel({ backgroundColor, compact = fals
     markOneRead,
     openInTabs,
     reduceMotion,
-    scheduleDate,
+    scheduleDate, schedules, setGlobalDraft,
   };
 
   const openDevices = useCallback(() => {
@@ -398,6 +401,10 @@ export default function NotificationInboxPanel({ backgroundColor, compact = fals
       return;
     }
     if (notification.type === NOTIFICATION_TYPES.DAILY_SUMMARY) {
+      const id = notification.data?.scheduleId;
+      if (id && actionStateRef.current.schedules.some(item => item.id === id)) {
+        actionStateRef.current.setGlobalDraft(previous => ({ ...previous, currentScheduleId: id }));
+      }
       navigateToTab("ScheduleTab");
       const date = parseSummaryDate(notification.data?.date);
       if (date) currentScheduleDate?.requestDate(date);

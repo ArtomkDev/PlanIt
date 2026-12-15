@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Platform, StyleSheet, Text, View } from "react-native";
 import { useFocusEffect, useNavigation, usePreventRemove } from "@react-navigation/native";
-import { Bell, BellSlash, CalendarDots, Clock, SignIn, Timer } from "phosphor-react-native";
+import { Bell, BellSlash, CalendarDots, CheckCircle, CircleIcon, Clock, SignIn, Stack, Timer } from "phosphor-react-native";
 
 import SettingsScreenLayout from "../../../layouts/SettingsScreenLayout";
 import { useSettingsPresentation } from "../../../layouts/SettingsPresentationContext";
+import ReminderTimeOptions from "../../../components/ReminderTimeOptions";
 import AppButton from "../../../components/ui/AppButton";
 import AppSwitch from "../../../components/ui/AppSwitch";
 import DateTimePicker from "../../../components/ui/AppDateTimePicker";
@@ -13,6 +14,7 @@ import WebTimePicker from "../../../components/ui/WebTimePicker";
 import TabSwitcher from "../../../components/ui/TabSwitcher";
 import SettingsGroup from "../../../components/ui/SettingsKit/SettingsGroup";
 import SettingsRow from "../../../components/ui/SettingsKit/SettingsRow";
+import { useTimeFormat } from "../../../context/TimeFormatContext";
 import { useScheduleActions, useScheduleData } from "../../../context/ScheduleProvider";
 import useAppTheme from "../../../hooks/useAppTheme";
 import useNotificationAccess from "../../../hooks/useNotificationAccess";
@@ -27,12 +29,14 @@ import { RADIUS, TYPE } from "../../../config/uiTokens";
 import {
   areNotificationPreferencesEqual,
   getDailySummarySettings,
+  getHybridSettings,
+  setHybridSettings,
   isNotificationTypeEnabled,
   setDailySummarySettings,
   setNotificationTypeEnabled,
 } from "../../../utils/notificationPreferences";
-import { normalizeScheduleReminder } from "../../../utils/reminderSettings";
-import { getScheduleDisplayName } from "../../../utils/scheduleDisplay";
+import { getDefaultReminder, normalizeReminder } from "../../../utils/reminderSettings";
+import { formatAutoReminder, formatReminderTime, getScheduleDisplayName } from "../../../utils/scheduleDisplay";
 import { t } from "../../../utils/i18n";
 import { triggerHaptic } from "../../../utils/haptics";
 
@@ -42,10 +46,12 @@ const isAndroid = Platform.OS === "android";
 export default function NotificationsScreen() {
   const navigation = useNavigation();
   const { embedded, dialog, registerUnsavedChanges, warnUnsavedChanges } = useSettingsPresentation();
-  const { user, global, lang, schedule } = useScheduleData();
+  const clock = useTimeFormat();
+  const { user, global, lang, schedule, schedules = [] } = useScheduleData();
   const { setGlobalDraft } = useScheduleActions();
   const { permission, enableNotifications, openSystemSettings } = useNotificationAccess();
   const [androidTimePickerOpen, setAndroidTimePickerOpen] = useState(false);
+  const [defaultTimeOpen, setDefaultTimeOpen] = useState(false);
   // Wide settings dialogs stage edits in the changes bar; phones and narrow screens auto-save immediately.
   const usesChangesBar = !!dialog;
   const [draft, setDraft] = useState(null);
@@ -60,7 +66,11 @@ export default function NotificationsScreen() {
   const summaryEnabled = isNotificationTypeEnabled(preferences, NOTIFICATION_TYPES.DAILY_SUMMARY);
   const loginAlertsEnabled = isNotificationTypeEnabled(preferences, NOTIFICATION_TYPES.ACCOUNT_LOGIN);
   const summary = getDailySummarySettings(preferences);
-  const scheduleReminder = normalizeScheduleReminder(schedule?.reminder);
+  const hybrid = getHybridSettings(preferences);
+  const selectedMode = hybrid.enabled && hybrid.mode === "selected";
+  const selectedIds = new Set(hybrid.scheduleIds);
+  const defaultReminder = getDefaultReminder(preferences);
+  const scheduleReminder = normalizeReminder(schedule?.reminder);
   const blocked = permission?.status === "denied" || permission?.status === "undetermined";
 
   const updatePreferences = useCallback((update) => {
@@ -121,6 +131,25 @@ export default function NotificationsScreen() {
     updatePreferences((current) => setDailySummarySettings(current, patch));
   }, [updatePreferences]);
 
+  const toggleHybrid = () => {
+    triggerHaptic(hybrid.enabled ? "toggleOff" : "toggleOn");
+    updatePreferences(current => setHybridSettings(current, { enabled: !hybrid.enabled }));
+  };
+
+  const changeHybridMode = (mode) => {
+    triggerHaptic("selection");
+    updatePreferences(current => setHybridSettings(current, { mode }));
+  };
+
+  const toggleSchedule = (id) => {
+    updatePreferences(current => {
+      const next = new Set(getHybridSettings(current).scheduleIds);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return setHybridSettings(current, { scheduleIds: [...next] });
+    });
+  };
+
   const openScheduleReminder = useCallback(() => {
     if (!schedule?.id) return;
     navigation.navigate(
@@ -129,21 +158,21 @@ export default function NotificationsScreen() {
     );
   }, [embedded, navigation, schedule?.id]);
 
-  const switchRow = (type, { label, desc, icon, value }) => (
+  const switchRow = (type, { label, desc, icon, value, onToggle = () => toggleType(type, !value) }) => (
     <SettingsRow
       key={type}
       label={label}
       desc={desc}
       icon={icon}
       themeColors={themeColors}
-      onPress={() => toggleType(type, !value)}
+      onPress={onToggle}
       showCaret={false}
       skipHaptic
       accessibilityRole="switch"
       accessibilityState={{ checked: value }}
       rightContentPointerEvents="none"
       rightContent={(
-        <AppSwitch value={value} onValueChange={() => toggleType(type, !value)} themeColors={themeColors} interactive={false} />
+        <AppSwitch value={value} onValueChange={onToggle} themeColors={themeColors} interactive={false} />
       )}
     />
   );
@@ -166,7 +195,6 @@ export default function NotificationsScreen() {
           value={timeStringToDate(summary.time, DEFAULT_DAILY_SUMMARY.time)}
           mode="time"
           display="compact"
-          is24Hour
           accessibilityLabel={t("settings.notifications.summary_time", lang)}
           onChange={(_, selected) => {
             const time = dateToTimeString(selected);
@@ -201,6 +229,54 @@ export default function NotificationsScreen() {
         </View>
       )}
 
+      <SettingsGroup themeColors={themeColors}>
+        {switchRow("hybrid", {
+          label: t("settings.notifications.hybrid_title", lang),
+          desc: t("settings.notifications.hybrid_desc", lang),
+          icon: Stack,
+          value: hybrid.enabled,
+          onToggle: toggleHybrid,
+        })}
+        {hybrid.enabled && (
+          <View style={[styles.segment, isAndroid && { backgroundColor: themeColors.backgroundColor2 }]}>
+            <TabSwitcher
+              tabs={[
+                { id: "all", label: t("settings.notifications.hybrid_all", lang) },
+                { id: "selected", label: t("settings.notifications.hybrid_selected", lang) },
+              ]}
+              activeTab={hybrid.mode}
+              onTabPress={changeHybridMode}
+              themeColors={themeColors}
+              containerBackgroundColor={themeColors.backgroundColor}
+              containerBorderColor={themeColors.borderColor}
+            />
+          </View>
+        )}
+        {selectedMode && schedules.map(item => {
+          const checked = selectedIds.has(item.id);
+          const Indicator = checked ? CheckCircle : CircleIcon;
+          const hint = item.id === schedule?.id ? t("settings.notifications.hybrid_active", lang) : undefined;
+          return (
+            <SettingsRow
+              key={item.id}
+              label={getScheduleDisplayName(item, lang)}
+              desc={hint}
+              accessibilityHint={hint}
+              themeColors={themeColors}
+              onPress={() => toggleSchedule(item.id)}
+              accessibilityRole="checkbox"
+              accessibilityState={{ checked }}
+              showCaret={false}
+              rightContentPointerEvents="none"
+              rightContent={(
+                <Indicator size={24} weight={checked ? "fill" : "regular"}
+                  color={checked ? themeColors.accentColor : themeColors.textColor2} />
+              )}
+            />
+          );
+        })}
+      </SettingsGroup>
+
       <SettingsGroup title={t("settings.notifications.classes_section", lang)} themeColors={themeColors}>
         {switchRow(NOTIFICATION_TYPES.LESSON_REMINDER, {
           label: t("settings.notifications.types.lesson_reminder.title", lang),
@@ -208,18 +284,43 @@ export default function NotificationsScreen() {
           icon: Bell,
           value: remindersEnabled,
         })}
+        <SettingsRow
+          label={t("settings.notifications.default_reminder_time", lang)}
+          desc={t("settings.notifications.default_reminder_hint", lang)}
+          value={formatReminderTime(defaultReminder, lang)}
+          icon={Clock}
+          themeColors={themeColors}
+          onPress={() => setDefaultTimeOpen(open => !open)}
+          accessibilityState={{ expanded: defaultTimeOpen }}
+        />
+        {defaultTimeOpen && (
+          <ReminderTimeOptions
+            reminder={defaultReminder}
+            onChange={({ minutesBefore }) => updatePreferences(current => ({
+              ...current, defaultReminderMinutes: minutesBefore,
+            }))}
+            themeColors={themeColors}
+            lang={lang}
+          />
+        )}
         {remindersEnabled && schedule?.id && (
           <SettingsRow
             label={t("settings.notifications.reminder_time", lang)}
             desc={t("settings.notifications.reminder_time_schedule", lang, { name: getScheduleDisplayName(schedule, lang) })}
-            value={scheduleReminder.enabled
-              ? t("schedule.reminders.before_minutes", lang, { minutes: scheduleReminder.minutesBefore })
-              : t("schedule.reminders.off", lang)}
+            value={scheduleReminder ? formatReminderTime(scheduleReminder, lang) : formatAutoReminder(defaultReminder, lang)}
             icon={Timer}
             themeColors={themeColors}
             onPress={openScheduleReminder}
           />
         )}
+        {!isWeb && switchRow(NOTIFICATION_TYPES.LIVE_CLASS, {
+          label: t("settings.notifications.types.live_class.title", lang),
+          desc: t(Platform.OS === "ios" && parseInt(Platform.Version, 10) >= 26
+            ? "settings.notifications.types.live_class.scheduled_desc"
+            : "settings.notifications.types.live_class.desc", lang),
+          icon: Timer,
+          value: isNotificationTypeEnabled(preferences, NOTIFICATION_TYPES.LIVE_CLASS),
+        })}
         {switchRow(NOTIFICATION_TYPES.DAILY_SUMMARY, {
           label: t("settings.notifications.types.daily_summary.title", lang),
           desc: t("settings.notifications.types.daily_summary.desc", lang),
@@ -227,7 +328,7 @@ export default function NotificationsScreen() {
           value: summaryEnabled,
         })}
         {summaryEnabled && (
-          <View style={[styles.summaryDay, isAndroid && { backgroundColor: themeColors.backgroundColor2 }]}>
+          <View style={[styles.segment, isAndroid && { backgroundColor: themeColors.backgroundColor2 }]}>
             <TabSwitcher
               tabs={[
                 { id: DAILY_SUMMARY_DAYS.TODAY, label: t("settings.notifications.summary_today", lang) },
@@ -247,7 +348,7 @@ export default function NotificationsScreen() {
         {summaryEnabled && (
           <SettingsRow
             label={t("settings.notifications.summary_time", lang)}
-            value={Platform.OS === "android" ? summary.time : undefined}
+            value={Platform.OS === "android" ? clock.time(summary.time) : undefined}
             icon={Clock}
             themeColors={themeColors}
             showCaret={false}
@@ -259,7 +360,7 @@ export default function NotificationsScreen() {
 
       {!isWeb && schedule && (remindersEnabled || summaryEnabled) && (
         <Text style={[styles.footnote, styles.localFootnote, { color: themeColors.textColor2 }]}>
-          {t("settings.notifications.local_scope_hint", lang)}{" "}
+          {!hybrid.enabled && t("settings.notifications.local_scope_hint", lang) + " "}
           {t("settings.notifications.local_limit_hint", lang, { count: MAX_LOCAL_NOTIFICATIONS })}{" "}
           {t("settings.notifications.local_refresh_hint", lang, { count: LOCAL_NOTIFICATION_HORIZON_DAYS })}
         </Text>
@@ -286,7 +387,6 @@ export default function NotificationsScreen() {
         <DateTimePicker
           value={timeStringToDate(summary.time, DEFAULT_DAILY_SUMMARY.time)}
           mode="time"
-          is24Hour
           onChange={(event, selected) => {
             setAndroidTimePickerOpen(false);
             const time = dateToTimeString(selected);
@@ -326,7 +426,7 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     marginTop: 4,
   },
-  summaryDay: {
+  segment: {
     paddingHorizontal: 16,
     paddingVertical: 8,
     borderRadius: isAndroid ? 12 : 0,

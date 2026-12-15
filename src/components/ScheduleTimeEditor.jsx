@@ -11,6 +11,7 @@ import SettingsGroup from './ui/SettingsKit/SettingsGroup';
 import SettingsRow from './ui/SettingsKit/SettingsRow';
 import TabSwitcher from './ui/TabSwitcher';
 import { CONTROL_HEIGHT, RADIUS } from '../config/uiTokens';
+import { useTimeFormat } from '../context/TimeFormatContext';
 import { t } from '../utils/i18n';
 import { appendScheduleSlot, createScheduleTimingDraft, describeScheduleSlots, formatMinutesToTime, MAX_LESSON_SLOTS, parseTimeToMinutes, updateScheduleSlotTime } from '../utils/scheduleTime';
 import { triggerHaptic } from '../utils/haptics';
@@ -32,6 +33,7 @@ const isInRange = (number, minimum) => String(number ?? '').trim() !== '' && Num
 export default function ScheduleTimeEditor({
   value, onChange, themeColors, lang, mode = 'light', title, slotLessons = {}, confirm, active = true, slotNumber, section = 'all',
 }) {
+  const clock = useTimeFormat();
   const [bulkExpanded, setBulkExpanded] = useState(false);
   const [picker, setPicker] = useState(null);
   const [timeError, setTimeError] = useState(null);
@@ -42,7 +44,7 @@ export default function ScheduleTimeEditor({
   const layout = fieldsValid ? described : described.map(({ number }) => ({ number, start: null, end: null, overflow: false }));
   const count = layout.length;
   const singleSlot = Number.isInteger(slotNumber);
-  const oneLine = listWidth >= ONE_LINE_WIDTH;
+  const oneLine = listWidth >= ONE_LINE_WIDTH + (clock.is24Hour ? 0 : 60);
   const overflow = layout.filter((slot) => slot.overflow);
   const fittingCount = count - overflow.length;
   const canTrim = !singleSlot && overflow.length > 0 && fittingCount >= 1;
@@ -54,7 +56,8 @@ export default function ScheduleTimeEditor({
   const isDefault = value.start_time === defaults.start_time
     && value.slotDurations.map(Number).join() === defaults.slotDurations.join()
     && value.breaks.map(Number).join() === defaults.breaks.join();
-  const copy = (key, params) => t(`settings.schedule_editor.timing.${key}`, lang, params);
+  const limit = clock.time('23:59');
+  const copy = (key, params) => t(`settings.schedule_editor.timing.${key}`, lang, { limit, ...params });
   const minutes = t('schedule.main_screen.minutes', lang);
   const nextDay = copy('next_day');
   const errorColor = themeColors.dangerColor;
@@ -92,7 +95,7 @@ export default function ScheduleTimeEditor({
     const previous = layout[index - 1];
     if (field === 'end' && slot?.start && slot.startMinutes < DAY_MINUTES && picked <= slot.startMinutes) return copy('end_before_start');
     if (field === 'start' && previous?.end && previous.endMinutes < DAY_MINUTES && picked < previous.endMinutes) {
-      return copy('start_before_previous', { time: previous.end });
+      return copy('start_before_previous', { time: clock.time(previous.end) });
     }
     return copy('time_overflow');
   };
@@ -187,7 +190,7 @@ export default function ScheduleTimeEditor({
     const date = timeStringToDate(picker.time);
     if (Platform.OS === 'android') return (
       <DateTimePicker
-        value={date} mode="time" is24Hour
+        value={date} mode="time"
         positiveButton={{ textColor: themeColors.accentColor }}
         negativeButton={{ textColor: themeColors.textColor2 }}
         onChange={(event, selected) => {
@@ -199,7 +202,7 @@ export default function ScheduleTimeEditor({
     );
     return (
       <View style={[styles.picker, header && styles.inset]}>
-        <DateTimePicker value={date} mode="time" is24Hour display="spinner"
+        <DateTimePicker value={date} mode="time" display="spinner"
           themeVariant={mode === 'dark' || mode === 'oled' ? 'dark' : 'light'}
           textColor={themeColors.textColor} style={styles.iosPicker}
           onChange={(_, selected) => {
@@ -217,7 +220,7 @@ export default function ScheduleTimeEditor({
   const timed = layout.filter((slot) => slot.start);
   const complete = timed.length === count && count > 0;
   const lastEnd = timed.at(-1)?.endMinutes;
-  const rangeText = complete ? `${timed[0].start}–${timed.at(-1).end}${lastEnd >= DAY_MINUTES ? ` ${nextDay}` : ''}` : '—';
+  const rangeText = complete ? `${clock.range(timed[0].start, timed.at(-1).end, '–')}${lastEnd >= DAY_MINUTES ? ` ${nextDay}` : ''}` : '—';
 
   const renderTimeline = () => {
     if (!timed.length) return null;
@@ -241,9 +244,9 @@ export default function ScheduleTimeEditor({
           {pastMidnight && <View style={[styles.midnight, { left: position(DAY_MINUTES), backgroundColor: errorColor }]} />}
         </View>
         <View style={styles.trackLabels}>
-          <Text style={[styles.trackLabel, { color: themeColors.textColor2 }]}>{formatMinutesToTime(from)}</Text>
+          <Text style={[styles.trackLabel, { color: themeColors.textColor2 }]}>{clock.time(formatMinutesToTime(from))}</Text>
           <Text style={[styles.trackLabel, { color: pastMidnight ? errorColor : themeColors.textColor2 }]}>
-            {to === DAY_MINUTES ? '24:00' : formatMinutesToTime(to)}{to > DAY_MINUTES ? ` ${nextDay}` : ''}
+            {to === DAY_MINUTES && clock.is24Hour ? '24:00' : clock.time(formatMinutesToTime(to))}{to > DAY_MINUTES ? ` ${nextDay}` : ''}
           </Text>
         </View>
       </View>
@@ -285,7 +288,8 @@ export default function ScheduleTimeEditor({
     const times = (
       <View style={styles.times}>
         {['start', 'end'].map((field) => {
-          const shown = slot[field] ? `${slot[field]}${slot[`${field}Minutes`] >= DAY_MINUTES ? ` ${nextDay}` : ''}` : '—';
+          const time = clock.time(slot[field]);
+          const shown = time ? `${time}${slot[`${field}Minutes`] >= DAY_MINUTES ? ` ${nextDay}` : ''}` : '—';
           const open = picker?.index === index && picker.field === field && !picker.header;
           const button = (onPress, expanded) => (
             <TouchableOpacity accessibilityRole="button"
@@ -296,7 +300,7 @@ export default function ScheduleTimeEditor({
                 backgroundColor: themeColors.backgroundColor, opacity: slot.start ? 1 : 0.5,
               }]}
               onPress={onPress} activeOpacity={0.7}>
-              <Text style={[styles.time, { color: outside ? errorColor : themeColors.textColor }]}>{slot[field] || '—'}</Text>
+              <Text style={[styles.time, { color: outside ? errorColor : themeColors.textColor }]}>{time || '—'}</Text>
               {slot[`${field}Minutes`] >= DAY_MINUTES && <Text style={[styles.nextDay, { color: errorColor }]}>{nextDay}</Text>}
             </TouchableOpacity>
           );
@@ -362,7 +366,7 @@ export default function ScheduleTimeEditor({
       <View style={[styles.connector, { backgroundColor: themeColors.borderColor }]} />
       <View style={styles.breakText}>
         <Text style={[styles.breakLabel, { color: themeColors.textColor2 }]}>{t('schedule.day_schedule.break', lang)}</Text>
-        <Text style={[styles.meta, { color: themeColors.textColor2 }]}>{slot.end || '—'} → {layout[index + 1]?.start || '—'}</Text>
+        <Text style={[styles.meta, { color: themeColors.textColor2 }]}>{clock.time(slot.end) || '—'} → {clock.time(layout[index + 1]?.start) || '—'}</Text>
       </View>
       {stepper({ label: copy('break_after', { number: slot.number }), number: value.breaks[index], minimum: 0, onSet: (text) => setBreak(text, index) })}
     </View>
@@ -372,7 +376,7 @@ export default function ScheduleTimeEditor({
 
   const startLabel = t('settings.menu.start_time.title', lang);
   const startRow = (onPress, expanded) => (
-    <SettingsRow label={startLabel} value={value.start_time} icon={Clock} themeColors={themeColors}
+    <SettingsRow label={startLabel} value={clock.time(value.start_time)} icon={Clock} themeColors={themeColors}
       onPress={onPress} accessibilityState={expanded === undefined ? undefined : { expanded }} />
   );
   return (
@@ -433,14 +437,14 @@ export default function ScheduleTimeEditor({
       </View>
       {!singleSlot && (
         <TouchableOpacity accessibilityRole="button" accessibilityLabel={copy('add')}
-          accessibilityHint={nextSlot ? `${nextSlot.start}–${nextSlot.end}` : undefined}
+          accessibilityHint={nextSlot ? clock.range(nextSlot.start, nextSlot.end, '–') : undefined}
           disabled={!nextSlot} accessibilityState={{ disabled: !nextSlot }} aria-disabled={!nextSlot} onPress={addSlot} activeOpacity={0.7}
           style={[styles.addSlot, { borderColor: nextSlot ? themeColors.accentColor : themeColors.borderColor }]}>
           <Plus size={20} color={nextSlot ? themeColors.accentTextColor : themeColors.textColor2} />
           <View style={styles.addText}>
             <Text style={[styles.label, { color: nextSlot ? themeColors.accentTextColor : themeColors.textColor2 }]}>{copy('add')}</Text>
             <Text style={[styles.meta, { color: themeColors.textColor2 }]}>
-              {nextSlot ? `${nextSlot.start}–${nextSlot.end}` : count >= MAX_LESSON_SLOTS ? copy('add_limit', { count: MAX_LESSON_SLOTS }) : copy('add_no_room')}
+              {nextSlot ? clock.range(nextSlot.start, nextSlot.end, '–') : count >= MAX_LESSON_SLOTS ? copy('add_limit', { count: MAX_LESSON_SLOTS }) : copy('add_no_room')}
             </Text>
           </View>
         </TouchableOpacity>

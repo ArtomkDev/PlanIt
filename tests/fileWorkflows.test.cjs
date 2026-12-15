@@ -1268,6 +1268,20 @@ test('export follows schedule timing, sorting, all cycle weeks, and empty instan
   assert.equal(exportsUtil.buildScheduleExport(schedule(), 'uk', { showEmptyDays: true }).weeks[0].days[6].lessons.length, 0);
 });
 
+test('12-hour exports preserve chronological rows and numeric spreadsheet times', async () => {
+  const input = schedule();
+  input.schedule[0].week1.push({ subjectId: 's', timeMode: 'custom', startTime: '13:30', endTime: '14:45' });
+  const model = exportsUtil.buildScheduleExport(input, 'uk', { is24Hour: false });
+  const rows = exportsUtil.getScheduleExportRows(model.weeks[0]);
+  assert.deepEqual(rows.map(row => row.start), ['07:00', '09:25', '13:30']);
+  assert.match(exportsUtil.scheduleExportToText(model), /1:30 PM – 2:45 PM/);
+  assert.match(exportsUtil.scheduleExportToHtml(model), /1:30 PM<br><span>2:45 PM/);
+  assert.match(exportsUtil.scheduleExportToCsv(model), /"1:30 PM","2:45 PM"/);
+  const workbook = await JSZip.loadAsync(await spreadsheetUtil.createScheduleSpreadsheet(model), { base64: true });
+  assert.match(await workbook.file('xl/styles.xml').async('string'), /formatCode="h:mm AM\/PM"/);
+  assert.match(await workbook.file('xl/worksheets/sheet1.xml').async('string'), /<v>0\.5625<\/v>/);
+});
+
 test('new schedules without a lesson grid export as empty cycle weeks', () => {
   for (const grid of [undefined, null, []]) {
     const input = { id: 'new-schedule', name: 'Без назви', repeat: 2, schedule: grid };
@@ -2472,6 +2486,7 @@ test('browser backup download restores the schedule and tasks through the normal
   assert.match(downloads[0].name, /[.]json$/);
   assert.equal(downloads[0].blob.type, 'application/json');
   const restored = validation.sanitizeImportedSchedule(JSON.parse(await downloads[0].blob.text()));
+  assert.equal(Object.hasOwn(restored, 'reminder'), false, 'Auto stays linked to the receiving account’s default');
   assert.equal(restored.name, input.name);
   assert.equal(restored.repeat, input.repeat);
   assert.equal(restored.tasks.filter(task => !task.completed).length, input.tasks.filter(task => !task.completed && !task.isDeleted && task.text.trim()).length);

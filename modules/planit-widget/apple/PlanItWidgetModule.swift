@@ -13,6 +13,19 @@ private let accessQuery: [String: Any] = [
     kSecAttrAccount as String: "access.v1",
 ]
 
+func classPushAccess(scope: String) -> (url: URL, uid: String, deviceId: String, token: String)? {
+    var query = accessQuery
+    query[kSecReturnData as String] = true
+    var result: CFTypeRef?
+    guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
+          let data = result as? Data,
+          let saved = try? JSONDecoder().decode([String: String].self, from: data),
+          saved["scope"] == scope, let uid = saved["uid"], let device = saved["deviceId"],
+          let token = saved["token"], let project = saved["projectId"],
+          let url = URL(string: "https://europe-west1-\(project).cloudfunctions.net/iosWidgetCloud") else { return nil }
+    return (url, uid, device, token)
+}
+
 private func digest(_ value: String) -> String {
     SHA256.hash(data: Data(value.utf8)).map { String(format: "%02x", $0) }.joined()
 }
@@ -61,6 +74,19 @@ public class PlanItWidgetModule: Module {
     public func definition() -> ModuleDefinition {
         Name("PlanItWidget")
 
+        AsyncFunction("syncLiveClasses") { (json: String?) async throws -> String? in
+            let scheduled = try await ClassActivityScheduler.shared.sync(json)
+            if #available(iOS 17.2, *) { await ClassActivityPush.shared.publish() }
+            return scheduled
+        }
+
+        AsyncFunction("configureClassPush") { (scope: String, id: String, lang: String, clock: Bool, enabled: Bool) async in
+            if #available(iOS 17.2, *) {
+                await ClassActivityPush.shared.configure(scope: scope, scheduleId: id, lang: lang,
+                                                         is24Hour: clock, enabled: enabled)
+            }
+        }
+
         AsyncFunction("shouldShowScheduleTip") { () async throws -> Bool in
             guard !UserDefaults.standard.bool(forKey: tipKey) else { return false }
             let widgets: [WidgetInfo] = try await withCheckedThrowingContinuation { continuation in
@@ -84,10 +110,12 @@ public class PlanItWidgetModule: Module {
         Function("accessReady") { (scope: String) in
             UserDefaults(suiteName: group)?.removeObject(forKey: "widget.remote.revoked." + scope)
             UserDefaults(suiteName: group)?.set(true, forKey: "widget.remote.ready." + scope)
+            if #available(iOS 17.2, *) { Task { @MainActor in ClassActivityPush.shared.publish(force: true) } }
             WidgetCenter.shared.reloadTimelines(ofKind: "PlanItAgenda")
         }
 
         Function("clearAccess") {
+            if #available(iOS 17.2, *) { Task { @MainActor in ClassActivityPush.shared.clear() } }
             SecItemDelete(accessQuery as CFDictionary)
             clearCache()
         }

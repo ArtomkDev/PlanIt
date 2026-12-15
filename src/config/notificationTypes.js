@@ -1,6 +1,7 @@
 export const NOTIFICATION_TYPES = Object.freeze({
   ACCOUNT_LOGIN: "account_login",
   LESSON_REMINDER: "lesson_reminder",
+  LIVE_CLASS: "live_class",
   DAILY_SUMMARY: "daily_summary",
 });
 
@@ -11,16 +12,28 @@ export const NOTIFICATION_TYPE_CONFIG = Object.freeze({
     defaultEnabled: true,
     local: true,
     channel: {
-      id: "lesson-reminders",
+      id: "lesson-reminders-planit",
+      legacyId: "lesson-reminders",
       nameKey: "settings.notifications.types.lesson_reminder.title",
       importance: "HIGH",
     },
   },
-  [NOTIFICATION_TYPES.DAILY_SUMMARY]: {
-    defaultEnabled: false,
+  [NOTIFICATION_TYPES.LIVE_CLASS]: {
+    defaultEnabled: true,
     local: true,
     channel: {
-      id: "daily-summary",
+      id: "live-class",
+      nameKey: "settings.notifications.types.live_class.title",
+      importance: "LOW",
+      silent: true,
+    },
+  },
+  [NOTIFICATION_TYPES.DAILY_SUMMARY]: {
+    defaultEnabled: true,
+    local: true,
+    channel: {
+      id: "daily-summary-planit",
+      legacyId: "daily-summary",
       nameKey: "settings.notifications.types.daily_summary.title",
       importance: "DEFAULT",
     },

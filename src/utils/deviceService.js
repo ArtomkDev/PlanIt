@@ -313,6 +313,28 @@ export async function registerDevice(userId, options = {}) {
   }
 }
 
+let lastScheduleSubscription;
+
+export async function syncScheduleSubscription(userId, subscription) {
+  const user = auth.currentUser;
+  if (!user?.emailVerified || user.uid !== userId || user === signingOutUser || isAccountBeingDeleted) return;
+  const key = JSON.stringify(subscription);
+  const deviceId = await getDeviceId();
+  if (auth.currentUser !== user || user === signingOutUser || isAccountBeingDeleted) return;
+  if (lastScheduleSubscription?.user === user && lastScheduleSubscription.key === key) {
+    return lastScheduleSubscription.request;
+  }
+  const ref = doc(db, 'users', userId, 'devices', deviceId);
+  const request = updateDoc(ref, { scheduleSync: subscription });
+  lastScheduleSubscription = { user, key, request };
+  try {
+    await request;
+  } catch (error) {
+    if (lastScheduleSubscription?.request === request) lastScheduleSubscription = null;
+    throw error;
+  }
+}
+
 export async function syncWidgetPushRegistration(userId, scheduleId, token) {
   if (Platform.OS !== 'android' || auth.currentUser?.uid !== userId) return;
   const deviceId = await getDeviceId();

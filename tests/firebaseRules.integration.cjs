@@ -60,9 +60,23 @@ test('widget push metadata stays private and cannot revive a revoked installatio
     lastIpAddress: '192.0.2.1', lastIpUpdatedAt: now, lastLoginNotificationAt: now,
   };
   await assertSucceeds(setDoc(doc(db, location), registration));
+  const scheduleSync = { scheduleId: 'schedule', version: 1, settingsVersion: 3, lessons: true, live: false, summary: true };
+  await assertSucceeds(updateDoc(doc(db, location), { scheduleSync }));
+  await assertSucceeds(updateDoc(doc(db, location), { scheduleSync: {
+    ...scheduleSync, versions: { schedule: 1, another: 3 }, allSchedules: false,
+  } }));
+  for (const invalid of [{ scheduleId: 'other/path' }, { version: -1 }, { versions: {} }, { allSchedules: true },
+    { versions: [], allSchedules: true }, { summary: 'true' }, { extra: 'data' }]) {
+    await assertFails(updateDoc(doc(db, location), { scheduleSync: { ...scheduleSync, ...invalid } }));
+  }
+  await assertSucceeds(updateDoc(doc(db, location), { scheduleSync: null }));
+  const pending = doc(db, 'users/owner/_internalScheduleSync/pending');
+  await assertFails(setDoc(pending, { changes: [] }));
+  await assertFails(getDoc(pending));
   const other = context('other').firestore();
   await assertFails(getDoc(doc(other, location)));
   await assertFails(updateDoc(doc(other, location), { widgetPushToken: 'stolen' }));
+  await assertFails(updateDoc(doc(other, location), { scheduleSync }));
   await assertFails(updateDoc(doc(db, location), { widgetPushToken: 'x'.repeat(4097) }));
   await assertFails(updateDoc(doc(db, location), { lastSyncTime: now }));
   await assertSucceeds(updateDoc(doc(db, location), { lastSyncTime: serverTimestamp() }));

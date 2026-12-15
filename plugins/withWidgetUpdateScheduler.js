@@ -197,6 +197,15 @@ public final class WidgetUpdateScheduler {
         long triggerAtMillis = Math.max(requestedAtMillis, System.currentTimeMillis() + 1_000L);
         alarmManager.cancel(pendingIntent);
 
+        scheduleBoundary(alarmManager, pendingIntent, triggerAtMillis);
+
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putLong(KEY_PREFIX + widgetName, triggerAtMillis)
+            .apply();
+    }
+
+    static void scheduleBoundary(AlarmManager alarmManager, PendingIntent pendingIntent, long triggerAtMillis) {
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
                 && (Build.VERSION.SDK_INT < Build.VERSION_CODES.S
@@ -226,11 +235,6 @@ public final class WidgetUpdateScheduler {
                 alarmManager.set(AlarmManager.RTC_WAKEUP, triggerAtMillis, pendingIntent);
             }
         }
-
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit()
-            .putLong(KEY_PREFIX + widgetName, triggerAtMillis)
-            .apply();
     }
 
     public static synchronized void cancel(Context context, String widgetName) {
@@ -384,6 +388,13 @@ const withWidgetUpdateScheduler = (config) => {
       if (!receiver) {
         throw new Error('Unable to find ScheduleWidget receiver in AndroidManifest.xml');
       }
+      const liveReceiver = `${packageName}.widget.LiveClassReceiver`;
+      if (!application.receiver.some((entry) => entry.$?.['android:name'] === liveReceiver)) {
+        application.receiver.push({
+          $: { 'android:name': liveReceiver, 'android:exported': 'false' },
+          'intent-filter': [{ action: SYSTEM_REFRESH_ACTIONS.map((name) => ({ $: { 'android:name': name } })) }],
+        });
+      }
       receiver['intent-filter'] = receiver['intent-filter'] || [{ action: [] }];
       const intentFilter = receiver['intent-filter'][0];
       intentFilter.action = intentFilter.action || [];
@@ -435,7 +446,7 @@ const withWidgetUpdateScheduler = (config) => {
     fs.writeFileSync(path.join(sourceDir, 'WidgetUpdateSchedulerModule.java'), moduleSource(packageName));
     fs.writeFileSync(path.join(sourceDir, 'WidgetUpdateSchedulerPackage.java'), packageSource(packageName));
     const widgetSourceDir = path.join(__dirname, 'android-widget');
-    for (const file of ['ScheduleWidgetModule.java', 'ScheduleWidgetRenderer.java', 'ScheduleWidgetListService.java', 'ScheduleWidgetSyncWorker.java']) {
+    for (const file of ['LiveClassReceiver.java', 'ScheduleWidgetModule.java', 'ScheduleWidgetRenderer.java', 'ScheduleWidgetListService.java', 'ScheduleWidgetSyncWorker.java']) {
       const source = fs.readFileSync(path.join(widgetSourceDir, file), 'utf8')
         .replaceAll('__PACKAGE__', packageName);
       fs.writeFileSync(path.join(sourceDir, file), source);

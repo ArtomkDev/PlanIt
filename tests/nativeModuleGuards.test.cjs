@@ -148,9 +148,12 @@ const loadNotificationService = ({ isExpoGo = true } = {}) => {
       LOCAL_NOTIFICATION_TYPES: ['lesson_reminder', 'daily_summary'],
       DAILY_SUMMARY_DAYS: { TODAY: 'today', TOMORROW: 'tomorrow' },
     }],
-    ['../utils/notificationPreferences', { isNotificationTypeEnabled: () => true, getDailySummarySettings: () => ({ time: '20:00', day: 'tomorrow' }) }],
+    ['../utils/notificationPreferences', {
+      isNotificationTypeEnabled: () => true, getDailySummarySettings: () => ({ time: '20:00', day: 'tomorrow' }),
+      getHybridSettings: () => ({ enabled: false }), getNotificationSchedules: schedule => [schedule],
+    }],
     ['../utils/scheduleDisplay', {}],
-    ['../widgets/widgetLinking', {}],
+    ['./lessonReminder', {}],
   ]);
 
   const originalRequire = testModule.require.bind(testModule);
@@ -235,6 +238,7 @@ test('widget invalidations stay silent while ordinary notifications retain their
   const { notificationHandlers } = loadNotificationService({ isExpoGo: false });
   const handle = notificationHandlers[0].handleNotification;
   const silent = await handle({ request: { content: { data: { type: 'widget_schedule_changed' } } } });
+  assert.deepEqual(await handle({ request: { content: { data: { type: 'schedule_sync' } } } }), silent);
   assert.equal(silent.shouldShowBanner, false);
   assert.equal(silent.shouldShowList, false);
   assert.equal(silent.shouldPlaySound, false);

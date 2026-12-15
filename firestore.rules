@@ -120,6 +120,18 @@ service cloud.firestore {
         || (data.status == "active" && next == request.time);
     }
 
+    function validScheduleSync(sync) {
+      return sync == null || (sync is map
+        && sync.keys().hasOnly(["scheduleId", "version", "settingsVersion", "lessons", "live", "summary", "versions", "allSchedules"])
+        && ((!hasField(sync, "versions") && !hasField(sync, "allSchedules"))
+          || (sync.allSchedules is bool && sync.versions is map))
+        && sync.scheduleId is string && sync.scheduleId.size() > 0 && sync.scheduleId.size() <= 128
+        && !sync.scheduleId.matches(".*[/].*")
+        && sync.version is int && sync.version >= 0
+        && sync.settingsVersion is int && sync.settingsVersion >= 0
+        && sync.lessons is bool && sync.live is bool && sync.summary is bool);
+    }
+
     function validDeviceDocument(data) {
       return data.keys().hasAll(["status"])
         && data.keys().hasOnly([
@@ -138,6 +150,7 @@ service cloud.firestore {
           "expoPushToken",
           "widgetPushToken",
           "widgetScheduleId",
+          "scheduleSync",
           "pushPermissionStatus",
           "pushTokenPlatform",
           "language",
@@ -155,6 +168,7 @@ service cloud.firestore {
         && optionalNullableStringWithMax(data, "expoPushToken", 256)
         && optionalNullableStringWithMax(data, "widgetPushToken", 4096)
         && optionalNullableStringWithMax(data, "widgetScheduleId", 128)
+        && validScheduleSync(data.get("scheduleSync", null))
         && optionalNullableStringWithMax(data, "pushPermissionStatus", 80)
         && optionalNullableStringWithMax(data, "pushTokenPlatform", 40)
         && (!hasField(data, "language") || data.language in ["uk", "en"])

@@ -28,6 +28,26 @@ const { t, normalizeLanguage, getLocale, formatText } = compile('src/utils/i18n.
   '../locales/uk.js': uk, '../locales/en.js': en,
 });
 
+test('time formatting respects the device clock, falls back to the browser and preserves every minute', () => {
+  const { getTimeFormat, resolve24Hour } = compile('src/utils/timeFormat.js');
+  const browser = new Intl.DateTimeFormat(undefined, { hour: 'numeric' }).resolvedOptions();
+  assert.equal(resolve24Hour(undefined, null), !browser.hour12);
+  assert.equal(resolve24Hour(false, true), false);
+  assert.equal(resolve24Hour(true, false), true);
+  const twelve = getTimeFormat(false);
+  const twentyFour = getTimeFormat(true);
+  assert.equal(twelve.range('00:00', '12:00'), '12:00 AM – 12:00 PM');
+  assert.equal(twelve.range('11:59', '13:01'), '11:59 AM – 1:01 PM');
+  assert.equal(twelve.time('23:59'), '11:59 PM');
+  assert.equal(twelve.fromInput('00:00', false), null);
+  assert.equal(twelve.fromInput('13:00', true), null);
+  for (let minute = 0; minute < 1440; minute++) {
+    const value = [Math.floor(minute / 60), minute % 60].map(n => String(n).padStart(2, '0')).join(':');
+    assert.equal(twentyFour.time(value), value);
+    assert.equal(twelve.fromInput(twelve.input(value), minute >= 720), value);
+  }
+});
+
 test('normalizes regional language tags and unsupported languages', () => {
   assert.equal(normalizeLanguage(' UK_ua '), 'uk');
   assert.equal(normalizeLanguage('en-GB'), 'en');

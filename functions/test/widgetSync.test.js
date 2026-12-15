@@ -8,13 +8,12 @@ const source = fs.readFileSync(new URL('../src/widgetSync.js', import.meta.url),
 
 const timestamp = ms => ({ toMillis: () => ms });
 
-const loadTrigger = ({ devices = [], responses, deleting = false, rotateToken = false, supportSelect = false,
+const loadTrigger = ({ devices = [], responses, deleting = false, rotateToken = false,
   now = Date.now(), checkpoint: initialCheckpoint } = {}) => {
-  let handler, options;
+  let handler;
   const sent = [];
   const cleared = [];
   const cleanupBatches = [];
-  const selectedFields = [];
   let checkpoint = initialCheckpoint;
   let checkpointWrites = 0;
   let messagingCalls = 0;
@@ -22,14 +21,6 @@ const loadTrigger = ({ devices = [], responses, deleting = false, rotateToken = 
   const snapshots = devices.map((device, index) => ({
     id: `device-${index}`, ref: `device-${index}`, data: () => device,
   }));
-  const project = (device, fields) => {
-    if (!fields) return device;
-    const projected = {};
-    for (const field of fields) {
-      if (Object.hasOwn(device, field)) projected[field] = device[field];
-    }
-    return projected;
-  };
   const deletedAccountRef = { get: async () => ({ exists: deleting }) };
   const checkpointRef = { get: async () => {
     const data = checkpoint;
@@ -44,23 +35,6 @@ const loadTrigger = ({ devices = [], responses, deleting = false, rotateToken = 
       assert.equal(path, 'users/user-1/_internalWidgetSync/schedule-1');
       return checkpointRef;
     },
-    collection: path => ({ where: (field, operator, value) => {
-      assert.equal(path, 'users/user-1/devices');
-      assert.deepEqual([field, operator, value], ['status', '==', 'active']);
-      const execute = async (fields = null) => ({
-        docs: snapshots
-          .filter(snapshot => snapshot.data().status === 'active')
-          .map(snapshot => ({ ...snapshot, data: () => project(snapshot.data(), fields) })),
-      });
-      const query = { get: () => execute() };
-      if (supportSelect) {
-        query.select = (...fields) => {
-          selectedFields.push(fields);
-          return { get: () => execute(fields) };
-        };
-      }
-      return query;
-    } }),
     runTransaction(callback) {
       const run = transactionQueue.then(() => callback({
         get,
@@ -106,20 +80,18 @@ const loadTrigger = ({ devices = [], responses, deleting = false, rotateToken = 
     },
     FieldValue: { delete: () => 'deleted' },
     Timestamp: { fromMillis: timestamp },
-    onDocumentWritten: (config, callback) => { options = config; handler = callback; },
   });
-  vm.runInContext(source.replace(/^import .*;\r?\n/gm, '').replace(/^export /gm, ''), context);
+  handler = vm.runInContext(source.replace(/^import .*;\r?\n/gm, '').replace(/^export /gm, '') + '\ndeliverAndroidWidgets', context);
   return {
-    sent, cleared, options, selectedFields, cleanupBatches,
+    sent, cleared, cleanupBatches,
     messagingCalls: () => messagingCalls,
     checkpointWrites: () => checkpointWrites,
     checkpoint: () => checkpoint,
     advanceClock: ms => { now += ms; },
-    invoke: (after = { version: 4 }, { id = 'event-4', time = '2026-10-01T00:00:00Z' } = {}) => handler({
-      id, time,
-      params: { userId: 'user-1', scheduleId: 'schedule-1' },
-      data: { before: { data: () => ({ version: 3 }) }, after: { data: () => after } },
-    }),
+    invoke: (after = { version: 4 }, { id = 'event-4', time = '2026-10-01T00:00:00Z' } = {}) => handler(
+      'user-1', 'schedule-1', after?.version ?? 4, { order: context.eventOrder({ time, id }) },
+      snapshots.filter(snapshot => snapshot.data().status === 'active'),
+    ),
   };
 };
 
@@ -136,7 +108,6 @@ test('invalid tokens are cleaned in bounded transactions', async () => {
     })),
   });
   await trigger.invoke();
-  assert.equal(trigger.options.maxInstances, 10);
   assert.deepEqual(trigger.cleanupBatches, [20, 20, 5]);
   assert.equal(trigger.cleared.length, 45);
 });
@@ -147,8 +118,6 @@ test('schedule triggers send data-only, collapsible invalidations only to releva
     device({ widgetScheduleId: 'another' }), device({ widgetPushToken: null }),
   ] });
   await trigger.invoke();
-  assert.equal(trigger.options.document, 'users/{userId}/schedules/{scheduleId}');
-  assert.equal(trigger.options.retry, true);
   assert.equal(trigger.sent.length, 1);
   const message = trigger.sent[0];
   assert.deepEqual(JSON.parse(JSON.stringify(message.data)), {
@@ -258,7 +227,6 @@ test('a partial failure still cleans invalid tokens and sends later batches, the
   const invalid = { success: false, error: { code: 'messaging/registration-token-not-registered' } };
   let failing = true;
   const trigger = loadTrigger({
-    supportSelect: true,
     devices: Array.from({ length: 502 }, (_, index) => device({ widgetPushToken: `token-${index}` })),
     responses: messages => messages.map(({ token }) => {
       if (token === 'token-1' || token === 'token-500') return invalid;
@@ -316,21 +284,18 @@ test('FCM fanout stays within the 500-message batch limit', async () => {
   assert.equal(trigger.sent.length, 501);
 });
 
-test('device queries project only widget fields when select is supported and skip messaging with no targets', async () => {
+test('native delivery ignores unrelated device fields and skips messaging with no targets', async () => {
   const trigger = loadTrigger({
-    supportSelect: true,
     devices: [
       device({ lastIpAddress: '203.0.113.1', expoPushToken: 'expo-token', brand: 'Pixel' }),
       device({ platform: 'iOS' }),
     ],
   });
   await trigger.invoke();
-  assert.deepEqual(trigger.selectedFields, [['platform', 'widgetScheduleId', 'widgetPushToken']]);
   assert.equal(trigger.sent.length, 1);
   assert.equal(trigger.sent[0].token, 'token-1');
 
   const noTargets = loadTrigger({
-    supportSelect: true,
     devices: [device({ widgetScheduleId: 'other-schedule' })],
   });
   await noTargets.invoke();

@@ -11,6 +11,7 @@ import {
 import { useNavigation, usePreventRemove } from "@react-navigation/native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { CaretLeft, PencilSimple } from "phosphor-react-native";
+import { useTimeFormat } from "../../../context/TimeFormatContext";
 import { useScheduleActions, useScheduleData } from "../../../context/ScheduleProvider";
 import { useDaySchedule } from "../../../context/DayScheduleProvider";
 import { useAppDialog } from "../../../context/AppDialogContext";
@@ -124,6 +125,7 @@ const getInitialEditorRoute = (initialEditTarget, dataSource, subjectId) => {
 };
 
 export default function LessonEditor({ lesson, initialEditTarget = null, onClose, onDelete, onPlaced, minimizedInTabBar = false }) {
+  const clock = useTimeFormat();
   const { global, schedule, lang, user } = useScheduleData();
   const { setGlobalDraft, setScheduleDraft } = useScheduleActions();
   const { getDayIndex, calculateCurrentWeek, currentDate } = useDaySchedule();
@@ -745,7 +747,7 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
       const conflict = findScheduleTimingConflict(schedule, candidate);
       if (conflict) {
         const day = new Date(2024, 0, 1 + conflict.dayIndex).toLocaleDateString(lang, { weekday: 'long' });
-        dialog.alert({ title: t('schedule.main_screen.time', lang), message: t('settings.schedule_editor.timing.conflict', lang, { ...conflict, day }) });
+        dialog.alert({ title: t('schedule.main_screen.time', lang), message: t('settings.schedule_editor.timing.conflict', lang, { ...conflict, day, start: clock.time(conflict.start), end: clock.time(conflict.end) }) });
         return;
       }
     }

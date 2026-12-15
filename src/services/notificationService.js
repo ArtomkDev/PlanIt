@@ -1,7 +1,8 @@
-import { Platform } from "react-native";
+import { getTimeFormat } from "../utils/timeFormat";
+import { NativeModules, Platform } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import Constants from "expo-constants";
-import { isRunningInExpoGo } from "expo";
+import { isRunningInExpoGo, requireOptionalNativeModule } from "expo";
 import {
   addDoc,
   collection,
@@ -33,17 +34,20 @@ import {
 } from "../config/notificationTypes";
 import { t, normalizeLanguage } from "../utils/i18n";
 import { buildLessonOccurrences, formatLocalDateKey, timestampToMs } from "../utils/scheduleTime";
-import { formatDurationLabel, formatLessonLocation } from "../utils/scheduleDisplay";
+import { getScheduleDisplayName } from "../utils/scheduleDisplay";
 import {
   getDailySummarySettings,
+  getHybridSettings,
+  getNotificationSchedules,
   isNotificationTypeEnabled,
 } from "../utils/notificationPreferences";
 import {
   normalizeScheduleReminder,
   normalizeSubjectReminder,
 } from "../utils/reminderSettings";
-import { createWidgetLessonUrl } from "../widgets/widgetLinking";
+import { lessonReminderContent } from "./lessonReminder";
 
+const NOTIFICATION_SOUND = "planit.wav";
 const LOCAL_NOTIFICATION_STORAGE_KEY = "planit_local_notifications_v1";
 const LEGACY_LESSON_REMINDER_STORAGE_KEY = "planit_lesson_reminders_v1";
 const EXPO_PUSH_SEND_ENDPOINT = "https://exp.host/--/api/v2/push/send";
@@ -67,7 +71,35 @@ const unsupportedNotificationStatus = isExpoGo
   : "unsupported";
 const dateTriggerType = Notifications?.SchedulableTriggerInputTypes?.DATE || "date";
 
+const liveClassModule = !Notifications ? null : Platform.OS === "ios"
+  ? requireOptionalNativeModule?.("PlanItWidget")
+  : NativeModules?.ScheduleWidget;
+
+function classPushScope(userId) {
+  const project = process.env.EXPO_PUBLIC_FIREBASE_PROJECT_ID;
+  if (Platform.OS === "ios" && project && userId && liveClassModule?.configureClassPush) {
+    return liveClassModule.accountScope(project, userId);
+  }
+}
+
+const syncLiveClasses = async (schedules, options) => {
+  if (!liveClassModule?.syncLiveClasses) return null;
+  if (!schedules?.length) return liveClassModule.syncLiveClasses(null);
+
+  const { buildLiveClasses } = require("./liveClass");
+  const now = new Date(getNowMs(options.now));
+  const plans = schedules.map(schedule => buildLiveClasses(schedule, { ...options, now }));
+  const plan = plans[0];
+  if (plans.length > 1) {
+    plan.classes = plans.flatMap(item => item.classes)
+      .sort((a, b) => a.start - b.start || a.end - b.end)
+      .slice(0, MAX_LOCAL_NOTIFICATIONS);
+  }
+  return liveClassModule.syncLiveClasses(JSON.stringify({ ...plan, scope: classPushScope(options.userId), sound: NOTIFICATION_SOUND }));
+};
+
 let configuredChannelLanguage = null;
+const configuredChannelIds = new Map();
 let launchNotificationUrl;
 let launchResponseKey = null;
 let localNotificationQueue = Promise.resolve();
@@ -84,7 +116,8 @@ const runLocalNotificationOperation = (operation) => {
 if (Notifications?.setNotificationHandler) {
   Notifications.setNotificationHandler({
     handleNotification: async (notification) => {
-      const visible = notification.request.content.data?.type !== 'widget_schedule_changed';
+      const type = notification.request.content.data?.type;
+      const visible = type !== 'widget_schedule_changed' && type !== 'schedule_sync';
       return {
         shouldShowBanner: visible,
         shouldShowList: visible,
@@ -127,8 +160,10 @@ const withTimeout = (promise, timeoutMs, label) => {
 
 const getPermissionGranted = (settings) => (
   !!settings?.granted
-  || settings?.ios?.status === Notifications?.IosAuthorizationStatus?.PROVISIONAL
-  || settings?.ios?.status === Notifications?.IosAuthorizationStatus?.AUTHORIZED
+  || (settings?.ios?.status != null && (
+    settings.ios.status === Notifications?.IosAuthorizationStatus?.PROVISIONAL
+    || settings.ios.status === Notifications?.IosAuthorizationStatus?.AUTHORIZED
+  ))
 );
 
 const toPermissionState = (settings) => {
@@ -185,7 +220,7 @@ const ensureNativeNotificationPermissions = async ({ request = false } = {}) => 
   }
 };
 
-export const getCurrentDevicePushRegistration = async ({ request = false } = {}) => {
+export const getCurrentDevicePushRegistration = async ({ request = false, devicePushToken } = {}) => {
   if (Platform.OS === "web" || !Notifications) return null;
 
   const permission = await ensureNativeNotificationPermissions({ request });
@@ -205,7 +240,7 @@ export const getCurrentDevicePushRegistration = async ({ request = false } = {})
   try {
     const projectId = getExpoProjectId();
     const token = await withTimeout(
-      Notifications.getExpoPushTokenAsync(projectId ? { projectId } : undefined),
+      Notifications.getExpoPushTokenAsync({ projectId, devicePushToken }),
       EXPO_PUSH_TIMEOUT_MS,
       "expo_push_token"
     );
@@ -249,24 +284,36 @@ const ensureAndroidChannels = async (lang) => {
   const language = normalizeLanguage(lang);
   if (configuredChannelLanguage === language) return;
 
-  await Promise.all(Object.values(NOTIFICATION_TYPE_CONFIG).map(({ channel }) => (
-    Notifications.setNotificationChannelAsync(channel.id, {
+  await Promise.all(Object.entries(NOTIFICATION_TYPE_CONFIG).map(async ([type, { channel }]) => {
+    const importance = Notifications.AndroidImportance[channel.importance];
+    const silent = channel.silent === true;
+    // Android freezes channel sounds at creation. Keep customized and muted channels in use.
+    const previous = channel.legacyId && await Notifications.getNotificationChannelAsync(channel.legacyId);
+    const customized = previous && (previous.sound !== "default" || previous.importance !== importance
+      || !previous.enableVibrate || previous.bypassDnd);
+    if (customized) {
+      configuredChannelIds.set(type, channel.legacyId);
+      return;
+    }
+    await Notifications.setNotificationChannelAsync(channel.id, {
       name: t(channel.nameKey, language),
-      importance: Notifications.AndroidImportance[channel.importance],
-      sound: "default",
-      vibrationPattern: [0, 250, 250, 250],
-    })
-  )));
+      importance,
+      sound: silent ? null : NOTIFICATION_SOUND,
+      enableVibrate: !silent,
+      vibrationPattern: silent ? null : [0, 250, 250, 250],
+    });
+    configuredChannelIds.set(type, channel.id);
+  }));
   configuredChannelLanguage = language;
 };
 
-const getChannelId = (type) => NOTIFICATION_TYPE_CONFIG[type]?.channel.id;
+const getChannelId = (type) => configuredChannelIds.get(type) || NOTIFICATION_TYPE_CONFIG[type]?.channel.id;
 
 const dispatchLocalNotification = (request) => Notifications.scheduleNotificationAsync({
   identifier: request.identifier,
   content: {
     ...request.content,
-    sound: "default",
+    sound: NOTIFICATION_SOUND,
     data: { type: request.type, ...request.content.data },
   },
   trigger: Platform.OS === "android"
@@ -317,7 +364,7 @@ const parseRecords = (raw) => {
   try {
     const parsed = JSON.parse(raw);
     if (parsed?.schedules && typeof parsed.schedules === "object" && !Array.isArray(parsed.schedules)) {
-      return { schedules: parsed.schedules };
+      return { schedules: parsed.schedules, sync: parsed.sync };
     }
   } catch (error) {}
   return null;
@@ -329,14 +376,25 @@ const readLocalNotificationState = async () => (
   || { schedules: {} }
 );
 
+export const readReminderSync = async () => (await readLocalNotificationState()).sync;
+
+const configureReminderRefresh = async (sync) => {
+  if (!Notifications || !requireOptionalNativeModule?.('ExpoBackgroundTask')) return;
+  const sub = sync?.subscription;
+  const enabled = !!sub && !sync.removed && (sub.lessons || sub.live || sub.summary);
+  await require('../widgets/widgetPushTask').setReminderRefreshEnabled(enabled);
+};
+
 const writeLocalNotificationState = async (state) => {
   await AsyncStorage.setItem(
     LOCAL_NOTIFICATION_STORAGE_KEY,
     JSON.stringify({
       schedules: state.schedules || {},
+      sync: state.sync,
       updatedAt: Date.now(),
     })
   );
+  await configureReminderRefresh(state.sync);
 };
 
 const getTrackedRecords = (state, scheduleId) => (
@@ -351,7 +409,7 @@ const getPendingScheduleNotifications = async (scheduleId) => {
   const scheduled = await Notifications.getAllScheduledNotificationsAsync();
   return scheduled.filter((notification) => (
     LOCAL_NOTIFICATION_TYPES.includes(notification.content?.data?.type)
-    && notification.content?.data?.scheduleId === scheduleId
+    && (!scheduleId || notification.content?.data?.scheduleId === scheduleId)
   ));
 };
 
@@ -364,18 +422,6 @@ const cancelNotificationIds = async (ids) => {
   if (failure) throw failure.reason;
 };
 
-const saveScheduleRecords = async (scheduleId, records) => {
-  const state = await readLocalNotificationState();
-
-  if (records.length > 0) {
-    state.schedules[scheduleId] = records;
-  } else {
-    delete state.schedules[scheduleId];
-  }
-
-  await writeLocalNotificationState(state);
-};
-
 export const clearAllLocalNotifications = () => {
   pendingFeedClears += 1;
   publishNotificationFeed(emptyNotificationFeed());
@@ -385,6 +431,8 @@ export const clearAllLocalNotifications = () => {
     try {
       if (Notifications) {
         const notificationResults = await Promise.allSettled([
+          syncLiveClasses(null),
+          configureReminderRefresh(null),
           Notifications.cancelAllScheduledNotificationsAsync(),
           Notifications.dismissAllNotificationsAsync(),
         ]);
@@ -413,12 +461,6 @@ export const clearAllLocalNotifications = () => {
     }
   });
 };
-
-const safeIdentifierPart = (value) => (
-  String(value || "unknown")
-    .replace(/[^a-zA-Z0-9_-]/g, "_")
-    .slice(0, 64)
-);
 
 const getExpoProjectId = () => (
   Constants.easConfig?.projectId
@@ -477,9 +519,11 @@ const sendExpoPushMessages = async (messages) => {
 
 const getSubjectName = (occurrence, lang) => occurrence.subject?.name || t("common.class", lang);
 
-const getTimeRange = (start, end) => (end ? `${start}–${end}` : start);
-
-const createLocalRequest = (type, identifier, fireAt, content) => {
+const createLocalRequest = (type, identifier, fireAt, content, scheduleName) => {
+  if (scheduleName) {
+    content.body = [content.body, scheduleName].join(" · ");
+    content.data.scheduleName = scheduleName;
+  }
   const fireAtIso = fireAt.toISOString();
   return {
     type,
@@ -487,7 +531,10 @@ const createLocalRequest = (type, identifier, fireAt, content) => {
     content,
     trigger: { type: dateTriggerType, date: fireAt },
     // Any change to what the user would see forces the OS notification to be replaced.
-    key: JSON.stringify([content.title, content.body, fireAtIso, content.data.url || null]),
+    key: JSON.stringify([
+      content.title, content.body, fireAtIso, content.data.url || null,
+      NOTIFICATION_SOUND, content.interruptionLevel,
+    ]),
     fireAt: fireAtIso,
   };
 };
@@ -501,9 +548,10 @@ export const buildLessonReminderRequests = (schedule, options = {}) => {
     horizonDays = LOCAL_NOTIFICATION_HORIZON_DAYS,
   } = options;
 
+  const clock = getTimeFormat(options.is24Hour);
   const nowDate = new Date(now);
   const nowMs = Number.isNaN(nowDate.getTime()) ? Date.now() : nowDate.getTime();
-  const scheduleReminder = normalizeScheduleReminder(schedule.reminder);
+  const scheduleReminder = normalizeScheduleReminder(schedule.reminder, options.notificationPreferences);
   const occurrences = buildLessonOccurrences(schedule, {
     from: new Date(nowMs),
     horizonDays,
@@ -519,52 +567,8 @@ export const buildLessonReminderRequests = (schedule, options = {}) => {
     const fireAt = new Date(occurrence.startAt.getTime() - reminder.minutesBefore * 60 * 1000);
     if (fireAt.getTime() <= nowMs + 1000) continue;
 
-    const subject = getSubjectName(occurrence, lang);
-    const title = reminder.minutesBefore > 0
-      ? t("schedule.reminders.notification_title", lang, {
-        subject,
-        duration: formatDurationLabel(reminder.minutesBefore, lang),
-      })
-      : t("schedule.reminders.notification_title_now", lang, { subject });
-    const location = formatLessonLocation(
-      occurrence.lessonData?.building || occurrence.subject?.building,
-      occurrence.lessonData?.room || occurrence.subject?.room,
-      lang,
-    );
-    const body = [
-      getTimeRange(occurrence.timeInfo.start, occurrence.timeInfo.end),
-      location,
-    ].filter(Boolean).join(" · ");
-    const identifier = [
-      "lesson-reminder",
-      safeIdentifierPart(schedule.id),
-      occurrence.startAt.toISOString().replace(/[^0-9]/g, "").slice(0, 12),
-      occurrence.dayIndex,
-      occurrence.lessonIndex,
-      safeIdentifierPart(occurrence.subjectId),
-      reminder.minutesBefore,
-    ].join("-");
-
-    requests.push(createLocalRequest(NOTIFICATION_TYPES.LESSON_REMINDER, identifier, fireAt, {
-      title,
-      body,
-      data: {
-        scheduleId: schedule.id,
-        subjectId: occurrence.subjectId,
-        lessonIndex: occurrence.lessonIndex,
-        dayIndex: occurrence.dayIndex,
-        weekKey: occurrence.weekKey,
-        startAt: occurrence.startAt.toISOString(),
-        subject,
-        start: occurrence.timeInfo.start,
-        end: occurrence.timeInfo.end || null,
-        location,
-        url: createWidgetLessonUrl({
-          targetDateStr: occurrence.startAt.toISOString(),
-          lessonIndex: occurrence.lessonIndex,
-        }, schedule.id),
-      },
-    }));
+    const { identifier, content } = lessonReminderContent(schedule.id, occurrence, reminder, clock, lang);
+    requests.push(createLocalRequest(NOTIFICATION_TYPES.LESSON_REMINDER, identifier, fireAt, content, options.scheduleName));
   }
 
   return requests;
@@ -582,6 +586,7 @@ export const buildDailySummaryRequests = (schedule, options = {}) => {
 
   const nowDate = new Date(now);
   const nowMs = Number.isNaN(nowDate.getTime()) ? Date.now() : nowDate.getTime();
+  const clock = getTimeFormat(options.is24Hour);
   const { time, day } = getDailySummarySettings(notificationPreferences);
   const [hours, minutes] = time.split(":").map(Number);
   const dayOffset = day === DAILY_SUMMARY_DAYS.TOMORROW ? 1 : 0;
@@ -619,34 +624,40 @@ export const buildDailySummaryRequests = (schedule, options = {}) => {
 
     requests.push(createLocalRequest(
       NOTIFICATION_TYPES.DAILY_SUMMARY,
-      `daily-summary-${safeIdentifierPart(schedule.id)}-${dateKey}`,
+      `daily-summary-${encodeURIComponent(schedule.id)}-${dateKey}`,
       fireAt,
       {
         title: t(titleKey, lang, { count: lessons.length }),
-        body: t("schedule.reminders.summary_body", lang, summaryFacts),
+        body: t("schedule.reminders.summary_body", lang, {
+          ...summaryFacts, start: clock.time(summaryFacts.start), end: clock.time(summaryFacts.end),
+        }),
         data: { scheduleId: schedule.id, date: dateKey, count: lessons.length, ...summaryFacts },
       },
+      options.scheduleName,
     ));
   });
 
   return requests;
 };
 
-export const buildScheduleNotificationRequests = (schedule, options = {}) => {
+const buildRequests = (schedules, options, hybrid) => {
   const preferences = options.notificationPreferences;
-  const maxNotifications = options.maxNotifications ?? MAX_LOCAL_NOTIFICATIONS;
-  const requests = [
-    ...(isNotificationTypeEnabled(preferences, NOTIFICATION_TYPES.LESSON_REMINDER)
-      ? buildLessonReminderRequests(schedule, options)
-      : []),
-    ...(isNotificationTypeEnabled(preferences, NOTIFICATION_TYPES.DAILY_SUMMARY)
-      ? buildDailySummaryRequests(schedule, options)
-      : []),
-  ];
-
+  const lessons = isNotificationTypeEnabled(preferences, NOTIFICATION_TYPES.LESSON_REMINDER);
+  const summary = isNotificationTypeEnabled(preferences, NOTIFICATION_TYPES.DAILY_SUMMARY);
+  const requests = [];
+  for (const item of schedules) {
+    const scoped = hybrid.enabled ? { ...options, scheduleName: getScheduleDisplayName(item, options.lang) } : options;
+    if (lessons) requests.push(...buildLessonReminderRequests(item, scoped));
+    if (summary) requests.push(...buildDailySummaryRequests(item, scoped));
+  }
   return requests
-    .sort((left, right) => left.trigger.date.getTime() - right.trigger.date.getTime())
-    .slice(0, maxNotifications);
+    .sort((left, right) => left.trigger.date - right.trigger.date || left.identifier.localeCompare(right.identifier))
+    .slice(0, options.maxNotifications ?? MAX_LOCAL_NOTIFICATIONS);
+};
+
+export const buildScheduleNotificationRequests = (schedule, options = {}) => {
+  const schedules = getNotificationSchedules(schedule, options.schedules || [schedule], options.notificationPreferences);
+  return buildRequests(schedules, options, getHybridSettings(options.notificationPreferences));
 };
 
 const emptyNotificationFeed = () => ({ upcoming: [], delivered: [] });
@@ -707,7 +718,7 @@ const getNowMs = (now) => {
 };
 
 // The schedule notifications the notification center lists, kept on this device: `delivered` is history,
-// `upcoming` holds what the active schedule will announce next.
+// `upcoming` holds what the selected schedules will announce next.
 export const subscribeToNotificationFeed = (listener) => {
   let active = true;
   notificationFeedListeners.add(listener);
@@ -740,24 +751,29 @@ export const markLocalNotificationsRead = (ids) => runLocalNotificationOperation
   });
 });
 
-const cancelScheduleNotificationsNow = async (scheduleId) => {
-  if (!scheduleId) return { canceled: 0 };
+const cancelScheduleNotificationsNow = async (scheduleId, removed) => {
+  const state = await readLocalNotificationState();
+  const all = !scheduleId;
 
   const feed = deliverDueNotifications(await readNotificationFeed(), Date.now());
   await writeNotificationFeed({
     ...feed,
-    upcoming: feed.upcoming.filter((item) => item.data?.scheduleId !== scheduleId),
+    upcoming: all ? [] : feed.upcoming.filter((item) => item.data?.scheduleId !== scheduleId),
   });
 
-  const state = await readLocalNotificationState();
   const pending = await getPendingScheduleNotifications(scheduleId);
   const ids = [...new Set([
-    ...getTrackedRecords(state, scheduleId).map((record) => record.id),
+    ...(all ? Object.keys(state.schedules) : [scheduleId]).flatMap(id => getTrackedRecords(state, id).map(record => record.id)),
     ...pending.map((notification) => notification.identifier),
   ])];
 
   await cancelNotificationIds(ids);
-  delete state.schedules[scheduleId];
+  if (all) state.schedules = {};
+  else delete state.schedules[scheduleId];
+  if (state.sync && (all || state.sync.subscription?.scheduleId === scheduleId)) {
+    if (removed) state.sync.removed = true;
+    else delete state.sync;
+  }
   await writeLocalNotificationState(state);
 
   try {
@@ -767,16 +783,42 @@ const cancelScheduleNotificationsNow = async (scheduleId) => {
   return { canceled: ids.length };
 };
 
-export const cancelScheduleNotifications = (scheduleId) => (
-  runLocalNotificationOperation(() => cancelScheduleNotificationsNow(scheduleId))
+export const cancelScheduleNotifications = (scheduleId, { isCurrent, removed } = {}) => (
+  runLocalNotificationOperation(async () => {
+    if (isCurrent && !await isCurrent()) return { canceled: 0 };
+    const [reminders, live] = await Promise.allSettled([
+      cancelScheduleNotificationsNow(scheduleId, removed),
+      syncLiveClasses(null),
+    ]);
+    if (reminders.status === "rejected") throw reminders.reason;
+    if (live.status === "rejected") throw live.reason;
+    return reminders.value;
+  })
 );
 
 // Brings the OS queue in line with the schedule: unchanged notifications stay, stale ones are
 // canceled and only new or edited ones are scheduled, so reminders never disappear mid-sync.
 export const reconcileScheduleNotifications = (schedule, options = {}) => runLocalNotificationOperation(async () => {
   if (!schedule?.id) return { scheduled: 0, canceled: 0, status: "missing_schedule" };
+  if (options.isCurrent && !await options.isCurrent()) return { status: 'stale' };
+  const state = Notifications ? await readLocalNotificationState() : null;
+  const hybrid = getHybridSettings(options.notificationPreferences);
+  const schedules = getNotificationSchedules(schedule, options.schedules || [schedule], options.notificationPreferences);
+  const previous = state?.sync;
+  const last = previous?.subscription;
+  // A cold start may read an older local draft before the Firestore listener catches up.
+  if (options.userId && previous?.userId === options.userId && last && !options.dirty) {
+    const stale = schedules.some(item => {
+      const version = last.versions?.[item.id] ?? (last.scheduleId === item.id ? last.version : 0);
+      return version > (item.version || 0) || (previous.removed && version === item.version)
+        || (!options.isCurrent && previous.missingVersions?.[item.id] >= (item.version || 0));
+    });
+    const missingNewSource = !options.isCurrent && previous.remoteOnlyIds?.some(id =>
+      !options.schedules?.some(item => item.id === id));
+    if (stale || missingNewSource || last.settingsVersion > (options.settingsVersion || 0)) return { status: "stale" };
+  }
 
-  const requests = buildScheduleNotificationRequests(schedule, options);
+  const requests = buildRequests(schedules, options, hybrid);
   // The center follows the same requests on every platform, including web and devices without permission.
   await writeNotificationFeed({
     ...deliverDueNotifications(await readNotificationFeed(), getNowMs(options.now)),
@@ -784,23 +826,32 @@ export const reconcileScheduleNotifications = (schedule, options = {}) => runLoc
   });
   if (!Notifications) return { scheduled: 0, canceled: 0, status: unsupportedNotificationStatus };
 
-  const permission = requests.length > 0
+  const liveEnabled = !!liveClassModule?.syncLiveClasses
+    && isNotificationTypeEnabled(options.notificationPreferences, NOTIFICATION_TYPES.LIVE_CLASS);
+  const permission = requests.length > 0 || liveEnabled || options.userId
     ? await ensureNativeNotificationPermissions()
     : null;
   if (permission?.error) throw permission.error;
 
   await ensureAndroidChannels(options.lang);
 
-  const desired = permission?.granted ? requests : [];
-  const state = await readLocalNotificationState();
-  const trackedKeys = new Map(
-    getTrackedRecords(state, schedule.id).map((record) => [record.id, record.key])
-  );
+  // A scheduled iOS Live Activity includes a mandatory start alert. Keep advance reminders.
+  const scheduledStart = await syncLiveClasses(permission?.granted && liveEnabled ? schedules : null, options)
+    .catch(() => null);
+  const desired = permission?.granted ? requests.filter(({ content, fireAt }) => (
+    !scheduledStart || content.data.url !== scheduledStart || content.data.startAt !== fireAt
+  )) : [];
+  // The provider owns the full queue. A single-schedule caller can still update its own records.
+  const fullQueue = !!options.schedules || !!options.userId;
+  const trackedIds = fullQueue ? Object.keys(state.schedules) : [schedule.id];
+  const trackedKeys = new Map(trackedIds.flatMap(id => getTrackedRecords(state, id).map(record => [record.id, record.key])));
   const pendingIds = new Set(
-    (await getPendingScheduleNotifications(schedule.id)).map((notification) => notification.identifier)
+    (await getPendingScheduleNotifications(fullQueue ? null : schedule.id)).map(notification => notification.identifier)
   );
+  const deliveryKey = (request) => Platform.OS === "android"
+    ? getChannelId(request.type) + request.key : request.key;
   const isCurrent = (request) => (
-    pendingIds.has(request.identifier) && trackedKeys.get(request.identifier) === request.key
+    pendingIds.has(request.identifier) && trackedKeys.get(request.identifier) === deliveryKey(request)
   );
   const keptIds = new Set(desired.filter(isCurrent).map((request) => request.identifier));
   const staleIds = [...new Set([...trackedKeys.keys(), ...pendingIds])]
@@ -808,7 +859,8 @@ export const reconcileScheduleNotifications = (schedule, options = {}) => runLoc
 
   await cancelNotificationIds(staleIds);
 
-  const records = [];
+  const records = new Map();
+  let complete = true;
   const addedIds = [];
   for (const request of desired) {
     if (!keptIds.has(request.identifier)) {
@@ -816,31 +868,74 @@ export const reconcileScheduleNotifications = (schedule, options = {}) => runLoc
         await dispatchLocalNotification(request);
         addedIds.push(request.identifier);
       } catch (error) {
+        complete = false;
         continue;
       }
     }
-    records.push({
+    const id = request.content.data.scheduleId;
+    if (!records.has(id)) records.set(id, []);
+    records.get(id).push({
       id: request.identifier,
       type: request.type,
-      key: request.key,
+      key: deliveryKey(request),
       fireAt: request.fireAt,
     });
   }
 
+  const enabled = type => !!permission?.granted && isNotificationTypeEnabled(options.notificationPreferences, type);
+  const scheduled = keptIds.size + addedIds.length;
+  const versions = hybrid.enabled ? Object.fromEntries([
+    ...(hybrid.mode === "selected" ? hybrid.scheduleIds.map(id => [id, 0]) : []),
+    ...schedules.map(item => [item.id, Number(item.version) || 0]),
+  ]) : null;
+  const sync = options.userId ? {
+    incomplete: !complete,
+    missingVersions: options.missingVersions, remoteOnlyIds: options.remoteOnlyIds,
+    userId: options.userId, lang: options.lang, is24Hour: options.is24Hour, dirty: !!options.dirty,
+    subscription: {
+      scheduleId: schedule.id, version: versions ? versions[schedule.id] || 0 : Number(schedule.version) || 0,
+      ...(versions && { versions, allSchedules: hybrid.mode === "all" }),
+      settingsVersion: options.settingsVersion || 0,
+      lessons: enabled(NOTIFICATION_TYPES.LESSON_REMINDER), summary: enabled(NOTIFICATION_TYPES.DAILY_SUMMARY),
+      live: !!permission?.granted && liveEnabled,
+    },
+  } : undefined;
   try {
-    await saveScheduleRecords(schedule.id, records);
+    for (const id of trackedIds) delete state.schedules[id];
+    await writeLocalNotificationState({ schedules: { ...state.schedules, ...Object.fromEntries(records) }, sync });
   } catch (error) {
     await Promise.allSettled(addedIds.map((id) => Notifications.cancelScheduledNotificationAsync(id)));
     throw error;
   }
 
-  const status = records.length > 0
+  if (sync && !sync.dirty && complete && options.online !== false) {
+    const { syncScheduleSubscription } = require('../utils/deviceService');
+    const registration = syncScheduleSubscription(sync.userId, sync.subscription)
+      .then(async () => {
+        const scope = classPushScope(sync.userId);
+        if (scope) {
+          // A slow Firestore acknowledgement can arrive after a switch or sign-out.
+          const latest = await readReminderSync();
+          if (latest?.userId !== sync.userId || latest.dirty
+            || JSON.stringify(latest.subscription) !== JSON.stringify(sync.subscription)) return;
+          return liveClassModule.configureClassPush(scope, schedule.id, sync.lang || "en",
+            sync.is24Hour !== false, sync.subscription.live);
+        }
+      })
+      .catch(error => console.warn('Schedule subscription failed', error?.code || error?.message));
+    if (options.isCurrent) {
+      // Bound the background task, while still allowing a late write to register ActivityKit.
+      await withTimeout(registration, 4000, 'schedule_sync')
+        .catch(() => console.warn('Schedule registration still pending'));
+    }
+  }
+  const status = !complete ? "failed" : scheduled > 0 || scheduledStart
     ? "scheduled"
     : requests.length === 0
       ? "no_notifications"
       : permission?.granted ? "failed" : "permission_denied";
 
-  return { scheduled: records.length, added: addedIds.length, canceled: staleIds.length, status };
+  return { scheduled, added: addedIds.length, canceled: staleIds.length, status };
 });
 
 const sendAccountLoginPushToOtherDevices = async (userId, notification, options = {}) => {
@@ -874,8 +969,9 @@ const sendAccountLoginPushToOtherDevices = async (userId, notification, options 
       targets.push({ ref: deviceSnap.ref, token });
       messages.push({
         to: token,
-        sound: "default",
+        sound: NOTIFICATION_SOUND,
         priority: "high",
+        interruptionLevel: "time-sensitive",
         channelId: getChannelId(NOTIFICATION_TYPES.ACCOUNT_LOGIN),
         title: content.title,
         body: content.body,

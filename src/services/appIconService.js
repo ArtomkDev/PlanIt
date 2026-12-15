@@ -52,12 +52,29 @@ export const getAppIconId = () => {
   return toIconId(pendingAndroidIcon !== undefined ? pendingAndroidIcon : native.getAppIconName());
 };
 
+async function switchIosIcon(nativeName) {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      await native.setAlternateAppIcon(nativeName);
+      return;
+    } catch (error) {
+      // Expo wraps UIKit errors (including temporary icon alert failures) as ERR_UNEXPECTED.
+      const canRetry = attempt === 0 && error?.code === 'ERR_UNEXPECTED';
+      if (canRetry) await new Promise(resolve => setTimeout(resolve, 500));
+      if ((native.getAppIconName() ?? null) === nativeName) return;
+      if (canRetry && AppState.currentState === 'active') continue;
+      logCrashlyticsError(error, 'app-icon-switch');
+      throw error;
+    }
+  }
+}
+
 export async function setAppIcon(id) {
   const icon = APP_ICONS.find(item => item.id === id);
   if (!supportsAppIcons || !icon) throw new Error('Unavailable app icon');
   const isActive = icon.nativeName === (native.getAppIconName() ?? null);
   if (Platform.OS !== 'android') {
-    if (!isActive) await native.setAlternateAppIcon(icon.nativeName);
+    if (!isActive) await switchIosIcon(icon.nativeName);
     return;
   }
   pendingAndroidIcon = isActive ? undefined : icon.nativeName;

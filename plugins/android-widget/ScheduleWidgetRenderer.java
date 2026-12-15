@@ -304,11 +304,15 @@ public final class ScheduleWidgetRenderer {
             PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
-    private static PendingIntent collectionClick(Context context, int widgetId) {
-        Intent intent = new Intent(Intent.ACTION_VIEW)
+    static Intent lessonIntent(Context context) {
+        return new Intent(Intent.ACTION_VIEW)
             .setComponent(new ComponentName(context.getPackageName(), context.getPackageName()
                 + (BuildConfig.DEBUG ? ".widget.WidgetLaunchActivity" : ".MainActivity")))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+    }
+
+    private static PendingIntent collectionClick(Context context, int widgetId) {
+        Intent intent = lessonIntent(context);
         int flags = PendingIntent.FLAG_UPDATE_CURRENT;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) flags |= PendingIntent.FLAG_MUTABLE;
         return PendingIntent.getActivity(context, widgetId, intent, flags);

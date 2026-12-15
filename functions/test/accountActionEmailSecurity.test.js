@@ -89,9 +89,7 @@ const loadHandlers = ({
     hasValidSessionTime,
     Timestamp: { fromMillis: (millis) => millis },
     FieldValue: { serverTimestamp: () => now },
-    widgetSyncHandler: () => {},
     iosWidgetCloudHandler: () => {},
-    iosWidgetPushHandler: () => {},
     accountDeletionHandler: () => {},
     restoreCredentialsHandler: () => {},
     createAccountActionEmailContent,
@@ -128,6 +126,7 @@ const loadHandlers = ({
   });
   const executable = source
     .replace(/^import[\s\S]*?from ['"][^'"]+['"];\r?\n/gm, '')
+    .replace(/^export \{.*\} from .*;$/gm, '')
     .replace(/^export /gm, '');
   vm.runInContext(executable + '\nglobalThis.handlers = { sendAddPasswordEmail, sendPasswordResetEmail, sendAccountVerificationEmail, sendEmailChangeEmail, revokeAccountSessions };', context);
 

@@ -33,7 +33,6 @@ import ScheduleCycleEditor from '../../components/ScheduleCycleEditor';
 import SchedulePreferencesEditor from '../../components/SchedulePreferencesEditor';
 import ScheduleTimeEditor from '../../components/ScheduleTimeEditor';
 import { triggerHaptic } from '../../utils/haptics';
-import { normalizeScheduleReminder } from '../../utils/reminderSettings';
 import { getTaskAutoLinkMode } from '../../utils/taskLessonLinking';
 import {
   getLastMondayISODate,
@@ -239,7 +238,6 @@ export default function OnboardingWizard({ onImportSchedule, onLayout }) {
         slotDurations: draft.slotDurations.map(Number),
         breaks: draft.breaks.map(Number),
         starting_week: draft.starting_week,
-        reminder: normalizeScheduleReminder(draft.reminder),
         taskAutoLinkMode: getTaskAutoLinkMode(draft),
         color: draft.color,
       });

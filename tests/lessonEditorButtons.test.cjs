@@ -479,12 +479,16 @@ test('the latest subject reminder choice wins while notification permission is p
   const root = await render(t, 'screens/MainScreen.jsx', mainProps({
     onSubjectReminderChange: next => updates.push(next),
   }), [], {
+    '../../../../../context/ScheduleProvider': {
+      useScheduleData: () => ({ lang: 'uk', global: { notificationPreferences: { defaultReminderMinutes: 12 } } }),
+    },
     '../../../../../hooks/useNotificationAccess': () => ({
       enableNotifications: () => new Promise(resolve => { resolvePermission = resolve; }),
     }),
   });
   await press(byLabel(root, tr('schedule.lesson_editor.additional_details')));
   const reminder = () => buttons(root).find(node => node.props.accessibilityLabel?.startsWith(tr('schedule.reminders.mode') + ','));
+  assert.match(reminder().props.accessibilityLabel, /За замовчуванням \(за 12 хв\)/);
   assert.equal(reminder().props.accessibilityState.expanded, false);
   await press(reminder());
   assert.equal(reminder().props.accessibilityState.expanded, true);

@@ -2,6 +2,7 @@ import React, { useState, useMemo, useEffect, useRef, useCallback, useId } from 
 import { StyleSheet, Text, TouchableOpacity, View, Animated, Platform } from "react-native";
 import Svg, { Defs, G, Use, LinearGradient, Mask, Rect, Stop } from "react-native-svg";
 import { cancelAnimation, createAnimatedComponent, Easing, runOnJS, useAnimatedProps, useAnimatedReaction, useSharedValue, withDelay, withTiming } from "react-native-reanimated";
+import { useTimeFormat } from "../../../context/TimeFormatContext";
 import { useScheduleData } from "../../../context/ScheduleProvider";
 import { useDaySchedule } from "../../../context/DayScheduleProvider";
 import { useNowTick } from "../../../hooks/useNowTick";
@@ -268,6 +269,7 @@ export const LessonCardPure = React.memo(({
   lesson, schedule, lang, targetDate, isDark, onPress, onLongPress, decorationsReady = true, moving,
   firstOfDay = false, compact = false, taskCount = 0, resizeGate,
 }) => {
+  const clock = useTimeFormat();
   const timerNow = useNowTick(targetDate, !!targetDate && !!lesson?.timeInfo?.start && !!lesson?.timeInfo?.end, 60000);
   const [cardSize, setCardSize] = useState({ width: 0, height: 0 });
   const [contentScale, setContentScale] = useState(1);
@@ -460,7 +462,7 @@ export const LessonCardPure = React.memo(({
               accessibilityElementsHidden={isActive} importantForAccessibility={isActive ? 'no-hide-descendants' : 'auto'}>
               <CardIcon name="clock" size={iconSize} color={contentColor} />
               <Text style={[styles.timeText, chipTextStyle, { color: contentColor }]}>
-                {lesson?.timeInfo?.start || "—"} – {lesson?.timeInfo?.end || "—"}
+                {clock.range(lesson?.timeInfo?.start, lesson?.timeInfo?.end) || "—"}
               </Text>
             </Animated.View>
             {countdownMounted && <Animated.View pointerEvents="none"

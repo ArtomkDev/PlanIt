@@ -5,6 +5,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Check, Moon, Sun } from 'phosphor-react-native';
 import SettingsScreenLayout from '../../../../layouts/SettingsScreenLayout';
 import SelectionButton from '../../../../components/ui/SelectionButton';
+import TabSwitcher from '../../../../components/ui/TabSwitcher';
 import PackShowcaseCard, {
   DEFAULT_HERO_SIZE,
   HeroPackBackdrop,
@@ -177,6 +178,7 @@ export default function AppIconSettings() {
 
   const [selectedId, setSelectedId] = useState(getAppIconId);
   const [switching, setSwitching] = useState(false);
+  const iosSwitchInFlight = useRef(false);
   const [previewOverride, setPreviewOverride] = useState(null);
   const [heroSize, setHeroSize] = useState(DEFAULT_HERO_SIZE);
 
@@ -240,31 +242,31 @@ export default function AppIconSettings() {
     }
   }, []);
 
-  const showSwitchError = useCallback(() => {
+  const showSwitchError = useCallback((error) => {
     setSelectedId(getAppIconId());
-    dialog.alert({ title: t('common.error', lang), message: t('settings.app_icon_screen.error', lang) });
+    const message = t('settings.app_icon_screen.error', lang);
+    const details = __DEV__ && Platform.OS === 'ios' && error
+      ? [error.code, error.message].filter(Boolean).join(' · ')
+      : '';
+    dialog.alert({ title: t('common.error', lang), message: details ? `${message}\n\n${details}` : message });
   }, [dialog, lang]);
 
   useEffect(() => onAppIconSwitchError(showSwitchError), [showSwitchError]);
 
   const selectIcon = async (id) => {
-    if (switching || id === selectedId) return;
+    if (switching || iosSwitchInFlight.current || id === selectedId) return;
+    iosSwitchInFlight.current = Platform.OS === 'ios';
     setSwitching(true);
     try {
       await setAppIcon(id);
       setSelectedId(getAppIconId());
       triggerHaptic('selection');
-    } catch (_error) {
-      showSwitchError();
+    } catch (error) {
+      showSwitchError(error);
     } finally {
+      iosSwitchInFlight.current = false;
       setSwitching(false);
     }
-  };
-
-  const togglePreviewAppearance = (nextMode) => {
-    if (previewAppearance === nextMode) return;
-    triggerHaptic('selection');
-    setPreviewOverride(nextMode);
   };
 
   const packThemes = useMemo(() => (
@@ -422,54 +424,21 @@ export default function AppIconSettings() {
               </View>
 
               {showIosAppearanceToggle && (
-                <View
-                  style={[
-                    styles.appearanceToggle,
-                    {
-                      backgroundColor: isDarkTheme ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.06)',
-                      borderColor: heroTheme.badgeBorder,
-                    },
+                <TabSwitcher
+                  tabs={[
+                    { id: 'light', label: t('settings.app_icon_screen.preview_light', lang) },
+                    { id: 'dark', label: t('settings.app_icon_screen.preview_dark', lang) },
                   ]}
-                >
-                  {[
-                    { key: 'light', icon: Sun, label: t('settings.app_icon_screen.preview_light', lang) },
-                    { key: 'dark', icon: Moon, label: t('settings.app_icon_screen.preview_dark', lang) },
-                  ].map(({ key, icon: ModeIcon, label }) => {
-                    const active = previewAppearance === key;
-                    return (
-                      <SelectionButton
-                        key={key}
-                        testID={`app-icon-preview-${key}`}
-                        accessibilityRole="radio"
-                        accessibilityState={{ checked: active }}
-                        aria-checked={active}
-                        onPress={() => togglePreviewAppearance(key)}
-                        style={[
-                          styles.appearanceOption,
-                          active && {
-                            backgroundColor: isDarkTheme ? 'rgba(255,255,255,0.16)' : '#FFFFFF',
-                          },
-                        ]}
-                      >
-                        <ModeIcon
-                          size={13}
-                          weight={active ? 'fill' : 'regular'}
-                          color={active ? heroTheme.title : heroTheme.subtitle}
-                        />
-                        <Text
-                          style={[
-                            styles.appearanceLabel,
-                            {
-                              color: active ? heroTheme.title : heroTheme.subtitle,
-                            },
-                          ]}
-                        >
-                          {label}
-                        </Text>
-                      </SelectionButton>
-                    );
-                  })}
-                </View>
+                  activeTab={previewAppearance}
+                  onTabPress={setPreviewOverride}
+                  themeColors={themeColors}
+                  containerBackgroundColor={heroTheme.badgeBg}
+                  containerBorderColor={heroTheme.badgeBorder}
+                  activeTabBackgroundColor={heroTheme.accent}
+                  activeTextColor={heroTheme.textOnAccent}
+                  size="toolbar"
+                  style={styles.appearanceToggle}
+                />
               )}
             </View>
           </View>
@@ -675,25 +644,9 @@ const styles = StyleSheet.create({
     fontWeight: '500',
   },
   appearanceToggle: {
-    flexDirection: 'row',
-    alignSelf: 'flex-start',
-    borderRadius: RADIUS.pill,
-    borderWidth: StyleSheet.hairlineWidth,
-    padding: 3,
-    gap: 2,
-    marginTop: 8,
-  },
-  appearanceOption: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: RADIUS.pill,
-  },
-  appearanceLabel: {
-    fontSize: 12,
-    fontWeight: '600',
+    width: '100%',
+    maxWidth: 180,
+    marginTop: SPACE.sm,
   },
   grid: {
     flexDirection: 'row',

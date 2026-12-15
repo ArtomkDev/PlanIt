@@ -26,6 +26,7 @@ import {
   ArrowsOutCardinal,
   CalendarDots
 } from "phosphor-react-native";
+import { useTimeFormat } from "../../../context/TimeFormatContext";
 import { useScheduleData } from "../../../context/ScheduleProvider";
 import { useOptionalDaySchedule } from "../../../context/DayScheduleProvider";
 import useLessonDeletion from "../../../hooks/useLessonDeletion";
@@ -105,6 +106,7 @@ function LessonViewerContent({
   onAddTask,
   onGoToLesson,
 }) {
+  const clock = useTimeFormat();
   const { schedule, global, lang } = useScheduleData();
   const daySchedule = useOptionalDaySchedule();
   const insets = useSafeAreaInsets();
@@ -146,7 +148,7 @@ function LessonViewerContent({
   const location = formatLessonLocation(displayBuilding, displayRoom, lang);
   const slotNumber = getLessonSlotNumber(instanceData, lesson.timeInfo, buildScheduleSlots(viewerSchedule?.start_time || "08:30", Number(viewerSchedule?.duration) || 45, viewerSchedule?.breaks || [], viewerSchedule?.slotDurations));
   const time = [slotNumber ? t('schedule.lesson_editor.slot_number', lang, { number: slotNumber }) : null,
-    [lesson.timeInfo?.start, lesson.timeInfo?.end].filter(Boolean).join(" – "),
+    clock.range(lesson.timeInfo?.start, lesson.timeInfo?.end),
   ].filter(Boolean).join(' · ');
 
   const hasLocalTeachers = instanceData.teachers !== undefined;

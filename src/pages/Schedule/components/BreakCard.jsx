@@ -3,6 +3,7 @@ import { Animated, Platform, StyleSheet, Text, TouchableOpacity, View } from "re
 import { BlurView } from "expo-blur";
 import tinycolor from "tinycolor2";
 import GradientBackground from "../../../components/ui/GradientBackground";
+import { useTimeFormat } from "../../../context/TimeFormatContext";
 import { t } from "../../../utils/i18n";
 import { formatDurationLabel } from "../../../utils/scheduleDisplay";
 import { useNowTick } from "../../../hooks/useNowTick";
@@ -15,6 +16,7 @@ import CardIcon from "./CardIcon";
 
 export default function BreakCard({ interval, previousLesson, schedule, targetDate, themeColors, lang, blurEnabled = true, onPress, expanded = false }) {
   const reduceTransparency = useReduceTransparencyPreference();
+  const clock = useTimeFormat();
   const start = createDateAtTime(targetDate, interval.start)?.getTime();
   const end = createDateAtTime(targetDate, interval.end)?.getTime();
   const minuteNow = useNowTick(targetDate, !!targetDate, 60000);
@@ -52,14 +54,14 @@ export default function BreakCard({ interval, previousLesson, schedule, targetDa
       <Text numberOfLines={1} testID={highlighted === active ? 'schedule-gap-duration' : undefined}
         accessibilityLabel={highlighted ? t('common.remaining_time', lang, { time: countdown }) : duration}
         style={[styles.duration, { color: muted }]}>{highlighted ? countdown : duration}</Text>
-      <Text style={[styles.time, { color: muted }]}>{interval.start} – {interval.end}</Text>
+      <Text style={[styles.time, { color: muted }]}>{clock.range(interval.start, interval.end)}</Text>
     </View>;
   };
   return (
     <TouchableOpacity style={[styles.outline, { backgroundColor: themeColors.backgroundColor2 }]} testID="schedule-gap"
       onPress={onPress} activeOpacity={0.8} accessibilityRole="button"
       hitSlop={{ top: 4, bottom: 4 }} accessibilityState={{ expanded }} aria-expanded={expanded}
-      accessibilityLabel={`${t(interval.type === 'free' ? 'schedule.day_schedule.free_time' : 'schedule.day_schedule.break', lang)}, ${interval.start} – ${interval.end}, ${duration}`}
+      accessibilityLabel={`${t(interval.type === 'free' ? 'schedule.day_schedule.free_time' : 'schedule.day_schedule.break', lang)}, ${clock.range(interval.start, interval.end)}, ${duration}`}
       accessibilityHint={t(expanded ? 'schedule.day_schedule.hide_other_breaks' : 'schedule.day_schedule.show_all_breaks', lang)}>
       <Animated.View style={{ opacity: inactiveOpacity }}
         aria-hidden={active} accessibilityElementsHidden={active} importantForAccessibility={active ? 'no-hide-descendants' : 'auto'}>

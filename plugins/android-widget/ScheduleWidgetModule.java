@@ -18,6 +18,16 @@ public class ScheduleWidgetModule extends ReactContextBaseJavaModule {
     }
 
     @ReactMethod
+    public void syncLiveClasses(String plan, Promise promise) {
+        try {
+            LiveClassReceiver.sync(getReactApplicationContext(), plan);
+            promise.resolve(null);
+        } catch (Exception error) {
+            promise.reject("LIVE_CLASS_SYNC_FAILED", error);
+        }
+    }
+
+    @ReactMethod
     public void getNavigationState(double legacyOffset, Promise promise) {
         WritableMap state = Arguments.createMap();
         state.putInt("dateOffset", ScheduleWidgetRenderer.getDateOffset(getReactApplicationContext(), (int) legacyOffset));

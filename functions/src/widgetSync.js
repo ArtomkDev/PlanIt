@@ -1,7 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { getFirestore, FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { getMessaging } from 'firebase-admin/messaging';
-import { onDocumentWritten } from 'firebase-functions/v2/firestore';
 
 const INVALID_TOKEN_CODES = new Set([
   'messaging/invalid-registration-token',
@@ -10,34 +9,22 @@ const INVALID_TOKEN_CODES = new Set([
   'messaging/invalid-argument',
 ]);
 
-const DEVICE_WIDGET_FIELDS = ['platform', 'widgetScheduleId', 'widgetPushToken'];
 const INVALID_TOKEN_CLEANUP_BATCH_SIZE = 20;
 const WIDGET_SYNC_TIMEOUT_SECONDS = 60;
 const DELIVERY_LEASE_MS = 2 * WIDGET_SYNC_TIMEOUT_SECONDS * 1000;
 // Keep receipts beyond the second-generation trigger retry window.
 const CHECKPOINT_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 
-export const syncScheduleWidgets = onDocumentWritten({
-  document: 'users/{userId}/schedules/{scheduleId}',
-  region: 'europe-west1',
-  memory: '256MiB',
-  timeoutSeconds: WIDGET_SYNC_TIMEOUT_SECONDS,
-  maxInstances: 10,
-  retry: true,
-}, async (event) => {
-  const { userId, scheduleId } = event.params;
+export function eventOrder(event) {
+  const time = event.time.replace(/(?:\.(\d+))?Z$/, (_, fraction = '') => '.' + fraction.padEnd(9, '0') + 'Z');
+  return time + '/' + event.id;
+}
+
+export async function deliverAndroidWidgets(userId, scheduleId, version, batchInfo, devices) {
   const db = getFirestore();
   const deletedAccountRef = db.doc(`deleted_accounts/${userId}`);
-  if ((await deletedAccountRef.get()).exists) return;
-
-  let devicesQuery = db.collection(`users/${userId}/devices`)
-    .where('status', '==', 'active');
-  if (typeof devicesQuery.select === 'function') {
-    devicesQuery = devicesQuery.select(...DEVICE_WIDGET_FIELDS);
-  }
-  const devices = await devicesQuery.get();
   const targets = [];
-  for (const snapshot of devices.docs) {
+  for (const snapshot of devices) {
     const device = snapshot.data();
     if (
       typeof device?.platform === 'string' && device.platform.toLowerCase() === 'android'
@@ -48,9 +35,7 @@ export const syncScheduleWidgets = onDocumentWritten({
       targets.push({ ref: snapshot.ref, token: device.widgetPushToken, key });
     }
   }
-  // CloudEvent times are UTC, with variable precision. Pad them for chronological comparison.
-  const eventTime = event.time.replace(/(?:\.(\d+))?Z$/, (_, fraction = '') => `.${fraction.padEnd(9, '0')}Z`);
-  const eventOrder = `${eventTime}/${event.id}`;
+  const eventOrder = batchInfo.order;
   // Keep delivery receipts out of client-validated device documents.
   const checkpointRef = db.doc(`users/${userId}/_internalWidgetSync/${scheduleId}`);
   const leaseId = randomUUID();
@@ -79,9 +64,6 @@ export const syncScheduleWidgets = onDocumentWritten({
   if (pending.length === 0) return;
 
   try {
-    const after = event.data?.after.data();
-    const before = event.data?.before.data();
-    const version = Number(after?.version) || (Number(before?.version) || 0) + 1;
     const data = { type: 'widget_schedule_changed', userId, scheduleId, version: String(version) };
     // Silent cache invalidations use normal priority; high priority is for visible alerts.
     const android = { priority: 'normal', collapseKey: 'planit-widget-sync', ttl: 60 * 60 * 1000 };
@@ -155,4 +137,4 @@ export const syncScheduleWidgets = onDocumentWritten({
       }
     });
   }
-});
+}
