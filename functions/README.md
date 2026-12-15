@@ -1,36 +1,81 @@
 # PlanIt Firebase Functions
 
-## Android widget synchronization
+## Schedule reminders and widgets
 
-`syncScheduleWidgets` sends a silent FCM invalidation when a schedule document
-changes or is deleted. Only active Android installations displaying that schedule
-receive it. The message contains identifiers and a version; the widget fetches
-the latest document with its existing Firebase session and checks the device's
-active status. Outdated and duplicate pushes cannot replace a newer snapshot.
+The Firestore triggers `syncScheduleWidgets` and `syncScheduleSettings` collect
+relevant changes for each account over a 15-second window. A private Cloud Tasks
+worker, `dispatchScheduleSync`, checks active installations and sends at most
+one Expo data message per token in that batch. The payload contains identifiers
+and versions only. Android installations without an Expo subscription retain
+the native FCM widget path. WidgetKit keeps its own APNs delivery so it can
+refresh independently when iOS does not wake the app.
 
-FCM uses normal priority for these silent updates. Delivery can be delayed by
-Doze, battery restrictions or connectivity. A unique, network-constrained Android
-WorkManager task checks the cloud approximately every 15 minutes as a fallback.
-Unsynced local edits and guest schedules are retained. No notification permission
-prompt or visible notification is needed for widget synchronization.
+Each device follows its active schedule. In selected mode it also follows the
+account’s choices in `notificationPreferences.hybrid`. Switching the active
+schedule leaves those choices unchanged. Each schedule is read once, even if
+it is both active and selected. In all mode the phone reads the whole collection
+to include new schedules automatically. Each installation reports the versions
+it has applied in `scheduleSync.versions`. One silent message refreshes the
+whole selection, including the daily overviews and shared live timer.
 
-Day navigation uses a native cache of the two weeks before and after the viewed
-day, plus today. Cached taps update RemoteViews directly without starting React
-Native or waiting for cloud requests. The cache is refilled near its edges and
-expires at the next lesson boundary, midnight or a timezone change.
+The phone validates its device session before applying the result. Android
+reuses the read for a pinned widget in the selection. A widget outside the
+selection reads its own schedule separately. The iOS app
+can also supply a newer display cycle to WidgetKit through the App Group. Local
+drafts and guest data stay on the device. A confirmed deletion cancels that
+schedule’s pending alerts. A failed read leaves them in place.
 
-Deploy the rules and trigger before releasing a new Android binary (the binary
-must include `expo-task-manager` and the widget scheduler plugin changes):
+The platform controls background delivery. The app requests a periodic reminder
+refresh with a six-hour minimum interval and checks again on resume. Android
+widgets retain their network-constrained WorkManager fallback. Offline or
+force-stopped devices can still show previously scheduled reminders.
+
+### Class Live Activities
+
+On iOS 17.2 and later, signed-in devices register their ActivityKit tokens
+through the existing authenticated `iosWidgetCloud` session. The app observes
+token changes even when iOS launches it in the background. The device sends
+its time zone, language, clock format and the identifiers and times of active
+and pending cards. On iOS 26 the foreground app can also schedule the next
+class locally for offline use. Guests use local scheduling only.
+
+The private `dispatchScheduleSync` worker checks the session and rereads the
+selected schedules at each transition. Device tasks contain only the account
+and installation IDs and the expected wake time. The worker ignores obsolete
+wake times, skips starts covered by local cards, and sends start, update or
+end events to the Live Activity APNs topic using `WIDGET_APNS`. The key needs
+access to the Live Activity topic for the signing environment. A normal
+reminder can still arrive if Apple suppresses the card. An end push requires
+the per-activity update token. The stale date lets the card stop showing a
+countdown without that push.
+
+### Development rollout
+
+Use the development project first. Enable Cloud Tasks and check the existing
+`WIDGET_APNS` secret for this project. The trigger identity needs permission to
+enqueue tasks and act as the task service account. That account needs permission
+to invoke the private worker. See the [Firebase task queue guide](https://firebase.google.com/docs/functions/task-functions).
+Deploy the worker before the event triggers.
 
 ```powershell
-firebase deploy --project planit-hub --only "firestore:rules,functions:syncScheduleWidgets"
+firebase deploy --project planitflow-dev --only "firestore:rules,firestore:indexes,functions:dispatchScheduleSync"
+firebase deploy --project planitflow-dev --only "functions:iosWidgetCloud,functions:syncScheduleWidgets,functions:syncScheduleSettings"
 ```
 
-On two physical devices, select a widget schedule, close the receiving app, and
-edit a lesson on the other device. Check the silent update, then repeat offline,
-after reconnection, after deleting the schedule, and after revoking the receiving
-device. Force-stop suppresses Android background delivery until the app is opened
-again. Verify that an unrelated schedule and unsaved local changes remain intact.
+Verify the worker in `europe-west1` and the TTL policy for
+`_internalScheduleSync.expiresAt`. If the previous `syncIosScheduleWidgets`
+trigger is deployed, retire it after checking the new worker to avoid duplicate
+WidgetKit invalidations. Keep the `iosWidgetCloud` endpoint.
+
+Rebuild the native clients with the background task module and iOS background
+modes. Open the updated app once on each device to register its selection.
+On two devices signed in to the same account, move a class, disable a reminder,
+change the daily summary time and delete a class. Verify the receiving phone’s
+alerts, active card and widget while the app is in the background. Repeat with
+a different pinned widget, an offline edit, a revoked session and a guest.
+For push-to-start, leave the iPhone locked and add a new earlier class from
+another device. Verify that one card starts, its room and gradient change
+after edits, and deletion dismisses it. Repeat with a locally scheduled class.
 
 ## Branded account emails
 

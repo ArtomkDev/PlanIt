@@ -193,13 +193,14 @@ async function mountSyncProvider(t, options = {}) {
         saveScheduleRecoverySnapshot: options.saveRecovery || noop,
       }],
       ['../config/createDefaultData', createDefaultData],
+      ['expo-localization', { useCalendars: () => [{ uses24hourClock: true }] }],
       ['../hooks/useAppLanguage', () => ({ lang: 'en' })],
       ['../utils/deviceService', { syncCurrentDeviceLanguage: noop, signOutCurrentDevice: async (uid) => {
         assert.equal(uid, 'account-a');
         await options.signOut?.();
         return true;
       } }],
-      ['../widgets/widgetService', { getWidgetSelectedScheduleId: noop, syncScheduleToWidget: noop }],
+      ['../widgets/widgetService', { getWidgetSelectedScheduleId: noop, syncScheduleToWidget: noop, syncWidgetPushSubscription: noop }],
       ['../utils/scheduleDataFingerprint', fingerprint],
       ['../services/notificationService', { reconcileScheduleNotifications: noop, cancelScheduleNotifications: noop }],
       ['../utils/haptics', { setHapticsEnabled() {} }],
@@ -211,6 +212,7 @@ async function mountSyncProvider(t, options = {}) {
       ['../utils/i18n', {}],
       ['../utils/scheduleTime', {}],
       ['../utils/scheduleSync', sync],
+      ['../utils/notificationPreferences', { getNotificationSchedules: active => [active] }],
       ['../utils/scheduleOwnership', {}],
     ]),
   );
@@ -537,6 +539,42 @@ test('a task edit does not serialize unchanged siblings in the edited schedule',
   assert.equal(reads, 0);
 });
 
+test('repeated offline edits never acquire the right to replace a first cloud version', () => {
+  const initial = data(schedule({ version: 0, baseVersion: 0, lastSynced: 0 }), {
+    version: 0, baseVersion: 0, lastSynced: 0,
+  });
+  const edited = sync.markScheduleDataDirty(initial, data(schedule({ name: 'Edited' }), { language: 'uk' }));
+  const cloud = data(schedule({ version: 1, baseVersion: 1 }), { version: 1, baseVersion: 1, language: 'en' });
+  for (const item of [edited.global, edited.schedules[0]]) {
+    assert.equal(item.version, 0);
+    assert.equal(item.baseVersion, 0);
+  }
+  const result = sync.resolveSyncConflict(edited, cloud);
+  assert.deepEqual(result.conflicts.map(item => item.kind), ['schedule', 'global']);
+  assert.equal(result.needsPushToCloud, false);
+});
+
+test('a server snapshot recovers a lost acknowledgement without a duplicate upload or a conflict', () => {
+  const local = data(schedule({ lastModified: 150 }), { lastModified: 120 });
+  const cloud = data(schedule({ version: 4, baseVersion: 4 }), { version: 3, baseVersion: 3 });
+  const result = sync.resolveSyncConflict(local, cloud);
+  assert.deepEqual(result.conflicts, []);
+  assert.equal(result.needsPushToCloud, false);
+  assert.deepEqual(result.mergedData, cloud);
+});
+
+test('choosing both keeps cloud-only settings, prioritizes local values and retains both libraries', () => {
+  const local = data(null, { lastModified: 120, language: 'uk', fileLibrary: [{ id: 'a' }] });
+  const cloud = data(null, { version: 3, baseVersion: 3, language: 'en', extra: 7, fileLibrary: [{ id: 'b' }] });
+  const [conflict] = sync.resolveSyncConflict(local, cloud).conflicts;
+  const merged = sync.resolveConflictChoice(local, conflict, 'both').global;
+  assert.equal(merged.extra, 7);
+  assert.equal(merged.language, 'uk');
+  assert.deepEqual(merged.fileLibrary, [{ id: 'b' }, { id: 'a' }]);
+  assert.equal(merged.baseVersion, 3);
+  assert.ok(sync.isSyncEntityDirty(merged));
+});
+
 test('clean local entity accepts the newer cloud entity', () => {
   const local = data(schedule());
   const cloudSchedule = schedule({ name: 'Cloud', version: 4, baseVersion: 4, lastModified: 200, lastSynced: 200 });
@@ -771,7 +809,7 @@ test('an expected conflict cannot poison the fatal application error state', () 
   const resolveStart = providerSource.indexOf('const handleResolveConflict');
   const resolveEnd = providerSource.indexOf('const dataValue', resolveStart);
   const resolveHandler = providerSource.slice(resolveStart, resolveEnd);
-  assert.match(resolveHandler, /if \(resolutionDurable\) setError\(null\)/);
+  assert.match(resolveHandler, /await saveLocalScheduleIfChanged\(resolved, userId\)[\s\S]*if \(!isActive\(\)\) return false;[\s\S]*setConflictQueue\(remaining\);[\s\S]*setError\(null\)/);
 });
 
 test('main layout keeps a usable schedule visible during a transient sync error', () => {
@@ -949,4 +987,27 @@ test('schedule fingerprinting handles cyclic arrays, deep nesting, and order-ind
   const s2 = schedule({ id: 'b', name: 'Beta' });
   assert.equal(fp.hasScheduleDataChanged({ global: { theme: ['light', 'blue'] }, schedules: [s1, s2] }, { global: { theme: ['light', 'blue'] }, schedules: [s2, s1] }), false);
   assert.equal(fp.hasScheduleDataChanged({ global: { theme: ['light', 'blue'] }, schedules: [s1, s2] }, { global: { theme: ['light', 'blue'] }, schedules: [s2, { ...s1, name: 'Gamma' }] }), true);
+});
+
+test('an active-only updater cannot discard a pending deletion of a previously synced schedule', () => {
+  const deleted = schedule({ isDeleted: true, deletedAt: 150, lastModified: 150 });
+  const result = sync.markScheduleDataDirty(data(deleted), data(null));
+  assert.deepEqual(result.schedules, [deleted]);
+  assert.equal(sync.isSyncEntityDirty(result.schedules[0]), true);
+});
+
+test('a recovered copy fits the server name limit and does not retain a synthetic deletion or old task links', () => {
+  const local = data(schedule({
+    name: '📚'.repeat(60), tasks: [{ id: 'task', lessonRef: { scheduleId: 'schedule-1' } }],
+  }));
+  const [conflict] = sync.resolveSyncConflict(local, null).conflicts;
+  const resolved = sync.resolveConflictChoice(local, conflict, 'both', () => 'recovered', 201, 'en');
+  assert.equal(resolved.schedules.length, 1);
+  const [copy] = resolved.schedules;
+  assert.ok(copy.name.length <= 120);
+  assert.equal(copy.name.isWellFormed(), true);
+  assert.ok(copy.name.endsWith(' (Recovered copy)'));
+  assert.equal(copy.tasks[0].lessonRef.scheduleId, 'recovered');
+  assert.equal(Object.hasOwn(copy, 'deletedAt'), false);
+  assert.equal(sync.isSyncEntityDirty(copy), true);
 });

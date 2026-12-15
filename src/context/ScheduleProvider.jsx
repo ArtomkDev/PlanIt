@@ -1,7 +1,10 @@
 import React, { createContext, useContext, useEffect, useLayoutEffect, useState, useMemo, useCallback, useRef } from "react";
 import { AppState, useColorScheme, Platform } from "react-native";
+import { useCalendars } from "expo-localization";
 import { signOut } from "firebase/auth";
 
+import { TimeFormatContext } from "./TimeFormatContext";
+import { getTimeFormat, resolve24Hour } from "../utils/timeFormat";
 import { app, auth } from "../config/firebase";
 import {
   saveSchedule,
@@ -19,9 +22,10 @@ import {
   saveScheduleRecoverySnapshot,
 } from "../utils/storage";
 import createDefaultData from "../config/createDefaultData";
+import { getNotificationSchedules } from "../utils/notificationPreferences";
 import useAppLanguage from "../hooks/useAppLanguage";
 import useNetworkStatus from "../hooks/useNetworkStatus";
-import { signOutCurrentDevice, syncCurrentDeviceLanguage } from "../utils/deviceService";
+import { signOutCurrentDevice, syncCurrentDeviceLanguage, syncScheduleSubscription } from "../utils/deviceService";
 import {
   getWidgetSelectedScheduleId,
   setWidgetSelectedScheduleId,
@@ -150,24 +154,6 @@ const getActiveScheduleFromData = (scheduleData, prefs = {}) => {
   return schedules.find((item) => item.id === currentScheduleId) || null;
 };
 
-const isSameGlobalDraft = (currentGlobal = {}, nextGlobal = {}) => {
-  const keys = new Set([...Object.keys(currentGlobal || {}), ...Object.keys(nextGlobal || {})]);
-  keys.delete("lastModified");
-
-  for (const key of keys) {
-    const left = currentGlobal?.[key];
-    const right = nextGlobal?.[key];
-
-    if (Array.isArray(left) || Array.isArray(right)) {
-      if (JSON.stringify(left || []) !== JSON.stringify(right || [])) return false;
-    } else if (left !== right) {
-      return false;
-    }
-  }
-
-  return true;
-};
-
 const mergeCommittedEntity = (current, saved, committed) => {
   if (!committed) return current;
   if (!hasScheduleDataChanged(current, saved)) {
@@ -243,6 +229,13 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
     saveDevicePrefs(newPrefs);
   }, []);
 
+  const [calendar] = useCalendars();
+  const is24Hour = useMemo(() => resolve24Hour(devicePrefs.is24Hour, calendar?.uses24hourClock),
+    [devicePrefs.is24Hour, calendar]);
+  const setIs24Hour = useCallback((is24Hour) => {
+    syncDevicePrefsUpdate({ ...devicePrefsRef.current, is24Hour });
+  }, [syncDevicePrefsUpdate]);
+
   const setPreferredScheduleView = useCallback((view) => {
     syncDevicePrefsUpdate({ ...devicePrefsRef.current, scheduleView: view });
   }, [syncDevicePrefsUpdate]);
@@ -277,11 +270,15 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
   const resetInProgressRef = useRef(false);
 
   const [conflictQueue, setConflictQueue] = useState([]);
+  const resolvingConflictRef = useRef(null);
   const isOnline = useNetworkStatus();
   const prevOnlineRef = useRef(isOnline);
   const lastServerSnapshotRef = useRef(null);
   const lastBackgroundedAtRef = useRef(0);
 
+  const [subscriptionAttempt, setSubscriptionAttempt] = useState(0);
+  const subscriptionFailuresRef = useRef(0);
+  const subscriptionErrorRef = useRef(null);
   const [cloudSyncState, setCloudSyncState] = useState('synced');
   const [pendingImmediateSave, setPendingImmediateSave] = useState(false);
   const [deferredCloudRefreshSeq, setDeferredCloudRefreshSeq] = useState(0);
@@ -434,10 +431,14 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
       localSavePendingSinceRef.current = null;
       localSaveErrorRef.current = null;
       conflictQueueRef.current = [];
+      resolvingConflictRef.current = null;
       setConflictQueue([]);
       setPendingImmediateSave(false);
       setError(null);
       cloudStartupErrorRef.current = null;
+      subscriptionFailuresRef.current = 0;
+      subscriptionErrorRef.current = null;
+      setDeferredCloudRefreshSeq(0);
       updateIsDirty(false);
       const [prefs, local] = await Promise.all([
         getDevicePrefs().then(settings => {
@@ -626,11 +627,62 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
       lastServerSnapshotRef.current = null;
       setCloudSyncState('offline');
     } else if (!prevOnlineRef.current && user && !guest) {
+      setSubscriptionAttempt(attempt => attempt + 1);
       setCloudSyncState('syncing');
       if (Platform.OS === 'ios') syncWidgetPushSubscription();
     }
     prevOnlineRef.current = isOnline;
   }, [isOnline, user, guest]);
+
+  const reconcileCloudData = useCallback(async (cloud, uid, isActive, source) => {
+    const current = dataRef.current;
+    if (!current) {
+      const startupError = cloudStartupErrorRef.current;
+      if (!startupError) return false;
+      cloudSnapshotGenerationRef.current += 1;
+      await initializeCloudSchedule(cloud, uid, devicePrefsRef.current, isActive);
+      if (!isActive()) return false;
+      cloudStartupErrorRef.current = null;
+      setError(previous => previous === startupError ? null : previous);
+      return true;
+    }
+
+    const generation = cloudSnapshotGenerationRef.current;
+    const { mergedData, needsPushToCloud, conflicts } = resolveSyncConflict(current, cloud);
+    const changed = hasScheduleDataChanged(current, mergedData);
+    if (changed || conflicts.length) {
+      await saveScheduleRecoverySnapshot(current, uid, source).catch(() => {});
+      if (!isActive() || generation !== cloudSnapshotGenerationRef.current) return false;
+      if (
+        resetInProgressRef.current || conflictQueueRef.current.length ||
+        (isCloudSavingRef.current && source !== 'transaction-conflict') ||
+        dataRef.current !== current
+      ) {
+        deferCloudRefresh();
+        return false;
+      }
+    }
+
+    // Apply independent documents even when another document needs a choice.
+    // Block autosave before yielding to disk so it cannot race the conflict UI.
+    const appliedGeneration = ++cloudSnapshotGenerationRef.current;
+    if (conflicts.length) {
+      conflictQueueRef.current = conflicts;
+      setConflictQueue(conflicts);
+    }
+    if (changed) {
+      dataRef.current = mergedData;
+      setData(mergedData);
+    }
+    updateIsDirty(needsPushToCloud || hasDirtyScheduleData(dataRef.current));
+    await saveLocalScheduleIfChanged(dataRef.current, uid);
+    if (!isActive() || appliedGeneration !== cloudSnapshotGenerationRef.current) return false;
+    if (needsPushToCloud && !conflicts.length) setPendingImmediateSave(true);
+    if (source === 'before-cloud-merge' && !conflicts.length && !isDirtyRef.current && !isCloudSavingRef.current) {
+      updateDeviceSyncTimeAndCleanUp(uid);
+    }
+    return true;
+  }, [deferCloudRefresh, initializeCloudSchedule, saveLocalScheduleIfChanged, updateIsDirty]);
 
   const cloudSubscriptionUserId = getCloudSubscriptionUserId({
     guest,
@@ -641,6 +693,7 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
 
   useEffect(() => {
     let unsubscribeCloud = null;
+    let retryTimeout;
     let subscriptionActive = true;
     if (!cloudSubscriptionUserId) return;
     const generation = sessionGenerationRef.current;
@@ -671,6 +724,10 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
           return;
         }
 
+        subscriptionFailuresRef.current = 0;
+        const previousError = subscriptionErrorRef.current;
+        subscriptionErrorRef.current = null;
+        if (previousError) setError(value => value === previousError ? null : value);
         setCloudSyncState('synced');
         if (
           metadata.hasDataChanged === false &&
@@ -683,109 +740,56 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
         deferredCloudRefreshRef.current = false;
 
         try {
-          const currentLocal = dataRef.current || await getLocalSchedule(cloudSubscriptionUserId);
-          if (!isActive()) return;
-          if (dataRef.current && hasScheduleDataChanged(currentLocal, dataRef.current)) return;
-
-          if (!currentLocal) {
-            const startupError = cloudStartupErrorRef.current;
-            if (!startupError) return;
-            await initializeCloudSchedule(fetchedCloudData, cloudSubscriptionUserId, devicePrefsRef.current, isActive);
+          if (!dataRef.current) {
+            if (!cloudStartupErrorRef.current) return;
+            const recovered = await getLocalSchedule(cloudSubscriptionUserId);
             if (!isActive()) return;
+            if (dataRef.current) return;
+            if (recovered) {
+              retryInitialization();
+              return;
+            }
+          }
+          const applied = await reconcileCloudData(fetchedCloudData, cloudSubscriptionUserId, isActive, 'before-cloud-merge');
+          if (applied && isActive()) {
             lastServerSnapshotRef.current = { userId: cloudSubscriptionUserId, receivedAt: Date.now() };
-            cloudStartupErrorRef.current = null;
-            setError(current => current === startupError ? null : current);
-            return;
-          }
-
-          const { mergedData, needsPushToCloud, conflicts } = resolveSyncConflict(currentLocal, fetchedCloudData);
-
-          logSyncDiagnostic('cloud-snapshot-resolved', {
-            fromCache: !!isFromCache,
-            local: summarizeSyncData(currentLocal),
-            cloud: summarizeSyncData(fetchedCloudData),
-            needsPushToCloud,
-            conflicts: conflicts.map(({ kind, id, reason }) => ({ kind, id, reason })),
-          });
-
-          if (conflicts.length > 0) {
-            await saveScheduleRecoverySnapshot(
-              currentLocal,
-              cloudSubscriptionUserId,
-              'conflict-detected',
-            ).catch(() => {});
-            if (!subscriptionActive) return;
-            if (isCloudSavingRef.current || hasScheduleDataChanged(currentLocal, dataRef.current)) {
-              deferCloudRefresh();
-              return;
-            }
-            conflictQueueRef.current = conflicts;
-            setConflictQueue(conflicts);
-            setCloudSyncState('synced');
-            return;
-          }
-
-          const mergedChanged = hasScheduleDataChanged(currentLocal, mergedData);
-
-          if (mergedChanged) {
-            await saveScheduleRecoverySnapshot(
-              currentLocal,
-              cloudSubscriptionUserId,
-              'before-cloud-merge',
-            ).catch(() => {});
-            if (!subscriptionActive) return;
-            // The user may have edited locally while the recovery snapshot was
-            // being written. Never apply a cloud result calculated from an old
-            // local base; schedule one authoritative server reconciliation.
-            if (
-              isCloudSavingRef.current ||
-              conflictQueueRef.current.length > 0 ||
-              hasScheduleDataChanged(currentLocal, dataRef.current)
-            ) {
-              deferCloudRefresh();
-              return;
-            }
-            setData(mergedData);
-            dataRef.current = mergedData;
-            cloudSnapshotGenerationRef.current += 1;
-          }
-          await saveLocalScheduleIfChanged(mergedChanged ? mergedData : currentLocal, cloudSubscriptionUserId);
-          if (!subscriptionActive) return;
-          lastServerSnapshotRef.current = { userId: cloudSubscriptionUserId, receivedAt: Date.now() };
-
-          if (needsPushToCloud) {
-            updateIsDirty(true);
-            setPendingImmediateSave(true);
-          } else {
-            const isDirty = hasDirtyScheduleData(dataRef.current);
-            updateIsDirty(isDirty);
-            if (!isDirty && !isCloudSavingRef.current) updateDeviceSyncTimeAndCleanUp(cloudSubscriptionUserId);
           }
         } catch (e) {
-          if (!subscriptionActive) return;
+          if (!isActive()) return;
           lastServerSnapshotRef.current = null;
           setError(e?.message || 'Unable to merge cloud data');
           updateIsDirty(hasDirtyScheduleData(dataRef.current));
         }
       },
       (subscriptionError) => {
-        if (!subscriptionActive) return;
+        if (!isActive()) return;
         lastServerSnapshotRef.current = null;
         logSyncDiagnostic('subscription-error', {
           code: subscriptionError?.code || null,
           message: subscriptionError?.message || 'Cloud synchronization failed',
         });
-        setError(subscriptionError?.message || 'Cloud synchronization failed');
+        subscriptionErrorRef.current = subscriptionError?.message || 'Cloud synchronization failed';
+        setError(subscriptionErrorRef.current);
         setCloudSyncState(prevOnlineRef.current ? 'syncing' : 'offline');
+        // A listener that called its error handler will never deliver another snapshot.
+        if (['unavailable', 'deadline-exceeded', 'aborted', 'internal', 'resource-exhausted', 'unknown']
+          .includes(subscriptionError?.code)) {
+          const delay = Math.min(60000, 2000 * (2 ** Math.min(subscriptionFailuresRef.current, 5)));
+          subscriptionFailuresRef.current += 1;
+          retryTimeout = setTimeout(() => {
+            if (isActive() && prevOnlineRef.current) setSubscriptionAttempt(attempt => attempt + 1);
+          }, delay);
+        }
       }
     );
 
     return () => {
       subscriptionActive = false;
+      clearTimeout(retryTimeout);
       lastServerSnapshotRef.current = null;
       if (unsubscribeCloud) unsubscribeCloud();
     };
-  }, [cloudSubscriptionUserId, updateIsDirty, saveLocalScheduleIfChanged, deferCloudRefresh, isCurrentSession, initializeCloudSchedule]);
+  }, [cloudSubscriptionUserId, subscriptionAttempt, updateIsDirty, isCurrentSession, reconcileCloudData, retryInitialization]);
 
   useEffect(() => {
     if (!guest) guestWebEditedRef.current = false;
@@ -810,6 +814,7 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
     unloadWindow?.addEventListener('beforeunload', protectLocalDraft);
     let active = true;
     const persist = async () => {
+      if (data !== dataRef.current) return;
       localSavePendingSinceRef.current = null;
       try {
         await saveLocalScheduleIfChanged(data, scopeUserId);
@@ -893,39 +898,47 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
     return activeSchedules.find((s) => s.id === currentScheduleId) || null;
   }, [activeSchedules, currentScheduleId]);
 
-  const reminderScheduleIdRef = useRef(null);
   const reminderSyncSeqRef = useRef(0);
+  const notificationPreferences = mergedGlobal?.notificationPreferences;
+  const reminderSources = notificationPreferences?.hybrid?.enabled ? data?.schedules : undefined;
+  const settingsVersion = data?.global?.version || 0;
+  const settingsDirty = isSyncEntityDirty(data?.global);
+  const waitingForSelection = !schedule && (!!error || activeSchedules.length > 0 || (!guest && cloudSyncState === 'syncing'));
 
   useEffect(() => () => {
-    const scheduleId = reminderScheduleIdRef.current;
-    if (scheduleId) cancelScheduleNotifications(scheduleId).catch(() => {});
+    if (reminderSyncSeqRef.current) cancelScheduleNotifications(null).catch(() => {});
   }, []);
 
   useEffect(() => {
-    if (isLoading) return undefined;
+    if (isLoading || !isDevicePrefsReady || waitingForSelection || (userId && !guest && loadedScopeKey !== userId)) return undefined;
 
-    const previousScheduleId = reminderScheduleIdRef.current;
-    const nextScheduleId = schedule?.id || null;
-    reminderScheduleIdRef.current = nextScheduleId;
-
-    if (previousScheduleId && previousScheduleId !== nextScheduleId) {
-      cancelScheduleNotifications(previousScheduleId).catch(() => {});
-    }
+    if (!schedule) cancelScheduleNotifications(null).catch(() => {});
 
     const syncSeq = reminderSyncSeqRef.current + 1;
     reminderSyncSeqRef.current = syncSeq;
     const scheduleSnapshot = schedule;
 
     const timeoutId = setTimeout(() => {
-      if (reminderSyncSeqRef.current !== syncSeq || !scheduleSnapshot) return;
+      if (reminderSyncSeqRef.current !== syncSeq) return;
+      if (!scheduleSnapshot) {
+        if (Platform.OS !== 'web' && cloudSubscriptionUserId && isOnline) {
+          syncScheduleSubscription(cloudSubscriptionUserId, null).catch(() => {});
+        }
+        return;
+      }
+      const schedules = reminderSources || [scheduleSnapshot];
+      const sources = getNotificationSchedules(scheduleSnapshot, schedules, notificationPreferences);
       reconcileScheduleNotifications(scheduleSnapshot, {
-        lang,
-        notificationPreferences: mergedGlobal?.notificationPreferences,
+        lang, is24Hour, schedules,
+        userId: cloudSubscriptionUserId, settingsVersion, online: isOnline,
+        dirty: settingsDirty || sources.some(isSyncEntityDirty),
+        notificationPreferences,
       }).catch(() => {});
     }, 350);
 
     return () => clearTimeout(timeoutId);
-  }, [schedule, isLoading, lang, mergedGlobal?.notificationPreferences]);
+  }, [schedule, reminderSources, isLoading, lang, is24Hour, notificationPreferences, settingsVersion, settingsDirty,
+    cloudSubscriptionUserId, userId, guest, loadedScopeKey, isOnline, isDevicePrefsReady, waitingForSelection]);
 
   useEffect(() => {
     if (Platform.OS !== 'android') return;
@@ -960,14 +973,14 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
       if (!widgetSchedule && (error || activeSchedules.length || (!guest && cloudSyncState === 'syncing'))) return;
     } else if (Platform.OS !== 'android' || isLoading || widgetScheduleId === undefined) return;
 
-    const next = { schedule: widgetSchedule, schedules: widgetSchedules, lang, userId: guest ? null : user?.uid || null };
+    const next = { schedule: widgetSchedule, schedules: widgetSchedules, lang, is24Hour, userId: guest ? null : user?.uid || null };
     if (!hasScheduleDataChanged(previousWidget.current, next)) return;
     const timeoutId = setTimeout(() => {
       previousWidget.current = next;
-      syncScheduleToWidget(next.schedule, next.lang, next.userId, next.schedules);
+      syncScheduleToWidget(next.schedule, next.lang, next.userId, next.schedules, next.is24Hour);
     }, 0);
     return () => clearTimeout(timeoutId);
-  }, [widgetSchedule, widgetSchedules, widgetScheduleId, isLoading, lang, guest, user?.uid, isLangLoading,
+  }, [widgetSchedule, widgetSchedules, widgetScheduleId, isLoading, lang, is24Hour, guest, user?.uid, isLangLoading,
     isDevicePrefsReady, loadedScopeKey, error, activeSchedules.length, cloudSyncState]);
 
   const selectWidgetSchedule = useCallback(async (scheduleId) => {
@@ -1182,25 +1195,16 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
       syncDevicePrefsUpdate(newPrefs);
     }
 
-    if (!prefsChanged && isSameGlobalDraft(currentMerged, nextGlobal)) {
-      return;
+    // The editor sees device overrides. Only the fields it actually changed
+    // belong in the account document.
+    const changes = Object.fromEntries(Object.entries(nextGlobal).filter(([key, value]) => (
+      key !== 'lastModified' && hasScheduleDataChanged(currentMerged[key], value)
+    )));
+    if (!Object.keys(changes).length) return;
+    if (changes.navigationStyle !== undefined) {
+      changes.navigationStyle = resolveCloudNavigationStyle(changes.navigationStyle, currentPrev.global?.navigationStyle);
     }
-
-    setDataDraft((prev) => {
-      if (!prev) return prev;
-      const cloudNavigationStyle = nextGlobal.navigationStyle !== undefined
-        ? resolveCloudNavigationStyle(nextGlobal.navigationStyle, prev.global?.navigationStyle)
-        : prev.global?.navigationStyle;
-      const nextData = {
-        ...prev,
-        global: {
-          ...prev.global,
-          ...nextGlobal,
-          ...(cloudNavigationStyle !== undefined ? { navigationStyle: cloudNavigationStyle } : null),
-        },
-      };
-      return nextData;
-    });
+    setDataDraft(prev => prev && { ...prev, global: { ...prev.global, ...changes } });
   }, [setDataDraft, syncDevicePrefsUpdate]);
 
   const setSignedOutPreferences = useCallback(({ language, theme }) => {
@@ -1353,6 +1357,7 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
       logSyncDiagnostic('cloud-save-committed', summarizeSyncData(committed));
       const currentData = dataRef.current;
       if (!currentData) return false;
+      cloudSnapshotGenerationRef.current += 1;
       const committedData = applyCommittedSync(currentData, prev, committed);
       dataRef.current = committedData;
       setData(committedData);
@@ -1397,6 +1402,7 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
       if (e?.committed) {
         const currentData = dataRef.current;
         if (!currentData) return false;
+        cloudSnapshotGenerationRef.current += 1;
         const partiallyCommittedData = applyCommittedSync(
           currentData,
           prev,
@@ -1411,42 +1417,14 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
 
       if (isExpectedConflict) {
         try {
-          const cloudData = await getScheduleFromServer(userId) || {
-            global: {
-              _cloudMissing: true,
-              version: 0,
-              baseVersion: 0,
-              lastModified: 0,
-              lastSynced: 0,
-            },
-            schedules: [],
-          };
-          if (!isCurrentSession(sessionGeneration)) return false;
-          const currentLocal = dataRef.current;
-          if (!currentLocal) return false;
-          const resolution = resolveSyncConflict(currentLocal, cloudData);
-          await saveScheduleRecoverySnapshot(
-            currentLocal,
-            userId,
-            'transaction-conflict',
-          ).catch(() => {});
-          if (!isCurrentSession(sessionGeneration)) return false;
-          if (hasScheduleDataChanged(currentLocal, dataRef.current)) {
-            deferCloudRefresh();
-            return false;
+          const cloudData = await getScheduleFromServer(userId);
+          const isActive = () => isCurrentSession(sessionGeneration);
+          if (!isActive()) return false;
+          const applied = await reconcileCloudData(cloudData, userId, isActive, 'transaction-conflict');
+          if (applied && isActive()) {
+            setError(null);
+            return !conflictQueueRef.current.length && !isDirtyRef.current;
           }
-          if (hasScheduleDataChanged(currentLocal, resolution.mergedData)) {
-            dataRef.current = resolution.mergedData;
-            setData(resolution.mergedData);
-            await saveLocalScheduleIfChanged(resolution.mergedData, userId);
-            if (!isCurrentSession(sessionGeneration)) return false;
-          }
-          conflictQueueRef.current = resolution.conflicts;
-          setConflictQueue(resolution.conflicts);
-          updateIsDirty(
-            resolution.needsPushToCloud || hasDirtyScheduleData(dataRef.current),
-          );
-          setError(null);
         } catch (conflictRefreshError) {
           if (!isCurrentSession(sessionGeneration)) return false;
           setError(conflictRefreshError?.message || e?.message || 'Synchronization conflict');
@@ -1477,7 +1455,7 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
         }
       }
     }
-  }, [isCurrentSession, updateIsDirty, lang, saveLocalScheduleIfChanged, deferCloudRefresh]);
+  }, [isCurrentSession, updateIsDirty, lang, saveLocalScheduleIfChanged, reconcileCloudData]);
 
   const saveNow = useCallback(async (force = false) => {
     const sessionGeneration = sessionGenerationRef.current;
@@ -1618,10 +1596,12 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
     if (reloadInFlightRef.current) return reloadInFlightRef.current;
 
     const run = (async () => {
-      let snapshotGeneration = cloudSnapshotGenerationRef.current;
+      const snapshotGeneration = cloudSnapshotGenerationRef.current;
+      let readingServer = true;
       setCloudSyncState('syncing');
       try {
         const fetchedData = await getScheduleFromServer(userId);
+        readingServer = false;
         if (!isCurrentSession(sessionGeneration)) return;
         // A newer realtime snapshot already updated local state while this refresh was in flight.
         if (cloudSnapshotGenerationRef.current !== snapshotGeneration) return;
@@ -1629,62 +1609,14 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
           deferredCloudRefreshRef.current = true;
           return;
         }
-        if (fetchedData) {
-          const currentLocal = dataRef.current || await getLocalSchedule(userId);
-          if (!isCurrentSession(sessionGeneration) || cloudSnapshotGenerationRef.current !== snapshotGeneration) return;
-          const { mergedData, needsPushToCloud, conflicts } = resolveSyncConflict(currentLocal, fetchedData);
-          if (conflicts.length > 0) {
-            await saveScheduleRecoverySnapshot(
-              currentLocal,
-              userId,
-              'manual-refresh-conflict',
-            ).catch(() => {});
-            if (!isCurrentSession(sessionGeneration)) return;
-            if (
-              isCloudSavingRef.current
-              || resetInProgressRef.current
-              || conflictQueueRef.current.length > 0
-              || cloudSnapshotGenerationRef.current !== snapshotGeneration
-              || hasScheduleDataChanged(currentLocal, dataRef.current)
-            ) {
-              deferCloudRefresh();
-              return;
-            }
-            conflictQueueRef.current = conflicts;
-            setConflictQueue(conflicts);
-          } else {
-            const mergedChanged = hasScheduleDataChanged(currentLocal, mergedData);
-            if (mergedChanged) {
-              await saveScheduleRecoverySnapshot(
-                currentLocal,
-                userId,
-                'before-manual-cloud-merge',
-              ).catch(() => {});
-              if (!isCurrentSession(sessionGeneration)) return;
-              if (
-                isCloudSavingRef.current
-                || resetInProgressRef.current
-                || conflictQueueRef.current.length > 0
-                || cloudSnapshotGenerationRef.current !== snapshotGeneration
-                || hasScheduleDataChanged(currentLocal, dataRef.current)
-              ) {
-                deferCloudRefresh();
-                return;
-              }
-              setData(mergedData);
-              dataRef.current = mergedData;
-              snapshotGeneration = ++cloudSnapshotGenerationRef.current;
-              await saveLocalScheduleIfChanged(mergedData, userId);
-              if (!isCurrentSession(sessionGeneration) || cloudSnapshotGenerationRef.current !== snapshotGeneration) return;
-            }
-            updateIsDirty(needsPushToCloud || hasDirtyScheduleData(dataRef.current));
-            if (needsPushToCloud) setPendingImmediateSave(true);
-          }
-        }
+        const isActive = () => isCurrentSession(sessionGeneration);
+        const applied = await reconcileCloudData(fetchedData, userId, isActive, 'before-manual-cloud-merge');
+        if (!applied || !isActive()) return;
         setCloudSyncState('synced');
         setError(null);
       } catch (e) {
-        if (!isCurrentSession(sessionGeneration) || cloudSnapshotGenerationRef.current !== snapshotGeneration) return;
+        if (!isCurrentSession(sessionGeneration)) return;
+        if (readingServer && cloudSnapshotGenerationRef.current !== snapshotGeneration) return;
         setCloudSyncState(prevOnlineRef.current ? 'syncing' : 'offline');
         setError(e?.message || "Error");
       }
@@ -1696,24 +1628,29 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
     } finally {
       if (reloadInFlightRef.current === run) reloadInFlightRef.current = null;
     }
-  }, [guest, userId, isLoading, loadedScopeKey, isCurrentSession, updateIsDirty, saveLocalScheduleIfChanged, deferCloudRefresh]);
+  }, [guest, userId, isLoading, loadedScopeKey, isCurrentSession, reconcileCloudData]);
 
   useEffect(() => {
-    if (deferredCloudRefreshSeq === 0 || guest || !user || conflictQueueRef.current.length > 0) {
+    if (deferredCloudRefreshSeq === 0 || !cloudSubscriptionUserId || conflictQueueRef.current.length > 0) {
       return;
     }
+    setDeferredCloudRefreshSeq(0);
     reloadAllSchedules();
-  }, [deferredCloudRefreshSeq, guest, user, reloadAllSchedules]);
+  }, [deferredCloudRefreshSeq, cloudSubscriptionUserId, reloadAllSchedules]);
 
   const refreshActiveLessonReminders = useCallback(() => {
     const activeSchedule = getActiveScheduleFromData(dataRef.current, devicePrefsRef.current);
     if (!activeSchedule) return;
 
+    const { schedules, global } = dataRef.current;
     reconcileScheduleNotifications(activeSchedule, {
-      lang: devicePrefsRef.current.language || dataRef.current?.global?.language || lang,
-      notificationPreferences: dataRef.current?.global?.notificationPreferences,
+      is24Hour, schedules,
+      userId: cloudSubscriptionUserId, online: isOnline, settingsVersion: global?.version || 0,
+      dirty: isSyncEntityDirty(global) || getNotificationSchedules(activeSchedule, schedules, global?.notificationPreferences).some(isSyncEntityDirty),
+      lang: devicePrefsRef.current.language || global?.language || lang,
+      notificationPreferences: global?.notificationPreferences,
     }).catch(() => {});
-  }, [lang]);
+  }, [lang, is24Hour, cloudSubscriptionUserId, isOnline]);
 
   useEffect(() => {
     const sessionGeneration = sessionGenerationRef.current;
@@ -1829,6 +1766,7 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
         navigationAnimations: devicePrefsRef.current.navigationAnimations,
         hapticsEnabled: devicePrefsRef.current.hapticsEnabled,
         autoSelectLessonDay: devicePrefsRef.current.autoSelectLessonDay,
+        is24Hour: devicePrefsRef.current.is24Hour,
         scheduleView: devicePrefsRef.current.scheduleView,
         sidebarPreference: devicePrefsRef.current.sidebarPreference,
       };
@@ -1910,58 +1848,56 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
   }, []);
 
   const handleResolveConflict = useCallback(async (conflictId, action) => {
-    const currentQueue = conflictQueueRef.current;
-    const conflictIndex = currentQueue.findIndex(c => c.id === conflictId);
-    if (conflictIndex === -1) return false;
+    const generation = sessionGenerationRef.current;
+    const queue = conflictQueueRef.current;
+    const conflict = queue.find(item => item.id === conflictId);
+    const isActive = () => isCurrentSession(generation) && queue === conflictQueueRef.current && !resetInProgressRef.current;
+    if (!isActive() || !userId || !conflict || resolvingConflictRef.current || !dataRef.current) return false;
 
-    const currentConflict = currentQueue[conflictIndex];
-    const prev = dataRef.current;
-    if (!prev) return false;
-    await saveScheduleRecoverySnapshot(
-      prev,
-      user?.uid || null,
-      `before-conflict-choice:${action}`,
-    ).catch(() => {});
-    const latestData = dataRef.current;
-    if (!latestData) return false;
-    const latestLocal = currentConflict.kind === 'global'
-      ? latestData.global
-      : latestData.schedules.find(schedule => schedule.id === conflictId);
-    const updatedData = resolveConflictChoice(
-      latestData,
-      { ...currentConflict, local: latestLocal || currentConflict.local },
-      action,
-      generateId,
-      Date.now(),
-      lang,
-    );
-
-    setData(updatedData);
-    dataRef.current = updatedData;
-    let resolutionDurable = true;
+    resolvingConflictRef.current = conflict;
     try {
-      await saveLocalScheduleIfChanged(updatedData, user?.uid || null);
-    } catch (localError) {
-      resolutionDurable = false;
-      setError(localError?.message || 'Unable to preserve conflict resolution');
-    }
-    if (!resolutionDurable) return false;
-
-    const filteredQ = currentQueue.filter(c => c.id !== conflictId);
-    conflictQueueRef.current = filteredQ;
-    setConflictQueue(filteredQ);
-
-    if (filteredQ.length === 0) {
-      if (!guest) {
-        updateIsDirty(hasDirtyScheduleData(dataRef.current));
-        // Re-read the server before any push: more changes may have arrived
-        // while the conflict screen was open.
-        setTimeout(() => reloadAllSchedules(), 0);
+      await saveScheduleRecoverySnapshot(dataRef.current, userId, `before-conflict-choice:${action}`);
+      if (!isActive()) return false;
+      const latest = dataRef.current;
+      const local = conflict.kind === 'global'
+        ? latest?.global
+        : latest?.schedules.find(item => item.id === conflictId);
+      if (!local) return false;
+      if (action === 'cloud' && hasScheduleDataChanged(conflict.local, local)) {
+        // The displayed choice did not include this edit. Show it before discarding anything.
+        const refreshed = queue.map(item => item === conflict ? { ...item, local } : item);
+        conflictQueueRef.current = refreshed;
+        setConflictQueue(refreshed);
+        return false;
       }
+
+      const resolved = resolveConflictChoice(latest, { ...conflict, local }, action, generateId, Date.now(), lang);
+      // Keep the original choice available on a disk failure, including the
+      // original local copy when retrying "keep both".
+      await saveLocalScheduleIfChanged(resolved, userId);
+      if (!isActive()) return false;
+      if (dataRef.current !== latest || hasScheduleDataChanged(lastLocalSaveRef.current?.data, resolved)) {
+        await saveLocalScheduleIfChanged(dataRef.current, userId);
+        return false;
+      }
+
+      cloudSnapshotGenerationRef.current += 1;
+      dataRef.current = resolved;
+      setData(resolved);
+      const remaining = queue.filter(item => item !== conflict);
+      conflictQueueRef.current = remaining;
+      setConflictQueue(remaining);
+      updateIsDirty(hasDirtyScheduleData(resolved));
+      setError(null);
+      if (!remaining.length && prevOnlineRef.current) deferCloudRefresh();
+      return true;
+    } catch (localError) {
+      if (isActive()) setError(localError?.message || 'Unable to preserve conflict resolution');
+      return false;
+    } finally {
+      if (resolvingConflictRef.current === conflict) resolvingConflictRef.current = null;
     }
-    if (resolutionDurable) setError(null);
-    return resolutionDurable;
-  }, [guest, updateIsDirty, user, saveLocalScheduleIfChanged, reloadAllSchedules, lang]);
+  }, [isCurrentSession, userId, lang, saveLocalScheduleIfChanged, updateIsDirty, deferCloudRefresh]);
 
   const themeMode = mergedGlobal.theme?.[0] || 'light';
   const savedAccent = mergedGlobal.theme?.[1] || 'blue';
@@ -1998,6 +1934,7 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
   }), [user, guest, schedule, mergedGlobal, savedAccent, accentPreview, activeSchedules, deletedSchedules, widgetScheduleId, isLoading, isDevicePrefsReady, error, lang, isLangLoading]);
 
   const actionsValue = useMemo(() => ({
+    setIs24Hour,
     selectWidgetSchedule,
     setData: setDataDraft,
     setScheduleDraft,
@@ -2014,6 +1951,7 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
     resetApplication,
     deleteGuestSchedules,
   }), [
+    setIs24Hour,
     selectWidgetSchedule,
     setDataDraft,
     setScheduleDraft,
@@ -2064,7 +2002,9 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
           <ScheduleSyncContext.Provider value={syncValue}>
             <ScheduleLayoutContext.Provider value={layoutValue}>
               <ScheduleContext.Provider value={value}>
-                {children}
+                <TimeFormatContext.Provider value={getTimeFormat(is24Hour)}>
+                  {children}
+                </TimeFormatContext.Provider>
               </ScheduleContext.Provider>
             </ScheduleLayoutContext.Provider>
           </ScheduleSyncContext.Provider>

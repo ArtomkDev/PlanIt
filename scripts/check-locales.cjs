@@ -73,8 +73,10 @@ for (const lang of ['en', 'uk']) {
     }
   }
 }
-const nativeEn = JSON.parse(fs.readFileSync(path.join(root, 'src/locales/native/en.json'), 'utf8')).ios;
-const nativeUk = JSON.parse(fs.readFileSync(path.join(root, 'src/locales/native/uk.json'), 'utf8')).ios;
+const nativeCatalogs = Object.fromEntries(['en', 'uk'].map(lang => [
+  lang, JSON.parse(fs.readFileSync(path.join(root, 'src/locales/native', lang + '.json'), 'utf8')),
+]));
+const { en: { ios: nativeEn }, uk: { ios: nativeUk } } = nativeCatalogs;
 for (const key of new Set([...Object.keys(nativeEn), ...Object.keys(nativeUk)])) {
   if (!nativeEn[key]?.trim() || !nativeUk[key]?.trim()) errors.push('Missing native translation: ' + key);
   checkCharacters('native en ' + key, nativeEn[key] ?? '');
@@ -83,6 +85,15 @@ for (const key of new Set([...Object.keys(nativeEn), ...Object.keys(nativeUk)]))
 const references = new Set(['locale']);
 // WidgetKit renders gallery entries before the app has published any data.
 for (const [lang, catalog] of Object.entries(catalogs)) {
+  for (const [resource, key] of Object.entries({
+    planit_widget_label: 'common.schedule',
+    planit_widget_description: 'widget.gallery_legacy',
+  })) {
+    if (nativeCatalogs[lang].android?.[resource] !== catalog.get(key)) {
+      errors.push(lang + ': Android widget translation mismatch for ' + resource);
+    }
+    references.add(key);
+  }
   const file = path.join(root, 'targets/PlanItWidgets', lang + '.lproj', 'Localizable.strings');
   const strings = fs.readFileSync(file, 'utf8');
   for (const key of ['common.schedule', 'widget.gallery_description', 'widget.gallery_legacy', 'widget.open_app',

@@ -14,6 +14,7 @@ import {
 import { useFocusEffect } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
+import { useTimeFormat } from '../../context/TimeFormatContext';
 import { useScheduleActions, useScheduleData } from '../../context/ScheduleProvider';
 import useAppTheme from '../../hooks/useAppTheme';
 import AppButton from '../../components/ui/AppButton';
@@ -30,6 +31,7 @@ const SOFT_EDGES = Platform.OS === 'ios';
 const isAndroidBrowser = Platform.OS === 'web' && typeof navigator !== 'undefined' && /android/i.test(navigator.userAgent || '');
 
 export default function SharedScheduleScreen({ route, navigation, fallbackRoute, onGuestLogin }) {
+  const clock = useTimeFormat();
   const { lang, user, guest, isLoading } = useScheduleData();
   const { addSchedule } = useScheduleActions();
   const { colors, colorScheme } = useAppTheme();
@@ -309,7 +311,7 @@ export default function SharedScheduleScreen({ route, navigation, fallbackRoute,
         {detailsVisible && <View style={[styles.info, { backgroundColor: colors.backgroundColor2, borderColor: colors.borderColor }]}>
           {!!shared.ownerName && <Text style={[styles.meta, { color: colors.textColor2 }]}>{t('share.author', lang)}: {shared.ownerName}</Text>}
           <Text style={[styles.meta, { color: colors.textColor2 }]}>{t('share.available_until', lang, {
-            date: new Intl.DateTimeFormat(getLocale(lang), { dateStyle: 'medium', timeStyle: 'short' }).format(shared.expiresAt),
+            date: clock.dateTime(shared.expiresAt, getLocale(lang)),
           })}</Text>
           <Text style={[styles.meta, { color: colors.textColor2 }]}>{t('share.snapshot_hint', lang)}</Text>
           {Platform.OS === 'web' && !isAndroidBrowser && <TouchableOpacity accessibilityRole="link" href={'planit://share/' + encodeURIComponent(code)} style={styles.legalLink}>

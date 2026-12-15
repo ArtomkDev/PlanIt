@@ -6,7 +6,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CloudArrowUp, CheckSquare, Square } from 'phosphor-react-native';
 
-import { saveSchedule } from '../../config/firestore';
+import { getGlobalSettingsFromServer, saveSchedule } from '../../config/firestore';
 import { generateId } from '../../utils/idGenerator';
 import { assignScheduleId } from '../../utils/scheduleIdentity';
 import { getLocalSchedule, saveLocalSchedule } from '../../utils/storage';
@@ -16,7 +16,7 @@ import {
   getPendingCloudMigrationSchedules,
   markScheduleAsAccountOwned,
 } from '../../utils/scheduleOwnership';
-import { useScheduleActions, useScheduleData } from '../../context/ScheduleProvider';
+import { useScheduleData } from '../../context/ScheduleProvider';
 import { useBottomSheetPresentation } from '../../context/BottomSheetPresentationContext';
 import { getFittedSheetSnapPoints, getSafeBottomPadding, SHEET_HANDLE_HEIGHT } from '../../config/layoutMetrics';
 import { copyScheduleAttachments, deleteLocalAttachmentCaches, upsertAttachmentLibraryFiles } from '../../services/attachmentService';
@@ -28,8 +28,7 @@ import BottomSheet, { SheetFlatList } from '../ui/BottomSheet';
 import { triggerHaptic } from '../../utils/haptics';
 
 export default function MigrationModal({ userId, onComplete = () => {} }) {
-  const { global, lang } = useScheduleData();
-  const { setGlobalDraft } = useScheduleActions();
+  const { lang } = useScheduleData();
   const { usesDialogs } = useBottomSheetPresentation();
   const { height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
@@ -175,18 +174,12 @@ export default function MigrationModal({ userId, onComplete = () => {} }) {
       const sourceByTargetId = new Map(
         schedulesToMigrate.map((schedule) => [migrationTargetIds[schedule.id], schedule.id]),
       );
-      let latestGlobal = global;
-      const recordCommittedFiles = (committedList = [], committedGlobal = null) => {
-        if (committedGlobal) latestGlobal = committedGlobal;
-        const filesToRegister = [];
-        committedList.forEach((schedule) => {
+      let latestGlobal;
+      const recordCommitted = (committed) => {
+        if (session !== sessionRef.current) return;
+        if (committed?.global) latestGlobal = committed.global;
+        for (const schedule of committed?.schedules || []) {
           committedTargetIdsRef.current.add(schedule.id);
-          const sourceId = sourceByTargetId.get(schedule.id);
-          const transferred = sourceId ? attachmentCopiesRef.current.get(sourceId) : null;
-          if (transferred?.files?.length) filesToRegister.push(...transferred.files);
-        });
-        if (filesToRegister.length > 0 && session === sessionRef.current) {
-          setGlobalDraft((prev) => ({ ...prev, fileLibrary: upsertAttachmentLibraryFiles(prev.fileLibrary, filesToRegister) }));
         }
       };
 
@@ -198,7 +191,10 @@ export default function MigrationModal({ userId, onComplete = () => {} }) {
           return (sourceId ? attachmentCopiesRef.current.get(sourceId)?.files : null) || [];
         });
         const payload = { schedules: batch };
-        if (batchFiles.length > 0 && latestGlobal) {
+        if (batchFiles.length > 0) {
+          // Device preferences and previews must not replace account settings.
+          latestGlobal ??= await getGlobalSettingsFromServer(userId);
+          if (session !== sessionRef.current) return;
           payload.global = {
             ...latestGlobal,
             fileLibrary: upsertAttachmentLibraryFiles(latestGlobal.fileLibrary, batchFiles),
@@ -211,9 +207,9 @@ export default function MigrationModal({ userId, onComplete = () => {} }) {
             payload,
             true,
           );
-          recordCommittedFiles(committed?.schedules, committed?.global);
+          recordCommitted(committed);
         } catch (cloudError) {
-          recordCommittedFiles(cloudError?.committed?.schedules, cloudError?.committed?.global);
+          recordCommitted(cloudError?.committed);
           throw cloudError;
         }
       }

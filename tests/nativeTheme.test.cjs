@@ -152,6 +152,25 @@ test('Android pickers retain behavior and localized labels with safe native desi
   assert.equal(picker.negativeButton.textColor, themes.dark.textColor2);
 });
 
+test('time pickers follow the selected clock and leave date-only pickers alone', async t => {
+  for (const platform of ['android', 'ios']) {
+    const env = environment(platform);
+    let is24Hour = false;
+    env.mocks['../../context/TimeFormatContext'] = { useTimeFormat: () => ({ is24Hour }) };
+    const component = await mount(t, 'src/components/ui/AppDateTimePicker.jsx', env, { mode: 'time' });
+    const picker = () => component.root().findByType('NativePicker').props;
+    if (platform === 'android') assert.equal(picker().is24Hour, false);
+    else assert.equal(picker().locale, 'en-US');
+    is24Hour = true;
+    await component.update();
+    if (platform === 'android') assert.equal(picker().is24Hour, true);
+    else assert.equal(picker().locale, 'en-GB');
+    await component.update({ mode: 'date' });
+    assert.equal(picker().is24Hour, undefined);
+    assert.equal(picker().locale, undefined);
+  }
+});
+
 test('iOS pickers use app theme instead of a conflicting system preference', async t => {
   const env = environment('ios');
   const component = await mount(t, 'src/components/ui/AppDateTimePicker.jsx', env, { display: 'spinner' });

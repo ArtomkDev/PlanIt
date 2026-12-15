@@ -3,6 +3,7 @@ import { assignScheduleId } from './scheduleIdentity';
 import { getScheduleDisplayName } from './scheduleDisplay';
 import { t } from './i18n';
 
+const MAX_CLOUD_SCHEDULE_NAME_LENGTH = 120;
 const SYNC_META_KEYS = new Set([
   'version',
   'baseVersion',
@@ -10,6 +11,7 @@ const SYNC_META_KEYS = new Set([
   'lastSynced',
   'watermark',
   'watermarkUpdatedAt',
+  '_cloudMissing',
 ]);
 
 const withoutSyncMetadata = (entity = {}) => {
@@ -46,22 +48,25 @@ export const getCloudSubscriptionUserId = ({
   return userId;
 };
 
+const getVersion = (entity) => Number(entity?.version) || 0;
+const getBaseVersion = (entity) => Number(entity?.baseVersion ?? entity?.version) || 0;
+
 const markEntityDirty = (previous, next, now) => {
   if (!next) return next;
   if (!previous) {
     return {
       ...next,
-      version: Number(next.version) || 0,
-      baseVersion: Number(next.baseVersion) || 0,
+      version: 0,
+      baseVersion: 0,
       lastModified: nextLogicalTimestamp(next, now),
       lastSynced: 0,
     };
   }
-  if (!hasSyncContentChanged(previous, next)) return next;
+  if (!hasSyncContentChanged(previous, next)) return previous;
   return {
     ...next,
-    version: Number(previous.version) || Number(next.version) || 1,
-    baseVersion: Number(previous.baseVersion) || Number(previous.version) || 1,
+    version: getVersion(previous),
+    baseVersion: getBaseVersion(previous),
     lastModified: nextLogicalTimestamp({
       lastModified: Math.max(
         Number(previous.lastModified) || 0,
@@ -99,7 +104,11 @@ export const markScheduleDataDirty = (previousData, nextData, now = Date.now()) 
   // Removing an object from an array is not a durable deletion. Preserve it as
   // a tombstone so another device cannot silently resurrect or erase it.
   (previousData.schedules || []).forEach((schedule) => {
-    if (!schedule?.id || nextIds.has(schedule.id) || schedule.isDeleted) return;
+    if (!schedule?.id || nextIds.has(schedule.id)) return;
+    if (schedule.isDeleted) {
+      if (schedule.lastSynced && isSyncEntityDirty(schedule)) schedules.push(schedule);
+      return;
+    }
     schedules.push(markEntityDirty(schedule, {
       ...schedule,
       isDeleted: true,
@@ -121,11 +130,6 @@ const makeConflict = (kind, id, local, cloud, reason) => ({
   cloud,
   reason,
 });
-
-const getVersion = (entity) => Number(entity?.version) || 0;
-const getBaseVersion = (entity) => (
-  Number(entity?.baseVersion) || Number(entity?.version) || 0
-);
 
 const getCleanDivergenceReason = (local, cloud) => {
   const localVersion = getVersion(local);
@@ -160,7 +164,9 @@ const makeRemoteMissingTombstone = (local) => ({
 
 export const resolveSyncConflict = (localData, cloudData) => {
   if (!localData) return { mergedData: cloudData, needsPushToCloud: false, conflicts: [] };
-  if (!cloudData) return { mergedData: localData, needsPushToCloud: true, conflicts: [] };
+  // A successful server read with no documents has the same meaning as an
+  // empty realtime snapshot. Previously synced copies still need a choice.
+  const cloudGlobal = cloudData?.global || { _cloudMissing: true };
 
   const mergedSchedules = new Map();
   const conflicts = [];
@@ -169,9 +175,30 @@ export const resolveSyncConflict = (localData, cloudData) => {
     (localData.schedules || []).filter((item) => item?.id).map((item) => [item.id, item]),
   );
   const cloudMap = new Map(
-    (cloudData.schedules || []).filter((item) => item?.id).map((item) => [item.id, item]),
+    (cloudData?.schedules || []).filter((item) => item?.id).map((item) => [item.id, item]),
   );
   const allIds = new Set([...localMap.keys(), ...cloudMap.keys()]);
+
+  const reconcileEntity = (kind, id, local, cloud) => {
+    if (!isSyncEntityDirty(local)) {
+      const reason = getCleanDivergenceReason(local, cloud);
+      if (!reason) return reuseCleanEntity(local, cloud);
+      conflicts.push(makeConflict(kind, id, local, cloud, reason));
+      return local;
+    }
+
+    const baseVersion = getBaseVersion(local);
+    const cloudVersion = getVersion(cloud);
+    // A commit can reach the server just before the device loses its connection.
+    if (cloudVersion >= baseVersion && !hasSyncContentChanged(local, cloud)) return cloud;
+    if (cloudVersion === baseVersion) {
+      needsPushToCloud = true;
+    } else {
+      const reason = cloudVersion > baseVersion ? 'concurrent-update' : 'cloud-version-behind';
+      conflicts.push(makeConflict(kind, id, local, cloud, reason));
+    }
+    return local;
+  };
 
   allIds.forEach((id) => {
     const local = localMap.get(id);
@@ -190,7 +217,7 @@ export const resolveSyncConflict = (localData, cloudData) => {
         return;
       }
       if (!local.lastSynced) {
-        mergedSchedules.set(id, local);
+        mergedSchedules.set(id, isSyncEntityDirty(local) ? local : markEntityDirty(null, local, Date.now()));
         needsPushToCloud = true;
         return;
       }
@@ -203,69 +230,22 @@ export const resolveSyncConflict = (localData, cloudData) => {
       return;
     }
 
-    if (!isSyncEntityDirty(local)) {
-      const divergenceReason = getCleanDivergenceReason(local, cloud);
-      if (divergenceReason) {
-        conflicts.push(makeConflict('schedule', id, local, cloud, divergenceReason));
-        mergedSchedules.set(id, local);
-        return;
-      }
-      mergedSchedules.set(id, reuseCleanEntity(local, cloud));
-      return;
-    }
-
-    if (getVersion(cloud) !== getBaseVersion(local)) {
-      const reason = getVersion(cloud) > getBaseVersion(local)
-        ? 'concurrent-update'
-        : 'cloud-version-behind';
-      conflicts.push(makeConflict('schedule', id, local, cloud, reason));
-      mergedSchedules.set(id, local);
-      return;
-    }
-
-    mergedSchedules.set(id, local);
-    needsPushToCloud = true;
+    mergedSchedules.set(id, reconcileEntity('schedule', id, local, cloud));
   });
 
   const localGlobal = localData.global || {};
-  const cloudGlobal = cloudData.global || {};
   let mergedGlobal;
   if (cloudGlobal._cloudMissing) {
+    const { _cloudMissing: _missingMarker, ...settings } = localGlobal;
     mergedGlobal = {
-      ...localGlobal,
-      _cloudMissing: undefined,
-      lastModified: nextLogicalTimestamp(localGlobal),
+      ...settings,
+      version: 0,
+      baseVersion: 0,
+      lastModified: isSyncEntityDirty(settings) ? settings.lastModified : nextLogicalTimestamp(settings),
     };
     needsPushToCloud = true;
-  } else if (!isSyncEntityDirty(localGlobal)) {
-    const divergenceReason = getCleanDivergenceReason(localGlobal, cloudGlobal);
-    if (divergenceReason) {
-      conflicts.push(makeConflict(
-        'global',
-        '__global__',
-        localGlobal,
-        cloudGlobal,
-        divergenceReason,
-      ));
-      mergedGlobal = localGlobal;
-    } else {
-      mergedGlobal = reuseCleanEntity(localGlobal, cloudGlobal);
-    }
-  } else if (getVersion(cloudGlobal) !== getBaseVersion(localGlobal)) {
-    const reason = getVersion(cloudGlobal) > getBaseVersion(localGlobal)
-      ? 'concurrent-update'
-      : 'cloud-version-behind';
-    conflicts.push(makeConflict(
-      'global',
-      '__global__',
-      localGlobal,
-      cloudGlobal,
-      reason,
-    ));
-    mergedGlobal = localGlobal;
   } else {
-    mergedGlobal = localGlobal;
-    needsPushToCloud = true;
+    mergedGlobal = reconcileEntity('global', '__global__', localGlobal, cloudGlobal);
   }
 
   const schedules = Array.from(mergedSchedules.values());
@@ -314,6 +294,7 @@ export const resolveConflictChoice = (
 
     const cloudVersion = getVersion(conflict.cloud);
     const local = {
+      ...(action === 'both' ? conflict.cloud : null),
       ...conflict.local,
       version: cloudVersion,
       baseVersion: cloudVersion,
@@ -334,33 +315,29 @@ export const resolveConflictChoice = (
 
   const schedules = [...(data.schedules || [])];
   const index = schedules.findIndex((schedule) => schedule?.id === conflict.id);
-  if (action === 'cloud') {
-    const cloud = {
-      ...conflict.cloud,
-      lastSynced: conflict.cloud.lastModified,
-    };
-    if (index >= 0) schedules[index] = cloud;
-    else schedules.push(cloud);
-    return { ...data, schedules };
-  }
+  if (action === 'cloud' || action === 'both') {
+    if (conflict.cloud.remoteMissing) {
+      if (index >= 0) schedules.splice(index, 1);
+    } else {
+      const cloud = { ...conflict.cloud, lastSynced: conflict.cloud.lastModified };
+      if (index >= 0) schedules[index] = cloud;
+      else schedules.push(cloud);
+    }
+    if (action === 'cloud') return { ...data, schedules };
 
-  if (action === 'both') {
-    const cloud = {
-      ...conflict.cloud,
-      lastSynced: conflict.cloud.lastModified,
-    };
-    if (index >= 0) schedules[index] = cloud;
-    else schedules.push(cloud);
+    const suffix = t('sync_conflict.recovered_copy_name', lang, { name: '' });
+    const name = getScheduleDisplayName(conflict.local, lang)
+      .slice(0, MAX_CLOUD_SCHEDULE_NAME_LENGTH - suffix.length).replace(/[\uD800-\uDBFF]$/, '');
     const recovered = {
       ...assignScheduleId(conflict.local, generateId()),
-      name: t('sync_conflict.recovered_copy_name', lang, { name: getScheduleDisplayName(conflict.local, lang) }),
+      name: t('sync_conflict.recovered_copy_name', lang, { name }),
       version: 0,
       baseVersion: 0,
       lastModified: nextLogicalTimestamp(conflict.local, now),
       lastSynced: 0,
       isDeleted: false,
-      deletedAt: undefined,
     };
+    delete recovered.deletedAt;
     delete recovered.nameKey;
     schedules.push(recovered);
     return { ...data, schedules };

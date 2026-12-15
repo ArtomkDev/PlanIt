@@ -367,20 +367,34 @@ export const subscribeToSchedule = (userId, onDataUpdate, onError) => {
   };
 };
 
-export const getWidgetScheduleFromServer = async (userId, scheduleId) => {
+// A null selection includes schedules created on another device since the last app launch.
+export const getBackgroundSchedulesFromServer = async (userId, ids) => {
   const deviceId = await getDeviceId();
-  const [deviceSnap, scheduleSnap] = await Promise.all([
+  const [deviceSnap, result] = await Promise.all([
     getDocFromServer(doc(db, 'users', userId, 'devices', deviceId)),
-    getDocFromServer(doc(db, 'users', userId, 'schedules', scheduleId)),
+    ids === null
+      ? getDocsFromServer(collection(db, 'users', userId, 'schedules'))
+      : Promise.all(ids.map(id => getDocFromServer(doc(db, 'users', userId, 'schedules', id)))),
   ]);
+  requireConfirmedSnapshot(deviceSnap);
   if (!deviceSnap.exists() || deviceSnap.data().status !== 'active') {
-    const error = new Error('The widget device session is no longer active.');
+    const error = new Error('The device session is no longer active.');
     error.code = 'device/revoked';
     throw error;
   }
-  if (!scheduleSnap.exists()) return null;
-  const schedule = fromCloudDocument(scheduleSnap.data(), scheduleSnap.id);
-  return schedule.isDeleted ? null : schedule;
+  if (ids === null) requireConfirmedSnapshot(result);
+  const schedules = [];
+  for (const snapshot of ids === null ? result.docs : result) {
+    requireConfirmedSnapshot(snapshot);
+    if (!snapshot.exists() || snapshot.data().isDeleted) continue;
+    schedules.push(fromCloudDocument(snapshot.data(), snapshot.id));
+  }
+  return schedules;
+};
+
+export const getWidgetScheduleFromServer = async (userId, scheduleId) => {
+  const schedules = await getBackgroundSchedulesFromServer(userId, [scheduleId]);
+  return schedules[0] || null;
 };
 
 export const getSchedule = async (userId) => {
@@ -411,42 +425,36 @@ export const getSchedule = async (userId) => {
   return { global: globalData, schedules: schedulesList };
 };
 
-export const getScheduleFromServer = async (userId) => {
-  const globalRef = doc(db, 'users', userId, 'global', 'settings');
-  const schedulesRef = collection(db, 'users', userId, 'schedules');
-  const [globalSnap, schedulesSnap] = await Promise.all([
-    getDocFromServer(globalRef),
-    getDocsFromServer(schedulesRef),
-  ]);
-
-  let globalData = null;
-  if (globalSnap.exists()) {
-    globalData = fromCloudDocument(globalSnap.data());
-  }
-
-  const schedulesList = schedulesSnap.docs.map((docSnap) => (
-    fromCloudDocument(docSnap.data(), docSnap.id)
-  ));
-
-  if (!globalData && schedulesList.length === 0) {
-    return null;
-  }
-
-  if (!globalData) {
-    globalData = createMissingGlobalData();
-  }
-
-  return { global: globalData, schedules: schedulesList };
+const requireConfirmedSnapshot = (snapshot) => {
+  if (!snapshot.metadata?.hasPendingWrites && !snapshot.metadata?.fromCache) return;
+  const error = new Error('The server has not confirmed the schedule snapshot.');
+  error.code = 'unavailable';
+  throw error;
 };
 
-const writeCloudEntity = (transaction, { kind, id, entity, ref }, snapshot, now) => {
+export const getGlobalSettingsFromServer = async (userId) => {
+  const snapshot = await getDocFromServer(doc(db, 'users', userId, 'global', 'settings'));
+  requireConfirmedSnapshot(snapshot);
+  return snapshot.exists() ? fromCloudDocument(snapshot.data()) : createMissingGlobalData();
+};
+
+export const getScheduleFromServer = async (userId) => {
+  const [global, schedulesSnap] = await Promise.all([
+    getGlobalSettingsFromServer(userId),
+    getDocsFromServer(collection(db, 'users', userId, 'schedules')),
+  ]);
+  requireConfirmedSnapshot(schedulesSnap);
+  const schedules = schedulesSnap.docs.map(snapshot => fromCloudDocument(snapshot.data(), snapshot.id));
+  if (global._cloudMissing && !schedules.length) return null;
+  return { global, schedules };
+};
+
+const checkCloudVersion = ({ kind, id, entity }, snapshot) => {
   const previous = snapshot.exists() ? snapshot.data() : null;
   const remote = previous ? fromCloudDocument(previous, kind === 'schedule' ? id : null) : null;
   const remoteVersion = remote ? Number(remote.version) || 1 : 0;
-  const expectedVersion = Number(entity.baseVersion) || Number(entity.version) || 0;
+  const expectedVersion = Number(entity.baseVersion ?? entity.version) || 0;
   const wasPreviouslySynced = (Number(entity.lastSynced) || 0) > 0;
-  const acknowledgedAt = Math.max(now, Number(entity.lastModified) || 0);
-  const { _cloudMissing: _missingMarker, ...localEntity } = entity;
   const missingPreviouslySyncedSchedule = kind === 'schedule'
     && !remote
     && expectedVersion > 0
@@ -462,9 +470,15 @@ const writeCloudEntity = (transaction, { kind, id, entity, ref }, snapshot, now)
     }]);
   }
 
-  if (kind === 'schedule' && !remote && entity.isDeleted) {
+  return { previous, remoteVersion, expectedVersion };
+};
+
+const writeCloudEntity = (transaction, { kind, id, entity, ref }, versions, now) => {
+  const { previous, remoteVersion, expectedVersion } = versions;
+  const acknowledgedAt = Math.max(now, Number(entity.lastModified) || 0);
+  if (kind === 'schedule' && !previous && entity.isDeleted) {
     return {
-      ...localEntity,
+      ...entity,
       version: expectedVersion,
       baseVersion: expectedVersion,
       lastSynced: acknowledgedAt,
@@ -472,20 +486,17 @@ const writeCloudEntity = (transaction, { kind, id, entity, ref }, snapshot, now)
   }
 
   const nextVersion = remoteVersion + 1;
-  const committed = {
-    ...localEntity,
+  const cloudDocument = toCloudDocument({
+    ...entity,
     lastModified: acknowledgedAt,
     version: nextVersion,
-    baseVersion: nextVersion,
-    lastSynced: acknowledgedAt,
-  };
-  const cloudDocument = toCloudDocument(committed);
-  if (kind === 'schedule' && committed.isDeleted === true) {
+  });
+  if (kind === 'schedule' && entity.isDeleted === true) {
     cloudDocument.deletionCommittedAt = previous?.deletionCommittedAt || serverTimestamp();
   }
   // A field update replaces each changed array or map as a unit. A removal
   // or a key that could be interpreted as a field path needs a full replacement.
-  const canPatch = previous && !committed.isDeleted
+  const canPatch = previous && !entity.isDeleted
     && Object.keys(previous).every(key => Object.hasOwn(cloudDocument, key))
     && Object.keys(cloudDocument).every(key => /^[a-zA-Z_][a-zA-Z_0-9]*$/.test(key));
   if (canPatch) {
@@ -497,7 +508,8 @@ const writeCloudEntity = (transaction, { kind, id, entity, ref }, snapshot, now)
   } else {
     transaction.set(ref, cloudDocument);
   }
-  return committed;
+  // Acknowledge the exact stored shape, including omitted undefined fields.
+  return fromCloudDocument(cloudDocument, kind === 'schedule' ? id : null);
 };
 
 const getAttachmentReferenceKey = (attachment) => {
@@ -568,9 +580,10 @@ const verifyAttachmentWrites = async (userId, current, next, addedReferences) =>
 const commitCloudEntities = (userId, entries, now) => (
   runTransaction(db, async (transaction) => {
     const snapshots = await Promise.all(entries.map(({ ref }) => transaction.get(ref)));
+    const versions = entries.map((entry, index) => checkCloudVersion(entry, snapshots[index]));
     const globalIndex = entries.findIndex((entry) => entry.kind === 'global');
     const addedReferences = entries.flatMap((entry, index) => entry.kind === 'schedule'
-      ? getAddedAttachmentReferences(entry.entity, snapshots[index].data())
+      ? getAddedAttachmentReferences(entry.entity, versions[index].previous)
       : []);
     if (globalIndex >= 0 || addedReferences.length > 0) {
       const globalSnapshot = globalIndex >= 0 ? snapshots[globalIndex]
@@ -578,7 +591,7 @@ const commitCloudEntities = (userId, entries, now) => (
       const current = globalSnapshot.data();
       await verifyAttachmentWrites(userId, current, entries[globalIndex]?.entity || current, addedReferences);
     }
-    return entries.map((entry, index) => writeCloudEntity(transaction, entry, snapshots[index], now));
+    return entries.map((entry, index) => writeCloudEntity(transaction, entry, versions[index], now));
   })
 );
 

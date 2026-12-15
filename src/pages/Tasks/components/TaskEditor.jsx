@@ -36,6 +36,7 @@ import SidePanel from "../../../components/ui/SidePanel";
 import SettingsActionRow from "../../../components/ui/SettingsKit/SettingsActionRow";
 import SettingsGroup from "../../../components/ui/SettingsKit/SettingsGroup";
 import SettingsRow from "../../../components/ui/SettingsKit/SettingsRow";
+import { useTimeFormat } from "../../../context/TimeFormatContext";
 import { useScheduleActions, useScheduleData } from "../../../context/ScheduleProvider";
 import { useAppDialog } from "../../../context/AppDialogContext";
 import { useBottomSheetPresentation } from "../../../context/BottomSheetPresentationContext";
@@ -66,7 +67,6 @@ import {
   findNextLessonGroupOccurrence,
   formatLessonRefLabel as formatTaskLessonRefLabel,
   formatOccurrenceDayLabel,
-  formatOccurrenceTimeLabel,
   getLocalISODate,
   createTaskDateRef as buildDateOnlyLessonRef,
   getTaskAutoLinkMode,
@@ -417,6 +417,7 @@ function LessonOccurrenceScreen({
   themeColors,
   lang,
 }) {
+  const clock = useTimeFormat();
   const { groups, nextOccurrence } = useMemo(() => {
     const now = new Date();
     const nowTime = now.getTime();
@@ -471,7 +472,7 @@ function LessonOccurrenceScreen({
     if (!ref) return null;
 
     const selected = areLessonRefsSame(selectedLessonRef, ref);
-    const timeLabel = formatOccurrenceTimeLabel(occurrence);
+    const timeLabel = clock.range(occurrence.timeInfo?.start, occurrence.timeInfo?.end);
     const lessonNumber = Number.isInteger(occurrence.lessonIndex) ? occurrence.lessonIndex + 1 : null;
     const roomLabel = [
       occurrence.lessonData?.building || occurrence.subject?.building,
@@ -550,7 +551,7 @@ function LessonOccurrenceScreen({
     ? [
       formatOccurrenceDayLabel(nextOccurrence.date, lang),
       formatOccurrenceWeekLabel(schedule, nextOccurrence, lang),
-      formatOccurrenceTimeLabel(nextOccurrence),
+      clock.range(nextOccurrence.timeInfo?.start, nextOccurrence.timeInfo?.end),
     ]
       .filter(Boolean)
       .join(" · ")
@@ -663,6 +664,7 @@ export default function TaskEditor({
   canFocus = true,
 }) {
   const { global, schedule, schedules, lang, user } = useScheduleData();
+  const clock = useTimeFormat();
   const { setGlobalDraft } = useScheduleActions();
   const dialog = useAppDialog();
   const navigation = useNavigation();
@@ -874,7 +876,7 @@ export default function TaskEditor({
       || selectedSubject?.fullName
       || t("tasks.editor.no_subject", lang);
     const scheduleLabel = hasMultipleSchedules ? getScheduleName(refSchedule, lang) : "";
-    const lessonLabel = formatTaskLessonRefLabel(ref, lang);
+    const lessonLabel = formatTaskLessonRefLabel(ref, lang, clock);
 
     return {
       ref,
@@ -887,7 +889,7 @@ export default function TaskEditor({
       lessonLabel,
       fullLabel: [scheduleLabel, subjectLabel, lessonLabel].filter(Boolean).join(" · "),
     };
-  }, [activeLessonRef, hasMultipleSchedules, lang, scheduleById, selectedSubject, targetSchedule]);
+  }, [activeLessonRef, clock, hasMultipleSchedules, lang, scheduleById, selectedSubject, targetSchedule]);
   const linkedLessonGroupTarget = useMemo(() => {
     if (!linkedLessonInfo?.scheduleId || !linkedLessonInfo?.subjectId) return null;
 

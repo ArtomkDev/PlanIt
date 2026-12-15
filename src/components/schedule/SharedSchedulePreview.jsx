@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { ArrowClockwise, ArrowRight, CalendarBlank, CalendarCheck, CaretDown, CaretUp, Clock } from 'phosphor-react-native';
 import { buildScheduleExport } from '../../utils/scheduleExport';
+import { useTimeFormat } from '../../context/TimeFormatContext';
 import { getLocale, t } from '../../utils/i18n';
 import { calculateScheduleWeek, getScheduleDayIndex } from '../../utils/scheduleTime';
 import { buildWeekGrid, getCycleWeekStart } from '../../utils/scheduleWeekGrid';
@@ -69,6 +70,7 @@ function Lesson({ lesson, themeColors, lang, showTime = true, fill = false, live
 
 // The live line of the controls panel: the class in progress, the next one today, or the nearest one later.
 function LiveStatus({ live, now, multiWeek, shown, onOpen, themeColors, lang }) {
+  const clock = useTimeFormat();
   const { current, next } = live;
   const target = current || next;
   if (!target) return null;
@@ -76,10 +78,10 @@ function LiveStatus({ live, now, multiWeek, shown, onOpen, themeColors, lang }) 
   const date = new Intl.DateTimeFormat(getLocale(lang), { weekday: 'short', day: 'numeric', month: 'short' }).format(target.date);
   const label = t(current ? 'share.live_now' : today ? 'share.live_next_today' : 'share.live_upcoming', lang);
   const meta = current ? current.lesson.time + ' · ' + t('share.live_left', lang, { time: formatDuration(current.end - now, lang) })
-    : today ? t('share.live_at', lang, { time: next.lesson.start }) + ' · ' + t('share.live_in', lang, { time: formatDuration(next.start - now, lang) })
-      : t(multiWeek ? 'share.live_upcoming_meta_week' : 'share.live_upcoming_meta', lang, { date, week: next.week, time: next.lesson.start });
+    : today ? t('share.live_at', lang, { time: clock.time(next.lesson.start) }) + ' · ' + t('share.live_in', lang, { time: formatDuration(next.start - now, lang) })
+      : t(multiWeek ? 'share.live_upcoming_meta_week' : 'share.live_upcoming_meta', lang, { date, week: next.week, time: clock.time(next.lesson.start) });
   const then = current && next && next.date.toDateString() === current.date.toDateString()
-    && t('share.live_then', lang, { title: next.lesson.title, time: next.lesson.start });
+    && t('share.live_then', lang, { title: next.lesson.title, time: clock.time(next.lesson.start) });
   const progress = current ? Math.min(1, Math.max(0, (now - current.start) / (current.end - current.start))) : 0;
   const Container = shown ? View : TouchableOpacity;
   const SubjectIcon = getIconComponent(target.lesson.icon);
@@ -125,7 +127,8 @@ function WeekNumber({ week, selected, empty, onPress, themeColors, lang }) {
 }
 
 export default function SharedSchedulePreview({ schedule, lang, themeColors }) {
-  const document = useMemo(() => buildScheduleExport(schedule, lang, { shareNotes: true }), [schedule, lang]);
+  const clock = useTimeFormat();
+  const document = useMemo(() => buildScheduleExport(schedule, lang, { shareNotes: true, is24Hour: clock.is24Hour }), [schedule, lang, clock]);
   const [selection, setSelection] = useState(() => getSharedSchedulePreviewSelection(schedule));
   const [automatic, setAutomatic] = useState(true);
   const [now, setNow] = useState(() => new Date());
@@ -264,7 +267,7 @@ export default function SharedSchedulePreview({ schedule, lang, themeColors }) {
         {row.cells[0].length ? row.cells[0].map((lesson, index) => <Lesson key={week.number + ':' + day.index + ':' + index} lesson={lesson} live={liveOf(lesson)} themeColors={themeColors} lang={lang} />)
           : <View style={[styles.mobileEmpty, { borderColor: themeColors.borderColor }]}>
             <Text style={[styles.count, { color: themeColors.textColor2 }]}>{row.number ? t('share.preview_slot', lang, { number: row.number }) : t('share.preview_free', lang)}</Text>
-            <Text style={[styles.time, { color: themeColors.textColor2 }]}>{row.start} – {row.end}</Text>
+            <Text style={[styles.time, { color: themeColors.textColor2 }]}>{clock.range(row.start, row.end)}</Text>
             <Text style={[styles.count, { color: themeColors.textColor2 }]}>{t('share.preview_free', lang)}</Text>
           </View>}
       </View>)}

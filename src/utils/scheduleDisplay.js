@@ -2,6 +2,17 @@ import { t } from "./i18n";
 
 export const DEFAULT_SCHEDULE_NAME_KEY = "common.default_schedule";
 
+export const formatReminderTime = (reminder, lang) => {
+  if (!reminder.enabled) return t("schedule.reminders.off", lang);
+  return reminder.minutesBefore === 0
+    ? t("schedule.reminders.at_start", lang)
+    : t("schedule.reminders.before_minutes", lang, { minutes: reminder.minutesBefore });
+};
+
+export const formatAutoReminder = (defaultReminder, lang) => (
+  t("schedule.reminders.auto_with_value", lang, { value: formatReminderTime(defaultReminder, lang) })
+);
+
 // Unnamed schedules store one of these and are displayed in the current UI language.
 const DEFAULT_SCHEDULE_NAMES = new Set([
   "Основний розклад",

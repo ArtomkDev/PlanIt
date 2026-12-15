@@ -301,6 +301,7 @@ async function mountSchedule(t, initialData = {}, initialIntent, {
     '../../components/ui/FloatingActionButton': 'FloatingActionButton',
     '../../navigation/navigationMetrics': { usesFloatingBottomNavigation: () => false, getFloatingActionGap: () => 16, usesNativeCreateButton: () => false },
     '../../components/CalendarSheet/CalendarSheet': { __esModule: true, default: () => { calendarRenders++; return React.createElement('Calendar'); } },
+    '../../context/TimeFormatContext': require('../src/context/TimeFormatContext.js'),
     '../../context/DayScheduleProvider': { DayScheduleProvider: 'DayProvider' },
     '../../context/NotificationDrawerContext': { useNotificationDrawer: () => ({ drawerProgress: shared }) },
     '../../context/ScheduleProvider': {

@@ -56,6 +56,7 @@ import { useAppDialog } from "../../context/AppDialogContext";
 import { useBottomSheetPresentation } from "../../context/BottomSheetPresentationContext";
 import { useShortcutHandlers } from "../../context/KeyBindingsContext";
 import { hasSyncContentChanged } from "../../utils/scheduleSync";
+import { useTimeFormat } from "../../context/TimeFormatContext";
 import { useScheduleData, useScheduleLayout } from "../../context/ScheduleProvider";
 import themes, { getReadableTextColor } from "../../config/themes";
 import { getIconComponent } from "../../config/subjectIcons";
@@ -569,7 +570,8 @@ const TaskCard = React.memo(function TaskCard({
   const dialog = useAppDialog();
   const completionProgress = useRef(new Animated.Value(completed ? 1 : 0)).current;
   const normalizedLessonRef = normalizeLessonRef(task?.lessonRef, scheduleId);
-  const lessonTimeLabel = [normalizedLessonRef?.start, normalizedLessonRef?.end].filter(Boolean).join(" – ");
+  const clock = useTimeFormat();
+  const lessonTimeLabel = clock.range(normalizedLessonRef?.start, normalizedLessonRef?.end);
   const canOpenLinkedLesson = Boolean(
     onLinkedLessonPress
     && normalizedLessonRef?.date

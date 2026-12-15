@@ -1,4 +1,8 @@
 {
+  "android": {
+    "planit_widget_label": "Розклад",
+    "planit_widget_description": "Поточне й найближчі заняття з розкладу."
+  },
   "ios": {
     "NSPhotoLibraryUsageDescription": "Дозвольте PlanIt додавати фотографії до занять і завдань.",
     "NSCameraUsageDescription": "Дозвольте PlanIt робити фотографії для вкладень до занять і завдань."

@@ -2,6 +2,7 @@ import React, { useCallback, useMemo, useState } from 'react';
 import { Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { Check, Copy, ShareNetwork, Trash, ArrowSquareOut } from 'phosphor-react-native';
+import { useTimeFormat } from '../../../context/TimeFormatContext';
 import { useScheduleData } from '../../../context/ScheduleProvider';
 import useSharedScheduleActions from '../../../hooks/useSharedScheduleActions';
 import useSharedScheduleClock from '../../../hooks/useSharedScheduleClock';
@@ -18,6 +19,7 @@ import themes from '../../../config/themes';
 import { getLocale, t } from '../../../utils/i18n';
 
 export default function SharedScheduleDetails({ navigation, route }) {
+  const clock = useTimeFormat();
   const { user, global, lang } = useScheduleData();
   const userId = user?.uid;
   const code = route.params?.code;
@@ -55,7 +57,7 @@ export default function SharedScheduleDetails({ navigation, route }) {
   const dateLabel = value => {
     const timestamp = getSharedScheduleTimestamp(value);
     return timestamp === null ? t('share.manager_unknown_date', lang)
-      : new Intl.DateTimeFormat(getLocale(lang), { dateStyle: 'medium', timeStyle: 'short' }).format(timestamp);
+      : clock.dateTime(timestamp, getLocale(lang));
   };
   const copiedLink = actions.copied?.code === item?.id && actions.copied?.action === 'link';
   const copiedCode = actions.copied?.code === item?.id && actions.copied?.action === 'code';

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, StyleSheet, Pressable, ScrollView } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { ArrowClockwise, Check, Copy, Eye, ShareNetwork } from 'phosphor-react-native';
+import { useTimeFormat } from '../../../context/TimeFormatContext';
 import { useScheduleData } from '../../../context/ScheduleProvider';
 import useSharedScheduleActions from '../../../hooks/useSharedScheduleActions';
 import useSharedScheduleClock from '../../../hooks/useSharedScheduleClock';
@@ -121,6 +122,7 @@ const formatRemaining = (expiresAt, now, lang) => {
 };
 
 export default function SharedSchedulesManager({ navigation, selectedCode, detailContent }) {
+  const clock = useTimeFormat();
   const { user, lang } = useScheduleData();
   const userId = user?.uid;
   const { split } = useSettingsPresentation();
@@ -210,7 +212,7 @@ export default function SharedSchedulesManager({ navigation, selectedCode, detai
   const loading = !current || result.loading;
   const dateLabel = value => {
     const timestamp = getSharedScheduleTimestamp(value);
-    return timestamp === null ? t('share.manager_unknown_date', lang) : new Intl.DateTimeFormat(getLocale(lang), { dateStyle: 'medium', timeStyle: 'short' }).format(timestamp);
+    return timestamp === null ? t('share.manager_unknown_date', lang) : clock.dateTime(timestamp, getLocale(lang));
   };
 
   const selectShare = (code) => {

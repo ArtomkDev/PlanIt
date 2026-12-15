@@ -362,6 +362,14 @@ test('CalendarSheet stays unmounted until the date picker is opened', async t =>
   assert.equal(ui.tree.root.findAllByType('Calendar').length, 0);
 });
 
+test('a linked class in the task editor follows the selected clock', () => {
+  const { formatLessonRefLabel } = load('src/utils/taskLessonLinking.js');
+  const { getTimeFormat } = load('src/utils/timeFormat.js');
+  const ref = { scheduleId: 's1', weekKey: 'week1', start: '12:00', end: '13:25' };
+  assert.equal(formatLessonRefLabel(ref, 'en', getTimeFormat(false)), 'week1 · 12:00 PM – 1:25 PM');
+  assert.equal(formatLessonRefLabel(ref, 'en', getTimeFormat(true)), 'week1 · 12:00 – 13:25');
+});
+
 test('resolveOccurrenceFromLessonRef skips date-only refs and next-occurrence helpers return exact filtered matches', () => {
   const linking = load('src/utils/taskLessonLinking.js');
   const multiWeek = {

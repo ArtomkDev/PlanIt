@@ -29,11 +29,11 @@ const flushPendingSchedule = () => {
   syncDebounceTimer = null;
   if (pendingSchedule === NO_PENDING_SCHEDULE) return;
 
-  const { schedule, lang, userId } = pendingSchedule;
+  const { schedule, lang, userId, is24Hour } = pendingSchedule;
   pendingSchedule = NO_PENDING_SCHEDULE;
   enqueueOperation(async () => {
     try {
-      await persistWidgetSchedule(schedule, lang, userId);
+      await persistWidgetSchedule(schedule, lang, userId, is24Hour);
       if (Platform.OS === 'android') {
         await refreshScheduleWidgets();
         syncWidgetPushSubscription();
@@ -44,16 +44,16 @@ const flushPendingSchedule = () => {
   });
 };
 
-export const syncScheduleToWidget = (schedule, lang = 'en', userId = null, schedules) => {
+export const syncScheduleToWidget = (schedule, lang = 'en', userId = null, schedules, is24Hour) => {
   if (Platform.OS === 'ios') {
     try {
-      require('./iosWidget').publishWidgetSchedule(schedule, lang, schedules, userId);
+      require('./iosWidget').publishWidgetSchedule(schedule, lang, schedules, userId, is24Hour);
     } catch (error) {
       console.warn('Widget update failed:', error?.message);
     }
     return;
   }
-  pendingSchedule = { schedule, lang, userId };
+  pendingSchedule = { schedule, lang, userId, is24Hour };
   if (syncDebounceTimer) clearTimeout(syncDebounceTimer);
   syncDebounceTimer = setTimeout(flushPendingSchedule, SYNC_DEBOUNCE_MS);
 };

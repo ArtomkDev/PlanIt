@@ -23,9 +23,7 @@ import {
   SMTP_USER,
 } from './accountEmailConfig.js';
 import { restoreCredentials as restoreCredentialsHandler } from './restoreCredentials.js';
-import { syncScheduleWidgets as widgetSyncHandler } from './widgetSync.js';
 import { iosWidgetCloud as iosWidgetCloudHandler } from './iosWidgetCloud.js';
-import { syncIosScheduleWidgets as iosWidgetPushHandler } from './iosWidgetPush.js';
 import { completeAccountDeletion as accountDeletionHandler } from './accountDeletion.js';
 import { getClientIp, guardAccountRequest, hasValidSessionTime } from './httpUtils.js';
 import website from './website.generated.cjs';
@@ -34,10 +32,9 @@ if (getApps().length === 0) {
   initializeApp();
 }
 
+export { syncScheduleWidgets, syncScheduleSettings, dispatchScheduleSync } from './scheduleSync.js';
 export const restoreCredentials = restoreCredentialsHandler;
-export const syncScheduleWidgets = widgetSyncHandler;
 export const iosWidgetCloud = iosWidgetCloudHandler;
-export const syncIosScheduleWidgets = iosWidgetPushHandler;
 export const completeAccountDeletion = accountDeletionHandler;
 
 const APPLE_CLIENT_ID = defineSecret('APPLE_CLIENT_ID');

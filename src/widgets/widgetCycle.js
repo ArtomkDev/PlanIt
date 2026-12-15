@@ -7,6 +7,20 @@ import {
 } from '../utils/scheduleTime';
 import { parseRealSchedule } from './scheduleCore';
 
+export function getWidgetGradient(gradient) {
+  const stops = createPerceptualGradientStops(gradient);
+  if (stops.length < 2) return undefined;
+  const angle = Number(gradient.angle);
+  return {
+    radial: gradient.type === 'radial' || gradient.type === 'radial-gradient',
+    angle: Number.isFinite(angle) ? ((angle % 360) + 360) % 360 : 0,
+    stops: stops.map(({ color, position }) => ({
+      color: tinycolor(color).toHexString().toUpperCase(),
+      position,
+    })),
+  };
+}
+
 export function buildWidgetCycle(schedule, lang) {
   // Use a stable calendar anchor so an unchanged cycle survives app restarts.
   const start = parseScheduleCycleStart(schedule.starting_week);
@@ -17,18 +31,10 @@ export function buildWidgetCycle(schedule, lang) {
   const gradientIndices = new Map();
   function gradientIndex(gradient) {
     if (gradientIndices.has(gradient)) return gradientIndices.get(gradient);
-    const stops = createPerceptualGradientStops(gradient);
-    if (stops.length < 2) return undefined;
-    const angle = Number(gradient.angle);
+    const display = getWidgetGradient(gradient);
+    if (!display) return undefined;
     const index = gradients.length;
-    gradients.push({
-      radial: gradient.type === 'radial' || gradient.type === 'radial-gradient',
-      angle: Number.isFinite(angle) ? ((angle % 360) + 360) % 360 : 0,
-      stops: stops.map(({ color, position }) => ({
-        color: tinycolor(color).toHexString().toUpperCase(),
-        position,
-      })),
-    });
+    gradients.push(display);
     gradientIndices.set(gradient, index);
     return index;
   }

@@ -14,15 +14,15 @@ let syncInFlight = null;
 let subscriptionQueue = Promise.resolve();
 let lastPushRegistration = null;
 
-const withTimeout = async (operation, duration = REQUEST_TIMEOUT_MS) => {
+export const withBackgroundTimeout = async (operation, duration = REQUEST_TIMEOUT_MS) => {
   let timer;
   try {
     return await Promise.race([
       operation,
       new Promise((_, reject) => {
         timer = setTimeout(() => {
-          const error = new Error('Widget background request timed out.');
-          error.code = 'widget/timeout';
+          const error = new Error('Schedule background request timed out.');
+          error.code = 'schedule/timeout';
           reject(error);
         }, duration);
       }),
@@ -32,21 +32,21 @@ const withTimeout = async (operation, duration = REQUEST_TIMEOUT_MS) => {
   }
 };
 
-export const syncWidgetPushSubscription = async () => {
+export const syncWidgetPushSubscription = async (devicePushToken) => {
   const operation = subscriptionQueue.catch(() => {}).then(async () => {
     const widgets = await getScheduleWidgetInfos();
     if (!widgets) return;
     const state = await readWidgetState();
     if (state.failed) return;
     const { auth } = require('../config/firebase');
-    await withTimeout(auth.authStateReady());
+    await withBackgroundTimeout(auth.authStateReady());
     const targetUserId = state.userId || auth.currentUser?.uid || null;
     if (!targetUserId || auth.currentUser?.uid !== targetUserId || !auth.currentUser.emailVerified) return;
 
     const scheduleId = widgets.length > 0 && state.userId === targetUserId ? state.schedule?.id || null : null;
     const Notifications = require('expo-notifications');
     const token = scheduleId
-      ? await withTimeout(Notifications.getDevicePushTokenAsync(), 4500)
+      ? devicePushToken || await withBackgroundTimeout(Notifications.getDevicePushTokenAsync(), 4500)
       : null;
     const latest = await readWidgetState();
     if (latest.failed || latest.snapshot !== state.snapshot) return;
@@ -61,12 +61,12 @@ export const syncWidgetPushSubscription = async () => {
   subscriptionQueue = operation.catch((error) => {
     console.warn('Widget push registration failed:', error?.code || error?.message);
   });
-  return withTimeout(subscriptionQueue).catch((error) => {
+  return withBackgroundTimeout(subscriptionQueue).catch((error) => {
     console.warn('Widget push subscription timed out:', error?.code || error?.message);
   });
 };
 
-const refreshFromCloud = async ({ force, userId, scheduleId, version }) => {
+const refreshFromCloud = async ({ force, userId, scheduleId, version, readSchedule }) => {
   const state = await readWidgetState();
   if (!state.userId || !state.schedule?.id) return false;
   if (userId && userId !== state.userId) return false;
@@ -94,13 +94,13 @@ const refreshFromCloud = async ({ force, userId, scheduleId, version }) => {
   let schedule = null;
   let revoked = false;
   try {
-    await withTimeout(auth.authStateReady());
+    await withBackgroundTimeout(auth.authStateReady());
     const currentUser = auth.currentUser;
     revoked = currentUser?.uid !== state.userId || !currentUser?.emailVerified;
     if (currentUser?.uid === state.userId && currentUser.emailVerified) {
       const { getWidgetScheduleFromServer } = require('../config/firestore');
       try {
-        schedule = await withTimeout(getWidgetScheduleFromServer(state.userId, state.schedule.id));
+        schedule = await withBackgroundTimeout((readSchedule || getWidgetScheduleFromServer)(state.userId, state.schedule.id));
       } catch (error) {
         if (error?.code !== 'device/revoked') throw error;
         revoked = true;

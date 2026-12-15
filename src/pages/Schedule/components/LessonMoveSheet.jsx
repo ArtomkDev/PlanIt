@@ -15,6 +15,7 @@ import CalendarSheet from '../../../components/CalendarSheet/CalendarSheet';
 import { buildScheduleSlots, calculateScheduleWeek, extendScheduleSlots, getScheduleDayIndex, normalizeScheduleRepeat } from '../../../utils/scheduleTime';
 import { getLessonSeriesContext } from '../../../utils/lessonRecurrence';
 import { planLessonMove } from '../../../utils/scheduleLessonMove';
+import { useTimeFormat } from '../../../context/TimeFormatContext';
 import { t } from '../../../utils/i18n';
 import useWindowClass from '../../../hooks/useWindowClass';
 import { getFittedSheetSnapPoints, getSafeBottomPadding, isWindowAtLeast, SHEET_HANDLE_HEIGHT } from '../../../config/layoutMetrics';
@@ -23,6 +24,7 @@ import LessonScopeSelector from './LessonScopeSelector';
 import WeekdayChoice from './WeekdayChoice';
 
 export default function LessonMoveSheet({ draft, schedule, themeColors, lang, onClose, onMove, onSwap }) {
+  const clock = useTimeFormat();
   const { source } = draft;
   const [date, setDate] = useState(draft.date || source.date);
   const originalTarget = source.lesson.slotNumber != null ? { slotNumber: source.lesson.slotNumber }
@@ -78,7 +80,7 @@ export default function LessonMoveSheet({ draft, schedule, themeColors, lang, on
       setSubmitting(false);
     }
   };
-  const choices = slots.map(slot => ({ slotNumber: slot.number, label: `${t('schedule.lesson_editor.slot_number', lang, { number: slot.number })} · ${slot.start} – ${slot.end}` }));
+  const choices = slots.map(slot => ({ slotNumber: slot.number, label: `${t('schedule.lesson_editor.slot_number', lang, { number: slot.number })} · ${clock.range(slot.start, slot.end)}` }));
   const selectedChoice = choices.find(choice => choice.slotNumber === slotNumber);
   const timeError = plan.reason === 'time' && timeMode === 'custom';
   const renderCustomField = field => {
@@ -90,8 +92,8 @@ export default function LessonMoveSheet({ draft, schedule, themeColors, lang, on
         onChange={(time) => setCustomTime(previous => ({ ...previous, [field]: time }))} />
     </View>;
     return <View key={field}>
-      <SettingsRow label={label} value={value} onPress={() => setPickerField(pickerField === field ? null : field)} themeColors={themeColors} />
-      {pickerField === field && <AppDateTimePicker value={timeStringToDate(value)} mode="time" is24Hour display={Platform.OS === 'ios' ? 'spinner' : 'default'}
+      <SettingsRow label={label} value={clock.time(value)} onPress={() => setPickerField(pickerField === field ? null : field)} themeColors={themeColors} />
+      {pickerField === field && <AppDateTimePicker value={timeStringToDate(value)} mode="time" display={Platform.OS === 'ios' ? 'spinner' : 'default'}
         style={{ height: 160 }} onChange={(event, selected) => {
           if (Platform.OS === 'android') setPickerField(null);
           const time = dateToTimeString(selected);
@@ -105,8 +107,8 @@ export default function LessonMoveSheet({ draft, schedule, themeColors, lang, on
     {plan.entries.map(entry => <Text key={entry.week} style={[styles.previewLine, { color: entry.blocked ? themeColors.dangerColor : themeColors.textColor }]}>
       {entry.blocked ? `${t('schedule.scope.overlap', lang)} · ` : ''}
       {t(cycle ? 'schedule.scope.move_line' : 'schedule.scope.move_line_single', lang, { week: entry.week, day: entry.date.toLocaleDateString(t('locale', lang), { weekday: 'short' }),
-        from: `${entry.card.timeInfo.start}–${entry.card.timeInfo.end}`, targetWeek: entry.placement.weekNumber,
-        targetDay: entry.targetDate.toLocaleDateString(t('locale', lang), { weekday: 'short' }), to: `${targetTime?.start || '—'}–${targetTime?.end || '—'}` })}
+        from: clock.range(entry.card.timeInfo.start, entry.card.timeInfo.end, '–'), targetWeek: entry.placement.weekNumber,
+        targetDay: entry.targetDate.toLocaleDateString(t('locale', lang), { weekday: 'short' }), to: clock.range(targetTime?.start, targetTime?.end, '–') || '—' })}
     </Text>)}
     {plan.status !== 'available' && !timeError && <Text accessibilityLiveRegion="polite" style={[styles.message, { color: themeColors.textColor2 }]}>
       {t(plan.canOverlap ? 'schedule.scope.move_overlap_hint' : plan.status === 'source' ? 'schedule.scope.same_place' : 'schedule.scope.move_blocked', lang)}

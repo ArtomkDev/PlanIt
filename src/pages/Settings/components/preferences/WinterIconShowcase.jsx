@@ -4,7 +4,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Snowflake, Sparkle } from 'phosphor-react-native';
 import Svg, { Defs, LinearGradient as SvgLinearGradient, Path, Stop } from 'react-native-svg';
 import { RADIUS, SPACE, TYPE } from '../../../../config/uiTokens';
-import { AmbientParticleLayer, getPackTheme } from './IconPackShowcase';
+import { AmbientParticleLayer, cycle, getPackTheme } from './IconPackShowcase';
 
 const CONTINUOUS_CURVE = Platform.OS === 'ios' ? { borderCurve: 'continuous' } : null;
 const DEFAULT_CARD_SIZE = Object.freeze({ width: 356, height: 320 });
@@ -20,26 +20,22 @@ const BACK_SNOW_FLAKES = [
   { id: 'b3', left: '22%', size: 12, kind: 'crystal', speed: 'slow', phase: 0.32, sway: 10, opacity: 0.42, spin: 180 },
   { id: 'b4', left: '31%', size: 4, speed: 'mid', phase: 0.78, sway: -9, opacity: 0.48 },
   { id: 'b5', left: '40%', size: 4.5, speed: 'slow', phase: 0.44, sway: 8, opacity: 0.5 },
-  { id: 'b6', left: '49%', size: 3.5, speed: 'mid', phase: 0.22, sway: -7, opacity: 0.46 },
   { id: 'b7', left: '58%', size: 11, kind: 'crystal', speed: 'slow', phase: 0.68, sway: 9, opacity: 0.38, spin: -180 },
   { id: 'b8', left: '67%', size: 4.5, speed: 'mid', phase: 0.38, sway: -8, opacity: 0.5 },
   { id: 'b9', left: '76%', size: 3.5, speed: 'slow', phase: 0.82, sway: 7, opacity: 0.45 },
   { id: 'b10', left: '84%', size: 12, kind: 'crystal', speed: 'mid', phase: 0.5, sway: -9, opacity: 0.4, spin: 180 },
-  { id: 'b11', left: '91%', size: 4, speed: 'slow', phase: 0.26, sway: 6, opacity: 0.48 },
   { id: 'b12', left: '96%', size: 3.5, speed: 'mid', phase: 0.72, sway: -6, opacity: 0.42 },
 ];
 
 const FRONT_SNOW_FLAKES = [
-  { id: 'f1', left: '9%', size: 5.5, speed: 'mid', phase: 0.24, sway: 13, opacity: 0.86 },
-  { id: 'f2', left: '19%', size: 5, speed: 'fast', phase: 0.64, sway: -11, opacity: 0.78 },
-  { id: 'f3', left: '30%', size: 14, kind: 'crystal', speed: 'mid', phase: 0.17, sway: 14, opacity: 0.72, spin: 360 },
-  { id: 'f4', left: '42%', size: 6, speed: 'fast', phase: 0.82, sway: -13, opacity: 0.84 },
-  { id: 'f5', left: '53%', size: 5, speed: 'mid', phase: 0.46, sway: 12, opacity: 0.76 },
-  { id: 'f6', left: '63%', size: 13, kind: 'crystal', speed: 'fast', phase: 0.31, sway: -14, opacity: 0.68, spin: -360 },
-  { id: 'f7', left: '74%', size: 6, speed: 'mid', phase: 0.74, sway: 12, opacity: 0.82 },
-  { id: 'f8', left: '83%', size: 5, speed: 'fast', phase: 0.52, sway: -10, opacity: 0.74 },
-  { id: 'f9', left: '92%', size: 12, kind: 'crystal', speed: 'mid', phase: 0.37, sway: 11, opacity: 0.66, spin: 360 },
-  { id: 'f10', left: '25%', size: 4.5, speed: 'fast', phase: 0.41, sway: -9, opacity: 0.72 },
+  { id: 'f1', left: '3%', size: 5.5, speed: 'mid', phase: 0.24, sway: 13, opacity: 0.66 },
+  { id: 'f3', left: '24%', size: 14, kind: 'crystal', speed: 'mid', phase: 0.17, sway: 14, opacity: 0.72, spin: 360 },
+  { id: 'f4', left: '39%', size: 4, speed: 'fast', phase: 0.82, sway: -13, opacity: 0.56 },
+  { id: 'f5', left: '49%', size: 5, speed: 'mid', phase: 0.46, sway: 12, opacity: 0.76 },
+  { id: 'f6', left: '73%', size: 13, kind: 'crystal', speed: 'fast', phase: 0.31, sway: -14, opacity: 0.68, spin: -360 },
+  { id: 'f8', left: '87%', size: 5, speed: 'fast', phase: 0.52, sway: -10, opacity: 0.54 },
+  { id: 'f9', left: '95%', size: 12, kind: 'crystal', speed: 'mid', phase: 0.37, sway: 11, opacity: 0.66, spin: 360 },
+  { id: 'f10', left: '61%', size: 4.5, speed: 'fast', phase: 0.41, sway: -9, opacity: 0.72 },
 ];
 
 const SKY_STARS = [
@@ -430,28 +426,12 @@ const WinterScenery = React.memo(function WinterScenery({ width, isDark, palette
         }],
       },
       sparklePrimary: {
-        opacity: clocks.mid.interpolate({
-          inputRange: [0, 0.5, 1],
-          outputRange: isDark ? [0.28, 0.72, 0.28] : [0.22, 0.55, 0.22],
-        }),
-        transform: [{
-          scale: clocks.mid.interpolate({
-            inputRange: [0, 0.5, 1],
-            outputRange: [0.84, 1.18, 0.84],
-          }),
-        }],
+        opacity: cycle(clocks.mid, t => (isDark ? 0.5 : 0.38) * (1 - 0.44 * Math.cos(t))),
+        transform: [{ scale: cycle(clocks.mid, t => 1 - 0.17 * Math.cos(t)) }],
       },
       sparkleSecondary: {
-        opacity: clocks.fast.interpolate({
-          inputRange: [0, 0.5, 1],
-          outputRange: isDark ? [0.5, 0.18, 0.5] : [0.38, 0.14, 0.38],
-        }),
-        transform: [{
-          scale: clocks.fast.interpolate({
-            inputRange: [0, 0.5, 1],
-            outputRange: [1.14, 0.82, 1.14],
-          }),
-        }],
+        opacity: cycle(clocks.fast, t => (isDark ? 0.34 : 0.26) * (1 + 0.46 * Math.cos(t))),
+        transform: [{ scale: cycle(clocks.fast, t => 0.98 + 0.16 * Math.cos(t)) }],
       },
     };
   }, [clocks, isDark]);

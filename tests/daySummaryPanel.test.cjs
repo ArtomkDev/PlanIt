@@ -35,6 +35,7 @@ const panelModule = load('src/pages/Schedule/components/DaySummaryPanel.jsx', {
   '../../../components/ui/SidePanel': { __esModule: true, default: 'SidePanel' },
   '../../../config/themes': { getReadableTextColor: (color) => color },
   '../../../config/uiTokens': load('src/config/uiTokens.js', {}),
+  '../../../context/TimeFormatContext': require('../src/context/TimeFormatContext.js'),
   '../../../hooks/useNowTick': { useNowTick: () => now },
   '../../../utils/scheduleTime': scheduleTime,
   '../../../utils/scheduleColors': { getLessonColors: () => ({ subjectColor: '#2458ad' }) },

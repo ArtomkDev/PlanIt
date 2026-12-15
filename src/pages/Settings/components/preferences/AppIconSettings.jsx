@@ -19,7 +19,7 @@ import { useAppDialog } from '../../../../context/AppDialogContext';
 import useAppTheme from '../../../../hooks/useAppTheme';
 import useReducedMotionPreference from '../../../../hooks/useReducedMotionPreference';
 import { APP_ICON_PACKS, APP_ICONS } from '../../../../config/appIcons.cjs';
-import { PRESSED_OPACITY, RADIUS, SHADOW, SPACE, TYPE } from '../../../../config/uiTokens';
+import { CONTROL_HEIGHT, PRESSED_OPACITY, RADIUS, SHADOW, SPACE, TYPE } from '../../../../config/uiTokens';
 import { getAppIconId, onAppIconSwitchError, setAppIcon } from '../../../../services/appIconService';
 import { triggerHaptic } from '../../../../utils/haptics';
 import { t } from '../../../../utils/i18n';
@@ -177,6 +177,7 @@ export default function AppIconSettings() {
 
   const [selectedId, setSelectedId] = useState(getAppIconId);
   const [switching, setSwitching] = useState(false);
+  const iosSwitchInFlight = useRef(false);
   const [previewOverride, setPreviewOverride] = useState(null);
   const [heroSize, setHeroSize] = useState(DEFAULT_HERO_SIZE);
 
@@ -240,31 +241,31 @@ export default function AppIconSettings() {
     }
   }, []);
 
-  const showSwitchError = useCallback(() => {
+  const showSwitchError = useCallback((error) => {
     setSelectedId(getAppIconId());
-    dialog.alert({ title: t('common.error', lang), message: t('settings.app_icon_screen.error', lang) });
+    const message = t('settings.app_icon_screen.error', lang);
+    const details = __DEV__ && Platform.OS === 'ios' && error
+      ? [error.code, error.message].filter(Boolean).join(' · ')
+      : '';
+    dialog.alert({ title: t('common.error', lang), message: details ? `${message}\n\n${details}` : message });
   }, [dialog, lang]);
 
   useEffect(() => onAppIconSwitchError(showSwitchError), [showSwitchError]);
 
   const selectIcon = async (id) => {
-    if (switching || id === selectedId) return;
+    if (switching || iosSwitchInFlight.current || id === selectedId) return;
+    iosSwitchInFlight.current = Platform.OS === 'ios';
     setSwitching(true);
     try {
       await setAppIcon(id);
       setSelectedId(getAppIconId());
       triggerHaptic('selection');
-    } catch (_error) {
-      showSwitchError();
+    } catch (error) {
+      showSwitchError(error);
     } finally {
+      iosSwitchInFlight.current = false;
       setSwitching(false);
     }
-  };
-
-  const togglePreviewAppearance = (nextMode) => {
-    if (previewAppearance === nextMode) return;
-    triggerHaptic('selection');
-    setPreviewOverride(nextMode);
   };
 
   const packThemes = useMemo(() => (
@@ -420,57 +421,6 @@ export default function AppIconSettings() {
                   </Text>
                 )}
               </View>
-
-              {showIosAppearanceToggle && (
-                <View
-                  style={[
-                    styles.appearanceToggle,
-                    {
-                      backgroundColor: isDarkTheme ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.06)',
-                      borderColor: heroTheme.badgeBorder,
-                    },
-                  ]}
-                >
-                  {[
-                    { key: 'light', icon: Sun, label: t('settings.app_icon_screen.preview_light', lang) },
-                    { key: 'dark', icon: Moon, label: t('settings.app_icon_screen.preview_dark', lang) },
-                  ].map(({ key, icon: ModeIcon, label }) => {
-                    const active = previewAppearance === key;
-                    return (
-                      <SelectionButton
-                        key={key}
-                        testID={`app-icon-preview-${key}`}
-                        accessibilityRole="radio"
-                        accessibilityState={{ checked: active }}
-                        aria-checked={active}
-                        onPress={() => togglePreviewAppearance(key)}
-                        style={[
-                          styles.appearanceOption,
-                          active && {
-                            backgroundColor: isDarkTheme ? 'rgba(255,255,255,0.16)' : '#FFFFFF',
-                          },
-                        ]}
-                      >
-                        <ModeIcon
-                          size={13}
-                          weight={active ? 'fill' : 'regular'}
-                          color={active ? heroTheme.title : heroTheme.subtitle}
-                        />
-                        <Text
-                          style={[
-                            styles.appearanceLabel,
-                            {
-                              color: active ? heroTheme.title : heroTheme.subtitle,
-                            },
-                          ]}
-                        >
-                          {label}
-                        </Text>
-                      </SelectionButton>
-                    );
-                  })}
-                </View>
-              )}
             </View>
           </View>
             <HeroPackForeground
@@ -490,6 +440,48 @@ export default function AppIconSettings() {
             />
           )}
         </View>
+
+        {showIosAppearanceToggle && (
+          <View style={styles.catalogPreview} testID="app-icon-catalog-preview">
+            <Text style={[styles.previewLabel, { color: themeColors.textColor2 }]}>
+              {t('settings.app_icon_screen.preview_appearance', lang)}
+            </Text>
+            <View
+              accessibilityRole="radiogroup"
+              accessibilityLabel={t('settings.app_icon_screen.preview_appearance', lang)}
+              style={[styles.appearanceToggle, {
+                backgroundColor: themeColors.backgroundColor2,
+                borderColor: themeColors.borderColor,
+              }]}
+            >
+              {['light', 'dark'].map(appearance => {
+                const checked = previewAppearance === appearance;
+                const label = t(`settings.app_icon_screen.preview_${appearance}`, lang);
+                return (
+                  <SelectionButton
+                    key={appearance}
+                    testID={`app-icon-preview-${appearance}`}
+                    accessibilityRole="radio"
+                    accessibilityLabel={label}
+                    accessibilityState={{ checked }}
+                    onPress={() => {
+                      if (checked) return;
+                      triggerHaptic('selection');
+                      setPreviewOverride(appearance);
+                    }}
+                    style={[styles.appearanceOption, checked && { backgroundColor: themeColors.accentColor }]}
+                  >
+                    <Text style={[styles.previewLabel, {
+                      color: checked ? themeColors.textOnAccent : themeColors.textColor,
+                    }]}>
+                      {label}
+                    </Text>
+                  </SelectionButton>
+                );
+              })}
+            </View>
+          </View>
+        )}
 
         {APP_ICON_PACKS.map((pack) => {
           const packTitle = t(`settings.app_icon_screen.packs.${pack.id}`, lang);
@@ -674,26 +666,32 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '500',
   },
+  catalogPreview: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACE.sm,
+    marginBottom: SPACE.md,
+  },
+  previewLabel: {
+    fontSize: 13,
+    fontWeight: '600',
+  },
   appearanceToggle: {
     flexDirection: 'row',
-    alignSelf: 'flex-start',
-    borderRadius: RADIUS.pill,
+    flexShrink: 1,
     borderWidth: StyleSheet.hairlineWidth,
-    padding: 3,
-    gap: 2,
-    marginTop: 8,
+    borderRadius: RADIUS.pill,
+    padding: SPACE.xs,
   },
   appearanceOption: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
+    minHeight: CONTROL_HEIGHT.md,
+    minWidth: 76,
     borderRadius: RADIUS.pill,
-  },
-  appearanceLabel: {
-    fontSize: 12,
-    fontWeight: '600',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: SPACE.md,
   },
   grid: {
     flexDirection: 'row',

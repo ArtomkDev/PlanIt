@@ -26,12 +26,12 @@ struct ScheduleEntry: TimelineEntry {
         guard let agenda, agenda.total > 1, let first = classes.first,
               let last = classes.max(by: { $0.end < $1.end }) else { return nil }
         if agenda.phase == .overview || agenda.phase == .finished {
-            return first.lesson.startLabel + "–" + last.lesson.endLabel
+            return first.startLabel + "–" + last.endLabel
         }
         return text("widget.day_progress")
             .replacingOccurrences(of: "{position}", with: String(agenda.position))
             .replacingOccurrences(of: "{total}", with: String(agenda.total))
-            .replacingOccurrences(of: "{time}", with: last.lesson.endLabel)
+            .replacingOccurrences(of: "{time}", with: last.endLabel)
     }
 }
 
@@ -102,7 +102,7 @@ struct ScheduleProvider: TimelineProvider {
         var navigation = self.navigation(for: root)
         let cloud: Bool
         // An intent reload should render immediately, even when the network is offline.
-        let localReload = navigation?.justTapped(at: Date()) == true
+        let localReload = navigation?.consumeTap(at: Date()) == true
         if localReload {
             cloud = root?.cloudScope != nil
         } else {

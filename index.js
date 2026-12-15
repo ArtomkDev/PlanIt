@@ -14,5 +14,8 @@ if (Platform.OS === 'android' && !isRunningInExpoGo()) {
   const { registerWidgetTaskHandler } = require('react-native-android-widget');
   const { widgetTask } = require('./src/widgets/widgetTask');
   registerWidgetTaskHandler(widgetTask);
+}
+
+if ((Platform.OS === 'ios' || Platform.OS === 'android') && !isRunningInExpoGo()) {
   require('./src/widgets/widgetPushTask');
 }

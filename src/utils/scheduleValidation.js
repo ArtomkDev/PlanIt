@@ -1,9 +1,6 @@
 import { generateId } from "./idGenerator";
 import { buildTaskLessonOptions, createLessonRefFromOccurrence, createLessonRefResolver, createTaskDateRef, getLocalISODate, getTaskAutoLinkMode, normalizeLessonRef } from './taskLessonLinking';
-import {
-  normalizeScheduleReminder,
-  normalizeSubjectReminder,
-} from "./reminderSettings";
+import { normalizeReminder } from "./reminderSettings";
 import {
   MAX_SCHEDULE_WEEKS,
   MAX_LESSON_SLOTS,
@@ -324,7 +321,7 @@ const sanitizeSubject = (subject, options) => {
   pushIfDefined(result, "room", cleanOptionalString(subject.room, LIMITS.room));
   pushIfDefined(result, "building", cleanOptionalString(subject.building, LIMITS.building));
   pushIfDefined(result, "icon", cleanOptionalString(subject.icon, LIMITS.icon));
-  pushIfDefined(result, "reminder", normalizeSubjectReminder(subject.reminder));
+  pushIfDefined(result, "reminder", normalizeReminder(subject.reminder));
 
   if (options.shareTeachers !== false) {
     pushIfDefined(result, "teacher", cleanId(subject.teacher));
@@ -543,7 +540,6 @@ const sanitizeScheduleCore = (input, options = {}, metadata) => {
     repeat: normalizeScheduleRepeat(input.repeat),
     ...timing,
     starting_week: cleanIsoDate(input.starting_week),
-    reminder: normalizeScheduleReminder(input.reminder),
     subjects: Array.isArray(input.subjects)
       ? input.subjects.slice(0, LIMITS.subjects).map((item) => sanitizeSubject(item, options)).filter(Boolean)
       : [],
@@ -559,6 +555,7 @@ const sanitizeScheduleCore = (input, options = {}, metadata) => {
     schedule: scheduleGrid,
   };
 
+  pushIfDefined(schedule, "reminder", normalizeReminder(input.reminder));
   pushIfDefined(schedule, "color", options.shareGradients === false ? undefined : cleanColor(input.color));
   pushIfDefined(schedule, "icon", cleanOptionalString(input.icon, LIMITS.icon));
 

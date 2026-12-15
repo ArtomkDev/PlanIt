@@ -6,6 +6,7 @@ import WidgetKit
 struct PlanItWidgets: WidgetBundle {
     var body: some Widget {
         AgendaWidget()
+        ClassActivityWidget()
     }
 }
 
@@ -48,14 +49,13 @@ private struct AgendaView: View {
     @Environment(\.widgetRenderingMode) private var renderingMode
     @Environment(\.showsWidgetContainerBackground) private var showsBackground
     @Environment(\.dynamicTypeSize) private var typeSize
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ScaledMetric(relativeTo: .subheadline) private var twoLineStripeHeight: CGFloat = 38
     let entry: ScheduleEntry
 
     private var small: Bool { family == .systemSmall }
     private var large: Bool { family == .systemLarge }
     private var showsDayBar: Bool { large && entry.navigationID != nil }
     private var displayedDay: Date? { showsDayBar ? entry.agenda?.day : nil }
-    private var dayAnimation: Animation? { reduceMotion ? nil : .easeOut(duration: 0.16) }
 
     private var usesLessonColor: Bool { renderingMode == .fullColor && showsBackground }
 
@@ -88,14 +88,14 @@ private struct AgendaView: View {
 
     private func background(_ fill: LessonFill?) -> some View {
         GeometryReader { proxy in
-            scheme == .dark ? Color(red: 0.043, green: 0.047, blue: 0.067) : Color.white
+            scheme == .dark ? Color(red: 0.020, green: 0.024, blue: 0.039) : Color.white
             if let fill {
                 fill.frame(height: focusHeight(proxy.size.height))
             } else if usesLessonColor, let first = entry.classes.first {
                 first.wash(in: scheme)
             }
         }
-        .animation(dayAnimation, value: displayedDay)
+        .animation(nil, value: displayedDay)
     }
 
     private func content(_ fill: LessonFill?) -> some View {
@@ -109,10 +109,8 @@ private struct AgendaView: View {
                         .padding(.bottom, 3)
                 }
                 agendaContent(size: proxy.size, ink: ink)
-                    .id(displayedDay)
-                    .transition(.opacity)
             }
-            .animation(dayAnimation, value: displayedDay)
+            .animation(nil, value: displayedDay)
         }
         .environment(\.locale, entry.locale)
         .privacySensitive()
@@ -263,7 +261,7 @@ private struct AgendaView: View {
                 .padding(.leading, live ? 0 : 11)
                 .overlay(alignment: .leading) { if !live { stripe(item) } }
             Spacer(minLength: 0)
-            Text(lesson.timeRange).font(.subheadline.weight(.semibold)).monospacedDigit()
+            Text(item.timeRange).font(.subheadline.weight(.semibold)).monospacedDigit()
                 .lineLimit(1).minimumScaleFactor(0.75)
             location(lesson, color: live ? ink : .secondary)
         }
@@ -330,8 +328,8 @@ private struct AgendaView: View {
             .overlay(alignment: .leading) { if !live { stripe(item) } }
             Spacer(minLength: 0)
             VStack(alignment: .trailing, spacing: 1) {
-                Text(lesson.startLabel).font(.subheadline.weight(.semibold))
-                Text(lesson.endLabel).font(.footnote).foregroundStyle(muted)
+                Text(item.startLabel).font(.subheadline.weight(.semibold))
+                Text(item.endLabel).font(.footnote).foregroundStyle(muted)
             }
             .lineLimit(1).monospacedDigit().minimumScaleFactor(0.78).layoutPriority(1)
         }
@@ -348,7 +346,7 @@ private struct AgendaView: View {
 
     private func stripe(_ item: ScheduledClass) -> some View {
         LinearGradient(gradient: item.stripeGradient, startPoint: .top, endPoint: .bottom)
-            .frame(width: 4)
+            .frame(width: 4, height: min(twoLineStripeHeight, 44))
             .clipShape(Capsule())
             .widgetAccentable().accessibilityHidden(true)
     }

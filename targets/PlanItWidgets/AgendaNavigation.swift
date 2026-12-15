@@ -3,6 +3,7 @@ import Foundation
 
 struct AgendaNavigation {
     let id: String
+    private let defaults: UserDefaults?
     private let tappedAt: Date?
     private let selected: Date?
 
@@ -15,6 +16,7 @@ struct AgendaNavigation {
 
     private init(id: String, defaults: UserDefaults?) {
         self.id = id
+        self.defaults = defaults
         let state = defaults?.dictionary(forKey: Self.key(id))
         tappedAt = state?["tapped"] as? Date
         selected = state?["day"] as? Date
@@ -37,10 +39,16 @@ struct AgendaNavigation {
         defaults?.set(state, forKey: key(id))
     }
 
-    func justTapped(at now: Date) -> Bool {
-        guard let tappedAt else { return false }
+    func consumeTap(at now: Date) -> Bool {
+        guard let tappedAt, let defaults else { return false }
         let elapsed = now.timeIntervalSince(tappedAt)
-        return elapsed >= 0 && elapsed < 4
+        guard elapsed >= 0, elapsed < 60 else { return false }
+        // WidgetKit may request the first timeline late, or request it twice in quick succession.
+        let handledKey = "widget.agenda.handled." + id
+        if defaults.object(forKey: handledKey) as? Date == tappedAt { return elapsed < 4 }
+        // A separate key keeps an older reload from overwriting a newer selection.
+        defaults.set(tappedAt, forKey: handledKey)
+        return true
     }
 
     var resetAt: Date? {

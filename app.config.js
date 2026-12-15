@@ -169,8 +169,10 @@ export default {
       },
       supportsTablet: false,
       bundleIdentifier: iosBundleIdentifier,
+      buildNumber: process.env.PLANIT_IOS_BUILD_NUMBER,
       appleTeamId: process.env.APPLE_TEAM_ID,
       entitlements: {
+        "com.apple.developer.usernotifications.time-sensitive": true,
         "com.apple.security.application-groups": [`group.${iosBundleIdentifier}.widgets`],
       },
       userInterfaceStyle: "automatic",
@@ -198,6 +200,7 @@ export default {
         `applinks:${shareLinkHost}`,
       ],
       infoPlist: {
+        NSSupportsLiveActivities: true,
         CFBundleAllowMixedLocalizations: true,
         ITSAppUsesNonExemptEncryption: false,
         GOOGLE_ANALYTICS_DEFAULT_ALLOW_AD_STORAGE: false,
@@ -277,7 +280,8 @@ export default {
         }
       ],
       "expo-localization",
-      "expo-notifications",
+      ["expo-notifications", { sounds: ["./assets/sounds/planit.wav"], enableBackgroundRemoteNotifications: true }],
+      "expo-background-task",
       ["expo-navigation-bar", { "enforceContrast": false }],
       "expo-status-bar",
       "expo-image",
@@ -294,6 +298,7 @@ export default {
       "@react-native-google-signin/google-signin",
       "expo-apple-authentication",
       "@bacons/apple-targets",
+      "./plugins/withClassActivity",
       "@react-native-community/datetimepicker",
       ...(activeBuildPlatform === 'ios' && !iosAdsEnabled
         ? []
@@ -321,10 +326,9 @@ export default {
           "widgets": [
             {
               "name": "ScheduleWidget",
-              "label": "Мій Розклад",
+              "label": "@string/planit_widget_label",
               "minWidth": "150dp",
               "minHeight": "110dp",
-              "description": "Показує ваше наступне заняття",
               "resizeMode": "horizontal|vertical"
             }
           ]

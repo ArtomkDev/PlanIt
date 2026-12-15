@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { BackHandler, View, Text, StyleSheet, ScrollView, Platform } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { GitBranch, DeviceMobile, CloudArrowDown, Copy } from 'phosphor-react-native';
+import { useTimeFormat } from '../../context/TimeFormatContext';
 import useAppTheme from '../../hooks/useAppTheme';
 import AppBlur from '../../components/ui/AppBlur';
 import AppButton from '../../components/ui/AppButton';
@@ -17,11 +18,12 @@ const countClasses = schedule => (schedule?.schedule || []).reduce((count, day) 
   count + Object.values(day || {}).flat().filter(Boolean).length
 ), 0);
 
-function ConflictComparison({ conflict, colors, lang }) {
+function ConflictComparison({ conflict, colors, lang, compact }) {
+  const clock = useTimeFormat();
   const { local, cloud, kind } = conflict;
   const locale = t('locale', lang);
   const number = value => new Intl.NumberFormat(locale).format(value);
-  const date = value => Number(value) > 0 ? new Date(Number(value)).toLocaleString(locale) : '—';
+  const date = value => Number(value) > 0 ? clock.dateTime(Number(value), locale) : '—';
   const settings = ({ fileLibrary, lastModified, lastSynced, version, baseVersion, ...rest } = {}) => rest;
   const rows = kind === 'global' ? [
     ['sync_conflict.settings', settings, () => null],
@@ -31,22 +33,26 @@ function ConflictComparison({ conflict, colors, lang }) {
     ['sync_conflict.classes', value => value.schedule, value => number(countClasses(value))],
     ['schedule.lesson_editor.subjects', value => value.subjects, value => number(value.subjects?.length || 0)],
     ['sync_conflict.timing', value => [value.repeat, value.starting_week, value.start_time, value.duration, value.breaks, value.slotDurations],
-      value => value.start_time || '—'],
+      value => clock.time(value.start_time) || '—'],
     ['sync_conflict.tasks', value => value.tasks, value => number(value.tasks?.length || 0)],
     ['sync_conflict.class_details', value => [value.teachers, value.links, value.gradients], () => null],
   ];
+  const differences = rows.filter(([, getValue]) => hasScheduleDataChanged(getValue(local || {}), getValue(cloud || {})));
   return (
-    <View style={styles.comparison}>
+    <View style={[styles.comparison, compact && styles.compactComparison]}>
       {[[local, 'sync_conflict.this_device'], [cloud, 'sync_conflict.in_cloud']].map(([copy, label]) => (
-        <View key={label} style={[styles.copy, { borderColor: colors.borderColor, backgroundColor: colors.backgroundColor }]}>
-          <SectionLabel themeColors={colors}>{t(label, lang)}</SectionLabel>
+        <View key={label} style={[styles.copy, !compact && styles.wideCopy, { borderColor: colors.borderColor, backgroundColor: colors.backgroundColor }]}>
+          {compact
+            ? <Text style={[TYPE.label, { color: colors.textColor }]}>{t(label, lang)}</Text>
+            : <SectionLabel themeColors={colors}>{t(label, lang)}</SectionLabel>}
           {!copy || copy.isDeleted ? (
             <Text style={{ color: colors.textColor2 }}>{t('sync_conflict.deleted_copy', lang)}</Text>
           ) : (
             <>
               <Text style={{ color: colors.textColor2 }}>{t('sync_conflict.modified', lang, { date: date(copy.lastModified) })}</Text>
-              {rows.map(([key, getValue, format]) => {
-                const differs = hasScheduleDataChanged(getValue(local || {}), getValue(cloud || {}));
+              {(compact ? differences : rows).map(row => {
+                const [key, , format] = row;
+                const differs = differences.includes(row);
                 const value = format(copy);
                 return (
                   <View key={key} style={[styles.comparisonRow, differs && { backgroundColor: colors.accentColorLight }]}>
@@ -156,7 +162,7 @@ export default function SyncConflictScreen({
                   {localName}
                 </Text>
               </View>
-              {wide && <ConflictComparison conflict={conflict} colors={colors} lang={lang} />}
+              <ConflictComparison conflict={conflict} colors={colors} lang={lang} compact={!wide} />
 
               <View style={[styles.actionsGap, wide && styles.wideActions]}>
                 <ConflictAction
@@ -165,8 +171,8 @@ export default function SyncConflictScreen({
                   haptic="success"
                   style={wide && styles.actionWide}
                   icon={DeviceMobile}
-                  title={t('sync_conflict.this_device', lang)}
-                  subtitle={t('sync_conflict.overwrite_cloud', lang)}
+                  title={t(localSch.isDeleted ? 'sync_conflict.local_deleted' : 'sync_conflict.this_device', lang)}
+                  subtitle={t(localSch.isDeleted ? 'sync_conflict.delete_cloud_schedule' : 'sync_conflict.overwrite_cloud', lang)}
                   disabled={isResolving}
                   onPress={() => resolveOnce('local')}
                 />
@@ -178,12 +184,12 @@ export default function SyncConflictScreen({
                   style={wide && styles.actionWide}
                   icon={CloudArrowDown}
                   title={t(
-                    conflict.reason === 'remote-missing'
+                    conflict.cloud?.isDeleted
                       ? 'sync_conflict.cloud_deleted'
                       : 'sync_conflict.cloud_copy',
                     lang,
                   )}
-                  subtitle={t('sync_conflict.delete_local', lang)}
+                  subtitle={t(conflict.cloud?.isDeleted ? 'sync_conflict.delete_local_schedule' : 'sync_conflict.delete_local', lang)}
                   disabled={isResolving}
                   onPress={() => resolveOnce('cloud')}
                 />
@@ -337,7 +343,9 @@ const styles = StyleSheet.create({
   },
   wideActions: { flexDirection: 'row', flexWrap: 'wrap' },
   comparison: { flexDirection: 'row', gap: 12, marginBottom: 12 },
-  copy: { flex: 1, minWidth: 0, borderWidth: StyleSheet.hairlineWidth, borderRadius: RADIUS.button, padding: 12, gap: 8 },
+  compactComparison: { flexDirection: 'column' },
+  wideCopy: { flex: 1 },
+  copy: { minWidth: 0, borderWidth: StyleSheet.hairlineWidth, borderRadius: RADIUS.button, padding: 12, gap: 8 },
   comparisonRow: { padding: 8, gap: 2, borderRadius: RADIUS.small },
   comparisonValue: { ...TYPE.label },
   action: { minWidth: 0, gap: SPACE.xs },

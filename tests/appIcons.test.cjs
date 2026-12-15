@@ -9,6 +9,7 @@ const { act, create } = require('react-test-renderer');
 const { APP_ICONS, APP_ICON_PACKS } = require('../src/config/appIcons.cjs');
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
+global.__DEV__ = false;
 
 function load(file, mocks) {
   const filename = require.resolve(file);
@@ -31,6 +32,15 @@ function setup(os, enabled = true) {
   let active = null;
   const listeners = new Set();
   const calls = [];
+  const errors = [];
+  const appState = {
+    currentState: 'active',
+    addEventListener(event, listener) {
+      assert.equal(event, 'change');
+      listeners.add(listener);
+      return { remove: () => listeners.delete(listener) };
+    },
+  };
   const native = {
     supportsAlternateIcons: true,
     getAppIconName: () => active,
@@ -41,19 +51,10 @@ function setup(os, enabled = true) {
   };
   const service = load('../src/services/appIconService.js', {
     expo: { requireOptionalNativeModule: () => enabled ? native : null },
-    'react-native': {
-      Platform: { OS: os },
-      AppState: {
-        addEventListener(event, listener) {
-          assert.equal(event, 'change');
-          listeners.add(listener);
-          return { remove: () => listeners.delete(listener) };
-        },
-      },
-    },
-    '../utils/analytics/crashlytics': { logCrashlyticsError() {} },
+    'react-native': { Platform: { OS: os }, AppState: appState },
+    '../utils/analytics/crashlytics': { logCrashlyticsError: (error, context) => errors.push({ error, context }) },
   });
-  return { service, calls, listeners, native, change: state => Promise.all([...listeners].map(fn => fn(state))) };
+  return { service, calls, listeners, native, errors, appState, change: state => Promise.all([...listeners].map(fn => fn(state))) };
 }
 
 function loadScreen({
@@ -64,6 +65,7 @@ function loadScreen({
   lang = 'uk',
   reduceMotion = false,
   isFocused = true,
+  appState = { currentState: 'active', addEventListener() {} },
   animSpy = null,
 }) {
   const locale = require('../src/locales/' + lang + '.js').default;
@@ -76,6 +78,9 @@ function loadScreen({
     setValue(next) {
       this.value = next;
     }
+    stopAnimation(callback) {
+      callback(this.value);
+    }
     interpolate(config) {
       for (let i = 1; i < config.inputRange.length; i += 1) {
         assert.ok(
@@ -83,16 +88,22 @@ function loadScreen({
           `Non-monotonic inputRange: ${JSON.stringify(config.inputRange)}`,
         );
       }
-      return config;
+      return { ...config, value: this };
     }
   }
   const reactNativeMock = {
+    AppState: appState,
     Animated: {
       View: 'AnimatedView',
       Value: MockAnimatedValue,
       timing: (value, config) => {
-        animSpy?.timings.push({ value, config });
-        return { value, config, start: () => {} };
+        const timing = {
+          value, config,
+          start: callback => { timing.complete = callback; },
+          stop: () => timing.complete?.({ finished: false }),
+        };
+        animSpy?.timings.push(timing);
+        return timing;
       },
       spring: (value, config) => {
         animSpy?.springs.push({ value, config });
@@ -111,6 +122,7 @@ function loadScreen({
     View: 'View', StyleSheet: { create: styles => styles, hairlineWidth: 1, absoluteFill },
   };
   const uiTokensMock = {
+    CONTROL_HEIGHT: { md: 44 },
     PRESSED_OPACITY: 0.72,
     RADIUS: { card: 14, surface: 18, pill: 999 },
     SHADOW: { raised: { web: 'none', native: {} } },
@@ -133,6 +145,7 @@ function loadScreen({
     __esModule: true,
     default: 'Svg',
     Circle: 'Circle',
+    G: 'G',
     Defs: 'Defs',
     Line: 'Line',
     LinearGradient: 'SvgLinearGradient',
@@ -195,6 +208,48 @@ test('iOS switches immediately, restores the primary icon and propagates errors'
   assert.equal(unsupported.getAppIconId(), 'classic');
 });
 
+test('iOS retries a rejected system request once and checks the actual icon before retrying', async () => {
+  const { service, native, calls, errors } = setup('ios');
+  const apply = native.setAlternateAppIcon;
+  const busy = Object.assign(new Error('Resource temporarily unavailable'), { code: 'ERR_UNEXPECTED' });
+  let attempts = 0;
+  native.setAlternateAppIcon = async name => {
+    attempts += 1;
+    if (attempts === 1) throw busy;
+    await apply(name);
+  };
+  await service.setAppIcon('cobalt');
+  assert.equal(attempts, 2);
+  assert.equal(service.getAppIconId(), 'cobalt');
+
+  native.setAlternateAppIcon = async name => {
+    await apply(name);
+    throw busy;
+  };
+  await service.setAppIcon('classic');
+  assert.equal(service.getAppIconId(), 'classic');
+  assert.deepEqual(calls, ['Cobalt', null]);
+  assert.deepEqual(errors, []);
+});
+
+test('iOS stops retrying in the background and reports a persistent failure only once', async () => {
+  const { service, native, appState, errors } = setup('ios');
+  const failure = Object.assign(new Error('Resource temporarily unavailable'), { code: 'ERR_UNEXPECTED' });
+  let attempts = 0;
+  native.setAlternateAppIcon = async () => {
+    attempts += 1;
+    throw failure;
+  };
+  await assert.rejects(service.setAppIcon('aurora'), failure);
+  assert.equal(attempts, 2);
+  assert.deepEqual(errors, [{ error: failure, context: 'app-icon-switch' }]);
+  const switching = service.setAppIcon('ivory');
+  appState.currentState = 'background';
+  await assert.rejects(switching, failure);
+  assert.equal(attempts, 3);
+  assert.equal(service.getAppIconId(), 'classic');
+});
+
 test('Android queues only the last choice, supports cancellation and resets via null', async () => {
   const { service, change, calls, listeners } = setup('android');
   await service.setAppIcon('snowcap');
@@ -228,6 +283,7 @@ test('all packs render with themed winter block, matching previews and revert af
     assert.ok(tree.root.findByProps({ testID: `app-icon-pack-card-${packId}` }), packId);
   }
   assert.ok(tree.root.findByProps({ testID: 'app-icon-winter-card' }));
+  assert.equal(tree.root.findAllByProps({ testID: 'app-icon-catalog-preview' }).length, 0);
   for (const { id } of APP_ICONS) {
     assert.equal(path.basename(tile(id).findByType('Image').props.source), id + '.png');
   }
@@ -241,8 +297,38 @@ test('all packs render with themed winter block, matching previews and revert af
   await act(async () => tree.unmount());
 });
 
-test('iOS light/dark preview toggle swaps adaptive icon previews cleanly', async () => {
-  const { service } = setup('ios');
+test('iOS keeps the previous selection on failure and only shows native details in development', async () => {
+  const { service, native } = setup('ios');
+  const alerts = [];
+  const dialog = { alert: options => alerts.push(options) };
+  const message = require('../src/locales/uk.js').default.settings.app_icon_screen.error;
+  const Screen = loadScreen({ os: 'ios', service, dialog });
+  const apply = native.setAlternateAppIcon;
+  native.setAlternateAppIcon = async () => {
+    throw Object.assign(new Error('Unavailable'), { code: 'ERR_ICON' });
+  };
+  let tree;
+  await act(async () => { tree = create(React.createElement(Screen)); });
+  const tile = id => tree.root.findByProps({ testID: 'app-icon-' + id });
+  try {
+    await act(async () => tile('sunset').props.onPress());
+    assert.equal(alerts[0].message, message);
+    assert.equal(tile('classic').props.accessibilityState.checked, true);
+    global.__DEV__ = true;
+    await act(async () => tile('sunset').props.onPress());
+    assert.equal(alerts[1].message, `${message}\n\nERR_ICON · Unavailable`);
+    native.setAlternateAppIcon = apply;
+    await act(async () => tile('sunset').props.onPress());
+    assert.equal(tile('sunset').props.accessibilityState.checked, true);
+    assert.equal(alerts.length, 2);
+  } finally {
+    global.__DEV__ = false;
+    await act(async () => tree.unmount());
+  }
+});
+
+test('iOS light/dark previews never change the native icon or its registered name', async () => {
+  const { service, calls } = setup('ios');
   const dialog = { alert() {} };
   const Screen = loadScreen({ os: 'ios', service, dialog, colorScheme: 'light' });
   let tree;
@@ -251,11 +337,51 @@ test('iOS light/dark preview toggle swaps adaptive icon previews cleanly', async
   assert.equal(path.basename(tile('notebook').findByType('Image').props.source), 'notebook.png');
   assert.equal(path.basename(tile('sakura').findByType('Image').props.source), 'sakura.png');
   assert.equal(path.basename(tile('bauble').findByType('Image').props.source), 'bauble.png');
-  await act(async () => tree.root.findByProps({ testID: 'app-icon-preview-dark' }).props.onPress());
+  const preview = tree.root.findByProps({ testID: 'app-icon-catalog-preview' });
+  const light = preview.findByProps({ testID: 'app-icon-preview-light' });
+  const dark = preview.findByProps({ testID: 'app-icon-preview-dark' });
+  const hero = tree.root.findByProps({ testID: 'app-icon-hero-preview' });
+  assert.equal(light.props.accessibilityLabel, 'Світла');
+  assert.equal(dark.props.accessibilityLabel, 'Темна');
+  assert.equal(light.props.accessibilityState.checked, true);
+  assert.equal(service.getAppIconId(), 'classic');
+  assert.equal(path.basename(hero.props.source), 'classic.png');
+  await act(async () => dark.props.onPress());
+  assert.equal(dark.props.accessibilityState.checked, true);
+  assert.equal(path.basename(hero.props.source), 'classic.png');
   assert.equal(path.basename(tile('notebook').findByType('Image').props.source), 'notebook-dark.png');
   assert.equal(path.basename(tile('sakura').findByType('Image').props.source), 'sakura-dark.png');
   assert.equal(path.basename(tile('bauble').findByType('Image').props.source), 'bauble-dark.png');
   assert.equal(path.basename(tile('classic').findByType('Image').props.source), 'classic.png');
+  assert.deepEqual(calls, []);
+  await act(async () => tile('notebook').props.onPress());
+  await act(async () => tile('polaris').props.onPress());
+  assert.equal(dark.props.accessibilityState.checked, true);
+  assert.equal(path.basename(hero.props.source), 'polaris.png');
+  await act(async () => light.props.onPress());
+  assert.equal(light.props.accessibilityState.checked, true);
+  assert.equal(path.basename(hero.props.source), 'polaris.png');
+  assert.equal(path.basename(tile('notebook').findByType('Image').props.source), 'notebook.png');
+  assert.equal(service.getAppIconId(), 'polaris');
+  assert.deepEqual(calls, ['Notebook', 'Polaris']);
+  await act(async () => tile('notebook').props.onPress());
+  await act(async () => tile('classic').props.onPress());
+  assert.deepEqual(calls, ['Notebook', 'Polaris', 'Notebook', null]);
+  await act(async () => tree.unmount());
+});
+
+test('two iOS taps before the screen rerenders cannot submit competing system alerts', async () => {
+  const { service, calls } = setup('ios');
+  const Screen = loadScreen({ os: 'ios', service, dialog: { alert: assert.fail } });
+  let tree;
+  await act(async () => { tree = create(React.createElement(Screen)); });
+  const tile = id => tree.root.findByProps({ testID: 'app-icon-' + id });
+  await act(async () => {
+    await Promise.all([tile('polaris').props.onPress(), tile('ivory').props.onPress()]);
+  });
+  assert.deepEqual(calls, ['Polaris']);
+  await act(async () => tile('ivory').props.onPress());
+  assert.deepEqual(calls, ['Polaris', 'Ivory']);
   await act(async () => tree.unmount());
 });
 
@@ -270,6 +396,7 @@ test('all packs and hero card share 3 native-driver loops, animate dual-layer pa
   const heroCard = tree.root.findByProps({ testID: 'app-icon-hero-card' });
   const winterCard = tree.root.findByProps({ testID: 'app-icon-winter-card' });
   assert.equal(heroCard.type, 'View');
+  assert.equal(tree.root.findByProps({ testID: 'app-icon-preview-dark' }).props.accessibilityState.checked, true);
   assert.equal(winterCard.type, 'View');
 
   // Hero card adapts to the active pack and renders dual-layer ambient particles + winter snow roof & drifts.
@@ -398,6 +525,75 @@ test('all packs and hero card share 3 native-driver loops, animate dual-layer pa
     tree.root.findByProps({ testID: 'app-icon-hero-trigger' }).props.onPress();
   });
   assert.equal(reducedSpy.parallels.length, 0);
+  await act(async () => tree.unmount());
+});
+
+test('ambient motion pauses in the background and resumes each clock at its original speed', async () => {
+  const { service, appState, change, listeners } = setup('android');
+  const spy = { timings: [], springs: [], parallels: [], starts: [], stops: [] };
+  const Screen = loadScreen({ os: 'android', service, appState, animSpy: spy });
+  let tree;
+  await act(async () => { tree = create(React.createElement(Screen)); });
+  assert.equal(spy.starts.length, 3);
+  for (const { value, config } of spy.starts) {
+    assert.equal(config.isInteraction, false);
+    value.setValue(0.25);
+  }
+
+  await change('inactive');
+  await change('background');
+  assert.equal(spy.stops.length, 3);
+  await change('active');
+  await change('active');
+  assert.equal(spy.timings.length, 6);
+  const remaining = spy.timings.slice(3);
+  for (const [i, timing] of remaining.entries()) {
+    assert.equal(timing.value.value, 0.25);
+    assert.equal(timing.config.duration, spy.starts[i].config.duration * 0.75);
+    timing.complete({ finished: true });
+  }
+  assert.equal(spy.starts.length, 6);
+  await change('background');
+  await change('active');
+  await act(async () => tree.unmount());
+  assert.equal(listeners.size, 0);
+  assert.equal(spy.stops.length, 9);
+});
+
+test('decorations close each loop and falling particles reset position and rotation only while hidden', async () => {
+  const { service } = setup('ios');
+  await service.setAppIcon('bauble');
+  const spy = { timings: [], springs: [], parallels: [], starts: [], stops: [] };
+  const Screen = loadScreen({ os: 'ios', service, animSpy: spy });
+  let tree;
+  await act(async () => { tree = create(React.createElement(Screen)); });
+
+  const clocks = new Set(spy.starts.map(animation => animation.value));
+  const decorations = tree.root.findAllByType('AnimatedView');
+  let falling = 0;
+  for (const node of decorations) {
+    const { opacity, transform = [] } = Object.assign({}, ...[node.props.style].flat());
+    for (const prop of [opacity, ...transform.flatMap(Object.values)]) {
+      if (!clocks.has(prop?.value)) continue;
+      const first = prop.outputRange[0];
+      const last = prop.outputRange.at(-1);
+      if (typeof first === 'string') {
+        assert.equal(Math.abs(parseFloat(last) - parseFloat(first)) % 360, 0);
+      } else {
+        assert.equal(first, last);
+      }
+    }
+
+    const { translateY, rotate } = Object.assign({}, ...transform);
+    if (!translateY || !opacity || translateY.inputRange.length !== 4) continue;
+    falling++;
+    const [, before, after] = translateY.inputRange;
+    assert.ok(translateY.outputRange[1] > 0 && translateY.outputRange[2] < 0);
+    assert.ok(opacity.inputRange[2] < before && opacity.inputRange[3] > after);
+    assert.deepEqual(opacity.outputRange.slice(2, 4), [0, 0]);
+    if (rotate) assert.deepEqual(rotate.inputRange, translateY.inputRange);
+  }
+  assert.ok(falling >= 18);
   await act(async () => tree.unmount());
 });
 

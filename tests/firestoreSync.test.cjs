@@ -405,6 +405,7 @@ test('transaction increments the authoritative version and acknowledges only aft
     }],
   }, true);
 
+  assert.deepEqual(result.schedules[0].subjects, [{ id: 'math', name: 'Mathematics' }]);
   assert.equal(result.schedules[0].version, 4);
   assert.equal(result.schedules[0].baseVersion, 4);
   assert.equal(result.schedules[0].lastSynced, result.committedAt);
@@ -458,6 +459,27 @@ test('removing a field or using a literal dotted key preserves document replacem
     assert.equal(stored['detail.key'], extra['detail.key']);
     assert.equal(stored.version, 2);
   }
+});
+
+test('a zero base rejects a colliding document even with a stale nonzero version', async () => {
+  const path = 'users/collision/schedules/main';
+  const fakes = makeFakes([{ path, data: { version: 1, name: 'Cloud', lastModified: 1 } }]);
+  const firestore = loadFirestore(fakes);
+  await assert.rejects(firestore.saveSchedule('collision', {
+    schedules: [{ id: 'main', version: 1, baseVersion: 0, lastSynced: 0, name: 'Local' }],
+  }), { code: 'sync/conflict' });
+  assert.equal(fakes.documents.get(path).name, 'Cloud');
+});
+
+test('a version conflict takes precedence over attachment validation of the stale draft', async () => {
+  const fakes = makeFakes([{
+    path: 'users/stale/global/settings', data: { version: 4, lastModified: 200, fileLibrary: [] },
+  }]);
+  const firestore = loadFirestore(fakes);
+  await assert.rejects(firestore.saveSchedule('stale', {
+    global: { version: 3, lastModified: 220, fileLibrary: [{ storagePath: 'users/stale/attachments/missing' }] },
+  }), { code: 'sync/conflict' });
+  assert.equal(fakes.commits.length, 0);
 });
 
 test('stale device cannot overwrite a newer cloud version', async () => {
@@ -963,4 +985,36 @@ test('security rules do not leave a broad user-subtree write bypass', () => {
   assert.match(rules, /match \/users\/\{userId\}\/schedules\/\{scheduleId\}/);
   assert.doesNotMatch(rules, /planit\.lz\.v1/);
   assert.doesNotMatch(rules, /isLegacyEncodingMigration/);
+});
+
+test('manual reads cannot treat cached or pending snapshots as authoritative deletions', async () => {
+  for (const method of ['getDocFromServer', 'getDocsFromServer']) {
+    for (const metadata of [{ fromCache: true }, { hasPendingWrites: true }]) {
+      const fakes = makeFakes();
+      const read = fakes.api[method];
+      fakes.api[method] = async ref => ({ ...await read(ref), metadata });
+      const firestore = loadFirestore(fakes);
+      await assert.rejects(firestore.getScheduleFromServer('pending'), { code: 'unavailable' });
+    }
+  }
+});
+
+test('background reads validate the device once and distinguish all schedules from an empty selection', async () => {
+  const fakes = makeFakes([
+    { path: 'users/user-1/devices/device-1', data: { status: 'active' } },
+    ...['one', 'two', 'three'].map(id => ({
+      path: 'users/user-1/schedules/' + id, data: { version: 2, lastModified: 10, isDeleted: id === 'three' },
+    })),
+  ]);
+  const paths = [];
+  const read = fakes.api.getDocFromServer;
+  fakes.api.getDocFromServer = ref => { paths.push(ref.path); return read(ref); };
+  const { getBackgroundSchedulesFromServer } = loadFirestore(fakes);
+  const ids = async selection => (await getBackgroundSchedulesFromServer('user-1', selection)).map(item => item.id);
+  assert.deepEqual(await ids(['two', 'three']), ['two']);
+  assert.deepEqual(paths, ['users/user-1/devices/device-1', 'users/user-1/schedules/two', 'users/user-1/schedules/three']);
+  assert.deepEqual(await ids([]), []);
+  assert.deepEqual(await ids(null), ['one', 'two']);
+  fakes.documents.set('users/user-1/devices/device-1', { status: 'revoked' });
+  await assert.rejects(ids(null), { code: 'device/revoked' });
 });

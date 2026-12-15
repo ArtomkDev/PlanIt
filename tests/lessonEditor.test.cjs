@@ -825,13 +825,16 @@ test('saving a timing shift checks custom overlaps on other days and weeks befor
   const timingSchedule = { ...schedule, ...timingDraft };
   const slots = timing.buildScheduleSlots(timingDraft.start_time, timingDraft.duration, timingDraft.breaks, timingDraft.slotDurations);
   const alerts = [];
-  await editorHandler('handleSave', { ...timing, slotConflict: null, timingDraft, timingSchedule, schedule,
+  await editorHandler('handleSave', { ...timing, clock: require('../src/utils/timeFormat.js').getTimeFormat(false),
+    slotConflict: null, timingDraft, timingSchedule, schedule,
     instanceData: { timeMode: 'slot', slotNumber: 2 }, timeSlots: slots, storedDefaultTime: slots[1],
     getSlotConflict: () => ({ conflicts: [] }), selectedSubjectId: 'math', selectedSlotNumbers: [2], conflictResolutions: {}, isEditing: false, editScope: undefined,
     placementOptions: { dayIndex: 0, weekNumber: 1, lessonIndex: null, selection: { mode: 'selected', weeks: [1] } },
     applyLessonEdit: load('src/utils/lessonRecurrence.js').applyLessonEdit, dialog: { alert: options => alerts.push(options) }, lang: 'uk', t: (key, _lang, params) => ({ key, params }) })();
   assert.equal(alerts[0].message.key, 'settings.schedule_editor.timing.conflict');
   assert.equal(alerts[0].message.params.dayIndex, 1);
+  assert.equal(alerts[0].message.params.start, '9:30 AM');
+  assert.equal(alerts[0].message.params.end, '9:45 AM');
   assert.equal(alerts[0].message.params.week, 2);
 });
 
