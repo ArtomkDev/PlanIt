@@ -46,8 +46,18 @@ const ensureIosFirebaseConfigured = (contents) => {
     }
     patched = patched.replace(expoImport, '$1\nimport FirebaseCore');
   }
+  // RNFB's App Check plugin supplies the bridging header but also misses the SDK 58 launch hook.
+  // The provider factory has to exist before the single Firebase initialization.
+  const initialize = '$1RNFBAppCheckModule.sharedInstance()\n$1FirebaseApp.configure()';
   if (patched.includes('FirebaseApp.configure()')) {
-    return patched;
+    if (patched.includes('RNFBAppCheckModule.sharedInstance()')) {
+      if (patched.indexOf('RNFBAppCheckModule.sharedInstance()') > patched.indexOf('FirebaseApp.configure()') ||
+        patched.split('FirebaseApp.configure()').length !== 2) {
+        throw new Error('Unexpected Firebase App Check launch order in AppDelegate.swift.');
+      }
+      return patched;
+    }
+    return patched.replace(/^([ \t]*)FirebaseApp\.configure\(\)/m, initialize);
   }
   const superLaunchReturn = /^([ \t]*)return super\.application\(application, didFinishLaunchingWithOptions: launchOptions\)/m;
   if (!superLaunchReturn.test(patched)) {
@@ -55,7 +65,7 @@ const ensureIosFirebaseConfigured = (contents) => {
   }
   return patched.replace(
     superLaunchReturn,
-    '$1FirebaseApp.configure()\n$1return super.application(application, didFinishLaunchingWithOptions: launchOptions)',
+    initialize + '\n$1return super.application(application, didFinishLaunchingWithOptions: launchOptions)',
   );
 };
 

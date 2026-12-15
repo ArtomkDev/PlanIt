@@ -126,7 +126,9 @@ class AppDelegate: ExpoAppDelegate, ExpoReactNativeFactoryProvider {
     patched,
     /    FirebaseApp\.configure\(\)\n    return super\.application\(application, didFinishLaunchingWithOptions: launchOptions\)/,
   );
+  assert.match(patched, /RNFBAppCheckModule\.sharedInstance\(\)\n    FirebaseApp\.configure\(\)/);
   assert.equal(ensureIosFirebaseConfigured(patched), patched);
+  assert.equal(ensureIosFirebaseConfigured(patched.replace('    RNFBAppCheckModule.sharedInstance()\n', '')), patched);
 
   const afterRnFirebasePartialPatch = sdk58AppDelegate.replace(
     'internal import Expo',
