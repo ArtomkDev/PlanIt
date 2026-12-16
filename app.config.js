@@ -171,6 +171,8 @@ export default {
       bundleIdentifier: iosBundleIdentifier,
       appleTeamId: process.env.APPLE_TEAM_ID,
       entitlements: {
+        ...(firebaseProjectId === FIREBASE_DEVELOPMENT_PROJECT_ID
+          && { 'com.apple.developer.devicecheck.appattest-environment': 'production' }),
         "com.apple.developer.usernotifications.time-sensitive": true,
         "com.apple.security.application-groups": [`group.${iosBundleIdentifier}.widgets`],
       },
