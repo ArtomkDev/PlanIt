@@ -210,6 +210,7 @@ export default {
     },
     android: {
       package: "com.artomk.planit",
+      permissions: ["com.android.vending.BILLING"],
       versionCode: versionCode,
       googleServicesFile: androidGoogleServicesFile,
       intentFilters: [

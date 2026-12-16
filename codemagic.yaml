@@ -96,3 +96,73 @@ workflows:
           xcode-project build-ipa --workspace ios/PlanIt.xcworkspace --scheme PlanIt --config Release
     artifacts:
       - build/ios/ipa/*.ipa
+
+  planit-android-play:
+    name: PlanIt Android Play (unsigned)
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    environment:
+      node: 22
+      java: 21
+      groups:
+        - planit_android_play
+      vars:
+        NODE_ENV: production
+        __EXPO_CONFIG_MODE: production
+        PLANIT_BUILD_PLATFORM: android
+        EXPO_PUBLIC_FIREBASE_PROJECT_ID: planit-hub
+        EXPO_PUBLIC_FORCE_TEST_ADS: "false"
+    scripts:
+      - name: Install dependencies and check Android configuration
+        script: |
+          set -e
+          npm ci --include=dev --legacy-peer-deps
+          npm run legal:sync
+          npm run test:android-compliance
+      - name: Restore Android client configuration
+        script: |
+          node -e '
+            const fs = require("node:fs");
+            const { PLANIT_ANDROID_CLIENT_BASE64, EXPO_PUBLIC_FIREBASE_PROJECT_ID } = process.env;
+            if (!PLANIT_ANDROID_CLIENT_BASE64) throw new Error("Missing Android client configuration");
+            const { googleServices, publicEnv } = JSON.parse(Buffer.from(PLANIT_ANDROID_CLIENT_BASE64, "base64"));
+            if (googleServices.project_info.project_id !== EXPO_PUBLIC_FIREBASE_PROJECT_ID ||
+                !googleServices.client.some(c => c.client_info.android_client_info?.package_name === "com.artomk.planit")) {
+              throw new Error("Unexpected Android Firebase project or package");
+            }
+            const settings = Object.entries(publicEnv).map(([key, value]) => {
+              if (!/^EXPO_PUBLIC_(FIREBASE_[A-Z_]+|ADMOB_ANDROID_(APP|BANNER)_ID|GOOGLE_WEB_CLIENT_ID)$/.test(key)
+                  || typeof value !== "string" || /[\r\n\x00]/.test(value)) throw new Error("Invalid Android client setting");
+              return key + "=" + JSON.stringify(value);
+            });
+            fs.writeFileSync("google-services.json", JSON.stringify(googleServices));
+            fs.writeFileSync(".env", settings.join("\n") + "\n");
+          '
+      - name: Generate Android project without the Expo debug signature on release
+        script: |
+          set -e
+          npx --no-install expo prebuild --platform android --no-install
+          grep -Fq 'com.android.vending.BILLING' android/app/src/main/AndroidManifest.xml
+          node -e '
+            const fs = require("node:fs");
+            const file = "android/app/build.gradle";
+            const gradle = fs.readFileSync(file, "utf8");
+            const unsigned = gradle.replace(/(release\s*\{[^{}]*?)signingConfig signingConfigs\.debug/, "$1signingConfig null");
+            if (gradle === unsigned) throw new Error("Review the Expo release signing configuration");
+            fs.writeFileSync(file, unsigned);
+          '
+      - name: Build unsigned Play bundle for local signing
+        script: |
+          set -e
+          cd android
+          ./gradlew :app:bundleRelease --max-workers=3
+          bundle=app/build/outputs/bundle/release/app-release.aab
+          test -s "$bundle"
+          test -s app/build/outputs/mapping/release/mapping.txt
+          if unzip -Z1 "$bundle" | grep -Ei '^META-INF/.*\.(RSA|DSA|EC|SF)$'; then
+            echo "Unexpected signing data in bundle"
+            exit 1
+          fi
+    artifacts:
+      - android/app/build/outputs/bundle/release/*.aab
+      - android/app/build/outputs/mapping/release/mapping.txt
