@@ -3,7 +3,7 @@ import path from 'node:path';
 import pkg from './package.json';
 import nativeEnglish from './src/locales/native/en.json';
 import { getAndroidVersionCode } from './src/config/appVersion.cjs';
-import { FIREBASE_PRODUCTION_PROJECT_ID } from './src/config/firebaseProjects.cjs';
+import { FIREBASE_DEVELOPMENT_PROJECT_ID, FIREBASE_PRODUCTION_PROJECT_ID } from './src/config/firebaseProjects.cjs';
 import { WEB_APP_URL } from './src/config/website.cjs';
 import { APP_ICONS } from './src/config/appIcons.cjs';
 
@@ -195,6 +195,7 @@ export default {
         ],
       },
       associatedDomains: [
+        `webcredentials:${firebaseProjectId === FIREBASE_DEVELOPMENT_PROJECT_ID ? 'planitflow-dev.firebaseapp.com' : shareLinkHost}`,
         ...(firebaseAuthLinkHost ? [`applinks:${firebaseAuthLinkHost}`] : []),
         `applinks:${shareLinkHost}`,
       ],
