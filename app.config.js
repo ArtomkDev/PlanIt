@@ -202,6 +202,7 @@ export default {
         `applinks:${shareLinkHost}`,
       ],
       infoPlist: {
+        NSSpeechRecognitionUsageDescription: nativeEnglish.ios.NSSpeechRecognitionUsageDescription,
         NSSupportsLiveActivities: true,
         CFBundleAllowMixedLocalizations: true,
         ITSAppUsesNonExemptEncryption: false,
@@ -292,7 +293,7 @@ export default {
         {
           "photosPermission": nativeEnglish.ios.NSPhotoLibraryUsageDescription,
           "cameraPermission": nativeEnglish.ios.NSCameraUsageDescription,
-          "microphonePermission": false
+          "microphonePermission": nativeEnglish.ios.NSMicrophoneUsageDescription
         }
       ],
       "expo-document-picker",

@@ -1,5 +1,7 @@
 {
   "ios": {
+    "NSMicrophoneUsageDescription": "Dictate a message to the AI assistant.",
+    "NSSpeechRecognitionUsageDescription": "Turn your dictation into text for the assistant. Apple may process speech when on-device recognition is unavailable.",
     "NSPhotoLibraryUsageDescription": "Allow PlanIt to attach photos to classes and tasks.",
     "NSCameraUsageDescription": "Allow PlanIt to take photos for class and task attachments."
   }

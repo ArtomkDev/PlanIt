@@ -1,5 +1,7 @@
 {
   "ios": {
+    "NSMicrophoneUsageDescription": "Продиктуйте повідомлення ШІ-помічнику.",
+    "NSSpeechRecognitionUsageDescription": "Перетворіть голос на текст для помічника. Якщо розпізнавання на пристрої недоступне, мовлення може обробляти Apple.",
     "NSPhotoLibraryUsageDescription": "Дозвольте PlanIt додавати фотографії до занять і завдань.",
     "NSCameraUsageDescription": "Дозвольте PlanIt робити фотографії для вкладень до занять і завдань."
   }
