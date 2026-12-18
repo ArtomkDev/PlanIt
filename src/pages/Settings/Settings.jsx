@@ -6,6 +6,7 @@ import Constants from 'expo-constants';
 import { useScheduleData, useScheduleLayout } from '../../context/ScheduleProvider';
 import SettingsHeader from '../../components/ui/SettingsHeader';
 import EdgeGradientScrim from '../../components/ui/EdgeGradientScrim';
+import useScrollEdgeBlur from '../../hooks/useScrollEdgeBlur';
 import { t } from '../../utils/i18n';
 import MorphingLoader from '../../components/ui/MorphingLoader';
 import SettingsGroup from '../../components/ui/SettingsKit/SettingsGroup';
@@ -37,9 +38,11 @@ function CompactSettings({ guest, onExitGuest }) {
   const insets = useSafeAreaInsets();
   const headerHeight = getSettingsHeaderHeight(insets.top);
   const safeTabBarHeight = getTabBarHeight(tabBarHeight, insets.bottom);
-  const bottomPadding = safeTabBarHeight + 32;
+  const bottomGap = 32;
+  const bottomPadding = safeTabBarHeight + bottomGap;
 
   const scrollY = useRef(new Animated.Value(0)).current;
+  const edges = useScrollEdgeBlur({ scrollY, bottomGap, enabled: globalSettings?.blur !== false });
 
   const appVersion = Constants.expoConfig?.version;
   const buildNumber = Constants.nativeBuildVersion;
@@ -106,6 +109,7 @@ function CompactSettings({ guest, onExitGuest }) {
       )}
 
       <Animated.ScrollView
+        {...edges?.scrollProps}
         style={[{ flex: 1 }, Platform.OS === 'web' && {
           '--planit-scrollbar-top': `${headerHeight}px`,
           '--planit-scrollbar-bottom': `${safeTabBarHeight}px`,
@@ -139,6 +143,7 @@ function CompactSettings({ guest, onExitGuest }) {
                 <SettingsRow
                   key={`item-${sectionIndex}-${itemIndex}`}
                   icon={item.icon}
+                  iconBgColor={item.iconBgColor}
                   label={item.label}
                   desc={item.desc}
                   value={item.meta}
@@ -184,6 +189,8 @@ function CompactSettings({ guest, onExitGuest }) {
           color={themeColors.backgroundColor}
           height={safeTabBarHeight + 18}
           intensity="subtle"
+          blurOpacity={edges?.bottom}
+          navigation={{ settings: globalSettings, bottomInset: insets.bottom }}
         />
       )}
       </View>

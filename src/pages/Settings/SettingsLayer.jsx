@@ -11,6 +11,7 @@ import { useAttachmentImagePreview } from '../../context/AttachmentImagePreviewC
 import { useBottomSheetPresentation } from '../../context/BottomSheetPresentationContext';
 import { isSettingsDialog, SETTINGS_PARENT_SECTIONS, SettingsPresentationContext } from '../../layouts/SettingsPresentationContext';
 import { CURVES, DURATION, EXIT_DURATION } from '../../config/motion';
+import { ULTRA_WIDE_SETTINGS_CONTENT_MAX_WIDTH } from '../../config/layoutMetrics';
 import { RADIUS, SPACE, TYPE } from '../../config/uiTokens';
 import CloseButton from '../../components/ui/CloseButton';
 import AppButton from "../../components/ui/AppButton";
@@ -22,9 +23,11 @@ import { t } from '../../utils/i18n';
 import UnsavedChangesBar from './components/UnsavedChangesBar';
 import SettingsLayerHost from './SettingsLayerHost';
 import useSettingsSections from './useSettingsSections';
+import { useAccountAccess } from './AccountAccessContext';
 
 // Old links to the language and sidebar pages still open; the menu marks General, which now holds both.
 const LAYER_SECTION_ALIASES = Object.freeze({ Language: 'General', Navigation: 'General' });
+const MENU_MAX_WIDTH = 264;
 
 export default function SettingsLayer({ children, navigation, route, screenProps, themeColors, embedded, lang }) {
   const { windowClass } = useWindowClass();
@@ -38,6 +41,14 @@ export default function SettingsLayer({ children, navigation, route, screenProps
   });
   const stack = useNavigationState(state => state.routes.find(item => item.key === route.key)?.state);
   const active = stack?.routes[stack.index ?? stack.routes.length - 1]?.name || 'SettingsOverview';
+  const { retry } = useAccountAccess();
+  const watchAccess = focused && (active === 'AccountSettings' || active === 'Premium' || active === 'Administration');
+  useEffect(() => {
+    if (!watchAccess) return;
+    retry();
+    const timer = setInterval(retry, 60000);
+    return () => clearInterval(timer);
+  }, [retry, watchAccess]);
   const accountFormOpen = SETTINGS_PARENT_SECTIONS[active] === 'AccountSettings';
   // Switching sections fades the new page in while the menu stays put. Account forms open in a dialog of their own, so they leave the page alone.
   const pageFade = useRef(new Animated.Value(1)).current;
@@ -82,15 +93,18 @@ export default function SettingsLayer({ children, navigation, route, screenProps
     };
   }, [registerLeaveGuard, warnUnsavedChanges]);
   const dialog = isSettingsDialog(embedded, windowClass);
+  const contentMaxWidth = dialog && Platform.OS === 'web' && active === 'AppIcon'
+    ? ULTRA_WIDE_SETTINGS_CONTENT_MAX_WIDTH : undefined;
   const presentation = useMemo(() => ({
     embedded,
     dialog,
+    contentMaxWidth,
     split: embedded && (windowClass === 'large' || windowClass === 'xlarge'),
     extraWide: embedded && windowClass === 'xlarge',
     registerLeaveGuard,
     registerUnsavedChanges,
     warnUnsavedChanges,
-  }), [dialog, embedded, windowClass, registerLeaveGuard, registerUnsavedChanges, warnUnsavedChanges]);
+  }), [dialog, embedded, contentMaxWidth, windowClass, registerLeaveGuard, registerUnsavedChanges, warnUnsavedChanges]);
 
   const close = useCallback(async () => {
     if (leaveGuard.current && !(await leaveGuard.current())) return;
@@ -106,6 +120,7 @@ export default function SettingsLayer({ children, navigation, route, screenProps
     <DialogCard
       as={Animated.View} wide={dialog} surface={dialog} modal={dialog} dataSet={dialog ? { planitSettings: 'true' } : undefined}
       style={[styles.layer, { backgroundColor: themeColors.backgroundColor },
+        contentMaxWidth && { maxWidth: MENU_MAX_WIDTH + contentMaxWidth },
         dialog ? [{ borderColor: themeColors.borderColor }, getDialogMotionStyle(progress, reduceMotion)] : styles.fullPage]}
     >
       {embedded && <SettingsMenu navigation={navigation} active={active} screenProps={screenProps} leaveGuard={leaveGuard}
@@ -233,7 +248,7 @@ const styles = StyleSheet.create({
   layer: { flex: 1, flexDirection: 'row' },
   fullPage: { alignSelf: 'stretch' },
   content: { flex: 1, minWidth: 0 },
-  menu: { width: '28%', minWidth: 176, maxWidth: 264, borderRightWidth: StyleSheet.hairlineWidth },
+  menu: { width: '28%', minWidth: 176, maxWidth: MENU_MAX_WIDTH, borderRightWidth: StyleSheet.hairlineWidth },
   menuHeader: { paddingTop: 10, paddingHorizontal: 10, gap: 6 },
   back: { paddingLeft: 6, paddingRight: 10, borderRadius: RADIUS.control },
   heading: { paddingHorizontal: SPACE.md, ...TYPE.title },

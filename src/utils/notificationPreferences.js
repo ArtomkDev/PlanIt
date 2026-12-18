@@ -7,7 +7,7 @@ import {
 import { getDefaultReminder } from "./reminderSettings";
 
 const TIME_PATTERN = /^([01]\d|2[0-3]):([0-5]\d)$/;
-const CLASS_ALERTS_WITH_LEGACY_DEFAULT = [NOTIFICATION_TYPES.LIVE_CLASS, NOTIFICATION_TYPES.DAILY_SUMMARY];
+const ALERTS_WITH_LEGACY_DEFAULT = [NOTIFICATION_TYPES.LIVE_CLASS, NOTIFICATION_TYPES.DAILY_SUMMARY, NOTIFICATION_TYPES.TASK_REMINDER];
 
 const asObject = (value) => (
   value && typeof value === "object" && !Array.isArray(value) ? value : {}
@@ -15,8 +15,10 @@ const asObject = (value) => (
 
 export const isNotificationTypeEnabled = (preferences, type) => {
   const choices = asObject(preferences).pushByType;
+  if (type === NOTIFICATION_TYPES.SCHEDULE_ACCESS && choices?.schedule_access == null
+    && choices?.account_login === false && choices?.lesson_reminder === false) return false;
   // Keep class alerts off for people who opted out before these defaults changed.
-  const value = choices?.[type] ?? (CLASS_ALERTS_WITH_LEGACY_DEFAULT.includes(type)
+  const value = choices?.[type] ?? (ALERTS_WITH_LEGACY_DEFAULT.includes(type)
     ? choices?.[NOTIFICATION_TYPES.LESSON_REMINDER] : undefined);
   if (value === undefined || value === null) {
     return NOTIFICATION_TYPE_CONFIG[type]?.defaultEnabled === true;
@@ -32,10 +34,14 @@ export const setNotificationTypeEnabled = (preferences, type, enabled) => {
   const current = asObject(preferences);
   const pushByType = { ...asObject(current.pushByType), [type]: enabled === true };
   if (type === NOTIFICATION_TYPES.LESSON_REMINDER) {
-    for (const alert of CLASS_ALERTS_WITH_LEGACY_DEFAULT) {
+    for (const alert of ALERTS_WITH_LEGACY_DEFAULT) {
       const wasEnabled = isNotificationTypeEnabled(current, alert);
       if (wasEnabled !== pushByType[type]) pushByType[alert] = wasEnabled;
     }
+  }
+  const access = NOTIFICATION_TYPES.SCHEDULE_ACCESS;
+  if (type !== access && isNotificationTypeEnabled(current, access) !== isNotificationTypeEnabled({ pushByType }, access)) {
+    pushByType[access] = isNotificationTypeEnabled(current, access);
   }
   return { ...current, pushByType };
 };
@@ -65,17 +71,33 @@ export const setHybridSettings = (preferences, patch) => {
 };
 
 // The active schedule belongs to this device. Only explicit selections sync across devices.
-export const getNotificationScheduleIds = (activeId, hybrid) => {
+export const getNotificationScheduleIds = (activeId, hybrid, weeklyPlan) => {
   if (hybrid.enabled && hybrid.mode === "all") return null;
   const ids = new Set(hybrid.enabled ? hybrid.scheduleIds : []);
   if (activeId) ids.add(activeId);
+  // A plan from another device can reference a schedule not in the local cache yet.
+  if (weeklyPlan?.options?.remind === true && Array.isArray(weeklyPlan.blocks)) {
+    const now = Date.now();
+    for (const block of weeklyPlan.blocks) {
+      if (block?.done || !(block?.start > now) || typeof block.key !== 'string') continue;
+      let pair;
+      try {
+        pair = JSON.parse(block.key);
+      } catch {
+        continue;
+      }
+      if (!Array.isArray(pair) || pair.length !== 2) continue;
+      const [id] = pair;
+      if (typeof id === 'string' && id && id.length <= 128 && !id.includes('/')) ids.add(id);
+    }
+  }
   return ids;
 };
 
-export const getNotificationSchedules = (active, schedules, preferences) => {
+export const getNotificationSchedules = (active, schedules, preferences, weeklyPlan) => {
   const hybrid = getHybridSettings(preferences);
-  const ids = getNotificationScheduleIds(active?.id, hybrid);
-  const sources = hybrid.enabled ? schedules : [active];
+  const ids = getNotificationScheduleIds(active?.id, hybrid, weeklyPlan);
+  const sources = hybrid.enabled || weeklyPlan?.options?.remind === true ? schedules : [active];
   return sources.filter(item => item?.id && !item.isDeleted && (!ids || ids.has(item.id)));
 };
 

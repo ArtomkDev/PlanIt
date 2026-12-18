@@ -1,10 +1,9 @@
-import { Platform } from 'react-native';
+import { Platform, Settings } from 'react-native';
 import { isRunningInExpoGo } from 'expo';
 
 import { AD_UNITS } from '../../config/ads';
 
 const isExpoGo = isRunningInExpoGo();
-const isAdsDisabledOnPlatform = Platform.OS === 'ios';
 
 const EMPTY_STATE = Object.freeze({
   canRequestAds: false,
@@ -56,11 +55,13 @@ const startMobileAds = async (consentInfo, adsModule) => {
 
   if (!mobileAdsInitializationPromise) {
     mobileAdsInitializationPromise = (async () => {
+      // Google Mobile Ads reads the restricted data processing flag from NSUserDefaults.
+      if (Platform.OS === 'ios') Settings.set({ gad_rdp: true });
       await mobileAds().setRequestConfiguration({
         // PlanIt is an educational organizer used by teenagers as well as adults.
         // Keep every served creative suitable for a general audience.
         maxAdContentRating: adsModule.MaxAdContentRating.G,
-        tagForChildDirectedTreatment: false,
+        ...(Platform.OS === 'android' ? { tagForChildDirectedTreatment: false } : {}),
       });
       await mobileAds().initialize();
     })();
@@ -85,7 +86,7 @@ const getConsentFallback = async (adsModule) => {
 };
 
 export const initAds = () => {
-  if (isAdsDisabledOnPlatform || isExpoGo || !AD_UNITS.BANNER) {
+  if (isExpoGo || !AD_UNITS.BANNER) {
     return Promise.resolve(EMPTY_STATE);
   }
 
@@ -120,11 +121,16 @@ export const initAds = () => {
 };
 
 export const showAdPrivacyOptions = async () => {
-  if (isAdsDisabledOnPlatform || isExpoGo) return EMPTY_STATE;
+  if (isExpoGo || !AD_UNITS.BANNER) return EMPTY_STATE;
 
   const adsModule = loadGoogleMobileAds();
   if (!adsModule) return EMPTY_STATE;
 
   const consentInfo = await adsModule.AdsConsent.showPrivacyOptionsForm();
-  return startMobileAds(consentInfo, adsModule);
+  // A later provider mount must use the updated decision, even after switching plans.
+  initializationPromise = startMobileAds(consentInfo, adsModule).catch((error) => {
+    initializationPromise = null;
+    throw error;
+  });
+  return initializationPromise;
 };

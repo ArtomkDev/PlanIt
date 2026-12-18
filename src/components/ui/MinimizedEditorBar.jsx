@@ -1,8 +1,10 @@
-import React, { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import React, { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
 import { Animated, Easing, Platform, StyleSheet, Text, TouchableOpacity, View } from "react-native";
-import { useNavigation } from "@react-navigation/native";
 import { CheckCircle, XCircle } from "phosphor-react-native";
+import { BAR_HEIGHT } from "../../config/layoutMetrics";
+import { SPACE } from "../../config/uiTokens";
 import AppBlur from "./AppBlur";
+import NativeTabBarAccessory from "./NativeTabBarAccessory";
 
 const isIOS = Platform.OS === "ios";
 const useNativeDriver = Platform.OS !== "web";
@@ -38,44 +40,13 @@ function BarContent({
   );
 }
 
-const createContentStore = () => {
-  let content = null;
-  const listeners = new Set();
-  return {
-    get: () => content,
-    set(next) {
-      content = next;
-      listeners.forEach(listener => listener());
-    },
-    subscribe(listener) {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-  };
-};
-
-function StoredContent({ store }) {
-  return useSyncExternalStore(store.subscribe, store.get);
-}
-
-// The native tab bar shows the bar as its bottom accessory, laid out and animated by UIKit.
-// The accessory is set once and reads the latest content from a store, since options updated on
-// every render would re-render the screen that owns the editor.
 const TabBarAccessoryBar = forwardRef(function TabBarAccessoryBar(props, ref) {
-  const navigation = useNavigation();
-  const [store] = useState(createContentStore);
-
-  useLayoutEffect(() => {
-    store.set(<View style={styles.accessory}><BarContent {...props} compact /></View>);
-  });
-
-  useLayoutEffect(() => {
-    navigation.setOptions({ bottomAccessory: () => <StoredContent store={store} /> });
-    return () => navigation.setOptions({ bottomAccessory: undefined });
-  }, [navigation, store]);
-
   useImperativeHandle(ref, () => ({ dismiss: onDismiss => onDismiss() }), []);
-  return null;
+  return (
+    <NativeTabBarAccessory>
+      <View style={styles.accessory}><BarContent {...props} compact /></View>
+    </NativeTabBarAccessory>
+  );
 });
 
 const FloatingBar = forwardRef(function FloatingBar({
@@ -120,7 +91,7 @@ const FloatingBar = forwardRef(function FloatingBar({
 
   const AppGlass = isIOS ? require("./AppGlass").default : null;
   return (
-    <View style={[styles.overlay, { bottom: 16 + bottomInset }]} pointerEvents="box-none">
+    <View style={[styles.overlay, { bottom: SPACE.lg + bottomInset }]} pointerEvents="box-none">
       <Animated.View style={[styles.bar, {
         borderColor: themeColors.borderColor,
         opacity: isIOS ? 1 : progress,
@@ -130,7 +101,7 @@ const FloatingBar = forwardRef(function FloatingBar({
         ],
       }]}>
         {isIOS ? (
-          <AppGlass variant="chrome" borderRadius={30} elevated
+          <AppGlass variant="chrome" borderRadius={BAR_HEIGHT / 2} elevated
             themeColors={themeColors} style={StyleSheet.absoluteFill} pointerEvents="none"
             accessible={false} accessibilityElementsHidden />
         ) : (
@@ -151,16 +122,16 @@ export default forwardRef(function MinimizedEditorBar({ tabBarAccessory = false,
 });
 
 const styles = StyleSheet.create({
-  overlay: { position: "absolute", left: 16, right: 88, zIndex: 999 },
+  overlay: { position: "absolute", left: SPACE.lg, right: SPACE.lg, zIndex: 999 },
   bar: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     padding: 6,
     paddingLeft: 8,
-    borderRadius: 30,
+    borderRadius: BAR_HEIGHT / 2,
     backgroundColor: "transparent",
-    height: 60,
+    height: BAR_HEIGHT,
     ...Platform.select({
       ios: { borderCurve: "continuous" },
       web: { borderWidth: 1, boxShadow: "0px 4px 12px rgba(0,0,0,0.15)" },

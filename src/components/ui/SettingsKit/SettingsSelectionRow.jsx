@@ -13,6 +13,7 @@ export default function SettingsSelectionRow({
   onPress,
   onLongPress,
   onEdit, 
+  leftContent,
   rightContent, 
   themeColors,
   editAccessibilityLabel,
@@ -49,6 +50,7 @@ export default function SettingsSelectionRow({
 
   const rowContent = (
     <>
+      {leftContent && <View style={styles.leading}>{leftContent}</View>}
       <View style={styles.leftContainer}>
         <Text style={[
           styles.label,
@@ -141,6 +143,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
   },
+  leading: { marginRight: 12 },
   leftContainer: { 
     flex: 1, 
     minWidth: 0,

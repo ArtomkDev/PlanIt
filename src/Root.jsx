@@ -20,11 +20,13 @@ import { AttachmentImagePreviewProvider } from "./context/AttachmentImagePreview
 import { registerDevice, listenForDeviceRemoval } from "./utils/deviceService";
 import { consumeManualLogin, setManualLogin } from "./utils/authFlags";
 import useAppLanguage from './hooks/useAppLanguage';
+import { AccountAccessProvider } from './pages/Settings/AccountAccessContext';
 import { AdsProvider } from './context/AdsContext';
 import CookieConsentBanner from './components/privacy/CookieConsentBanner';
 import WebThemeStyles from './components/ui/WebThemeStyles';
 import NativeThemeStyles from './components/ui/NativeThemeStyles';
 import useAppTheme from './hooks/useAppTheme';
+import useNetworkStatus from './hooks/useNetworkStatus';
 import useSystemThemeColors from './hooks/useSystemThemeColors';
 import MorphingLoader from './components/ui/MorphingLoader';
 import { t } from './utils/i18n';
@@ -81,6 +83,7 @@ const APP_TITLE = 'PlanIt';
 const SECTION_TITLE_KEYS = {
   ScheduleTab: 'common.schedule',
   TasksTab: 'common.tasks',
+  AssistantTab: 'task_assistant.title',
   SettingsTab: 'common.settings',
   SettingsOverview: 'common.settings',
   ScheduleEditorScreen: 'settings.layer.current_schedule',
@@ -157,6 +160,8 @@ const ThemedNavigationContainer = React.forwardRef(function ThemedNavigationCont
 
 export default function RootApp() {
   const [user, setUser] = useState(null);
+  const [accessChange, setAccessChange] = useState(null);
+  const isOnline = useNetworkStatus();
   const [guest, setGuest] = useState(false);
   // A guest who opened sign-in from the app can go back to the same guest session until an account signs in.
   const [guestExited, setGuestExited] = useState(false);
@@ -216,12 +221,15 @@ export default function RootApp() {
       const isCurrentSession = () => active && generation === sessionGeneration;
       deviceListenerUnsubscribe();
       deviceListenerUnsubscribe = () => {};
-      const signedOut = !firebaseUser && signedInUid !== null;
-      if (signedOut) {
+      const leftAccount = signedInUid !== null && (!firebaseUser?.emailVerified || signedInUid !== firebaseUser.uid);
+      const signedOut = !firebaseUser && leftAccount;
+      if (leftAccount) {
         signedInUid = null;
-        clearAllLocalNotifications().catch(console.error);
-        clearSharedScheduleImport().catch(console.error);
+        clearAllLocalNotifications({ unregisterPush: !firebaseUser?.emailVerified }).catch(console.error);
         clearWidgetScheduleData().catch(console.error);
+      }
+      if (signedOut) {
+        clearSharedScheduleImport().catch(console.error);
         clearRestoreCredential().catch(console.error);
       }
       await pendingCleanup;
@@ -236,7 +244,12 @@ export default function RootApp() {
 
       const attachDeviceListener = async () => {
         if (!isCurrentSession()) return;
-        const unsubscribe = await listenForDeviceRemoval(firebaseUser.uid, handleSignOut);
+        const unsubscribe = await listenForDeviceRemoval(firebaseUser.uid, handleSignOut, (revision, restrictedUntil) => {
+          if (!isCurrentSession()) return;
+          const uid = firebaseUser.uid;
+          setAccessChange(previous => previous?.uid === uid && previous.revision === revision
+            && previous.restrictedUntil === restrictedUntil ? previous : { uid, revision, restrictedUntil });
+        });
         if (!isCurrentSession()) return unsubscribe();
         deviceListenerUnsubscribe = unsubscribe;
       };
@@ -252,10 +265,6 @@ export default function RootApp() {
           if (!isCurrentSession()) return;
           await claimEntryLegalAcceptance(firebaseUser.uid).catch(console.error);
           if (!isCurrentSession()) return;
-          if (signedInUid && signedInUid !== firebaseUser.uid) {
-            clearAllLocalNotifications().catch(console.error);
-            clearWidgetScheduleData().catch(console.error);
-          }
           signedInUid = firebaseUser.uid;
           startupResolved = true;
           const shouldCreateLoginNotification = consumeManualLogin();
@@ -370,11 +379,9 @@ export default function RootApp() {
             screens with an app theme mount their own StatusBar on top of this one. */}
         <StatusBar style="auto" />
         <AttachmentImagePreviewProvider key={user?.uid || (guest ? 'guest' : 'signed-out')}>
-          <AdsProvider>
-            <ScheduleProvider
-              guest={guest}
-              user={user}
-            >
+          <AccountAccessProvider uid={user?.uid} sessionStart={user?.metadata?.lastSignInTime}
+            isOnline={isOnline} change={accessChange}>
+            <ScheduleProvider guest={guest} user={user} isOnline={isOnline}>
               <WebThemeStyles />
               <NativeThemeStyles />
               <AppDialogProvider>
@@ -411,13 +418,15 @@ export default function RootApp() {
                       {(props) => {
                         const MainLayout = require('./layouts/MainLayout').default;
                         return (
-                          <MainLayout
-                            {...props}
-                            guest={guest}
-                            onExitGuest={handleExitGuest}
-                            pendingShareSchedule={pendingShareSchedule}
-                            onClosePendingShare={() => setPendingShareSchedule(null)}
-                          />
+                          <AdsProvider>
+                            <MainLayout
+                              {...props}
+                              guest={guest}
+                              onExitGuest={handleExitGuest}
+                              pendingShareSchedule={pendingShareSchedule}
+                              onClosePendingShare={() => setPendingShareSchedule(null)}
+                            />
+                          </AdsProvider>
                         );
                       }}
                     </Stack.Screen>
@@ -443,7 +452,7 @@ export default function RootApp() {
                   <Stack.Screen name="SharedSchedule">
                     {(props) => {
                       const SharedScheduleScreen = require('./pages/Schedule/SharedScheduleScreen').default;
-                      return <SharedScheduleScreen {...props} fallbackRoute={user || guest ? 'MainLayout' : 'Auth'} onGuestLogin={() => setGuest(true)} />;
+                      return <SharedScheduleScreen {...props} onExitGuest={handleExitGuest} fallbackRoute={user || guest ? 'MainLayout' : 'Auth'} onGuestLogin={() => setGuest(true)} />;
                     }}
                   </Stack.Screen>
                   </Stack.Navigator>
@@ -452,7 +461,7 @@ export default function RootApp() {
               </AppDialogProvider>
               <AppCookieConsentBanner />
             </ScheduleProvider>
-          </AdsProvider>
+          </AccountAccessProvider>
         </AttachmentImagePreviewProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>

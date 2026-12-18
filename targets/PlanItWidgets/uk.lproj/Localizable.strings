@@ -22,3 +22,7 @@
 "widget.open_app" = "Відкрийте PlanIt, щоб переглянути розклад";
 "widget.preview_math" = "Математика";
 "widget.preview_physics" = "Фізика";
+"weekly_planner.widget_title" = "Найближче завдання";
+"weekly_planner.widget_desc" = "Найближчий блок роботи з плану на тиждень.";
+"weekly_planner.widget_empty" = "У плані на тиждень увімкніть завдання у віджетах.";
+"weekly_planner.nothing_to_export" = "Немає запланованих блоків роботи.";

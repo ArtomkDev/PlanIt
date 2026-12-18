@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Linking,
   Platform,
   StyleSheet,
   Text,
@@ -32,6 +33,8 @@ import useAppTheme from '../../../../../hooks/useAppTheme';
 import { getAccountFormStyles } from './accountFormStyles';
 import { CONTROL_HEIGHT, TYPE } from '../../../../../config/uiTokens';
 import { t } from '../../../../../utils/i18n';
+import { useAccountAccess } from '../../../AccountAccessContext';
+import { platformStore, manageWebSubscription, subscriptionManagementUrl } from '../../../../../services/accountAccessService';
 import SettingsScreenLayout from '../../../../../layouts/SettingsScreenLayout';
 
 const getDeletionErrorKey = (error) => {
@@ -79,6 +82,10 @@ const getDeletionErrorKey = (error) => {
 
 export default function DeleteAccountScreen() {
   const { lang } = useScheduleData();
+  const { account } = useAccountAccess();
+  const subscriptionUrl = subscriptionManagementUrl(account);
+  const paddle = account?.subscriptionStore === 'paddle';
+  const managedHere = !!subscriptionUrl || (paddle && platformStore === 'paddle');
   const dialog = useAppDialog();
   const { colors: themeColors, colorScheme } = useAppTheme();
   const styles = useMemo(() => getStyles(themeColors), [themeColors]);
@@ -87,6 +94,7 @@ export default function DeleteAccountScreen() {
   const [verification, setVerification] = useState(null);
   const [verifyingProvider, setVerifyingProvider] = useState(null);
   const [deleting, setDeleting] = useState(false);
+  const [openingPortal, setOpeningPortal] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [appleAvailable, setAppleAvailable] = useState(
     Platform.OS === 'web' || Platform.OS === 'ios',
@@ -111,7 +119,21 @@ export default function DeleteAccountScreen() {
     ? ['apple.com']
     : providers.filter((providerId) => providerId !== 'apple.com');
   const needsManualAppleRevocation = hasAppleProvider && !appleAvailable && verificationProviders.length > 0;
-  const busy = Boolean(verifyingProvider) || deleting;
+  const busy = Boolean(verifyingProvider) || deleting || openingPortal;
+
+  const manageSubscription = async () => {
+    if (!managedHere) return;
+    setOpeningPortal(true);
+    setErrorMsg('');
+    try {
+      if (paddle) await manageWebSubscription(user.uid);
+      else await Linking.openURL(subscriptionUrl);
+    } catch {
+      if (mountedRef.current) setErrorMsg(t(paddle ? 'premium.portal_error' : 'premium.store_error', lang));
+    } finally {
+      if (mountedRef.current) setOpeningPortal(false);
+    }
+  };
 
   const setLocalizedError = useCallback((error) => {
     const lang = langRef.current;
@@ -340,6 +362,11 @@ export default function DeleteAccountScreen() {
 
   return (
     <SettingsScreenLayout contentContainerStyle={styles.contentContainer}>
+      {(paddle || ['app_store', 'play_store'].includes(account?.subscriptionStore)) && <View style={styles.warningBox}>
+        <Text style={styles.warningText}>{t(paddle ? 'premium.web_delete_notice' : 'premium.delete_notice', lang)}</Text>
+        {managedHere && <AppButton label={t(paddle ? 'premium.web_manage' : 'premium.manage', lang)}
+          variant="secondary" themeColors={themeColors} disabled={busy} loading={openingPortal} onPress={manageSubscription} />}
+      </View>}
       <View style={styles.warningBox}>
         <Text style={styles.warningTitle}>
           {t(

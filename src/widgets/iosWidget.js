@@ -61,7 +61,7 @@ function cycleFor(schedule, lang) {
   return cycle;
 }
 
-export function publishWidgetSchedule(schedule, lang, schedules = [], userId = null, is24Hour = true) {
+export function publishWidgetSchedule(schedule, lang, schedules = [], userId = null, is24Hour = true, presentation) {
   if (!requireOptionalNativeModule('ExtensionStorage')) return;
 
   const { ExtensionStorage } = require('@bacons/apple-targets');
@@ -74,7 +74,7 @@ export function publishWidgetSchedule(schedule, lang, schedules = [], userId = n
     native.clearAccess();
   }
   const display = item => {
-    const cycle = { ...cycleFor(item, lang), is24Hour };
+    const cycle = { ...cycleFor(item, lang), is24Hour, widgetStyle: presentation?.style, assistant: presentation?.assistant };
     return scope && !isSyncEntityDirty(item) && Number(item.version) > 0
       ? { ...cycle, cloudVersion: Number(item.version) } : cycle;
   };
@@ -84,7 +84,7 @@ export function publishWidgetSchedule(schedule, lang, schedules = [], userId = n
     const alternatives = schedules
       .filter(other => other?.id && !other.isDeleted && other.id !== schedule.id)
       .map(display);
-    snapshot = JSON.stringify({ ...display(schedule), alternatives, cloudScope: scope });
+    snapshot = JSON.stringify({ ...display(schedule), alternatives, cloudScope: scope, study: presentation?.study });
   }
   if (storage.get(SNAPSHOT_KEY) === snapshot) return;
   if (snapshot) storage.set(SNAPSHOT_KEY, snapshot);

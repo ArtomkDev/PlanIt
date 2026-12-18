@@ -26,15 +26,19 @@ if (requireOptionalNativeModule('ExpoTaskManager')) {
     const payload = pushData(data?.data);
     if (typeof payload?.userId !== 'string') return;
     const { type, userId, scheduleId, version } = payload;
+    const accountAlert = type === 'account_login_sync' || type === 'schedule_access_sync';
     if (type === 'widget_schedule_changed' && typeof scheduleId === 'string') {
       await syncWidgetFromCloud({ force: true, userId, scheduleId, version });
-    } else if (type === 'schedule_sync' && (typeof scheduleId === 'string' || typeof payload.widgetId === 'string')) {
+    } else if (accountAlert
+      || (type === 'schedule_sync' && (typeof scheduleId === 'string' || typeof payload.widgetId === 'string'))) {
       const result = Notifications.BackgroundNotificationTaskResult;
       try {
-        const updated = await require('../services/scheduleRefresh').refreshBackgroundSchedule(payload);
+        const updated = accountAlert
+          ? await require('../services/notificationService').presentAccountNotification(payload)
+          : await require('../services/scheduleRefresh').refreshBackgroundSchedule(payload);
         return updated ? result?.NewData : result?.NoData;
       } catch (failure) {
-        console.warn('Schedule push refresh failed:', failure?.code || failure?.name);
+        console.warn('Background notification failed:', type, failure?.code || failure?.name);
         return result?.Failed;
       }
     }

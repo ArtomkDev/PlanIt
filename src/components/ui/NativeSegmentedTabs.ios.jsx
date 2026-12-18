@@ -2,26 +2,9 @@ import React from "react";
 import { StyleSheet, View } from "react-native";
 import tinycolor from "tinycolor2";
 import { isIOSLiquidGlassRuntimeSupported } from "../../utils/iosGlass";
+import loadSwiftUI from "../../utils/swiftUI";
 
-let swiftUI;
-
-// The system segmented control carries the same Liquid Glass lens as the tab bar.
-// Builds made before @expo/ui was added have no ExpoUI module and keep the drawn switcher.
-const loadSwiftUI = () => {
-  if (swiftUI !== undefined) return swiftUI;
-  swiftUI = null;
-  try {
-    const { requireOptionalNativeModule } = require("expo");
-    if (isIOSLiquidGlassRuntimeSupported() && requireOptionalNativeModule("ExpoUI")) {
-      swiftUI = { ...require("@expo/ui/swift-ui"), modifiers: require("@expo/ui/swift-ui/modifiers") };
-    }
-  } catch {
-    swiftUI = null;
-  }
-  return swiftUI;
-};
-
-export const isNativeSegmentedTabsAvailable = () => Boolean(loadSwiftUI());
+export const isNativeSegmentedTabsAvailable = () => isIOSLiquidGlassRuntimeSupported() && Boolean(loadSwiftUI());
 
 export default function NativeSegmentedTabs({ tabs, activeTab, onTabPress, themeColors, size, style }) {
   const { Host, Picker, Text, modifiers } = loadSwiftUI();

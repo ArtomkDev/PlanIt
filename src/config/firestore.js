@@ -21,6 +21,7 @@ import { logCrashlyticsError } from '../utils/analytics/crashlytics';
 import { getDeviceId } from '../utils/deviceService';
 import { hasScheduleDataChanged } from '../utils/scheduleDataFingerprint';
 import { getScheduleAttachmentLists } from '../utils/scheduleAttachments';
+import { withLiveOwnFields } from '../utils/liveScheduleData';
 import { timestampToMs } from '../utils/scheduleTime';
 
 let isAccountBeingDeleted = false;
@@ -103,6 +104,7 @@ const removeUndefinedValues = (value) => {
 // intentionally not duplicated in the cloud document.
 const toCloudDocument = (entity = {}) => {
   const {
+    liveCache: _localLiveCache,
     id: _localId,
     baseVersion: _localBaseVersion,
     lastSynced: _localLastSynced,
@@ -389,7 +391,17 @@ export const getBackgroundSchedulesFromServer = async (userId, ids) => {
     if (!snapshot.exists() || snapshot.data().isDeleted) continue;
     schedules.push(fromCloudDocument(snapshot.data(), snapshot.id));
   }
-  return schedules;
+  if (!schedules.some(item => item.liveCode)) return schedules;
+  const { resolveLiveSchedule } = require('../services/liveScheduleService');
+  const resolved = await Promise.all(schedules.map(async item => {
+    if (!item.liveCode) return item;
+    try { return await resolveLiveSchedule(item); }
+    catch (error) {
+      if (error.message === 'not_found') return null;
+      throw error;
+    }
+  }));
+  return resolved.filter(Boolean);
 };
 
 export const getWidgetScheduleFromServer = async (userId, scheduleId) => {
@@ -453,6 +465,12 @@ const checkCloudVersion = ({ kind, id, entity }, snapshot) => {
   const previous = snapshot.exists() ? snapshot.data() : null;
   const remote = previous ? fromCloudDocument(previous, kind === 'schedule' ? id : null) : null;
   const remoteVersion = remote ? Number(remote.version) || 1 : 0;
+  // The follower is the only writer of a subscription's own fields, so a server
+  // update beside them is not a conflict.
+  if (kind === 'schedule' && entity.liveCode && !entity.isDeleted) {
+    const followed = remote?.liveCode === entity.liveCode && !remote.isDeleted;
+    return { previous, remoteVersion, expectedVersion: remoteVersion, subscription: followed ? remote : null };
+  }
   const expectedVersion = Number(entity.baseVersion ?? entity.version) || 0;
   const wasPreviouslySynced = (Number(entity.lastSynced) || 0) > 0;
   const missingPreviouslySyncedSchedule = kind === 'schedule'
@@ -473,9 +491,14 @@ const checkCloudVersion = ({ kind, id, entity }, snapshot) => {
   return { previous, remoteVersion, expectedVersion };
 };
 
-const writeCloudEntity = (transaction, { kind, id, entity, ref }, versions, now) => {
-  const { previous, remoteVersion, expectedVersion } = versions;
-  const acknowledgedAt = Math.max(now, Number(entity.lastModified) || 0);
+const writeCloudEntity = (transaction, { kind, id, entity: draft, ref }, versions, now) => {
+  const { previous, remoteVersion, expectedVersion, subscription } = versions;
+  const acknowledgedAt = Math.max(now, Number(draft.lastModified) || 0);
+  if (kind === 'schedule' && draft.liveCode && !draft.isDeleted && !subscription) {
+    // The owner or the follower ended the subscription; its own fields end with it.
+    return previous ? fromCloudDocument(previous, id) : { ...draft, isDeleted: true, lastSynced: acknowledgedAt };
+  }
+  const entity = subscription ? withLiveOwnFields(subscription, draft) : draft;
   if (kind === 'schedule' && !previous && entity.isDeleted) {
     return {
       ...entity,

@@ -22,3 +22,7 @@
 "widget.open_app" = "Open PlanIt to view your schedule";
 "widget.preview_math" = "Mathematics";
 "widget.preview_physics" = "Physics";
+"weekly_planner.widget_title" = "Next task";
+"weekly_planner.widget_desc" = "The next work block in your weekly plan.";
+"weekly_planner.widget_empty" = "Turn on tasks in widgets in your weekly plan.";
+"weekly_planner.nothing_to_export" = "There are no upcoming work blocks.";

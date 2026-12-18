@@ -25,6 +25,17 @@ struct WidgetSchedule: Decodable {
         var gradientIndex: Int?
     }
 
+    struct StudyBlock: Decodable {
+        let title: String
+        let start, end: Double
+
+        var startsAt: Date { Date(timeIntervalSince1970: start / 1000) }
+        var endsAt: Date { Date(timeIntervalSince1970: end / 1000) }
+    }
+
+    var study: [StudyBlock]?
+    var widgetStyle: String?
+    var assistant: String?
     let scheduleId, name, locale, anchor: String
     let labels: Labels
     let days: [[Lesson]]

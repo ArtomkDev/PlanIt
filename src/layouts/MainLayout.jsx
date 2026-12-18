@@ -1,14 +1,16 @@
 import { StatusBar } from 'expo-status-bar';
 import { requireOptionalNativeModule } from 'expo';
 import * as SystemUI from 'expo-system-ui';
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { StyleSheet, View, Text, Animated, AppState, Appearance, Platform } from 'react-native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { useNavigation, useNavigationState } from '@react-navigation/native';
 import { SafeAreaInsetsContext, useSafeAreaInsets } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
+import { taskAssistantEnabled } from '../config/scheduleRecognition';
 import NetworkStatusToast from '../components/NetworkStatusToast';
+import PremiumNotice from '../pages/Settings/components/Premium/PremiumNotice';
 import { useScheduleActions, useScheduleData, useScheduleSync } from '../context/ScheduleProvider';
 import useAppTheme from '../hooks/useAppTheme';
 import useGuestSignIn, { GuestSignInContext } from '../hooks/useGuestSignIn';
@@ -23,6 +25,7 @@ import AdBanner from '../components/AdBanner/AdBanner';
 import { useBottomSheetPresentation } from '../context/BottomSheetPresentationContext';
 import { useAttachmentImagePreview } from '../context/AttachmentImagePreviewContext';
 import { KeyBindingsProvider } from '../context/KeyBindingsContext';
+import { OwnerSessionProvider } from '../context/OwnerSessionContext';
 
 import SyncConflictScreen from '../pages/SyncConflict/SyncConflictScreen';
 import SchedulePickerSheet from '../pages/Schedule/components/SchedulePickerSheet';
@@ -69,13 +72,14 @@ export default function MainLayout({ guest, onExitGuest, pendingShareSchedule, o
   } = useScheduleActions();
 
   const navigation = useNavigation();
-  const isBannerRoute = useNavigationState((state) => {
+  const activeRoute = useNavigationState((state) => {
     let route = state.routes[state.index ?? 0];
     while (route?.state) {
       route = route.state.routes[route.state.index ?? 0];
     }
-    return route?.name === 'ScheduleTab' || route?.name === 'TasksTab';
+    return route?.name;
   });
+  const isBannerRoute = activeRoute === 'ScheduleTab' || activeRoute === 'TasksTab';
   const { hasPresentedSheets } = useBottomSheetPresentation();
   const { isImagePreviewOpen } = useAttachmentImagePreview();
 
@@ -86,6 +90,21 @@ export default function MainLayout({ guest, onExitGuest, pendingShareSchedule, o
   const [importModalVisible, setImportModalVisible] = useState(false);
   const [notificationsVisible, setNotificationsVisible] = useState(false);
 
+  const [assistantUpdates, setAssistantUpdates] = useState(null);
+  const onAssistantPending = useCallback((uid, id, count) => {
+    setAssistantUpdates(previous => {
+      const pending = previous?.uid === uid ? { ...previous.pending } : {};
+      if (count) pending[id] = count;
+      else delete pending[id];
+      return { uid, pending };
+    });
+  }, []);
+  const AssistantNotice = taskAssistantEnabled && !guest && user?.emailVerified
+    ? require('../pages/Settings/components/Premium/AssistantNotice').default : null;
+  const FocusUpdates = globalSettings?.focus?.run
+    ? require('../pages/Tasks/components/FocusUpdates').default : null;
+  const WeeklyPlanUpdates = globalSettings?.weeklyPlan?.options?.auto === true
+    ? require('../pages/Settings/components/Premium/WeeklyPlanUpdates').default : null;
   const hasSchedules = schedules && schedules.length > 0;
   const hasUsableSchedule = hasSchedules && !!schedule;
   const emptyStateScope = guest ? 'guest' : (user?.uid || 'none');
@@ -238,7 +257,13 @@ export default function MainLayout({ guest, onExitGuest, pendingShareSchedule, o
 
   return (
     <GuestSignInContext.Provider value={requestGuestSignIn}>
+    <OwnerSessionProvider user={user} lang={lang}>
     <KeyBindingsProvider overrides={globalSettings?.keyBindings}>
+      {user?.uid && !isLoading && <PremiumNotice key={`premium-${user.uid}`} uid={user.uid} lang={lang} />}
+      {AssistantNotice && <AssistantNotice key={`assistant-${user.uid}`} uid={user.uid} lang={lang} schedules={schedules}
+        onPending={onAssistantPending} />}
+      {WeeklyPlanUpdates && <WeeklyPlanUpdates />}
+      {FocusUpdates && <FocusUpdates />}
     <View style={{ flex: 1, backgroundColor: themeColors.backgroundColor }}>
       <StatusBar style={isLightMode ? 'dark' : 'light'} />
 
@@ -259,9 +284,8 @@ export default function MainLayout({ guest, onExitGuest, pendingShareSchedule, o
                     const OnboardingWizard = require('../pages/Onboarding/OnboardingWizard').default;
                     return <OnboardingWizard
                       onLayout={() => setHasContentLayout(true)}
-                      onImportSchedule={() => {
-                        setImportModalVisible(true);
-                      }}
+                      onImportSchedule={() => setImportModalVisible(true)}
+                      onRecognizeSchedule={() => setImportModalVisible('recognition')}
                     />;
                   }}
                 </MainStack.Screen>
@@ -269,7 +293,9 @@ export default function MainLayout({ guest, onExitGuest, pendingShareSchedule, o
                 <MainStack.Screen name="Tabs">
                   {() => {
                     const TabNavigator = require('../navigation/TabNavigator').default;
-                    return <TabNavigator screenProps={{ guest, onExitGuest }} onNotificationsVisibilityChange={setNotificationsVisible}
+                    return <TabNavigator screenProps={{ guest, onExitGuest,
+                      assistantPending: AssistantNotice && assistantUpdates?.uid === user.uid ? assistantUpdates.pending : undefined,
+                    }} onNotificationsVisibilityChange={setNotificationsVisible}
                       onLayout={() => setHasContentLayout(true)} />;
                   }}
                 </MainStack.Screen>
@@ -341,13 +367,15 @@ export default function MainLayout({ guest, onExitGuest, pendingShareSchedule, o
       />
 
       <ImportScheduleModal
-        visible={importModalVisible}
+        visible={!!importModalVisible}
+        initialRecognition={importModalVisible === 'recognition'}
         onClose={() => setImportModalVisible(false)}
       />
       {ShareScheduleModal && <ShareScheduleModal visible={!showOverlay && !isBlocking}
         scheduleToShare={pendingShareSchedule} initialMethod="code" onClose={onClosePendingShare} />}
     </View>
     </KeyBindingsProvider>
+    </OwnerSessionProvider>
     </GuestSignInContext.Provider>
   );
 }

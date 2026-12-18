@@ -12,6 +12,7 @@ const SettingsRow = forwardRef(function SettingsRow({
   desc,
   value,
   icon: Icon,
+  leading,
   onPress,
   onLongPress,
   themeColors,
@@ -58,7 +59,7 @@ const SettingsRow = forwardRef(function SettingsRow({
 
   const platformStyle = isAndroid ? {
     backgroundColor: themeColors.backgroundColor2,
-    borderRadius: 12,
+    borderRadius: themeColors.radius ?? 12,
     marginBottom: 6,
   } : { backgroundColor: "transparent" };
   const row = (
@@ -89,7 +90,7 @@ const SettingsRow = forwardRef(function SettingsRow({
       disabled={disabled}
     >
       <View style={[styles.left, wrapRightContent && styles.wrappingLabel]}>
-        {Icon && (
+        {leading ? <View style={styles.leading}>{leading}</View> : Icon && (
           <View style={[styles.iconContainer, { backgroundColor: calculatedIconBgColor }]}>
             <Icon size={20} color={calculatedIconColor} weight={iconWeight || "regular"} />
           </View>
@@ -150,6 +151,8 @@ const styles = StyleSheet.create({
   wrappingLabel: { flexBasis: 184, maxWidth: "100%", marginRight: 0 },
   wrappingControls: { maxWidth: "100%", marginLeft: "auto" },
   iconContainer: { width: 32, height: 32, borderRadius: 8, justifyContent: "center", alignItems: "center", marginRight: 12 },
+  // Content in place of the icon, such as an avatar, keeps the icon's spacing from the label.
+  leading: { marginRight: 12 },
   label: { fontSize: 16, fontWeight: "500" },
   desc: { fontSize: 13, marginTop: 2 },
   detail: { fontSize: 14, lineHeight: 20, marginTop: 2 },

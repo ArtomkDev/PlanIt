@@ -8,6 +8,7 @@ import React, {
   useState,
 } from 'react';
 
+import { useAccountAccess } from '../pages/Settings/AccountAccessContext';
 import {
   initAds,
   showAdPrivacyOptions,
@@ -25,6 +26,8 @@ const DEFAULT_ADS_STATE = Object.freeze({
 const AdsContext = createContext(DEFAULT_ADS_STATE);
 
 export function AdsProvider({ children }) {
+  const { isPremium, loading } = useAccountAccess();
+  const disabled = isPremium || loading;
   const mountedRef = useRef(true);
   const [state, setState] = useState({
     canShowAds: false,
@@ -50,6 +53,7 @@ export function AdsProvider({ children }) {
   }, []);
 
   useEffect(() => {
+    if (disabled) return;
     mountedRef.current = true;
 
     initAds()
@@ -67,7 +71,7 @@ export function AdsProvider({ children }) {
     return () => {
       mountedRef.current = false;
     };
-  }, [applyAdState]);
+  }, [applyAdState, disabled]);
 
   const openPrivacyOptions = useCallback(async () => {
     if (!state.privacyOptionsRequired || state.isPrivacyOptionsLoading) {
@@ -97,9 +101,10 @@ export function AdsProvider({ children }) {
   const value = useMemo(
     () => ({
       ...state,
+      canShowAds: !disabled && state.canShowAds,
       openPrivacyOptions,
     }),
-    [openPrivacyOptions, state],
+    [disabled, openPrivacyOptions, state],
   );
 
   return <AdsContext.Provider value={value}>{children}</AdsContext.Provider>;

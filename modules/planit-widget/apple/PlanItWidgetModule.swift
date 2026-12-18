@@ -1,3 +1,4 @@
+import ActivityKit
 import CryptoKit
 import ExpoModulesCore
 import Foundation
@@ -74,6 +75,26 @@ public class PlanItWidgetModule: Module {
     public func definition() -> ModuleDefinition {
         Name("PlanItWidget")
 
+        AsyncFunction("openCalendarEvent") { (title: String, start: Double, end: Double) async -> Bool in
+            guard #available(iOS 17.0, *) else { return false }
+            return await MainActor.run {
+                guard let parent = self.appContext?.utilities?.currentViewController() else { return false }
+                return PlanEventEditor.shared.present(from: parent, title: title, start: start, end: end)
+            }
+        }
+
+        OnCreate {
+            Task { await FocusActivityScheduler.shared.endExpired() }
+        }
+
+        OnAppEntersForeground {
+            Task { await FocusActivityScheduler.shared.endExpired() }
+        }
+
+        AsyncFunction("syncFocus") { (json: String?) async throws in
+            try await FocusActivityScheduler.shared.sync(json)
+        }
+
         AsyncFunction("syncLiveClasses") { (json: String?) async throws -> String? in
             let scheduled = try await ClassActivityScheduler.shared.sync(json)
             if #available(iOS 17.2, *) { await ClassActivityPush.shared.publish() }
@@ -112,6 +133,7 @@ public class PlanItWidgetModule: Module {
             UserDefaults(suiteName: group)?.set(true, forKey: "widget.remote.ready." + scope)
             if #available(iOS 17.2, *) { Task { @MainActor in ClassActivityPush.shared.publish(force: true) } }
             WidgetCenter.shared.reloadTimelines(ofKind: "PlanItAgenda")
+            WidgetCenter.shared.reloadTimelines(ofKind: "PlanItStudy")
         }
 
         Function("clearAccess") {

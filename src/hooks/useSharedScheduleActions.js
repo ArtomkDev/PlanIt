@@ -37,11 +37,11 @@ export default function useSharedScheduleActions({ userId, shareCode, lang, onDe
         const active = getSharedScheduleStatus(item) === 'active';
         const confirmed = await dialog.confirm({
           title: t(active ? 'share.deactivate_title' : 'share.manager_remove_title', lang),
-          message: t(active ? 'share.deactivate_desc' : 'share.manager_remove_desc', lang),
+          message: t(item.live ? 'share.stop_hint' : active ? 'share.deactivate_desc' : 'share.manager_remove_desc', lang),
           confirmLabel: t(active ? 'share.deactivate_btn' : 'share.manager_remove', lang), destructive: true,
         });
         if (!confirmed || !isCurrent()) return;
-        await deleteSharedSchedule(item.id);
+        await deleteSharedSchedule(item.id, item);
         if (isCurrent()) { onDeleted(item.id); triggerHaptic('success'); }
       } else {
         if (getSharedScheduleStatus(item) !== 'active') throw new Error('expired');

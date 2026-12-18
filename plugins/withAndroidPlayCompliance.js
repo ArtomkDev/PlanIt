@@ -106,6 +106,8 @@ const withAndroidPlayCompliance = (config) => {
       manifestConfig.modResults,
     );
     delete mainActivity.$['android:screenOrientation'];
+    // A bank approval can background Play Billing. singleTask may discard the payment activity.
+    mainActivity.$['android:launchMode'] = 'singleTop';
     const application = AndroidConfig.Manifest.getMainApplicationOrThrow(manifestConfig.modResults);
     application.$['android:dataExtractionRules'] = `@xml/${DATA_EXTRACTION_RULES_NAME}`;
     return manifestConfig;

@@ -2,6 +2,7 @@ import { getScheduleDataFingerprint, hasScheduleDataChanged } from './scheduleDa
 import { assignScheduleId } from './scheduleIdentity';
 import { getScheduleDisplayName } from './scheduleDisplay';
 import { t } from './i18n';
+import { pickLiveOwnFields, withLiveOwnFields } from './liveScheduleData';
 
 const MAX_CLOUD_SCHEDULE_NAME_LENGTH = 120;
 const SYNC_META_KEYS = new Set([
@@ -52,6 +53,16 @@ const getVersion = (entity) => Number(entity?.version) || 0;
 const getBaseVersion = (entity) => Number(entity?.baseVersion ?? entity?.version) || 0;
 
 const markEntityDirty = (previous, next, now) => {
+  if (previous?.liveCode) {
+    // On a subscription only the follower's own fields change; the server writes the rest.
+    if (next?.liveCode !== previous.liveCode || next.isDeleted
+      || !hasScheduleDataChanged(pickLiveOwnFields(previous), pickLiveOwnFields(next))) return previous;
+    return {
+      ...withLiveOwnFields(previous, next),
+      lastModified: nextLogicalTimestamp(previous, now),
+      lastSynced: Number(previous.lastSynced) || 0,
+    };
+  }
   if (!next) return next;
   if (!previous) {
     return {
@@ -204,6 +215,24 @@ export const resolveSyncConflict = (localData, cloudData) => {
     const local = localMap.get(id);
     const cloud = cloudMap.get(id);
 
+    // Functions write a subscription's reference; the follower writes only its own fields.
+    // Local display data never enters a merge or upload.
+    if (local?.liveCode || cloud?.liveCode) {
+      if (!cloud) return;
+      const same = local?.liveCode === cloud.liveCode && !cloud.isDeleted;
+      let merged = same && local.includeTasks === cloud.includeTasks && local.liveCache
+        ? { ...cloud, liveCache: local.liveCache } : cloud;
+      if (same && isSyncEntityDirty(local)
+        && hasScheduleDataChanged(pickLiveOwnFields(local), pickLiveOwnFields(cloud))) {
+        merged = {
+          ...withLiveOwnFields(merged, local),
+          lastModified: nextLogicalTimestamp({ lastModified: local.lastModified, lastSynced: cloud.lastSynced }),
+        };
+        needsPushToCloud = true;
+      }
+      mergedSchedules.set(id, merged);
+      return;
+    }
     if (!local) {
       mergedSchedules.set(id, cloud);
       return;

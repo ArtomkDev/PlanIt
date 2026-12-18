@@ -18,8 +18,8 @@ const moveFocus = (event, step) => {
   items[nextIndex].focus();
 };
 
-// Actions for one item, opened by a right click or by Shift+F10 / the menu key on a focused item.
-export default function ContextMenu({ visible, anchor, items, onClose, themeColors, accessibilityLabel }) {
+// Anchor to a trigger ref or to the position of a pointer or keyboard context-menu event.
+export default function ContextMenu({ visible, anchor, anchorRef, items, onClose, themeColors, accessibilityLabel }) {
   const pendingActionRef = useRef(null);
   useEffect(() => {
     if (visible) pendingActionRef.current = null;
@@ -72,6 +72,7 @@ export default function ContextMenu({ visible, anchor, items, onClose, themeColo
     <Popover
       visible={visible}
       anchor={anchor}
+      anchorRef={anchorRef}
       width={MENU_WIDTH}
       height={menuHeight}
       onClose={onClose}

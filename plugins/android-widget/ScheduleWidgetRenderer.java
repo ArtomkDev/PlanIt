@@ -204,6 +204,10 @@ public final class ScheduleWidgetRenderer {
 
     private static RemoteViews buildViews(Context context, int widgetId, JSONObject model, boolean compact) {
         RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.planit_schedule_widget);
+        String style = model.optString("widgetStyle");
+        views.setInt(R.id.planit_widget_root, "setBackgroundResource", "ocean".equals(style)
+            ? R.drawable.planit_widget_ocean : "plum".equals(style)
+            ? R.drawable.planit_widget_plum : R.drawable.planit_widget_background);
         JSONObject labels = model.optJSONObject("labels");
         boolean hasSchedule = model.optBoolean("hasSchedule");
         JSONArray items = model.optJSONArray("items");
@@ -227,6 +231,16 @@ public final class ScheduleWidgetRenderer {
         views.setViewVisibility(R.id.planit_widget_date, compact ? View.GONE : View.VISIBLE);
         views.setContentDescription(R.id.planit_widget_title,
             model.optString("headerText") + ", " + model.optString("dateInfo"));
+        String assistant = labels == null ? "" : labels.optString("assistant", "");
+        boolean showAssistant = hasSchedule && !compact && !assistant.isEmpty();
+        views.setViewVisibility(R.id.planit_widget_assistant, showAssistant ? View.VISIBLE : View.GONE);
+        if (showAssistant) {
+            Uri uri = new Uri.Builder().scheme("planit").authority("settings").path("/assistant")
+                .appendQueryParameter("scheduleId", model.optString("scheduleId")).build();
+            views.setContentDescription(R.id.planit_widget_assistant, assistant);
+            views.setOnClickPendingIntent(R.id.planit_widget_assistant, PendingIntent.getActivity(
+                context, widgetId, lessonIntent(context).setData(uri), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
+        }
         views.setContentDescription(R.id.planit_widget_selector, label(labels, "openSettings"));
         views.setOnClickPendingIntent(R.id.planit_widget_selector, click(context, widgetId, "OPEN_SCHEDULE_SELECTOR"));
         views.setTextViewText(R.id.planit_widget_today, label(labels, "today"));
@@ -262,19 +276,24 @@ public final class ScheduleWidgetRenderer {
 
     static RemoteViews buildRow(Context context, JSONObject model, JSONObject item, boolean compact) {
         RemoteViews row = new RemoteViews(context.getPackageName(), R.layout.planit_schedule_widget_row);
+        boolean task = "task".equals(item.optString("type"));
         boolean lesson = "lesson".equals(item.optString("type"));
         boolean current = item.optBoolean("isCurrent");
+        String style = model.optString("widgetStyle");
+        String rowColor = "ocean".equals(style) ? (current ? "#22576B" : "#123747")
+            : "plum".equals(style) ? (current ? "#703864" : "#42203D")
+            : current ? "#2C2C2E" : lesson || task ? "#1C1C1E" : "#121214";
         int color = parseColor(item.optString("color"));
         row.setInt(R.id.planit_widget_row, "setBackgroundColor",
-            Color.parseColor(current ? "#2C2C2E" : lesson ? "#1C1C1E" : "#121214"));
-        row.setInt(R.id.planit_widget_strip, "setBackgroundColor", lesson || current ? color : Color.parseColor("#48484A"));
+            Color.parseColor(rowColor));
+        row.setInt(R.id.planit_widget_strip, "setBackgroundColor", lesson || task || current ? color : Color.parseColor("#48484A"));
         row.setViewPadding(R.id.planit_widget_row_content, dp(context, 12), dp(context, compact ? 2 : 12), dp(context, 12), dp(context, compact ? 2 : 12));
         row.setTextViewText(R.id.planit_widget_row_title, item.optString("title"));
         row.setTextViewTextSize(R.id.planit_widget_row_title, TypedValue.COMPLEX_UNIT_SP, compact ? 12 : 15);
-        row.setTextColor(R.id.planit_widget_row_title, Color.parseColor(lesson || current ? "#FFFFFF" : "#8E8E93"));
+        row.setTextColor(R.id.planit_widget_row_title, Color.parseColor(lesson || task || current ? "#FFFFFF" : "#8E8E93"));
         row.setTextViewText(R.id.planit_widget_row_subtitle, item.optString("subtitle"));
         row.setTextViewTextSize(R.id.planit_widget_row_subtitle, TypedValue.COMPLEX_UNIT_SP, compact ? 10 : 12);
-        row.setViewVisibility(R.id.planit_widget_now, current && lesson && !compact ? View.VISIBLE : View.GONE);
+        row.setViewVisibility(R.id.planit_widget_now, current && (lesson || task) && !compact ? View.VISIBLE : View.GONE);
         row.setTextViewText(R.id.planit_widget_now, label(model.optJSONObject("labels"), "now"));
         row.setContentDescription(R.id.planit_widget_row, item.optString("title") + ", "
             + item.optString("subtitle") + (current ? ", " + label(model.optJSONObject("labels"), "now") : ""));
@@ -288,6 +307,8 @@ public final class ScheduleWidgetRenderer {
                 .appendQueryParameter("lessonViewIntent", new JSONObject(data).toString()).build();
             row.setOnClickFillInIntent(R.id.planit_widget_row,
                 new Intent().setData(uri));
+        } else if (task) {
+            row.setOnClickFillInIntent(R.id.planit_widget_row, new Intent().setData(Uri.parse("planit://tasks")));
         } else {
             // Recycled list rows must not retain a lesson's click intent.
             row.setOnClickFillInIntent(R.id.planit_widget_row, null);

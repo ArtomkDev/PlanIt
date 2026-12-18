@@ -167,7 +167,6 @@ export default function Header({
   const measuredDateTextWidth = dateTextMeasurement.value === formattedDate
     ? dateTextMeasurement.width
     : 0;
-  // Bell (when enabled) + fixed Today icon keep the header width identical across every day.
   const dateActionCount = (notificationsEnabled ? 1 : 0) + 1;
   const actionButtonSize = isIos ? IOS_DATE_ACTION_BUTTON_SIZE : DATE_ACTION_BUTTON_SIZE;
   const actionGap = isIos ? IOS_DATE_ACTION_GAP : DATE_ACTION_GAP;
@@ -348,7 +347,7 @@ export default function Header({
         onTitlePress={onTitlePress ? openCalendar : undefined}
         titleRef={calendarAnchorRef}
         titleAccessibilityLabel={`${formattedDate}. ${t("schedule.header.open_calendar", lang)}`}
-        right={(!!viewSwitch || !!onAddLesson) && (
+        right={(!!viewSwitch || !!onAddLesson || !!editToggle) && (
           <>
             {editToggle}
             {viewSwitch}

@@ -783,7 +783,8 @@ export default function WeekGrid({
   // The scroll view makes its first child sticky, so the day headers and each row stay separate children: inside
   // one fragment they would all become that sticky child, and the rows would lose the gap between them.
   const content = [
-      <View key="days" accessibilityRole={table ? "row" : undefined} style={[styles.row, styles.headerRow, { backgroundColor: themeColors.backgroundColor }]}>
+      <View key="days" accessibilityRole={table ? "row" : undefined} style={[styles.row, styles.headerRow, !embedded && styles.stickyHeaderRow,
+        { backgroundColor: themeColors.backgroundColor }]}>
         <View accessibilityRole={table ? "columnheader" : undefined} style={styles.timeColumn}>
           {table && <Text style={[styles.slotNumber, { color: themeColors.textColor2 }]}>{t("share.time", lang)}</Text>}
         </View>
@@ -909,6 +910,9 @@ const styles = StyleSheet.create({
   content: { padding: GRID_PADDING, paddingTop: 0, gap: GRID_GAP },
   row: { flexDirection: "row", gap: GRID_GAP },
   headerRow: { height: DAY_HEADER_HEIGHT, paddingTop: 6, paddingBottom: 4, zIndex: 2 },
+  // The sticky row's fill reaches past the grid padding to the scroll view's edges, so over a gradient or a photo it
+  // does not stop short of them; the days keep their place.
+  stickyHeaderRow: { marginHorizontal: -GRID_PADDING, paddingHorizontal: GRID_PADDING },
   timeColumn: { width: TIME_COLUMN_WIDTH, justifyContent: "center", gap: 1, paddingRight: 4 },
   slotNumber: { fontSize: 12, fontWeight: "700" },
   slotTime: { fontSize: 12, fontWeight: "600", fontVariant: ["tabular-nums"] },

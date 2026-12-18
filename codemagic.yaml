@@ -40,6 +40,14 @@ workflows:
         script: |
           xcode-project use-profiles --project ios/PlanIt.xcodeproj
           xcode-project build-ipa --workspace ios/PlanIt.xcworkspace --scheme PlanIt --config Debug
+      - name: Verify signed App Attest and passkey entitlements
+        script: |
+          set -e
+          check_dir=$(mktemp -d)
+          unzip -q build/ios/ipa/*.ipa -d "$check_dir"
+          codesign --display --entitlements :- "$check_dir"/Payload/*.app > "$check_dir/entitlements.plist"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.developer.devicecheck.appattest-environment' "$check_dir/entitlements.plist")" = production
+          /usr/libexec/PlistBuddy -c 'Print :com.apple.developer.associated-domains' "$check_dir/entitlements.plist" | grep -F 'webcredentials:planitflow-dev.firebaseapp.com'
     artifacts:
       - build/ios/ipa/*.ipa
 
@@ -62,7 +70,9 @@ workflows:
         NODE_ENV: production
         __EXPO_CONFIG_MODE: production
         EXPO_PUBLIC_FIREBASE_PROJECT_ID: planit-hub
-        EXPO_PUBLIC_FORCE_TEST_ADS: "false"
+        EXPO_PUBLIC_SCHEDULE_RECOGNITION: "true"
+        EXPO_PUBLIC_TASK_ASSISTANT: "true"
+        EXPO_PUBLIC_FORCE_TEST_ADS: "true"
     scripts:
       - name: Restore production Firebase configuration
         script: |
@@ -70,7 +80,8 @@ workflows:
             const fs = require("node:fs");
             const { PLANIT_STORE_CONFIG_BASE64, GOOGLE_SERVICE_INFO_PLIST, CM_ENV } = process.env;
             if (!PLANIT_STORE_CONFIG_BASE64) throw new Error("Missing production client configuration");
-            const { buildNumber, teamId, firebasePlist, publicEnv } = JSON.parse(Buffer.from(PLANIT_STORE_CONFIG_BASE64, "base64"));
+            const buildNumber = "7";
+            const { teamId, firebasePlist, publicEnv } = JSON.parse(Buffer.from(PLANIT_STORE_CONFIG_BASE64, "base64"));
             if (!/^[1-9][0-9]*$/.test(buildNumber) || !/^[A-Z0-9]{10}$/.test(teamId)) {
               throw new Error("Invalid App Store Connect build number or Apple team");
             }
@@ -94,5 +105,14 @@ workflows:
         script: |
           xcode-project use-profiles --project ios/PlanIt.xcodeproj
           xcode-project build-ipa --workspace ios/PlanIt.xcworkspace --scheme PlanIt --config Release
+      - name: Verify TestFlight Firebase project and App Attest
+        script: |
+          set -e
+          check_dir=$(mktemp -d)
+          unzip -q build/ios/ipa/*.ipa -d "$check_dir"
+          app="$check_dir/Payload/PlanIt.app"
+          test "$(/usr/libexec/PlistBuddy -c 'Print PROJECT_ID' "$app/GoogleService-Info.plist")" = "planit-hub"
+          codesign --display --entitlements :- "$app" > "$check_dir/entitlements.plist"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.developer.devicecheck.appattest-environment' "$check_dir/entitlements.plist")" = production
     artifacts:
       - build/ios/ipa/*.ipa

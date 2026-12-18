@@ -43,7 +43,7 @@ export const formatLessonLocation = (building, room, lang) => [
   return /^\d/.test(text) ? t(key, lang, { value: text }) : text;
 }).filter(Boolean).join(", ");
 
-export const getScheduleDisplayName = (
+const getScheduleName = (
   schedule,
   lang,
   fallback = t("common.untitled", lang)
@@ -61,8 +61,20 @@ export const getScheduleDisplayName = (
   return name;
 };
 
+export function getScheduleDisplayName(schedule, lang, fallback) {
+  if (schedule?.liveCode && !schedule.version) return t('schedule.loading', lang);
+  const name = getScheduleName(schedule, lang, fallback);
+  return schedule?.liveCode ? t('share.live_label', lang, { name }) : name;
+}
+
+export function getScheduleListLabels(schedule, lang) {
+  const label = getScheduleDisplayName(schedule, lang);
+  const name = schedule.liveCode && schedule.version ? getScheduleName(schedule, lang) : label;
+  return { name, label };
+}
+
 export function getScheduleCopyName(schedule, existingSchedules, lang, { keepOriginalName = false } = {}) {
-  const originalName = getScheduleDisplayName(schedule, lang);
+  const originalName = getScheduleName(schedule, lang);
   const names = new Set(existingSchedules.filter(item => !item.isDeleted)
     .map(item => getScheduleDisplayName(item, lang)));
   if (keepOriginalName && !names.has(originalName)) return originalName;

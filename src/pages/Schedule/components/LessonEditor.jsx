@@ -51,7 +51,6 @@ import useReducedMotionPreference from "../../../hooks/useReducedMotionPreferenc
 import useWindowClass from "../../../hooks/useWindowClass";
 import {
   deleteLocalAttachmentCaches,
-  MAX_ACCOUNT_ATTACHMENT_STORAGE_BYTES,
   normalizeAttachmentDraftList,
   normalizeAttachmentLibrary,
   resolveAttachmentList,
@@ -1088,7 +1087,7 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
       return { ...prev, gradients: grads };
     });
 
-    handleUpdateSubject({ colorGradient: newGradient.id, typeColor: "gradient" });
+    handleUpdateSubject({ colorGradient: newGradient.id, typeColor: "gradient", ...(currentSubject.picture && { picture: null }) });
     goToScreen("main");
   };
 
@@ -1451,7 +1450,7 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
   const changes = hasUnsavedChanges ? { save: saveDraft, reset: lesson?.subjectId ? resetDraft : undefined } : null;
   const savedSubject = initialDraft.current?.[4]?.subjects?.find(subject => subject.id === selectedSubjectId) || {};
   const sharedFields = [
-    { fields: ['name', 'fullName', 'color', 'typeColor', 'colorGradient', 'icon', 'reminder'], label: 'common.subject' },
+    { fields: ['name', 'fullName', 'color', 'typeColor', 'colorGradient', 'picture', 'icon', 'reminder'], label: 'common.subject' },
     { fields: ['type'], label: 'common.class_type' },
     { fields: ['room', 'building'], label: 'schedule.main_screen.location' },
     { fields: ['teachers', 'teacher'], label: 'schedule.main_screen.people' },
@@ -1605,7 +1604,6 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
                 fileLibrary={fileLibrary}
                 getItemVisual={getItemVisual}
                 onFileLibraryChange={handleFileLibraryChange}
-                attachmentStorageLimitBytes={MAX_ACCOUNT_ATTACHMENT_STORAGE_BYTES}
                 enableFileDrop={splitEditor}
               />
             </View>
@@ -1638,6 +1636,7 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
 
             {currentScreen === "subjectColor" && (
               <LessonEditorSubjectColorScreen
+                  split={splitEditor}
                   themeColors={themeColors}
                   currentSubject={currentSubject}
                   gradients={localData.gradients}

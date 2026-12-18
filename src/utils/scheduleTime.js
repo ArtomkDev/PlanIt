@@ -439,8 +439,19 @@ export const calculateScheduleWeek = (schedule, dateInput = new Date()) => {
   return mod + 1;
 };
 
+// A one-time change replaces the cycle's classes on that date only.
+export const getScheduleDateLessons = (schedule, dateInput = new Date()) => {
+  const entries = schedule?.dateLessons;
+  if (!Array.isArray(entries) || !entries.length) return null;
+  const key = formatLocalDateKey(dateInput);
+  const entry = entries.find((item) => item?.date === key);
+  return Array.isArray(entry?.lessons) ? entry.lessons : null;
+};
+
 export const getScheduleDayLessons = (schedule, dateInput = new Date()) => {
   if (!Array.isArray(schedule?.schedule)) return [];
+  const dateLessons = getScheduleDateLessons(schedule, dateInput);
+  if (dateLessons) return dateLessons;
   const dayIndex = getScheduleDayIndex(dateInput);
   const weekKey = `week${calculateScheduleWeek(schedule, dateInput)}`;
   const day = schedule.schedule[dayIndex];
@@ -456,20 +467,22 @@ export const getLessonSubjectId = (lesson) => {
 export const prepareScheduleDays = (schedule) => {
   const emptyDay = { lessons: [], cards: [], lessonTimes: [], timeline: [] };
   const prepared = new Map();
-  for (const day of schedule?.schedule ?? []) {
-    for (const week of getScheduleWeekNumbers(schedule?.repeat)) {
-      const lessons = day?.[`week${week}`];
-      if (!Array.isArray(lessons) || prepared.has(lessons)) continue;
-      const lessonTimes = buildLessonTimes(
-        schedule.start_time || "08:30", schedule.duration || 45, schedule.breaks || [], lessons, schedule.slotDurations,
-      );
-      const cards = lessons.map(() => null);
-      const timeline = buildDayTimeline(schedule, lessons, lessonTimes);
-      for (const entry of timeline) {
-        if (entry.type === "lesson") cards[entry.lesson.index] = entry.lesson;
-      }
-      prepared.set(lessons, { lessons, cards, lessonTimes, timeline });
+  const oneTime = new Set(Array.isArray(schedule?.dateLessons) ? schedule.dateLessons.map((entry) => entry?.lessons) : []);
+  const lists = [
+    ...(schedule?.schedule ?? []).flatMap((day) => getScheduleWeekNumbers(schedule?.repeat).map((week) => day?.[`week${week}`])),
+    ...oneTime,
+  ];
+  for (const lessons of lists) {
+    if (!Array.isArray(lessons) || prepared.has(lessons)) continue;
+    const lessonTimes = buildLessonTimes(
+      schedule.start_time || "08:30", schedule.duration || 45, schedule.breaks || [], lessons, schedule.slotDurations,
+    );
+    const cards = lessons.map(() => null);
+    const timeline = buildDayTimeline(schedule, lessons, lessonTimes);
+    for (const entry of timeline) {
+      if (entry.type === "lesson") cards[entry.lesson.index] = entry.lesson;
     }
+    prepared.set(lessons, { lessons, cards, lessonTimes, timeline, ...(oneTime.has(lessons) && { oneTime: true }) });
   }
   return (date, weekNumber) => {
     const lessons = weekNumber === undefined
@@ -555,9 +568,7 @@ export const buildLessonOccurrences = (schedule, options = {}) => {
     const dayIndex = getScheduleDayIndex(date);
     const weekNumber = calculateScheduleWeek(schedule, date);
     const weekKey = `week${weekNumber}`;
-    const lessons = Array.isArray(schedule.schedule?.[dayIndex]?.[weekKey])
-      ? schedule.schedule[dayIndex][weekKey]
-      : [];
+    const lessons = getScheduleDayLessons(schedule, date);
     if (!lessons.length) continue;
     if (hasSubjectFilter && !lessons.some((lesson) => getLessonSubjectId(lesson) === filterSubjectId)) {
       continue;

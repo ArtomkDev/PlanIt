@@ -8,8 +8,11 @@ import { clearSharedFileCache } from './fileSharingService';
 import { clearAllLocalNotifications } from './notificationService';
 import { clearWidgetScheduleData } from '../widgets/widgetService';
 import { clearLegalAcceptance } from './legalAcceptanceService';
+import { aiAgeKey } from './aiAgeStorage';
 import { clearAccountScheduleExportPreferences } from './scheduleExportPreferences';
 import { clearAccountTaskViewPreferences } from './taskViewPreferences';
+import { clearAccountAssistant } from './taskAssistantStorage';
+import { clearAccountWeeklyPlan } from './weeklyPlanStorage';
 
 const LOCAL_ACCOUNT_KEYS = [
   'app_device_settings',
@@ -51,10 +54,13 @@ export const clearLocalAccountData = async (userId) => {
     clearAccountSchedulesAndFiles(userId),
     clearAccountScheduleExportPreferences(userId),
     clearAccountTaskViewPreferences(userId),
+    clearAccountAssistant(userId),
+    clearAccountWeeklyPlan(userId),
     clearSharedFileCache(),
     clearAllLocalNotifications(),
     clearWidgetScheduleData(),
-    AsyncStorage.multiRemove(LOCAL_ACCOUNT_KEYS),
+    AsyncStorage.multiRemove([...LOCAL_ACCOUNT_KEYS, 'planit_premium_until:' + userId, 'planit_purchase_pending:' + userId,
+      aiAgeKey(userId), 'planit_background:' + userId, 'planit_premium_notice:' + userId]),
   ]);
   throwCleanupFailures(cleanupResults.flatMap((result) => result.status === 'rejected' ? [result.reason] : []));
 };

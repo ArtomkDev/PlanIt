@@ -2,10 +2,11 @@ import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react'
 import { View, Text, StyleSheet, TouchableOpacity, Animated, KeyboardAvoidingView, Platform, useWindowDimensions } from 'react-native';
 import { useFocusEffect, useNavigation, usePreventRemove, useRoute } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ShareNetwork } from 'phosphor-react-native';
+import { ShareNetwork, Trash } from 'phosphor-react-native';
 import { useTimeFormat } from '../../../context/TimeFormatContext';
 import { useScheduleActions, useScheduleData, useScheduleLayout } from '../../../context/ScheduleProvider';
 import { useAppDialog } from '../../../context/AppDialogContext';
+import { triggerHaptic } from '../../../utils/haptics';
 import themes from '../../../config/themes';
 import { t } from '../../../utils/i18n';
 import { DEFAULT_SCHEDULE_NAME_KEY, getScheduleDisplayName, isDefaultScheduleName } from '../../../utils/scheduleDisplay';
@@ -15,6 +16,9 @@ import ScheduleCycleEditor from '../../../components/ScheduleCycleEditor';
 import SchedulePreferencesEditor from '../../../components/SchedulePreferencesEditor';
 import ScheduleTimeEditor from '../../../components/ScheduleTimeEditor';
 import IconButton from '../../../components/ui/IconButton';
+import SettingsGroup from '../../../components/ui/SettingsKit/SettingsGroup';
+import SettingsRow from '../../../components/ui/SettingsKit/SettingsRow';
+import LiveScheduleSettings from './LiveScheduleSettings';
 import useSettingsScreenEnter from '../../../hooks/useSettingsScreenEnter';
 import { generateId } from '../../../utils/idGenerator';
 import { resolveScheduleColor } from '../../../utils/scheduleColors';
@@ -37,7 +41,7 @@ export default function ScheduleEditorScreen({ route: propsRoute, onFinish }) {
   const clock = useTimeFormat();
   const { global, schedules, schedule: currentActiveSchedule, lang } = useScheduleData();
   const dialog = useAppDialog();
-  const { setData, setGlobalDraft, addSchedule } = useScheduleActions();
+  const { setData, setGlobalDraft, addSchedule, removeSchedule } = useScheduleActions();
   const { tabBarHeight } = useScheduleLayout();
   const { embedded, dialog: settingsDialog, split, registerLeaveGuard, registerUnsavedChanges, warnUnsavedChanges } = useSettingsPresentation();
   const { width: windowWidth } = useWindowDimensions();
@@ -66,6 +70,7 @@ export default function ScheduleEditorScreen({ route: propsRoute, onFinish }) {
   const saveStarted = useRef(false);
   const [isSaved, setIsSaved] = useState(false);
   const [shareVisible, setShareVisible] = useState(false);
+  const [removedId, setRemovedId] = useState(null);
   const enterStyle = useSettingsScreenEnter();
   const hasUnsavedChanges = JSON.stringify(localData) !== initialDraft.current;
   useEffect(() => {
@@ -114,7 +119,7 @@ export default function ScheduleEditorScreen({ route: propsRoute, onFinish }) {
       return registerUnsavedChanges({ save: () => changeActions.current.save(), reset: () => changeActions.current.reset() });
     }
     return registerLeaveGuard(async () => {
-      if (saveStarted.current) return false;
+      if (targetSchedule?.liveCode || saveStarted.current) return false;
       const choice = await askToLeave();
       if (choice === 'save') return finalSaveRef.current?.();
       if (choice !== 'discard') return false;
@@ -132,6 +137,14 @@ export default function ScheduleEditorScreen({ route: propsRoute, onFinish }) {
     } else if (isInitialSetup && onFinish) onFinish();
     else if (navigation.canGoBack()) navigation.goBack();
   }, [embedded, isSaved, isInitialSetup, localData, onFinish, navigation, route.name, usesChangesBar]);
+  // The current schedule's page moves on to the next current schedule; a page opened for this schedule closes.
+  useEffect(() => {
+    if (!removedId || schedules.some(item => item.id === removedId)) return;
+    setRemovedId(null);
+    if (scheduleId !== removedId) return;
+    if (embedded) navigation.popTo('ScheduleSwitcher');
+    else if (navigation.canGoBack()) navigation.goBack();
+  }, [embedded, navigation, removedId, scheduleId, schedules]);
 
   const scrollY = useRef(new Animated.Value(0)).current;
   const headerHeight = getSettingsHeaderHeight(insets.top);
@@ -198,6 +211,31 @@ export default function ScheduleEditorScreen({ route: propsRoute, onFinish }) {
     }
   };
   finalSaveRef.current = handleFinalSave;
+
+  const handleDelete = async () => {
+    if (schedules.length <= 1) {
+      triggerHaptic('warning');
+      dialog.alert({ title: t('common.warning', lang), message: t('settings.schedule_switcher.last_schedule_error', lang) });
+      return;
+    }
+    const confirmed = await dialog.confirm({
+      title: t('settings.schedule_switcher.delete_title', lang),
+      message: t('settings.schedule_switcher.delete_confirm_msg', lang, { name: getScheduleDisplayName(targetSchedule, lang) }),
+      confirmLabel: t('common.delete', lang),
+      destructive: true,
+    });
+    if (!confirmed) return;
+    try {
+      await removeSchedule(targetSchedule.id);
+    } catch {
+      dialog.alert({ title: t('common.error', lang), message: t('common.action_failed', lang) });
+      return;
+    }
+    triggerHaptic('success');
+    // Unsaved edits belong to the deleted schedule, so they no longer hold the page.
+    initialDraft.current = JSON.stringify(localData);
+    setRemovedId(targetSchedule.id);
+  };
   changeActions.current = { save: handleFinalSave, reset: () => setLocalData(JSON.parse(initialDraft.current)) };
 
   const slotLessons = useMemo(() => {
@@ -251,6 +289,13 @@ export default function ScheduleEditorScreen({ route: propsRoute, onFinish }) {
     : embedded && route.name === 'SettingsOverview' ? t('settings.layer.current_schedule', lang)
     : getScheduleDisplayName(targetSchedule, lang, t('settings.schedule_editor.edit_schedule', lang));
   const nestedSchedule = route.name === 'ScheduleEditorScreen' && (isNew || scheduleId);
+  if (targetSchedule?.liveCode) {
+    return <LiveScheduleSettings schedule={targetSchedule} headerProps={{
+      title: displayTitle,
+      parentTitle: nestedSchedule ? t('settings.layer.schedules', lang) : undefined,
+      onBack: embedded && nestedSchedule ? () => navigation.popTo('ScheduleSwitcher') : undefined,
+    }} />;
+  }
   const editorProps = { value: localData, onChange: setLocalData, themeColors, lang };
   const preferences = (
     <View onLayout={measureSticky('preferences')}>
@@ -313,6 +358,10 @@ export default function ScheduleEditorScreen({ route: propsRoute, onFinish }) {
               <ScheduleTimeEditor {...timeProps} section={split ? 'slots' : 'all'} title={t('settings.sections.time_management', lang)} />
             </View>
             {!split && preferences}
+            {!isNew && !isInitialSetup && targetSchedule && <SettingsGroup themeColors={themeColors}>
+              <SettingsRow icon={Trash} label={t('settings.schedule_switcher.delete_schedule', lang)} danger
+                themeColors={themeColors} showCaret={false} onPress={handleDelete} />
+            </SettingsGroup>}
           </View>
         </Animated.ScrollView>
       </KeyboardAvoidingView>

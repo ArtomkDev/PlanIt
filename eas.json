@@ -33,7 +33,10 @@
       "env": {
         "NPM_CONFIG_LEGACY_PEER_DEPS": "true",
         "EAS_BUILD_NPM_INSTALL_COMMAND": "npm install --legacy-peer-deps",
-        "EXPO_PUBLIC_FORCE_TEST_ADS": "false"
+        "APPLE_TEAM_ID": "RSVLQSAJ7B",
+        "EXPO_PUBLIC_SCHEDULE_RECOGNITION": "true",
+        "EXPO_PUBLIC_TASK_ASSISTANT": "true",
+        "EXPO_PUBLIC_FORCE_TEST_ADS": "true"
       }
     },
     "preview": {
@@ -69,8 +72,11 @@
         }
       },
       "ios": {
+        "autoIncrement": true,
         "env": {
-          "USE_FRAMEWORKS": "static"
+          "USE_FRAMEWORKS": "static",
+          "EXPO_PUBLIC_ADMOB_IOS_APP_ID": "ca-app-pub-7165910523854581~1858051038",
+          "EXPO_PUBLIC_ADMOB_IOS_BANNER_ID": "ca-app-pub-7165910523854581/7567516590"
         }
       },
       "env": {

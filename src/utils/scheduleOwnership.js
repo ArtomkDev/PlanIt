@@ -2,7 +2,7 @@ const hasOwn = (value, key) => Object.prototype.hasOwnProperty.call(value || {},
 const MIGRATION_HANDLED_KEY = 'cloudMigrationOfferHandled';
 
 export const isSchedulePendingCloudMigration = (schedule) => {
-  if (!schedule || schedule.isDeleted) return false;
+  if (!schedule || schedule.isDeleted || schedule.liveCode) return false;
   if (hasOwn(schedule, 'needsCloudMigration')) {
     return schedule.needsCloudMigration === true;
   }

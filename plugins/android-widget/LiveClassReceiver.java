@@ -28,6 +28,7 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import __PACKAGE__.PlanItNotifications;
 import __PACKAGE__.R;
 
 public final class LiveClassReceiver extends BroadcastReceiver {
@@ -125,7 +126,7 @@ public final class LiveClassReceiver extends BroadcastReceiver {
         int progress = (int) (remaining * 1000 / (end - start));
         Bitmap background = background(item);
         NotificationCompat.Builder card = new NotificationCompat.Builder(context, plan.getString("channel"))
-            .setSmallIcon(R.drawable.planit_widget_calendar)
+            .setSmallIcon(PlanItNotifications.smallIcon(context))
             .setContentTitle(item.getString("subject"))
             .setContentText(item.getString("detail"))
             .setContentIntent(PendingIntent.getActivity(context, ID, open, FLAGS))

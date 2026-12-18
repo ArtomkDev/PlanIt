@@ -8,7 +8,7 @@ import GradientBackground from '../../components/ui/GradientBackground';
 import {
   ArrowLeft, CalendarDots, Clock,
   HandWaving, PencilSimple, CaretLeft,
-  CaretRight, Check, Bell, DownloadSimple, ArrowCounterClockwise
+  CaretRight, Check, Bell, DownloadSimple, ArrowCounterClockwise, Scan
 } from 'phosphor-react-native';
 
 import { useScheduleActions, useScheduleData } from '../../context/ScheduleProvider';
@@ -19,6 +19,7 @@ import { DEFAULT_SCHEDULE_NAME_KEY, getScheduleDisplayName } from '../../utils/s
 import useAppTheme from '../../hooks/useAppTheme';
 import { LanguageSwitcher } from '../../components/ui/SignedOutPreferenceButtons';
 import defaultSchedule from '../../config/defaultSchedule';
+import { recognitionTitleKey, showScheduleRecognition } from '../../config/scheduleRecognition';
 import AppBlur from '../../components/ui/AppBlur';
 import EdgeGradientScrim, { HEADER_FADE_EXTENT } from '../../components/ui/EdgeGradientScrim';
 import ScrollEdgeBackground from '../../components/ui/ScrollEdgeBackground';
@@ -61,7 +62,7 @@ const expandFirstOutputRange = (firstValue, restValue) => [
   ...Array.from({ length: TOTAL_STEPS - 1 }, () => restValue),
 ];
 
-export default function OnboardingWizard({ onImportSchedule, onLayout }) {
+export default function OnboardingWizard({ onImportSchedule, onRecognizeSchedule, onLayout }) {
   const { width: windowWidth, windowClass, isShort } = useWindowClass();
   const insets = useSafeAreaInsets();
   const availableWidth = windowWidth - insets.left - insets.right;
@@ -402,8 +403,11 @@ export default function OnboardingWizard({ onImportSchedule, onLayout }) {
   const renderStep0 = () => (
     <View style={styles.stepContent}>
       {renderStepHeading(0, styles.welcomeTitle)}
-      <Text style={[styles.subtitle, styles.welcomeSubtitle, { color: themeColors.textColor2 }]}>{t('onboarding.welcome_main_desc', lang)}</Text>
-      <AppButton label={t('onboarding.create_manually', lang)} onPress={() => navigateToStep(1)}
+      <Text style={[styles.subtitle, styles.welcomeSubtitle, { color: themeColors.textColor2 }]}>{t(showScheduleRecognition ? 'recognition.welcome' : 'onboarding.welcome_main_desc', lang)}</Text>
+      {showScheduleRecognition && <AppButton label={t(recognitionTitleKey, lang)} icon={Scan}
+        onPress={onRecognizeSchedule} testID="onboarding-recognize"
+        themeColors={themeColors} fullWidth size="lg" style={{ marginTop: 20 }} />}
+      <AppButton label={t('onboarding.create_manually', lang)} variant={showScheduleRecognition ? 'secondary' : 'primary'} onPress={() => navigateToStep(1)}
         themeColors={themeColors} fullWidth size="lg" style={{ marginTop: 20 }} />
       <TouchableOpacity
         style={[

@@ -1,5 +1,7 @@
 export const NOTIFICATION_TYPES = Object.freeze({
+  SCHEDULE_ACCESS: "schedule_access",
   ACCOUNT_LOGIN: "account_login",
+  TASK_REMINDER: "task_reminder",
   LESSON_REMINDER: "lesson_reminder",
   LIVE_CLASS: "live_class",
   DAILY_SUMMARY: "daily_summary",
@@ -8,6 +10,15 @@ export const NOTIFICATION_TYPES = Object.freeze({
 // Every notification PlanIt shows: whether it is on by default, and the Android channel it uses.
 // Local types are scheduled on the device from the active schedule; the rest arrive as pushes.
 export const NOTIFICATION_TYPE_CONFIG = Object.freeze({
+  [NOTIFICATION_TYPES.TASK_REMINDER]: {
+    defaultEnabled: true,
+    local: true,
+    channel: {
+      id: "task-reminders-planit",
+      nameKey: "settings.notifications.types.task_reminder.title",
+      importance: "HIGH",
+    },
+  },
   [NOTIFICATION_TYPES.LESSON_REMINDER]: {
     defaultEnabled: true,
     local: true,
@@ -36,6 +47,15 @@ export const NOTIFICATION_TYPE_CONFIG = Object.freeze({
       legacyId: "daily-summary",
       nameKey: "settings.notifications.types.daily_summary.title",
       importance: "DEFAULT",
+    },
+  },
+  [NOTIFICATION_TYPES.SCHEDULE_ACCESS]: {
+    defaultEnabled: true,
+    local: false,
+    channel: {
+      id: "schedule-access",
+      nameKey: "settings.notifications.types.schedule_access.title",
+      importance: "HIGH",
     },
   },
   [NOTIFICATION_TYPES.ACCOUNT_LOGIN]: {

@@ -21,10 +21,12 @@ import {
   clearLocalSchedule,
   saveScheduleRecoverySnapshot,
 } from "../utils/storage";
+import { taskAssistantEnabled } from "../config/scheduleRecognition";
 import createDefaultData from "../config/createDefaultData";
 import { getNotificationSchedules } from "../utils/notificationPreferences";
 import useAppLanguage from "../hooks/useAppLanguage";
-import useNetworkStatus from "../hooks/useNetworkStatus";
+import { useAccountAccess } from '../pages/Settings/AccountAccessContext';
+import { isPremiumAccent, isStandardTheme, resolveSessionTheme } from '../config/themes';
 import { signOutCurrentDevice, syncCurrentDeviceLanguage, syncScheduleSubscription } from "../utils/deviceService";
 import {
   getWidgetSelectedScheduleId,
@@ -45,6 +47,9 @@ import {
   resolveInitialDeviceNavigationStyle,
   resolveNavigationStyle,
 } from '../navigation/navigationMetrics';
+import { createScheduleCopy } from '../utils/scheduleCopy';
+import { getLiveScheduleView, withLiveOwnFields } from '../utils/liveScheduleData';
+import { assignScheduleId } from '../utils/scheduleIdentity';
 import { generateId } from "../utils/idGenerator";
 import { getScheduleCopyName, getScheduleDisplayName } from "../utils/scheduleDisplay";
 import { t } from "../utils/i18n";
@@ -147,17 +152,42 @@ const hasDirtyScheduleData = (scheduleData) => {
   return isGlobalDirty || hasDirtySchedules;
 };
 
-const getActiveScheduleFromData = (scheduleData, prefs = {}) => {
-  const schedules = (scheduleData?.schedules || []).filter((item) => !item.isDeleted);
-  const currentScheduleId = prefs.currentScheduleId || scheduleData?.global?.currentScheduleId;
-  if (!currentScheduleId || schedules.length === 0) return null;
-  return schedules.find((item) => item.id === currentScheduleId) || null;
-};
+function LiveScheduleSubscription({ pointer, onUpdate }) {
+  const { id, liveCode, includeTasks, sourceVersion, liveCache } = pointer;
+  const loaded = liveCache?.sourceVersion >= sourceVersion;
+  useEffect(() => {
+    if (loaded) return;
+    const { readLiveSchedule } = require('../services/liveScheduleService');
+    let active = true;
+    let retry;
+    async function load() {
+      try {
+        const share = await readLiveSchedule(liveCode, includeTasks);
+        if (active) onUpdate(id, liveCode, includeTasks, share);
+      } catch (error) {
+        if (!active) return;
+        if (error.message === 'not_found') onUpdate(id, liveCode, includeTasks, null);
+        else retry = setTimeout(load, 15000);
+      }
+    }
+    load();
+    return () => { active = false; clearTimeout(retry); };
+  }, [id, liveCode, includeTasks, sourceVersion, loaded, onUpdate]);
+  return null;
+}
+
+function cacheLiveSchedule(pointer, share) {
+  const version = share.sourceVersion < pointer.sourceVersion ? 0 : pointer.version;
+  const liveCache = { ...assignScheduleId(share.scheduleData, pointer.id), sourceVersion: share.sourceVersion, version };
+  return { ...pointer, liveCache };
+}
 
 const mergeCommittedEntity = (current, saved, committed) => {
   if (!committed) return current;
   if (!hasScheduleDataChanged(current, saved)) {
-    return committed;
+    // The cloud never stores a subscription's cached owner data.
+    return current?.liveCache && committed.liveCode === current.liveCode && !committed.isDeleted
+      ? { ...committed, liveCache: current.liveCache } : committed;
   }
 
   // The user edited again while the transaction was in flight. Advance the
@@ -201,7 +231,7 @@ const createSessionDefaultData = (signedOutTheme) => {
   return { ...defaultData, global: { ...defaultData.global, theme: [mode, defaultData.global.theme[1]] } };
 };
 
-export const ScheduleProvider = ({ children, guest = false, user = null }) => {
+export const ScheduleProvider = ({ children, guest = false, user = null, isOnline }) => {
   const [data, setData] = useState(null);
   const systemColorScheme = useColorScheme();
 
@@ -271,7 +301,7 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
 
   const [conflictQueue, setConflictQueue] = useState([]);
   const resolvingConflictRef = useRef(null);
-  const isOnline = useNetworkStatus();
+  const { isPremium } = useAccountAccess();
   const prevOnlineRef = useRef(isOnline);
   const lastServerSnapshotRef = useRef(null);
   const lastBackgroundedAtRef = useRef(0);
@@ -290,6 +320,8 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
   const blockedPayloadFingerprintRef = useRef(null);
 
   const userId = user?.uid;
+  const premiumAppearance = !!userId && !guest && loadedScopeKey === userId;
+  const canEditPremiumAppearance = premiumAppearance && isPremium === true;
   const sessionScope = useMemo(() => ({ guest, userId }), [guest, userId]);
   const mountedSessionRef = useRef(null);
   const sessionGenerationRef = useRef(0);
@@ -454,7 +486,9 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
       if (local) lastLocalSaveRef.current = { data: local, userId: scopeUserId };
       if (guest) {
         const loadedGuest = local || createNewSessionData(prefs);
-        const initialData = local ? pruneExpiredGuestTombstones(loadedGuest) : loadedGuest;
+        const pruned = local ? pruneExpiredGuestTombstones(loadedGuest) : loadedGuest;
+        const initialData = pruned.schedules.some(item => item.liveCode)
+          ? { ...pruned, schedules: pruned.schedules.filter(item => !item.liveCode) } : pruned;
         dataRef.current = initialData;
         setData(initialData);
         if (local && initialData !== local) {
@@ -526,9 +560,9 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
       prefsNeedSave = true;
     }
 
-    if (!newPrefs.theme) {
+    if (!isStandardTheme(newPrefs.theme)) {
       const defaultMode = systemColorScheme === 'light' ? 'light' : 'dark';
-      newPrefs.theme = data.global?.theme || [defaultMode, 'blue'];
+      newPrefs.theme = isStandardTheme(data.global?.theme) ? data.global.theme : [defaultMode, 'blue'];
       prefsNeedSave = true;
     }
 
@@ -854,7 +888,11 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
       ...baseGlobal,
       // Before sign-in, screens follow the device theme like the auth screen does, unless the
       // visitor picked one while viewing a shared schedule. It never replaces a session's theme.
-      theme: guest || user ? (devicePrefs.theme || baseGlobal.theme || systemTheme) : (devicePrefs.signedOutTheme || systemTheme),
+      theme: guest || user
+        ? resolveSessionTheme(baseGlobal.theme, devicePrefs.theme, premiumAppearance, systemTheme)
+        : isStandardTheme(devicePrefs.signedOutTheme) ? devicePrefs.signedOutTheme : systemTheme,
+      appearance: premiumAppearance ? baseGlobal.appearance : undefined,
+      widgetStyle: premiumAppearance ? baseGlobal.widgetStyle : undefined,
       blur: devicePrefs.blur !== undefined ? devicePrefs.blur : (baseGlobal.blur ?? true),
       liquidGlass: (devicePrefs.blur !== undefined ? devicePrefs.blur : (baseGlobal.blur ?? true))
         && (devicePrefs.liquidGlass !== undefined ? devicePrefs.liquidGlass : true),
@@ -875,7 +913,7 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
       watermark: baseGlobal.watermark || 0,
       language: lang
     };
-  }, [data?.global, devicePrefs, lang, systemColorScheme, guest, user]);
+  }, [data?.global, devicePrefs, lang, systemColorScheme, guest, user, premiumAppearance]);
 
   const currentScheduleId = mergedGlobal?.currentScheduleId || null;
 
@@ -883,9 +921,23 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
     setHapticsEnabled(mergedGlobal?.hapticsEnabled !== false);
   }, [mergedGlobal?.hapticsEnabled]);
 
-  const activeSchedules = useMemo(() => {
-    return (data?.schedules || []).filter(s => !s.isDeleted);
-  }, [data?.schedules]);
+  const applyLiveUpdate = useCallback((id, code, includeTasks, share) => {
+    const current = dataRef.current;
+    const pointer = current?.schedules.find(item => item.id === id);
+    if (!pointer || pointer.isDeleted || pointer.liveCode !== code || pointer.includeTasks !== includeTasks) return;
+    if (share && share.sourceVersion < pointer.sourceVersion) return;
+    const schedules = share
+      ? current.schedules.map(item => item === pointer ? cacheLiveSchedule(pointer, share) : item)
+      : current.schedules.filter(item => item !== pointer);
+    const next = { ...current, schedules };
+    dataRef.current = next;
+    setData(next);
+  }, []);
+
+  const canFollow = !guest && !!user?.emailVerified && !!userId && loadedScopeKey === userId;
+  const activeSchedules = useMemo(() => (
+    (data?.schedules || []).filter(s => !s.isDeleted && (!s.liveCode || canFollow)).map(getLiveScheduleView)
+  ), [data?.schedules, canFollow]);
 
   const deletedSchedules = useMemo(() => (data?.schedules || []).filter(
     (item) => item.isDeleted && Array.isArray(item.schedule) && typeof item.name === 'string',
@@ -900,7 +952,8 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
 
   const reminderSyncSeqRef = useRef(0);
   const notificationPreferences = mergedGlobal?.notificationPreferences;
-  const reminderSources = notificationPreferences?.hybrid?.enabled ? data?.schedules : undefined;
+  const weeklyPlan = mergedGlobal?.weeklyPlan;
+  const reminderSources = notificationPreferences?.hybrid?.enabled || weeklyPlan?.options?.remind === true ? activeSchedules : undefined;
   const settingsVersion = data?.global?.version || 0;
   const settingsDirty = isSyncEntityDirty(data?.global);
   const waitingForSelection = !schedule && (!!error || activeSchedules.length > 0 || (!guest && cloudSyncState === 'syncing'));
@@ -927,9 +980,9 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
         return;
       }
       const schedules = reminderSources || [scheduleSnapshot];
-      const sources = getNotificationSchedules(scheduleSnapshot, schedules, notificationPreferences);
+      const sources = getNotificationSchedules(scheduleSnapshot, schedules, notificationPreferences, weeklyPlan);
       reconcileScheduleNotifications(scheduleSnapshot, {
-        lang, is24Hour, schedules,
+        lang, is24Hour, schedules, weeklyPlan,
         userId: cloudSubscriptionUserId, settingsVersion, online: isOnline,
         dirty: settingsDirty || sources.some(isSyncEntityDirty),
         notificationPreferences,
@@ -937,7 +990,7 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
     }, 350);
 
     return () => clearTimeout(timeoutId);
-  }, [schedule, reminderSources, isLoading, lang, is24Hour, notificationPreferences, settingsVersion, settingsDirty,
+  }, [schedule, reminderSources, weeklyPlan, isLoading, lang, is24Hour, notificationPreferences, settingsVersion, settingsDirty,
     cloudSubscriptionUserId, userId, guest, loadedScopeKey, isOnline, isDevicePrefsReady, waitingForSelection]);
 
   useEffect(() => {
@@ -959,6 +1012,20 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
     return activeSchedules.find((s) => s.id === widgetScheduleId) || schedule;
   }, [activeSchedules, schedule, widgetScheduleId]);
 
+  const widgetPresentation = useMemo(() => {
+    if (Platform.OS === 'web') return undefined;
+    const style = ['ocean', 'plum'].includes(mergedGlobal.widgetStyle) ? mergedGlobal.widgetStyle : undefined;
+    const assistant = taskAssistantEnabled && !guest && user?.emailVerified ? t('task_assistant.title', lang) : undefined;
+    if (weeklyPlan?.options?.widget !== true) return style || assistant ? { style, assistant } : undefined;
+    const { getStudyBlocks } = require('../utils/weeklyPlanner');
+    const study = activeSchedules.flatMap(item => getStudyBlocks(item, weeklyPlan))
+      .sort((a, b) => a.start - b.start)
+      .map(({ start, end, task }) => ({
+        start, end, title: String(task.text || t('tasks.empty_text', lang)).slice(0, 100),
+      }));
+    return { style, study, assistant };
+  }, [activeSchedules, weeklyPlan, mergedGlobal.widgetStyle, lang, guest, user?.emailVerified]);
+
   const previousWidget = useRef(null);
   const widgetSchedules = Platform.OS === 'ios' ? activeSchedules : undefined;
 
@@ -973,14 +1040,14 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
       if (!widgetSchedule && (error || activeSchedules.length || (!guest && cloudSyncState === 'syncing'))) return;
     } else if (Platform.OS !== 'android' || isLoading || widgetScheduleId === undefined) return;
 
-    const next = { schedule: widgetSchedule, schedules: widgetSchedules, lang, is24Hour, userId: guest ? null : user?.uid || null };
+    const next = { schedule: widgetSchedule, schedules: widgetSchedules, widgetPresentation, lang, is24Hour, userId: guest ? null : user?.uid || null };
     if (!hasScheduleDataChanged(previousWidget.current, next)) return;
     const timeoutId = setTimeout(() => {
       previousWidget.current = next;
-      syncScheduleToWidget(next.schedule, next.lang, next.userId, next.schedules, next.is24Hour);
+      syncScheduleToWidget(next.schedule, next.lang, next.userId, next.schedules, next.is24Hour, next.widgetPresentation);
     }, 0);
     return () => clearTimeout(timeoutId);
-  }, [widgetSchedule, widgetSchedules, widgetScheduleId, isLoading, lang, is24Hour, guest, user?.uid, isLangLoading,
+  }, [widgetSchedule, widgetSchedules, widgetPresentation, widgetScheduleId, isLoading, lang, is24Hour, guest, user?.uid, isLangLoading,
     isDevicePrefsReady, loadedScopeKey, error, activeSchedules.length, cloudSyncState]);
 
   const selectWidgetSchedule = useCallback(async (scheduleId) => {
@@ -1091,7 +1158,7 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
 
       let changed = false;
       const nextSchedules = prev.schedules.map((s) => {
-        if (s.id === currentId) {
+        if (s.id === currentId && !s.liveCode) {
           const normalized = normalizeScheduleTiming(s);
           const updated = typeof updater === "function" ? updater(normalized) : updater;
           if (updated === normalized || updated === s) return s;
@@ -1113,7 +1180,7 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
 
     const currentMerged = {
       ...currentPrev.global,
-      theme: devicePrefsRef.current.theme || currentPrev.global?.theme,
+      theme: resolveSessionTheme(currentPrev.global?.theme, devicePrefsRef.current.theme, premiumAppearance, mergedGlobal.theme),
       blur: devicePrefsRef.current.blur !== undefined ? devicePrefsRef.current.blur : (currentPrev.global?.blur ?? true),
       liquidGlass: (devicePrefsRef.current.blur !== undefined ? devicePrefsRef.current.blur : (currentPrev.global?.blur ?? true))
         && (devicePrefsRef.current.liquidGlass !== undefined ? devicePrefsRef.current.liquidGlass : true),
@@ -1140,9 +1207,11 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
     let prefsChanged = false;
     const newPrefs = { ...devicePrefsRef.current };
 
-    if (nextGlobal.theme && JSON.stringify(nextGlobal.theme) !== JSON.stringify(currentMerged.theme)) {
-      newPrefs.theme = nextGlobal.theme;
-      prefsChanged = true;
+    if (nextGlobal.theme && hasScheduleDataChanged(nextGlobal.theme, currentMerged.theme)) {
+      if (isStandardTheme(nextGlobal.theme)) {
+        newPrefs.theme = nextGlobal.theme;
+        prefsChanged = true;
+      } else if (!canEditPremiumAppearance || !isPremiumAccent(nextGlobal.theme[1])) return;
     }
     
     if (nextGlobal.blur !== undefined && nextGlobal.blur !== currentMerged.blur) {
@@ -1200,21 +1269,74 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
     const changes = Object.fromEntries(Object.entries(nextGlobal).filter(([key, value]) => (
       key !== 'lastModified' && hasScheduleDataChanged(currentMerged[key], value)
     )));
+    if (!canEditPremiumAppearance) {
+      // Keep saved styles on expiry. Only allow individual settings to return to Free.
+      const saved = currentMerged.appearance;
+      const reset = {};
+      for (const key of ['lesson', 'task']) {
+        if (saved?.[key] && changes.appearance?.[key] === 'default') reset[key] = 'default';
+      }
+      if (saved?.background && changes.appearance?.background === null) reset.background = null;
+      if (premiumAppearance && Object.keys(reset).length) changes.appearance = { ...saved, ...reset };
+      else delete changes.appearance;
+      if (!premiumAppearance || changes.widgetStyle !== 'default') delete changes.widgetStyle;
+    }
     if (!Object.keys(changes).length) return;
     if (changes.navigationStyle !== undefined) {
       changes.navigationStyle = resolveCloudNavigationStyle(changes.navigationStyle, currentPrev.global?.navigationStyle);
     }
     setDataDraft(prev => prev && { ...prev, global: { ...prev.global, ...changes } });
-  }, [setDataDraft, syncDevicePrefsUpdate]);
+  }, [setDataDraft, syncDevicePrefsUpdate, premiumAppearance, canEditPremiumAppearance, mergedGlobal.theme]);
 
   const setSignedOutPreferences = useCallback(({ language, theme }) => {
     if (guest || user) return;
     syncDevicePrefsUpdate({
       ...devicePrefsRef.current,
       ...(language && { language }),
-      ...(theme && { signedOutTheme: theme }),
+      ...(isStandardTheme(theme) && { signedOutTheme: theme }),
     });
   }, [guest, user, syncDevicePrefsUpdate]);
+
+  const followSchedule = useCallback(async (code, includeTasks = false, { select = true, comment } = {}) => {
+    if (!canFollow) throw new Error('auth_required');
+    const generation = sessionGenerationRef.current;
+    const { changeLiveSchedule, readLiveSchedule } = require('../services/liveScheduleService');
+    const pointer = await changeLiveSchedule(userId, { action: 'follow', code, includeTasks, comment });
+    if (!isCurrentSession(generation) || !dataRef.current) return;
+    if (pointer.access === 'pending') return pointer;
+    const share = await readLiveSchedule(code, pointer.includeTasks);
+    if (!isCurrentSession(generation) || !dataRef.current) return;
+    const current = dataRef.current;
+    const followed = cacheLiveSchedule({ ...pointer, baseVersion: pointer.version, lastSynced: pointer.lastModified }, share);
+    const previous = current.schedules.find(entry => entry.id === followed.id);
+    if (previous?.version > followed.version) return;
+    // Tasks added on this device and not yet uploaded stay on the subscription.
+    const item = previous?.liveCode === followed.liveCode && !previous.isDeleted && isSyncEntityDirty(previous)
+      ? { ...withLiveOwnFields(followed, previous), lastModified: nextLogicalTimestamp({ lastModified: previous.lastModified, lastSynced: followed.lastSynced }) }
+      : followed;
+    const next = { ...current, schedules: previous
+      ? current.schedules.map(entry => entry === previous ? item : entry)
+      : [...current.schedules, item] };
+    dataRef.current = next;
+    setData(next);
+    if (select) setGlobalDraft(settings => ({ ...settings, currentScheduleId: item.id }));
+    await saveLocalScheduleIfChanged(dataRef.current, userId);
+  }, [canFollow, userId, isCurrentSession, setGlobalDraft, saveLocalScheduleIfChanged]);
+
+  const unfollowSchedule = useCallback(async id => {
+    const generation = sessionGenerationRef.current;
+    const code = dataRef.current?.schedules.find(item => item.id === id)?.liveCode;
+    if (!code) return;
+    if (!canFollow) throw new Error('auth_required');
+    const { changeLiveSchedule } = require('../services/liveScheduleService');
+    await changeLiveSchedule(userId, { action: 'unfollow', code });
+    if (!isCurrentSession(generation) || !dataRef.current) return;
+    const current = dataRef.current;
+    const next = { ...current, schedules: current.schedules.filter(item => item.id !== id || item.liveCode !== code) };
+    dataRef.current = next;
+    setData(next);
+    await saveLocalScheduleIfChanged(next, userId);
+  }, [canFollow, userId, isCurrentSession, saveLocalScheduleIfChanged]);
 
   const addSchedule = useCallback((scheduleObj, { persistLocally = false, select = false } = {}) => {
     if (!dataRef.current) throw new Error('schedule_not_ready');
@@ -1240,6 +1362,20 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
       ...(select ? [saveDevicePrefs(devicePrefsRef.current, { throwOnError: true })] : []),
     ]);
   }, [guest, user?.uid, setDataDraft, setGlobalDraft, saveLocalScheduleIfChanged]);
+
+  // The copy is taken from the owner's latest version, not from this device's cached revision, and keeps the follower's own tasks.
+  const copyLiveSchedule = useCallback(async id => {
+    const generation = sessionGenerationRef.current;
+    const pointer = dataRef.current?.schedules.find(item => item.id === id && item.liveCode && !item.isDeleted);
+    if (!pointer) return null;
+    const { readLiveSchedule } = require('../services/liveScheduleService');
+    const share = await readLiveSchedule(pointer.liveCode, pointer.includeTasks);
+    if (!isCurrentSession(generation) || !dataRef.current) return null;
+    const existing = dataRef.current.schedules.filter(item => !item.isDeleted).map(getLiveScheduleView);
+    const copy = createScheduleCopy(getLiveScheduleView(cacheLiveSchedule(pointer, share)), existing, lang);
+    await addSchedule(copy, { select: true });
+    return copy;
+  }, [isCurrentSession, addSchedule, lang]);
 
   const removeSchedule = useCallback(async (scheduleId) => {
     const prev = dataRef.current;
@@ -1581,7 +1717,7 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
     }
 
     if (!isCurrentSession(sessionGeneration) || isSavingRef.current || resetInProgressRef.current) return false;
-    if (!guest && userId && prevOnlineRef.current) return signOutCurrentDevice(userId);
+    if (!guest && userId) return signOutCurrentDevice(userId);
     await signOut(auth);
     return true;
   }, [guest, userId, loadedScopeKey, isCurrentSession, saveNow, saveLocalScheduleIfChanged]);
@@ -1639,16 +1775,20 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
   }, [deferredCloudRefreshSeq, cloudSubscriptionUserId, reloadAllSchedules]);
 
   const refreshActiveLessonReminders = useCallback(() => {
-    const activeSchedule = getActiveScheduleFromData(dataRef.current, devicePrefsRef.current);
+    const current = dataRef.current;
+    if (!current) return;
+    const { global } = current;
+    const schedules = current.schedules.filter(item => !item.isDeleted).map(getLiveScheduleView);
+    const id = devicePrefsRef.current.currentScheduleId || global?.currentScheduleId;
+    const activeSchedule = schedules.find(item => item.id === id);
     if (!activeSchedule) return;
-
-    const { schedules, global } = dataRef.current;
     reconcileScheduleNotifications(activeSchedule, {
       is24Hour, schedules,
       userId: cloudSubscriptionUserId, online: isOnline, settingsVersion: global?.version || 0,
-      dirty: isSyncEntityDirty(global) || getNotificationSchedules(activeSchedule, schedules, global?.notificationPreferences).some(isSyncEntityDirty),
+      dirty: isSyncEntityDirty(global)
+        || getNotificationSchedules(activeSchedule, schedules, global?.notificationPreferences, global?.weeklyPlan).some(isSyncEntityDirty),
       lang: devicePrefsRef.current.language || global?.language || lang,
-      notificationPreferences: global?.notificationPreferences,
+      notificationPreferences: global?.notificationPreferences, weeklyPlan: global?.weeklyPlan,
     }).catch(() => {});
   }, [lang, is24Hour, cloudSubscriptionUserId, isOnline]);
 
@@ -1913,6 +2053,8 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
   }), [themeMode, activeAccent, savedAccent, accentPreview, themeBlur, lang]);
 
   const dataValue = useMemo(() => ({
+    premiumAppearance,
+    canEditPremiumAppearance,
     user,
     guest,
     schedule,
@@ -1931,7 +2073,7 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
     error,
     lang,
     isLangLoading,
-  }), [user, guest, schedule, mergedGlobal, savedAccent, accentPreview, activeSchedules, deletedSchedules, widgetScheduleId, isLoading, isDevicePrefsReady, error, lang, isLangLoading]);
+  }), [user, guest, schedule, premiumAppearance, canEditPremiumAppearance, mergedGlobal, savedAccent, accentPreview, activeSchedules, deletedSchedules, widgetScheduleId, isLoading, isDevicePrefsReady, error, lang, isLangLoading]);
 
   const actionsValue = useMemo(() => ({
     setIs24Hour,
@@ -1942,6 +2084,9 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
     setAccentPreview,
     setSignedOutPreferences,
     addSchedule,
+    copyLiveSchedule,
+    followSchedule,
+    unfollowSchedule,
     removeSchedule,
     restoreSchedule,
     saveNow,
@@ -1958,6 +2103,9 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
     setGlobalDraft,
     setSignedOutPreferences,
     addSchedule,
+    copyLiveSchedule,
+    followSchedule,
+    unfollowSchedule,
     removeSchedule,
     restoreSchedule,
     saveNow,
@@ -1997,6 +2145,10 @@ export const ScheduleProvider = ({ children, guest = false, user = null }) => {
 
   return (
     <ScheduleThemeContext.Provider value={themeValue}>
+      {canFollow && !isLoading && isOnline
+        && data?.schedules?.map(pointer => pointer.liveCode && !pointer.isDeleted
+          ? <LiveScheduleSubscription key={pointer.id} pointer={pointer} onUpdate={applyLiveUpdate} />
+          : null)}
       <ScheduleDataContext.Provider value={dataValue}>
         <ScheduleActionsContext.Provider value={actionsValue}>
           <ScheduleSyncContext.Provider value={syncValue}>

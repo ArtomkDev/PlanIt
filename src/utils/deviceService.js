@@ -222,6 +222,7 @@ export async function registerDevice(userId, options = {}) {
     );
   const pushRegistration = await getCurrentDevicePushRegistration({
     request: shouldRequestPushPermissions,
+    isCurrent,
   });
 
   if (!isCurrent()) return;
@@ -336,12 +337,13 @@ export async function syncScheduleSubscription(userId, subscription) {
 }
 
 export async function syncWidgetPushRegistration(userId, scheduleId, token) {
-  if (Platform.OS !== 'android' || auth.currentUser?.uid !== userId) return;
+  const user = auth.currentUser;
+  if (Platform.OS !== 'android' || !user || user.uid !== userId || user === signingOutUser || isAccountBeingDeleted) return;
   const deviceId = await getDeviceId();
   const ref = doc(db, 'users', userId, 'devices', deviceId);
   return runTransaction(db, async (transaction) => {
     const snapshot = await transaction.get(ref);
-    if (auth.currentUser?.uid !== userId || !snapshot.exists()) return false;
+    if (auth.currentUser !== user || user === signingOutUser || isAccountBeingDeleted || !snapshot.exists()) return false;
     const device = snapshot.data();
     if (device.status !== DEVICE_STATUS.ACTIVE) return false;
     const widgetPushToken = scheduleId ? token : null;
@@ -353,7 +355,7 @@ export async function syncWidgetPushRegistration(userId, scheduleId, token) {
   }, { maxAttempts: 1 });
 }
 
-export async function listenForDeviceRemoval(userId, onRemoved) {
+export async function listenForDeviceRemoval(userId, onRemoved, onAccessChange) {
   const user = auth.currentUser;
   if (!userId || user?.uid !== userId) return () => {};
   
@@ -472,7 +474,8 @@ export async function listenForDeviceRemoval(userId, onRemoved) {
     { includeMetadataChanges: true },
     async (snapshot) => {
       if (!isCurrentSession() || snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites) return;
-      const minAuthTime = snapshot.data()?.minAuthTime ?? 0;
+      const { minAuthTime = 0, accessRevision = 0, restrictedUntil = 0 } = snapshot.data() ?? {};
+      onAccessChange?.(accessRevision, restrictedUntil);
       if (!Number.isInteger(minAuthTime)) return;
       try {
         const { claims } = await user.getIdTokenResult();
@@ -596,8 +599,11 @@ export async function syncCurrentDeviceLanguage(userId, language) {
 }
 
 export async function refreshCurrentDevicePushRegistration(userId, options = {}) {
-  if (!userId) return null;
+  const user = auth.currentUser;
+  const isCurrent = () => auth.currentUser === user && signingOutUser !== user && !isAccountBeingDeleted;
+  if (!user?.emailVerified || user.uid !== userId || !isCurrent()) return null;
 
   const deviceId = await getDeviceId();
-  return syncDevicePushRegistration(userId, deviceId, options);
+  if (!isCurrent()) return null;
+  return syncDevicePushRegistration(userId, deviceId, { ...options, isCurrent });
 }

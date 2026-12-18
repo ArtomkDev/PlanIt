@@ -13,7 +13,7 @@ import { useScheduleData } from "../../../context/ScheduleProvider";
 import { triggerHaptic } from "../../../utils/haptics";
 import useReducedMotionPreference from "../../../hooks/useReducedMotionPreference";
 import { t } from "../../../utils/i18n";
-import { normalizeScheduleRepeat } from "../../../utils/scheduleTime";
+import { normalizeScheduleDate, normalizeScheduleRepeat } from "../../../utils/scheduleTime";
 import { dateFromCalendarDayNumber, getCalendarDayNumber } from "../dayNavigation";
 
 const DAY_LABEL_OPTIONS = { weekday: "long", day: "numeric", month: "long" };
@@ -154,11 +154,14 @@ const WeekStrip = React.memo(({ currentDate, onSelectDate, dayProgress, weekTran
         return Array.isArray(lessons) && lessons.some(Boolean);
       });
     });
-    return { repeatWeeks, startDayNumber, matrix };
+    const oneTime = new Map((Array.isArray(schedule.dateLessons) ? schedule.dateLessons : [])
+      .map((entry) => [getCalendarDayNumber(normalizeScheduleDate(entry.date)), entry.lessons?.some(Boolean)]));
+    return { repeatWeeks, startDayNumber, matrix, oneTime };
   }, [schedule]);
   const hasClassesOn = useCallback((number) => {
     if (!scheduleClassMatrix) return false;
-    const { repeatWeeks, startDayNumber, matrix } = scheduleClassMatrix;
+    const { repeatWeeks, startDayNumber, matrix, oneTime } = scheduleClassMatrix;
+    if (oneTime.has(number)) return oneTime.get(number);
     const dayIndex = ((number + 3) % 7 + 7) % 7;
     let weekIndex = 0;
     if (repeatWeeks > 1 && startDayNumber !== null) {

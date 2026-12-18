@@ -1,8 +1,9 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, AppState, Easing, Platform, StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { AppState, Platform, StyleSheet, Text, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import {
   CompassTool,
+  Drop,
   FlowerLotus,
   Palette,
   Planet,
@@ -10,8 +11,9 @@ import {
   Sparkle,
   StarFour,
 } from 'phosphor-react-native';
-import Svg, { Circle, G, Line, Path } from 'react-native-svg';
+import Svg, { Circle, Defs, G, Line, LinearGradient as SvgGradient, Path, Stop } from 'react-native-svg';
 import { RADIUS, SPACE, TYPE } from '../../../../config/uiTokens';
+import { AmbientView, createAmbientClocks } from './IconPackMotion';
 
 const CONTINUOUS_CURVE = Platform.OS === 'ios' ? { borderCurve: 'continuous' } : null;
 const DEFAULT_CARD_SIZE = Object.freeze({ width: 356, height: 220 });
@@ -24,69 +26,24 @@ export const CLOCK_DURATIONS = Object.freeze({
 });
 
 export function useAmbientClocks(shouldAnimate) {
-  const [clocks] = useState(() => Object.fromEntries(
-    Object.keys(CLOCK_DURATIONS).map(speed => [speed, new Animated.Value(0)]),
+  const [{ clocks, update }] = useState(() => createAmbientClocks(
+    CLOCK_DURATIONS, shouldAnimate && AppState.currentState === 'active',
   ));
 
   useEffect(() => {
     if (!shouldAnimate) return undefined;
-
-    let running = null;
-    const update = (state) => {
-      if (state !== 'active') {
-        running?.forEach(animation => animation.stop());
-        running = null;
-        return;
-      }
-      if (running) return;
-
-      const animations = new Map();
-      running = animations;
-      for (const [speed, duration] of Object.entries(CLOCK_DURATIONS)) {
-        const value = clocks[speed];
-        const timing = ms => Animated.timing(value, {
-          toValue: 1,
-          duration: ms,
-          easing: Easing.linear,
-          useNativeDriver: Platform.OS !== 'web',
-          isInteraction: false,
-        });
-        const repeat = () => {
-          if (running !== animations) return;
-          value.setValue(0);
-          const loop = Animated.loop(timing(duration));
-          animations.set(speed, loop);
-          loop.start();
-        };
-
-        // Complete the interrupted pass at the original speed before looping again.
-        value.stopAnimation(phase => {
-          if (running !== animations) return;
-          if (phase <= 0 || phase >= 1) {
-            repeat();
-            return;
-          }
-          const remainder = timing((1 - phase) * duration);
-          animations.set(speed, remainder);
-          remainder.start(({ finished }) => {
-            if (finished) repeat();
-          });
-        });
-      }
-    };
-
     update(AppState.currentState);
     const subscription = AppState.addEventListener('change', update);
     return () => {
       subscription?.remove();
       update('background');
     };
-  }, [clocks, shouldAnimate]);
+  }, [shouldAnimate, update]);
 
   return clocks;
 }
 
-// Sample once when building the animation graph. The native driver only interpolates.
+// Sample once for both native interpolation and browser keyframes.
 const CYCLE = Array.from({ length: 25 }, (_, i) => i / 24);
 export function cycle(clock, sample) {
   return clock.interpolate({
@@ -188,6 +145,50 @@ const PACK_PARTICLES = Object.freeze({
       { id: 'ar-hf2', left: '95%', top: 0.83, size: 4.5, speed: 'fast', opacity: 0.58, tone: 'secondary' },
     ],
   },
+  glass: {
+    back: [
+      { id: 'gl-b1', left: '2%', top: 0.3, size: 7, kind: 'ring', speed: 'slow', opacity: 0.46 },
+      { id: 'gl-b2', left: '48%', top: 0.05, size: 4, speed: 'mid', opacity: 0.56 },
+      { id: 'gl-b3', left: '96%', top: 0.58, size: 13, kind: 'ring', speed: 'mid', opacity: 0.52 },
+      { id: 'gl-b4', left: '4%', top: 0.94, size: 16, kind: 'ring', speed: 'fast', opacity: 0.35 },
+      { id: 'gl-b5', left: '74%', top: 0.9, size: 6, speed: 'mid', opacity: 0.48 },
+    ],
+    front: [
+      { id: 'gl-f1', left: '23%', top: 0.56, size: 6, kind: 'ring', speed: 'mid', opacity: 0.54 },
+      { id: 'gl-f2', left: '49%', top: 0.65, size: 4, speed: 'fast', opacity: 0.68 },
+      { id: 'gl-f3', left: '96%', top: 0.54, size: 4, speed: 'slow', opacity: 0.75 },
+    ],
+    heroBack: [
+      { id: 'gl-hb', left: '66%', top: 0.12, size: 12, kind: 'ring', speed: 'mid', opacity: 0.6 },
+    ],
+    heroFront: [
+      { id: 'gl-hf', left: '92%', top: 0.78, size: 9, kind: 'ring', speed: 'fast', opacity: 0.7 },
+    ],
+  },
+  gems: {
+    back: [
+      { id: 'ge-b1', left: '3%', top: 0.17, size: 4, speed: 'mid', opacity: 0.55 },
+      { id: 'ge-b2', left: '43%', top: 0.035, size: 8, kind: 'star', speed: 'fast', opacity: 0.75 },
+      { id: 'ge-b3', left: '57%', top: 0.18, size: 6, kind: 'diamond', speed: 'slow', tone: 'secondary', opacity: 0.52 },
+      { id: 'ge-b4', left: '2%', top: 0.68, size: 9, kind: 'star', speed: 'fast', tone: 'tertiary', opacity: 0.7 },
+      { id: 'ge-b5', left: '96%', top: 0.56, size: 5, kind: 'diamond', speed: 'mid', opacity: 0.62 },
+      { id: 'ge-b6', left: '58%', top: 0.94, size: 4, speed: 'slow', opacity: 0.68 },
+    ],
+    front: [
+      { id: 'ge-f1', left: '24%', top: 0.31, size: 10, kind: 'star', speed: 'fast', opacity: 0.78 },
+      { id: 'ge-f2', left: '49%', top: 0.61, size: 9, kind: 'star', speed: 'slow', tone: 'tertiary', opacity: 0.85 },
+      { id: 'ge-f3', left: '73%', top: 0.78, size: 8, kind: 'star', speed: 'mid', tone: 'secondary', opacity: 0.76 },
+    ],
+    heroBack: [
+      { id: 'ge-hb1', left: '5%', top: 0.74, size: 6, kind: 'diamond', speed: 'slow', opacity: 0.48 },
+      { id: 'ge-hb2', left: '66%', top: 0.05, size: 8, kind: 'star', speed: 'fast', opacity: 0.66 },
+      { id: 'ge-hb3', left: '91%', top: 0.8, size: 4, speed: 'mid', opacity: 0.58 },
+    ],
+    heroFront: [
+      { id: 'ge-hf1', left: '26%', top: 0.12, size: 10, kind: 'star', speed: 'mid', opacity: 0.8 },
+      { id: 'ge-hf2', left: '94%', top: 0.61, size: 8, kind: 'star', speed: 'fast', tone: 'tertiary', opacity: 0.68 },
+    ],
+  },
   winter: {
     heroBack: [
       { id: 'wi-hb1', left: '10%', size: 4, kind: 'dot', speed: 'slow', phase: 0.2, sway: 7, opacity: 0.52 },
@@ -207,6 +208,7 @@ const PACK_PARTICLES = Object.freeze({
 });
 
 const PACK_HEADER_ICONS = Object.freeze({
+  glass: Drop,
   standard: Planet,
   craft: CompassTool,
   worlds: FlowerLotus,
@@ -220,6 +222,71 @@ export function getPackHeaderIcon(packId) {
 
 export function getPackTheme(packId, isDark) {
   switch (packId) {
+    case 'glass':
+      return {
+        fallback: isDark ? '#0A243A' : '#DBF5FF',
+        gradient: isDark ? ['#102840', '#0B3443', '#182344'] : ['#D7F9F4', '#DCF3FF', '#E6E4FF'],
+        aurora: isDark ? ['#16DEF43D', '#358AD833', '#836AEE1A', '#10284000']
+          : ['#FFFFFFED', '#FFFFFF80', '#9DEFF838', '#DAF2FF00'],
+        border: isDark ? '#86E7FF77' : '#79B8D7AA',
+        divider: isDark ? '#C0F6FF40' : '#1E597D34',
+        title: isDark ? '#F0FEFF' : '#103652',
+        subtitle: isDark ? '#C1ECFD' : '#34546D',
+        badgeBg: isDark ? '#BEEFFF1C' : '#FFFFFF8C',
+        badgeBorder: isDark ? '#C0F6FF66' : '#5C95AD80',
+        badgeText: isDark ? '#DCF9FF' : '#165473',
+        accent: isDark ? '#87E6F6' : '#126185',
+        textOnAccent: isDark ? '#0D2C3D' : '#FFFFFF',
+        label: isDark ? '#FFFFFF' : '#0D2947',
+        mutedLabel: isDark ? '#DCF6FF' : '#224461',
+        ringBorderBg: isDark ? '#143647' : '#DEF5FF',
+        particlePrimary: isDark ? '#A3EFFD' : '#3485AC',
+        particleSecondary: isDark ? '#FCF8FF' : '#56AFBC',
+        waveHighlight: isDark ? '#CAFCFF24' : '#FFFFFF9C',
+      };
+    case 'gems':
+      return isDark
+        ? {
+          fallback: '#14142D',
+          gradient: ['#24204B', '#11152F', '#0D2234'],
+          aurora: ['#9167FA40', '#9048C51C', '#3E66FF00', '#24204B00'],
+          border: '#A6A1FF66',
+          divider: '#BBBDFF36',
+          title: '#FCF9FF',
+          subtitle: '#CCC9EF',
+          badgeBg: '#CAB7FF22',
+          badgeBorder: '#CDBEFF5C',
+          badgeText: '#F0E8FF',
+          accent: '#C5B6FF',
+          textOnAccent: '#1E1746',
+          label: '#FFFFFF',
+          mutedLabel: '#DDDFFB',
+          ringBorderBg: '#191933',
+          particlePrimary: '#FFE6A7',
+          particleSecondary: '#A2FAFF',
+          particleTertiary: '#E4BCFF',
+        }
+        : {
+          fallback: '#EFEDFF',
+          gradient: ['#F5EAFF', '#F0F2FF', '#D9F5FC'],
+          aurora: ['#FFFFFFDF', '#FFC2E732', '#CBB7FF15', '#BED2FF00'],
+          border: '#8373CA5C',
+          divider: '#624DB630',
+          title: '#271D53',
+          subtitle: '#51477B',
+          badgeBg: '#FFFFFF80',
+          badgeBorder: '#6751AF40',
+          badgeText: '#574299',
+          accent: '#5542A4',
+          textOnAccent: '#FFFFFF',
+          label: '#261C52',
+          mutedLabel: '#473D70',
+          ringBorderBg: '#EEEFFF',
+          particlePrimary: '#8852CA',
+          particleSecondary: '#208EA6',
+          particleTertiary: '#B34F90',
+        };
+
     // Pure neutral obsidian & satin silver — zero purple/blue neon tint.
     case 'standard':
       return isDark
@@ -562,36 +629,36 @@ const AmbientParticle = React.memo(function AmbientParticle({
 
   if (particle.kind === 'crystal') {
     return (
-      <Animated.View pointerEvents="none" style={[styles.particleAnchor, { left: particle.left }, animatedStyle]}>
+      <AmbientView pointerEvents="none" style={[styles.particleAnchor, { left: particle.left }, animatedStyle]}>
         <Snowflake size={particle.size} color={color} weight="bold" />
-      </Animated.View>
+      </AmbientView>
     );
   }
 
   if (particle.kind === 'star') {
     return (
-      <Animated.View pointerEvents="none" style={[styles.particleAnchor, { left: particle.left }, animatedStyle]}>
+      <AmbientView pointerEvents="none" style={[styles.particleAnchor, { left: particle.left }, animatedStyle]}>
         <StarFour size={particle.size} color={color} weight="fill" />
-      </Animated.View>
+      </AmbientView>
     );
   }
 
   if (particle.kind === 'plus') {
     const arm = particle.size;
     return (
-      <Animated.View
+      <AmbientView
         pointerEvents="none"
         style={[styles.particleAnchor, styles.plusBox, { left: particle.left, width: arm, height: arm }, animatedStyle]}
       >
         <View style={[styles.plusH, { width: arm, backgroundColor: color }]} />
         <View style={[styles.plusV, { height: arm, backgroundColor: color }]} />
-      </Animated.View>
+      </AmbientView>
     );
   }
 
   if (particle.kind === 'ring') {
     return (
-      <Animated.View
+      <AmbientView
         pointerEvents="none"
         style={[
           styles.particleAnchor,
@@ -613,7 +680,7 @@ const AmbientParticle = React.memo(function AmbientParticle({
     const w = particle.size;
     const h = Math.round(particle.size * 0.62 * 10) / 10;
     return (
-      <Animated.View
+      <AmbientView
         pointerEvents="none"
         style={[
           styles.particleAnchor,
@@ -635,7 +702,7 @@ const AmbientParticle = React.memo(function AmbientParticle({
 
   if (particle.kind === 'diamond') {
     return (
-      <Animated.View
+      <AmbientView
         pointerEvents="none"
         style={[
           styles.particleAnchor,
@@ -653,7 +720,7 @@ const AmbientParticle = React.memo(function AmbientParticle({
   }
 
   return (
-    <Animated.View
+    <AmbientView
       pointerEvents="none"
       style={[
         styles.particleAnchor,
@@ -681,21 +748,10 @@ export const AmbientParticleLayer = React.memo(function AmbientParticleLayer({
   style,
   testID,
 }) {
-  const layer = useRef(null);
-  const [visible, setVisible] = useState(true);
-
-  useEffect(() => {
-    if (!layer.current || typeof IntersectionObserver === 'undefined') return undefined;
-    const observer = new IntersectionObserver(entries => {
-      setVisible(entries[entries.length - 1].isIntersecting);
-    }, { rootMargin: '96px 0px' });
-    observer.observe(layer.current);
-    return () => observer.disconnect();
-  }, []);
+  if (!clocks) return null;
 
   return (
     <View
-      ref={layer}
       testID={testID}
       pointerEvents="none"
       accessible={false}
@@ -703,7 +759,7 @@ export const AmbientParticleLayer = React.memo(function AmbientParticleLayer({
       importantForAccessibility="no-hide-descendants"
       style={[styles.particleLayer, style]}
     >
-      {visible && particles.map(particle => (
+      {particles.map(particle => (
         <AmbientParticle
           key={particle.id}
           particle={particle}
@@ -719,6 +775,7 @@ export const AmbientParticleLayer = React.memo(function AmbientParticleLayer({
 
 const PackVectorScenery = React.memo(function PackVectorScenery({
   packId,
+  decorationColor,
   width,
   height,
   palette,
@@ -730,6 +787,18 @@ const PackVectorScenery = React.memo(function PackVectorScenery({
 
   const motion = useMemo(() => {
     const { slow, mid } = clocks;
+    if (packId === 'glass') {
+      return {
+        swell: { transform: [
+          { translateX: cycle(slow, t => w * 0.16 * Math.sin(t)) },
+          { translateY: cycle(mid, t => h * 0.065 * Math.cos(t)) },
+        ] },
+        ripple: { transform: [
+          { translateX: cycle(mid, t => -w * 0.15 * Math.sin(t)) },
+          { translateY: cycle(slow, t => h * 0.05 * Math.sin(t)) },
+        ] },
+      };
+    }
     if (packId === 'standard') {
       return {
         spinCW: { transform: [{ rotate: slow.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] }) }] },
@@ -765,7 +834,44 @@ const PackVectorScenery = React.memo(function PackVectorScenery({
       };
     }
     return null;
-  }, [clocks, packId]);
+  }, [clocks, packId, w, h]);
+
+  if (packId === 'glass') {
+    const id = compact ? 'hero-current' : 'glass-current';
+    const frame = { width: w * 1.4, height: h, viewBox: '0 0 504 300', preserveAspectRatio: 'none' };
+    const anchor = { position: 'absolute', left: -w * 0.2, opacity: compact ? 0.48 : 1 };
+    return (
+      <>
+        <AmbientView testID={id} style={[anchor, motion.swell]}>
+          <Svg {...frame}>
+            <Defs>
+              <SvgGradient id={id + '-ribbon'} x1={0} y1={0} x2={1} y2={0}>
+                <Stop offset={0} stopColor="#51FFEE" stopOpacity={0.34} />
+                <Stop offset={0.35} stopColor={decorationColor} stopOpacity={0.16} />
+                <Stop offset={0.65} stopColor={decorationColor} stopOpacity={0.1} />
+                <Stop offset={1} stopColor={decorationColor} stopOpacity={0.35} />
+              </SvgGradient>
+            </Defs>
+            <Path d="M0 54C156 250 280 8 504 38V128C282 1 159 299 0 131Z" fill={`url(#${id}-ribbon)`} />
+            <Path d="M0 54C156 250 280 8 504 38C270 18 153 260 0 54Z" fill={palette.waveHighlight} />
+          </Svg>
+        </AmbientView>
+        <AmbientView style={[anchor, motion.ripple]}>
+          <Svg {...frame}>
+            <Defs>
+              <SvgGradient id={id + '-tide'} x1={0} y1={1} x2={1} y2={0}>
+                <Stop offset={0} stopColor={decorationColor} stopOpacity={0.24} />
+                <Stop offset={0.56} stopColor="#94F8FA" stopOpacity={0.06} />
+                <Stop offset={1} stopColor="#60E8F6" stopOpacity={0.32} />
+              </SvgGradient>
+            </Defs>
+            <Path d="M0 260C159 105 286 307 504 84C309 348 178 123 0 285Z" fill={`url(#${id}-tide)`} />
+            <Path d="M0 260C159 105 286 307 504 84C287 316 157 105 0 260Z" fill={palette.waveHighlight} />
+          </Svg>
+        </AmbientView>
+      </>
+    );
+  }
 
   if (packId === 'standard') {
     const cy = 14;
@@ -787,7 +893,7 @@ const PackVectorScenery = React.memo(function PackVectorScenery({
           />
         </Svg>
 
-        <Animated.View
+        <AmbientView
           testID="scenery-orbit-standard"
           pointerEvents="none"
           style={[
@@ -820,9 +926,9 @@ const PackVectorScenery = React.memo(function PackVectorScenery({
               </G>
             ))}
           </Svg>
-        </Animated.View>
+        </AmbientView>
 
-        <Animated.View
+        <AmbientView
           pointerEvents="none"
           style={[
             styles.sceneryAnchor,
@@ -849,7 +955,7 @@ const PackVectorScenery = React.memo(function PackVectorScenery({
               />
             ))}
           </Svg>
-        </Animated.View>
+        </AmbientView>
       </>
     );
   }
@@ -889,7 +995,7 @@ const PackVectorScenery = React.memo(function PackVectorScenery({
             />
           ))}
         </Svg>
-        <Animated.View
+        <AmbientView
           testID="scenery-compass-craft"
           pointerEvents="none"
           style={[styles.sceneryAnchor, dial, motion.compassSweep]}
@@ -899,7 +1005,7 @@ const PackVectorScenery = React.memo(function PackVectorScenery({
             <Path d="M30 53 L34 30 L30 32 L26 30 Z" fill={palette.particleSecondary} opacity={0.54} />
             <Circle cx={30} cy={30} r={2.5} fill={palette.particlePrimary} />
           </Svg>
-        </Animated.View>
+        </AmbientView>
       </>
     );
   }
@@ -914,12 +1020,12 @@ const PackVectorScenery = React.memo(function PackVectorScenery({
           <Path d="M0 16 Q108 -6 223 14 T360 6 V32 H0Z" fill={palette.sceneryAccent} opacity={0.4} />
           <Path d="M0 24 Q130 6 260 22 T360 18 V32 H0Z" fill={palette.sceneryStroke} opacity={0.45} />
         </Svg>
-        <Animated.View
+        <AmbientView
           testID="scenery-branch-worlds"
           pointerEvents="none"
           style={[
             styles.sceneryAnchor,
-            { right: -4, top: 0, width: reach, height: branchHeight, transformOrigin: 'right center' },
+            { right: -4 - reach, top: 0, width: reach * 2, height: branchHeight },
             motion.branchSway,
           ]}
         >
@@ -952,8 +1058,23 @@ const PackVectorScenery = React.memo(function PackVectorScenery({
               </G>
             ))}
           </Svg>
-        </Animated.View>
+        </AmbientView>
       </>
+    );
+  }
+
+  if (packId === 'gems') {
+    const { particlePrimary, particleSecondary } = palette;
+    return (
+      <Svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} style={styles.scenerySvg}>
+        <G opacity={0.11}>
+          <Path d={`M0 0 H${w * 0.46} L0 26Z M${w} 0 V86 L${w - 120} 0Z`} fill={decorationColor} />
+          <Path d={`M${w} 0 V${h * 0.65} L${w - 46} 46Z M0 ${h} v-104 l42 69Z`} fill={particleSecondary} />
+          <Path d={`M0 ${h} l42 -35 l94 35Z M${w} ${h} v-90 l-69 68Z`} fill={particlePrimary} />
+          <Path d={`M0 ${h} l42 -35 l-13 35Z M${w} ${h} h-160 l91 -22Z`} fill={decorationColor} />
+          <Path d={`M${w} ${h - 90} l-69 68 l24 22Z`} fill={particleSecondary} />
+        </G>
+      </Svg>
     );
   }
 
@@ -968,7 +1089,7 @@ const PackVectorScenery = React.memo(function PackVectorScenery({
           <Path d="M0 4 L84 34 L54 48Z" fill={palette.particlePrimary} opacity={0.1} />
           <Path d={`M${w - 88} 48 L${w - 30} 8 L${w} 38 V48Z`} fill={palette.particleTertiary} opacity={0.14} />
         </Svg>
-        <Animated.View
+        <AmbientView
           testID="scenery-prism-art"
           pointerEvents="none"
           style={[styles.sceneryAnchor, prism, motion.prismShimmer]}
@@ -981,8 +1102,8 @@ const PackVectorScenery = React.memo(function PackVectorScenery({
               </G>
             ))}
           </Svg>
-        </Animated.View>
-        <Animated.View pointerEvents="none" style={[styles.sceneryAnchor, prism, motion.facets]}>
+        </AmbientView>
+        <AmbientView pointerEvents="none" style={[styles.sceneryAnchor, prism, motion.facets]}>
           <Svg width={size} height={size} viewBox="0 0 64 64">
             <Path
               d="M32 4 L56 18 V46 L32 60 L8 46 V18Z M32 10 L51 43 H13Z"
@@ -993,7 +1114,7 @@ const PackVectorScenery = React.memo(function PackVectorScenery({
             />
             <Path d="M32 18 L44 25 V39 L32 46 L20 39 V25Z" fill={palette.particleTertiary} opacity={0.32} />
           </Svg>
-        </Animated.View>
+        </AmbientView>
       </>
     );
   }
@@ -1003,6 +1124,7 @@ const PackVectorScenery = React.memo(function PackVectorScenery({
 
 export const HeroPackBackdrop = React.memo(function HeroPackBackdrop({
   packId,
+  decorationColor,
   width,
   height,
   isDark,
@@ -1038,11 +1160,12 @@ export const HeroPackBackdrop = React.memo(function HeroPackBackdrop({
           style={StyleSheet.absoluteFill}
         />
         {packId === 'winter' ? (
-          <Animated.View style={[styles.heroWatermark, { opacity: isDark ? 0.14 : 0.16 }, winterSpinStyle]}>
+          <AmbientView style={[styles.heroWatermark, { opacity: isDark ? 0.14 : 0.16 }, winterSpinStyle]}>
             <Snowflake size={64} color={palette.snowCrystal} weight="thin" />
-          </Animated.View>
+          </AmbientView>
         ) : (
-          <PackVectorScenery packId={packId} width={width} height={height} palette={palette} clocks={clocks} compact />
+          <PackVectorScenery packId={packId} decorationColor={decorationColor}
+            width={width} height={height} palette={palette} clocks={clocks} compact />
         )}
       </View>
 
@@ -1083,8 +1206,10 @@ export const HeroPackForeground = React.memo(function HeroPackForeground({
 
 export default function PackShowcaseCard({
   packId,
+  decorationColor,
   title,
   count,
+  headerArt,
   isDark,
   palette,
   clocks,
@@ -1113,6 +1238,7 @@ export default function PackShowcaseCard({
         onLayout={handleLayout}
         style={[
           styles.card,
+          headerArt && styles.illustratedCard,
           {
             backgroundColor: palette.fallback,
             borderColor: palette.border,
@@ -1142,13 +1268,16 @@ export default function PackShowcaseCard({
             end={{ x: 0.42, y: 1 }}
             style={StyleSheet.absoluteFill}
           />
-          <PackVectorScenery
-            packId={packId}
-            width={cardSize.width}
-            height={cardSize.height}
-            palette={palette}
-            clocks={clocks}
-          />
+          {clocks && (
+            <PackVectorScenery
+              packId={packId}
+              decorationColor={decorationColor}
+              width={cardSize.width}
+              height={cardSize.height}
+              palette={palette}
+              clocks={clocks}
+            />
+          )}
         </View>
 
         <AmbientParticleLayer
@@ -1162,19 +1291,13 @@ export default function PackShowcaseCard({
         />
 
         <View style={styles.content}>
-          <View style={styles.header}>
+          <View style={[styles.header, headerArt && styles.illustratedHeader]}>
             <View style={styles.titleRow}>
-              <View
-                style={[
-                  styles.iconBubble,
-                  {
-                    backgroundColor: palette.badgeBg,
-                    borderColor: palette.badgeBorder,
-                  },
-                ]}
-              >
-                <HeaderIcon size={16} color={palette.badgeText} weight="bold" />
-              </View>
+              {!headerArt && (
+                <View style={[styles.iconBubble, { backgroundColor: palette.badgeBg, borderColor: palette.badgeBorder }]}>
+                  <HeaderIcon size={16} color={palette.badgeText} weight="bold" />
+                </View>
+              )}
               <Text
                 accessibilityRole="header"
                 style={[styles.title, { color: palette.title }]}
@@ -1195,6 +1318,7 @@ export default function PackShowcaseCard({
                 {count}
               </Text>
             </View>
+            {headerArt}
           </View>
 
           <View style={[styles.divider, { backgroundColor: palette.divider }]} />
@@ -1220,9 +1344,11 @@ export { DEFAULT_HERO_SIZE };
 
 const styles = StyleSheet.create({
   section: {
+    flexGrow: Platform.OS === 'web' ? 1 : 0,
     marginBottom: Platform.OS === 'android' ? 16 : 22,
   },
   card: {
+    flexGrow: Platform.OS === 'web' ? 1 : 0,
     position: 'relative',
     borderRadius: RADIUS.surface,
     ...CONTINUOUS_CURVE,
@@ -1230,6 +1356,14 @@ const styles = StyleSheet.create({
     paddingTop: SPACE.lg,
     paddingBottom: SPACE.sm,
     overflow: 'hidden',
+  },
+  illustratedCard: {
+    paddingTop: 0,
+  },
+  illustratedHeader: {
+    justifyContent: 'flex-start',
+    paddingRight: SPACE.xs,
+    marginBottom: 0,
   },
   backdropClip: {
     ...StyleSheet.absoluteFill,

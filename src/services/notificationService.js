@@ -10,7 +10,9 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getDocFromServer,
   getDocs,
+  getDocsFromServer,
   limit,
   onSnapshot,
   orderBy,
@@ -23,7 +25,7 @@ import {
   writeBatch,
 } from "firebase/firestore";
 
-import { db } from "../config/firebase";
+import { auth, db } from "../config/firebase";
 import {
   DAILY_SUMMARY_DAYS,
   LOCAL_NOTIFICATION_HORIZON_DAYS,
@@ -34,7 +36,7 @@ import {
 } from "../config/notificationTypes";
 import { t, normalizeLanguage } from "../utils/i18n";
 import { buildLessonOccurrences, formatLocalDateKey, timestampToMs } from "../utils/scheduleTime";
-import { getScheduleDisplayName } from "../utils/scheduleDisplay";
+import { formatDurationLabel, getScheduleDisplayName } from "../utils/scheduleDisplay";
 import {
   getDailySummarySettings,
   getHybridSettings,
@@ -103,6 +105,7 @@ const configuredChannelIds = new Map();
 let launchNotificationUrl;
 let launchResponseKey = null;
 let localNotificationQueue = Promise.resolve();
+let pendingUnregistration = null;
 let notificationFeed = null;
 let pendingFeedClears = 0;
 const notificationFeedListeners = new Set();
@@ -113,11 +116,19 @@ const runLocalNotificationOperation = (operation) => {
   return result;
 };
 
+const isCurrentAccount = (userId) => !!auth.currentUser?.emailVerified && userId === auth.currentUser.uid;
+const belongsToCurrentAccount = (data) => {
+  if (!data) return true;
+  if (data.type === NOTIFICATION_TYPES.ACCOUNT_LOGIN || data.type === NOTIFICATION_TYPES.SCHEDULE_ACCESS || data.userId) return isCurrentAccount(data.userId);
+  return true;
+};
+
 if (Notifications?.setNotificationHandler) {
   Notifications.setNotificationHandler({
     handleNotification: async (notification) => {
-      const type = notification.request.content.data?.type;
-      const visible = type !== 'widget_schedule_changed' && type !== 'schedule_sync';
+      const data = notification.request.content.data;
+      const visible = data?.type !== 'widget_schedule_changed' && data?.type !== 'schedule_sync'
+        && data?.type !== 'account_login_sync' && data?.type !== 'schedule_access_sync' && belongsToCurrentAccount(data);
       return {
         shouldShowBanner: visible,
         shouldShowList: visible,
@@ -141,7 +152,7 @@ const boundedText = (value, fallback, maxLength) => {
 };
 
 const isActiveDevice = (device = {}, now = Date.now()) => {
-  if ((device.status || "active") !== "active") return false;
+  if (device.status !== "active") return false;
   const lastSeenAt = timestampToMs(device.lastSeenAt)
     || timestampToMs(device.lastLogin)
     || 0;
@@ -220,14 +231,14 @@ const ensureNativeNotificationPermissions = async ({ request = false } = {}) => 
   }
 };
 
-export const getCurrentDevicePushRegistration = async ({ request = false, devicePushToken } = {}) => {
+export const getCurrentDevicePushRegistration = async ({ request = false, devicePushToken, isCurrent } = {}) => {
   if (Platform.OS === "web" || !Notifications) return null;
 
   const permission = await ensureNativeNotificationPermissions({ request });
   const registration = {
     pushPermissionStatus: permission.status || "unknown",
     pushTokenPlatform: Platform.OS,
-    pushTokenUpdatedAt: nowTimestamp(),
+    pushTokenUpdatedAt: serverTimestamp(),
   };
 
   if (!permission.granted) {
@@ -238,6 +249,11 @@ export const getCurrentDevicePushRegistration = async ({ request = false, device
   }
 
   try {
+    if (pendingUnregistration) {
+      await withTimeout(pendingUnregistration, EXPO_PUSH_TIMEOUT_MS, "push_unregister");
+      devicePushToken = undefined;
+    }
+    if (isCurrent && !isCurrent()) return null;
     const projectId = getExpoProjectId();
     const token = await withTimeout(
       Notifications.getExpoPushTokenAsync({ projectId, devicePushToken }),
@@ -260,21 +276,25 @@ export const getCurrentDevicePushRegistration = async ({ request = false, device
 };
 
 export const syncDevicePushRegistration = async (userId, deviceId, options = {}) => {
-  if (!userId || !deviceId) return null;
+  const user = auth.currentUser;
+  const isCurrent = () => auth.currentUser === user && (options.isCurrent?.() ?? true);
+  if (!isCurrentAccount(userId) || !deviceId || !isCurrent()) return null;
 
   const deviceRef = doc(db, "users", userId, "devices", deviceId);
-  const deviceSnap = await getDoc(deviceRef);
-  if (!deviceSnap.exists() || !isActiveDevice(deviceSnap.data())) {
-    const error = new Error("Cannot register push notifications for an inactive device.");
-    error.code = "device/revoked";
-    throw error;
-  }
-
   const registration = await getCurrentDevicePushRegistration(options);
-  if (!registration) return null;
+  if (!registration || !isCurrent()) return null;
 
-  await updateDoc(deviceRef, registration);
-  return registration;
+  return runTransaction(db, async (transaction) => {
+    const snapshot = await transaction.get(deviceRef);
+    if (!isCurrent()) return null;
+    if (!snapshot.exists() || !isActiveDevice(snapshot.data())) {
+      const error = new Error("Cannot register push notifications for an inactive device.");
+      error.code = "device/revoked";
+      throw error;
+    }
+    transaction.update(deviceRef, registration);
+    return registration;
+  });
 };
 
 // Channels are created up front so each type is listed in the system settings before it first fires.
@@ -316,16 +336,63 @@ const ensureAndroidChannels = async (lang) => {
 
 const getChannelId = (type) => configuredChannelIds.get(type) || NOTIFICATION_TYPE_CONFIG[type]?.channel.id;
 
-const dispatchLocalNotification = (request) => Notifications.scheduleNotificationAsync({
+const dispatchLocalNotification = (request, userId) => Notifications.scheduleNotificationAsync({
   identifier: request.identifier,
   content: {
     ...request.content,
     sound: NOTIFICATION_SOUND,
-    data: { type: request.type, ...request.content.data },
+    data: { type: request.type, ...request.content.data, ...(userId && { userId }) },
   },
   trigger: Platform.OS === "android"
     ? { ...request.trigger, channelId: getChannelId(request.type) }
     : request.trigger,
+});
+
+// The two interval alerts belong to the timer, independent of schedule refreshes.
+export const syncFocusNotifications = (run, lang) => runLocalNotificationOperation(async () => {
+  if (!Notifications) return "unsupported";
+  const cancel = () => cancelNotificationIds(["focus-work", "focus-rest"]);
+  if (!run || run.pausedAt || run.end <= Date.now()) {
+    const results = await Promise.allSettled([cancel(), liveClassModule?.syncFocus?.(null)]);
+    const failure = results.find(result => result.status === "rejected");
+    if (failure) throw failure.reason;
+    return "idle";
+  }
+  await cancel();
+  await ensureAndroidChannels(lang);
+  const permission = await getNotificationPermission();
+  const content = {
+    start: run.start, workEnd: run.workEnd, end: run.end,
+    channel: getChannelId(NOTIFICATION_TYPES.TASK_REMINDER),
+    work: t("study.focus", lang), rest: t("study.rest", lang),
+    finished: t("study.rest_done", lang),
+  };
+  if (liveClassModule?.syncFocus) {
+    // Live Activities can remain available when ordinary alerts are disabled, and vice versa.
+    await liveClassModule.syncFocus(JSON.stringify(content)).catch(error => {
+      console.warn("Focus indicator unavailable", error?.code || error?.message);
+    });
+  }
+  if (permission.status !== "granted") return permission.status;
+  try {
+    for (const [id, time, title] of [
+      ["focus-work", run.workEnd, t("study.work_done", lang)],
+      ["focus-rest", run.end, t("study.rest_done", lang)],
+    ]) {
+      if (time <= Date.now()) continue;
+      await Notifications.scheduleNotificationAsync({
+        identifier: id,
+        content: { title, sound: NOTIFICATION_SOUND, data: { type: "focus", url: "planit://tasks?focus=1" } },
+        trigger: { type: dateTriggerType, date: new Date(time),
+          ...(Platform.OS === "android" && { channelId: content.channel }) },
+      });
+    }
+  } catch (error) {
+    // The foreground fallback handles both intervals if the OS accepted only one.
+    await cancel();
+    throw error;
+  }
+  return permission.status;
 });
 
 const getNotificationResponseUrl = (response) => {
@@ -335,7 +402,9 @@ const getNotificationResponseUrl = (response) => {
   ) {
     return null;
   }
-  const url = response?.notification?.request?.content?.data?.url;
+  const data = response?.notification?.request?.content?.data;
+  if (!belongsToCurrentAccount(data)) return null;
+  const url = data?.url;
   return typeof url === "string" && url.startsWith("planit://") ? url : null;
 };
 
@@ -388,7 +457,7 @@ export const readReminderSync = async () => (await readLocalNotificationState())
 const configureReminderRefresh = async (sync) => {
   if (!Notifications || !requireOptionalNativeModule?.('ExpoBackgroundTask')) return;
   const sub = sync?.subscription;
-  const enabled = !!sub && !sync.removed && (sub.lessons || sub.live || sub.summary);
+  const enabled = !!sub && !sync.removed && (sub.lessons || sub.live || sub.summary || sub.tasks);
   await require('../widgets/widgetPushTask').setReminderRefreshEnabled(enabled);
 };
 
@@ -429,7 +498,15 @@ const cancelNotificationIds = async (ids) => {
   if (failure) throw failure.reason;
 };
 
-export const clearAllLocalNotifications = () => {
+export const clearAllLocalNotifications = ({ unregisterPush = false } = {}) => {
+  launchNotificationUrl = null;
+  // Start before any queued local work so a fast sign-in cannot lose its new token.
+  if (unregisterPush && !pendingUnregistration && !auth.currentUser?.emailVerified
+    && Notifications?.unregisterForNotificationsAsync) {
+    pendingUnregistration = Notifications.unregisterForNotificationsAsync()
+      .catch(error => console.warn("Push unregistration failed", error?.code || error?.name))
+      .finally(() => { pendingUnregistration = null; });
+  }
   pendingFeedClears += 1;
   publishNotificationFeed(emptyNotificationFeed());
   return runLocalNotificationOperation(async () => {
@@ -439,9 +516,11 @@ export const clearAllLocalNotifications = () => {
       if (Notifications) {
         const notificationResults = await Promise.allSettled([
           syncLiveClasses(null),
+          liveClassModule?.syncFocus?.(null),
           configureReminderRefresh(null),
           Notifications.cancelAllScheduledNotificationsAsync(),
           Notifications.dismissAllNotificationsAsync(),
+          Promise.resolve().then(() => Notifications.clearLastNotificationResponse?.()),
         ]);
         notificationResults.forEach((result) => {
           if (result.status === "rejected") failures.push(result.reason);
@@ -479,6 +558,25 @@ const isExpoPushToken = (token) => (
   typeof token === "string"
   && /^(ExponentPushToken|ExpoPushToken)\[[^\]]+\]$/.test(token)
 );
+
+export function buildAccessRequestContent(notification, lang) {
+  const schedule = notification.scheduleName || t("share.open_title", lang);
+  if (notification.decision === "approved") return {
+    title: t("settings.notifications.access_approved", lang),
+    body: t("settings.notifications.access_approved_message", lang, { schedule }),
+  };
+  if (notification.decision === "declined") return {
+    title: t("settings.notifications.access_declined", lang),
+    body: t("settings.notifications.access_declined_message", lang, { code: notification.code.slice(-6) }),
+  };
+  return {
+    title: t("settings.notifications.types.schedule_access.title", lang),
+    body: t("settings.notifications.access_request_message", lang, {
+      name: [notification.displayName, notification.publicId].filter(Boolean).join(" · "),
+      schedule,
+    }),
+  };
+}
 
 const buildAccountLoginContent = (notification = {}, lang = "en") => {
   const deviceName = notification.deviceName || t("settings.device_screen.unknown_device", lang);
@@ -647,15 +745,68 @@ export const buildDailySummaryRequests = (schedule, options = {}) => {
   return requests;
 };
 
+export const buildPlannerRequests = (schedules, options = {}) => {
+  const plan = options.weeklyPlan;
+  if (plan?.options?.remind !== true) return [];
+  const { getStudyBlocks } = require("../utils/weeklyPlanner");
+  const now = getNowMs(options.now);
+  const lang = options.lang || "en";
+  const title = t("weekly_planner.reminder_title", lang);
+  return schedules.filter(schedule => !schedule.isDeleted).flatMap(schedule => getStudyBlocks(schedule, plan)
+    .filter(block => block.start > now + 1000)
+    .map(({ task, start, end }) => {
+      const body = boundedText(task.text, t("tasks.empty_text", lang), 140);
+      const data = { scheduleId: schedule.id, taskId: task.id, title, body, start, end, url: "planit://tasks" };
+      return createLocalRequest(NOTIFICATION_TYPES.TASK_REMINDER,
+        `planned-work-${encodeURIComponent(schedule.id)}-${start}`, new Date(start), { title, body, data });
+    }));
+};
+
+const buildTaskReminderRequests = (schedule, options) => {
+  if (!schedule.tasks?.some(task => task?.reminderMinutes?.length)) return [];
+  const { getTaskDeadline } = require("../utils/taskViewFilter");
+  const { createTaskLessonRefresher } = require("../utils/taskLessonLinking");
+  const { REMINDER_MINUTES } = require("../utils/taskDetails");
+  const refresh = createTaskLessonRefresher(schedule);
+  const now = getNowMs(options.now);
+  const horizon = now + (options.horizonDays ?? LOCAL_NOTIFICATION_HORIZON_DAYS) * DAY_MS;
+  const lang = options.lang || "en";
+  const requests = [];
+  for (const task of schedule.tasks) {
+    if (!task?.id || task.completed || task.isDeleted || !Array.isArray(task.reminderMinutes)) continue;
+    const deadline = getTaskDeadline(refresh(task));
+    for (const minutes of REMINDER_MINUTES) {
+      if (!task.reminderMinutes.includes(minutes)) continue;
+      const fireAt = deadline - minutes * 60000;
+      if (fireAt <= now + 1000 || fireAt > horizon) continue;
+      const title = t("study.deadline", lang, { duration: formatDurationLabel(minutes, lang) });
+      const body = boundedText(task.text, "", 140);
+      const data = { title, body, scheduleId: schedule.id, taskId: task.id, url: "planit://tasks" };
+      requests.push(createLocalRequest(
+        NOTIFICATION_TYPES.TASK_REMINDER,
+        `task-${encodeURIComponent(JSON.stringify([schedule.id, task.id]))}-${fireAt}`,
+        new Date(fireAt), { title, body, data }, options.scheduleName,
+      ));
+    }
+  }
+  return requests;
+};
+
 const buildRequests = (schedules, options, hybrid) => {
   const preferences = options.notificationPreferences;
   const lessons = isNotificationTypeEnabled(preferences, NOTIFICATION_TYPES.LESSON_REMINDER);
   const summary = isNotificationTypeEnabled(preferences, NOTIFICATION_TYPES.DAILY_SUMMARY);
   const requests = [];
+  if (isNotificationTypeEnabled(preferences, NOTIFICATION_TYPES.TASK_REMINDER)) {
+    requests.push(...buildPlannerRequests(options.schedules || schedules, options));
+  }
   for (const item of schedules) {
     const scoped = hybrid.enabled ? { ...options, scheduleName: getScheduleDisplayName(item, options.lang) } : options;
     if (lessons) requests.push(...buildLessonReminderRequests(item, scoped));
     if (summary) requests.push(...buildDailySummaryRequests(item, scoped));
+    if (isNotificationTypeEnabled(preferences, NOTIFICATION_TYPES.TASK_REMINDER)) {
+      requests.push(...buildTaskReminderRequests(item, scoped));
+    }
   }
   return requests
     .sort((left, right) => left.trigger.date - right.trigger.date || left.identifier.localeCompare(right.identifier))
@@ -808,6 +959,7 @@ export const cancelScheduleNotifications = (scheduleId, { isCurrent, removed } =
 export const reconcileScheduleNotifications = (schedule, options = {}) => runLocalNotificationOperation(async () => {
   if (!schedule?.id) return { scheduled: 0, canceled: 0, status: "missing_schedule" };
   if (options.isCurrent && !await options.isCurrent()) return { status: 'stale' };
+  if (options.userId && !isCurrentAccount(options.userId)) return { status: 'stale' };
   const state = Notifications ? await readLocalNotificationState() : null;
   const hybrid = getHybridSettings(options.notificationPreferences);
   const schedules = getNotificationSchedules(schedule, options.schedules || [schedule], options.notificationPreferences);
@@ -855,8 +1007,8 @@ export const reconcileScheduleNotifications = (schedule, options = {}) => runLoc
   const pendingIds = new Set(
     (await getPendingScheduleNotifications(fullQueue ? null : schedule.id)).map(notification => notification.identifier)
   );
-  const deliveryKey = (request) => Platform.OS === "android"
-    ? getChannelId(request.type) + request.key : request.key;
+  const deliveryKey = (request) => (options.userId || "")
+    + (Platform.OS === "android" ? getChannelId(request.type) : "") + request.key;
   const isCurrent = (request) => (
     pendingIds.has(request.identifier) && trackedKeys.get(request.identifier) === deliveryKey(request)
   );
@@ -872,7 +1024,7 @@ export const reconcileScheduleNotifications = (schedule, options = {}) => runLoc
   for (const request of desired) {
     if (!keptIds.has(request.identifier)) {
       try {
-        await dispatchLocalNotification(request);
+        await dispatchLocalNotification(request, options.userId);
         addedIds.push(request.identifier);
       } catch (error) {
         complete = false;
@@ -904,6 +1056,7 @@ export const reconcileScheduleNotifications = (schedule, options = {}) => runLoc
       ...(versions && { versions, allSchedules: hybrid.mode === "all" }),
       settingsVersion: options.settingsVersion || 0,
       lessons: enabled(NOTIFICATION_TYPES.LESSON_REMINDER), summary: enabled(NOTIFICATION_TYPES.DAILY_SUMMARY),
+      tasks: enabled(NOTIFICATION_TYPES.TASK_REMINDER),
       live: !!permission?.granted && liveEnabled,
     },
   } : undefined;
@@ -923,7 +1076,7 @@ export const reconcileScheduleNotifications = (schedule, options = {}) => runLoc
         if (scope) {
           // A slow Firestore acknowledgement can arrive after a switch or sign-out.
           const latest = await readReminderSync();
-          if (latest?.userId !== sync.userId || latest.dirty
+          if (!isCurrentAccount(sync.userId) || latest?.userId !== sync.userId || latest.dirty
             || JSON.stringify(latest.subscription) !== JSON.stringify(sync.subscription)) return;
           return liveClassModule.configureClassPush(scope, schedule.id, sync.lang || "en",
             sync.is24Hour !== false, sync.subscription.live);
@@ -956,11 +1109,10 @@ const sendAccountLoginPushToOtherDevices = async (userId, notification, options 
   }
 
   try {
-    const devicesSnap = await getDocs(devicesCollection(userId));
+    const devicesSnap = await getDocsFromServer(devicesCollection(userId));
     const messages = [];
     const targets = [];
     const seenTokens = new Set();
-    const createdAt = timestampToMs(notification.createdAt);
 
     devicesSnap.docs.forEach((deviceSnap) => {
       if (sourceDeviceId && deviceSnap.id === sourceDeviceId) return;
@@ -971,24 +1123,15 @@ const sendAccountLoginPushToOtherDevices = async (userId, notification, options 
       if (sourceExpoPushToken && token === sourceExpoPushToken) return;
       if (!isExpoPushToken(token) || seenTokens.has(token)) return;
 
-      const content = buildAccountLoginContent(notification, normalizeLanguage(device.language));
       seenTokens.add(token);
       targets.push({ ref: deviceSnap.ref, token });
+      // A visible remote alert bypasses the app when it is closed. Only send a lookup key.
       messages.push({
         to: token,
-        sound: NOTIFICATION_SOUND,
-        priority: "high",
-        interruptionLevel: "time-sensitive",
-        channelId: getChannelId(NOTIFICATION_TYPES.ACCOUNT_LOGIN),
-        title: content.title,
-        body: content.body,
-        data: {
-          type: NOTIFICATION_TYPES.ACCOUNT_LOGIN,
-          notificationId: notification.id,
-          deviceId: notification.deviceId || null,
-          createdAt: createdAt === null ? null : new Date(createdAt).toISOString(),
-          url: ACCOUNT_DEVICES_URL,
-        },
+        contentAvailable: true,
+        priority: device.pushTokenPlatform === "android" ? "high" : "normal",
+        ttl: 3600,
+        data: { type: "account_login_sync", userId, notificationId: notification.id },
       });
     });
 
@@ -1029,6 +1172,51 @@ const sendAccountLoginPushToOtherDevices = async (userId, notification, options 
     return { sent: 0, status: "failed", error };
   }
 };
+
+export async function presentAccountNotification({ userId, notificationId }) {
+  if (!Notifications || typeof notificationId !== "string" || !/^[a-zA-Z0-9]{20}$/.test(notificationId)) return false;
+  await withTimeout(auth.authStateReady(), 5000, "auth");
+  const user = auth.currentUser;
+  if (!isCurrentAccount(userId)) return false;
+
+  const { getDeviceId } = require("../utils/deviceService");
+  const deviceId = await getDeviceId();
+  if (auth.currentUser !== user) return false;
+  const [deviceSnap, notificationSnap] = await withTimeout(Promise.all([
+    getDocFromServer(doc(db, "users", userId, "devices", deviceId)),
+    getDocFromServer(doc(db, "users", userId, "notifications", notificationId)),
+  ]), 10000, "account_notification");
+  const device = deviceSnap.data();
+  const notification = notificationSnap.data();
+  const loginTime = timestampToMs(device?.lastLogin);
+  if (auth.currentUser !== user || !isActiveDevice(device) || !device.expoPushToken || !loginTime) return false;
+  const accessRequest = notification?.type === NOTIFICATION_TYPES.SCHEDULE_ACCESS;
+  if (accessRequest ? !/^[A-Z0-9]{26,32}$/.test(notification.code) : notification?.type !== NOTIFICATION_TYPES.ACCOUNT_LOGIN) return false;
+  if (notification.deviceId === deviceId
+    || notification.readAt || timestampToMs(notification.expiresAt) <= Date.now()
+    || timestampToMs(notification.createdAt) < loginTime) return false;
+
+  const lang = normalizeLanguage(device.language);
+  return runLocalNotificationOperation(async () => {
+    await ensureAndroidChannels(lang);
+    if (auth.currentUser !== user || !user.emailVerified || pendingFeedClears) return false;
+    await dispatchLocalNotification({
+      identifier: accessRequest ? `schedule-access-${notificationId}` : `account-login-${notificationId}`,
+      type: notification.type,
+      content: accessRequest ? {
+        ...buildAccessRequestContent(notification, lang),
+        data: { notificationId, url: notification.decision
+          ? `planit://share/${notification.code}` : `planit://settings/shared/${notification.code}` },
+      } : {
+        ...buildAccountLoginContent(notification, lang),
+        interruptionLevel: "time-sensitive",
+        data: { notificationId, deviceId: notification.deviceId, url: ACCOUNT_DEVICES_URL },
+      },
+      trigger: null,
+    }, userId);
+    return true;
+  });
+}
 
 export async function getUserNotificationContext(userId) {
   if (!userId) return { notificationPreferences: {}, language: "en" };

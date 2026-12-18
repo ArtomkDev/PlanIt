@@ -4,25 +4,24 @@ export const legalMetadata = {
   "navigationTitle": "Privacy Policy",
   "summary": "Privacy at a glance",
   "effectiveDateLabel": "Effective and last updated:",
-  "effectiveDate": "2026-11-07",
-  "effectiveDateDisplay": "November 7, 2026",
-  "version": "2.4"
+  "effectiveDate": "2026-12-18",
+  "effectiveDateDisplay": "December 18, 2026",
+  "version": "2.11"
 };
 
 <div className="summary">
   <strong>{legalMetadata.summary}</strong>
   <ul>
     <li>Guest schedules are kept on the device and are not uploaded to PlanIt's account database. Native
-      analytics, crash reporting, updates, Android advertising, and basic network services may still process technical
+      analytics, crash reporting, updates, mobile advertising, and basic network services may still process technical
       data. Optional web Firebase Analytics remains off until the browser user accepts it; the PlanIt
       website at planitflow.com asks for this choice separately.</li>
     <li>When you use an account, PlanIt uses Firebase to authenticate you and synchronize your schedules,
       settings, devices, notifications, and cloud attachments.</li>
-    <li>AdMob banners are available only on Android. The Android app requests non-personalized ads after
+    <li>On Android and iOS, the free version of PlanIt requests non-personalized ads after
       Google's User Messaging Platform permits the request. Google may still use device or advertising identifiers for purposes such as
       frequency capping, fraud prevention, and aggregated reporting.</li>
-    <li>PlanIt does not request GPS/location permission and does not currently use AI to analyze your content.
-      IP addresses and file metadata may nevertheless reveal an approximate or embedded location.</li>
+    <li>PlanIt does not request GPS access. IP addresses and file metadata can reveal location. Optional AI schedule recognition sends selected content to OpenAI only with separate permission, including in Guest Mode.</li>
     <li>Account deletion is available, but an in-app deletion attempt cannot by itself prove that every
       provider-side object has been erased, and it cannot remotely erase local copies, recipients' copies, or
       data that a provider must retain temporarily. See the detailed
@@ -74,11 +73,17 @@ export const legalMetadata = {
 
   <dl>
     <dt>Account and authentication data</dt>
-    <dd>Email address, display name, Firebase user ID, email-verification status, sign-in provider and provider
+    <dd>Email address, display name, optional profile photo, Firebase user ID, email-verification status, sign-in provider and provider
       identifiers, authentication/session tokens, and account-security events. If you use email/password
       sign-in, Firebase Authentication handles the password; PlanIt does not have normal access to your
       plaintext password. Google or Apple may provide a name and email address that you authorize, including an
-      Apple private-relay address.</dd>
+      Apple private-relay address. Google may also provide a profile photo, which PlanIt uses only after you
+      confirm it. A Cloud Function re-encodes a photo you choose without its metadata and sends it to OpenAI for
+      a content check before publishing it in Firebase Storage under a tokenized download URL. We keep it until
+      you remove or replace it, we remove it, or you delete the account. To limit abuse, we count photo changes
+      and reports per day. When you report a photo, we store a pseudonymous key for you and the report count
+      with that photo. The photo owner does not see who reported it. After several reports the photo is hidden
+      until we review it, and we can then restore or remove it.</dd>
 
     <dt>Schedules, tasks, and settings</dt>
     <dd>Schedule names and structure; subjects; dates and times; rooms and buildings; teacher names, email
@@ -87,11 +92,12 @@ export const legalMetadata = {
       and other preferences; synchronization versions, timestamps, and deletion markers.</dd>
 
     <dt>Files and attachments</dt>
-    <dd>Photos and documents you select, their contents, file names, MIME types, sizes, storage paths,
+    <dd>Photos, videos, audio files and documents you select, their contents, file names, MIME types, sizes, storage paths,
       tokenized download URLs, upload timestamps, preview information, compression information, and local cache
       records. Some processed images are re-encoded and marked as having metadata removed, but this is not
       guaranteed for every image or document. Originals may contain EXIF, author, document-history, or location
-      metadata.</dd>
+      metadata. To enforce the storage allowance, we temporarily keep a digest of the upload path, file size
+      and grant expiry. Grants expire within ten minutes. We remove them on release or during later upload requests.</dd>
 
     <dt>Device, session, and security data</dt>
     <dd>A pseudonymous device key derived from your user ID and device/browser characteristics; device name,
@@ -106,10 +112,11 @@ export const legalMetadata = {
       through Expo Push Services.</dd>
 
     <dt>Shared-schedule data</dt>
-    <dd>Share code, owner ID, optional owner name, schedule name, selected schedule fields, creation time,
+    <dd>Share code, owner ID, optional owner name and profile photo, schedule name, selected schedule fields, creation time,
       chosen expiry time, and active status. Depending on your sharing selections, a shared schedule may include
       teachers' contact details, links, notes, rooms, buildings, and reminder settings. PlanIt sanitizes the
-      shared copy and does not intentionally include tasks or cloud attachments in that copy.</dd>
+      shared copy and does not intentionally include tasks or cloud attachments in that copy. When you follow a
+      schedule or ask for access, its owner sees your name, public ID and profile photo.</dd>
 
     <dt>Usage, advertising, and diagnostic data</dt>
     <dd>App instance and installation identifiers, screen names, app version, device and operating-system
@@ -138,12 +145,16 @@ export const legalMetadata = {
   </dl>
 
   <div className="notice">
-    <strong>No active GPS collection or AI analysis.</strong>
-    <p>PlanIt does not request precise-location permission and does not currently use artificial-intelligence
-      services to analyze user content or make decisions about users. IP-derived coarse location, text you
-      enter, links, and metadata inside files can still reveal location or other sensitive information. Do not
-      upload sensitive data unless it is necessary and you are authorized to do so.</p>
+    <strong>Optional AI schedule recognition for adults</strong>
+    <p>On-device reading keeps the file on your device. Cloud recognition sends only selected files or a cropped image after you agree for that request. The picker can reuse up to three results in memory until you close it. Photos, PDFs and Word files may contain names, locations, metadata or other personal information. Remove student names, grades, sensitive information and anything you do not have permission to share. PlanIt does not request precise location. File metadata, IP addresses, text and links may reveal location. Check the draft before saving. Manual entry works without AI.</p>
   </div>
+  <p>To provide Orbit we keep access status, dates, trial use and a record of the first free plan (including a random request identifier for retries) in your private account record until account deletion. The device caches access for up to 24 hours. We retain the last 20 access changes and the most recent unresolved purchase verification error in that record for support. We periodically check subscription status with RevenueCat. To prevent duplicate payments, we record a random web checkout ID and an expiry time in the same account record. We clear these values when we receive confirmation of payment or checkout cancellation. Otherwise, they may remain until the next checkout or account deletion.</p>
+  <p>With account sync, Firebase also stores weekly plans, task IDs, time blocks, availability, busy periods, checklists, tags, priorities, time estimates, time spent, completion times, recurring tasks and design presets. Focus settings and timer state sync with the account, including up to 1,000 recent work intervals with timestamps and task and subject IDs. For older intervals we keep up to 128 time totals grouped by schedule, subject and week, without task IDs or exact times. As the archive fills, older totals may be combined across weeks or subjects within one schedule or removed. PlanIt uses these records for statistics and reminders. Notifications, widgets and Live Activities can show information on the lock screen. When you choose to export a plan or save a calendar event, the receiving app gets the event details. Its own privacy and retention settings apply.</p>
+  <p>When you view a subscription offer in the app or on the web, RevenueCat processes a random ID linked to your account, technical request data and purchase information to show prices, verify access and restore purchases. PlanIt does not receive the full card number or security code. We remove the ID link on account deletion. RevenueCat, Paddle and the app stores may retain separate purchase records under their policies and legal obligations.</p>
+  <p>With separate consent from an adult for each request, the AI assistant for tasks and classes sends the entered text, the current date, the class names of the selected schedules and a description of attached files through Firebase to OpenAI for content checks and draft generation. You can decline before sending. PlanIt keeps no server copy of the command or drafts. Confirmed tasks and class changes follow schedule sync settings. The App Check and OpenAI retention practices below apply. Consent, report and technical records without the submitted content become eligible for automatic deletion after 48 hours, and pseudonymous account counters after 8 days from the last request.</p>
+  <p>Files attached in the assistant are read on your device. For each file, the assistant sends only its name, type, size, page count or duration and up to 1,500 characters of text read from it, with links, email addresses and phone numbers removed. You can edit or remove that text before sending. The files themselves, speech in recordings, teachers, rooms, times, notes and tasks are not sent to OpenAI. Attached files stay on your device until you save them to a task or class or remove them; saved files follow your file storage settings. A file you turn into a new schedule goes through schedule recognition under its own terms. On Android, PlanIt uses the microphone only while you dictate. Your keyboard, browser or speech service may process dictation on its own servers. PlanIt does not store recordings. In the demo, Firebase processes the command without sending it to OpenAI.</p>
+  <p>For AI features, PlanIt records the date and time you confirm that you are 18 or older and each time you withdraw that confirmation. You can withdraw it and view the history in account settings. The history stays on this device, separately for each account, until you clear local app or browser data or delete the account on this device. For guests, it lasts only for the current session. Each time you choose to send content to OpenAI, you give permission for that request only.</p>
+  <p>Unfinished drafts, up to ten recent commands, subject shortcuts and references for undo are stored by account and schedule on this device. Background photos also remain on the device. These records remain until you remove them, clear local data or delete the account on this device. The administrator can review the category and time of a reported response and technical usage data. We may retain aggregate request counts, token totals and costs without user identifiers for budgeting.</p>
 </section>
 
 <section id="sources">
@@ -155,7 +166,7 @@ export const legalMetadata = {
       status, app activity, crash information, public IP address, and local storage.</li>
     <li><strong>From sign-in providers:</strong> Google or Apple account information and authentication tokens
       you authorize them to provide.</li>
-    <li><strong>From service providers:</strong> authentication status, analytics, ad delivery and reporting,
+    <li><strong>From service providers:</strong> authentication status, subscription and payment status, analytics, ad delivery and reporting,
       crash reports, hosting logs, update status, and push-delivery results.</li>
     <li><strong>From another user:</strong> data about you that another user lawfully enters into a schedule or
       includes in a shared schedule. For example, a user may enter a teacher's name or contact details.</li>
@@ -168,8 +179,7 @@ export const legalMetadata = {
     vary by feature and jurisdiction.</p>
   <dl>
     <dt>Provide the Service and perform our contract</dt>
-    <dd>Authenticate accounts; save, synchronize, display, import, and share schedules; store attachments;
-      manage devices; deliver requested notifications; provide support; and maintain your settings.</dd>
+    <dd>We authenticate accounts and manage devices. We save, synchronize, display, import and share schedules, store attachments, deliver requested notifications, provide support and maintain your settings. We also show prices and verify Orbit access.</dd>
 
     <dt>Our legitimate interests</dt>
     <dd>Secure accounts and infrastructure; record login IP and device information; prevent fraud and abuse;
@@ -178,7 +188,7 @@ export const legalMetadata = {
       expectations.</dd>
 
     <dt>Consent</dt>
-    <dd>Use permission-controlled features such as notifications, camera, and photo access, and process
+    <dd>Use permission-controlled features such as notifications, camera, microphone, and photo access, and process
       non-essential device technologies where applicable law requires consent. You can withdraw operating-system
       permissions in device settings. Withdrawal does not affect earlier lawful processing, but the related
       feature may stop working.</dd>
@@ -186,6 +196,8 @@ export const legalMetadata = {
     <dt>Legal obligations and vital interests</dt>
     <dd>Comply with binding law, lawful requests, tax or recordkeeping duties if they arise, and protect users or
       others from a serious threat where the law permits.</dd>
+    <dt>Optional recognition</dt>
+    <dd>We rely on your separate consent for recognition and content checks. You can decline or cancel before sending and decline any future request. Withdrawal does not affect past processing. We use our legitimate interest in preventing abuse for request limits, verification, consent records and safety reports.</dd>
   </dl>
   <p>If required information is not provided, account, synchronization, attachment, security, or notification
     features may be unavailable. Optional content fields can generally be left blank.</p>
@@ -200,7 +212,7 @@ export const legalMetadata = {
     preferences, scheduled-notification records, widget snapshots, and cached attachments in app files,
     AsyncStorage, browser local storage, or IndexedDB. Other apps, browser profiles, operating-system backups,
     or anyone with access to an unlocked or compromised device may be able to access local data.</p>
-  <p>Guest Mode does not disable Android advertising, native Firebase Analytics, Firebase Crashlytics, EAS
+  <p>Guest Mode does not disable mobile advertising, native Firebase Analytics, Firebase Crashlytics, EAS
     Updates, hosting logs, or basic network processing. On the web, Firebase Analytics is not initialized
     unless the browser user has accepted analytics through PlanIt's cookie controls. Some services generate
     installation or device identifiers even without a PlanIt account.</p>
@@ -225,6 +237,12 @@ export const legalMetadata = {
   <p>We disclose data only as needed for the purposes described here. Depending on the service and context, a
     provider may act as our processor/service provider or as an independent controller.</p>
   <dl>
+    <dt>Subscriptions and payments</dt>
+    <dd>Apple or Google handles mobile store payments. Paddle is the seller on the web. You enter your email and billing details at checkout. PlanIt does not prefill your account email. Paddle processes these details, your IP address and device information to calculate taxes, collect payment, prevent fraud and send receipts. Paddle and RevenueCat exchange purchase data to link your subscription to your Orbit access. See the <a href="https://www.paddle.com/legal/privacy" target="_blank" rel="noopener noreferrer">Paddle Privacy Policy</a> and the <a href="https://www.revenuecat.com/privacy" target="_blank" rel="noopener noreferrer">RevenueCat Privacy Policy</a>.</dd>
+
+    <dt>AI recognition and security</dt>
+    <dd>Google Cloud processes the upload through a Firebase function in Belgium. Firebase App Check uses device or browser signals through Apple DeviceCheck, Google Play Integrity or reCAPTCHA Enterprise. OpenAI receives processed page images or extracted content for moderation and schedule extraction. We do not send account credentials to OpenAI. Data may be processed outside your country, including in the US. See <a href="https://developers.openai.com/api/docs/guides/your-data" target="_blank" rel="noopener noreferrer">OpenAI API data controls</a>.</dd>
+
     <dt>Google Firebase and Google Cloud</dt>
     <dd>Firebase Authentication, Cloud Firestore, Cloud Storage, Firebase Analytics, Firebase Crashlytics, and
       Firebase Hosting provide authentication, cloud storage/sync, diagnostics, analytics, and hosting. Data
@@ -236,7 +254,7 @@ export const legalMetadata = {
         rel="noopener noreferrer">Google's Privacy Policy</a>.</dd>
 
     <dt>Google Mobile Ads (AdMob) and Google Play services</dt>
-    <dd>The Android app uses AdMob to request non-personalized banner ads. Before an ad request, Google's User
+    <dd>On Android and iOS, PlanIt uses AdMob to request non-personalized banner ads. Before an ad request, Google's User
       Messaging Platform refreshes applicable privacy requirements and presents a Google-rendered message when
       required. Google and participating ad technology providers may receive IP address, device/app
       identifiers, ad interactions, coarse location, and technical data for ad delivery, frequency capping,
@@ -275,21 +293,26 @@ export const legalMetadata = {
       complete a merger, transfer, or reorganization with appropriate notice and safeguards.</dd>
   </dl>
   <p>We do not exchange personal information for money. Advertising SDK disclosures may nevertheless be treated
-    as a “sale,” “sharing,” or targeted-advertising activity under some laws; the Android app requests
+    as a “sale,” “sharing,” or targeted-advertising activity under some laws; the Android and iOS apps request
     non-personalized ads and does not use PlanIt schedule content to personalize ads.</p>
 </section>
 
 <section id="ads">
   <h2>8. Advertising, analytics, and diagnostics</h2>
   <h3>Non-personalized advertising</h3>
-  <p>PlanIt requests non-personalized banner ads only on Android. Such ads are contextual rather than
+  <p>PlanIt requests non-personalized banner ads on Android and iOS. Such ads are contextual rather than
     based on past behavior, but Google states that cookies or mobile advertising identifiers may still be used
     for frequency capping and aggregated reporting, and IP-derived coarse location may affect ad delivery.
     Device and regional privacy signals may further limit processing.</p>
-  <p>A non-personalized-ad request is not itself a consent mechanism. On each Android app launch, PlanIt asks
+  <p>On iOS, PlanIt does not request tracking permission or access to the advertising identifier (IDFA).
+    PlanIt asks Google to restrict data processing for all iOS ad requests.
+    Apple’s SKAdNetwork can attribute app installs to ads without the IDFA. Google may process crash and
+    performance data. PlanIt does not send schedules or tasks to AdMob. To report an ad, go to Settings
+    and select <strong>Report an inappropriate ad</strong>.</p>
+  <p>A non-personalized-ad request is not itself a consent mechanism. On each launch with ads enabled on Android or iOS, PlanIt asks
     Google's User Messaging Platform to refresh the applicable advertising privacy requirements and to present
     a Google-rendered message when required. The Mobile Ads SDK and banner request remain disabled unless the
-    platform reports that ads may be requested. App measurement is delayed until that process is complete.</p>
+    platform reports that ads may be requested. AdMob measurement is delayed until that process is complete.</p>
   <p>When Google requires an ongoing privacy-options entry point, PlanIt displays an
     <strong>Advertising privacy</strong> row in Settings so the user can reopen Google's form and change the
     available choices. A privacy choice does not block PlanIt's core schedule features; it may instead prevent
@@ -324,6 +347,7 @@ export const legalMetadata = {
   <p>We keep personal data only for as long as reasonably necessary for the stated purpose, subject to the
     following criteria:</p>
   <ul>
+    <li><strong>Recognition:</strong> PlanIt processes uploads in memory and keeps no server copy of files or AI drafts. Temporary device copies may remain after interruptions. Confirmed schedules follow normal guest or account storage rules. OpenAI may retain abuse logs for up to 30 days or longer for safety or legal reasons. We mark pseudonymous account, installation and network counters, confirmation of adulthood and consent, token counts, estimated processing costs and report flags for deletion after 48 hours from the request or last counter update. Actual deletion can take longer. Reports do not include the file or draft.</li>
     <li><strong>Account and synchronized content:</strong> generally while the account exists, until you delete
       particular content, or until a verified deletion request is completed.</li>
     <li><strong>Deletion-prevention marker:</strong> after an in-app deletion request, we retain the deleted

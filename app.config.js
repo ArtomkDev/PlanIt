@@ -3,8 +3,10 @@ import path from 'node:path';
 import pkg from './package.json';
 import nativeEnglish from './src/locales/native/en.json';
 import { getAndroidVersionCode } from './src/config/appVersion.cjs';
-import { FIREBASE_PRODUCTION_PROJECT_ID } from './src/config/firebaseProjects.cjs';
+import { FIREBASE_DEVELOPMENT_PROJECT_ID, FIREBASE_PRODUCTION_PROJECT_ID } from './src/config/firebaseProjects.cjs';
 import { WEB_APP_URL } from './src/config/website.cjs';
+import { GOOGLE_DEMO_APP_IDS, isProductionAppId, isIosAdMobPair } from './src/config/adMob.cjs';
+import skAdNetworkIds from './src/config/skAdNetworkIds.cjs';
 import { APP_ICONS } from './src/config/appIcons.cjs';
 
 const versionCode = getAndroidVersionCode(pkg.version);
@@ -12,13 +14,6 @@ const versionCode = getAndroidVersionCode(pkg.version);
 const forceTestAds = process.env.EXPO_PUBLIC_FORCE_TEST_ADS === 'true';
 const activeBuildPlatform =
   process.env.EAS_BUILD_PLATFORM || process.env.PLANIT_BUILD_PLATFORM;
-const googleDemoPublisherPrefix = 'ca-app-pub-3940256099942544';
-const appIdPattern = /^ca-app-pub-\d{16}~\d{10}$/;
-const googleDemoAppIds = {
-  android: 'ca-app-pub-3940256099942544~3347511713',
-  ios: 'ca-app-pub-3940256099942544~1458002511',
-};
-
 const normalizeHost = (value) => (value || '')
   .trim()
   .replace(/^https?:\/\//, '')
@@ -113,16 +108,9 @@ const shareLinkIntentFilters = [{
 }];
 
 const androidIconBackgroundColor = "#100F12";
-const iosAdsEnabled = false;
 const resolveAdMobAppId = (platform, configuredId) => {
-  if (platform === 'ios' && !iosAdsEnabled) return undefined;
-  if (forceTestAds) return googleDemoAppIds[platform];
-  if (
-    appIdPattern.test(configuredId || '') &&
-    !configuredId.startsWith(googleDemoPublisherPrefix)
-  ) {
-    return configuredId;
-  }
+  if (forceTestAds) return GOOGLE_DEMO_APP_IDS[platform];
+  if (isProductionAppId(configuredId)) return configuredId;
 
   if (activeBuildPlatform === platform) {
     throw new Error(
@@ -130,9 +118,8 @@ const resolveAdMobAppId = (platform, configuredId) => {
     );
   }
 
-  // Expo evaluates both platform configs even for many single-platform tasks.
-  // Leave an untargeted platform empty, but fail above when it is actually built.
-  return '';
+  // Expo also evaluates the other platform during single-platform commands.
+  return GOOGLE_DEMO_APP_IDS[platform];
 };
 
 const androidAdMobAppId = resolveAdMobAppId(
@@ -143,6 +130,15 @@ const iosAdMobAppId = resolveAdMobAppId(
   'ios',
   process.env.EXPO_PUBLIC_ADMOB_IOS_APP_ID,
 );
+
+if (activeBuildPlatform === 'ios' && !forceTestAds && !isIosAdMobPair(
+  iosAdMobAppId,
+  process.env.EXPO_PUBLIC_ADMOB_IOS_BANNER_ID,
+  process.env.EXPO_PUBLIC_ADMOB_ANDROID_APP_ID,
+  process.env.EXPO_PUBLIC_ADMOB_ANDROID_BANNER_ID,
+)) {
+  throw new Error('Set production AdMob iOS app and banner IDs from the same publisher, distinct from Android.');
+}
 
 export default {
   expo: {
@@ -172,6 +168,7 @@ export default {
       buildNumber: process.env.PLANIT_IOS_BUILD_NUMBER,
       appleTeamId: process.env.APPLE_TEAM_ID,
       entitlements: {
+        'com.apple.developer.devicecheck.appattest-environment': 'production',
         "com.apple.developer.usernotifications.time-sensitive": true,
         "com.apple.security.application-groups": [`group.${iosBundleIdentifier}.widgets`],
       },
@@ -196,10 +193,12 @@ export default {
         ],
       },
       associatedDomains: [
+        `webcredentials:${firebaseProjectId === FIREBASE_DEVELOPMENT_PROJECT_ID ? 'planitflow-dev.firebaseapp.com' : shareLinkHost}`,
         ...(firebaseAuthLinkHost ? [`applinks:${firebaseAuthLinkHost}`] : []),
         `applinks:${shareLinkHost}`,
       ],
       infoPlist: {
+        NSSpeechRecognitionUsageDescription: nativeEnglish.ios.NSSpeechRecognitionUsageDescription,
         NSSupportsLiveActivities: true,
         CFBundleAllowMixedLocalizations: true,
         ITSAppUsesNonExemptEncryption: false,
@@ -210,6 +209,8 @@ export default {
     },
     android: {
       package: "com.artomk.planit",
+      // The microphone is used only while the user dictates to the AI assistant.
+      permissions: ["com.android.vending.BILLING", "android.permission.RECORD_AUDIO"],
       versionCode: versionCode,
       googleServicesFile: androidGoogleServicesFile,
       intentFilters: [
@@ -219,7 +220,8 @@ export default {
       // Attachments are photos only, and overlays are needed only by the debug
       // dev client, whose own manifest keeps SYSTEM_ALERT_WINDOW.
       blockedPermissions: [
-        "android.permission.RECORD_AUDIO",
+        "android.permission.READ_MEDIA_IMAGES",
+        "android.permission.READ_MEDIA_VIDEO",
         "android.permission.SYSTEM_ALERT_WINDOW",
       ],
       adaptiveIcon: {
@@ -269,7 +271,8 @@ export default {
             "forceStaticLinking": [
               "RNFBApp",
               "RNFBAnalytics",
-              "RNFBCrashlytics"
+              "RNFBCrashlytics",
+              "RNGoogleMobileAds"
             ]
           },
           "android": {
@@ -280,7 +283,11 @@ export default {
         }
       ],
       "expo-localization",
-      ["expo-notifications", { sounds: ["./assets/sounds/planit.wav"], enableBackgroundRemoteNotifications: true }],
+      ["expo-notifications", {
+        icon: "./assets/app-icons/sunset-monochrome.png",
+        sounds: ["./assets/sounds/planit.wav"],
+        enableBackgroundRemoteNotifications: true,
+      }],
       "expo-background-task",
       ["expo-navigation-bar", { "enforceContrast": false }],
       "expo-status-bar",
@@ -290,7 +297,7 @@ export default {
         {
           "photosPermission": nativeEnglish.ios.NSPhotoLibraryUsageDescription,
           "cameraPermission": nativeEnglish.ios.NSCameraUsageDescription,
-          "microphonePermission": false
+          "microphonePermission": nativeEnglish.ios.NSMicrophoneUsageDescription
         }
       ],
       "expo-document-picker",
@@ -300,17 +307,17 @@ export default {
       "@bacons/apple-targets",
       "./plugins/withClassActivity",
       "@react-native-community/datetimepicker",
-      ...(activeBuildPlatform === 'ios' && !iosAdsEnabled
-        ? []
-        : [[
-          "react-native-google-mobile-ads",
-          {
-            "androidAppId": androidAdMobAppId,
-            ...(iosAdsEnabled ? { "iosAppId": iosAdMobAppId } : {}),
-            "delayAppMeasurementInit": true
-          }
-        ]]),
+      [
+        "react-native-google-mobile-ads",
+        {
+          "androidAppId": androidAdMobAppId,
+          "iosAppId": iosAdMobAppId,
+          "delayAppMeasurementInit": true,
+          "skAdNetworkItems": skAdNetworkIds
+        }
+      ],
       "@react-native-firebase/app",
+      "@react-native-firebase/app-check",
       [
         "@react-native-firebase/analytics",
         {
@@ -355,7 +362,7 @@ export default {
       "./plugins/withWidgetUpdateScheduler",
       "./plugins/withRestoreCredentials",
       "./plugins/withAndroidPlayCompliance",
-      ["./plugins/withIosAppStoreCompliance", { "stripAdMobKeys": !iosAdsEnabled }]
+      "./plugins/withIosAppStoreCompliance"
     ]
   }
 };

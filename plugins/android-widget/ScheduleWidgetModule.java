@@ -18,6 +18,16 @@ public class ScheduleWidgetModule extends ReactContextBaseJavaModule {
     }
 
     @ReactMethod
+    public void syncFocus(String plan, Promise promise) {
+        try {
+            FocusReceiver.sync(getReactApplicationContext(), plan);
+            promise.resolve(null);
+        } catch (Exception error) {
+            promise.reject("FOCUS_SYNC_FAILED", error);
+        }
+    }
+
+    @ReactMethod
     public void syncLiveClasses(String plan, Promise promise) {
         try {
             LiveClassReceiver.sync(getReactApplicationContext(), plan);

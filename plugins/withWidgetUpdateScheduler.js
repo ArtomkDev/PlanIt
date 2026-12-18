@@ -389,6 +389,10 @@ const withWidgetUpdateScheduler = (config) => {
       if (!receiver) {
         throw new Error('Unable to find ScheduleWidget receiver in AndroidManifest.xml');
       }
+      const focusReceiver = `${packageName}.widget.FocusReceiver`;
+      if (!application.receiver.some((entry) => entry.$?.['android:name'] === focusReceiver)) {
+        application.receiver.push({ $: { 'android:name': focusReceiver, 'android:exported': 'false' } });
+      }
       const liveReceiver = `${packageName}.widget.LiveClassReceiver`;
       if (!application.receiver.some((entry) => entry.$?.['android:name'] === liveReceiver)) {
         application.receiver.push({
@@ -447,7 +451,7 @@ const withWidgetUpdateScheduler = (config) => {
     fs.writeFileSync(path.join(sourceDir, 'WidgetUpdateSchedulerModule.java'), moduleSource(packageName));
     fs.writeFileSync(path.join(sourceDir, 'WidgetUpdateSchedulerPackage.java'), packageSource(packageName));
     const widgetSourceDir = path.join(__dirname, 'android-widget');
-    for (const file of ['LiveClassReceiver.java', 'ScheduleWidgetModule.java', 'ScheduleWidgetRenderer.java', 'ScheduleWidgetListService.java', 'ScheduleWidgetSyncWorker.java']) {
+    for (const file of ['FocusReceiver.java', 'LiveClassReceiver.java', 'ScheduleWidgetModule.java', 'ScheduleWidgetRenderer.java', 'ScheduleWidgetListService.java', 'ScheduleWidgetSyncWorker.java']) {
       const source = fs.readFileSync(path.join(widgetSourceDir, file), 'utf8')
         .replaceAll('__PACKAGE__', packageName);
       fs.writeFileSync(path.join(sourceDir, file), source);

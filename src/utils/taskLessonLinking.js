@@ -340,11 +340,14 @@ const buildDayOccurrences = (schedule, date) => (
   })
 );
 
-const matchesOccurrencePosition = (ref, occurrence) => (
-  (!ref.weekKey || occurrence.weekKey === ref.weekKey)
-  && (ref.dayIndex === undefined || occurrence.dayIndex === ref.dayIndex)
-  && (ref.seriesId || !ref.subjectId || occurrence.subjectId === ref.subjectId)
-);
+const matchesOccurrencePosition = (ref, occurrence) => {
+  if (ref.dayIndex !== undefined && occurrence.dayIndex !== ref.dayIndex) return false;
+  // Moving the cycle start can change the week number for the same series on the same date.
+  if (ref.seriesId) return occurrence.seriesId === ref.seriesId;
+  return occurrence.lessonIndex === ref.lessonIndex
+    && (!ref.weekKey || occurrence.weekKey === ref.weekKey)
+    && (!ref.subjectId || occurrence.subjectId === ref.subjectId);
+};
 
 export const resolveOccurrenceFromLessonRef = (schedule, lessonRef) => {
   const ref = getOccurrenceRef(schedule, lessonRef);
@@ -352,10 +355,7 @@ export const resolveOccurrenceFromLessonRef = (schedule, lessonRef) => {
   const date = parseLocalDate(ref.date);
   if (!date) return null;
 
-  return buildDayOccurrences(schedule, date).find(occurrence => (
-    (ref.seriesId ? occurrence.seriesId === ref.seriesId : occurrence.lessonIndex === ref.lessonIndex)
-    && matchesOccurrencePosition(ref, occurrence)
-  )) || null;
+  return buildDayOccurrences(schedule, date).find(occurrence => matchesOccurrencePosition(ref, occurrence)) || null;
 };
 
 export const createLessonRefResolver = (schedule) => {
@@ -556,6 +556,18 @@ export const findNextLessonGroupOccurrence = (schedule, lessonGroup, fromInput =
     maxOccurrences: 1,
   })[0] || null
 );
+
+export const findAutoLessonGroupOccurrence = (schedule, lessonGroup, now = new Date()) => {
+  if (!schedule?.id || !lessonGroup?.subjectId) return null;
+  if (getTaskAutoLinkMode(schedule) === TASK_AUTO_LINK_MODES.SELECTED) {
+    const today = listLessonGroupOccurrences(schedule, lessonGroup, {
+      date: now,
+      maxOccurrences: Number.POSITIVE_INFINITY,
+    });
+    if (today.length) return today.find(item => (item.endAt || item.startAt) >= now) || today[0];
+  }
+  return findNextLessonGroupOccurrence(schedule, lessonGroup, now);
+};
 
 export const findNextSameLessonOccurrence = (
   schedule,

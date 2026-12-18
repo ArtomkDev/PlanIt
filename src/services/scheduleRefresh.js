@@ -11,7 +11,7 @@ let refreshQueue = Promise.resolve();
 
 function needsRefresh(previous, signal) {
   const sub = previous.subscription;
-  if (!signal) return sub.lessons || sub.live || sub.summary;
+  if (!signal) return sub.lessons || sub.live || sub.summary || sub.tasks;
   if (signal.settingsVersion > sub.settingsVersion) return true;
   const id = signal.scheduleId;
   if (!id) return false;
@@ -34,9 +34,9 @@ async function reminderPlan(user, signal) {
   const settings = await withBackgroundTimeout(getGlobalSettingsFromServer(user.uid));
   if (settings.version < Math.max(sub.settingsVersion, local.global?.version || 0)) return;
   const hybrid = getHybridSettings(settings.notificationPreferences);
-  const drafts = getNotificationSchedules(draft, local.schedules, settings.notificationPreferences);
+  const drafts = getNotificationSchedules(draft, local.schedules, settings.notificationPreferences, settings.weeklyPlan);
   if (drafts.some(isSyncEntityDirty)) return;
-  const ids = getNotificationScheduleIds(id, hybrid);
+  const ids = getNotificationScheduleIds(id, hybrid, settings.weeklyPlan);
   const isCurrent = async () => {
     const latest = await readReminderSync();
     return auth.currentUser === user && AppState.currentState !== 'active'
@@ -79,7 +79,7 @@ async function refreshReminders(plan) {
   }
   // Keep the device's subscription ID if its active schedule was deleted remotely.
   const result = await reconcileScheduleNotifications(active || { id }, {
-    schedules, userId: previous.userId, settingsVersion: settings.version, isCurrent,
+    schedules, weeklyPlan: settings.weeklyPlan, userId: previous.userId, settingsVersion: settings.version, isCurrent,
     lang: previous.lang, is24Hour: previous.is24Hour, notificationPreferences: settings.notificationPreferences,
     missingVersions: Object.fromEntries(localVersions), remoteOnlyIds,
   });

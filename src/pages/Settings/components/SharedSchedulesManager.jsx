@@ -123,7 +123,7 @@ const formatRemaining = (expiresAt, now, lang) => {
 
 export default function SharedSchedulesManager({ navigation, selectedCode, detailContent }) {
   const clock = useTimeFormat();
-  const { user, lang } = useScheduleData();
+  const { user, lang, schedules = [] } = useScheduleData();
   const userId = user?.uid;
   const { split } = useSettingsPresentation();
   const { colors } = useAppTheme();
@@ -208,7 +208,8 @@ export default function SharedSchedulesManager({ navigation, selectedCode, detai
   const activeItems = items.filter(item => getSharedScheduleStatus(item, now) === 'active');
   const pageCount = Math.max(1, Math.ceil(activeItems.length / PAGE_SIZE));
   const currentPage = Math.min(page, pageCount - 1);
-  const visibleItems = activeItems.slice(currentPage * PAGE_SIZE, (currentPage + 1) * PAGE_SIZE);
+  const visibleItems = activeItems.slice(currentPage * PAGE_SIZE, (currentPage + 1) * PAGE_SIZE)
+    .map(item => item.live ? { ...item, scheduleName: schedules.find(source => source.id === item.scheduleId)?.name } : item);
   const loading = !current || result.loading;
   const dateLabel = value => {
     const timestamp = getSharedScheduleTimestamp(value);
@@ -268,8 +269,8 @@ export default function SharedSchedulesManager({ navigation, selectedCode, detai
                     </View>
                     {!detailContent && <Text accessibilityRole="cell" numberOfLines={1} selectable style={[styles.rowCode, styles.codeCell, { color: colors.textColor }]}>{item.id}</Text>}
                     <View accessibilityRole="cell" style={styles.expiresCell}>
-                      <Text style={[styles.rowText, { color: colors.textColor }]}>{dateLabel(item.expiresAt)}</Text>
-                      <Text style={[styles.rowHint, { color: colors.accentTextColor }]}>{formatRemaining(item.expiresAt, now, lang)}</Text>
+                      {!item.live && <Text style={[styles.rowText, { color: colors.textColor }]}>{dateLabel(item.expiresAt)}</Text>}
+                      <Text style={[styles.rowHint, { color: colors.accentTextColor }]}>{item.live ? t('share.live_tab', lang) : formatRemaining(item.expiresAt, now, lang)}</Text>
                     </View>
                   </Pressable>
                   <View style={[styles.actionCell, { backgroundColor: selected ? colors.accentColor + '18' : colors.backgroundColor2 }]}>
@@ -288,12 +289,12 @@ export default function SharedSchedulesManager({ navigation, selectedCode, detai
               <View style={styles.cardHeader}>
                 <Text style={[styles.name, { color: colors.textColor }]} numberOfLines={2}>{name}</Text>
                 <View style={[styles.badge, { backgroundColor: colors.accentColor + '18' }]}>
-                  <Text style={[styles.status, { color: colors.accentTextColor }]}>{formatRemaining(item.expiresAt, now, lang)}</Text>
+                  <Text style={[styles.status, { color: colors.accentTextColor }]}>{item.live ? t('share.live_tab', lang) : formatRemaining(item.expiresAt, now, lang)}</Text>
                 </View>
               </View>
               <Text selectable style={[styles.url, { color: colors.accentTextColor }]}>{createSharedScheduleLink(item.id)}</Text>
               <View style={styles.dates}>
-                <Text style={[styles.meta, { color: colors.textColor2 }]}>{t('share.manager_expires', lang)}: {dateLabel(item.expiresAt)}</Text>
+                <Text style={[styles.meta, { color: colors.textColor2 }]}>{item.live ? t(item.allowTasks ? 'share.live_with_tasks' : 'share.live_classes', lang) : t('share.manager_expires', lang) + ': ' + dateLabel(item.expiresAt)}</Text>
                 <Text style={[styles.meta, { color: colors.textColor2 }]}>{t('share.code_label', lang)}: {item.id}</Text>
               </View>
               {actions.error?.code === item.id && <Text accessibilityRole="alert" style={[styles.meta, { color: colors.dangerColor }]}>{t(actions.error.key, lang)}</Text>}

@@ -1,4 +1,6 @@
-const { AndroidConfig, IOSConfig, withAndroidManifest, withXcodeProject } = require('@expo/config-plugins');
+const fs = require('node:fs');
+const path = require('node:path');
+const { AndroidConfig, IOSConfig, withAndroidManifest, withFinalizedMod, withXcodeProject } = require('@expo/config-plugins');
 const withLibraryAlternateAppIcons = require('expo-alternate-app-icons/app.plugin').default;
 
 const ALTERNATE_ICON_NAMES = 'ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES';
@@ -16,9 +18,34 @@ const withLauncherOnlyAliases = config => withAndroidManifest(config, (config) =
   for (const alias of application['activity-alias'] || []) {
     if (!alias.$['android:name']?.startsWith(ALIAS_PREFIX)) continue;
     alias['intent-filter'] = (alias['intent-filter'] || []).filter(isLauncherFilter);
+    const icon = alias.$['android:icon'];
+    if (icon?.startsWith('@mipmap/ic_launcher_')) {
+      AndroidConfig.Manifest.addMetaDataItemToMainApplication(
+        alias, 'planit.notificationIcon', icon.replace('ic_launcher_', 'ic_launcher_monochrome_'), 'resource',
+      );
+    }
   }
+  // Expo resolves its own events to the first matching receiver (its default has priority -1).
+  const name = '.PlanItNotifications';
+  application.receiver = (application.receiver || []).filter(item => item.$['android:name'] !== name);
+  application.receiver.push({
+    $: { 'android:name': name, 'android:exported': 'false' },
+    'intent-filter': [{
+      $: { 'android:priority': '1' },
+      action: [{ $: { 'android:name': 'expo.modules.notifications.NOTIFICATION_EVENT' } }],
+    }],
+  });
   return config;
 });
+
+const withNotificationIcons = config => withFinalizedMod(config, ['android', (config) => {
+  const packageName = config.android.package;
+  const directory = path.join(config.modRequest.platformProjectRoot, 'app/src/main/java', ...packageName.split('.'));
+  fs.mkdirSync(directory, { recursive: true });
+  const source = fs.readFileSync(path.join(__dirname, 'PlanItNotifications.kt'), 'utf8');
+  fs.writeFileSync(path.join(directory, 'PlanItNotifications.kt'), source.replaceAll('__PACKAGE__', packageName));
+  return config;
+}]);
 
 // The library sets the alternate icon names on every build configuration, which the widget extension
 // would inherit through the project level. Only the app target has those icon sets.
@@ -40,6 +67,7 @@ const withAppTargetIconNames = config => withXcodeProject(config, (config) => {
 module.exports = (config, icons) => {
   // Mods added later run first, so these corrections run after the library's own changes.
   config = withLauncherOnlyAliases(config);
+  config = withNotificationIcons(config);
   config = withAppTargetIconNames(config);
   return withLibraryAlternateAppIcons(config, icons);
 };

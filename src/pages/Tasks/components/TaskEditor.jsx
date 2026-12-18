@@ -14,6 +14,7 @@ import {
   CaretLeft,
   Check,
   CheckCircle,
+  CircleIcon,
   Clock,
   Link as LinkIcon,
   NotePencil,
@@ -30,6 +31,8 @@ import MinimizedEditorBar from "../../../components/ui/MinimizedEditorBar";
 import AppButton from "../../../components/ui/AppButton";
 import AttachmentManager from "../../../components/attachments/AttachmentManager";
 import BottomSheet, { SheetFlatList, SheetScrollView } from "../../../components/ui/BottomSheet";
+import { ClassPictureBackground } from "../../../components/ClassPicture";
+import { getClassPicture } from "../../../config/classPictures";
 import GradientBackground from "../../../components/ui/GradientBackground";
 import IconButton from "../../../components/ui/IconButton";
 import SidePanel from "../../../components/ui/SidePanel";
@@ -40,6 +43,8 @@ import { useTimeFormat } from "../../../context/TimeFormatContext";
 import { useScheduleActions, useScheduleData } from "../../../context/ScheduleProvider";
 import { useAppDialog } from "../../../context/AppDialogContext";
 import { useBottomSheetPresentation } from "../../../context/BottomSheetPresentationContext";
+import { useAccountAccess } from "../../Settings/AccountAccessContext";
+import { savedTaskDetails, taskDetails } from "../../../utils/taskDetails";
 import { getIconComponent } from "../../../config/subjectIcons";
 import themes from "../../../config/themes";
 import { generateId } from "../../../utils/idGenerator";
@@ -49,11 +54,11 @@ import { resolveScheduleColor } from "../../../utils/scheduleColors";
 import { getGradientColor } from "../../../utils/gradientColors";
 import { addScheduleRecordToMap } from "../../../utils/scheduleRecordMerge";
 import { normalizeScheduleRepeat } from "../../../utils/scheduleTime";
+import { createTaskDraftResolver } from "../../../utils/taskDraftLinking";
 import { triggerHaptic } from "../../../utils/haptics";
 import useReducedMotionPreference from "../../../hooks/useReducedMotionPreference";
 import {
   deleteLocalAttachmentCaches,
-  MAX_ACCOUNT_ATTACHMENT_STORAGE_BYTES,
   normalizeAttachmentDraftList,
   normalizeAttachmentLibrary,
   resolveAttachmentList,
@@ -64,16 +69,15 @@ import {
   buildScheduleLessonGroups,
   createLessonRefFromOccurrence,
   createTaskDraftFromOccurrence,
+  findAutoLessonGroupOccurrence,
   findNextLessonGroupOccurrence,
   formatLessonRefLabel as formatTaskLessonRefLabel,
   formatOccurrenceDayLabel,
   getLocalISODate,
   createTaskDateRef as buildDateOnlyLessonRef,
-  getTaskAutoLinkMode,
   listLessonGroupOccurrences,
   normalizeLessonRef,
   resolveLessonLinkIds,
-  TASK_AUTO_LINK_MODES,
   uniqueIds,
 } from "../../../utils/taskLessonLinking";
 import LinkEditor from "../../Schedule/components/LessonEditor/forms/LinkForm";
@@ -663,7 +667,9 @@ export default function TaskEditor({
   onExited,
   canFocus = true,
 }) {
-  const { global, schedule, schedules, lang, user } = useScheduleData();
+  const { global, schedule, schedules, lang, user, premiumAppearance } = useScheduleData();
+  const { isPremium } = useAccountAccess();
+  const TaskDetailsEditor = isPremium ? require("./TaskDetailsEditor").default : null;
   const clock = useTimeFormat();
   const { setGlobalDraft } = useScheduleActions();
   const dialog = useAppDialog();
@@ -680,9 +686,7 @@ export default function TaskEditor({
 
   const allSchedules = useMemo(() => {
     const map = new Map();
-    const addScheduleToMap = (item) => {
-      addScheduleRecordToMap(map, item, global);
-    };
+    const addScheduleToMap = (item) => addScheduleRecordToMap(map, item, global);
 
     (Array.isArray(schedules) ? schedules : []).forEach(addScheduleToMap);
     addScheduleToMap(schedule);
@@ -723,6 +727,7 @@ export default function TaskEditor({
   const [currentScreen, setCurrentScreen] = useState(() => getInitialTaskEditorScreen(task));
   const [selectedSubjectId, setSelectedSubjectId] = useState(() => initialSubjectId);
   const [text, setText] = useState(task?.text || "");
+  const [details, setDetails] = useState(() => taskDetails(task));
   const [selectedLinks, setSelectedLinks] = useState(() => sanitizeIdArray(task?.links));
   const [attachments, setAttachments] = useState(() => normalizeAttachmentDraftList(task?.attachments));
   const fileLibrary = useMemo(
@@ -749,7 +754,7 @@ export default function TaskEditor({
   const [lessonCalendarPurpose, setLessonCalendarPurpose] = useState(null);
   const [removedStoredAttachments, setRemovedStoredAttachments] = useState([]);
   const [attachmentUploadState, setAttachmentUploadState] = useState({ uploading: false });
-  const draftSnapshot = JSON.stringify([targetScheduleId, selectedSubjectId, text, selectedLinks, attachments, selectedLessonRef, localLinks]);
+  const draftSnapshot = JSON.stringify([targetScheduleId, selectedSubjectId, text, selectedLinks, attachments, selectedLessonRef, localLinks, details]);
   const initialDraft = useRef(draftSnapshot);
   const leaveConfirmed = useRef(false);
   const leaveGuard = useRef(null);
@@ -814,13 +819,14 @@ export default function TaskEditor({
     const nextLessonRef = normalizedTaskLessonRef
       || buildDateOnlyLessonRef(nextSchedule?.id, new Date(), nextSubjectId);
     initialDraft.current = JSON.stringify([nextSchedule?.id || null, nextSubjectId, task?.text || '',
-      sanitizeIdArray(task?.links), normalizeAttachmentDraftList(task?.attachments), nextLessonRef, deepCloneArray(nextSchedule?.links)]);
+      sanitizeIdArray(task?.links), normalizeAttachmentDraftList(task?.attachments), nextLessonRef, deepCloneArray(nextSchedule?.links), taskDetails(task)]);
     leaveConfirmed.current = false;
 
     setCurrentScreen(getInitialTaskEditorScreen(task));
     setTargetScheduleId(nextSchedule?.id || null);
     setSelectedSubjectId(nextSubjectId);
     setText(task?.text || "");
+    setDetails(taskDetails(task));
     setSelectedLinks(sanitizeIdArray(task?.links));
     setAttachments(normalizeAttachmentDraftList(task?.attachments));
     setSelectedLessonRef(nextLessonRef);
@@ -902,10 +908,33 @@ export default function TaskEditor({
       ? { scheduleId: refSchedule.id, lessonGroup }
       : null;
   }, [linkedLessonInfo?.schedule, linkedLessonInfo?.scheduleId, linkedLessonInfo?.subjectId, scheduleById, targetSchedule]);
-  const linkedLessonPalette = useMemo(
-    () => getSubjectPalette(linkedLessonInfo?.subject, linkedLessonInfo?.schedule, themeColors),
-    [linkedLessonInfo?.schedule, linkedLessonInfo?.subject, themeColors],
-  );
+  const suggestedLesson = useMemo(() => {
+    if (!task?.id || task.completed || task.subjectId || !task.lessonRef?.date || task.text !== text
+      || !targetSchedule?.id || targetSchedule.id !== activeLessonRef?.scheduleId
+      || activeLessonRef.date !== task.lessonRef.date || linkedLessonInfo?.subjectId
+      || activeLessonRef.lessonIndex != null || activeLessonRef.seriesId) return null;
+
+    const resolve = createTaskDraftResolver(targetSchedule, new Date());
+    const dated = resolve({ text, date: activeLessonRef.date });
+    if (!dated.group) return null;
+    if (dated.fields.lessonRef.lessonIndex != null) return dated;
+    const next = resolve({ text });
+    return next.fields.lessonRef.lessonIndex != null ? next : null;
+  }, [activeLessonRef, linkedLessonInfo?.subjectId, targetSchedule, task, text]);
+  const linkedPicture = getClassPicture(linkedLessonInfo?.subject?.picture, premiumAppearance);
+  const linkedLessonPalette = useMemo(() => {
+    if (linkedPicture) return {
+      accentColor: "#ffffff",
+      gradient: null,
+      panelBackground: linkedPicture.colors[0],
+      panelBorder: "rgba(255,255,255,0.24)",
+      iconBackground: "rgba(0,0,0,0.35)",
+    };
+    return getSubjectPalette(linkedLessonInfo?.subject, linkedLessonInfo?.schedule, themeColors);
+  }, [linkedPicture, linkedLessonInfo?.schedule, linkedLessonInfo?.subject, themeColors]);
+  const linkColors = linkedPicture
+    ? { ...themeColors, textColor: "#ffffff", textColor2: "rgba(255,255,255,0.92)", backgroundColor3: "rgba(0,0,0,0.48)" }
+    : themeColors;
   const linkedScheduleBadgePalette = useMemo(() => {
     if (!linkedLessonInfo?.scheduleLabel) return null;
     const scheduleColor = resolveScheduleColor(linkedLessonInfo.schedule, linkedLessonPalette.accentColor);
@@ -1045,6 +1074,7 @@ export default function TaskEditor({
     const persistedAttachments = normalizeAttachmentDraftList(draftAttachments);
     const nextTask = {
       ...(task || {}),
+      ...(isPremium && savedTaskDetails(details)),
       id: taskId,
       subjectId: resolvedSubjectId,
       text: trimmedText,
@@ -1170,28 +1200,6 @@ export default function TaskEditor({
     mergeDraftLinks(nextSchedule, resolveLessonLinkIds(nextSchedule, {}, subjectId), scheduleChanged);
     setLessonPickerMode("manual");
     setCurrentScreen("main");
-  };
-
-  const findAutoLessonGroupOccurrence = (nextSchedule, lessonGroup) => {
-    if (!nextSchedule?.id || !lessonGroup?.subjectId) return null;
-
-    const autoLinkMode = getTaskAutoLinkMode(nextSchedule);
-
-    const today = new Date();
-    if (autoLinkMode === TASK_AUTO_LINK_MODES.SELECTED) {
-      const todayOccurrences = listLessonGroupOccurrences(nextSchedule, lessonGroup, {
-        date: today,
-        maxOccurrences: Number.POSITIVE_INFINITY,
-      });
-      const nowTime = Date.now();
-      const todayOccurrence = todayOccurrences.find((occurrence) => getOccurrenceEndTime(occurrence) >= nowTime)
-        || todayOccurrences[0]
-        || null;
-
-      if (todayOccurrence) return todayOccurrence;
-    }
-
-    return findNextLessonGroupOccurrence(nextSchedule, lessonGroup, today);
   };
 
   const applyAutoLessonGroupDraft = (record, lessonGroup) => {
@@ -1427,12 +1435,12 @@ export default function TaskEditor({
     style,
   }) => (
     <AppButton
-      variant={primary ? "primary" : "tinted"}
+      variant={linkedPicture ? "secondary" : primary ? "primary" : "tinted"}
       color={linkedLessonInfo ? linkedLessonPalette.accentColor : themeColors.accentColor}
       fullWidth
       icon={icon}
       label={label}
-      themeColors={themeColors}
+      themeColors={linkColors}
       onPress={onPress}
       style={style}
     />
@@ -1460,14 +1468,14 @@ export default function TaskEditor({
             ]}
           >
             <View style={[styles.lessonScheduleDot, { backgroundColor: linkedScheduleBadgePalette.color }]} />
-            <Text style={[styles.lessonScheduleBadgeText, { color: themeColors.textColor }]} numberOfLines={1}>
+            <Text style={[styles.lessonScheduleBadgeText, { color: linkColors.textColor }]} numberOfLines={1}>
               {linkedLessonInfo.scheduleLabel}
             </Text>
           </View>
         )}
 
         {!!linkedLessonInfo.lessonLabel && (
-          <Text style={[styles.lessonLinkMetaText, { color: themeColors.textColor2 }]} numberOfLines={1}>
+          <Text style={[styles.lessonLinkMetaText, { color: linkColors.textColor2 }]} numberOfLines={1}>
             {linkedLessonInfo.lessonLabel}
           </Text>
         )}
@@ -1492,6 +1500,7 @@ export default function TaskEditor({
           },
         ]}
       >
+        {linkedPicture && <ClassPictureBackground picture={linkedPicture} fullWidthText />}
         <View style={styles.lessonLinkHeader}>
           <View
             style={[
@@ -1512,7 +1521,7 @@ export default function TaskEditor({
                 ? t(!isEditing && wasAutoLinked ? "tasks.editor.linked_lesson_auto_ready" : "tasks.editor.linked_lesson_ready", lang)
                 : t("tasks.editor.linked_lesson_date_only", lang)}
             </Text>
-            <Text style={[styles.lessonLinkTitle, { color: themeColors.textColor }]} numberOfLines={2}>
+            <Text style={[styles.lessonLinkTitle, { color: linkColors.textColor }]} numberOfLines={2}>
               {linkedLessonInfo?.subjectLabel || t("tasks.editor.linked_lesson", lang)}
             </Text>
             {renderLessonLinkMeta()}
@@ -1605,8 +1614,31 @@ export default function TaskEditor({
           title={t("common.class", lang)}
           contentStyle={styles.lessonLinkGroupContent}
         >
+          {suggestedLesson && (
+            <SettingsRow
+              label={t("tasks.editor.link_suggested_class", lang)}
+              value={[suggestedLesson.group.label, suggestedLesson.type,
+                formatTaskLessonRefLabel(suggestedLesson.fields.lessonRef, lang, clock)].filter(Boolean).join(" · ")}
+              valuePosition="below"
+              icon={Clock}
+              themeColors={themeColors}
+              onPress={() => {
+                const { subjectId, lessonRef, links } = suggestedLesson.fields;
+                applyLessonDraft(targetSchedule, { subjectId, lessonRef, linkIds: links });
+              }}
+            />
+          )}
           {renderLessonLinkControl()}
         </SettingsGroup>
+
+        {!isPremium && !!details.subtasks?.length && (
+          <SettingsGroup title={t("study.checklist", lang)} themeColors={themeColors}>
+            {details.subtasks.map(item => <SettingsRow key={item.id} label={item.title}
+              icon={item.completed ? CheckCircle : CircleIcon} themeColors={themeColors} />)}
+          </SettingsGroup>
+        )}
+        {TaskDetailsEditor && <TaskDetailsEditor key={editorSessionKey} task={task} scheduleId={sourceSchedule?.id}
+          lessonRef={activeLessonRef} themeColors={themeColors} lang={lang} details={details} onChange={setDetails} />}
 
         <SettingsGroup themeColors={themeColors} title={t("attachments.title", lang)}>
           <AttachmentManager
@@ -1616,7 +1648,6 @@ export default function TaskEditor({
             onUploadStateChange={setAttachmentUploadState}
             fileLibrary={fileLibrary}
             onFileLibraryChange={handleFileLibraryChange}
-            storageLimitBytes={MAX_ACCOUNT_ATTACHMENT_STORAGE_BYTES}
             userId={user?.uid}
             disabled={attachmentUploadState.uploading}
             uploadState={attachmentUploadState}

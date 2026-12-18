@@ -1,22 +1,26 @@
-import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, Platform } from 'react-native';
-import { EnvelopeSimple, LockKey, Trash, User } from 'phosphor-react-native';
+import React, { useRef, useState, useEffect } from 'react';
+import { AppState, View, Text, StyleSheet, Platform, Pressable } from 'react-native';
+import { Camera, EnvelopeSimple, ImageSquare, LockKey, Sparkle, Trash, User } from 'phosphor-react-native';
 import { useNavigation, useIsFocused } from '@react-navigation/native';
 import Constants from 'expo-constants';
 
+import { useAccountAccess } from '../../AccountAccessContext';
 import { auth } from '../../../../config/firebase';
-import { useScheduleData } from '../../../../context/ScheduleProvider';
+import { useScheduleData, useScheduleSync } from '../../../../context/ScheduleProvider';
+import { useTimeFormat } from '../../../../context/TimeFormatContext';
 import { useAppDialog } from '../../../../context/AppDialogContext';
 import useAppTheme from '../../../../hooks/useAppTheme';
-import { t } from '../../../../utils/i18n';
+import useAccountProfile, { refreshAccountProfile } from '../../../../hooks/useAccountProfile';
+import { getLocale, t } from '../../../../utils/i18n';
 import AppButton from '../../../../components/ui/AppButton';
+import AccountAvatar from '../../../../components/ui/AccountAvatar';
+import ContextMenu from '../../../../components/ui/ContextMenu';
 import MorphingLoader from '../../../../components/ui/MorphingLoader';
-import { AppleIcon, GoogleIcon } from '../../../../components/ui/BrandIcons';
+import { AppleIcon, GoogleIcon, OrbitIcon } from '../../../../components/ui/BrandIcons';
 import SettingsScreenLayout from '../../../../layouts/SettingsScreenLayout';
 import { useSettingsPresentation } from '../../../../layouts/SettingsPresentationContext';
 import {
   consumeWebAuthRedirect,
-  getLinkedProviders,
   isAppleSignInAvailable,
   linkGoogleAccount,
   requestNativeGoogleIdToken,
@@ -26,9 +30,14 @@ import {
   unlinkProvider,
 } from '../../../../auth/authServices';
 import { getSocialAuthErrorKey, isCancelledSocialAuthError } from '../../../../auth/appleAuthUtils';
+import {
+  applyGoogleAccountAvatar, pickAccountAvatar, removeAccountAvatar, uploadAccountAvatar,
+} from '../../../../services/accountAvatarService';
 
 import SettingsGroup from '../../../../components/ui/SettingsKit/SettingsGroup';
 import SettingsRow from '../../../../components/ui/SettingsKit/SettingsRow';
+import PublicIdRow from './components/PublicIdRow';
+import PremiumBadge from './components/PremiumBadge';
 
 const isExpoGo = Constants.appOwnership === 'expo';
 
@@ -42,14 +51,26 @@ export default function AccountSettings() {
   const { colors: themeColors, colorScheme } = useAppTheme();
   const styles = getStyles(themeColors);
 
-  const activeUser = isFocused ? auth.currentUser : contextUser;
-
-  const [linkedProviders, setLinkedProviders] = useState([]);
+  const { isOnline } = useScheduleSync();
+  const { adult, age, isPremium } = useAccountAccess();
+  const [showAgeHistory, setShowAgeHistory] = useState(false);
+  const clock = useTimeFormat();
+  const ageEvent = event => t(event.confirmed ? 'recognition.age_confirmed' : 'recognition.age_revoked', lang, {
+    time: clock.dateTime(event.at, getLocale(lang)),
+  });
+  const uid = contextUser?.uid;
+  const activeUser = auth.currentUser?.uid === uid ? auth.currentUser : null;
+  const profile = useAccountProfile();
+  const current = uid && profile?.uid === uid ? profile : null;
+  const hasPhoto = !!current?.photoURL;
+  const linkedProviders = current?.providers ?? [];
   const [isProcessing, setIsProcessing] = useState(null);
+  const [avatarMenuVisible, setAvatarMenuVisible] = useState(false);
+  const avatarRef = useRef(null);
   const [appleAvailable, setAppleAvailable] = useState(Platform.OS !== 'android');
 
   const isNativeDisabled = isExpoGo && Platform.OS !== 'web';
-  const isSocialOnly = activeUser?.providerData?.every(p => p.providerId !== 'password');
+  const isSocialOnly = !linkedProviders.includes('password');
 
   const getLinkErrorMessage = (error) => {
     const key = getSocialAuthErrorKey(error);
@@ -64,10 +85,32 @@ export default function AccountSettings() {
   });
 
   useEffect(() => {
-    if (activeUser) {
-      setLinkedProviders(getLinkedProviders());
-    }
-  }, [activeUser, isFocused]);
+    if (!isFocused || !activeUser) return;
+    refreshAccountProfile();
+    if (!isOnline) return;
+    let active = true;
+    let pending = false;
+    const refresh = async () => {
+      if (pending || auth.currentUser !== activeUser || ['background', 'inactive'].includes(AppState.currentState)) return;
+      pending = true;
+      try {
+        await activeUser.reload();
+        if (active && auth.currentUser === activeUser) refreshAccountProfile();
+      } catch {
+        // Keep the last profile during a network failure. Firebase handles session changes.
+      } finally {
+        pending = false;
+      }
+    };
+    refresh();
+    const timer = setInterval(refresh, 30000);
+    const listener = AppState.addEventListener('change', state => { if (state === 'active') refresh(); });
+    return () => {
+      active = false;
+      clearInterval(timer);
+      listener.remove();
+    };
+  }, [activeUser, isFocused, isOnline]);
 
   useEffect(() => {
     let active = true;
@@ -80,7 +123,7 @@ export default function AccountSettings() {
       consumeWebAuthRedirect('link', () => active).then((outcome) => {
         if (!active || !outcome) return;
         if (outcome.status === 'completed') {
-          setLinkedProviders(getLinkedProviders());
+          refreshAccountProfile();
         } else if (outcome.status === 'error' && !isCancelledSocialAuthError(outcome.error)) {
           const message = getLinkErrorMessage(outcome.error);
           if (message) {
@@ -122,7 +165,7 @@ export default function AccountSettings() {
 
         await linkGoogleAccount(idToken);
       }
-      setLinkedProviders(getLinkedProviders());
+      refreshAccountProfile();
     } catch (error) {
       if (!isCancelledSocialAuthError(error)) {
         const message = getLinkErrorMessage(error);
@@ -160,7 +203,7 @@ export default function AccountSettings() {
       } else {
         await signInWithAppleNative({ isLinking: true, user: activeUser });
       }
-      setLinkedProviders(getLinkedProviders());
+      refreshAccountProfile();
     } catch (error) {
       if (!isCancelledSocialAuthError(error)) {
         const message = getLinkErrorMessage(error);
@@ -183,11 +226,77 @@ export default function AccountSettings() {
     setIsProcessing(providerId);
     try {
       await unlinkProvider(providerId);
-      setLinkedProviders(getLinkedProviders());
+      refreshAccountProfile();
     } catch (error) {
       dialog.alert({ title: t('common.error', lang), message: t('auth.errors.provider_unlink_failed', lang) });
     } finally {
       setIsProcessing(null);
+    }
+  };
+
+  const photoErrors = {
+    rejected: 'photo_rejected',
+    avatar_blocked: 'photo_blocked',
+    too_many_requests: 'photo_limit',
+    no_google_photo: 'photo_google_missing',
+  };
+  const showPhotoError = error => dialog.alert({
+    title: t('common.error', lang),
+    message: t('settings.account_settings.' + (photoErrors[error?.message] ?? 'photo_failed'), lang),
+  });
+
+  const runAvatarChange = async (change) => {
+    if (auth.currentUser !== activeUser) return;
+    setIsProcessing('avatar');
+    try {
+      await change();
+      refreshAccountProfile();
+    } catch (error) {
+      showPhotoError(error);
+    } finally {
+      setIsProcessing(null);
+    }
+  };
+
+  const changeAvatar = async () => {
+    if (isProcessing || !activeUser) return;
+    let image;
+    try {
+      image = await pickAccountAvatar();
+    } catch (error) {
+      showPhotoError(error);
+      return;
+    }
+    if (image) await runAvatarChange(() => uploadAccountAvatar(image));
+  };
+
+  const applyGooglePhoto = async () => {
+    if (isProcessing || !activeUser) return;
+    const confirmed = await dialog.confirm({
+      title: t('settings.account_settings.photo_google_title', lang),
+      message: t('settings.account_settings.photo_google_message', lang),
+      confirmLabel: t('settings.account_settings.photo_google_confirm', lang),
+    });
+    if (confirmed) await runAvatarChange(applyGoogleAccountAvatar);
+  };
+
+  const removeAvatar = async () => {
+    if (isProcessing || !activeUser) return;
+    const confirmed = await dialog.confirm({
+      title: t('settings.account_settings.photo_remove_title', lang),
+      confirmLabel: t('settings.account_settings.photo_remove', lang),
+      destructive: true,
+    });
+    if (confirmed) await runAvatarChange(removeAccountAvatar);
+  };
+
+  const openAvatar = () => {
+    if (current?.avatarBlocked) {
+      dialog.alert({ title: t('settings.account_settings.photo', lang), message: t('settings.account_settings.photo_blocked', lang) });
+    } else if (hasPhoto || current?.hasGooglePhoto) {
+      setAvatarMenuVisible(true);
+    } else {
+      changeAvatar();
     }
   };
 
@@ -212,12 +321,8 @@ export default function AccountSettings() {
     );
   };
 
-  const userName = activeUser?.displayName || t('schedule.lesson_editor.not_specified', lang);
-  const userEmail = activeUser?.email || t('schedule.lesson_editor.not_specified', lang);
-
-  const initial = userName !== t('schedule.lesson_editor.not_specified', lang)
-    ? userName.charAt(0).toUpperCase()
-    : '?';
+  const userName = current?.name || t('schedule.lesson_editor.not_specified', lang);
+  const userEmail = current?.email || t('schedule.lesson_editor.not_specified', lang);
 
   const isGoogleLinked = linkedProviders.includes('google.com');
   const isAppleLinked = linkedProviders.includes('apple.com');
@@ -225,17 +330,36 @@ export default function AccountSettings() {
   return (
     <SettingsScreenLayout contentContainerStyle={styles.contentContainer}>
       <View style={[styles.header, embedded && styles.profileCard]}>
-        <View style={styles.avatar}>
-          <Text style={styles.avatarText}>{initial}</Text>
-        </View>
+        <Pressable ref={avatarRef} accessibilityRole="button" disabled={!activeUser || !!isProcessing}
+          accessibilityLabel={t(hasPhoto ? 'settings.account_settings.photo_change' : 'settings.account_settings.photo_add', lang)}
+          accessibilityState={{ busy: isProcessing === 'avatar', disabled: !activeUser || !!isProcessing }}
+          onPress={openAvatar} style={styles.avatar}>
+          <AccountAvatar name={current?.name} photoURL={current?.photoURL} size={80} themeColors={themeColors} />
+          <View style={[styles.avatarBadge, embedded && styles.embeddedAvatarBadge]}>
+            {isProcessing === 'avatar'
+              ? <MorphingLoader size={18} />
+              : <Camera size={16} color={themeColors.textColor} weight="bold" />}
+          </View>
+        </Pressable>
+        <ContextMenu visible={avatarMenuVisible} anchorRef={avatarRef} themeColors={themeColors}
+          accessibilityLabel={t('settings.account_settings.photo', lang)} onClose={() => setAvatarMenuVisible(false)}
+          items={[
+            { key: 'change', label: t(hasPhoto ? 'settings.account_settings.photo_change' : 'settings.account_settings.photo_add', lang),
+              icon: ImageSquare, onPress: changeAvatar },
+            current?.hasGooglePhoto && { key: 'google', label: t('settings.account_settings.photo_google', lang), icon: GoogleIcon, onPress: applyGooglePhoto },
+            hasPhoto && { key: 'remove', label: t('settings.account_settings.photo_remove', lang), icon: Trash, destructive: true, onPress: removeAvatar },
+          ].filter(Boolean)} />
         <Text style={styles.userName} numberOfLines={1} ellipsizeMode="tail">{userName}</Text>
         <Text style={styles.userEmail} numberOfLines={1} ellipsizeMode="tail">{userEmail}</Text>
+        {activeUser?.uid && <PremiumBadge lang={lang} themeColors={themeColors} />}
       </View>
 
       <SettingsGroup
         title={t('settings.account_settings.info_section', lang)}
         themeColors={themeColors}
       >
+        <SettingsRow icon={OrbitIcon} label={t('premium.title', lang)} themeColors={themeColors}
+          value={isPremium ? t('premium.active', lang) : undefined} onPress={() => navigation.navigate('Premium')} />
         <SettingsRow
           icon={User}
           label={t('settings.account_settings.name', lang)}
@@ -243,10 +367,14 @@ export default function AccountSettings() {
           themeColors={themeColors}
           onPress={() => navigation.navigate('ChangeName')}
         />
+        {isFocused && activeUser?.uid && (
+          <PublicIdRow key={activeUser.uid} lang={lang} themeColors={themeColors} />
+        )}
         <SettingsRow
           icon={EnvelopeSimple}
           label={t("auth.fields.email", lang)}
           value={userEmail}
+          valuePosition={embedded ? 'trailing' : 'below'}
           themeColors={themeColors}
           onPress={() => {
             if (isSocialOnly) {
@@ -290,6 +418,16 @@ export default function AccountSettings() {
         title={t('settings.account_settings.security_section', lang)}
         themeColors={themeColors}
       >
+        {age.retry && <SettingsRow icon={Sparkle} themeColors={themeColors} label={t('recognition.age_history', lang)}
+          desc={t('recognition.age_read_error', lang)} value={t('common.retry', lang)} onPress={age.retry} />}
+        {!!age.history.length && <SettingsRow icon={Sparkle} themeColors={themeColors}
+          label={t('recognition.age_history', lang)} value={ageEvent(age.history[0])} valuePosition="below"
+          accessibilityState={{ expanded: showAgeHistory }} onPress={() => setShowAgeHistory(open => !open)} />}
+        {showAgeHistory && age.history.slice(1).map((event, index) => <SettingsRow key={age.history.length - index}
+          themeColors={themeColors} label={ageEvent(event)} />)}
+        {showAgeHistory && adult && <SettingsRow themeColors={themeColors} disabled={age.pending}
+          label={t('recognition.revoke_age', lang)} showCaret={false} onPress={() => age.setConfirmed(false)}
+          desc={t(age.error ? 'recognition.age_error' : 'recognition.keep_history', lang)} />}
         <SettingsRow
           icon={LockKey}
           label={t("auth.fields.password", lang)}
@@ -329,7 +467,7 @@ const getStyles = (themeColors) => StyleSheet.create({
     paddingHorizontal: 20
   },
   profileCard: {
-    borderRadius: 18,
+    borderRadius: themeColors.radius ?? 18,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: themeColors.borderColor,
     backgroundColor: themeColors.backgroundColor2,
@@ -341,8 +479,6 @@ const getStyles = (themeColors) => StyleSheet.create({
     height: 80,
     borderRadius: 40,
     backgroundColor: themeColors.accentColor,
-    justifyContent: 'center',
-    alignItems: 'center',
     marginBottom: 16,
     shadowColor: themeColors.accentColor,
     shadowOffset: { width: 0, height: 4 },
@@ -350,10 +486,23 @@ const getStyles = (themeColors) => StyleSheet.create({
     shadowRadius: 8,
     elevation: 5,
   },
-  avatarText: {
-    fontSize: 32,
-    fontWeight: 'bold',
-    color: '#FFFFFF'
+  avatarBadge: {
+    position: 'absolute',
+    right: -2,
+    bottom: -2,
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    borderWidth: 2,
+    borderColor: themeColors.backgroundColor,
+    backgroundColor: themeColors.backgroundColor2,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  // Inside the profile card the badge cuts out of the card's surface instead of the page.
+  embeddedAvatarBadge: {
+    borderColor: themeColors.backgroundColor2,
+    backgroundColor: themeColors.backgroundColor,
   },
   userName: {
     fontSize: 22,

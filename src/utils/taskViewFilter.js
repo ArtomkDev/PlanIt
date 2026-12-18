@@ -1,5 +1,5 @@
 import { getLocale, t } from "./i18n";
-import { calculateScheduleWeek, normalizeScheduleRepeat, parseTimeToMinutes } from "./scheduleTime";
+import { calculateScheduleWeek, createDateAtTime, normalizeScheduleRepeat, parseTimeToMinutes } from "./scheduleTime";
 import { formatOccurrenceDayLabel, normalizeLessonRef } from "./taskLessonLinking";
 
 export const TODAY_MARKER_KEY = "today-marker";
@@ -10,6 +10,7 @@ export const TASK_TIMEFRAME_OPTIONS = Object.freeze(["all", "today", "upcoming",
 export const TASK_SORT_OPTIONS = Object.freeze([
   "date_asc",
   "date_desc",
+  "urgency",
   "created_desc",
   "created_asc",
   "subject_asc",
@@ -110,6 +111,21 @@ export const parseTaskDayDate = (value) => {
   return date;
 };
 
+export const getTaskDeadline = (task) => {
+  const day = parseTaskDayDate(task?.lessonRef?.date);
+  if (!day) return Infinity;
+  const start = createDateAtTime(day, task.lessonRef.start);
+  // Date-only tasks can still be done until the end of that day.
+  return start ? start.getTime() : day.setDate(day.getDate() + 1);
+};
+
+const urgency = (task) => {
+  const deadline = getTaskDeadline(task);
+  const priorityHours = task.priority === "high" ? 24 : task.priority === "low" ? -12 : 0;
+  return (Number.isFinite(deadline) ? deadline : Number.MAX_SAFE_INTEGER)
+    - (priorityHours * 60 + (Number(task.estimatedMinutes) || 0)) * 60000;
+};
+
 export const getLocalDayKey = (date) => (
   [
     date.getFullYear(),
@@ -146,7 +162,7 @@ const compareText = (left, right, locale) => (
   String(left || "").localeCompare(String(right || ""), locale, { sensitivity: "base" })
 );
 
-const getEntryMeta = (entry, entryIndex) => {
+const getEntryMeta = (entry, entryIndex, sortBy) => {
   const lessonRef = normalizeLessonRef(entry?.task?.lessonRef, entry?.scheduleId);
   const createdAt = parseTaskTimestamp(entry?.task?.createdAt);
   const lessonDate = lessonRef?.date || entry?.task?.lessonRef?.date;
@@ -157,6 +173,7 @@ const getEntryMeta = (entry, entryIndex) => {
   return {
     entry,
     entryIndex,
+    urgency: sortBy === "urgency" ? urgency(entry.task) : 0,
     lessonRef,
     createdAt,
     date,
@@ -214,6 +231,11 @@ const compareItems = (left, right, prefs, locale) => {
   }
 
   switch (prefs.sortBy) {
+    case "urgency":
+      return Number(left.completed) - Number(right.completed)
+        || left.urgency - right.urgency
+        || right.createdAt - left.createdAt
+        || left.entryIndex - right.entryIndex;
     case "date_desc":
       return (
         right.dayTime - left.dayTime
@@ -457,7 +479,7 @@ export const buildTaskViewRows = (
   const locale = getLocale(lang);
   const todayDate = parseTaskDayDate(today) || parseTaskDayDate(new Date());
   const todaySortTime = todayDate.getTime();
-  const items = entries.map((entry, index) => getEntryMeta(entry, index));
+  const items = entries.map((entry, index) => getEntryMeta(entry, index, prefs.sortBy));
 
   if (prefs.groupBy === "none") {
     return items

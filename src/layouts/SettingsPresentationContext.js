@@ -25,6 +25,8 @@ export const SETTINGS_PARENT_SECTIONS = Object.freeze({
   ChangeEmail: 'AccountSettings',
   ChangePassword: 'AccountSettings',
   DeleteAccount: 'AccountSettings',
+  WeeklyPlanner: 'Premium',
+  TaskAssistant: 'Premium',
   LegalDocument: 'AboutApp',
   SharedScheduleDetails: 'SharedSchedulesManager',
 });
@@ -44,6 +46,9 @@ const SETTINGS_ROUTE_TITLE_KEYS = Object.freeze({
   KeyboardShortcuts: 'settings.layer.keyboard',
   ResetDB: 'settings.menu.reset_db.title',
   DeviceManagement: 'settings.menu.devices.title',
+  Premium: 'premium.title',
+  WeeklyPlanner: 'weekly_planner.title',
+  TaskAssistant: 'task_assistant.title',
   FileLibrary: 'settings.menu.files.title',
   NotificationsScreen: 'settings.notifications.settings_title',
   AccountSettings: 'settings.menu.account_settings.title',

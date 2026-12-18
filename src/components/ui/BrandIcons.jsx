@@ -1,5 +1,5 @@
 import React, { useId } from 'react';
-import Svg, { Circle, Defs, LinearGradient, Path, Stop } from 'react-native-svg';
+import Svg, { Circle, Defs, G, LinearGradient, Path, Stop } from 'react-native-svg';
 
 // Official brand marks. Brand guidelines forbid recoloring them, so every icon except
 // Apple (black or white only) ignores the `color` its caller passes.
@@ -72,3 +72,30 @@ export const FacebookIcon = ({ size = 20 }) => (
     />
   </Svg>
 );
+
+// The O is also the standalone mark for PlanIt Orbit.
+function OrbitSymbol({ fill, ring }) {
+  return <>
+    <Path fill={fill} d="M20 57A36 36 0 0 1 81 23L65 31A19 19 0 0 0 35 52Z M89 40A36 36 0 0 1 30 74L47 65A19 19 0 0 0 73 51Z" />
+    <Path fill={ring} d="M16 53C-24 90 37 75 85 38Q115 14 87 20Q108 19 68 40C43 54 4 70 16 53Z" />
+  </>;
+}
+
+export function OrbitIcon({ size = 22 }) {
+  return <Svg width={size} height={size} viewBox="-1 -6 108 108">
+    <G transform="matrix(1 0 -0.14 1 7 0)">
+      <OrbitSymbol fill="#777BFF" ring="#53A6FF" />
+    </G>
+  </Svg>;
+}
+
+export function OrbitWordmark({ width }) {
+  return <Svg width={width} height={width * 94 / 376} viewBox="-1 0 376 94">
+    <G transform="matrix(1 0 -0.14 1 7 0)">
+      <OrbitSymbol fill="#FFFFFF" ring="#A5BBFF" />
+      <Path fill="#FFFFFF" fillRule="evenodd" d="M108 13H150Q177 13 177 37Q177 54 161 59L180 81H155L132 52V46H148Q157 46 157 37Q157 29 148 29H128V81H108Z
+        M185 13H231Q252 13 252 31Q252 42 243 46Q255 49 255 62Q255 81 232 81H185ZM205 29V40H226Q233 40 233 34.5T226 29ZM205 54V65H228Q235 65 235 59.5T228 54Z
+        M265 13H285V81H265ZM294 13H367L361 30H338V81H318V30H294Z" />
+    </G>
+  </Svg>;
+}

@@ -51,6 +51,7 @@ const getNextLocalMidnight = (now) => {
 
 export function buildScheduleWidgetModel({
   schedule,
+  presentation,
   dateOffset = 0,
   lang = 'en',
   is24Hour,
@@ -80,8 +81,10 @@ export function buildScheduleWidgetModel({
     ? `${dateLabel} • ${t('common.week', lang, { week: currentWeekNum })}`
     : dateLabel;
 
+  const nextTask = normalizedOffset === 0 && schedule
+    ? presentation?.study?.find(block => block.end > now) : null;
   const refreshCandidates = schedule
-    ? [nextTransitionAt, getNextLocalMidnight(now)].filter(
+    ? [nextTransitionAt, getNextLocalMidnight(now), nextTask?.start, nextTask?.end].filter(
       (timestamp) => Number.isFinite(timestamp) && timestamp > now.getTime(),
     )
     : [];
@@ -93,14 +96,23 @@ export function buildScheduleWidgetModel({
     lang: normalizeLanguage(lang),
     hasSchedule: Boolean(schedule),
     scheduleId: schedule?.id || null,
-    items: items.map((item) => ({
-      ...item,
-      title: item.type === 'lesson'
-        ? `${item.slotNumber ? `${item.slotNumber}. ` : ''}${item.subject}`
-        : `${t(item.isFree ? 'schedule.day_schedule.free_time' : 'schedule.day_schedule.break', lang)} · ${formatDurationLabel(item.duration, lang)}`,
-      subtitle: [clock.range(item.startTime, item.endTime, ' - '), item.type === 'lesson' && item.details].filter(Boolean).join(' • '),
-    })),
+    widgetStyle: presentation?.style,
+    items: [
+      ...(nextTask ? [{
+        type: 'task', title: nextTask.title,
+        subtitle: t('weekly_planner.widget_title', lang) + ' · ' + clock.dateTime(nextTask.start, getLocale(lang)),
+        isCurrent: nextTask.start <= now, color: '#27A38C',
+      }] : []),
+      ...items.map((item) => ({
+        ...item,
+        title: item.type === 'lesson'
+          ? `${item.slotNumber ? `${item.slotNumber}. ` : ''}${item.subject}`
+          : `${t(item.isFree ? 'schedule.day_schedule.free_time' : 'schedule.day_schedule.break', lang)} · ${formatDurationLabel(item.duration, lang)}`,
+        subtitle: [clock.range(item.startTime, item.endTime, ' - '), item.type === 'lesson' && item.details].filter(Boolean).join(' • '),
+      })),
+    ],
     labels: {
+      assistant: presentation?.assistant,
       chooseSchedule: t('widget.choose_schedule', lang),
       openSettings: t('widget.open_settings', lang),
       noClasses: t('schedule.day_schedule.no_classes', lang),
@@ -135,6 +147,7 @@ export async function readWidgetState() {
 
     return {
       schedule: snapshot.schedule,
+      presentation: snapshot.presentation,
       userId: snapshot.userId || null,
       snapshot: rawSchedule,
       selectedScheduleId: values[WIDGET_SELECTED_SCHEDULE_ID_KEY] || null,
@@ -188,7 +201,7 @@ const configureCloudSync = (schedule, userId) => {
   }
 };
 
-export function persistWidgetSchedule(schedule, lang = 'en', userId = null, is24Hour = true) {
+export function persistWidgetSchedule(schedule, lang = 'en', userId = null, is24Hour = true, presentation) {
   return runStorageMutation(async () => {
     await AsyncStorage.setItem(LANGUAGE_KEY, normalizeLanguage(lang));
     await AsyncStorage.setItem(CLOCK_KEY, String(is24Hour));
@@ -205,10 +218,9 @@ export function persistWidgetSchedule(schedule, lang = 'en', userId = null, is24
       && previous.schedule?.id === schedule.id
       && Number(previous.schedule?.version) > (Number(schedule.version) || 0)
       && !isSyncEntityDirty(schedule)) {
-      configureCloudSync(previous.schedule, userId);
-      return;
+      schedule = previous.schedule;
     }
-    const serialized = JSON.stringify({ format: SNAPSHOT_FORMAT, schedule, userId });
+    const serialized = JSON.stringify({ format: SNAPSHOT_FORMAT, schedule, userId, presentation });
     if (existing !== serialized) {
       await AsyncStorage.setItem(SCHEDULE_KEY, serialized);
     }
@@ -227,7 +239,7 @@ export function applyWidgetCloudSchedule(expected, schedule) {
 
     if (schedule) {
       await AsyncStorage.setItem(SCHEDULE_KEY, JSON.stringify({
-        format: SNAPSHOT_FORMAT, schedule, userId: expected.userId,
+        format: SNAPSHOT_FORMAT, schedule, userId: expected.userId, presentation: expected.presentation,
       }));
     } else {
       await AsyncStorage.removeItem(SCHEDULE_KEY);

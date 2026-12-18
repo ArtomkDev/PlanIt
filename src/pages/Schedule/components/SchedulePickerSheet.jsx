@@ -16,6 +16,7 @@ import CloseButton from "../../../components/ui/CloseButton";
 import IconButton from "../../../components/ui/IconButton";
 import MenuItem from "../../../components/ui/MenuItem";
 import ScheduleIcon from "../../../components/ScheduleIcon";
+import LiveScheduleBadge from "../../../components/schedule/LiveScheduleBadge";
 import { getFittedSheetSnapPoints, getSafeBottomPadding, SHEET_HANDLE_HEIGHT } from "../../../config/layoutMetrics";
 import themes, { getTextOnAccent } from "../../../config/themes";
 import { IOS_SHEET_HEADER, RADIUS, SURFACE } from "../../../config/uiTokens";
@@ -23,7 +24,7 @@ import { useBottomSheetPresentation } from "../../../context/BottomSheetPresenta
 import { useScheduleActions, useScheduleData } from "../../../context/ScheduleProvider";
 import { triggerHaptic } from "../../../utils/haptics";
 import { t } from "../../../utils/i18n";
-import { getScheduleDisplayName } from "../../../utils/scheduleDisplay";
+import { getScheduleListLabels } from "../../../utils/scheduleDisplay";
 import {
   resolveScheduleColor,
   scheduleColorWithAlpha,
@@ -210,7 +211,8 @@ export default function SchedulePickerSheet({
             )}
             {schedules.map((item) => {
               const isActive = item.id === (selectedScheduleId ?? global?.currentScheduleId);
-              const name = getScheduleDisplayName(item, lang);
+              const { name, label } = getScheduleListLabels(item, lang);
+              const badge = item.liveCode ? <LiveScheduleBadge lang={lang} themeColors={themeColors} /> : null;
               const itemColor = resolveScheduleColor(item, themeColors.accentColor);
 
               if (popover) {
@@ -220,6 +222,7 @@ export default function SchedulePickerSheet({
                       accessibilityRole="radio"
                       accessibilityState={{ checked: isActive, selected: isActive }} aria-checked={isActive} aria-selected={isActive}
                       label={name}
+                      accessibilityLabel={label}
                       themeColors={themeColors}
                       onPress={() => selectSchedule(item.id)}
                       style={[styles.popoverOption, isActive && { backgroundColor: scheduleColorWithAlpha(itemColor, 0.14) }]}
@@ -234,6 +237,7 @@ export default function SchedulePickerSheet({
                         />
                       )}
                     >
+                      {badge}
                       {isActive && <Check size={16} color={itemColor} weight="bold" />}
                     </MenuItem>
                     {!!onEditSchedule && (
@@ -241,7 +245,7 @@ export default function SchedulePickerSheet({
                         icon={GearSix}
                         iconColor={themeColors.textColor2}
                         themeColors={themeColors}
-                        accessibilityLabel={t("schedule.header.schedule_settings", lang, { name })}
+                        accessibilityLabel={t("schedule.header.schedule_settings", lang, { name: label })}
                         onPress={() => onEditSchedule(item.id)}
                       />
                     )}
@@ -253,7 +257,7 @@ export default function SchedulePickerSheet({
                 <SelectionButton
                   key={item.id}
                   accessibilityRole="radio"
-                  accessibilityLabel={name}
+                  accessibilityLabel={label}
                   accessibilityState={{ checked: isActive, selected: isActive }} aria-checked={isActive} aria-selected={isActive}
                   onPress={() => selectSchedule(item.id)}
                   onLongPress={onEditSchedule ? () => handleEditSchedule(item.id) : undefined}
@@ -282,11 +286,12 @@ export default function SchedulePickerSheet({
 
                   <Text
                     numberOfLines={1}
-                    style={[styles.scheduleName, { color: themeColors.textColor }]}
+                    style={[styles.scheduleName, { color: themeColors.textColor }, badge && styles.beforeBadge]}
                   >
                     {name}
                   </Text>
 
+                  {badge}
                   {isActive && (
                     <View style={[styles.check, { backgroundColor: itemColor }]}> 
                       <Check size={15} color={getTextOnAccent(itemColor)} weight="bold" />
@@ -443,6 +448,7 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: "700",
   },
+  beforeBadge: { marginRight: 8 },
   check: {
     width: 25,
     height: 25,

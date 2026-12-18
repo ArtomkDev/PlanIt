@@ -45,6 +45,7 @@ builds/
 
 # Generated native projects from Expo prebuild.
 android/
+!/modules/planit-icon-motion/android/
 ios/
 
 # ----------------------
@@ -114,3 +115,9 @@ graphify-out/cache/
 graphify-out/cost.json
 graphify-out/[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/
 graphify-out/*.html
+
+# On-device recognition assets assembled from devDependencies
+/public/recognition-worker.js
+/src/services/recognition/recognition.zip
+/src/services/recognition/workerSource.generated.js
+/src/services/development/recognition.zip

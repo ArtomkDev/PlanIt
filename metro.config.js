@@ -44,4 +44,19 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
   return resolution;
 };
 
+if (process.env.NODE_ENV === 'development') {
+  const { devAppCheck, reverseAndroidPort } = require('./scripts/dev-app-check.cjs');
+  const enhance = config.server.enhanceMiddleware;
+  config.server.enhanceMiddleware = (middleware, server) => {
+    const next = enhance ? enhance(middleware, server) : middleware;
+    const local = devAppCheck(next);
+    if (local !== next) {
+      reverseAndroidPort(process.env.RCT_METRO_PORT || config.server.port).catch(error => {
+        if (error.code !== 'ENOENT') console.warn('PlanIt Dev could not forward the Android App Check port.');
+      });
+    }
+    return local;
+  };
+}
+
 module.exports = config;

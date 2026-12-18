@@ -321,6 +321,12 @@ export default function NotificationsScreen() {
           icon: Timer,
           value: isNotificationTypeEnabled(preferences, NOTIFICATION_TYPES.LIVE_CLASS),
         })}
+        {switchRow(NOTIFICATION_TYPES.TASK_REMINDER, {
+          label: t("settings.notifications.types.task_reminder.title", lang),
+          desc: t("settings.notifications.types.task_reminder.desc", lang),
+          icon: Bell,
+          value: isNotificationTypeEnabled(preferences, NOTIFICATION_TYPES.TASK_REMINDER),
+        })}
         {switchRow(NOTIFICATION_TYPES.DAILY_SUMMARY, {
           label: t("settings.notifications.types.daily_summary.title", lang),
           desc: t("settings.notifications.types.daily_summary.desc", lang),
@@ -368,6 +374,12 @@ export default function NotificationsScreen() {
 
       {user && (
         <SettingsGroup title={t("settings.notifications.account_section", lang)} themeColors={themeColors}>
+          {switchRow(NOTIFICATION_TYPES.SCHEDULE_ACCESS, {
+            label: t("settings.notifications.types.schedule_access.title", lang),
+            desc: t("settings.notifications.types.schedule_access.desc", lang),
+            icon: Bell,
+            value: isNotificationTypeEnabled(preferences, NOTIFICATION_TYPES.SCHEDULE_ACCESS),
+          })}
           {switchRow(NOTIFICATION_TYPES.ACCOUNT_LOGIN, {
             label: t("settings.notifications.types.account_login.title", lang),
             desc: t("settings.notifications.types.account_login.desc", lang),

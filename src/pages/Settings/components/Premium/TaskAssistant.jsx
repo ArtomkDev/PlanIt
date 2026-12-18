@@ -1,0 +1,844 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Platform, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { useIsFocused } from '@react-navigation/native';
+import {
+  ArrowClockwise, ArrowsLeftRight, ArrowUpRight, CalendarBlank, CalendarPlus, CheckCircle, CheckSquare, Clock, Files, Flag, Gear,
+  PaintBrush, PencilSimple, Sparkle, Trash, X,
+} from 'phosphor-react-native';
+import CalendarSheet from '../../../../components/CalendarSheet/CalendarSheet';
+import AiAgeConfirmation from '../../../../components/privacy/AiAgeConfirmation';
+import AppButton from '../../../../components/ui/AppButton';
+import AppTextInput from '../../../../components/ui/AppTextInput';
+import IconButton from '../../../../components/ui/IconButton';
+import NativeTabBarAccessory from '../../../../components/ui/NativeTabBarAccessory';
+import SettingsSelectionRow from '../../../../components/ui/SettingsKit/SettingsSelectionRow';
+import SettingsGroup from '../../../../components/ui/SettingsKit/SettingsGroup';
+import SettingsRow from '../../../../components/ui/SettingsKit/SettingsRow';
+import { showScheduleRecognition } from '../../../../config/scheduleRecognition';
+import { PRESSED_OPACITY, RADIUS, SPACE, TYPE } from '../../../../config/uiTokens';
+import { useScheduleData, useScheduleSync } from '../../../../context/ScheduleProvider';
+import { useTimeFormat } from '../../../../context/TimeFormatContext';
+import useGuestSignIn from '../../../../hooks/useGuestSignIn';
+import useTaskActions from '../../../../hooks/useTaskActions';
+import SettingsScreenLayout from '../../../../layouts/SettingsScreenLayout';
+import { usesNativeTabBar } from '../../../../navigation/navigationMetrics';
+import {
+  COMMAND_LIMITS, MAX_COMMAND_LENGTH, parseDemoLines, premiumSandboxEnabled, reportTaskDraft, requestTaskAssistant, taskAssistantEnabled,
+} from '../../../../services/taskAssistantService';
+import { deviceVoiceLocale, hasDictation, supportsNativeAssistantHold, voiceLocales } from '../../../../services/assistantDictation';
+import {
+  assistantSubjectNames, getChangedClassRef, isClassChange, isSubjectChange, reviewClassDrafts, suggestTaskClass,
+} from '../../../../utils/assistantClasses';
+import { canImportSchedule, fileReference } from '../../../../utils/assistantFiles';
+import { triggerHaptic } from '../../../../utils/haptics';
+import { getLocale, normalizeLanguage, t } from '../../../../utils/i18n';
+import { getScheduleDisplayName } from '../../../../utils/scheduleDisplay';
+import { withStartingWeekFallback } from '../../../../utils/scheduleRecordMerge';
+import { normalizeScheduleDate, normalizeScheduleRepeat } from '../../../../utils/scheduleTime';
+import { createTaskDraftResolver } from '../../../../utils/taskDraftLinking';
+import { buildTaskBatch, reviewTaskDrafts } from '../../../../utils/taskDraftReview';
+import { createTaskDateRef, formatOccurrenceDayLabel, getLocalISODate } from '../../../../utils/taskLessonLinking';
+import { useAccountAccess } from '../../AccountAccessContext';
+import { classAppearance } from './AssistantClassIcon';
+import ClassChangeDraft from './ClassChangeDraft';
+import DraftClass from './DraftClass';
+import { DraftEstimate, DraftSwitch, DraftTarget } from './DraftOptions';
+import { AttachClassDraft, FileChips, UnsortedFile } from './FileDrafts';
+import AssistantConversation from './AssistantConversation';
+import AssistantInput from './AssistantInput';
+import useAssistantSession from './useAssistantSession';
+import {
+  closeAssistantRequest, fileDraft, moveAssistantDraft, releaseAssistantFiles, sendAssistantMessage,
+} from '../../../../services/taskAssistantQueue';
+import { MAX_ATTACHMENTS_PER_ENTITY } from '../../../../../functions/src/attachmentLimits.cjs';
+import { containsContact, TASK_ASSISTANT_CONSENT } from '../../../../../functions/src/taskAssistantContract.cjs';
+
+function savedChanges(plan, rows, tasks, edits, fileNames) {
+  const classes = plan.rows.flatMap(row => {
+    if (row.operation === 'attachToClass') {
+      return [{ operation: row.operation, text: row.subject.name, files: fileNames(row.files),
+        appearance: classAppearance(row.subject, plan.next) }];
+    }
+    if (row.operation === 'renameClass') {
+      return [{ operation: row.operation, text: row.newName.trim(), previousText: row.subject.name,
+        appearance: classAppearance(row.subject, plan.next) }];
+    }
+    if (row.operation === 'styleClasses') {
+      return row.styles.filter(style => style.subject && style.enabled !== false).map(style => ({
+        operation: row.operation, text: style.subject.name,
+        appearance: classAppearance(plan.next.subjects.find(item => item.id === style.subject.id), plan.next),
+      }));
+    }
+    return [{
+      operation: row.operation, text: row.createSubject ? row.newName.trim() : row.subject.name,
+      date: row.date, start: row.start, end: row.end, week: row.week, scope: row.scope,
+      cycle: row.scope === 'regular' && row.operation !== 'addClass' && normalizeScheduleRepeat(plan.next.repeat) > 1,
+      appearance: classAppearance(row.createSubject ? { id: row.id } : row.subject, plan.next),
+      room: row.operation === 'addClass' ? row.room?.trim() : undefined,
+      before: row.target && { date: getLocalISODate(row.target.date), start: row.target.timeInfo.start, end: row.target.timeInfo.end },
+    }];
+  });
+  const assignments = rows.map(row => {
+    const created = row.operation === 'create';
+    const task = created ? tasks.find(item => item.id === row.id) : edits.find(item => item.id === row.targetId);
+    const ref = created ? task.lessonRef : (task.fields || row.original).lessonRef;
+    const original = row.original?.lessonRef;
+    const subject = plan.next.subjects?.find(item => item.id === ref?.subjectId);
+    return {
+      operation: row.operation, text: task.text, previousText: row.original?.text,
+      date: ref?.date, start: ref?.start, end: ref?.end,
+      subject: subject?.name, appearance: classAppearance(subject, plan.next),
+      before: original && { date: original.date, start: original.start, end: original.end },
+      ...(row.files?.length && { files: fileNames(row.files) }),
+    };
+  });
+  return [...classes, ...assignments];
+}
+
+// Files an existing task would exceed its limit with stop the save.
+const tooManyFiles = row => row.operation !== 'create' && row.files?.length > 0 && !row.blocked
+  && (row.original.attachments?.length || 0) + row.files.length > MAX_ATTACHMENTS_PER_ENTITY;
+
+function DraftReview({
+  destinationPicker, uid, requestId, drafts, aliases, onAlias, setDrafts, schedule, lang, themeColors, onSaved, onDiscard,
+  files = [], unsorted = [],
+}) {
+  const { addTasks } = useTaskActions();
+  const { canEditPremiumAppearance } = useScheduleData();
+  const [now] = useState(() => new Date());
+  const [confirmations, setConfirmations] = useState({});
+  const plan = useMemo(() => reviewClassDrafts(schedule, drafts, { premiumAppearance: canEditPremiumAppearance }),
+    [schedule, drafts, canEditPremiumAppearance]);
+  const hasClasses = plan.rows.length > 0;
+  const multiple = drafts[0].scheduleIds?.length > 1;
+  const name = getScheduleDisplayName(schedule, lang);
+  const resolve = useMemo(() => createTaskDraftResolver(plan.next, now, aliases), [plan.next, now, aliases]);
+  const rows = useMemo(() => {
+    const tasks = drafts.filter(item => !isClassChange(item) && !isSubjectChange(item) && item.operation !== 'attachToClass').map(item => {
+      if (!item.classDraft) return item;
+      const added = plan.rows.find(row => row.taskId === item.id);
+      const manualRef = added.blocked ? null : getChangedClassRef(plan, added);
+      return { ...item, added, manualRef, date: added.date, dateIsDefault: false };
+    });
+    return reviewTaskDrafts(tasks, plan.next.tasks || [], resolve, confirmations);
+  }, [drafts, resolve, plan, confirmations]);
+  const hasEdits = hasClasses || rows.some(row => row.operation !== 'create');
+  const blocked = plan.rows.some(row => row.blocked) || rows.some(tooManyFiles)
+    || rows.some(row => row.blocked || (row.added && row.link.fields.lessonRef.lessonIndex == null));
+  const linked = rows.filter(row => row.link.fields.lessonRef.lessonIndex != null).length;
+  const [classId, setClassId] = useState(null);
+  const [dateId, setDateId] = useState(null);
+  const [dateField, setDateField] = useState('date');
+  const [failed, setFailed] = useState(false);
+  const [report, setReport] = useState(null);
+  const [reason, setReason] = useState('other');
+  useEffect(() => {
+    if (report !== 'sending') return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => { controller.abort(); setReport('failed'); }, 15_000);
+    reportTaskDraft(uid, controller.signal, requestId, reason).then(() => {
+      if (!controller.signal.aborted) setReport('sent');
+    }).catch(() => {
+      if (!controller.signal.aborted) setReport('failed');
+    });
+    return () => { controller.abort(); clearTimeout(timer); };
+  }, [uid, requestId, report, reason]);
+  const selected = drafts.find(item => item.id === dateId);
+  const selectedTask = rows.find(item => item.id === dateId);
+  const update = (id, change) => setDrafts(rows => rows.map(row => row.id === id ? { ...row, ...change } : row));
+  const committed = useRef(false);
+  const fileNames = ids => ids.map(id => files.find(file => file.id === id)?.name).filter(Boolean);
+  const save = () => {
+    if (blocked || committed.current) return;
+    const time = Date.now();
+    const batch = buildTaskBatch(plan.next, rows, time);
+    const attach = (row, current = []) => row?.files?.length ? { attachments: [...current, ...row.files
+      .filter(id => !current.some(item => item?.fileId === id)).map(id => fileReference(row.id, id, time))] } : {};
+    const tasks = batch.tasks.map(task => ({ ...task, ...attach(rows.find(row => row.id === task.id)) }));
+    const edits = batch.edits.map(edit => {
+      const row = rows.find(item => item.operation !== 'create' && item.original.id === edit.id);
+      return { ...edit, ...attach(row, row?.original.attachments) };
+    });
+    const kept = [...new Set([...rows, ...plan.rows.filter(row => row.operation === 'attachToClass')].flatMap(row => row.files || []))];
+    const library = files.filter(file => kept.includes(file.id)).map(file => file.file);
+    if (!addTasks(schedule.id, tasks, edits, hasClasses ? plan : undefined, library)) return setFailed(true);
+    committed.current = true;
+    triggerHaptic('success');
+    // Undo would leave the saved files without a task, so a batch with files cannot be undone here.
+    const created = tasks.some(task => task.attachments) ? [] : tasks.map(({ id, updatedAt }) => ({ id, updatedAt }));
+    onSaved({
+      name, scheduleId: schedule.id, count: rows.length, linked, hasEdits, lessonRef: getChangedClassRef(plan),
+      firstCreatedId: tasks[0]?.id,
+      changes: savedChanges(plan, rows, tasks, edits, fileNames),
+    }, created, kept);
+  };
+  const remove = id => drafts.length > 1 && <IconButton icon={Trash} themeColors={themeColors} color={themeColors.dangerColor}
+    accessibilityLabel={t('task_assistant.remove', lang, { number: drafts.findIndex(item => item.id === id) + 1 })}
+    onPress={() => setDrafts(items => items.filter(item => item.id !== id))} />;
+  return <View style={styles.stack}>
+    <View style={styles.controls}>
+      <Text accessibilityRole="header" style={[TYPE.subtitle, styles.date, { color: themeColors.textColor }]}>
+        {t('task_assistant.review', lang, { name })}
+      </Text>
+      {report !== 'sent' && <IconButton themeColors={themeColors} icon={Flag} color={themeColors.textColor2}
+        loading={report === 'sending'} accessibilityLabel={t('recognition.report', lang)} tooltip={t('recognition.report', lang)}
+        onPress={() => setReport(report === 'choose' ? null : 'choose')} />}
+    </View>
+    {report === 'failed' && <Text accessibilityRole="alert" style={[TYPE.body, { color: themeColors.dangerColor }]}>
+      {t('common.action_failed', lang)}
+    </Text>}
+    {report === 'sent' && <Text accessibilityLiveRegion="polite" style={[TYPE.body, { color: themeColors.textColor2 }]}>
+      {t('recognition.reported', lang)}
+    </Text>}
+    {report === 'choose' && <View>
+      {['incorrect', 'unsafe', 'other'].map(key => <SettingsRow key={key} themeColors={themeColors}
+        label={t('task_assistant.reason_' + key, lang)} showCaret={false}
+        onPress={() => { setReason(key); setReport('sending'); }} />)}
+      <AppButton themeColors={themeColors} label={t('common.cancel', lang)} variant="ghost" onPress={() => setReport(null)} />
+    </View>}
+    {plan.rows.filter(row => !row.taskId).map(row => {
+      // Appearance previews load their artwork only when a reply asks for them.
+      const SubjectDraft = isSubjectChange(row)
+        && require('./SubjectChangeDraft')[row.operation === 'renameClass' ? 'RenameClassDraft' : 'StyleClassesDraft'];
+      return <View key={row.id} style={[styles.card, { backgroundColor: themeColors.backgroundColor2 }]}>
+        {destinationPicker(row.id)}
+        {row.operation === 'attachToClass' ? <AttachClassDraft {...{ row, schedule, files, lang, themeColors }}
+          remove={remove(row.id)} update={patch => update(row.id, patch)} />
+          : SubjectDraft ? <SubjectDraft {...{ row, schedule, lang, themeColors }} remove={remove(row.id)} update={patch => update(row.id, patch)} />
+          : <ClassChangeDraft {...{ row, schedule, lang, themeColors }} remove={remove(row.id)}
+            pickDate={field => { setClassId(null); setDateField(field); setDateId(row.id); }} update={patch => update(row.id, patch)} />}
+      </View>;
+    })}
+    {linked > 0 && <Text accessibilityLiveRegion="polite"
+      style={[TYPE.body, { color: themeColors.textColor2 }]}>
+      {t('task_assistant.linked', lang, { linked, total: rows.length })}
+    </Text>}
+    {rows.map((row, index) => {
+      const { id, text, link } = row;
+      return (
+        <View key={id} style={[styles.card, { backgroundColor: themeColors.backgroundColor2 }]}>
+          {destinationPicker(id)}
+          {row.operation !== 'create' && <DraftTarget {...{ row, lang, themeColors, schedule }}
+            update={change => update(id, change)} />}
+          <AppTextInput value={text} multiline maxLength={10000} style={styles.draft}
+            accessibilityLabel={t('task_assistant.item', lang, { number: index + 1 })}
+            onChangeText={value => update(id, { text: value, subjectName: undefined, subjectMention: undefined })} />
+          <FileChips ids={row.files} {...{ files, lang, themeColors }}
+            onDetach={fileId => update(id, { files: row.files.filter(item => item !== fileId) })} />
+          {tooManyFiles(row) && <Text style={[TYPE.body, { color: themeColors.dangerColor }]}>
+            {t('task_assistant.too_many_files_item', lang)}
+          </Text>}
+          {unsorted.length > 0 && <View style={styles.destinations}>
+            {unsorted.map(file => <AppButton key={file.id} themeColors={themeColors} variant="secondary" style={styles.choice}
+              icon={Files} label={t('task_assistant.file_attach', lang, { name: file.name })}
+              onPress={() => update(id, { files: [...(row.files || []), file.id] })} />)}
+          </View>}
+          {row.added ? <>
+            <ClassChangeDraft row={row.added} {...{ schedule, lang, themeColors }} remove={remove(id)}
+              pickDate={() => setDateId(id)}
+              update={patch => update(id, { classDraft: { ...row.classDraft, ...patch } })} />
+            <AppButton themeColors={themeColors} variant="ghost" label={t('task_assistant.cancel_linked_class', lang)}
+              onPress={() => update(id, { classDraft: null })} />
+          </> : <>
+            {row.operation === 'create' && link.fields.lessonRef.lessonIndex == null
+              && (classId === id || (!link.group && link.automatic && link.hint !== 'several_subjects') || link.hint === 'no_class' || !link.hasClasses)
+              && <AppButton themeColors={themeColors} variant="tinted" label={t('task_assistant.create_linked_class', lang)}
+                onPress={() => {
+                  update(id, { classDraft: suggestTaskClass(plan.next, row, aliases, now, lang) });
+                  setClassId(null);
+                }} />}
+            <View style={styles.controls}>
+              <AppButton themeColors={themeColors} label={formatOccurrenceDayLabel(link.date, lang)}
+                icon={CalendarBlank} variant="secondary" style={styles.date} onPress={() => { setClassId(null); setDateId(id); }} />
+              {remove(id)}
+            </View>
+            {link.hasClasses && <DraftClass schedule={plan.next} {...{ link, now, lang, themeColors, onAlias }} expanded={classId === id}
+              onToggle={() => setClassId(classId === id ? null : id)}
+              onSubject={chosenSubjectId => update(id, { chosenSubjectId, relink: true })}
+              onChoose={manualRef => {
+                update(id, { manualRef, date: manualRef?.date || link.date, dateIsDefault: false, relink: true });
+                setClassId(null);
+              }} />}
+            {!link.hasClasses && link.hint && <Text style={[TYPE.caption, { color: themeColors.textColor2 }]}>
+              {t('task_assistant.' + link.hint, lang)}
+            </Text>}
+          </>}
+          {row.operation === 'create' && <DraftEstimate {...{ row, lang, themeColors }} update={change => update(id, change)} />}
+          {row.duplicateKey && <DraftSwitch themeColors={themeColors}
+            label={t(row.operation === 'create' ? 'task_assistant.allow_duplicate' : 'task_assistant.keep_both', lang)}
+            desc={t('task_assistant.duplicate', lang)} value={row.allowDuplicate}
+            onValueChange={value => setConfirmations(previous => ({ ...previous, [id]: value ? row.duplicateKey : null }))} />}
+        </View>
+      );
+    })}
+    {failed && <Text accessibilityRole="alert" style={[TYPE.body, { color: themeColors.dangerColor }]}>
+      {t('tasks.errors.save_failed', lang)}
+    </Text>}
+    <AppButton themeColors={themeColors} size="lg" fullWidth onPress={save}
+      label={multiple ? t('task_assistant.save_schedule', lang, { name })
+        : t(hasEdits ? 'common.save' : 'task_assistant.add', lang, { count: drafts.length })} disabled={blocked} />
+    <AppButton themeColors={themeColors} fullWidth variant="ghost" onPress={onDiscard}
+      label={multiple ? t('task_assistant.discard_schedule', lang, { name }) : t('common.discard', lang)} />
+    <CalendarSheet visible={!!selected} onClose={() => setDateId(null)} customSchedule={schedule}
+      currentDate={normalizeScheduleDate(selectedTask?.link.date || selected?.[dateField] || undefined)}
+      onDateSelect={date => {
+        if (selected?.classDraft) {
+          update(dateId, { classDraft: { ...selected.classDraft, date: getLocalISODate(date) } });
+          setDateId(null);
+          return;
+        }
+        if (isClassChange(selected)) {
+          update(dateId, { [dateField]: getLocalISODate(date),
+            ...((dateField === 'fromDate' || selected.operation !== 'moveClass') && { targetKey: null }) });
+          setDateId(null);
+          return;
+        }
+        const manualRef = selected?.manualRef;
+        update(dateId, { date: getLocalISODate(date), dateIsDefault: false, relink: true,
+          manualRef: manualRef && createTaskDateRef(schedule.id, date, manualRef.subjectId) });
+        setDateId(null);
+      }} />
+  </View>;
+}
+
+function RequestMeter({ quota, themeColors, lang }) {
+  const { used, limit } = quota;
+  const remaining = limit - used;
+  const label = t('task_assistant.remaining', lang, { remaining, limit });
+  const color = remaining ? themeColors.accentTextColor : themeColors.dangerColor;
+  return <View style={styles.meter} accessible accessibilityRole="progressbar" accessibilityLabel={label}
+    accessibilityLiveRegion="polite" accessibilityValue={{ min: 0, max: limit, now: remaining, text: label }}>
+    <Text style={[TYPE.caption, styles.date, { color }]}>{label}</Text>
+    <View style={[styles.track, { backgroundColor: themeColors.borderColor }]}>
+      <View style={[styles.level, { width: remaining / limit * 100 + '%', backgroundColor: color }]} />
+    </View>
+  </View>;
+}
+
+function SettingsChat({ title, menu, children, composer, scope, welcome, scrollRef, meter }) {
+  return <SettingsScreenLayout scrollRef={scrollRef} title={title} rightButton={menu} contentContainerStyle={styles.content}>
+    {scope && <SettingsRow {...scope} />}
+    {meter}
+    {welcome?.()}
+    {children}
+    {composer?.()}
+  </SettingsScreenLayout>;
+}
+
+const SKILLS = [
+  ['add_class', CalendarPlus], ['move_class', ArrowsLeftRight], ['change_time', Clock],
+  ['style', PaintBrush], ['rename', PencilSimple], ['task', CheckSquare], ['files', Files],
+];
+
+function Welcome({ copy, themeColors, canHoldTab, onChoose, firstVisit, space }) {
+  const { height, width } = useWindowDimensions();
+  const available = (space ?? height) - (firstVisit ? (width < 400 ? 220 : 155) : 0);
+  if (available < 60) return null;
+  const short = available < 390;
+  const columns = width < 590 ? 1 : 2;
+  // Each card needs about 64 points; show as many rows as fit and keep the rest for a taller screen.
+  const rows = Math.min(SKILLS.length / columns, Math.floor((available - (short ? 60 : 150)) / 64));
+  const showExamples = onChoose && rows >= 1;
+  const examples = showExamples ? SKILLS.slice(0, rows * columns) : [];
+  return <View style={[styles.fill, styles.welcome, short && styles.compact]}>
+    {!short && <View accessible={false} pointerEvents="none" style={styles.emblem}>
+      <View style={[styles.tile, styles.back, { backgroundColor: themeColors.accentSoft }]} />
+      <View style={[styles.tile, styles.front, { backgroundColor: themeColors.accentColor }]}>
+        <Sparkle size={34} color={themeColors.textOnAccent} weight="fill" />
+      </View>
+      <View style={[styles.star, { backgroundColor: themeColors.backgroundColor2 }]}>
+        <Sparkle size={18} color={themeColors.accentTextColor} weight="fill" />
+      </View>
+    </View>}
+    <Text accessibilityRole="header" style={[width < 360 ? TYPE.title : width < 520 ? styles.phoneTitle : TYPE.display,
+      styles.center, { color: themeColors.textColor }]}>{copy('prompt')}</Text>
+    {showExamples && <View style={styles.examples}>
+      {examples.map(([key, Icon]) => {
+        const example = copy('skills.' + key + '_example');
+        return <Pressable key={key} onPress={() => onChoose(example)}
+          accessibilityRole="button" accessibilityLabel={copy('skills.' + key)} accessibilityHint={example}
+          style={({ hovered, pressed }) => [styles.example, { backgroundColor: themeColors.backgroundColor2,
+            borderColor: hovered ? themeColors.accentColor : themeColors.borderColor, opacity: pressed ? PRESSED_OPACITY : 1 }]}>
+          <Icon size={21} color={themeColors.accentTextColor} weight="duotone" />
+          <View style={styles.exampleText}>
+            <Text style={[TYPE.label, { color: themeColors.textColor }]}>{copy('skills.' + key)}</Text>
+            <Text numberOfLines={2} style={[TYPE.caption, { color: themeColors.textColor2 }]}>{example}</Text>
+          </View>
+          <ArrowUpRight size={16} color={themeColors.textColor2} />
+        </Pressable>;
+      })}
+    </View>}
+    {showExamples && !short && <Text style={[TYPE.caption, styles.center, { color: themeColors.textColor2 }]}>
+      {[copy('skills.limits'), canHoldTab && copy('hold')].filter(Boolean).join(' ')}
+    </Text>}
+  </View>;
+}
+
+function DictationLanguage({ lang, themeColors, locale, disabled, onSelect }) {
+  const [search, setSearch] = useState(null);
+  const device = t('task_assistant.voice_device', lang, { locale: deviceVoiceLocale(lang) });
+  const label = tag => tag ? t(`task_assistant.voice_locales.${tag}`, lang) : device;
+  const select = tag => {
+    setSearch(null);
+    onSelect(tag);
+  };
+  const query = search?.trim().toLowerCase();
+  return <>
+    <SettingsRow themeColors={themeColors} label={t('task_assistant.voice_language', lang)}
+      value={label(locale)} valuePosition="below" disabled={disabled} accessibilityState={{ expanded: search != null }}
+      onPress={() => setSearch(search == null ? '' : null)} />
+    {search != null && !disabled && <View style={styles.languages}>
+      <Text style={[TYPE.caption, { color: themeColors.textColor2 }]}>{t('task_assistant.voice_support', lang)}</Text>
+      <AppTextInput value={search} onChangeText={setSearch} autoCorrect={false} style={styles.search}
+        accessibilityLabel={t('task_assistant.voice_search', lang)} placeholder={t('task_assistant.voice_search', lang)} />
+      {[null, ...voiceLocales].filter(tag => !query || label(tag).toLowerCase().includes(query)
+        || tag?.toLowerCase().includes(query)).map(tag => (
+        <SettingsSelectionRow key={tag || 'device'} themeColors={themeColors} label={label(tag)}
+          hint={tag} isSelected={locale === tag} onPress={() => select(tag)} />
+      ))}
+    </View>}
+  </>;
+}
+
+function AssistantForm({
+  uid, schedule, schedules, lang, themeColors, isPremium, onShowPremium, onPlanWeek, onShowTasks, onShowClass,
+  Layout, voiceRequest, onVoiceHandled, canHoldTab, nativeTabs,
+}) {
+  const { isOnline } = useScheduleSync();
+  const { adult, age } = useAccountAccess();
+  const clock = useTimeFormat();
+  const { undoTaskBatch } = useTaskActions();
+  const { session, change, snapshot, update, sending, quota, storageError, retryStorage } =
+    useAssistantSession(uid, schedule, lang, adult && isOnline, schedules);
+  const [choosingSchedules, setChoosingSchedules] = useState(false);
+  const [reading, setReading] = useState(false);
+  const [importing, setImporting] = useState(null);
+  const [importFailed, setImportFailed] = useState(null);
+  const importModal = useRef(null);
+  const [showSettings, setShowSettings] = useState(false);
+  const inputRef = useRef(null);
+  const scrollRef = useRef(null);
+  const reviewPosition = useRef(null);
+  const latest = session?.turns.at(-1);
+  const reviewId = session?.requestId;
+  const previousReview = useRef(null);
+  const latestError = session?.queue.at(-1)?.error;
+  useEffect(() => {
+    if (!scrollRef.current) return;
+    const openReview = reviewId && previousReview.current !== reviewId;
+    const frame = requestAnimationFrame(() => {
+      previousReview.current = reviewId;
+      if (showSettings || choosingSchedules || !latest) scrollRef.current?.scrollTo({ y: 0, animated: false });
+      else if (openReview && reviewPosition.current?.id === reviewId) {
+        scrollRef.current?.scrollTo({ y: reviewPosition.current.y, animated: false });
+      } else scrollRef.current?.scrollToEnd({ animated: false });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [showSettings, choosingSchedules, latest, reviewId, latestError]);
+
+  const [sandbox, setSandbox] = useState(premiumSandboxEnabled);
+  const [refresh, setRefresh] = useState(0);
+  const [undoFailed, setUndoFailed] = useState(false);
+  const copy = (key, params) => t('task_assistant.' + key, lang, params);
+  const secondary = [TYPE.caption, { color: themeColors.textColor2 }];
+
+  useEffect(() => {
+    if (!isOnline) return;
+    const controller = new AbortController();
+    const initialQuota = snapshot().quota;
+    // A completed message may have supplied a newer balance while the refresh was pending.
+    const setQuota = value => {
+      if (snapshot().quota === initialQuota) update({ quota: value });
+    };
+    const timer = setTimeout(() => { controller.abort(); setQuota(null); }, 15_000);
+    requestTaskAssistant(uid, controller.signal).then(result => {
+      if (controller.signal.aborted) return;
+      setQuota(result.quota);
+      setSandbox(result.sandbox === true);
+    }).catch(() => {
+      // A failed quota check must not prevent local capture. Delivery checks the limit again.
+      if (!controller.signal.aborted) setQuota(null);
+    }).finally(() => clearTimeout(timer));
+    return () => { controller.abort(); clearTimeout(timer); };
+  }, [uid, snapshot, update, isOnline, refresh]);
+  useEffect(() => {
+    const delay = quota?.resetAt - Date.now();
+    if (!isOnline || !(delay > 0)) return;
+    const timer = setTimeout(() => setRefresh(value => value + 1), delay + 500);
+    return () => clearTimeout(timer);
+  }, [quota, isOnline]);
+
+  const groups = useMemo(() => schedules.map(entry => ({
+    entry,
+    items: session?.drafts?.filter(item => (item.scheduleId === undefined ? schedule.id : item.scheduleId) === entry.id),
+    aliases: session?.aliases.filter(alias => (alias.scheduleId || schedule.id) === entry.id),
+  })), [schedules, schedule.id, session?.drafts, session?.aliases]);
+
+  if (!session) return <Layout title={copy('title')} />;
+  const { text, drafts, aliases, requestId, batch, transcript, queue, turns } = session;
+  const attached = session.attached || [];
+  const reviewFiles = session.files || [];
+  const selectedIds = session.selectedIds || [schedule.id];
+  const availableIds = schedules.filter(item => selectedIds.includes(item.id)).map(item => item.id);
+  const scheduleNames = ids => schedules.filter(item => ids.includes(item.id))
+    .map(item => getScheduleDisplayName(item, lang)).join(' · ');
+  const name = scheduleNames(availableIds) || t('task_assistant.choose_destination', lang);
+  const canChoose = schedules.length > 1 || !availableIds.length || choosingSchedules;
+  const scope = {
+    themeColors, icon: CalendarBlank, label: t('common.schedule', lang), value: name,
+    showCaret: canChoose, accessibilityState: { expanded: choosingSchedules },
+    onPress: canChoose ? () => { setShowSettings(false); setChoosingSchedules(!choosingSchedules); } : undefined,
+  };
+  const live = sandbox && session.devLive;
+  const demo = sandbox && !live;
+  const mode = sandbox ? (live ? 'live' : 'demo') : undefined;
+  const exhausted = quota && quota.used >= quota.limit;
+  const limits = quota?.limits ?? COMMAND_LIMITS;
+  const premiumQuota = isPremium ?? quota?.limit === limits.premium;
+  const validate = value => {
+    if (!value.trim()) return null;
+    if (value.length > MAX_COMMAND_LENGTH) return 'shorten';
+    if (containsContact(value)) return 'rejected';
+    if (!demo) return null;
+    const lines = parseDemoLines(value);
+    return lines === null ? 'demo_limit' : lines.length ? null : 'empty';
+  };
+  const inputError = validate(transcript ?? text);
+  const sendLabel = copy(demo ? 'demo_send' : 'send');
+  const voiceLocale = voiceLocales.includes(session.voiceLocale) ? session.voiceLocale : null;
+  const quickVoice = session.voiceIntro === TASK_ASSISTANT_CONSENT && adult && !storageError;
+  const onChange = value => {
+    change({ text: value });
+    setUndoFailed(false);
+  };
+  const submit = (value, source = 'text') => {
+    const voice = source === 'voice';
+    const repeat = source === 'repeat';
+    const files = repeat || demo ? [] : attached;
+    if (!availableIds.length || !adult || !(value.trim() || files.length) || validate(value) || storageError) return false;
+    change(current => {
+      if (!repeat && (voice ? current.transcript !== transcript : current.text !== value)) return {};
+      return {
+        ...sendAssistantMessage(current, value.trim(), mode, availableIds, normalizeLanguage(lang), repeat,
+          assistantSubjectNames(schedules.filter(item => availableIds.includes(item.id))), files.length ? files : undefined),
+        introduced: TASK_ASSISTANT_CONSENT,
+        ...(!repeat && (voice ? { transcript: null, voiceIntro: TASK_ASSISTANT_CONSENT } : { text: '' })),
+        ...(files.length && { attached: [] }),
+      };
+    });
+    setShowSettings(false);
+    setChoosingSchedules(false);
+    return true;
+  };
+  // A review stays open while it has drafts or files the user has not placed yet.
+  const finish = (items, result, created, kept = []) => change(current => {
+    const pending = current.drafts.filter(item => !items.includes(item));
+    const files = (current.files || []).filter(file => !kept.includes(file.id));
+    const open = pending.length > 0 || files.length > 0;
+    const [next, ...remaining] = current.reviews;
+    return {
+      ...(open ? { drafts: pending, files: files.length ? files : null } : {
+        ...(next ? { files: null, ...next } : { requestId: null, drafts: null, prompts: [], files: null }), reviews: remaining,
+      }),
+      turns: current.turns.map(turn => {
+        if (turn.id !== requestId) return turn;
+        if (result) return { ...turn, results: [...(turn.results || []), result] };
+        return open || turn.results?.length ? turn : { ...turn, status: 'discarded' };
+      }),
+      ...(created?.length && { batch: created, batchScheduleId: result.scheduleId, batchRequestId: requestId }),
+    };
+  });
+  const unassigned = drafts?.filter(item => !groups.some(group => group.items.includes(item))) || [];
+  const unsorted = reviewFiles.filter(file => !drafts?.some(item => item.files?.includes(file.id)));
+  const discardFile = file => {
+    finish([], null, null, [file.id]);
+    releaseAssistantFiles([file]);
+  };
+  const placeFile = (operation, file) => {
+    const ids = availableIds.length ? availableIds : [schedule.id];
+    const group = groups.find(({ entry }) => entry.id === (ids.includes(schedule.id) ? schedule.id : ids[0]));
+    const draft = fileDraft(operation, file, group.entry, group.aliases, lang, ids);
+    change(current => ({ drafts: [...current.drafts, draft] }));
+  };
+  const importFile = async file => {
+    setImportFailed(null);
+    try {
+      const { toRecognitionSource } = require('../../../../services/assistantFileReader');
+      setImporting({ file, sources: [await toRecognitionSource(file.file)] });
+    } catch {
+      setImportFailed(file.id);
+    }
+  };
+  if (importing && !importModal.current) importModal.current = require('../../../../components/modals/ImportScheduleModal').default;
+  const ImportModal = importModal.current;
+  const moveDraft = (item, { entry, aliases }) => {
+    const moved = moveAssistantDraft(item, entry, aliases, lang);
+    change({ drafts: drafts.map(draft => draft === item ? moved : draft) });
+  };
+  const destinationPicker = id => {
+    const item = drafts.find(draft => draft.id === id);
+    const elsewhere = item.elsewhere && groups.filter(({ entry }) => item.elsewhere.includes(entry.id) && entry.id !== item.scheduleId);
+    if (elsewhere?.length && !unassigned.includes(item)) {
+      return <View style={styles.elsewhere}>
+        <Text style={[TYPE.body, { color: themeColors.textColor }]}>
+          {copy('elsewhere', { name: scheduleNames(elsewhere.map(({ entry }) => entry.id)) })}
+        </Text>
+        <View style={styles.destinations}>
+          {elsewhere.map(group => <AppButton key={group.entry.id} themeColors={themeColors} variant="tinted" style={styles.choice}
+            icon={ArrowsLeftRight} label={copy('move_to_schedule', { name: getScheduleDisplayName(group.entry, lang) })}
+            onPress={() => moveDraft(item, group)} />)}
+        </View>
+      </View>;
+    }
+    if (!unassigned.includes(item) && !(item.scheduleIds?.length > 1)) return null;
+    const choices = groups.filter(({ entry }) => item.scheduleIds?.includes(entry.id));
+    return <View style={styles.destinations}>
+      {(choices.length ? choices : groups).map(group => {
+        const active = group.entry.id === item.scheduleId;
+        return <AppButton key={group.entry.id} themeColors={themeColors} label={getScheduleDisplayName(group.entry, lang)}
+          style={styles.choice} variant={active ? 'tinted' : 'secondary'} icon={active ? CheckCircle : CalendarBlank}
+          disabled={active} onPress={() => moveDraft(item, group)} />;
+      })}
+    </View>;
+  };
+  const insertPrompt = command => {
+    onChange(command);
+    setShowSettings(false);
+    inputRef.current?.focus();
+  };
+  const menuProps = {
+    themeColors, icon: showSettings ? X : Gear,
+    accessibilityLabel: copy('chat_settings'), accessibilityState: { expanded: showSettings }, 'aria-expanded': showSettings,
+    onPress: () => { setChoosingSchedules(false); setShowSettings(!showSettings); },
+  };
+  const iosBar = Platform.OS === 'ios' && Layout !== SettingsChat;
+  const menu = sandbox
+    ? <AppButton {...menuProps} variant={iosBar ? 'ghost' : 'tinted'} style={iosBar && styles.mode}
+      label={copy(demo ? 'demo_mode' : 'live_mode')} />
+    : <IconButton {...menuProps} />;
+  const notice = (storageError || !isOnline || inputError) && <>
+    {storageError && <View style={styles.controls}>
+      <Text accessibilityRole="alert" style={[TYPE.caption, styles.date, { color: themeColors.dangerColor }]}>
+        {copy('storage_error')}
+      </Text>
+      <AppButton themeColors={themeColors} label={t('common.retry', lang)} variant="ghost" onPress={retryStorage} />
+    </View>}
+    {!isOnline && <Text style={secondary}>{copy('offline')}</Text>}
+    {!!inputError && <Text accessibilityRole="alert" style={[TYPE.caption, { color: themeColors.dangerColor }]}>
+      {copy(inputError)}
+    </Text>}
+  </>;
+  const composer = (maxHeight, background) => (
+    <AssistantInput maxHeight={maxHeight} background={background} nativeTabs={nativeTabs} notice={notice}
+      {...{ voiceLocale, lang, themeColors, text, inputRef, onChange, transcript, voiceRequest, onVoiceHandled, canHoldTab, sendLabel }}
+      voiceGroups={groups.filter(group => availableIds.includes(group.entry.id))}
+      onReading={setReading} onTranscript={value => change({ transcript: value })}
+      onVoice={quickVoice ? value => submit(value, 'voice') : undefined}
+      files={attached} canAttach={!demo} onFiles={update => change(current => ({ attached: update(current.attached || []) }))}
+      onSend={() => submit(text)} canSend={!!availableIds.length && !!(text.trim() || (!demo && attached.length)) && adult && !reading
+        && !inputError && !storageError}
+      canSendVoice={!!availableIds.length && adult && !storageError && !!transcript?.trim() && !validate(transcript)}
+      onSendVoice={() => submit(transcript, 'voice')} />
+  );
+  const empty = !turns.length;
+  const retry = id => change(({ queue }) => ({
+    queue: queue.map(item => item.id === id ? { ...item, error: null, retryAt: null } : item),
+  }));
+  const review = id => change(({ requestId, drafts, prompts, files, reviews }) => ({
+    files: null, ...reviews.find(item => item.requestId === id),
+    reviews: reviews.map(item => item.requestId === id ? { requestId, drafts, prompts, ...(files && { files }) } : item),
+  }));
+  const undo = () => {
+    const undone = undoTaskBatch(session.batchScheduleId || schedule.id, batch);
+    setUndoFailed(!undone);
+    change({
+      batch: null, batchRequestId: null,
+      turns: turns.map(turn => !undone || turn.id !== session.batchRequestId ? turn : {
+        ...turn, results: turn.results.map(result => result.firstCreatedId === batch[0].id
+          ? { ...result, undone: true } : result),
+      }),
+    });
+  };
+  const undoButton = batch && !drafts && <AppButton themeColors={themeColors} variant="ghost"
+    label={copy('undo', { count: batch.length })} onPress={undo} />;
+  const showConversation = !showSettings && !choosingSchedules && (!empty || !!batch || undoFailed || exhausted);
+  const welcome = empty && adult && !showSettings && !choosingSchedules && !exhausted
+    ? space => <Welcome {...{ copy, themeColors, canHoldTab, space }} firstVisit={!session.introduced}
+      onChoose={!reading && transcript == null && !text ? insertPrompt : null} />
+    : null;
+  const scopeSummary = availableIds.length > 1 ? copy('schedule_count', { count: availableIds.length }) : null;
+  const quotaReached = quota ? exhausted : queue.some(item => item.error === 'exhausted');
+  const meter = quota ? <RequestMeter {...{ quota, themeColors, lang }} />
+    : quota === null && isOnline && <Text style={[secondary, styles.meterError]}>{t('recognition.quota_failed', lang)}</Text>;
+  return <Layout title={copy('title')} scope={scope} scopeSummary={scopeSummary} welcome={welcome}
+    menu={menu} meter={meter} composer={composer} scrollRef={scrollRef} conversation={showConversation && !empty}>
+    {choosingSchedules && <SettingsGroup themeColors={themeColors}>
+      {schedules.map(entry => {
+        const checked = availableIds.includes(entry.id);
+        return <DraftSwitch key={entry.id} themeColors={themeColors} label={getScheduleDisplayName(entry, lang)}
+          value={checked} disabled={reading === 'reading' || (checked && availableIds.length === 1)}
+          onValueChange={value => change({ selectedIds: value ? [...availableIds, entry.id]
+            : availableIds.filter(id => id !== entry.id) })} />;
+      })}
+    </SettingsGroup>}
+    {showSettings && <SettingsGroup themeColors={themeColors}>
+      {sandbox && <DraftSwitch themeColors={themeColors} label={copy('live')} value={live}
+        disabled={!!reading || transcript != null} onValueChange={devLive => change({ devLive, voiceIntro: null, introduced: null })}
+        desc={copy('live_cost')} />}
+      <SettingsRow themeColors={themeColors} icon={Sparkle} showCaret={false}
+        label={quota ? copy('usage', quota) : copy('title')}
+        desc={quota?.resetAt ? t('recognition.quota_reset', lang, { time: clock.dateTime(quota.resetAt, getLocale(lang)) })
+          : copy(premiumQuota ? 'daily' : 'weekly', { count: premiumQuota ? limits.premium : limits.free })}
+        rightContent={<IconButton icon={ArrowClockwise} themeColors={themeColors} disabled={!isOnline}
+          accessibilityLabel={t('recognition.refresh_quota', lang)} onPress={() => setRefresh(value => value + 1)} />} />
+      {hasDictation() && <DictationLanguage lang={lang} themeColors={themeColors} locale={voiceLocale}
+        disabled={!!reading || transcript != null} onSelect={value => change({ voiceLocale: value, voiceIntro: null })} />}
+      <SettingsRow themeColors={themeColors} label={copy('history')} desc={copy('history_hint')} showCaret={false} />
+      {queue.map(item => <SettingsRow key={item.id} themeColors={themeColors} label={item.messages.join('\n')}
+        showCaret={false} desc={copy(item.error || (sending === item.id ? 'sending' : 'queued'))}
+        rightContent={sending !== item.id && <IconButton icon={Trash} themeColors={themeColors}
+          accessibilityLabel={copy('cancel_send')} onPress={() => {
+            change(current => closeAssistantRequest(current, item, item.error || 'cancelled'));
+            releaseAssistantFiles(item.files);
+          }} />} />)}
+      {(!!text || transcript != null) && <SettingsRow themeColors={themeColors} label={copy('clear_text')} danger disabled={!!reading}
+        onPress={() => { change({ text: '', transcript: null }); setReading(false); }} />}
+      {session.voiceIntro && <SettingsRow themeColors={themeColors} disabled={!!reading} label={copy('review_voice')}
+        onPress={() => change({ voiceIntro: null })} />}
+      {aliases.map(alias => <SettingsRow key={JSON.stringify([alias.scheduleId, alias.name])} themeColors={themeColors} label={alias.name} showCaret={false}
+        desc={schedules.find(entry => entry.id === (alias.scheduleId || schedule.id))?.subjects?.find(item => item.id === alias.subjectId)?.name}
+        rightContent={<IconButton themeColors={themeColors} icon={Trash} color={themeColors.dangerColor}
+          accessibilityLabel={copy('forget', { name: alias.name })}
+          onPress={() => change({ aliases: aliases.filter(item => item !== alias) })} />} />)}
+    </SettingsGroup>}
+    <View style={showConversation ? styles.stack : styles.hidden}>
+      <AssistantConversation {...{ uid, session, sending, reviewPosition, undoButton, lang, themeColors, onShowClass, onShowTasks, onPlanWeek }}
+        scheduleId={schedule.id} scheduleNames={schedules.length > 1 ? scheduleNames : null}
+        repeatLabel={copy(demo ? 'repeat_demo' : 'repeat')} validate={validate}
+        onRepeat={adult && !storageError && !reading && availableIds.length ? value => submit(value, 'repeat') : null}
+        onRetry={adult && !storageError && isOnline && !sending ? retry : null} onReview={review}>
+        {unassigned.map(item => <View key={item.id} style={[styles.card, { backgroundColor: themeColors.backgroundColor2 }]}>
+          <Text style={[TYPE.body, { color: themeColors.textColor }]}>
+            {item.operation === 'styleClasses' ? copy('style_classes') : item.operation === 'attachToClass' ? copy('attach_class') : item.text}
+          </Text>
+          <Text style={secondary}>{copy('choose_destination')}</Text>
+          {destinationPicker(item.id)}
+          <AppButton themeColors={themeColors} variant="ghost" label={t('common.discard', lang)}
+            onPress={() => finish([item])} />
+        </View>)}
+        {unsorted.map(file => <UnsortedFile key={file.id} {...{ file, lang, themeColors }}
+          canImport={showScheduleRecognition && canImportSchedule(file)} importFailed={importFailed === file.id}
+          onImport={() => importFile(file)} onTask={() => placeFile('create', file)}
+          onClass={() => placeFile('attachToClass', file)} onDiscard={() => discardFile(file)} />)}
+        {drafts && groups.map(({ entry, items, aliases: scopedAliases }) => {
+          if (!items.length) return null;
+          return <DraftReview key={requestId + ':' + entry.id} {...{ uid, requestId, lang, themeColors, destinationPicker, unsorted }}
+            schedule={entry} drafts={items} aliases={scopedAliases} files={reviewFiles}
+            setDrafts={transform => change(current => ({ drafts: transform(current.drafts) }))}
+            onDiscard={() => finish(items)}
+            onAlias={alias => change({ aliases: [{ ...alias, scheduleId: entry.id }, ...aliases.filter(item =>
+              (item.scheduleId || schedule.id) !== entry.id || item.name.toLowerCase() !== alias.name.toLowerCase())].slice(0, 100) })}
+            onSaved={(summary, created, kept) => {
+              setUndoFailed(false);
+              finish(items, summary, created, kept);
+            }} />;
+        })}
+      </AssistantConversation>
+      {!session.batchRequestId && undoButton}
+      {undoFailed && <Text accessibilityRole="alert" style={[TYPE.body, { color: themeColors.dangerColor }]}>{copy('undo_failed')}</Text>}
+      {quotaReached && <View style={[styles.quota, { backgroundColor: themeColors.backgroundColor2 }]}>
+        <View style={[styles.status, styles.quotaText]}>
+          <Sparkle size={18} weight="fill" color={themeColors.accentTextColor} />
+          <View style={styles.date}>
+            <Text style={[TYPE.label, { color: themeColors.textColor }]}>{copy('exhausted')}</Text>
+            {!!quota?.resetAt && <Text style={secondary}>
+              {t('recognition.quota_reset', lang, { time: clock.dateTime(quota.resetAt, getLocale(lang)) })}
+            </Text>}
+          </View>
+        </View>
+        {!premiumQuota && limits.premium > limits.free / 7 && <AppButton themeColors={themeColors}
+          label={copy('premium', { count: limits.premium })} variant="ghost" style={styles.quotaAction} onPress={onShowPremium} />}
+      </View>}
+    </View>
+    {(!adult || showSettings || !session.introduced) && <View style={styles.disclosure}>
+      <Text style={secondary}>{copy(demo ? 'demo_consent' : 'consent')}</Text>
+      {!demo && <Text style={secondary}>{t('recognition.retention', lang)}</Text>}
+      <Text style={secondary}>{copy('voice_notice')}</Text>
+    </View>}
+    {!adult && <AiAgeConfirmation age={age} colors={themeColors} lang={lang} />}
+    {ImportModal && <ImportModal visible={!!importing} initialRecognition initialSources={importing?.sources}
+      onClose={() => setImporting(null)} onImported={() => discardFile(importing.file)} />}
+  </Layout>;
+}
+
+export default function TaskAssistant({ lang, themeColors, isPremium, onShowPremium, onPlanWeek, onShowTasks, onShowClass, scheduleId,
+  Layout = SettingsChat, voiceRequest, onVoiceHandled }) {
+  const { user, guest, schedule: current, schedules, global } = useScheduleData();
+  const target = scheduleId ? schedules.find(item => item.id === scheduleId) : current;
+  const startingWeek = global?.starting_week;
+  const active = useMemo(() => schedules.filter(item => !item.isDeleted && !item.liveCode)
+    .map(item => withStartingWeekFallback(item, { starting_week: startingWeek })), [schedules, startingWeek]);
+  const schedule = active.find(item => item.id === target?.id);
+  const signIn = useGuestSignIn();
+  const focused = useIsFocused();
+  const reason = !taskAssistantEnabled ? 'task_assistant.unavailable'
+    : guest || !user?.emailVerified ? 'task_assistant.sign_in'
+    : target?.liveCode ? 'share.live_copy_hint'
+    : schedule?.isDeleted || (!schedule && scheduleId) ? 'task_assistant.schedule_missing'
+    : !schedule ? 'tasks.no_schedule_desc' : null;
+  useEffect(() => {
+    if (voiceRequest && (reason || !focused)) onVoiceHandled();
+  }, [voiceRequest, reason, focused, onVoiceHandled]);
+  const nativeTabs = usesNativeTabBar(global);
+  if (!reason && focused) return <AssistantForm key={user.uid + ':' + schedule.id} uid={user.uid} schedules={active}
+    nativeTabs={nativeTabs} canHoldTab={hasDictation() && (!nativeTabs || supportsNativeAssistantHold)}
+    {...{ schedule, lang, themeColors, isPremium, onShowPremium, onPlanWeek, onShowTasks, onShowClass, Layout, voiceRequest, onVoiceHandled }} />;
+  return <Layout title={t('task_assistant.title', lang)}>
+    {nativeTabs && Layout !== SettingsChat && focused && reason && <NativeTabBarAccessory reserveOnBlur />}
+    {reason && <View style={[styles.stack, styles.fill, styles.gate]}>
+      <Text style={[TYPE.body, { color: themeColors.textColor2 }]}>{t(reason, lang)}</Text>
+      {taskAssistantEnabled && guest && <AppButton themeColors={themeColors} fullWidth
+        label={t('settings.menu.login.title', lang)} onPress={() => signIn()} />}
+    </View>}
+  </Layout>;
+}
+
+const styles = StyleSheet.create({
+  content: { paddingHorizontal: SPACE.lg },
+  stack: { gap: SPACE.md },
+  languages: { gap: SPACE.sm, padding: SPACE.md },
+  search: { ...TYPE.body, minHeight: 44 },
+  hidden: { display: 'none' },
+  card: { padding: SPACE.lg, gap: SPACE.sm, borderRadius: RADIUS.card },
+  destinations: { flexDirection: 'row', flexWrap: 'wrap', gap: SPACE.sm },
+  elsewhere: { gap: SPACE.sm },
+  controls: { flexDirection: 'row', gap: SPACE.sm, alignItems: 'center', justifyContent: 'space-between' },
+  choice: { maxWidth: '100%' },
+  date: { flexShrink: 1, minWidth: 0 },
+  draft: { ...TYPE.body, minHeight: 44, textAlignVertical: 'top' },
+  fill: { flexGrow: 1, justifyContent: 'center' },
+  gate: { width: '100%', maxWidth: 400, alignSelf: 'center' },
+  disclosure: { gap: SPACE.sm },
+  phoneTitle: { ...TYPE.display, fontSize: 22, lineHeight: 28 },
+  center: { textAlign: 'center' },
+  welcome: { alignItems: 'center', gap: SPACE.lg, paddingVertical: SPACE.md },
+  compact: { gap: SPACE.md, paddingVertical: 0 },
+  emblem: { width: 76, height: 72, justifyContent: 'center', alignItems: 'center' },
+  tile: { width: 58, height: 58, borderRadius: RADIUS.surface, alignItems: 'center', justifyContent: 'center' },
+  back: { position: 'absolute', transform: [{ rotate: '-16deg' }, { translateX: -6 }] },
+  front: { transform: [{ rotate: '8deg' }] },
+  star: { position: 'absolute', top: 0, right: 0, padding: SPACE.xs, borderRadius: RADIUS.card },
+  examples: { width: '100%', maxWidth: 580, flexDirection: 'row', flexWrap: 'wrap', gap: SPACE.sm },
+  example: { flexGrow: 1, flexShrink: 1, flexBasis: 260, flexDirection: 'row', alignItems: 'center',
+    padding: SPACE.md, gap: SPACE.md, borderRadius: RADIUS.card, borderWidth: StyleSheet.hairlineWidth },
+  exampleText: { flex: 1, minWidth: 0 },
+  mode: { paddingHorizontal: SPACE.sm, maxWidth: '42%' },
+  status: { flexDirection: 'row', gap: SPACE.sm, alignItems: 'flex-start' },
+  meter: { flexDirection: 'row', alignItems: 'center', gap: SPACE.md, paddingHorizontal: SPACE.md, paddingBottom: SPACE.xs },
+  meterError: { paddingHorizontal: SPACE.md, paddingBottom: SPACE.xs },
+  track: { flex: 1, minWidth: 36, height: 4, borderRadius: RADIUS.pill, overflow: 'hidden' },
+  level: { height: '100%', borderRadius: RADIUS.pill },
+  quota: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', borderRadius: RADIUS.surface, padding: SPACE.md, gap: SPACE.xs },
+  quotaText: { flexBasis: 296, flexGrow: 1, flexShrink: 1, maxWidth: '100%' },
+  quotaAction: { flexGrow: 1, maxWidth: '100%', alignSelf: 'center' },
+});

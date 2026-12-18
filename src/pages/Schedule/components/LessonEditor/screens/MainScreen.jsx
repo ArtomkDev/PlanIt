@@ -1,4 +1,6 @@
 import TabSwitcher from "../../../../../components/ui/TabSwitcher";
+import ClassPicture from '../../../../../components/ClassPicture';
+import { getClassPicture } from '../../../../../config/classPictures';
 import React, { useEffect, useRef, useState } from "react";
 import { StyleSheet, View, Text, Platform, TouchableOpacity } from "react-native";
 import TextInput from '../../../../../components/ui/AppTextInput';
@@ -117,11 +119,10 @@ export default function LessonEditorMainScreen({
   fileLibrary,
   getItemVisual,
   onFileLibraryChange,
-  attachmentStorageLimitBytes,
   enableFileDrop,
 }) {
   const clock = useTimeFormat();
-  const { lang, global } = useScheduleData();
+  const { lang, global, premiumAppearance } = useScheduleData();
   const dialog = useAppDialog();
   const { enableNotifications } = useNotificationAccess();
   const reminderRequestId = useRef(0);
@@ -365,6 +366,7 @@ export default function LessonEditorMainScreen({
     );
   };
 
+  const picture = getClassPicture(currentSubject?.picture, premiumAppearance);
   const cardGradient = currentSubject?.typeColor === "gradient"
     ? gradients.find(item => item.id === currentSubject?.colorGradient) : null;
   const cardColor = themes.accentColors[currentSubject?.color] || currentSubject?.color || themes.accentColors.grey;
@@ -790,7 +792,6 @@ export default function LessonEditorMainScreen({
         uploadState={attachmentUploadState}
         fileLibrary={fileLibrary}
         onFileLibraryChange={onFileLibraryChange}
-        storageLimitBytes={attachmentStorageLimitBytes}
         themeColors={themeColors}
         lang={lang}
       />
@@ -878,7 +879,9 @@ export default function LessonEditorMainScreen({
       >
         <SettingsRow
           label={t('common.card_color', lang)}
-          rightContent={<GradientBackground gradient={cardGradient} fallbackColor={cardColor} style={styles.colorPreview} />}
+          rightContent={<GradientBackground gradient={cardGradient} fallbackColor={cardColor} style={styles.colorPreview}>
+            {picture && <ClassPicture picture={picture} ratio={1} />}
+          </GradientBackground>}
           onPress={onEditSubjectColor}
           themeColors={themeColors}
           icon={Palette}
@@ -1058,6 +1061,7 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   colorPreview: {
+    overflow: "hidden",
     width: 34,
     height: 34,
     borderRadius: 8,

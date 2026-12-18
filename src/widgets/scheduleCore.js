@@ -6,7 +6,7 @@ import { getLessonColors } from '../utils/scheduleColors';
 import { formatLessonLocation } from '../utils/scheduleDisplay';
 import {
   normalizeScheduleRepeat, calculateScheduleWeek, getScheduleDayIndex,
-  buildLessonTimes, buildScheduleSlots, getLessonSlotNumber, buildDayTimeline,
+  buildLessonTimes, buildScheduleSlots, getLessonSlotNumber, buildDayTimeline, getScheduleDayLessons,
 } from '../utils/scheduleTime';
 
 const DEFAULT_WIDGET_COLOR = '#0A84FF';
@@ -67,10 +67,7 @@ export function parseRealSchedule(
     const dayIndex = getScheduleDayIndex(targetDate);
     const currentWeekNum = calculateScheduleWeek(scheduleData, targetDate);
     const totalWeeks = normalizeScheduleRepeat(scheduleData.repeat);
-
-    const weekKey = `week${currentWeekNum}`;
-    const dayObj = scheduleData.schedule[dayIndex] || {};
-    const rawLessons = Array.isArray(dayObj[weekKey]) ? dayObj[weekKey] : [];
+    const rawLessons = getScheduleDayLessons(scheduleData, targetDate);
     if (!rawLessons.length) return { items: [], currentWeekNum, totalWeeks, nextTransitionAt: null };
 
     const subjects = scheduleData.subjects || [];

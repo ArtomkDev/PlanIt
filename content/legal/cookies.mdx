@@ -4,9 +4,9 @@ export const legalMetadata = {
   "navigationTitle": "Cookie Policy",
   "summary": "Your choices at a glance",
   "effectiveDateLabel": "Effective and last updated:",
-  "effectiveDate": "2026-11-07",
-  "effectiveDateDisplay": "November 7, 2026",
-  "version": "1.1"
+  "effectiveDate": "2026-12-17",
+  "effectiveDateDisplay": "December 17, 2026",
+  "version": "1.6"
 };
 
 <div className="summary">
@@ -211,6 +211,9 @@ export const legalMetadata = {
 
   <p>PlanIt configures Cloud Firestore with an in-memory cache on the web; it does not enable Firestore's
     persistent offline cache. Separate PlanIt schedule and attachment storage is described in the table above.</p>
+  <p>For AI features, PlanIt records the date and time you confirm that you are 18 or older and each time you withdraw that confirmation. You can withdraw it and view the history in account settings. The history stays on this device, separately for each account, until you clear local app or browser data or delete the account on this device. For guests, it lasts only for the current session. Each time you choose to send content to OpenAI, you give permission for that request only.</p>
+  <p>PlanIt uses local storage for weekly plans, assistant drafts, recent commands, shortcuts, background photos and purchase verification. Offline Orbit access and pending purchase checks have a validity period of up to 24 hours. You can clear this storage in the browser or device settings.</p>
+  <p>When you request AI recognition, PlanIt stores a random identifier (<code>planit_recognition_installation</code>) on this device until app or browser data is cleared. It limits repeated requests. Firebase App Check uses Google reCAPTCHA Enterprise on the web to check for abuse. Google may use security cookies and browser signals. These checks are separate from optional analytics.</p>
 </section>
 
 <section id="analytics">
@@ -272,6 +275,7 @@ export const legalMetadata = {
 
 <section id="providers">
   <h2>6. Provider-controlled technologies and third-party pages</h2>
+  <p>PlanIt uses RevenueCat to display prices and start web checkout. We disable RevenueCat analytics and automatic collection of campaign tags (UTM parameters) on the web. When you open Paddle checkout or the customer portal, Paddle may use its own cookies and similar technologies to process the payment and secure the session. Your PlanIt analytics choice does not control those technologies. See the <a href="https://www.paddle.com/legal/privacy" target="_blank" rel="noopener noreferrer">Paddle Privacy Policy</a>.</p>
   <p>When you actively open Google or Apple sign-in, the provider's domain may read or set its own cookies or
     similar technologies to authenticate you, prevent fraud, remember provider-level settings, and secure the
     session. PlanIt cannot list or control every cookie already present in your Google or Apple account
@@ -330,7 +334,7 @@ export const legalMetadata = {
   <p>Native PlanIt apps do not use browser cookies in the same way as the web app. They use app storage, secure
     authentication state, Firebase app-instance or installation identifiers, local notification data, cached
     attachments, and—where applicable—mobile advertising identifiers or provider SDK storage. Both apps use
-    Firebase Analytics. The Android app may request non-personalized AdMob banners outside Expo Go. Before an
+    Firebase Analytics. Both apps may request non-personalized AdMob banners outside Expo Go. Before an
     ad request, Google's User Messaging Platform refreshes applicable privacy requirements and presents a
     Google-rendered message when required; the app does not request a banner unless the platform permits it.
     The <a href="./privacy">Privacy Policy</a> describes that processing and the available native advertising

@@ -18,4 +18,5 @@ if (Platform.OS === 'android' && !isRunningInExpoGo()) {
 
 if ((Platform.OS === 'ios' || Platform.OS === 'android') && !isRunningInExpoGo()) {
   require('./src/widgets/widgetPushTask');
+  require('./src/services/taskAssistantBackground');
 }

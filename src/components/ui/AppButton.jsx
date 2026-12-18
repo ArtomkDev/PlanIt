@@ -39,7 +39,7 @@ export const getReadableTextColor = (fill) => (
 );
 
 // `color` is for buttons that belong to something with a color of its own (a subject, a schedule, a brand):
-// `primary` fills with it and `tinted` washes the button with it. Without one both follow the theme accent.
+// `primary` fills with it and `tinted` washes the button with it. The theme can override the default primary fill.
 export const getButtonColors = (variant, colors, color) => {
   switch (variant) {
     case 'glass':
@@ -59,7 +59,7 @@ export const getButtonColors = (variant, colors, color) => {
     }
     default: return color
       ? { background: color, text: getReadableTextColor(color), filled: true }
-      : { background: colors.accentColor, text: colors.textOnAccent, filled: true };
+      : { background: colors.buttonColor ?? colors.accentColor, text: colors.textOnButton ?? colors.textOnAccent, filled: true };
   }
 };
 
@@ -99,6 +99,7 @@ export default function AppButton({
       style={({ hovered, pressed }) => [
         styles.button,
         { minHeight: metrics.minHeight, paddingHorizontal: metrics.paddingHorizontal, backgroundColor: hasGlass ? 'transparent' : colors.background },
+        (themeColors.buttonRadius ?? themeColors.radius) != null && { borderRadius: themeColors.buttonRadius ?? themeColors.radius },
         hasGlass && { borderRadius: RADIUS.pill },
         colors.border && { borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
         fullWidth ? styles.fullWidth : styles.inline,

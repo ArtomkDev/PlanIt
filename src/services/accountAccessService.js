@@ -1,0 +1,117 @@
+import { Platform } from 'react-native';
+import { app, auth } from '../config/firebase';
+import { FIREBASE_DEVELOPMENT_PROJECT_ID } from '../config/firebaseProjects.cjs';
+
+export const platformStore = { ios: 'app_store', android: 'play_store', web: 'paddle' }[Platform.OS];
+
+const subscriptionLinks = {
+  app_store: 'https://apps.apple.com/account/subscriptions',
+  play_store: 'https://play.google.com/store/account/subscriptions',
+};
+
+export function subscriptionManagementUrl(account) {
+  if (account?.subscriptionStore !== platformStore) return;
+  const link = subscriptionLinks[account?.subscriptionStore];
+  if (account?.subscriptionStore !== 'play_store' || !account.subscriptionProductId) return link;
+  return link + '?sku=' + encodeURIComponent(account.subscriptionProductId) + '&package=com.artomk.planit';
+}
+
+export const premiumSandboxEnabled = process.env.EXPO_PUBLIC_PREMIUM_SANDBOX === 'true'
+  && app.options.projectId === FIREBASE_DEVELOPMENT_PROJECT_ID;
+
+export function requestAccountAccess(uid, signal, operation) {
+  return postAccountRequest(uid, signal, operation ? 'manageAccountAccess' : 'getAccountPublicId', operation);
+}
+
+export async function requestPremiumAccess(uid, action, id) {
+  if (['manageWeb', 'prepareWeb', 'checkoutWeb', 'closeWeb'].includes(action) && platformStore !== 'paddle') {
+    throw new Error('store_unavailable');
+  }
+  if ((action === 'checkoutNative' && id !== platformStore)
+    || (['prepare', 'checkoutNative', 'closeNative'].includes(action) && platformStore === 'paddle')) {
+    throw new Error('store_unavailable');
+  }
+  const plan = action === 'claimPlan';
+  if (!plan && action !== 'trial' && action.startsWith('dev') !== premiumSandboxEnabled) {
+    throw new Error('store_unavailable');
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 20000);
+  try {
+    const withId = plan || ['checkoutWeb', 'closeWeb', 'checkoutNative', 'closeNative'].includes(action);
+    return await postAccountRequest(uid, controller.signal, 'premiumAccess', withId ? { action, id } : { action });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function manageWebSubscription(uid) {
+  const { url } = await requestPremiumAccess(uid, 'manageWeb');
+  const sandbox = app.options.projectId === FIREBASE_DEVELOPMENT_PROJECT_ID;
+  const origin = sandbox ? 'https://sandbox-customer-portal.paddle.com' : 'https://customer-portal.paddle.com';
+  const destination = new URL(url);
+  if (destination.origin !== origin || destination.username || destination.password || auth.currentUser?.uid !== uid) {
+    throw new Error('portal_unavailable');
+  }
+  // Open in this tab. Browsers may block a popup after the asynchronous account check.
+  window.location.assign(destination.href);
+}
+
+// Firebase's token methods don't accept an AbortSignal. The request deadline also covers this wait.
+async function waitForToken(signal, read) {
+  if (signal.aborted) throw new Error('request_aborted');
+  let onAbort;
+  const cancelled = new Promise((_, reject) => {
+    onAbort = () => reject(new Error('request_aborted'));
+    signal.addEventListener('abort', onAbort);
+  });
+  try {
+    return await Promise.race([read(), cancelled]);
+  } finally {
+    signal.removeEventListener('abort', onAbort);
+  }
+}
+
+export async function getAccountRequestHeaders(user, signal, { appCheck, forceRefresh = false }) {
+  const token = await waitForToken(signal, () => user.getIdToken(forceRefresh));
+  const headers = { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' };
+  if (appCheck) {
+    try {
+      const { getRecognitionToken } = require('./recognitionAppCheck');
+      headers['X-Firebase-AppCheck'] = await waitForToken(signal, getRecognitionToken);
+    } catch {
+      if (signal.aborted) throw new Error('request_aborted');
+      throw new Error('app_check');
+    }
+    if (!headers['X-Firebase-AppCheck']) throw new Error('app_check');
+  }
+  return headers;
+}
+
+export async function postAccountRequest(uid, signal, endpoint, operation) {
+  const user = auth.currentUser;
+  if (!user || user.uid !== uid) throw new Error('account_changed');
+  const headers = await getAccountRequestHeaders(user, signal, { appCheck: endpoint === 'manageAccountAccess' });
+  if (user !== auth.currentUser) throw new Error('account_changed');
+  if (signal.aborted) throw new Error('request_aborted');
+  return postOperation(user, signal, endpoint, operation, headers);
+}
+
+export function previewPublicSchedule(signal, code) {
+  return postOperation(auth.currentUser, signal, 'liveSchedules', { action: 'preview', code }, { 'Content-Type': 'application/json' });
+}
+
+async function postOperation(user, signal, endpoint, operation, headers) {
+  const url = 'https://europe-west1-' + app.options.projectId + '.cloudfunctions.net/' + endpoint;
+  const response = await fetch(url, {
+    method: 'POST', headers, body: JSON.stringify(operation ?? {}), signal,
+  });
+  const data = response.ok ? await response.json() : await response.json().catch(() => null);
+  if (user !== auth.currentUser) throw new Error('account_changed');
+  if (!response.ok) throw Object.assign(new Error(data?.error || 'unavailable'), {
+    status: response.status, limit: data?.limit,
+  });
+  if (signal.aborted) throw new Error('request_aborted');
+  if (!operation && (typeof data.publicId !== 'string' || !data.publicId)) throw new Error('public_id_unavailable');
+  return data;
+}

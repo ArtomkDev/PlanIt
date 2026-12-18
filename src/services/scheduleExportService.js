@@ -212,3 +212,28 @@ export const exportSchedule = async (schedule, format, lang, options = {}) => {
   await shareScheduleFile(content, fileName, mimeType, format === 'docx' ? 'org.openxmlformats.wordprocessingml.document'
     : format === 'xlsx' ? 'org.openxmlformats.spreadsheetml.sheet' : 'public.comma-separated-values-text', binaryFormat);
 };
+
+export const exportPlanCalendar = async (content) => {
+  const name = 'PlanIt.ics';
+  if (Platform.OS === 'web') {
+    downloadWebFile(content, name, 'text/calendar;charset=utf-8');
+    return;
+  }
+  await shareScheduleFile(content, name, 'text/calendar', 'com.apple.ical.ics');
+};
+
+export async function openPlanEvent(title, start, end) {
+  if (Platform.OS === 'android') {
+    const { startActivityAsync } = require('expo-intent-launcher');
+    await startActivityAsync('android.intent.action.INSERT', {
+      data: 'content://com.android.calendar/events',
+      extra: { title, beginTime: start, endTime: end },
+    });
+    return true;
+  }
+  if (Platform.OS === 'ios') {
+    const module = require('expo').requireOptionalNativeModule('PlanItWidget');
+    return await module?.openCalendarEvent?.(title, start, end) === true;
+  }
+  return false;
+}

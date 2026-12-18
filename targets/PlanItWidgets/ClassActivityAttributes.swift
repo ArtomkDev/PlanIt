@@ -31,3 +31,15 @@ struct ClassActivityAttributes: ActivityAttributes {
         }
     }
 }
+
+struct FocusAttributes: ActivityAttributes {
+    struct ContentState: Codable, Hashable {
+        let start, workEnd, end: Double
+        let work, rest: String
+        let finished: String?
+
+        var startDate: Date { Date(timeIntervalSince1970: start / 1000) }
+        var workDate: Date { Date(timeIntervalSince1970: workEnd / 1000) }
+        var endDate: Date { Date(timeIntervalSince1970: end / 1000) }
+    }
+}

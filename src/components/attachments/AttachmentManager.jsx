@@ -12,7 +12,6 @@ import {
   Camera,
   Check,
   DownloadSimple,
-  File,
   Files,
   Image as ImageIcon,
   Paperclip,
@@ -26,6 +25,7 @@ import {
 import {
   captureAttachmentPhoto,
   buildAttachmentPickResultFromWebFiles,
+  checkAttachmentStorage,
   deleteStoredAttachments,
   formatAttachmentError,
   formatFileSize,
@@ -52,11 +52,10 @@ import TabSwitcher from "../ui/TabSwitcher";
 import { t, formatText as interpolate } from "../../utils/i18n";
 import { triggerHaptic } from "../../utils/haptics";
 import { useScheduleSync } from "../../context/ScheduleProvider";
+import { getAccountStorageLimit } from "../../config/attachmentQuota";
+import { useAccountAccess } from "../../pages/Settings/AccountAccessContext";
 import { useAttachmentImagePreview } from "../../context/AttachmentImagePreviewContext";
-
-const getAttachmentKindIcon = (attachment) => (
-  String(attachment?.mimeType || "").startsWith("image/") ? ImageIcon : File
-);
+import { getAttachmentIcon } from "./attachmentIcon";
 
 const getCacheLabel = (status, isOnline, lang) => {
   if (!status) return null;
@@ -77,7 +76,6 @@ export default function AttachmentManager({
   onUploadStateChange,
   fileLibrary,
   onFileLibraryChange,
-  storageLimitBytes = MAX_ATTACHMENT_SIZE_BYTES,
   userId,
   disabled = false,
   uploadState,
@@ -92,6 +90,8 @@ export default function AttachmentManager({
   const [renameValue, setRenameValue] = useState("");
   const [libraryOpen, setLibraryOpen] = useState(false);
   const { isOnline } = useScheduleSync();
+  const { isPremium } = useAccountAccess();
+  const storageLimitBytes = getAccountStorageLimit(isPremium);
   const [preferredStorageMode, setStorageMode] = useState("cloud");
   const storageMode = userId && isOnline ? preferredStorageMode : "local";
   const [dropActive, setDropActive] = useState(false);
@@ -216,17 +216,11 @@ export default function AttachmentManager({
     const pickedAttachments = result?.attachments || [];
     if (!pickedAttachments.length) return;
 
-    if (onFileLibraryChange && storageLimitBytes > 0 && storageMode === "cloud") {
-      const currentCloudUsed = getAttachmentLibraryUsage(latestFileLibraryRef.current);
-      const nonImageBytes = pickedAttachments.reduce((sum, item) => (
-        isImageAttachment(item) ? sum : sum + Math.max(0, Number(item?.size) || 0)
-      ), 0);
-      if (currentCloudUsed >= storageLimitBytes || currentCloudUsed + nonImageBytes > storageLimitBytes) {
-        const limitError = new Error("storage_limit_reached");
-        limitError.attachmentCode = "storage_limit_reached";
-        const formattedError = formatAttachmentError(limitError, lang);
+    if (onFileLibraryChange && storageMode === "cloud") {
+      const limitError = checkAttachmentStorage(latestFileLibraryRef.current, pickedAttachments, storageLimitBytes, true);
+      if (limitError) {
         triggerHaptic("error");
-        setLocalError(formattedError);
+        setLocalError(formatAttachmentError(limitError, lang));
         return;
       }
     }
@@ -255,17 +249,9 @@ export default function AttachmentManager({
       }
 
       const currentFileLibrary = latestFileLibraryRef.current;
-      const currentCloudUsed = getAttachmentLibraryUsage(currentFileLibrary);
-      const addedCloudUsage = getAttachmentLibraryUsage(uploadedAttachments);
-      if (
-        onFileLibraryChange
-        && storageLimitBytes > 0
-        && addedCloudUsage > 0
-        && currentCloudUsed + addedCloudUsage > storageLimitBytes
-      ) {
+      const limitError = onFileLibraryChange && checkAttachmentStorage(currentFileLibrary, uploadedAttachments, storageLimitBytes);
+      if (limitError) {
         await deleteStoredAttachments(uploadedAttachments);
-        const limitError = new Error("storage_limit_reached");
-        limitError.attachmentCode = "storage_limit_reached";
         throw limitError;
       }
 
@@ -438,7 +424,7 @@ export default function AttachmentManager({
   );
 
   const renderAttachment = (attachment) => {
-    const Icon = getAttachmentKindIcon(attachment);
+    const Icon = getAttachmentIcon(attachment?.mimeType);
     const attachmentProgress = activeUploadState?.attachmentProgress?.[attachment.id]
       ?? (activeUploadState?.attachmentId === attachment.id ? activeUploadState.progress : undefined);
     const isUploading = activeUploadState?.uploading && attachmentProgress !== undefined;
@@ -709,7 +695,7 @@ export default function AttachmentManager({
             </Text>
           ) : (
             availableLibraryFiles.map((file) => {
-              const Icon = getAttachmentKindIcon(file);
+              const Icon = getAttachmentIcon(file?.mimeType);
               return (
                 <TouchableOpacity
                   key={file.id}

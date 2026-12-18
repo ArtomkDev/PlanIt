@@ -6,7 +6,9 @@ import WidgetKit
 struct PlanItWidgets: WidgetBundle {
     var body: some Widget {
         AgendaWidget()
+        StudyWidget()
         ClassActivityWidget()
+        FocusActivityWidget()
     }
 }
 
@@ -88,10 +90,10 @@ private struct AgendaView: View {
 
     private func background(_ fill: LessonFill?) -> some View {
         GeometryReader { proxy in
-            scheme == .dark ? Color(red: 0.020, green: 0.024, blue: 0.039) : Color.white
+            WidgetSurface(style: entry.widgetStyle)
             if let fill {
                 fill.frame(height: focusHeight(proxy.size.height))
-            } else if usesLessonColor, let first = entry.classes.first {
+            } else if usesLessonColor, entry.widgetStyle == nil, let first = entry.classes.first {
                 first.wash(in: scheme)
             }
         }
@@ -138,7 +140,13 @@ private struct AgendaView: View {
                 if entry.navigationID == nil || entry.isBrowsing {
                     Text(entry.name).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
-                Text(entry.heading).font(.headline).minimumScaleFactor(0.8)
+                HStack {
+                    Text(entry.heading).font(.headline).minimumScaleFactor(0.8)
+                    if !small {
+                        Spacer(minLength: 4)
+                        assistantLink(ink)
+                    }
+                }
             }
             .padding(16)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
@@ -218,6 +226,19 @@ private struct AgendaView: View {
         }
     }
 
+    @ViewBuilder
+    private func assistantLink(_ ink: Color) -> some View {
+        if !small, let url = entry.assistantURL, let label = entry.assistantLabel {
+            Link(destination: url) {
+                Image(systemName: "sparkles").font(.body)
+                    .frame(width: 32, height: 30)
+                    .background(ink.opacity(0.12), in: Capsule())
+            }
+            .foregroundStyle(ink)
+            .accessibilityLabel(Text(label))
+        }
+    }
+
     private func header(_ item: ScheduledClass, ink: Color) -> some View {
         HStack(spacing: 6) {
             status(item)
@@ -241,6 +262,7 @@ private struct AgendaView: View {
                     Color.clear.frame(width: 0, height: 0)
                 }
             }
+            assistantLink(ink)
         }
         .font(.footnote).lineLimit(1).minimumScaleFactor(0.78)
     }
@@ -354,7 +376,7 @@ private struct AgendaView: View {
     @ViewBuilder
     private func progress(_ item: ScheduledClass, ink: Color) -> some View {
         if let interval = entry.agenda?.progressInterval {
-            ProgressView(timerInterval: interval, countsDown: false) {
+            ProgressView(timerInterval: interval, countsDown: true) {
                 EmptyView()
             } currentValueLabel: {
                 EmptyView()

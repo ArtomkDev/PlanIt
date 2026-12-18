@@ -35,6 +35,7 @@ import IconButton from "../../../components/ui/IconButton";
 import SelectionButton from "../../../components/ui/SelectionButton";
 import MorphingLoader from "../../../components/ui/MorphingLoader";
 import ScheduleIcon from "../../../components/ScheduleIcon";
+import LiveScheduleBadge from "../../../components/schedule/LiveScheduleBadge";
 import useAppTheme from "../../../hooks/useAppTheme";
 import { TYPE } from "../../../config/uiTokens";
 import { t } from "../../../utils/i18n";
@@ -44,7 +45,7 @@ import { assignScheduleId } from "../../../utils/scheduleIdentity";
 import { copyScheduleAttachments, deleteLocalAttachmentCaches, upsertAttachmentLibraryFiles } from "../../../services/attachmentService";
 import { getLocalSchedule, getLocalScheduleCopies, saveLocalSchedule } from "../../../utils/storage";
 import { triggerHaptic } from "../../../utils/haptics";
-import { getScheduleDisplayName } from "../../../utils/scheduleDisplay";
+import { getScheduleDisplayName, getScheduleListLabels } from "../../../utils/scheduleDisplay";
 import {
   markScheduleAsAccountOwned,
   markScheduleAsDeviceLocal,
@@ -55,6 +56,7 @@ import {
 } from "../../../utils/scheduleColors";
 
 import TabSwitcher from "../../../components/ui/TabSwitcher";
+import AppSwitch from "../../../components/ui/AppSwitch";
 import SettingsRow from "../../../components/ui/SettingsKit/SettingsRow";
 
 import ShareScheduleModal from "../../../components/modals/ShareScheduleModal";
@@ -80,6 +82,9 @@ const ScheduleSwitcher = () => {
   const {
     setGlobalDraft,
     addSchedule,
+    copyLiveSchedule,
+    followSchedule,
+    unfollowSchedule,
     removeSchedule,
     restoreSchedule,
   } = useScheduleActions();
@@ -221,6 +226,14 @@ const ScheduleSwitcher = () => {
     });
   };
 
+  const handleUnfollow = async (schedule, name) => {
+    if (!await dialog.confirm({
+      title: t('share.unfollow', lang), message: t('share.unfollow_confirm', lang, { name }),
+      confirmLabel: t('share.unfollow', lang), destructive: true,
+    })) return;
+    enqueueOperation(schedule.id, () => unfollowSchedule(schedule.id));
+  };
+
   const handleCopy = (schedule, localOnly) => {
     enqueueOperation(schedule.id, async () => {
       if (localOnly) {
@@ -232,6 +245,8 @@ const ScheduleSwitcher = () => {
         const nextSchedules = [...(data.schedules || []), copy];
         await saveLocalSchedule({ ...data, schedules: nextSchedules }, null);
         setGuestSchedulesList(nextSchedules.filter(item => !item.isDeleted));
+      } else if (schedule.liveCode) {
+        await copyLiveSchedule(schedule.id);
       } else {
         await addSchedule(createScheduleCopy(schedule, schedulesRef.current, lang));
       }
@@ -395,7 +410,7 @@ const ScheduleSwitcher = () => {
   };
 
   const displaySchedules = (guest ? schedules : (activeTab === 'account' ? schedules : guestSchedulesList))
-    .filter(schedule => !schedule.isDeleted);
+    .filter(schedule => !schedule.isDeleted && (guest || activeTab === 'account' || !schedule.liveCode));
   const isAccountTab = guest || activeTab === 'account';
   const busy = processingIds.size > 0;
   const gridWidth = pageWidth - 2 * PAGE_PADDING;
@@ -506,7 +521,7 @@ const ScheduleSwitcher = () => {
               const selected = isAccountTab && schedule.id === global.currentScheduleId;
               const expanded = expandedId === schedule.id;
               const processing = processingIds.has(schedule.id);
-              const name = getScheduleDisplayName(schedule, lang);
+              const { name, label: displayName } = getScheduleListLabels(schedule, lang);
               const color = resolveScheduleColor(schedule, themeColors.accentColor);
               const subjectCount = (schedule.subjects || []).filter(subject => !subject.isDeleted).length;
               const Selection = isAccountTab ? SelectionButton : View;
@@ -520,7 +535,7 @@ const ScheduleSwitcher = () => {
                     <Selection
                       {...(isAccountTab ? {
                         accessibilityRole: 'radio',
-                        accessibilityLabel: name,
+                        accessibilityLabel: displayName,
                         accessibilityState: { checked: selected, disabled: busy },
                         'aria-checked': selected,
                         disabled: busy,
@@ -536,7 +551,10 @@ const ScheduleSwitcher = () => {
                       <ScheduleIcon icon={schedule.icon} name={name} size={46} color={color} backgroundColor={scheduleColorWithAlpha(color, 0.13)} />
                       <View style={styles.scheduleText}>
                         <Text style={[styles.scheduleName, { color: themeColors.textColor }]}>{name}</Text>
-                        <Text style={[styles.metadata, { color: themeColors.textColor2 }]}>{label('subject_count', { count: subjectCount })}</Text>
+                        {schedule.liveCode ? <View style={styles.liveMeta}>
+                          <LiveScheduleBadge lang={lang} themeColors={themeColors} />
+                          <Text style={[styles.metadata, { color: themeColors.textColor2 }]}>{t('share.read_only', lang)}</Text>
+                        </View> : <Text style={[styles.metadata, { color: themeColors.textColor2 }]}>{label('subject_count', { count: subjectCount })}</Text>}
                         <View style={styles.currentLabel}>
                           {selected && <Check size={14} color={themeColors.accentColor} weight="bold" />}
                           <Text style={[styles.currentText, { color: selected ? themeColors.accentTextColor : themeColors.textColor2 }]}>{selected ? label('current_schedule') : isAccountTab ? label('select_schedule') : label('on_device')}</Text>
@@ -549,7 +567,7 @@ const ScheduleSwitcher = () => {
                       iconWeight="bold"
                       iconColor={themeColors.textColor2}
                       themeColors={themeColors}
-                      accessibilityLabel={label('manage_schedule', { name })}
+                      accessibilityLabel={label('manage_schedule', { name: displayName })}
                       accessibilityState={{ expanded }} aria-expanded={expanded}
                       disabled={busy}
                       loading={processing}
@@ -563,20 +581,32 @@ const ScheduleSwitcher = () => {
                       <SettingsRow
                         icon={Copy}
                         label={label('create_copy')}
+                        desc={schedule.liveCode ? t('share.live_copy_hint', lang) : undefined}
                         onPress={() => runAction(() => handleCopy(schedule, !isAccountTab))}
                         themeColors={themeColors}
                         showCaret={false}
-                        disabled={busy}
+                        disabled={busy || (!!schedule.liveCode && !schedule.version)}
                       />
-                      {isAccountTab && <SettingsRow icon={PencilSimple} label={t('common.edit', lang)} onPress={() => runAction(() => handleEdit(schedule.id, false))} themeColors={themeColors} showCaret={false} disabled={busy} />}
-                      <SettingsRow icon={ShareNetwork} label={t('common.share', lang)} onPress={() => runAction(() => handleShare(schedule))} themeColors={themeColors} showCaret={false} disabled={busy} />
-                      {!guest && <SettingsRow
-                        icon={isAccountTab ? CloudArrowDown : CloudArrowUp}
-                        label={isAccountTab ? label('move_to_device') : label('move_to_account')}
-                        onPress={() => runAction(() => isAccountTab ? handleMoveToLocal(schedule) : handleMoveToCloud(schedule))}
-                        themeColors={themeColors} showCaret={false} disabled={busy}
-                      />}
-                      <SettingsRow icon={Trash} label={t('common.delete', lang)} danger onPress={() => runAction(() => isAccountTab ? handleDelete(schedule.id, name) : handleDeleteGuest(schedule.id, name))} themeColors={themeColors} showCaret={false} disabled={busy} />
+                      {schedule.liveCode ? <>
+                        {schedule.allowTasks && <SettingsRow icon={DownloadSimple} themeColors={themeColors}
+                          label={t('share.follow_tasks', lang)} showCaret={false} disabled={busy}
+                          accessibilityRole="switch" accessibilityState={{ checked: schedule.includeTasks, disabled: busy }}
+                          rightContentPointerEvents="none" aria-checked={schedule.includeTasks}
+                          rightContent={<AppSwitch interactive={false} themeColors={themeColors} disabled={busy} value={schedule.includeTasks} />}
+                          onPress={() => enqueueOperation(schedule.id, () => followSchedule(schedule.liveCode, !schedule.includeTasks, { select: false }))} />}
+                        <SettingsRow icon={Trash} label={t('share.unfollow', lang)} danger themeColors={themeColors}
+                          disabled={busy} showCaret={false} onPress={() => runAction(() => handleUnfollow(schedule, displayName))} />
+                      </> : <>
+                        {isAccountTab && <SettingsRow icon={PencilSimple} label={t('common.edit', lang)} onPress={() => runAction(() => handleEdit(schedule.id, false))} themeColors={themeColors} showCaret={false} disabled={busy} />}
+                        <SettingsRow icon={ShareNetwork} label={t('common.share', lang)} onPress={() => runAction(() => handleShare(schedule))} themeColors={themeColors} showCaret={false} disabled={busy} />
+                        {!guest && <SettingsRow
+                          icon={isAccountTab ? CloudArrowDown : CloudArrowUp}
+                          label={isAccountTab ? label('move_to_device') : label('move_to_account')}
+                          onPress={() => runAction(() => isAccountTab ? handleMoveToLocal(schedule) : handleMoveToCloud(schedule))}
+                          themeColors={themeColors} showCaret={false} disabled={busy}
+                        />}
+                        <SettingsRow icon={Trash} label={t('common.delete', lang)} danger onPress={() => runAction(() => isAccountTab ? handleDelete(schedule.id, name) : handleDeleteGuest(schedule.id, name))} themeColors={themeColors} showCaret={false} disabled={busy} />
+                      </>}
                     </View>
                   )}
                 </View>
@@ -633,6 +663,7 @@ const styles = StyleSheet.create({
   scheduleText: { flex: 1, minWidth: 0, gap: 4 },
   scheduleName: { fontSize: 17, lineHeight: 23, fontWeight: '600' },
   metadata: { fontSize: 13, lineHeight: 19 },
+  liveMeta: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 },
   currentLabel: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 2 },
   currentText: { fontSize: 12, lineHeight: 18, fontWeight: '600', flexShrink: 1 },
   actionPanel: { borderTopWidth: StyleSheet.hairlineWidth, padding: 6 },

@@ -1,12 +1,14 @@
 import { doc, getDocFromServer, onSnapshot, collection, query, where, getDocs, writeBatch } from "firebase/firestore";
+import { changeLiveSchedule, isLiveCode, previewLiveSchedule, readLiveSchedule, watchLiveSchedule } from './liveScheduleService';
 import * as Crypto from "expo-crypto";
-import { db } from "../config/firebase";
+import { auth, db } from "../config/firebase";
 import { WEB_APP_URL } from "../config/website.cjs";
 import { sanitizeSharedScheduleForPreview } from "../utils/scheduleValidation";
 import { timestampToMs } from "../utils/scheduleTime";
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const SHARE_CODE_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+export { isLiveCode };
 export const MIN_SHARE_CODE_LENGTH = 5;
 const DEFAULT_SHARE_CODE_LENGTH = 26;
 const MAX_SHARE_CODE_LENGTH = 32;
@@ -41,7 +43,9 @@ export const prepareSharedScheduleImport = async (code, changes = {}) => {
   };
   const next = { code: normalizedCode, copyId: intent.copyId, createdAt: intent.createdAt,
     stage: changes.stage ?? intent.stage, scope: changes.scope === undefined ? intent.scope : changes.scope,
-    authView: changes.authView ?? intent.authView };
+    authView: changes.authView ?? intent.authView,
+    ...(isLiveCode(normalizedCode) ? { follow: changes.follow ?? intent.follow ?? true, includeTasks: changes.includeTasks ?? intent.includeTasks } : {}),
+  };
   await AsyncStorage.setItem(IMPORT_INTENT_KEY, JSON.stringify(next));
   return next;
 };
@@ -109,9 +113,21 @@ const isShareCodeTaken = async (docRef) => {
   catch (error) { if (error?.code === "permission-denied") return true; throw error; }
 };
 
-export const createSharedSchedule = async (user, scheduleData, durationDays) => {
-  if (!user || !scheduleData) throw new Error("Missing user or schedule data");
+// The owner's name and photo, present only when the owner chose to show them. Old shares carry only a name.
+export const getSharedScheduleAuthor = (share) => {
+  const { name, photoURL } = share?.author || {};
+  if (typeof name === "string" && name.trim()) {
+    const photo = typeof photoURL === "string" && photoURL.length <= 2048 && /^https:\/\/\S+$/.test(photoURL);
+    return { name: name.trim().slice(0, 120), ...(photo ? { photoURL } : {}) };
+  }
+  return typeof share?.ownerName === "string" && share.ownerName.trim() ? { name: share.ownerName.trim() } : null;
+};
 
+export const createSharedSchedule = async (user, scheduleData, durationDays, { requireSignIn = false, requireApproval = false, author = null } = {}) => {
+  if (!user || !scheduleData) throw new Error("Missing user or schedule data");
+  const shareAuthor = author && getSharedScheduleAuthor({ author });
+
+  const restricted = requireSignIn || requireApproval;
   const safeDurationDays = Math.min(30, Math.max(1, Number(durationDays) || 7));
   const createdAt = Date.now();
   const expiresAtDate = new Date(createdAt + safeDurationDays * 24 * 60 * 60 * 1000);
@@ -119,6 +135,7 @@ export const createSharedSchedule = async (user, scheduleData, durationDays) => 
   for (let length = DEFAULT_SHARE_CODE_LENGTH; length <= MAX_SHARE_CODE_LENGTH; length += 1) {
     for (let attempt = 0; attempt < SHARE_CODE_ATTEMPTS_PER_LENGTH; attempt += 1) {
       const shareCode = generateShareCode(length);
+      if (isLiveCode(shareCode)) continue;
       const docRef = doc(db, "shared_schedules", shareCode);
       const publicShare = {
         id: shareCode,
@@ -126,6 +143,7 @@ export const createSharedSchedule = async (user, scheduleData, durationDays) => 
         scheduleData,
         expiresAt: expiresAtDate,
         isActive: true,
+        ...(shareAuthor ? { author: shareAuthor } : {}),
       };
 
       try {
@@ -136,8 +154,11 @@ export const createSharedSchedule = async (user, scheduleData, durationDays) => 
           ownerName: (user.displayName || "User").slice(0, 120),
           createdAt,
           publicProjection: true,
+          requireSignIn: restricted, requireApproval,
         });
-        batch.set(doc(db, 'public_shared_schedules', shareCode), publicShare);
+        batch.set(doc(db, 'public_shared_schedules', shareCode), restricted ? {
+          id: shareCode, expiresAt: expiresAtDate, isActive: true, requireSignIn: true, requireApproval,
+        } : publicShare);
         await batch.commit();
         return shareCode;
       } catch (error) {
@@ -155,6 +176,7 @@ export const fetchSharedSchedule = async (shareCode) => {
   if (!shareCode) throw new Error("Code is required");
 
   const code = normalizeShareCodeInput(shareCode);
+  if (isLiveCode(code)) return previewLiveSchedule(code);
   if (code.length >= DEFAULT_SHARE_CODE_LENGTH) {
     const publicSnapshot = await getDocFromServer(doc(db, 'public_shared_schedules', code));
     if (publicSnapshot.exists()) return readSharedSchedule(publicSnapshot);
@@ -179,27 +201,43 @@ const readSharedSchedule = (docSnap) => {
     throw new Error("expired");
   }
 
+  if (data.requireSignIn) {
+    if (!auth.currentUser?.emailVerified) return { ...data, expiresAt: expirationTime, access: 'signin' };
+    return changeLiveSchedule(auth.currentUser.uid, { action: 'read', code: data.id }).then(result => (
+      result.scheduleData ? { ...result, scheduleData: sanitizeSharedScheduleForPreview(result.scheduleData) } : result
+    ));
+  }
   return { ...data, expiresAt: expirationTime, scheduleData: sanitizeSharedScheduleForPreview(data.scheduleData) };
 };
 
 export const subscribeToSharedSchedule = (shareCode, onData, onError) => {
   const code = normalizeShareCodeInput(shareCode);
+  if (isLiveCode(code)) return watchLiveSchedule(code, false, onData, onError);
   let legacyUnsubscribe;
+  let sequence = 0;
   const listen = (collectionName) => onSnapshot(doc(db, collectionName, code), { includeMetadataChanges: true }, (snapshot) => {
     if (snapshot.metadata.fromCache) return;
+    const request = ++sequence;
     if (!snapshot.exists() && collectionName === 'public_shared_schedules') {
       legacyUnsubscribe ??= listen('shared_schedules');
       return;
     }
-    try { onData(readSharedSchedule(snapshot)); }
-    catch (error) { onError(error); }
-  }, onError);
+    try {
+      const result = readSharedSchedule(snapshot);
+      if (result.then) {
+        result.then(data => { if (request === sequence) onData(data); },
+          error => { if (request === sequence) onError(error); });
+      } else onData(result);
+    } catch (error) { onError(error); }
+  }, error => { sequence++; onError(error); });
   const unsubscribe = listen(code.length >= DEFAULT_SHARE_CODE_LENGTH ? 'public_shared_schedules' : 'shared_schedules');
-  return () => { unsubscribe(); legacyUnsubscribe?.(); };
+  return () => { sequence++; unsubscribe(); legacyUnsubscribe?.(); };
 };
 
+export const requestScheduleAccess = (uid, code, comment) => changeLiveSchedule(uid, { action: 'request', code, comment });
+
 export const getSharedScheduleErrorKey = (error) => {
-  if (error?.code === 'permission-denied') return 'share.error_unavailable';
+  if (error?.code === 'permission-denied' || error?.status === 403) return 'share.error_unavailable';
   switch (error?.message) {
     case 'not_found':
     case 'invalid_code': return 'share.error_not_found';
@@ -210,14 +248,20 @@ export const getSharedScheduleErrorKey = (error) => {
   }
 };
 
+const liveShares = userId => collection(db, 'users', userId, 'liveShares');
+const liveShareItem = (snapshot, ownerId) => ({
+  ...snapshot.data(), id: snapshot.data().code, scheduleId: snapshot.id, ownerId, live: true, isActive: true,
+});
+
 export const getUserSharedSchedules = async (userId) => {
   if (!userId) return [];
 
   const q = query(collection(db, "shared_schedules"), where("ownerId", "==", userId));
-  const querySnapshot = await getDocs(q);
+  const [querySnapshot, live] = await Promise.all([getDocs(q), getDocs(liveShares(userId))]);
 
   return querySnapshot.docs
     .map(doc => ({ ...doc.data(), id: doc.id }))
+    .concat(live.docs.map(item => liveShareItem(item, userId)))
     .sort((a, b) => (timestampToMs(b.createdAt) || 0) - (timestampToMs(a.createdAt) || 0));
 };
 
@@ -225,6 +269,7 @@ export { timestampToMs as getSharedScheduleTimestamp };
 
 export const getSharedScheduleStatus = (share, now = Date.now()) => {
   if (!share?.isActive) return 'inactive';
+  if (share.live) return 'active';
   const expiresAt = timestampToMs(share.expiresAt);
   return expiresAt !== null && expiresAt > now ? 'active' : 'expired';
 };
@@ -232,6 +277,11 @@ export const getSharedScheduleStatus = (share, now = Date.now()) => {
 export const getOwnedSharedSchedule = async (userId, shareCode) => {
   if (!userId) throw new Error('auth_required');
   const code = normalizeShareCodeInput(shareCode);
+  if (isLiveCode(code)) {
+    const result = await getDocs(query(liveShares(userId), where('code', '==', code)));
+    if (!result.docs.length) throw new Error('not_found');
+    return { ...await readLiveSchedule(code), ...liveShareItem(result.docs[0], userId) };
+  }
   const snapshot = await getDocFromServer(doc(db, 'shared_schedules', code));
   if (!snapshot.exists()) throw new Error('not_found');
   const data = snapshot.data();
@@ -245,7 +295,10 @@ export const getOwnedSharedSchedule = async (userId, shareCode) => {
   return { ...data, id: code, scheduleData };
 };
 
-export const deleteSharedSchedule = async (shareCode) => {
+export const deleteSharedSchedule = async (shareCode, item) => {
+  if (item?.live) {
+    return changeLiveSchedule(item.ownerId, { action: 'stop', scheduleId: item.scheduleId, code: shareCode });
+  }
   const code = normalizeShareCodeInput(shareCode);
   const batch = writeBatch(db);
   if (code.length >= DEFAULT_SHARE_CODE_LENGTH) batch.delete(doc(db, 'public_shared_schedules', code));

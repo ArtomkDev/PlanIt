@@ -5,6 +5,7 @@ import { logCrashlyticsError } from '../utils/analytics/crashlytics';
 
 // Optional so web and development clients built before the module was added keep working.
 const native = requireOptionalNativeModule('ExpoAlternateAppIcons');
+const IOS_ICON_TIMEOUT_MS = 10000;
 
 export const supportsAppIcons = !!native?.supportsAlternateIcons
   && typeof native.getAppIconName === 'function'
@@ -30,6 +31,12 @@ const stopWaitingForBackground = () => {
   appStateSubscription = null;
 };
 
+export function cancelPendingPremiumIcon() {
+  if (pendingAndroidIcon === undefined || !APP_ICONS.some(icon => icon.nativeName === pendingAndroidIcon && icon.premium)) return;
+  pendingAndroidIcon = undefined;
+  stopWaitingForBackground();
+}
+
 const applyPendingAndroidIcon = async (state) => {
   if (state !== 'background' || pendingAndroidIcon === undefined) return;
   const nativeName = pendingAndroidIcon;
@@ -52,31 +59,42 @@ export const getAppIconId = () => {
   return toIconId(pendingAndroidIcon !== undefined ? pendingAndroidIcon : native.getAppIconName());
 };
 
-async function switchIosIcon(nativeName) {
-  for (let attempt = 0; attempt < 2; attempt += 1) {
+// Expo wraps UIKit failures in ERR_UNEXPECTED and only exposes a localized message.
+// Give the system icon alert time to clear without submitting requests while inactive.
+async function switchIosIcon(nativeName, signal) {
+  const finished = () => signal?.aborted || (native.getAppIconName() ?? null) === nativeName;
+  let failure;
+  for (const delay of [0, 500, 1000, 2000]) {
+    if (delay) await new Promise(resolve => setTimeout(resolve, delay));
+    if (finished()) return;
+    if (AppState.currentState === 'background') break;
+    if (AppState.currentState !== 'active') continue;
+    let timer;
     try {
-      await native.setAlternateAppIcon(nativeName);
+      // A missing UIKit callback must not leave the entire window blocked.
+      const timeout = new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error('iOS icon change timed out')), IOS_ICON_TIMEOUT_MS);
+      });
+      await Promise.race([native.setAlternateAppIcon(nativeName), timeout]);
       return;
     } catch (error) {
-      // Expo wraps UIKit errors (including temporary icon alert failures) as ERR_UNEXPECTED.
-      const canRetry = attempt === 0 && error?.code === 'ERR_UNEXPECTED';
-      if (canRetry) await new Promise(resolve => setTimeout(resolve, 500));
-      if ((native.getAppIconName() ?? null) === nativeName) return;
-      if (canRetry && AppState.currentState === 'active') continue;
-      logCrashlyticsError(error, 'app-icon-switch');
-      throw error;
+      if (finished()) return;
+      failure = error;
+      if (error?.code !== 'ERR_UNEXPECTED' || AppState.currentState === 'background') break;
+    } finally {
+      clearTimeout(timer);
     }
   }
+  const error = failure ?? new Error('App must be active to change the icon');
+  logCrashlyticsError(error, 'app-icon-switch');
+  throw error;
 }
 
-export async function setAppIcon(id) {
+export async function setAppIcon(id, isPremium = false, signal) {
   const icon = APP_ICONS.find(item => item.id === id);
-  if (!supportsAppIcons || !icon) throw new Error('Unavailable app icon');
+  if (!supportsAppIcons || !icon || (icon.premium && !isPremium)) throw new Error('Unavailable app icon');
+  if (Platform.OS !== 'android') return switchIosIcon(icon.nativeName, signal);
   const isActive = icon.nativeName === (native.getAppIconName() ?? null);
-  if (Platform.OS !== 'android') {
-    if (!isActive) await switchIosIcon(icon.nativeName);
-    return;
-  }
   pendingAndroidIcon = isActive ? undefined : icon.nativeName;
   if (isActive) stopWaitingForBackground();
   else if (!appStateSubscription) appStateSubscription = AppState.addEventListener('change', applyPendingAndroidIcon);

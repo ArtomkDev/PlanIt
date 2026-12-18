@@ -12,6 +12,9 @@ struct ScheduleEntry: TimelineEntry {
     var isBrowsing = false
     var hasShortName = false
     var locale = Locale.current
+    var widgetStyle: String?
+    var assistantLabel: String?
+    var assistantURL: URL?
 
     var classes: [ScheduledClass] { agenda?.classes ?? [] }
 
@@ -149,7 +152,13 @@ struct ScheduleProvider: TimelineProvider {
         var result = ScheduleEntry(date: date, name: name, heading: schedule.labels.empty,
                                    agenda: agenda, dayLabel: dayLabel, navigationID: navigation?.id,
                                    isBrowsing: selected != nil && agenda.phase == .overview,
-                                   hasShortName: shortName != nil, locale: locale)
+                                   hasShortName: shortName != nil, locale: locale, widgetStyle: schedule.widgetStyle)
+        if let label = schedule.assistant {
+            var components = URLComponents(string: "planit://settings/assistant")
+            components?.queryItems = [URLQueryItem(name: "scheduleId", value: schedule.scheduleId)]
+            result.assistantLabel = label
+            result.assistantURL = components?.url
+        }
         guard let first = agenda.classes.first else { return result }
         switch agenda.phase {
         case .current:

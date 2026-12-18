@@ -10,7 +10,7 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
-import { CalendarDots, CheckSquare, GearSix } from 'phosphor-react-native';
+import { CalendarDots, CheckSquare, GearSix, Sparkle } from 'phosphor-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Reanimated, {
   cancelAnimation,
@@ -22,16 +22,19 @@ import Reanimated, {
   withTiming,
 } from 'react-native-reanimated';
 import themes from '../config/themes';
+import { taskAssistantEnabled } from '../config/scheduleRecognition';
 import { useScheduleData, useScheduleLayout } from '../context/ScheduleProvider';
+import { useAppDialog } from '../context/AppDialogContext';
 import { NotificationDrawerProvider } from '../context/NotificationDrawerContext';
 import { TaskScheduleFilterProvider, useTaskScheduleFilter } from '../context/TaskScheduleFilterContext';
 import { ScheduleDateProvider } from '../context/ScheduleDateContext';
 import MorphingLoader from '../components/ui/MorphingLoader';
+import { AccessoryMotionContext, pendingTabAccessory } from '../components/ui/NativeTabBarAccessory';
 import { formatBadge } from '../components/ui/MenuItem';
 import PlanItTabBar from './PlanItTabBar';
 import PlanItSidebar from './PlanItSidebar';
 import useGuestSignIn from '../hooks/useGuestSignIn';
-import { usesNativeCreateButton, usesNativeTabBar } from './navigationMetrics';
+import { usesNativeTabBar } from './navigationMetrics';
 import Popover from '../components/ui/Popover';
 import useNavigationPlacement from '../hooks/useNavigationPlacement';
 import useWindowClass from '../hooks/useWindowClass';
@@ -59,6 +62,20 @@ const getNativeTabIcon = (name, selectedName = name) => ({ focused }) => ({
   name: focused ? selectedName : name,
 });
 const EmptyScreen = () => null;
+
+function NativeAssistantGesture({ state, navigation, children }) {
+  const index = state.routes.findIndex(route => route.name === 'AssistantTab');
+  const target = state.routes[index]?.key;
+  useEffect(() => {
+    if (!target) return;
+    const { watchAssistantTab } = require('../services/assistantDictation');
+    return watchAssistantTab(index, () => {
+      triggerHaptic('longPress');
+      navigation.emit({ type: 'tabLongPress', target });
+    });
+  }, [index, target, navigation]);
+  return children;
+}
 
 function SettingsStack({ screenProps, navigation, route }) {
   const { global: globalSettings, lang } = useScheduleData();
@@ -94,7 +111,9 @@ function SettingsStack({ screenProps, navigation, route }) {
         <Stack.Screen name="ScheduleEditorScreen" getComponent={() => require('../pages/Settings/components/ScheduleEditorScreen').default} />
         <Stack.Screen name="Theme" getComponent={() => require('../pages/Settings/components/preferences/ThemeSettings').default} />
         <Stack.Screen name="Navigation" getComponent={() => require('../pages/Settings/components/preferences/NavigationSettings').default} />
-        {supportsAppIcons && <Stack.Screen name="AppIcon" getComponent={() => require('../pages/Settings/components/preferences/AppIconSettings').default} />}
+        {(Platform.OS === 'web' || supportsAppIcons) && (
+          <Stack.Screen name="AppIcon" getComponent={() => require('../pages/Settings/components/preferences/AppIconSettings').default} />
+        )}
         <Stack.Screen name="Language" getComponent={() => require('../pages/Settings/components/preferences/LanguageSettings').default} />
         {supportsWideLayout && <Stack.Screen name="General" getComponent={() => require('../pages/Settings/components/preferences/GeneralSettings').default} />}
         {supportsWideLayout && Platform.OS === 'web' && <Stack.Screen name="KeyboardShortcuts" getComponent={() => require('../pages/Settings/components/preferences/KeyboardShortcutsSettings').default} />}
@@ -104,6 +123,10 @@ function SettingsStack({ screenProps, navigation, route }) {
         <Stack.Screen name="DeviceManagement" getComponent={() => require('../pages/Settings/components/managers/DeviceManagement').default} />
         <Stack.Screen name="NotificationsScreen" getComponent={() => require('../pages/Settings/components/NotificationsScreen').default} />
         <Stack.Screen name="FileLibrary" getComponent={() => require('../pages/Settings/components/FileLibraryScreen').default} />
+        <Stack.Screen name="Premium" getComponent={() => require('../pages/Settings/components/Premium/PremiumScreen').default} />
+        <Stack.Screen name="WeeklyPlanner" getComponent={() => require('../pages/Settings/components/Premium/PremiumTool').default} />
+        <Stack.Screen name="TaskAssistant" getComponent={() => require('../pages/Settings/components/Premium/PremiumTool').default} />
+        <Stack.Screen name="Administration" getComponent={() => require('../pages/Settings/components/Administration/Administration').default} />
         <Stack.Screen name="AccountSettings" getComponent={() => require('../pages/Settings/components/AccountSettings/AccountSettings').default} />
         <Stack.Screen name="DeleteAccount" options={accountFormOptions} getComponent={() => require('../pages/Settings/components/AccountSettings/components/DeleteAccountScreen').default} />
         <Stack.Screen name="ChangeName" options={accountFormOptions} getComponent={() => require('../pages/Settings/components/AccountSettings/components/ChangeNameScreen').default} />
@@ -121,8 +144,11 @@ export default function TabNavigator(props) {
 }
 
 function AppTabs({ screenProps, onNotificationsVisibilityChange, onLayout }) {
-  const { global: globalSettings, lang, isLoading, accentPreview } = useScheduleData();
-  const { pendingTaskCount, isPreferencesLoaded } = useTaskScheduleFilter();
+  const { global: globalSettings, lang, isLoading, accentPreview, schedule } = useScheduleData();
+  const dialog = useAppDialog();
+  const { pendingTaskCount, isPreferencesLoaded, selectedIds, activeScheduleId } = useTaskScheduleFilter();
+  const assistantPending = screenProps?.assistantPending || {};
+  const assistantCount = Object.values(assistantPending).reduce((sum, count) => sum + count, 0);
   const { setTabBarHeight } = useScheduleLayout();
   const guestSignIn = useGuestSignIn(screenProps?.onExitGuest);
   const { windowClass } = useWindowClass();
@@ -136,11 +162,18 @@ function AppTabs({ screenProps, onNotificationsVisibilityChange, onLayout }) {
   const themeColors = themes.getColors(mode, accent);
   const hasAccentPreview = accentPreview != null;
   const useLiquidGlassTabs = Boolean(NativeTab) && usesNativeTabBar(globalSettings);
-  const showNativeCreateButton = usesNativeCreateButton(globalSettings);
   const showLabels = globalSettings?.navigationLabels ?? true;
   const scheduleTabLabel = t('common.schedule', lang);
   const tasksTabLabel = t('common.tasks', lang);
   const settingsTabLabel = t('common.settings', lang);
+  const settingsLabel = taskAssistantEnabled && !usesSideNavigation
+    ? t('settings.navigation_screen.settings_tab', lang) : settingsTabLabel;
+  const assistantTabLabel = t('task_assistant.tab', lang);
+  const createLabel = t('common.add', lang);
+  const createLabels = {
+    ScheduleTab: t('schedule.lesson_editor.new_lesson', lang),
+    TasksTab: t('tasks.add_task', lang),
+  };
   const drawerProgress = useSharedValue(0);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [notificationsMounted, setNotificationsMounted] = useState(false);
@@ -270,9 +303,64 @@ function AppTabs({ screenProps, onNotificationsVisibilityChange, onLayout }) {
 
   // The tab that had focus before the one showing now; the focus event of the new tab updates it after the switch.
   const lastFocusedTab = useRef(null);
+  const assistantTarget = (voice) => {
+    if (lastFocusedTab.current === 'TasksTab' && selectedIds?.length) {
+      return selectedIds.includes(activeScheduleId) ? activeScheduleId : selectedIds[0];
+    }
+    if (!voice && !assistantPending[activeScheduleId]) return Object.keys(assistantPending)[0];
+    return undefined;
+  };
+  // UIKit selects the tab and React Navigation reuses its previous params. A new link must still take precedence.
+  const [nativeAssistantEntry, setNativeAssistantEntry] = useState(null);
+  const holdAssistant = (navigation, route) => {
+    if (hasAccentPreview) return;
+    const params = nativeAssistantEntry && nativeAssistantEntry.previousParams === route.params
+      ? nativeAssistantEntry.tabParams : route.params;
+    navigation.navigate('AssistantTab', {
+      scheduleId: navigation.isFocused() ? params?.scheduleId : assistantTarget(true),
+      voiceRequest: Date.now(),
+    });
+  };
+  const nativeAssistantListeners = ({ navigation, route }) => ({
+    tabLongPress: () => holdAssistant(navigation, route),
+    tabPress: () => {
+      if (hasAccentPreview || navigation.isFocused()) return;
+      const scheduleId = assistantTarget(false);
+      if (scheduleId !== route.params?.scheduleId || route.params?.voiceRequest != null) {
+        setNativeAssistantEntry({ previousParams: route.params, tabParams: { scheduleId } });
+      }
+    },
+    blur: () => setNativeAssistantEntry(null),
+  });
+  const assistantListeners = ({ navigation, route }) => ({
+    tabPress: event => {
+      if (hasAccentPreview || navigation.isFocused()) return;
+      event.preventDefault();
+      navigation.navigate('AssistantTab', { scheduleId: assistantTarget(false), voiceRequest: undefined });
+    },
+    tabLongPress: () => holdAssistant(navigation, route),
+  });
+  const createItem = async (navigation) => {
+    if (hasAccentPreview) return;
+    const { routes, index } = navigation.getState();
+    const current = routes[index]?.name;
+    const target = createLabels[current]
+      ? current
+      : await dialog.choose({
+        title: createLabel,
+        options: [
+          { label: createLabels.ScheduleTab, value: 'ScheduleTab' },
+          { label: t('tasks.editor.new_task', lang), value: 'TasksTab' },
+        ],
+      });
+    if (target === 'ScheduleTab' && schedule?.liveCode) {
+      return dialog.alert({ title: t('share.read_only', lang), message: t('share.live_copy_hint', lang) });
+    }
+    if (target) navigation.navigate(target, { createRequest: Date.now() });
+  };
   const rememberFocusedTab = (name) => {
     lastFocusedTab.current = name;
-    if (name !== 'SettingsTab') return;
+    if (name !== 'SettingsTab' && name !== 'AssistantTab') return;
     if (notificationsOpen) closeNotifications();
     if (notificationsPopoverOpen) setNotificationsPopover(false);
   };
@@ -354,6 +442,11 @@ function AppTabs({ screenProps, onNotificationsVisibilityChange, onLayout }) {
               // so turning the labels on or off rebuilds the bar. The tab and stack state live in the parent route and survive.
               <NativeTab.Navigator
                 key={showLabels ? 'labels' : 'icons'}
+                layout={props => (
+                  <AccessoryMotionContext.Provider value={!reduceMotion && globalSettings?.navigationAnimations !== false}>
+                    <NativeAssistantGesture {...props} />
+                  </AccessoryMotionContext.Provider>
+                )}
                 initialRouteName={lastFocusedTab.current || 'ScheduleTab'}
                 screenListeners={({ route }) => ({ focus: () => rememberFocusedTab(route.name) })}
                 screenOptions={{
@@ -393,44 +486,56 @@ function AppTabs({ screenProps, onNotificationsVisibilityChange, onLayout }) {
                     tabBarBadge: pendingTaskCount > 0 ? formatBadge(pendingTaskCount) : undefined,
                   }}
                 />
+                {taskAssistantEnabled && (
+                  <NativeTab.Screen
+                    name="AssistantTab"
+                    listeners={nativeAssistantListeners}
+                    options={{
+                      title: assistantTabLabel,
+                      tabBarLabel: showLabels ? assistantTabLabel : '',
+                      bottomAccessory: pendingTabAccessory,
+                      tabBarIcon: getNativeTabIcon('sparkles'),
+                      tabBarSelectionEnabled: !hasAccentPreview,
+                      tabBarBadge: assistantCount > 0 ? formatBadge(assistantCount) : undefined,
+                    }}
+                  >
+                    {props => {
+                      const Assistant = require('../pages/Assistant/Assistant').default;
+                      const tabParams = nativeAssistantEntry && nativeAssistantEntry.previousParams === props.route.params
+                        ? nativeAssistantEntry.tabParams : null;
+                      return <Assistant {...props} tabParams={tabParams} />;
+                    }}
+                  </NativeTab.Screen>
+                )}
                 <NativeTab.Screen
                   name="SettingsTab"
                   component={SettingsStackWrapper}
                   options={{
                     title: settingsTabLabel,
-                    tabBarLabel: showLabels ? settingsTabLabel : '',
+                    tabBarLabel: showLabels ? settingsLabel : '',
                     tabBarIcon: getNativeTabIcon('gearshape', 'gearshape.fill'),
                   }}
                 />
-                {showNativeCreateButton && (
-                  // A detached action, not a tab: it never gets selected and asks the current tab to create its item.
-                  <NativeTab.Screen
-                    name="CreateTab"
-                    component={EmptyScreen}
-                    listeners={({ navigation: tabNavigation }) => ({
-                      tabPress: () => {
-                        if (hasAccentPreview) return;
-                        const tabState = tabNavigation.getState();
-                        const target = tabState.routes[tabState.index]?.name === 'TasksTab' ? 'TasksTab' : 'ScheduleTab';
-                        tabNavigation.navigate(target, { createRequest: Date.now() });
-                      },
-                    })}
-                    options={{
-                      title: t('common.create', lang),
-                      tabBarLabel: t('common.create', lang),
-                      tabBarSystemItem: 'search',
-                      tabBarRole: 'prominent',
-                      tabBarIcon: getNativeTabIcon('plus'),
-                      tabBarSelectionEnabled: false,
-                    }}
-                  />
-                )}
+                {/* iOS 26 detaches the search item, iOS 27 the prominent item. */}
+                <NativeTab.Screen
+                  name="CreateTab"
+                  component={EmptyScreen}
+                  listeners={({ navigation }) => ({ tabPress: () => createItem(navigation) })}
+                  options={{
+                    title: createLabel,
+                    tabBarLabel: showLabels ? createLabel : '',
+                    tabBarSystemItem: 'search',
+                    tabBarRole: 'prominent',
+                    tabBarIcon: getNativeTabIcon('plus'),
+                    tabBarSelectionEnabled: false,
+                  }}
+                />
               </NativeTab.Navigator>
             ) : (
               <Tab.Navigator
                 initialRouteName={lastFocusedTab.current || 'ScheduleTab'}
                 detachInactiveScreens={true}
-                backBehavior={usesSideNavigation ? 'history' : 'firstRoute'}
+                backBehavior={Platform.OS === 'web' || usesSideNavigation ? 'history' : 'firstRoute'}
                 layout={Platform.OS === 'web' ? ({ state, children }) => (
                   <View style={styles.navigationScene} inert={settingsDialog && state.routes[state.index]?.name === 'SettingsTab'}>
                     {children}
@@ -454,7 +559,13 @@ function AppTabs({ screenProps, onNotificationsVisibilityChange, onLayout }) {
                     onSignIn={screenProps?.guest ? guestSignIn : undefined}
                   />
                 ) : (
-                  <PlanItTabBar {...props} insets={insets} onLayout={handleLayout} />
+                  <PlanItTabBar
+                    {...props}
+                    insets={insets}
+                    onLayout={handleLayout}
+                    onCreate={hasAccentPreview ? undefined : () => createItem(props.navigation)}
+                    createLabel={createLabels[props.state.routes[props.state.index]?.name] || createLabel}
+                  />
                 ))}
                 screenOptions={({ route, navigation: tabNavigation }) => {
                   // Behind the settings dialog only the tab it was opened from shows, rendered even when a link
@@ -507,11 +618,28 @@ function AppTabs({ screenProps, onNotificationsVisibilityChange, onLayout }) {
                     ),
                   }}
                 />
+                {taskAssistantEnabled && (
+                  <Tab.Screen
+                    name="AssistantTab"
+                    getComponent={() => require('../pages/Assistant/Assistant').default}
+                    listeners={assistantListeners}
+                    options={{
+                      tabBarLabel: assistantTabLabel,
+                      tabBarBadge: assistantCount || undefined,
+                      tabBarAccessibilityLabel: assistantCount
+                        ? t('task_assistant.updates', lang, { count: assistantCount }) : t('task_assistant.title', lang),
+                      tabBarIcon: ({ color, size, focused }) => (
+                        <Sparkle size={size} color={color} weight={focused ? 'fill' : 'regular'} />
+                      ),
+                    }}
+                  />
+                )}
                 <Tab.Screen
                   name="SettingsTab"
                   component={SettingsStackWrapper}
                   options={{
-                    tabBarLabel: settingsTabLabel,
+                    tabBarLabel: settingsLabel,
+                    tabBarAccessibilityLabel: settingsTabLabel,
                     tabBarIcon: ({ color, size, focused }) => (
                       <GearSix size={size} color={color} weight={focused ? 'fill' : 'regular'} />
                     ),
