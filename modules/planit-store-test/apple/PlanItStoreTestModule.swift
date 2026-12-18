@@ -35,11 +35,11 @@ public final class PlanItStoreTestModule: Module {
   private static func purchase(price: String) async throws -> String {
     // A build flag alone cannot prove this binary was installed through TestFlight.
     guard productID != nil, case .verified(let app) = try await AppTransaction.shared,
-          app.environment == .sandbox, app.bundleID == Bundle.main.bundleIdentifier,
+          app.environment == StoreKit.AppStore.Environment.sandbox, app.bundleID == Bundle.main.bundleIdentifier,
           let product = try await monthlyProduct(), product.displayPrice == price,
           UIApplication.shared.applicationState == .active else { return "unavailable" }
 
-    if let existing = await Transaction.currentEntitlement(for: product.id) {
+    if let existing = await StoreKit.Transaction.currentEntitlement(for: product.id) {
       return await check(existing, for: product.id)
     }
     switch try await product.purchase() {
@@ -50,13 +50,14 @@ public final class PlanItStoreTestModule: Module {
     }
   }
 
-  private static func check(_ result: VerificationResult<Transaction>, for id: String) async -> String {
-    guard case .verified(let transaction) = result, transaction.environment == .sandbox,
-          transaction.productID == id, transaction.revocationDate == nil,
-          !transaction.isUpgraded, let expires = transaction.expirationDate, expires > Date() else {
+  private static func check(_ result: StoreKit.VerificationResult<StoreKit.Transaction>, for id: String) async -> String {
+    guard case .verified(let purchase) = result else { return "failed" }
+    guard purchase.environment == StoreKit.AppStore.Environment.sandbox,
+          purchase.productID == id, purchase.revocationDate == nil,
+          !purchase.isUpgraded, let expires = purchase.expirationDate, expires > Date() else {
       return "failed"
     }
-    await transaction.finish()
+    await purchase.finish()
     return "verified"
   }
 }
