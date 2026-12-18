@@ -1,5 +1,6 @@
 import React, { useContext, useEffect, useRef, useState } from "react";
 import { Animated, Modal, Platform, StyleSheet, View, useWindowDimensions } from "react-native";
+import { usePresentationInsets } from "../../context/BottomSheetPresentationContext";
 import { SafeAreaInsetsContext } from "react-native-safe-area-context";
 import { DURATION, EXIT_DURATION } from "../../config/motion";
 import { RADIUS, SHADOW } from "../../config/uiTokens";
@@ -89,7 +90,8 @@ export default function Popover({
   const isIOS = Platform.OS === "ios";
   const reduceMotion = useReducedMotionPreference();
   const windowSize = useWindowDimensions();
-  const insets = useContext(SafeAreaInsetsContext);
+  const screenInsets = useContext(SafeAreaInsetsContext);
+  const insets = usePresentationInsets() ?? screenInsets;
   const [measuredAnchor, setMeasuredAnchor] = useState(null);
   const shownAnchorRef = useRef(null);
 

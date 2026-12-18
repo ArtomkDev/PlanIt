@@ -29,7 +29,7 @@ import useAppTheme from '../../../../hooks/useAppTheme';
 import useReducedMotionPreference from '../../../../hooks/useReducedMotionPreference';
 import { getPreviewSource } from '../../../../config/appIconPreviews';
 import { APP_ICON_PACKS, APP_ICONS } from '../../../../config/appIcons.cjs';
-import { PRESSED_OPACITY, RADIUS, SHADOW, SPACE, TYPE } from '../../../../config/uiTokens';
+import { CONTROL_HEIGHT, PRESSED_OPACITY, RADIUS, SHADOW, SPACE, TYPE } from '../../../../config/uiTokens';
 import * as appIcons from '../../../../services/appIconService';
 import { triggerHaptic } from '../../../../utils/haptics';
 import { t } from '../../../../utils/i18n';
@@ -799,6 +799,8 @@ const styles = StyleSheet.create({
   appearanceToggle: {
     width: 164,
     maxWidth: '100%',
+    minHeight: CONTROL_HEIGHT.md,
+    justifyContent: 'center',
     marginBottom: 0,
   },
   packRow: {

@@ -25,6 +25,15 @@ const validRefs = (refs, known, required) => Array.isArray(refs) && refs.length 
   && refs.every(ref => known.has(ref)) && new Set(refs).size === refs.length;
 
 function validateDraft(item, today, demo, known) {
+  const validLabel = value => typeof value === 'string' && value.trim() && !containsContact(value);
+  const validName = value => validLabel(value) && value.length <= MAX_SUBJECT_LENGTH;
+  if (item?.operation === 'styleClasses') {
+    const { styles } = item;
+    if (!Array.isArray(styles) || !styles.length || styles.length > MAX_SUBJECTS || styles.some(style => !validName(style?.subject)
+      || !icons.includes(style.icon) || !tones.includes(style.tone)
+      || (style.picture !== null && !Object.hasOwn(CLASS_PICTURE_HINTS, style.picture)))) throw new Error('unavailable');
+    return { operation: item.operation, text: '', styles: styles.map(({ subject, icon, tone, picture }) => ({ subject: subject.trim(), icon, tone, picture })) };
+  }
   if (typeof item?.text !== 'string' || !item.text.trim() || item.text.length > MAX_TASK_LENGTH
     || containsContact(item.text) || (item.date !== null && (typeof item.date !== 'string'
       || item.date !== formatLocalDateKey(normalizeScheduleDate(item.date))))) {
@@ -41,8 +50,6 @@ function validateDraft(item, today, demo, known) {
   }
   if (!item.operation) return draft;
   const { operation, target, estimatedMinutes, priority, difficulty, subtasks } = item;
-  const validLabel = value => typeof value === 'string' && value.trim() && !containsContact(value);
-  const validName = value => validLabel(value) && value.length <= MAX_SUBJECT_LENGTH;
   if (operation === 'attachToClass' || operation === 'importSchedule') {
     if (!validName(item.text) || !validRefs(item.files, known, true)) throw new Error('unavailable');
     return { operation, text: item.text.trim(), files: item.files };
@@ -50,13 +57,6 @@ function validateDraft(item, today, demo, known) {
   if (operation === 'renameClass') {
     if (!validName(target) || !validName(item.text)) throw new Error('unavailable');
     return { operation, target: target.trim(), text: item.text.trim() };
-  }
-  if (operation === 'styleClasses') {
-    const { styles } = item;
-    if (!Array.isArray(styles) || !styles.length || styles.length > MAX_SUBJECTS || styles.some(style => !validName(style?.subject)
-      || !icons.includes(style.icon) || !tones.includes(style.tone)
-      || (style.picture !== null && !Object.hasOwn(CLASS_PICTURE_HINTS, style.picture)))) throw new Error('unavailable');
-    return { operation, text: '', styles: styles.map(({ subject, icon, tone, picture }) => ({ subject: subject.trim(), icon, tone, picture })) };
   }
   if (isClassChange(item)) {
     const { start, end, previousStart, room } = item;

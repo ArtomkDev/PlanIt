@@ -36,6 +36,7 @@
         "APPLE_TEAM_ID": "RSVLQSAJ7B",
         "EXPO_PUBLIC_SCHEDULE_RECOGNITION": "true",
         "EXPO_PUBLIC_TASK_ASSISTANT": "true",
+        "PLANIT_TESTFLIGHT_STORE_TEST": "true",
         "EXPO_PUBLIC_FORCE_TEST_ADS": "true"
       }
     },

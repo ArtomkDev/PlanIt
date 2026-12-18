@@ -88,7 +88,7 @@ export default function MainLayout({ guest, onExitGuest, pendingShareSchedule, o
   const [confirmedEmptyScope, setConfirmedEmptyScope] = useState(null);
   const [showWidgetConfig, setShowWidgetConfig] = useState(false);
   const [importModalVisible, setImportModalVisible] = useState(false);
-  const [notificationsVisible, setNotificationsVisible] = useState(false);
+  const [notificationsPopoverVisible, setNotificationsPopoverVisible] = useState(false);
 
   const [assistantUpdates, setAssistantUpdates] = useState(null);
   const onAssistantPending = useCallback((uid, id, count) => {
@@ -234,7 +234,7 @@ export default function MainLayout({ guest, onExitGuest, pendingShareSchedule, o
   const isIOS = Platform.OS === 'ios';
   const shouldShowBanner = hasSchedules && isBannerRoute && !isBlocking && !showOverlay && conflictQueue.length === 0;
   const bannerVisible = shouldShowBanner && !hasPresentedSheets && !isImagePreviewOpen
-    && !notificationsVisible && !importModalVisible && !showWidgetConfig;
+    && !notificationsPopoverVisible && !importModalVisible && !showWidgetConfig;
 
   useEffect(() => {
     if (Platform.OS !== 'android') return;
@@ -295,7 +295,7 @@ export default function MainLayout({ guest, onExitGuest, pendingShareSchedule, o
                     const TabNavigator = require('../navigation/TabNavigator').default;
                     return <TabNavigator screenProps={{ guest, onExitGuest,
                       assistantPending: AssistantNotice && assistantUpdates?.uid === user.uid ? assistantUpdates.pending : undefined,
-                    }} onNotificationsVisibilityChange={setNotificationsVisible}
+                    }} onNotificationsPopoverVisibilityChange={setNotificationsPopoverVisible}
                       onLayout={() => setHasContentLayout(true)} />;
                   }}
                 </MainStack.Screen>

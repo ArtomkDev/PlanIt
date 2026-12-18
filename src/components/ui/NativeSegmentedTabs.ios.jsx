@@ -23,6 +23,7 @@ export default function NativeSegmentedTabs({ tabs, activeTab, onTabPress, theme
     >
       <Host
         matchContents={{ vertical: true }}
+        ignoreSafeArea="all"
         colorScheme={tinycolor(themeColors.backgroundColor).isDark() ? "dark" : "light"}
       >
         <Picker

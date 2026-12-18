@@ -134,7 +134,7 @@ export const LEGAL_DOCUMENTS = {
           },
           {
             "type": "paragraph",
-            "text": "On-device reading keeps the file on your device. Cloud recognition sends only selected files or a cropped image after you agree for that request. The picker can reuse up to three results in memory until you close it. Photos, PDFs and Word files may contain names, locations, metadata or other personal information. Remove student names, grades, sensitive information and anything you do not have permission to share. PlanIt does not request precise location. File metadata, IP addresses, text and links may reveal location. Check the draft before saving. Manual entry works without AI."
+            "text": "On-device reading keeps the file on your device. Cloud recognition sends only selected files or a cropped image after you agree for that request. The picker can reuse up to three results in memory until you close it. PlanIt automatically keeps the last 10 cloud recognition results on this device, separately for each account and Guest Mode. History excludes source files. You can delete individual results in the recognition screen. Older results are replaced as new ones arrive. Photos, PDFs and Word files may contain names, locations, metadata or other personal information. Remove student names, grades, sensitive information and anything you do not have permission to share. PlanIt does not request precise location. File metadata, IP addresses, text and links may reveal location. Check the draft before saving. Manual entry works without AI."
           },
           {
             "type": "paragraph",
@@ -283,7 +283,7 @@ export const LEGAL_DOCUMENTS = {
           {
             "type": "definition",
             "term": "AI recognition and security",
-            "text": "Google Cloud processes the upload through a Firebase function in Belgium. Firebase App Check uses device or browser signals through Apple DeviceCheck, Google Play Integrity or reCAPTCHA Enterprise. OpenAI receives processed page images or extracted content for moderation and schedule extraction. We do not send account credentials to OpenAI. Data may be processed outside your country, including in the US. See OpenAI API data controls (https://developers.openai.com/api/docs/guides/your-data)."
+            "text": "Google Cloud processes the upload through a Firebase function in Belgium. Firebase App Check uses device or browser signals through Apple App Attest, Google Play Integrity or reCAPTCHA Enterprise. OpenAI receives processed page images or extracted content for moderation and schedule extraction. We do not send account credentials to OpenAI. Data may be processed outside your country, including in the US. See OpenAI API data controls (https://developers.openai.com/api/docs/guides/your-data)."
           },
           {
             "type": "definition",
@@ -1300,6 +1300,10 @@ export const LEGAL_DOCUMENTS = {
           {
             "type": "paragraph",
             "text": "PlanIt uses local storage for weekly plans, assistant drafts, recent commands, shortcuts, background photos and purchase verification. Offline Orbit access and pending purchase checks have a validity period of up to 24 hours. You can clear this storage in the browser or device settings."
+          },
+          {
+            "type": "paragraph",
+            "text": "PlanIt automatically keeps the last 10 cloud recognition results on this device, separately for each account and Guest Mode. History excludes source files. You can delete individual results in the recognition screen. Older results are replaced as new ones arrive."
           },
           {
             "type": "paragraph",
@@ -2550,7 +2554,7 @@ export const LEGAL_DOCUMENTS_UK = {
     "effectiveDate": "2026-12-18",
     "effectiveDateDisplay": "18 грудня 2026 року",
     "version": "2.11",
-    "translationSourceHash": "f46f7b483516abea58974a625e5c24e83a8d40a4e6cb80136fa32c0329e977f4",
+    "translationSourceHash": "019b5eda107cfe5cd92467410a1b47a7c31dfce6b9a74425167d3109a1574ede",
     "type": "privacy",
     "effectiveDateLine": "Дата набрання чинності та останнього оновлення: 18 грудня 2026 року",
     "sourceFile": "content/legal/uk/privacy.mdx",
@@ -2663,7 +2667,7 @@ export const LEGAL_DOCUMENTS_UK = {
           },
           {
             "type": "paragraph",
-            "text": "Під час локального розпізнавання файл залишається на пристрої. Для хмарного розпізнавання ми надсилаємо лише вибрані файли або фрагмент зображення після окремої згоди на цей запит. До закриття вікна розпізнавання застосунок може повторно використати до трьох результатів із пам’яті. Фото, PDF і документи Word можуть містити імена, адреси, метадані й іншу персональну інформацію. Приберіть імена учнів, оцінки, чутливі дані та все, чим ви не маєте права ділитися. PlanIt не запитує точного місцезнаходження. Його можуть розкрити метадані файлів, IP-адреси, текст і посилання. Перевірте чернетку перед збереженням. Розклад можна створити вручну без ШІ."
+            "text": "Під час локального розпізнавання файл залишається на пристрої. Для хмарного розпізнавання ми надсилаємо лише вибрані файли або фрагмент зображення після окремої згоди на цей запит. До закриття вікна розпізнавання застосунок може повторно використати до трьох результатів із пам’яті. PlanIt автоматично зберігає на цьому пристрої останні 10 результатів хмарного розпізнавання окремо для кожного акаунта й гостьового режиму. Вихідні файли в історію не потрапляють. Окремі результати можна видалити у вікні розпізнавання. Нові результати замінюють найстаріші. Фото, PDF і документи Word можуть містити імена, адреси, метадані й іншу персональну інформацію. Приберіть імена учнів, оцінки, чутливі дані та все, чим ви не маєте права ділитися. PlanIt не запитує точного місцезнаходження. Його можуть розкрити метадані файлів, IP-адреси, текст і посилання. Перевірте чернетку перед збереженням. Розклад можна створити вручну без ШІ."
           },
           {
             "type": "paragraph",
@@ -2812,7 +2816,7 @@ export const LEGAL_DOCUMENTS_UK = {
           {
             "type": "definition",
             "term": "Розпізнавання за допомогою ШІ й безпека",
-            "text": "Google Cloud обробляє файл через функцію Firebase у Бельгії. Firebase App Check перевіряє дані пристрою чи браузера через Apple DeviceCheck, Google Play Integrity або reCAPTCHA Enterprise. OpenAI отримує оброблені зображення сторінок або виділений вміст для модерації й розпізнавання розкладу. Ми не передаємо OpenAI даних для входу в акаунт. Обробка можлива за межами вашої країни, зокрема у США. Докладніше про обробку даних в API OpenAI (https://developers.openai.com/api/docs/guides/your-data)."
+            "text": "Google Cloud обробляє файл через функцію Firebase у Бельгії. Firebase App Check перевіряє дані пристрою чи браузера через Apple App Attest, Google Play Integrity або reCAPTCHA Enterprise. OpenAI отримує оброблені зображення сторінок або виділений вміст для модерації й розпізнавання розкладу. Ми не передаємо OpenAI даних для входу в акаунт. Обробка можлива за межами вашої країни, зокрема у США. Докладніше про обробку даних в API OpenAI (https://developers.openai.com/api/docs/guides/your-data)."
           },
           {
             "type": "definition",
@@ -3592,7 +3596,7 @@ export const LEGAL_DOCUMENTS_UK = {
     "effectiveDate": "2026-12-17",
     "effectiveDateDisplay": "17 грудня 2026 року",
     "version": "1.6",
-    "translationSourceHash": "f384616328969b2280a454d315aac20abd24af82f06c9e179c1b5b3b5c9b4df1",
+    "translationSourceHash": "849d8b59ecbc2c96f27e98402a128129064818ad768ecde5ae8a9e1e6adf28a7",
     "type": "cookies",
     "effectiveDateLine": "Дата набрання чинності та останнього оновлення: 17 грудня 2026 року",
     "sourceFile": "content/legal/uk/cookies.mdx",
@@ -3831,6 +3835,10 @@ export const LEGAL_DOCUMENTS_UK = {
           {
             "type": "paragraph",
             "text": "У локальному сховищі PlanIt зберігає тижневі плани, чернетки помічника, останні запити, скорочення, фонові фото й дані перевірки покупки. Офлайн-доступ Orbit і повторні перевірки непідтвердженої покупки діють до 24 годин. Очистити сховище можна в налаштуваннях браузера або пристрою."
+          },
+          {
+            "type": "paragraph",
+            "text": "PlanIt автоматично зберігає на цьому пристрої останні 10 результатів хмарного розпізнавання окремо для кожного акаунта й гостьового режиму. Вихідні файли в історію не потрапляють. Окремі результати можна видалити у вікні розпізнавання. Нові результати замінюють найстаріші."
           },
           {
             "type": "paragraph",

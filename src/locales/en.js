@@ -285,6 +285,12 @@ export default {
   },
 
   premium: {
+    apple_test_hint: "TestFlight purchase. Apple won’t charge you. This test won’t activate Orbit on your account.",
+    apple_test_buy: "Test subscription · {price} a month",
+    apple_test_verified: "Apple verified the test subscription.",
+    apple_test_pending: "Waiting for Apple. Check again after approval.",
+    apple_test_failed: "Couldn’t verify the test purchase. Try again.",
+    apple_test_unavailable: "Test subscription unavailable. Open the app through TestFlight and try again.",
     compare_monthly: "Monthly price",
     compare_no_charge: "Free",
     compare_price: "Store price",
@@ -824,6 +830,12 @@ export default {
   },
 
   recognition: {
+    history: "Recognition history",
+    history_hint: "The last 10 AI results stay on this device. You can reopen them without using another request.",
+    history_remove: "Delete result for “{title}” ({time})",
+    history_confirm: "Delete this result from history?",
+    history_error: "Couldn’t update history. Reopen the recognition screen.",
+    history_save_error: "Couldn’t save to history. Save the schedule before closing.",
     title: "Recognize schedule with AI",
     dated: "The file lists specific dates. PlanIt will repeat this schedule on the selected cycle.",
     missing_ends: "End times are missing",

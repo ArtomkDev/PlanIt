@@ -59,8 +59,8 @@ export const getAppIconId = () => {
   return toIconId(pendingAndroidIcon !== undefined ? pendingAndroidIcon : native.getAppIconName());
 };
 
-// Expo wraps UIKit failures in ERR_UNEXPECTED and only exposes a localized message.
-// Give the system icon alert time to clear without submitting requests while inactive.
+// UIKit can update alternateIconName after the callback, even on a busy-system error.
+const retryableIconErrors = new Set(['ERR_UNEXPECTED', 'ERR_UNEXPECTED_EXCEPTION', 'EAGAIN', '35']);
 async function switchIosIcon(nativeName, signal) {
   const finished = () => signal?.aborted || (native.getAppIconName() ?? null) === nativeName;
   let failure;
@@ -76,14 +76,18 @@ async function switchIosIcon(nativeName, signal) {
         timer = setTimeout(() => reject(new Error('iOS icon change timed out')), IOS_ICON_TIMEOUT_MS);
       });
       await Promise.race([native.setAlternateAppIcon(nativeName), timeout]);
-      return;
     } catch (error) {
       if (finished()) return;
       failure = error;
-      if (error?.code !== 'ERR_UNEXPECTED' || AppState.currentState === 'background') break;
+      if (!retryableIconErrors.has(String(error?.code)) || AppState.currentState === 'background') break;
+      continue;
     } finally {
       clearTimeout(timer);
     }
+    if (finished()) return;
+    await new Promise(resolve => setTimeout(resolve, 250));
+    if (finished()) return;
+    failure = new Error('iOS did not apply the requested icon');
   }
   const error = failure ?? new Error('App must be active to change the icon');
   logCrashlyticsError(error, 'app-icon-switch');

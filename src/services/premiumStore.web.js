@@ -2,6 +2,7 @@ import { auth } from '../config/firebase';
 import { premiumSandboxEnabled, requestPremiumAccess } from './accountAccessService';
 
 const apiKey = process.env.EXPO_PUBLIC_REVENUECAT_WEB_KEY;
+export const appleTest = null;
 export const storeAvailable = !premiumSandboxEnabled && /^pdl_(?:sb_)?[a-zA-Z0-9]{10,80}$/.test(apiKey || '');
 
 let inFlight;

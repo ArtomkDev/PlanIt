@@ -1,6 +1,6 @@
 {
   "name": "planit",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "main": "index.js",
   "scripts": {
     "postinstall": "node scripts/patch-apple-targets.cjs && node scripts/prepare-recognition.cjs",

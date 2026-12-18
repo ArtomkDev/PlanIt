@@ -1,5 +1,5 @@
 import { NativeModules, Platform } from 'react-native';
-import { isRunningInExpoGo } from 'expo';
+import { isRunningInExpoGo, requireOptionalNativeModule } from 'expo';
 import { auth } from '../config/firebase';
 import { platformStore, premiumSandboxEnabled, requestPremiumAccess } from './accountAccessService';
 
@@ -8,6 +8,30 @@ const apiKey = ios ? process.env.EXPO_PUBLIC_REVENUECAT_IOS_KEY : process.env.EX
 const validKey = ios ? /^appl_[a-zA-Z0-9]{10,80}$/.test(apiKey)
   : Platform.OS === 'android' && /^goog_[a-zA-Z0-9]{10,80}$/.test(apiKey);
 export const storeAvailable = Boolean(!premiumSandboxEnabled && validKey && !isRunningInExpoGo() && NativeModules.RNPurchases);
+
+const testStore = ios && !premiumSandboxEnabled && !storeAvailable && requireOptionalNativeModule('PlanItStoreTest');
+export const appleTest = testStore?.enabled ? { price: appleTestPrice, purchase: testApplePurchase } : null;
+
+async function appleTestPrice(uid) {
+  checkUser(uid);
+  const price = await testStore.monthlyPrice();
+  checkUser(uid);
+  return price;
+}
+
+async function testApplePurchase(uid, price) {
+  if (!price || inFlight) throw new Error('store_unavailable');
+  checkUser(uid);
+  const result = testStore.testPurchase(price);
+  inFlight = { uid, offer: price, result };
+  try {
+    const status = await result;
+    checkUser(uid);
+    return status;
+  } finally {
+    inFlight = null;
+  }
+}
 
 function checkUser(uid) {
   if (!uid || auth.currentUser?.uid !== uid) throw new Error('account_changed');

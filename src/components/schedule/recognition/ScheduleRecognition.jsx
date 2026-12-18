@@ -6,7 +6,9 @@ import { cloudRecognitionEnabled, localRecognitionEnabled, recognitionDebug } fr
 import { useAccountAccess } from '../../../pages/Settings/AccountAccessContext';
 import useAppTheme from '../../../hooks/useAppTheme';
 import useRecognitionQuota from '../../../hooks/useRecognitionQuota';
-import { t } from '../../../utils/i18n';
+import { getLocale, t } from '../../../utils/i18n';
+import { useTimeFormat } from '../../../context/TimeFormatContext';
+import { useAppDialog } from '../../../context/AppDialogContext';
 import { getLegalDocumentBrowserUrl } from '../../../utils/legalDocumentLinks';
 import { createRecognitionDraft, buildRecognizedSchedule } from '../../../utils/scheduleRecognition';
 import {
@@ -29,6 +31,9 @@ export default function ScheduleRecognition({ session, hidden, onPreview, scroll
   const { draft, requestId, reported, reviewing } = result || {};
   const cloud = useRecognitionQuota({ enabled: cloudRecognitionEnabled, guest, uid: user?.uid, cache: session.cache });
   const reuseOnly = cloud.canReuse && !requestId;
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const clock = useTimeFormat();
+  const dialog = useAppDialog();
   const [editing, setEditing] = useState(null);
   const [localJob, setLocalJob] = useState(null);
   const { adult, age } = useAccountAccess();
@@ -57,7 +62,8 @@ export default function ScheduleRecognition({ session, hidden, onPreview, scroll
       if (active.current !== controller) return;
       if (action === 'local' && reason.message === 'not_schedule' && sources.some(file => file.photo)) {
         setError(cloudRecognitionEnabled ? 'local_photo_retry' : 'local_photo_unreadable');
-      } else setError(errors.has(reason.message) ? reason.message : 'unavailable');
+      } else if (action === 'remove') setError('history_error');
+      else setError(errors.has(reason.message) ? reason.message : 'unavailable');
     } finally {
       clearTimeout(timer);
       if (active.current === controller) {
@@ -87,8 +93,22 @@ export default function ScheduleRecognition({ session, hidden, onPreview, scroll
   const resumeDraft = () => showDraft({});
 
   const openDraft = (data, id, reused = false) => {
-    showDraft({ draft: createRecognitionDraft(data, t('common.default_schedule', lang)), requestId: id, reported: false, reused });
+    showDraft({ draft: createRecognitionDraft(data, t('common.default_schedule', lang)), requestId: id, reported: false, restored: false, reused });
   };
+
+  const restore = entry => {
+    try {
+      const draft = createRecognitionDraft(entry.draft, t('common.default_schedule', lang));
+      showDraft({ draft, requestId: null, restored: true, reused: false });
+    } catch {
+      setError('history_error');
+    }
+  };
+
+  const remove = entry => run('remove', async signal => {
+    if (await dialog.confirm({ title: copy('history_confirm'), confirmLabel: t('common.delete', lang), destructive: true })
+      && !signal.aborted) await cloud.removeResult(entry.requestId);
+  });
 
   const readLocal = () => run('local', async signal => {
     if (localRecognitionEnabled && adult) {
@@ -122,8 +142,9 @@ export default function ScheduleRecognition({ session, hidden, onPreview, scroll
   if (hidden) return null;
   const secondary = { color: colors.textColor2, fontSize: 14, lineHeight: 20 };
   const button = { themeColors: colors, disabled: !!busy, variant: 'secondary', fullWidth: true };
-  const notice = error && !(error === 'limit' && cloud.exhausted) && <Text accessibilityRole="alert" accessibilityLiveRegion="polite"
-    style={{ color: colors.dangerColor }}>{copy(recognitionDebug && error === 'verification' ? 'debug_verification' : error)}</Text>;
+  const noticeKey = error || cloud.historyError;
+  const notice = noticeKey && !(error === 'limit' && cloud.exhausted) && <Text accessibilityRole="alert" accessibilityLiveRegion="polite"
+    style={{ color: colors.dangerColor }}>{copy(recognitionDebug && noticeKey === 'verification' ? 'debug_verification' : noticeKey)}</Text>;
 
   if (editing) {
     const RecognitionCrop = require('./RecognitionCrop').default;
@@ -136,10 +157,10 @@ export default function ScheduleRecognition({ session, hidden, onPreview, scroll
       }} />;
   }
   if (reviewing) return <RecognitionReview draft={draft} onChange={draft => patchResult({ draft })} onPreview={preview}
-    allowRefine={cloudRecognitionEnabled && !busy} cloud={cloud} reused={result.reused}
-    scrollToTop={scrollToTop} sources={exampleOnly ? [] : sources} exampleOnly={exampleOnly} notice={notice}>
+    allowRefine={cloudRecognitionEnabled && !result.restored && !busy} cloud={cloud} reused={result.reused}
+    scrollToTop={scrollToTop} sources={exampleOnly || result.restored ? [] : sources} exampleOnly={exampleOnly} notice={notice}>
     {cloudRecognitionEnabled && !!requestId && <RecognitionQuota cloud={cloud} compact />}
-    <AppButton {...button} variant="ghost" label={t(exampleOnly ? 'common.back' : 'common.retry', lang)}
+    <AppButton {...button} variant="ghost" label={t(exampleOnly || result.restored ? 'common.back' : 'common.retry', lang)}
       onPress={() => { patchResult({ reviewing: false }); setError(null); scrollToTop(); }} />
     {cloudRecognitionEnabled && !!requestId && <AppButton {...button} variant="ghost" disabled={reported || !!busy} loading={busy === 'report'}
       label={copy(reported ? 'reported' : 'report')} onPress={report} />}
@@ -158,10 +179,27 @@ export default function ScheduleRecognition({ session, hidden, onPreview, scroll
   return <View style={styles.stack}>
     {!!LocalReader && <LocalReader job={localJob} />}
     {cloudRecognitionEnabled && <RecognitionQuota cloud={cloud} busy={!!busy} />}
+    {cloud.entries.length > 0 && <>
+      <AppButton {...button} variant="tinted" label={copy('history')} accessibilityState={{ expanded: historyOpen }}
+        onPress={() => setHistoryOpen(open => !open)} />
+      {historyOpen && cloud.entries.map(entry => {
+        const title = entry.draft.name?.trim() || entry.draft.lessons[0]?.subject || t('common.default_schedule', lang);
+        const time = clock.dateTime(entry.at, getLocale(lang));
+        return <View style={styles.line} key={entry.requestId}>
+          <View style={{ flex: 1 }}>
+            <AppButton {...button} label={title} disabled={!!busy} onPress={() => restore(entry)} />
+            <Text style={secondary}>{time}</Text>
+          </View>
+          <IconButton icon={Trash} themeColors={colors} iconColor={colors.dangerColor} disabled={!!busy}
+            accessibilityLabel={copy('history_remove', { title, time })} onPress={() => remove(entry)} />
+        </View>;
+      })}
+    </>}
     {cloudRecognitionEnabled ? <View style={[styles.disclosure, { backgroundColor: colors.backgroundColor2 }]}>
       <Text style={{ color: colors.textColor, lineHeight: 21 }}>{copy('disclosure')}</Text>
       <Text style={secondary}>{copy('sensitive')}</Text>
       <Text style={secondary}>{copy('retention')}</Text>
+      <Text style={secondary}>{copy('history_hint')}</Text>
       <Text accessibilityRole="link" style={{ color: colors.accentTextColor }}
         onPress={() => Linking.openURL(getLegalDocumentBrowserUrl('privacy', lang)).catch(() => setError('unavailable'))}>
         {t('settings.about_screen.privacy_policy', lang)}

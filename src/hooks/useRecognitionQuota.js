@@ -1,10 +1,31 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getRecognitionQuota, recognizeSchedule } from '../services/scheduleRecognitionService';
+import { deleteRecognitionResult, getRecognitionHistory, saveRecognitionResult } from '../utils/storage';
 
 export default function useRecognitionQuota({ enabled, guest, uid, cache }) {
-  const scope = !enabled ? null : guest ? 'guest' : uid && 'account:' + uid;
+  const scope = !enabled ? null : guest ? 'guest' : uid ? 'account:' + uid : null;
   const [status, setStatus] = useState(null);
   const pending = useRef(null);
+  const [history, setHistory] = useState(null);
+  const owner = guest ? null : uid;
+  const entries = history?.scope === scope ? history.entries : [];
+  const historyError = history?.scope === scope && history.error;
+
+  useEffect(() => {
+    if (!scope || !cache) return;
+    let active = true;
+    getRecognitionHistory(owner).then(
+      entries => { if (active) setHistory({ scope, entries }); },
+      () => { if (active) setHistory({ scope, entries: [], error: 'history_error' }); },
+    );
+    return () => { active = false; };
+  }, [scope, owner, cache]);
+
+  const removeResult = async id => {
+    const entries = await deleteRecognitionResult(owner, id);
+    setHistory({ scope, entries });
+  };
+
   const current = status?.scope === scope ? status : null;
   const quota = current?.quota;
   const exhausted = Boolean(quota?.restrictedUntil) || (quota?.limit != null && (quota.used >= quota.limit
@@ -54,7 +75,15 @@ export default function useRecognitionQuota({ enabled, guest, uid, cache }) {
   const recognize = async (sources, options) => {
     try {
       const result = await recognizeSchedule(sources, { ...options, guest, cache, cacheOnly: exhausted });
-      if (!result.reused && !options.signal.aborted) update(result.quota);
+      if (scope && !result.reused && !options.signal.aborted) {
+        update(result.quota);
+        try {
+          const saved = await saveRecognitionResult(owner, result);
+          if (!options.signal.aborted) setHistory({ scope, entries: saved });
+        } catch {
+          if (!options.signal.aborted) setHistory({ scope, entries, error: 'history_save_error' });
+        }
+      }
       return result;
     } catch (error) {
       if (options.signal.aborted) throw error;
@@ -64,6 +93,6 @@ export default function useRecognitionQuota({ enabled, guest, uid, cache }) {
     }
   };
 
-  return { quota, refresh, recognize, exhausted, canReuse: exhausted && cache?.size > 0,
+  return { quota, refresh, recognize, entries, historyError, removeResult, exhausted, canReuse: exhausted && cache?.size > 0,
     loading: !current || current.loading, failed: current?.failed };
 }

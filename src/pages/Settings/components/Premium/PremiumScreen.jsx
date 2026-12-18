@@ -51,6 +51,52 @@ function TestSubscription({ account, monthly, button, colors, lang, restored }) 
   </View>;
 }
 
+function AppleTestPurchase({ uid, copy, hint, lang }) {
+  const [price, setPrice] = useState(null);
+  const [status, setStatus] = useState('loading');
+  const [attempt, setAttempt] = useState(0);
+  const processing = useRef(false);
+
+  useEffect(() => {
+    let active = true;
+    store.appleTest.price(uid).then(value => {
+      if (!active) return;
+      setPrice(value);
+      setStatus(value ? 'ready' : 'unavailable');
+    }).catch(() => { if (active) setStatus('unavailable'); });
+    return () => { active = false; };
+  }, [uid, attempt]);
+
+  const purchase = async () => {
+    if (processing.current || !price) return;
+    processing.current = true;
+    setStatus('processing');
+    try {
+      const result = await store.appleTest.purchase(uid, price);
+      setStatus(result);
+    } catch {
+      setStatus('failed');
+    } finally {
+      processing.current = false;
+    }
+  };
+
+  return <>
+    <Text style={hint}>{copy('apple_test_hint')}</Text>
+    {status === 'loading' && <MorphingLoader size={26} />}
+    {['ready', 'cancelled', 'processing'].includes(status) && <AppButton themeColors={orbitColors} fullWidth
+      label={copy('apple_test_buy', { price })} loading={status === 'processing'} disabled={status === 'processing'}
+      onPress={purchase} />}
+    {['verified', 'pending', 'failed', 'unavailable'].includes(status) &&
+      <Text accessibilityLiveRegion="polite" style={hint}>{copy('apple_test_' + status)}</Text>}
+    {['failed', 'unavailable', 'pending'].includes(status) && <AppButton themeColors={orbitColors} fullWidth
+      variant="tinted" label={t('common.retry', lang)} onPress={() => {
+        setStatus('loading');
+        setAttempt(value => value + 1);
+      }} />}
+  </>;
+}
+
 function Membership({ uid, colors, lang, onPrice, width }) {
   const { account, loading, failed, checkingAccess, isPremium, retry, refreshMembership,
     offlineUntil, offlineExpired, purchasePending, markPurchasePending } = useAccountAccess();
@@ -88,6 +134,8 @@ function Membership({ uid, colors, lang, onPrice, width }) {
   const canStart = !checkingAccess && !restricted && !isPremium && !billing && !pending && !verifying;
   const showOffer = available && !!productId && store.storeAvailable && canStart;
   const trial = account?.trialAvailable && canStart;
+  const testApple = Platform.OS === 'ios' && uid && account && !failed && !loading && realStore
+    && canStart && !account.billingAvailable && !!store.appleTest;
   const canRestore = available && (web ? !billing || paddle : !billing && !pending) && !verifying;
   const expires = account?.premiumUntil;
   const subscriptionStatus = simulated ? (account.renewing ? 'dev_renewing' : 'dev_until')
@@ -259,7 +307,8 @@ function Membership({ uid, colors, lang, onPrice, width }) {
         <Text style={hint}>{copy(web ? 'web_renewal' : Platform.OS === 'ios' ? 'apple_renewal' : 'google_renewal')}</Text>
       </>}
       {showOffer && !offer && !error && <MorphingLoader size={26} />}
-      {account && !sandbox && canStart && !trial && !showOffer && <Text style={hint}>
+      {testApple && <AppleTestPurchase key={uid} uid={uid} copy={copy} hint={hint} lang={lang} />}
+      {account && !sandbox && canStart && !trial && !showOffer && !testApple && <Text style={hint}>
         {copy(realStore && web && account.billingAvailable && !account.webBillingAvailable ? 'web' : 'unavailable')}
       </Text>}
       {realStore && billing && (managedHere

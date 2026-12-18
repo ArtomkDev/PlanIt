@@ -198,6 +198,9 @@ export default {
         `applinks:${shareLinkHost}`,
       ],
       infoPlist: {
+        ...(process.env.PLANIT_TESTFLIGHT_STORE_TEST === 'true' && {
+          PlanItTestFlightProduct: 'com.artomk.planit.premium.monthly',
+        }),
         NSSpeechRecognitionUsageDescription: nativeEnglish.ios.NSSpeechRecognitionUsageDescription,
         NSSupportsLiveActivities: true,
         CFBundleAllowMixedLocalizations: true,

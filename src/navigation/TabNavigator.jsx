@@ -16,7 +16,6 @@ import Reanimated, {
   cancelAnimation,
   Easing,
   interpolate,
-  runOnJS,
   useAnimatedStyle,
   useSharedValue,
   withTiming,
@@ -143,7 +142,7 @@ export default function TabNavigator(props) {
   return <TaskScheduleFilterProvider><AppTabs {...props} /></TaskScheduleFilterProvider>;
 }
 
-function AppTabs({ screenProps, onNotificationsVisibilityChange, onLayout }) {
+function AppTabs({ screenProps, onNotificationsPopoverVisibilityChange, onLayout }) {
   const { global: globalSettings, lang, isLoading, accentPreview, schedule } = useScheduleData();
   const dialog = useAppDialog();
   const { pendingTaskCount, isPreferencesLoaded, selectedIds, activeScheduleId } = useTaskScheduleFilter();
@@ -222,7 +221,6 @@ function AppTabs({ screenProps, onNotificationsVisibilityChange, onLayout }) {
   }));
 
   const animateNotifications = useCallback((open) => {
-    if (open) onNotificationsVisibilityChange?.(true);
     triggerHaptic(open ? "open" : "sheetClose", { key: "notification-drawer" });
     if (open) {
       setNotificationsMounted(true);
@@ -236,17 +234,13 @@ function AppTabs({ screenProps, onNotificationsVisibilityChange, onLayout }) {
     drawerProgress.value = withTiming(toValue, {
       duration: motionDuration,
       easing: DRAWER_MOTION_EASING,
-    }, (finished) => {
-      if (finished && !open && onNotificationsVisibilityChange) {
-        runOnJS(onNotificationsVisibilityChange)(false);
-      }
     });
-  }, [drawerProgress, onNotificationsVisibilityChange, reduceMotion]);
+  }, [drawerProgress, reduceMotion]);
 
   useEffect(() => () => {
     cancelAnimation(drawerProgress);
-    onNotificationsVisibilityChange?.(false);
-  }, [drawerProgress, onNotificationsVisibilityChange]);
+    onNotificationsPopoverVisibilityChange?.(false);
+  }, [drawerProgress, onNotificationsPopoverVisibilityChange]);
 
   const openNotifications = useCallback(() => {
     animateNotifications(true);
@@ -258,8 +252,8 @@ function AppTabs({ screenProps, onNotificationsVisibilityChange, onLayout }) {
 
   const setNotificationsPopover = useCallback((open) => {
     setNotificationsPopoverOpen(open);
-    onNotificationsVisibilityChange?.(open);
-  }, [onNotificationsVisibilityChange]);
+    onNotificationsPopoverVisibilityChange?.(open);
+  }, [onNotificationsPopoverVisibilityChange]);
 
   const notificationDrawerValue = useMemo(() => ({
     isNotificationsOpen: notificationsOpen,
