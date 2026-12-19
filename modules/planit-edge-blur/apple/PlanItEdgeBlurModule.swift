@@ -137,35 +137,46 @@ private final class EdgeBlurView: ExpoView {
 
   private func collectGlass(in view: UIView, into found: inout [Hole]) {
     if view.isHidden || view.alpha < 0.01 { return }
-    if let glass = view as? UIVisualEffectView, let effect = glass.effect,
-       NSStringFromClass(type(of: effect)).contains("Glass") {
-      let rect = glass.convert(glass.bounds, to: self)
-      if rect.intersects(bounds) {
-        let corner = max(glass.layer.cornerRadius, glass.superview?.layer.cornerRadius ?? 0)
-        found.append(Hole(rect: rect, radius: min(corner, rect.width / 2, rect.height / 2)))
+    if let glass = view as? UIVisualEffectView, let effect = glass.effect {
+      let name = NSStringFromClass(type(of: effect))
+      // A glass container only merges the shapes of its children. Its frame includes the gaps between them.
+      if name.contains("Glass") && !name.contains("Container") {
+        let rect = glass.convert(glass.bounds, to: self)
+        if rect.intersects(bounds) {
+          let corner = max(glass.layer.cornerRadius, glass.superview?.layer.cornerRadius ?? 0)
+          found.append(Hole(rect: rect, radius: min(corner, rect.width / 2, rect.height / 2)))
+        }
+        return
       }
-      return
     }
     view.subviews.forEach { collectGlass(in: $0, into: &found) }
   }
 
+  // An 8-bit RGBA bitmap at the screen scale. UIGraphicsImageRenderer would produce a 16-bit
+  // extended-range image on wide-colour screens, which the filter does not read correctly.
   private func draw(_ mask: BlurMask) -> CGImage? {
-    let format = UIGraphicsImageRendererFormat()
-    format.scale = 1
-    format.opaque = false
-    return UIGraphicsImageRenderer(size: mask.size, format: format).image { context in
-      let colors = Self.strength.map { UIColor(white: 0, alpha: $0).cgColor } as CFArray
-      if let ramp = CGGradient(colorsSpace: nil, colors: colors, locations: Self.locations) {
-        context.cgContext.drawLinearGradient(ramp, start: CGPoint(x: 0, y: mask.start),
-          end: CGPoint(x: 0, y: fromTop ? 0 : mask.size.height), options: [])
-      }
-      // Hard edges: content under the glass stays sharp and blurs as soon as it leaves it.
-      context.cgContext.setBlendMode(.clear)
-      UIColor.black.setFill()
-      for hole in mask.holes {
-        UIBezierPath(roundedRect: hole.rect, cornerRadius: hole.radius).fill()
-      }
-    }.cgImage
+    let scale = window?.traitCollection.displayScale ?? traitCollection.displayScale
+    let width = Int((mask.size.width * scale).rounded(.up))
+    let height = Int((mask.size.height * scale).rounded(.up))
+    let space = CGColorSpaceCreateDeviceRGB()
+    guard width > 0, height > 0, let context = CGContext(data: nil, width: width, height: height,
+      bitsPerComponent: 8, bytesPerRow: 0, space: space,
+      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+    // Draw in view points with the origin at the top, so the first image row is the top of the view.
+    context.translateBy(x: 0, y: CGFloat(height))
+    context.scaleBy(x: scale, y: -scale)
+    let colors = Self.strength.map { CGColor(red: 0, green: 0, blue: 0, alpha: $0) } as CFArray
+    if let ramp = CGGradient(colorsSpace: space, colors: colors, locations: Self.locations) {
+      context.drawLinearGradient(ramp, start: CGPoint(x: 0, y: mask.start),
+        end: CGPoint(x: 0, y: fromTop ? 0 : mask.size.height), options: [])
+    }
+    // Hard edges: content under the glass stays sharp and blurs as soon as it leaves it.
+    context.setBlendMode(.clear)
+    for hole in mask.holes {
+      context.addPath(UIBezierPath(roundedRect: hole.rect, cornerRadius: hole.radius).cgPath)
+    }
+    context.fillPath()
+    return context.makeImage()
   }
 }
 
