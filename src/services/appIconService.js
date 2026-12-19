@@ -4,7 +4,8 @@ import { APP_ICONS } from '../config/appIcons.cjs';
 import { logCrashlyticsError } from '../utils/analytics/crashlytics';
 
 // Optional so web and development clients built before the module was added keep working.
-const native = requireOptionalNativeModule('ExpoAlternateAppIcons');
+const iosIcons = Platform.OS === 'ios' ? requireOptionalNativeModule('PlanItAppIcon') : null;
+const native = iosIcons ?? requireOptionalNativeModule('ExpoAlternateAppIcons');
 
 export const supportsAppIcons = !!native?.supportsAlternateIcons
   && typeof native.getAppIconName === 'function'

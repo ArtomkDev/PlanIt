@@ -32,7 +32,11 @@ const withAppTargetIconNames = config => withXcodeProject(config, (config) => {
     }
   }
   for (const [key, configuration] of Object.entries(project.pbxXCBuildConfigurationSection())) {
-    if (!appConfigurations.has(key)) delete configuration?.buildSettings?.[ALTERNATE_ICON_NAMES];
+    if (appConfigurations.has(key)) {
+      configuration.buildSettings.ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = 'YES';
+    } else {
+      delete configuration?.buildSettings?.[ALTERNATE_ICON_NAMES];
+    }
   }
   return config;
 });

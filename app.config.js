@@ -5,7 +5,7 @@ import nativeEnglish from './src/locales/native/en.json';
 import { getAndroidVersionCode } from './src/config/appVersion.cjs';
 import { FIREBASE_DEVELOPMENT_PROJECT_ID, FIREBASE_PRODUCTION_PROJECT_ID } from './src/config/firebaseProjects.cjs';
 import { WEB_APP_URL } from './src/config/website.cjs';
-import { APP_ICONS } from './src/config/appIcons.cjs';
+import { NATIVE_APP_ICONS as APP_ICONS } from './src/config/appIcons.cjs';
 
 const versionCode = getAndroidVersionCode(pkg.version);
 

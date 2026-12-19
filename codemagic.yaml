@@ -39,11 +39,19 @@ workflows:
         script: |
           xcode-project use-profiles --project ios/PlanIt.xcodeproj
           xcode-project build-ipa --workspace ios/PlanIt.xcworkspace --scheme PlanIt --config Debug
-      - name: Verify signed App Attest and passkey entitlements
+      - name: Verify signed app icons, App Attest and passkey entitlements
         script: |
           set -e
           check_dir=$(mktemp -d)
           unzip -q build/ios/ipa/*.ipa -d "$check_dir"
+          node -e '
+            const { NATIVE_APP_ICONS } = require("./src/config/appIcons.cjs");
+            const { execFileSync } = require("node:child_process");
+            const icons = JSON.parse(execFileSync("plutil", ["-extract", "CFBundleIcons.CFBundleAlternateIcons", "json", "-o", "-", process.argv[1]]));
+            for (const { nativeName } of NATIVE_APP_ICONS) {
+              if (nativeName && !Object.hasOwn(icons, nativeName)) throw new Error("Missing iPhone icon " + nativeName);
+            }
+          ' "$check_dir"/Payload/*.app/Info.plist
           codesign --display --entitlements :- "$check_dir"/Payload/*.app > "$check_dir/entitlements.plist"
           test "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.developer.devicecheck.appattest-environment' "$check_dir/entitlements.plist")" = production
           /usr/libexec/PlistBuddy -c 'Print :com.apple.developer.associated-domains' "$check_dir/entitlements.plist" | grep -F 'webcredentials:planitflow-dev.firebaseapp.com'

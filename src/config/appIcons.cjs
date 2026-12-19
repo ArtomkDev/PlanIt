@@ -2,7 +2,7 @@
 // built into the native projects under `nativeName` from assets/app-icons/<id>.png.
 // Icons with `hasDistinctDark` ship a separate `<id>-dark.png` for iOS Dark Mode; all icons ship
 // `<id>-tinted.png` for iOS Tinted Mode and `<id>-monochrome.png` for Android themed icons.
-const APP_ICON_PACKS = [
+const nativePacks = [
   {
     id: 'standard',
     icons: [
@@ -48,6 +48,34 @@ const APP_ICON_PACKS = [
     ],
   },
   {
+    id: 'gems',
+    premium: true,
+    icons: [
+      { id: 'opal', nativeName: 'Opal', hasBackgroundImage: true, hasDistinctDark: true, previewColor: '#9382E8' },
+      { id: 'jade', nativeName: 'Jade', hasBackgroundImage: true, hasDistinctDark: true, previewColor: '#20B79C' },
+      { id: 'garnet', nativeName: 'Garnet', hasBackgroundImage: true, hasDistinctDark: true, previewColor: '#E65375' },
+      { id: 'sapphire', nativeName: 'Sapphire', hasBackgroundImage: true, hasDistinctDark: true, previewColor: '#487CF2' },
+      { id: 'amethyst', nativeName: 'Amethyst', hasBackgroundImage: true, hasDistinctDark: true, previewColor: '#AA62EC' },
+      { id: 'citrine', nativeName: 'Citrine', hasBackgroundImage: true, hasDistinctDark: true, previewColor: '#EB9E36' },
+      { id: 'aquamarine', nativeName: 'Aquamarine', hasBackgroundImage: true, hasDistinctDark: true, previewColor: '#2BBED4' },
+      { id: 'tourmaline', nativeName: 'Tourmaline', hasBackgroundImage: true, hasDistinctDark: true, previewColor: '#EF77AC' },
+    ],
+  },
+  {
+    id: 'glass',
+    premium: true,
+    icons: [
+      { id: 'prism', nativeName: 'Prism', hasBackgroundImage: true, hasDistinctDark: true, previewColor: '#917CF6' },
+      { id: 'crystal', nativeName: 'Crystal', hasBackgroundImage: true, hasDistinctDark: true, previewColor: '#8097B1' },
+      { id: 'breeze', nativeName: 'Breeze', hasBackgroundImage: true, hasDistinctDark: true, previewColor: '#2184FA' },
+      { id: 'petal', nativeName: 'Petal', hasBackgroundImage: true, hasDistinctDark: true, previewColor: '#F85C93' },
+      { id: 'dew', nativeName: 'Dew', hasBackgroundImage: true, hasDistinctDark: true, previewColor: '#11BEAC' },
+      { id: 'honey', nativeName: 'Honey', hasBackgroundImage: true, hasDistinctDark: true, previewColor: '#FF9C39' },
+      { id: 'indigo', nativeName: 'Indigo', hasBackgroundImage: true, hasDistinctDark: true, previewColor: '#6549EC' },
+      { id: 'duet', nativeName: 'Duet', hasBackgroundImage: true, hasDistinctDark: true, previewColor: '#E23D7A' },
+    ],
+  },
+  {
     id: 'winter',
     theme: 'winter',
     icons: [
@@ -63,6 +91,9 @@ const APP_ICON_PACKS = [
   },
 ];
 
+// This Dev client also hosts newer Metro bundles with the Orbit picker.
+const NATIVE_APP_ICONS = nativePacks.flatMap(pack => pack.icons);
+const APP_ICON_PACKS = nativePacks.filter(pack => !pack.premium);
 const APP_ICONS = APP_ICON_PACKS.flatMap(pack => pack.icons);
 
-module.exports = { APP_ICON_PACKS, APP_ICONS };
+module.exports = { APP_ICON_PACKS, APP_ICONS, NATIVE_APP_ICONS };
