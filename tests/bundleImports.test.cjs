@@ -143,9 +143,10 @@ for (const [screen, editor] of [['Schedule', 'LessonEditor'], ['Tasks', 'TaskEdi
 }
 
 test('Expo validates developer tool configuration and output', () => {
-  const cliPackage = require.resolve('@expo/cli/package.json');
+  const requireFromExpo = Module.createRequire(require.resolve('expo/package.json'));
+  const cliPackage = requireFromExpo.resolve('@expo/cli/package.json');
   const cliRoot = path.dirname(cliPackage);
-  const requireFromCli = require('node:module').createRequire(cliPackage);
+  const requireFromCli = Module.createRequire(cliPackage);
   const { validate } = requireFromCli('@expo/schema-utils');
   const { PluginSchema, DevToolsPluginOutputSchema } = require(path.join(cliRoot, 'build/src/start/server/devtools/DevToolsPlugin.schema.js'));
   const plugin = {
