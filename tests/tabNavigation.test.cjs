@@ -297,6 +297,7 @@ async function mountSchedule(t, initialData = {}, initialIntent, {
   const mocks = {
     react: React,
     'react-native': scheduleNative,
+    '../../components/ui/GlassHeaderLayout': ({ backdrop, children }) => React.createElement('View', null, backdrop, children),
     '../../hooks/usePresence': presence,
     '../../hooks/useReducedMotionPreference': { __esModule: true, default: () => reduceMotion },
     '../../config/motion': motion,

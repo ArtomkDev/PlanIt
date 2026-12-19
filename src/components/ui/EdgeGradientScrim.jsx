@@ -5,8 +5,10 @@ import Svg, { Defs, LinearGradient as SvgGradient, Mask as SvgMask, Path, Rect, 
 import tinycolor from "tinycolor2";
 import { getFloatingBarLayout, usesFloatingBottomNavigation, usesNativeTabBar } from "../../navigation/navigationMetrics";
 import { colorWithAlpha } from "../../utils/gradientColors";
+import { isIOSLiquidGlassRuntimeSupported } from "../../utils/iosGlass";
 import loadSwiftUI from "../../utils/swiftUI";
 import useReduceTransparencyPreference from "../../hooks/useReduceTransparencyPreference";
+import { HeaderCutouts } from "./GlassHeaderLayout";
 import { StudyBackgroundContext } from "../../context/StudyBackgroundContext";
 
 const SCRIM_CURVES = Object.freeze({
@@ -54,10 +56,18 @@ const SCRIM_CURVES = Object.freeze({
 // How far a header's fade reaches past the header itself. Every header and sheet uses the same reach.
 export const HEADER_FADE_EXTENT = 48;
 const BLUR_FADE = 32;
-// Mask luminance from the controls' midpoint to the bottom edge: the blur builds up gradually toward the edge.
+// Mask luminance from the innermost row's midpoint to the screen edge.
 const NAVIGATION_BLUR_RAMP = ["#000000", "#4D4D4D", "#BABABA", "#E6E6E6", "#F5F5F5"];
-// Blur radius at the screen edge. The native view eases it in from the middle of the nearest glass row.
+// Maximum blur radius at the screen edge.
 const EDGE_BLUR_RADIUS = 20;
+// Extend the fade toward the content without moving any glass cutout.
+const GLASS_BLUR_EXTENSION = 10;
+// Older clients finish the first of four fades at 25%. Overlap two single-layer
+// fades instead, keeping the same combined variance at the screen edge.
+const LEGACY_SOFT_RADIUS = EDGE_BLUR_RADIUS / 2;
+const LEGACY_OUTER_RADIUS = Math.sqrt(EDGE_BLUR_RADIUS ** 2 - LEGACY_SOFT_RADIUS ** 2);
+// Cover the antialiased rim with one point of blur (one texel in the legacy mask).
+const GLASS_RIM_INSET = 1;
 // Under the glass the content stays sharp for the lens to refract. A light tint keeps the labels readable.
 const GLASS_TINT = 0.3;
 // On the default dark background iOS ultraThin raises the neutral channel from 18 to ~40.
@@ -80,6 +90,19 @@ function roundedRect(x, y, width, height, radius) {
   return `M${x + r} ${y} H${right - r} ${arc} ${right} ${y + r}
     V${bottom - r} ${arc} ${right - r} ${bottom} H${x + r} ${arc} ${x} ${bottom - r}
     V${y + r} ${arc} ${x + r} ${y} Z`;
+}
+
+function getHeaderMask(holes, barHeight, midpoint) {
+  const lastRow = holes.reduce((bottom, hole) => Math.max(bottom, hole.y + hole.height / 2), 0);
+  return { holes, start: Math.min(barHeight, lastRow || midpoint || barHeight) };
+}
+
+function insetLegacyHole({ x, y, width, height, radius }) {
+  const inset = Math.min(GLASS_RIM_INSET, width / 2, height / 2);
+  return {
+    x: x + inset, y: y + inset, width: width - 2 * inset, height: height - 2 * inset,
+    radius: Math.max(0, radius - inset),
+  };
 }
 
 function getNavigationMask(width, height, navigation) {
@@ -144,15 +167,46 @@ const NavigationBackdrop = React.memo(function NavigationBackdrop({ color, width
   );
 });
 
-let edgeBlurView;
+let nativeBlur;
 
-// Dev clients built before the PlanItEdgeBlur module was linked keep the SwiftUI material below.
 function loadEdgeBlur() {
-  if (edgeBlurView === undefined) {
+  if (nativeBlur === undefined) {
     const { requireNativeView, requireOptionalNativeModule } = require("expo");
-    edgeBlurView = requireOptionalNativeModule("PlanItEdgeBlur") ? requireNativeView("PlanItEdgeBlur") : null;
+    const module = requireOptionalNativeModule("PlanItEdgeBlur");
+    nativeBlur = module ? {
+      View: requireNativeView("PlanItEdgeBlur"),
+      supportsBlurStartY: module.supportsBlurStartY,
+      supportsGlassInset: module.supportsGlassInset,
+    } : null;
   }
-  return edgeBlurView;
+  return nativeBlur;
+}
+
+function NativeEdgeBlur({ native, edge, height, mask, startY, glassHeader }) {
+  const { View: Blur, supportsBlurStartY, supportsGlassInset } = native;
+  const manual = mask && !supportsGlassInset;
+  const holes = manual ? mask.holes.map(insetLegacyHole) : mask?.holes ?? [];
+  const position = y => supportsBlurStartY
+    ? { blurStartY: y, style: StyleSheet.absoluteFill }
+    : { start: y, style: styles.legacyBlur };
+
+  if (manual) {
+    const endY = edge === "top" ? 0 : height;
+    // With a half-radius first pass, this keeps the combined radius within 7% of a linear ramp.
+    const outerStart = startY + (endY - startY) * 0.375;
+    const shared = { pointerEvents: "none", edge, holes, detectGlass: false, layers: 1 };
+    return (
+      <>
+        <Blur {...shared} radius={LEGACY_SOFT_RADIUS} {...position(startY)} />
+        <Blur {...shared} radius={LEGACY_OUTER_RADIUS} {...position(outerStart)} />
+      </>
+    );
+  }
+  return (
+    <Blur pointerEvents="none" edge={edge} radius={EDGE_BLUR_RADIUS} holes={holes}
+      detectGlass={!glassHeader} {...position(startY)}
+      {...(supportsGlassInset && { glassInset: mask ? GLASS_RIM_INSET : 0 })} />
+  );
 }
 
 // Built from SwiftUI shapes: a hosted React Native view cannot act as a SwiftUI mask. The glass is cut out
@@ -178,11 +232,11 @@ function NavigationBlurMask({ ui, height, mask }) {
   );
 }
 
-const EdgeBlur = React.memo(function EdgeBlur({ edge, color, height, navigationMask, overPhoto }) {
+const EdgeBlur = React.memo(function EdgeBlur({ edge, color, height, mask, overPhoto }) {
   const ui = loadSwiftUI();
   if (!ui?.Mask?.Content) return null;
   const { Host, Mask, Rectangle, modifiers: { foregroundStyle, overlay } } = ui;
-  if (navigationMask && !(ui.ZStack && ui.RoundedRectangle && ui.modifiers.luminanceToAlpha)) return null;
+  if (mask && !(ui.ZStack && ui.RoundedRectangle && ui.modifiers.luminanceToAlpha)) return null;
   const top = edge === "top";
   const fade = Math.min(1, BLUR_FADE / height);
   const background = tinycolor(color);
@@ -196,10 +250,10 @@ const EdgeBlur = React.memo(function EdgeBlur({ edge, color, height, navigationM
   return (
     <Host pointerEvents="none" style={StyleSheet.absoluteFill} ignoreSafeArea="all"
       colorScheme={background.isDark() ? "dark" : "light"}>
-      <Mask>
+      <Mask alignment="topLeading">
         <Rectangle modifiers={material} />
         <Mask.Content>
-          {navigationMask ? <NavigationBlurMask ui={ui} height={height} mask={navigationMask} /> : (
+          {mask ? <NavigationBlurMask ui={ui} height={height} mask={mask} /> : (
             <Rectangle modifiers={[foregroundStyle({
               type: "linearGradient",
               colors: ["#FFFFFFFF", "#FFFFFFF5", "#FFFFFFB8", "#FFFFFF47", "#FFFFFF0A", "#FFFFFF00"],
@@ -220,10 +274,13 @@ export default function EdgeGradientScrim({
   intensity = "medium",
   blurOpacity,
   navigation,
+  headerGlass,
+  headerMidpoint,
   barHeight = intensity === "header" ? height - HEADER_FADE_EXTENT : height - 18,
   iosOnly = true,
   style,
 }) {
+  const controls = useContext(HeaderCutouts);
   const reduceTransparency = useReduceTransparencyPreference();
   const overPhoto = useContext(StudyBackgroundContext) && !reduceTransparency;
   const strength = overPhoto ? PHOTO_TINT : 1;
@@ -251,7 +308,16 @@ export default function EdgeGradientScrim({
   const masked = navigation && blurs;
   const navigationMask = masked ? getNavigationMask(width, height, navigation) : null;
   const header = edge === "top" && intensity === "header";
-  const VariableBlur = navigationMask || (blurs && header) ? loadEdgeBlur() : null;
+  const holes = headerGlass === undefined ? controls : headerGlass;
+  const liquid = soften && isIOSLiquidGlassRuntimeSupported();
+  const glassHeader = liquid && header && Array.isArray(holes);
+  const glassTabs = liquid && navigation && usesNativeTabBar(navigation.settings);
+  const native = blurs && liquid && (glassTabs || (header && holes !== null)) ? loadEdgeBlur() : null;
+  // System materials tint the backdrop. Leave the glass alone when the filter or scroll data is missing.
+  if ((glassHeader || glassTabs) && !native) return null;
+  const mask = glassHeader ? getHeaderMask(holes, barHeight, headerMidpoint) : navigationMask;
+  const startY = glassHeader ? Math.min(barHeight, mask.start + GLASS_BLUR_EXTENSION)
+    : glassTabs && mask ? Math.max(0, mask.start - GLASS_BLUR_EXTENSION) : barHeight;
 
   return (
     <View
@@ -270,21 +336,20 @@ export default function EdgeGradientScrim({
       {blurs && blurHeight > 0 && (!masked || navigationMask) && (
         <Animated.View style={[styles.container, edge === "top" ? styles.top : styles.bottom,
           { height: blurHeight, opacity: blurOpacity }]}>
-          {VariableBlur ? (
-            // The native view also cuts out the glass drawn above it, such as each screen's header controls.
-            <VariableBlur pointerEvents="none" style={StyleSheet.absoluteFill} edge={edge} radius={EDGE_BLUR_RADIUS}
-              start={navigationMask ? navigationMask.start : barHeight} holes={navigationMask?.holes ?? []} />
+          {native ? (
+            <NativeEdgeBlur native={native} edge={edge} height={blurHeight} mask={mask}
+              startY={startY} glassHeader={glassHeader} />
           ) : (
             <>
               {navigationMask && paint && <NavigationBackdrop color={color} width={width} height={height}
                 top={navigationMask.top} cutouts={navigationMask.cutouts} />}
-              <EdgeBlur edge={edge} color={color} height={blurHeight} navigationMask={navigationMask}
+              <EdgeBlur edge={edge} color={color} height={blurHeight} mask={mask}
                 overPhoto={overPhoto} />
             </>
           )}
         </Animated.View>
       )}
-      {!masked && paint && !VariableBlur && <LinearGradient
+      {!masked && paint && !native && <LinearGradient
         colors={colors}
         locations={locations}
         start={{ x: 0.5, y: 0 }}
@@ -296,6 +361,13 @@ export default function EdgeGradientScrim({
 }
 
 const styles = StyleSheet.create({
+  // In older binaries the native "start" prop also sets Yoga's horizontal inset.
+  // The logical inset takes precedence in Fabric while Swift still receives the original Y.
+  legacyBlur: {
+    ...StyleSheet.absoluteFill,
+    insetInlineStart: 0,
+    insetInlineEnd: 0,
+  },
   container: {
     position: "absolute",
     left: 0,

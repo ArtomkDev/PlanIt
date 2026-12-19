@@ -148,8 +148,6 @@ async function mountDay(t, options = {}) {
   const Day = load('src/pages/Schedule/components/DaySchedule.jsx', {
     'react-native': { View: 'View', Text: 'Text', TouchableOpacity: 'TouchableOpacity', ScrollView: 'ScrollView', StyleSheet: { create: x => x }, useWindowDimensions: () => ({ height: 800 }),
       Platform: { OS: 'ios' }, Animated: { ...require('react-native-web').Animated, ScrollView: 'ScrollView' } },
-    '../../../components/ui/EdgeGradientScrim': { __esModule: true, default: 'Scrim', HEADER_FADE_EXTENT: 48 },
-    '../../../navigation/navigationMetrics': { usesFloatingBottomNavigation: () => true },
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) },
     'react-native-reanimated': { __esModule: true, default: { View: 'TimelineRow' }, Easing: { out: x => x, cubic: x => x }, LinearTransition: transition('layout'), FadeIn: transition('enter'), FadeOut: transition('exit') },
     '../../../context/ScheduleProvider': { useScheduleData: () => ({ schedule, global: { theme: ['dark', 'blue'] }, lang: 'uk' }), useScheduleLayout: () => ({ tabBarHeight: 60 }) },
@@ -163,12 +161,14 @@ async function mountDay(t, options = {}) {
     'phosphor-react-native': { CalendarStar: 'CalendarStar' },
     '../../../components/ui/AppButton': { __esModule: true, default: 'AppButton' },
   }).default;
-  const props = { targetDate: new Date(2026, 8, 28), dayData: { lessons: ['math', 'code', 'data'] }, ...options };
+  let edges;
+  const props = { onActiveEdges: value => { edges = value; }, targetDate: new Date(2026, 8, 28), dayData: { lessons: ['math', 'code', 'data'] }, ...options };
   let tree;
   await act(async () => { tree = create(React.createElement(Day, props)); });
   t.after(async () => act(async () => tree.unmount()));
   return {
     root: tree.root,
+    edges: () => edges,
     gaps: () => tree.root.findAllByType('BreakCard'),
     async pressGap(index = 0) { await act(async () => tree.root.findAllByType('BreakCard')[index].props.onPress()); },
     async unmount() { await act(async () => tree.unmount()); },
@@ -187,7 +187,7 @@ async function mountDay(t, options = {}) {
 test('only the day with content behind the navigation blurs its edges', async t => {
   const short = await mountDay(t);
   const long = await mountDay(t);
-  const opacity = day => day.root.findAllByType('Scrim').map(node => node.props.blurOpacity?.__getValue());
+  const opacity = day => [day.edges().top, day.edges().bottom].map(value => value.__getValue());
   const scroll = day => day.root.findByType('ScrollView').props;
   const layout = (node, y, height) => node.props.onLayout({ nativeEvent: { layout: { y, height } } });
   const move = (day, y) => scroll(day).onScroll({ nativeEvent: { contentOffset: { y } } });

@@ -2436,7 +2436,8 @@ test('the iPhone chat keeps glass inside the safe area and shows each repeated r
   assert.equal(root.findAllByType('Glass').length, 2);
   assert.equal(root.findByType('AvoidKeyboard').props.style.at(-1).paddingTop, undefined);
   assert.equal(header().style.at(-1).top, 47 + 8);
-  await act(async () => header().onLayout({ nativeEvent: { layout: { height: 80 } } }));
+  await act(async () => header().onLayout({ nativeEvent: { layout: { x: 0, y: 55, width: 366, height: 80 } } }));
+  assert.deepEqual(edge('top').headerGlass, [{ x: 12, y: 55, width: 366, height: 80, radius: 28 }]);
   assert.equal(scroll().scrollIndicatorInsets.top, 47 + 8 + 80);
   assert.equal(scroll().contentContainerStyle.at(-1).paddingTop, 47 + 8 + 80 + 8);
   assert.equal(edge('top').height, scroll().scrollIndicatorInsets.top);

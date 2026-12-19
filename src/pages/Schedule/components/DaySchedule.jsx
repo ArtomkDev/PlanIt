@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Animated as NativeAnimated, Platform, StyleSheet, Text, View, TouchableOpacity, ScrollView, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, { Easing, FadeIn, FadeOut, LinearTransition } from "react-native-reanimated";
@@ -8,8 +8,6 @@ import BreakCard from "./BreakCard";
 import { buildDayTimeline, createDateAtTime } from "../../../utils/scheduleTime";
 import { useNowTick } from "../../../hooks/useNowTick";
 import useScrollEdgeBlur from "../../../hooks/useScrollEdgeBlur";
-import EdgeGradientScrim, { HEADER_FADE_EXTENT } from "../../../components/ui/EdgeGradientScrim";
-import { usesFloatingBottomNavigation } from "../../../navigation/navigationMetrics";
 import useReducedMotionPreference from "../../../hooks/useReducedMotionPreference";
 import { isLowEndDevice } from "../../../utils/devicePerformance";
 import themes from "../../../config/themes";
@@ -37,6 +35,7 @@ export default function DaySchedule({
   onEmptyPress,
   onRestoreDay,
   headerHeight,
+  onActiveEdges,
 }) {
   const { schedule, global, lang } = useScheduleData();
   const { tabBarHeight } = useScheduleLayout();
@@ -53,6 +52,10 @@ export default function DaySchedule({
   const edges = useScrollEdgeBlur({
     enabled: isIosPhone && global?.blur !== false, topGap: APP_HEADER_CONTENT_GAP,
   });
+  useLayoutEffect(() => {
+    onActiveEdges?.(edges);
+  }, [edges, onActiveEdges]);
+
   // The long-press area can extend well past the last card on short days.
   const { onContentSizeChange, ...scrollProps } = edges?.scrollProps ?? {};
   const bounds = useRef({});
@@ -108,7 +111,7 @@ export default function DaySchedule({
     onEmptyPress?.();
   };
 
-  const list = (
+  return (
     <Scroll
       {...scrollProps}
       contentContainerStyle={[styles.scrollContent, {
@@ -167,20 +170,6 @@ export default function DaySchedule({
         })} />
       </TouchableOpacity>
     </Scroll>
-  );
-
-  if (!isIosPhone) return list;
-  return (
-    <>
-      {list}
-      {edges && <EdgeGradientScrim edge="top" color={themeColors.backgroundColor}
-        height={resolvedHeaderHeight + HEADER_FADE_EXTENT} intensity="header" blurOpacity={edges.top} />}
-      {usesFloatingBottomNavigation(global?.navigationStyle) && (
-        <EdgeGradientScrim edge="bottom" color={themeColors.backgroundColor}
-          navigation={{ settings: global, bottomInset: insets.bottom }}
-          height={safeTabBarHeight + 18} intensity="subtle" blurOpacity={edges?.bottom} />
-      )}
-    </>
   );
 }
 

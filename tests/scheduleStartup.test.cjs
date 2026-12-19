@@ -125,6 +125,7 @@ test('startup mounts header and pager only after hydration, already on the chose
     '../../components/ui/ContextMenu': () => null,
     '../../context/BottomSheetPresentationContext': { useBottomSheetPresentation: () => ({ hasPresentedSheets: false }) },
     '../../context/ScheduleDateContext': { useScheduleDate: () => null },
+    '../../components/ui/GlassHeaderLayout': load('src/components/ui/GlassHeaderLayout.jsx', { 'react-native': { View: 'View' } }),
     '../../components/ui/AppButton': 'AppButton',
     '../../context/AppDialogContext': { useAppDialog: () => ({}) },
     '../../hooks/useLessonDeletion': { __esModule: true, default: () => async () => false },

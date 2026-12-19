@@ -96,7 +96,7 @@ const PagerPage = memo(function PagerPage({ page, width, phase, moving, center, 
       aria-hidden={!active}
       {...(Platform.OS === "web" ? { inert: !active } : {})}
     >
-      {urgent || contentShown ? renderDay(date, decorationsReady, moving) : null}
+      {urgent || contentShown ? renderDay(date, decorationsReady, moving, active) : null}
     </Animated.View>
   );
 });

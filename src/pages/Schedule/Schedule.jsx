@@ -25,11 +25,13 @@ import DaySummaryPanel from "./components/DaySummaryPanel";
 import useScheduleShortcuts from "./useScheduleShortcuts";
 import useTaskActions from "../../hooks/useTaskActions";
 import CalendarSheet from "../../components/CalendarSheet/CalendarSheet";
+import EdgeGradientScrim, { HEADER_FADE_EXTENT } from "../../components/ui/EdgeGradientScrim";
+import GlassHeaderLayout from "../../components/ui/GlassHeaderLayout";
 import AppBlur from "../../components/ui/AppBlur";
 import ContextMenu from "../../components/ui/ContextMenu";
 import AppButton from '../../components/ui/AppButton';
 import TabSwitcher from "../../components/ui/TabSwitcher";
-import { getFloatingActionGap, usesNativeTabBar } from "../../navigation/navigationMetrics";
+import { getFloatingActionGap, usesFloatingBottomNavigation, usesNativeTabBar } from "../../navigation/navigationMetrics";
 
 import { useAppDialog } from "../../context/AppDialogContext";
 import { useBottomSheetPresentation } from "../../context/BottomSheetPresentationContext";
@@ -104,6 +106,7 @@ const DayPage = memo(({
     decorationsReady,
     moving,
     headerHeight,
+    onActiveEdges,
     openViewer,
     openEditor,
     handleAddLesson,
@@ -122,6 +125,7 @@ const DayPage = memo(({
                   onEmptyPress={handleAddLesson}
                   onRestoreDay={onRestoreDay}
                   headerHeight={headerHeight}
+                  onActiveEdges={onActiveEdges}
                />
             </DayScheduleProvider>
         </View>
@@ -132,6 +136,7 @@ const DayPage = memo(({
     && previous.decorationsReady === next.decorationsReady
     && previous.moving === next.moving
     && previous.headerHeight === next.headerHeight
+    && previous.onActiveEdges === next.onActiveEdges
     && previous.openViewer === next.openViewer
     && previous.openEditor === next.openEditor
     && previous.handleAddLesson === next.handleAddLesson
@@ -252,6 +257,7 @@ function LoadedSchedule({ route, navigation }) {
   useEffect(() => {
     if (sidebarCalendar) setCalendarVisible(false);
   }, [sidebarCalendar]);
+  const [activeEdges, setActiveEdges] = useState(null);
   const [iosHeaderHeight, setIosHeaderHeight] = useState(0);
   const headerHeight = iosHeaderHeight || getScheduleHeaderHeight(insets.top, !sidebarCalendar);
   // The phone header floats over the day's classes; the wide toolbar sits above them.
@@ -824,13 +830,14 @@ function LoadedSchedule({ route, navigation }) {
   }, [schedule, findLessonById, openViewer]);
 
   const getPreparedDay = useMemo(() => prepareScheduleDays(schedule), [schedule]);
-  const renderDay = useCallback((date, decorationsReady, moving) => (
+  const renderDay = useCallback((date, decorationsReady, moving, active) => (
       <DayPage
          date={date}
          dayData={getPreparedDay(date)}
          decorationsReady={decorationsReady}
          moving={moving}
          headerHeight={dayContentTop}
+         onActiveEdges={Platform.OS === 'ios' && dayContentTop > 0 && active ? setActiveEdges : undefined}
          openViewer={openViewer} openEditor={readOnly ? undefined : openEditor}
          handleAddLesson={readOnly ? undefined : openNewLessonEditor}
          onRestoreDay={readOnly ? undefined : confirmRestoreDay}
@@ -1149,8 +1156,7 @@ function LoadedSchedule({ route, navigation }) {
         </ViewFade>
         </>
       ) : (
-      <View style={styles.dayArea}>
-      {(() => {
+      (() => {
         const useIosEdgeHeader = Platform.OS === 'ios' && (globalSettings?.blur ?? true);
         const phoneHeader = (
           <View style={[styles.headerContainer, { height: headerHeight }]}>
@@ -1186,20 +1192,34 @@ function LoadedSchedule({ route, navigation }) {
             )}
           </View>
         );
-        return Platform.OS === 'ios' ? (
+        if (Platform.OS !== 'ios') {
+          return (
+            <View style={styles.dayArea}>
+              {phoneHeader}
+              {dayPager}
+            </View>
+          );
+        }
+        // Keep both contours fixed while the pager translates the days underneath them.
+        const backdrop = (
           <>
             {dayPager}
-            {phoneHeader}
-          </>
-        ) : (
-          <>
-            {phoneHeader}
-            {dayPager}
+            {activeEdges && <EdgeGradientScrim edge="top" color={themeColors.backgroundColor}
+              height={headerHeight + HEADER_FADE_EXTENT} intensity="header" blurOpacity={activeEdges.top} />}
+            {usesFloatingBottomNavigation(globalSettings?.navigationStyle) && (
+              <EdgeGradientScrim edge="bottom" color={themeColors.backgroundColor}
+                navigation={{ settings: globalSettings, bottomInset: insets.bottom }}
+                height={safeTabBarHeight + 18} intensity="subtle" blurOpacity={activeEdges?.bottom} />
+            )}
           </>
         );
-      })()}
-
-      </View>
+        return (
+          <GlassHeaderLayout style={styles.dayArea} backdrop={backdrop}
+            enabled={useIosEdgeHeader && globalSettings?.liquidGlass !== false}>
+            {phoneHeader}
+          </GlassHeaderLayout>
+        );
+      })()
       )}
 
       {!readOnly && editorVisible && schedule && (

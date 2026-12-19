@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { StyleSheet, View } from "react-native";
+import { useHeaderGlass } from "./GlassHeaderLayout";
 import tinycolor from "tinycolor2";
 import { isIOSLiquidGlassRuntimeSupported } from "../../utils/iosGlass";
 import loadSwiftUI from "../../utils/swiftUI";
@@ -9,6 +10,7 @@ export const isNativeSegmentedTabsAvailable = () => isIOSLiquidGlassRuntimeSuppo
 export default function NativeSegmentedTabs({ tabs, activeTab, onTabPress, themeColors, size, style }) {
   const { Host, Picker, Text, modifiers } = loadSwiftUI();
   const { pickerStyle, tag, controlSize, accessibilityLabel } = modifiers;
+  const onLayout = useHeaderGlass(Infinity);
   const toolbar = size === "toolbar";
   const selected = tabs.find(tab => tab.id === activeTab);
   // The host takes its height from SwiftUI only when the content size changes, and a re-mounted
@@ -20,6 +22,7 @@ export default function NativeSegmentedTabs({ tabs, activeTab, onTabPress, theme
   // so the wrapper keeps the touch from parents such as the notification drawer's swipe.
   return (
     <View
+      onLayout={onLayout}
       style={[styles.host, toolbar && styles.toolbar, style]}
       onStartShouldSetResponder={() => true}
       onResponderTerminationRequest={() => false}

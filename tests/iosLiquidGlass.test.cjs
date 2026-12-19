@@ -29,6 +29,10 @@ function loadStrict(relative, mocks) {
   return mod.exports;
 }
 
+const headerLayout = loadStrict('src/components/ui/GlassHeaderLayout.jsx', {
+  react: React, 'react-native': { View: 'HeaderFrame' },
+});
+const contourModule = { supportsContourMask: true, supportsBlurStartY: true, supportsGlassInset: true };
 const themes = loadStrict('src/config/themes.js', {}).default;
 const gradientColors = loadStrict('src/utils/gradientColors.js', {});
 
@@ -97,7 +101,7 @@ test('iosGlass maps Apple system materials and surface tokens across Light, Dark
 });
 
 test('AppGlass selects native GlassView, iOS BlurView, or solid View according to capability and accessibility', async (t) => {
-  async function mountGlass({ os = 'ios', blur = true, reduceTransparency = false, nativeSupported = false, props = {} }) {
+  async function mountGlass({ os = 'ios', blur = true, reduceTransparency = false, nativeSupported = false, header = false, props = {} }) {
     const iosGlass = loadIosGlass({
       os,
       version: nativeSupported ? '26.1' : '18.4',
@@ -106,6 +110,7 @@ test('AppGlass selects native GlassView, iOS BlurView, or solid View according t
     });
     const colors = themes.getColors('dark', 'blue');
     const { default: AppGlass, AppGlassGroup } = loadStrict('src/components/ui/AppGlass.jsx', {
+      './GlassHeaderLayout': headerLayout,
       react: React,
       'react-native': {
         Platform: { OS: os },
@@ -124,9 +129,9 @@ test('AppGlass selects native GlassView, iOS BlurView, or solid View according t
     await act(async () => {
       tree = create(
         React.createElement(
-          AppGlassGroup,
-          { spacing: 6 },
-          React.createElement(AppGlass, { interactive: true, variant: 'control', ...props }, React.createElement('Child')),
+          headerLayout.HeaderControls.Provider, { value: header ? () => {} : null },
+          React.createElement(AppGlassGroup, { spacing: 6 },
+            React.createElement(AppGlass, { interactive: true, variant: 'control', ...props }, React.createElement('Child'))),
         ),
       );
     });
@@ -144,6 +149,10 @@ test('AppGlass selects native GlassView, iOS BlurView, or solid View according t
   assert.equal(nativeStyle.shadowOpacity, undefined);
   assert.equal(nativeStyle.backgroundColor, undefined);
   assert.equal(nativeTree.root.findAllByType('BlurView').length, 0);
+
+  const headerTree = await mountGlass({ nativeSupported: true, header: true });
+  assert.equal(headerTree.root.findAllByType('NativeGlassContainer').length, 0, 'a container must not cut out the gaps');
+  assert.equal(typeof headerTree.root.findByType('NativeGlassView').props.onLayout, 'function');
 
   const blurTree = await mountGlass({ nativeSupported: false });
   assert.equal(blurTree.root.findAllByType('NativeGlassView').length, 0);
@@ -197,21 +206,57 @@ function rasterize(svgInstance) {
 
 // Draws the SwiftUI blur mask the scrim builds and reads back the alpha that luminanceToAlpha produces.
 function rasterizeBlurMask(root, width, height) {
-  const { Resvg } = require('@resvg/resvg-js');
   const stack = root.findByType('MaskContent').findByType('ZStack');
   assert.equal(stack.props.alignment, 'topLeading');
   assert.deepEqual(stack.props.modifiers, ['luminanceToAlpha']);
   const { colors, startPoint, endPoint } = stack.findByType('Rectangle').props.modifiers[0];
-  const stops = colors.map((color, i) => `<stop offset="${i / (colors.length - 1)}" stop-color="${color}"/>`).join('');
   const holes = stack.findAllByType('RoundedRectangle').map(node => {
     const [fill, { frame }, { offset }] = node.props.modifiers;
     assert.equal(fill, '#000000');
     return `<rect x="${offset.x}" y="${offset.y}" width="${frame.width}" height="${frame.height}"
       rx="${node.props.cornerRadius}" fill="#000"/>`;
   }).join('');
+  return renderMask(width, height, startPoint.y * height, endPoint.y * height, colors, holes);
+}
+
+function legacyPasses(root) {
+  const passes = root.findAllByType('EdgeBlurView').map(node => node.props);
+  assert.equal(passes.length, 2);
+  const [soft, outer] = passes;
+  assert.equal(outer.edge, soft.edge);
+  assert.deepEqual(outer.holes, soft.holes, 'both passes cut out exactly the same glass');
+  assert.deepEqual(outer.style, soft.style);
+  assert.ok(soft.radius < outer.radius);
+  assert.ok(Math.abs(Math.hypot(soft.radius, outer.radius) - 20) < 1e-6, 'preserve the maximum radius');
+  for (const pass of passes) {
+    assert.equal(pass.layers, 1, 'no intermediate band finishes inside the transition');
+    assert.equal(pass.detectGlass, false, 'disable automatic cutouts even in builds without capability flags');
+  }
+  return passes;
+}
+
+// Model the two overlapping five-stop masks in clients with the bitmap filter.
+function rasterizeLegacyMask(root, width, height) {
+  const passes = legacyPasses(root);
+  const { edge, holes, style } = passes[0];
+  assert.equal(style.position, 'absolute');
+  assert.equal(style.insetInlineStart, 0, 'keep the vertical start prop from shifting the view horizontally');
+  assert.equal(style.insetInlineEnd, 0);
+  assert.deepEqual(root.findAll(node => ['Host', 'LinearGradient', 'svg'].includes(node.type)), []);
+  const cutouts = holes.map(({ x, y, width, height, radius }) =>
+    `<rect x="${x}" y="${y}" width="${width}" height="${height}" rx="${radius}" fill="#000"/>`).join('');
+  const end = edge === 'top' ? 0 : height;
+  const masks = passes.map(({ start }) => renderMask(width, height, start, end,
+    ['#000', '#2E2E2E', '#737373', '#BDBDBD', '#FFF'], cutouts));
+  return (x, y) => Math.hypot(masks[0](x, y) * passes[0].radius, masks[1](x, y) * passes[1].radius) / 20;
+}
+
+function renderMask(width, height, startY, endY, colors, holes) {
+  const { Resvg } = require('@resvg/resvg-js');
+  const stops = colors.map((color, i) => `<stop offset="${i / (colors.length - 1)}" stop-color="${color}"/>`).join('');
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">
     <defs><linearGradient id="ramp" gradientUnits="userSpaceOnUse" x1="0" x2="0"
-      y1="${startPoint.y * height}" y2="${endPoint.y * height}">${stops}</linearGradient></defs>
+      y1="${startY}" y2="${endY}">${stops}</linearGradient></defs>
     <rect width="${width}" height="${height}" fill="url(#ramp)"/>${holes}</svg>`;
   const { pixels } = new Resvg(svg).render();
   return (x, y) => pixels[4 * (y * width + x)];
@@ -219,9 +264,10 @@ function rasterizeBlurMask(root, width, height) {
 
 const studyBackgroundContext = loadStrict('src/context/StudyBackgroundContext.js', { react: React });
 
-function loadScrim(os, reduced = false, expoUI = {}, edgeBlur = null) {
+function loadScrim(os, reduced = false, expoUI = {}, edgeBlur = null, liquidGlass = os === 'ios') {
   const Mask = Object.assign(({ children }) => React.createElement('Mask', null, children), { Content: 'MaskContent' });
   return loadStrict('src/components/ui/EdgeGradientScrim.jsx', {
+    './GlassHeaderLayout': headerLayout,
     react: React,
     '../../utils/swiftUI': swiftUI(expoUI, {
       Host: 'Host', Mask, Rectangle: 'Rectangle', RoundedRectangle: 'RoundedRectangle', ZStack: 'ZStack',
@@ -255,6 +301,7 @@ function loadScrim(os, reduced = false, expoUI = {}, edgeBlur = null) {
       expo: { requireOptionalNativeModule: () => null },
     }),
     '../../utils/gradientColors': gradientColors,
+    '../../utils/iosGlass': { isIOSLiquidGlassRuntimeSupported: () => liquidGlass },
   });
 }
 
@@ -381,19 +428,37 @@ test('over a background photo the edges blur the photo instead of painting it wi
   await render(ios, true, header);
   assert.deepEqual(paint(), [], 'no theme colour over the photo under the status bar');
   assert.equal(materialTint(), undefined, 'the glass blurs the photo in its own colours');
-  await render(ios, false, bottom);
-  assert.equal(paint().length, 1, 'over the plain background the content fades into the theme colour');
-  await render(ios, true, bottom);
+  const native = loadScrim('ios', false, {}, {}).default;
+  await render(native, false, bottom);
+  assert.equal(tree.root.findAllByType('Host').length, 0);
+  assert.deepEqual(paint(), [], 'native glass has no second tint under the lens');
+  await render(native, true, bottom);
   assert.deepEqual(paint(), [], 'no theme colour over the photo around the tabs');
-  assert.ok(tree.root.findByType('ZStack'), 'the content still blurs outside the glass');
+  legacyPasses(tree.root);
   await render(ios, true, { ...header, blurOpacity: undefined });
   assert.equal(topAlpha(), 0.45, 'without a blur a light tint keeps the edge legible');
   await render(loadScrim('ios', true).default, true, header);
   assert.equal(topAlpha(), 1, 'Reduce Transparency keeps the solid header');
 });
 
-test('the lower blur starts at the controls’ midpoint and cuts out each glass surface', async t => {
-  const Scrim = loadScrim('ios').default;
+test('Liquid Glass never paints a substitute when the filter or scroll data is unavailable', async t => {
+  const header = { edge: 'top', intensity: 'header', headerGlass: [] };
+  const tabs = { navigation: { settings: { navigationStyle: 'liquidGlass' }, bottomInset: 34 } };
+  for (const [module, blurOpacity] of [[null, 1], [contourModule, undefined]]) {
+    const Scrim = loadScrim('ios', false, {}, module).default;
+    for (const props of [header, tabs]) {
+      let tree;
+      await act(async () => {
+        tree = create(React.createElement(Scrim, { color: '#121214', height: 150, blurOpacity, ...props }));
+      });
+      t.after(async () => act(async () => tree.unmount()));
+      assert.equal(tree.toJSON(), null);
+    }
+  }
+});
+
+test('Liquid Glass blur starts ten points above the bottom controls and leaves their cutouts fixed', async t => {
+  const Scrim = loadScrim('ios', false, {}, {}).default;
   let tree;
   t.after(async () => act(async () => tree.unmount()));
   async function render(width, height, options = {}) {
@@ -401,42 +466,68 @@ test('the lower blur starts at the controls’ midpoint and cuts out each glass 
     const element = React.createElement(Scrim, { height, navigation, color: '#121214', intensity: 'subtle', blurOpacity: 1 });
     await act(async () => { if (tree) tree.update(element); else tree = create(element); });
     await act(async () => tree.root.findByType('View').props.onLayout({ nativeEvent: { layout: { width } } }));
-    const [tint, host] = tree.root.findByType('AnimatedView').children;
-    assert.ok(tint.findByType('svg') && host.findByType('Host'), 'only the scrolling content fades, before the glass samples it');
+    const layer = tree.root.findByType('AnimatedView');
+    if (navigation.settings.navigationStyle === 'liquidGlass') return rasterizeLegacyMask(tree.root, width, height);
+    assert.ok(layer.findByType('Host'));
+    assert.equal(layer.findAllByType('svg').length, 1);
     assert.equal(tree.root.findAllByType('LinearGradient').length, 0);
     assert.equal(tree.root.findAllByType('RNHost').length, 0, 'a hosted view cannot act as a SwiftUI mask');
     return rasterizeBlurMask(tree.root, width, height);
   }
   const tabs = await render(428, 116);
-  assert.equal(tabs(341, 63), 0, 'no blur above the middle even in the gap');
+  assert.equal(tabs(341, 53), 0);
+  assert.ok(tabs(341, 55) > 0, 'the fade starts above the midpoint in the gap');
+  assert.equal(tabs(200, 60), 0);
+  assert.equal(tabs(376, 60), 0);
   assert.ok(tabs(10, 65) > 0);
   assert.ok(tabs(341, 65) > 0);
   assert.ok(tabs(341, 80) > tabs(341, 65));
   assert.equal(tabs(200, 90), 0, 'the content under the tabs stays sharp');
   assert.equal(tabs(376, 90), 0, 'the content under the plus stays sharp');
+  for (const x of [200, 376]) {
+    assert.equal(tabs(x, 93), 0, 'the interior remains clear right up to the rim');
+    assert.ok(tabs(x, 94) >= tabs(10, 94) - 2, 'the last point of the rim receives the outside blur');
+  }
   assert.ok(Math.abs(tabs(341, 90) - tabs(10, 90)) <= 2, 'the gap between the controls blurs like the edges');
+  // The gap widens toward the home indicator on the 591 × 1280 reference screenshots.
+  const scale = 591 / 428;
+  for (const [screenY, left, right] of [[1220, 463, 479], [1230, 459, 483], [1240, 451, 492]]) {
+    const y = Math.floor(116 - (1280 - screenY) / scale);
+    for (const x of [left - 4, left + 4, right - 4, right + 4]) {
+      const alpha = tabs(Math.floor(x / scale), y);
+      assert.equal(alpha, x > left && x < right ? tabs(10, y) : 0, `gap at ${x}, ${screenY}`);
+    }
+  }
   const edge = [...Array(428).keys()].find(x => x > 200 && tabs(x, 90) > 0);
   assert.ok(tabs(edge + 2, 90) >= tabs(10, 90) - 2, 'content blurs as soon as it leaves the glass');
   for (const x of [10, 341]) {
-    for (let y = 64; y < 116; y++) {
+    for (let y = 54; y < 116; y++) {
       const step = tabs(x, y) - tabs(x, y - 1);
       assert.ok(step >= -1 && step <= 24, `abrupt opacity change at ${x}, ${y}: ${step}`);
     }
-    assert.ok(tabs(x, 115) > 235 && tabs(x, 115) < 250, 'little sharp detail remains at the bottom');
+    assert.ok(tabs(x, 115) >= 250 && tabs(x, 115) < 255, 'little sharp detail remains at the bottom');
   }
   assert.ok(tabs(10, 95) < tabs(10, 100) && tabs(10, 100) < tabs(10, 110), 'the blur builds up toward the edge');
   const chat = await render(428, 146, { composer: { accessory: true, height: 48 } });
-  assert.equal(chat(10, 30), 0);
+  assert.equal(chat(10, 20), 0);
+  assert.ok(chat(10, 22) > 0);
+  assert.equal(chat(200, 30), 0);
   assert.ok(chat(10, 45) > 0);
   assert.equal(chat(200, 45), 0, 'native input');
+  assert.equal(chat(200, 53), 0);
+  assert.equal(chat(200, 54), chat(10, 54), 'no sharp strip along the bottom of the input');
   assert.ok(chat(200, 60) > 0, 'the gap between input and tabs blurs');
   assert.equal(chat(200, 75), 0);
   assert.equal(chat(376, 100), 0);
   const typing = await render(390, 108, {
     showTabs: false, composer: { bottom: 8, height: 100, inset: 16, maxWidth: 720, radius: 30 },
   });
-  assert.equal(typing(4, 49), 0);
+  assert.equal(typing(4, 39), 0);
+  assert.ok(typing(4, 41) > 0);
+  assert.equal(typing(180, 49), 0);
   assert.equal(typing(180, 90), 0);
+  assert.equal(typing(180, 98), 0);
+  assert.equal(typing(180, 99), typing(4, 99));
   assert.ok(typing(180, 104) > 70 && typing(180, 104) < typing(180, 107), 'the strip below the input blurs');
   const compact = await render(320, 80, {
     settings: { navigationStyle: 'floating', navigationLabels: false }, bottomInset: 0,
@@ -446,8 +537,151 @@ test('the lower blur starts at the controls’ midpoint and cuts out each glass 
   assert.equal(compact(286, 64), 0);
 });
 
-test('the native variable blur replaces the paint and the material around the glass', async t => {
+test('header controls use local frames, including a moved group, a resized row and removed controls', async t => {
+  const Scrim = loadScrim('ios', false, {}, contourModule).default;
+  const frame = { x: 37, y: 15, width: 428, height: 157 };
+  const button = { x: 365, y: 67, width: 40, height: 40 };
+  const row = { x: 49, y: 118, width: 404, height: 48 };
+  const element = rect => ({ getBoundingClientRect: () => rect });
+  function Control({ radius }) {
+    return React.createElement('Control', { onLayout: headerLayout.useHeaderGlass(radius) });
+  }
+  const header = showRow => React.createElement(headerLayout.default, {
+    enabled: true,
+    backdrop: React.createElement(Scrim, {
+      edge: 'top', color: '#121214', height: 205, intensity: 'header', blurOpacity: 1,
+    }),
+  }, React.createElement(Control, { radius: 20 }), showRow && React.createElement(Control, { radius: 18 }));
+  let tree;
+  await act(async () => { tree = create(header(true), { createNodeMock: () => element(frame) }); });
+  t.after(async () => act(async () => tree.unmount()));
+  const [action, strip] = tree.root.findAllByType('Control');
+  await act(async () => {
+    action.props.onLayout({ currentTarget: element(button) });
+    strip.props.onLayout({ currentTarget: element(row) });
+  });
+  const blur = () => tree.root.findByType('EdgeBlurView').props;
+  assert.equal(blur().glassInset, 1, 'native code applies the inset once to the original frames');
+  assert.equal(blur().detectGlass, false, 'no extra cutouts for the enclosing group or scrolling cards');
+  assert.deepEqual(blur().holes, [
+    { x: 328, y: 52, width: 40, height: 40, radius: 20 },
+    { x: 12, y: 103, width: 404, height: 48, radius: 18 },
+  ]);
+  assert.equal(blur().blurStartY, 137);
+  button.x -= 48;
+  row.height = 54;
+  await act(async () => strip.props.onLayout({ currentTarget: element(row) }));
+  assert.equal(blur().holes[0].x, 280);
+  assert.equal(blur().blurStartY, 140);
+  await act(async () => tree.update(header(false)));
+  assert.equal(blur().holes.length, 1);
+  assert.equal(blur().blurStartY, 82);
+});
+
+test('the Dev Client with the old bitmap filter uses the measured glass contours on all four headers', async t => {
   const Scrim = loadScrim('ios', false, {}, {}).default;
+  let tree;
+  t.after(async () => act(async () => tree.unmount()));
+  async function draw(holes, headerMidpoint) {
+    const view = React.createElement(Scrim, {
+      edge: 'top', color: '#121214', height: 205, intensity: 'header', blurOpacity: 1,
+      headerGlass: holes, headerMidpoint,
+    });
+    await act(async () => { if (tree) tree.update(view); else tree = create(view); });
+    return rasterizeLegacyMask(tree.root, 428, 169);
+  }
+  const schedule = await draw([
+    { x: 14, y: 52, width: 40, height: 40, radius: 20 },
+    { x: 328, y: 52, width: 40, height: 40, radius: 20 },
+    { x: 376, y: 52, width: 40, height: 40, radius: 20 },
+    { x: 12, y: 103, width: 404, height: 48, radius: 18 },
+  ]);
+  assert.equal(schedule(34, 72), 0);
+  assert.equal(schedule(14, 72), schedule(2, 72));
+  assert.equal(schedule(16, 72), 0);
+  assert.equal(schedule(348, 72), 0);
+  assert.equal(schedule(396, 72), 0);
+  assert.ok(schedule(372, 72) > 0);
+  assert.equal(schedule(372, 72), schedule(2, 72));
+  assert.equal(schedule(214, 110), 0);
+  assert.equal(schedule(214, 103), schedule(2, 103));
+  assert.equal(schedule(214, 104), 0);
+  assert.ok(schedule(13, 104) > 0, 'the rounded corner of the week strip stays outside the glass');
+  assert.ok(schedule(2, 135) > 0);
+  assert.equal(schedule(214, 135), 0);
+  assert.equal(schedule(2, 137), 0);
+  const tasks = await draw([
+    { x: 187, y: 57, width: 44, height: 44, radius: 22 },
+    { x: 239, y: 57, width: 121, height: 44, radius: 22 },
+    { x: 368, y: 57, width: 44, height: 44, radius: 22 },
+    { x: 16, y: 113, width: 396, height: 32, radius: 16 },
+  ]);
+  assert.equal(tasks(270, 79), 0);
+  assert.equal(tasks(235, 79), tasks(100, 79));
+  assert.ok(tasks(100, 79) > 0);
+  assert.ok(tasks(200, 107) > 0);
+  assert.equal(tasks(200, 117), 0);
+  assert.ok(tasks(2, 137) > 0);
+  assert.equal(tasks(200, 137), 0);
+  assert.equal(tasks(2, 139), 0);
+  const chat = await draw([{ x: 12, y: 55, width: 404, height: 86, radius: 28 }]);
+  assert.equal(chat(200, 62), 0);
+  assert.equal(chat(200, 55), chat(2, 55));
+  assert.equal(chat(200, 56), 0);
+  assert.ok(chat(13, 56) > 0);
+  assert.ok(chat(200, 54) > 0);
+  assert.ok(chat(4, 106) > 0);
+  assert.equal(chat(200, 106), 0);
+  assert.equal(chat(4, 108), 0);
+  const settings = await draw([], 77);
+  for (const x of [0, 12, 105, 214, 427]) {
+    assert.equal(settings(x, 24), settings(0, 24));
+    assert.ok(settings(x, 24) > settings(x, 60));
+    assert.ok(settings(x, 85) > 0);
+    assert.equal(settings(x, 87), 0);
+  }
+});
+
+// A single Gaussian layer fades over its entire remaining distance. Compare the
+// combined variance against a linear target radius, including the old quarter boundaries.
+function checkContourRamp(root, end) {
+  const [soft, outer] = legacyPasses(root);
+  let previous = 0;
+  for (let i = 0; i <= 256; i++) {
+    const t = i / 256;
+    const y = soft.start + t * (end - soft.start);
+    const variance = pass => pass.radius ** 2 * Math.max(0, (y - pass.start) / (end - pass.start));
+    const fraction = Math.sqrt(variance(soft) + variance(outer)) / 20;
+    assert.ok(Math.abs(fraction - t) < 0.07, `radius at ${t}: ${fraction}`);
+    if (i > 0) assert.ok(fraction > previous && fraction - previous <= 1 / 32);
+    previous = fraction;
+  }
+  return soft;
+}
+
+test('older contour filters keep inset capsules concentric and cannot restore full-size tab frames', async t => {
+  const Scrim = loadScrim('ios', false, {}, { supportsContourMask: true }).default;
+  let tree;
+  await act(async () => {
+    tree = create(React.createElement(Scrim, {
+      height: 116, color: '#121214', intensity: 'subtle', blurOpacity: 1,
+      navigation: { settings: { navigationStyle: 'liquidGlass' }, bottomInset: 34 },
+    }));
+  });
+  t.after(async () => act(async () => tree.unmount()));
+  await act(async () => tree.root.findByType('View').props.onLayout({ nativeEvent: { layout: { width: 428 } } }));
+  const blur = checkContourRamp(tree.root, 116);
+  assert.equal(blur.detectGlass, false);
+  assert.equal(blur.start, 54);
+  assert.equal('glassInset' in blur, false);
+  assert.deepEqual(blur.holes, [
+    { x: 22, y: 34, width: 314, height: 60, radius: 30 },
+    { x: 346, y: 34, width: 60, height: 60, radius: 30 },
+  ]);
+});
+
+test('the native variable blur replaces the paint and the material around the glass', async t => {
+  const Scrim = loadScrim('ios', false, {}, contourModule).default;
   let tree;
   t.after(async () => act(async () => tree.unmount()));
   for (const overPhoto of [false, true]) {
@@ -463,11 +697,15 @@ test('the native variable blur replaces the paint and the material around the gl
     assert.equal(layer.children.length, 1, 'no theme colour and no material beside the blur');
     assert.deepEqual(tree.root.findAll(node => ['svg', 'Host', 'LinearGradient'].includes(node.type)), []);
     assert.ok(blur.props.radius >= 16);
-    assert.ok(blur.props.start > 58 && blur.props.start < 116, 'the blur starts at the controls’ midpoint');
+    assert.equal('start' in blur.props, false);
+    assert.equal(blur.props.glassInset, 1);
+    assert.equal(blur.props.detectGlass, true);
+    assert.equal(blur.props.holes[1].width, 62, 'UIKit receives the full control for matching before inset');
+    assert.equal(blur.props.blurStartY, 54);
     assert.equal(blur.props.holes.length, 2, 'the tabs and the plus');
     for (const hole of blur.props.holes) {
       assert.ok(hole.y + hole.height <= 116 && hole.radius <= hole.height / 2);
-      assert.ok(Math.abs(hole.y + hole.height / 2 - blur.props.start) < 0.01 || hole.y + hole.height / 2 > blur.props.start);
+      assert.equal(hole.y + hole.height / 2 - blur.props.blurStartY, 10);
     }
   }
 });
@@ -479,27 +717,37 @@ test('each screen header blurs natively around its own glass instead of painting
     const element = React.createElement(Scrim, { edge: 'top', color: '#121214', intensity: 'header', ...props });
     await act(async () => { if (tree) tree.update(element); else tree = create(element); });
   };
-  const Native = loadScrim('ios', false, {}, {}).default;
+  const Native = loadScrim('ios', false, {}, contourModule).default;
   await render(Native, { height: 188, blurOpacity: 1 });
   const blur = tree.root.findByType('EdgeBlurView');
+  assert.equal(blur.props.glassInset, 0, 'headers without explicit glass masks are unchanged');
   assert.deepEqual(
-    { edge: blur.props.edge, start: blur.props.start, holes: blur.props.holes },
+    { edge: blur.props.edge, start: blur.props.blurStartY, holes: blur.props.holes },
     { edge: 'top', start: 140, holes: [] },
     'the native view finds the header glass itself and starts no lower than the header');
   assert.ok(blur.props.radius >= 16);
   assert.deepEqual(tree.root.findAll(node => ['LinearGradient', 'Host'].includes(node.type)), []);
   await render(Native, { height: 188, barHeight: 120, blurOpacity: 1 });
-  assert.equal(tree.root.findByType('EdgeBlurView').props.start, 120);
+  assert.equal(tree.root.findByType('EdgeBlurView').props.blurStartY, 120);
   await render(Native, { height: 188 });
   assert.equal(tree.root.findAllByType('EdgeBlurView').length, 0, 'headers without a blur keep their fade');
   assert.equal(tree.root.findAllByType('LinearGradient').length, 1);
   await render(loadScrim('ios').default, { height: 188, blurOpacity: 1 });
-  assert.equal(tree.root.findAllByType('Host').length, 1, 'older dev clients keep the SwiftUI material');
+  assert.equal(tree.root.findAllByType('Host').length, 1, 'unscoped headers keep the SwiftUI material');
+  await render(loadScrim('ios', false, {}, { supportsContourMask: true }).default,
+    { height: 188, blurOpacity: 1, headerGlass: [], headerMidpoint: 77 });
+  const legacy = checkContourRamp(tree.root, 0);
+  assert.equal(legacy.start, 87);
+  assert.equal(legacy.style.insetInlineStart, 0);
+  assert.equal(legacy.detectGlass, false);
+  await render(loadScrim('ios', false, {}, contourModule, false).default, { height: 188, blurOpacity: 1 });
+  assert.equal(tree.root.findAllByType('EdgeBlurView').length, 0, 'iOS without Liquid Glass keeps the material');
+  assert.equal(tree.root.findAllByType('Host').length, 1);
 });
 
-test('the iPhone backdrop fades content outside the glass and leaves it for the lens inside', async t => {
+test('the custom floating backdrop fades content outside the glass and leaves it for the lens inside', async t => {
   const Scrim = loadScrim('ios').default;
-  const navigation = { settings: { navigationStyle: 'liquidGlass' }, bottomInset: 34 };
+  const navigation = { settings: { navigationStyle: 'floating' }, bottomInset: 11 };
   const height = 116;
   let tree;
   t.after(async () => act(async () => tree.unmount()));
@@ -912,6 +1160,7 @@ test('AppSlider uses iOS 26 pill thumb at rest and clear Liquid Glass magnifying
 test('iOS switchers use the system segmented control when the build has @expo/ui', async (t) => {
   const pressed = [];
   const loadTabs = ({ expoUI = {}, runtime = true } = {}) => loadStrict('src/components/ui/NativeSegmentedTabs.ios.jsx', {
+    './GlassHeaderLayout': headerLayout,
     react: React,
     'react-native': { StyleSheet: { create: (v) => v }, View: 'View' },
     '../../utils/iosGlass': { isIOSLiquidGlassRuntimeSupported: () => runtime },

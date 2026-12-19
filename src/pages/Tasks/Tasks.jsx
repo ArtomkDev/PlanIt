@@ -40,6 +40,7 @@ import { ClassPictureBackground } from "../../components/ClassPicture";
 import { getClassPicture } from "../../config/classPictures";
 import AppBlur from "../../components/ui/AppBlur";
 import AppButton, { getInteractionStyle, WEB_TRANSITION } from "../../components/ui/AppButton";
+import GlassHeaderLayout from "../../components/ui/GlassHeaderLayout";
 import AppGlass, { AppGlassGroup } from "../../components/ui/AppGlass";
 import TabSwitcher from "../../components/ui/TabSwitcher";
 import AppTextInput from "../../components/ui/AppTextInput";
@@ -1935,15 +1936,15 @@ export default function Tasks({ route, navigation }) {
   );
 
   const phoneHeader = !sideNavigation && (
-    <View
+    <GlassHeaderLayout
+      enabled={useIosEdgeHeader && global?.liquidGlass !== false}
       testID="tasks-phone-header"
       style={[
         styles.headerContainer,
         useIosEdgeHeader && styles.iosHeaderContainer,
         { height: phoneHeaderHeight, borderBottomColor: themeColors.borderColor },
       ]}
-    >
-      {useIosEdgeHeader ? (
+      backdrop={useIosEdgeHeader ? (
         <EdgeGradientScrim
           edge="top"
           color={themeColors.backgroundColor}
@@ -1959,6 +1960,7 @@ export default function Tasks({ route, navigation }) {
           intensity={50}
         />
       )}
+    >
       <View
         style={[styles.header, { paddingTop: headerTopInset + TASKS_HEADER_TOP_PADDING }]}
         onLayout={isIosPhone ? event => setIosHeaderHeight(Math.ceil(event.nativeEvent.layout.height)) : undefined}
@@ -2087,7 +2089,7 @@ export default function Tasks({ route, navigation }) {
           {tasksTitle}
         </Text>
       </View>
-    </View>
+    </GlassHeaderLayout>
   );
 
   // The tab navigator draws the photo behind the see-through screen.

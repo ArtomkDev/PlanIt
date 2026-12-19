@@ -1045,7 +1045,7 @@ test('phone header houses the status filter with list clearance, avoids duplicat
 
   const listStyle = flattenStyle(tree.root.findByType('List').props.contentContainerStyle);
   assert.equal(listStyle.paddingTop, headerHeight + 10, 'list content starts below the glass header with breathing room');
-  const content = headerContainer.findAll(node => node.type === 'View' && node.props.onLayout)[0];
+  const content = headerContainer.findAll(node => node.type === 'View' && !node.props.testID && node.props.onLayout)[0];
   await act(async () => content.props.onLayout({ nativeEvent: { layout: { height: 174.5 } } }));
   assert.equal(flattenStyle(headerContainer.props.style).height, 175);
   assert.equal(flattenStyle(tree.root.findByType('List').props.contentContainerStyle).paddingTop, 185);

@@ -16,7 +16,9 @@ import { resolveStudyBackground } from '../../utils/studyBackground';
 import { useAccountAccess } from '../Settings/AccountAccessContext';
 import TaskAssistant from '../Settings/components/Premium/TaskAssistant';
 
-function ChatMaterial({ target, colors, colorScheme, borderRadius = Platform.OS === 'ios' ? 28 : RADIUS.surface }) {
+const HEADER_RADIUS = 28;
+
+function ChatMaterial({ target, colors, colorScheme, borderRadius = Platform.OS === 'ios' ? HEADER_RADIUS : RADIUS.surface }) {
   if (Platform.OS === 'ios') {
     return <AppGlass pointerEvents="none" style={StyleSheet.absoluteFill} variant="chrome"
       borderRadius={borderRadius} elevated solidColor={colors.backgroundColor2} />;
@@ -39,7 +41,7 @@ function ChatLayout({ title, scope, scopeSummary, children, composer, menu, mete
   const [viewport, setViewport] = useState(null);
   const [typing, setTyping] = useState(() => Keyboard.isVisible());
   const [stageHeight, setStageHeight] = useState(0);
-  const [headerHeight, setHeaderHeight] = useState(64);
+  const [header, setHeader] = useState({ height: 64 });
   const [composerHeight, setComposerHeight] = useState(BAR_HEIGHT);
   const target = useRef(null);
   const ios = Platform.OS === 'ios';
@@ -74,8 +76,11 @@ function ChatLayout({ title, scope, scopeSummary, children, composer, menu, mete
   const compact = height > 0 && height < 360;
   const hideHeader = height > 0 && height < 190 && !!composer;
   const gap = compact ? SPACE.xs : ios ? SPACE.sm : SPACE.md;
-  const headerSpace = hideHeader ? 0 : headerHeight + gap;
+  const headerSpace = hideHeader ? 0 : header.height + gap;
   const top = insets.top + headerSpace;
+  const headerGlass = !hideHeader && header.width
+    ? [{ x: header.x + SPACE.md, y: header.y, width: header.width, height: header.height, radius: HEADER_RADIUS }]
+    : [];
   const dockGap = typing || viewport ? gap : SPACE.lg;
   // The system accessory sits outside this view. Reserve a row for it in the conversation.
   const accessoryHeight = 48;
@@ -110,6 +115,7 @@ function ChatLayout({ title, scope, scopeSummary, children, composer, menu, mete
         </Scroll>
       </Backdrop>
       {top > 0 && <EdgeGradientScrim edge="top" color={colors.backgroundColor} iosOnly={false}
+        headerGlass={ios && global?.blur !== false && global?.liquidGlass !== false ? headerGlass : null}
         height={top} barHeight={top} intensity="header" blurOpacity={edges?.top} style={ios && styles.iosEdge} />}
       {ios && bottom > 0 && <EdgeGradientScrim edge="bottom" color={colors.backgroundColor}
         navigation={{
@@ -121,7 +127,7 @@ function ChatLayout({ title, scope, scopeSummary, children, composer, menu, mete
         }}
         height={bottom} barHeight={bottom} intensity="subtle" blurOpacity={edges?.bottom} style={styles.iosEdge} />}
       {!hideHeader && <View style={[getSettingsColumnStyle(), styles.bar, !ios && styles.inset, styles.header, { top: insets.top + gap }]}
-        onLayout={event => setHeaderHeight(event.nativeEvent.layout.height)}>
+        onLayout={event => setHeader(event.nativeEvent.layout)}>
         <ChatMaterial {...material} />
         <View style={styles.headerRow}>
           <Pressable style={({ pressed, hovered }) => [styles.heading, pressed && styles.pressed,

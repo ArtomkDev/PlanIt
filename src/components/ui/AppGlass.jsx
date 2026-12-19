@@ -1,5 +1,6 @@
 import React from "react";
 import { Platform, StyleSheet, View } from "react-native";
+import { HeaderControls, useHeaderGlass } from "./GlassHeaderLayout";
 import { BlurView } from "expo-blur";
 import { useScheduleData } from "../../context/ScheduleProvider";
 import useAppTheme from "../../hooks/useAppTheme";
@@ -13,13 +14,15 @@ import {
 const CONTINUOUS_CURVE = Platform.OS === "ios" ? { borderCurve: "continuous" } : null;
 
 export function AppGlassGroup({ spacing = 8, style, children, ...rest }) {
+  const headerControls = React.useContext(HeaderControls);
   const { global: globalSettings } = useScheduleData();
   const blurEnabled = globalSettings?.blur ?? true;
   const liquidGlassEnabled = blurEnabled && (globalSettings?.liquidGlass ?? true);
   const reduceTransparency = useReduceTransparencyPreference();
   const materialMode = resolveGlassMaterialMode({ blurEnabled, liquidGlassEnabled, reduceTransparency });
 
-  if (materialMode === "native-glass") {
+  // Older edge filters treat a GlassContainer as one solid rectangle, including the gaps.
+  if (materialMode === "native-glass" && !headerControls) {
     const nativeGlass = getExpoGlassEffectComponents();
     if (nativeGlass?.GlassContainer) {
       const { GlassContainer } = nativeGlass;
@@ -73,6 +76,7 @@ export default function AppGlass({
   });
 
   const tokens = getGlassSurfaceTokens({ themeColors, mode, rawMode, variant, tintColor });
+  const onLayout = useHeaderGlass(materialMode === "native-glass" ? borderRadius : null, rest.onLayout);
   const radiusStyle = borderRadius != null ? { borderRadius } : null;
 
   if (materialMode === "native-glass") {
@@ -93,6 +97,7 @@ export default function AppGlass({
             contentStyle,
           ]}
           {...rest}
+          onLayout={onLayout}
         >
           {children}
         </GlassView>

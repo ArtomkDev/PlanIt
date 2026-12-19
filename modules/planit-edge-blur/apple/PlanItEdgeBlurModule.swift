@@ -5,24 +5,40 @@ import UIKit
 public final class PlanItEdgeBlurModule: Module {
   public func definition() -> ModuleDefinition {
     Name("PlanItEdgeBlur")
+    Constant("supportsContourMask") { true }
+    Constant("supportsBlurStartY") { true }
+    Constant("supportsGlassInset") { true }
 
     View(EdgeBlurView.self) {
       Prop("edge") { (view: EdgeBlurView, edge: String) in
         view.fromTop = edge == "top"
       }
       Prop("radius") { (view: EdgeBlurView, radius: Double) in
-        view.radius = CGFloat(radius)
+        view.radius = CGFloat(max(radius, 0))
       }
-      Prop("start") { (view: EdgeBlurView, start: Double) in
+      Prop("blurStartY") { (view: EdgeBlurView, start: Double) in
         view.start = CGFloat(start)
+      }
+      Prop("glassInset") { (view: EdgeBlurView, inset: Double) in
+        view.glassInset = CGFloat(max(inset, 0))
       }
       Prop("holes") { (view: EdgeBlurView, holes: [BlurHole]) in
         view.holes = holes.map {
           Hole(rect: CGRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height), radius: CGFloat($0.radius))
         }
       }
+      Prop("layers") { (view: EdgeBlurView, layers: Int) in
+        view.layerCount = min(max(layers, 1), 8)
+      }
+      Prop("detectGlass") { (view: EdgeBlurView, detectGlass: Bool) in
+        view.detectGlass = detectGlass
+      }
+      // Outlines the cutouts (red: passed from JavaScript, blue: found on screen) and the line where the blur starts.
+      Prop("debug") { (view: EdgeBlurView, debug: Bool) in
+        view.debug = debug
+      }
       OnViewDidUpdateProps { view in
-        view.invalidateMask()
+        view.invalidateGeometry()
       }
     }
   }
@@ -39,12 +55,28 @@ private struct BlurHole: Record {
 private struct Hole: Equatable {
   var rect: CGRect
   var radius: CGFloat
+
+  // Only inset the final path, after matching the full control frame against UIKit.
+  func path(inset distance: CGFloat) -> CGPath {
+    let amount = min(distance, rect.width / 2, rect.height / 2)
+    let corner = min(radius, rect.width / 2, rect.height / 2)
+    return UIBezierPath(roundedRect: rect.insetBy(dx: amount, dy: amount), cornerRadius: max(0, corner - amount)).cgPath
+  }
 }
 
-private struct BlurMask: Equatable {
+private struct Geometry: Equatable {
   var size: CGSize
   var start: CGFloat
-  var holes: [Hole]
+  var estimated: [Hole]
+  var detected: [Hole]
+  var layers: Int
+  var radius: CGFloat
+  var fromTop: Bool
+  var debug: Bool
+}
+
+private extension CGRect {
+  var area: CGFloat { isNull ? 0 : width * height }
 }
 
 // CADisplayLink retains its target.
@@ -61,35 +93,44 @@ private final class DisplayLinkTarget: NSObject {
   }
 }
 
-// The blur radius grows from `start` toward the edge and is zero under the glass. Besides the holes
-// passed from JavaScript, every glass surface drawn above this view is cut out, so each screen's own
-// header controls stay sharp underneath without describing their layout here.
+// All blur layers share the full transition and the same glass cutouts. Ending a layer
+// partway through the transition makes fine detail disappear at a visible horizontal seam.
 private final class EdgeBlurView: ExpoView {
-  private static let locations: [CGFloat] = [0, 0.25, 0.5, 0.75, 1]
-  private static let strength: [CGFloat] = [0, 0.18, 0.45, 0.74, 1]
-
   var fromTop = false
-  var radius: CGFloat = 16
+  var radius: CGFloat = 20
   var start: CGFloat = 0
   var holes: [Hole] = []
-  private let blur = VariableBlurView()
-  private var applied: BlurMask?
+  var glassInset: CGFloat = 0
+  var layerCount = 3
+  var detectGlass = true
+  var debug = false
+
+  private var bands: [BlurBand] = []
+  private let estimatedOutline = CAShapeLayer()
+  private let detectedOutline = CAShapeLayer()
+  private var applied: Geometry?
   private var displayLink: CADisplayLink?
 
   required init(appContext: AppContext? = nil) {
     super.init(appContext: appContext)
     isUserInteractionEnabled = false
-    addSubview(blur)
+    for (outline, color) in [(estimatedOutline, UIColor.systemRed), (detectedOutline, UIColor.systemBlue)] {
+      outline.fillColor = nil
+      outline.strokeColor = color.cgColor
+      outline.lineWidth = 1.5
+      outline.zPosition = 1
+      outline.isHidden = true
+      layer.addSublayer(outline)
+    }
   }
 
-  func invalidateMask() {
+  func invalidateGeometry() {
     applied = nil
     setNeedsLayout()
   }
 
   override func layoutSubviews() {
     super.layoutSubviews()
-    blur.frame = bounds
     refresh()
   }
 
@@ -100,23 +141,93 @@ private final class EdgeBlurView: ExpoView {
     displayLink = nil
     guard window != nil else { return }
     let link = CADisplayLink(target: DisplayLinkTarget(self), selector: #selector(DisplayLinkTarget.tick))
-    link.preferredFrameRateRange = CAFrameRateRange(minimum: 10, maximum: 30, preferred: 30)
+    link.preferredFrameRateRange = CAFrameRateRange(minimum: 10, maximum: 30, preferred: 20)
     link.add(to: .main, forMode: .common)
     displayLink = link
   }
 
   func refresh() {
     guard bounds.width > 0, bounds.height > 0 else { return }
-    let cutouts = holes + glassAbove()
-    var edgeStart = min(max(start, 0), bounds.height)
-    // At the top the blur starts at the middle of the lowest glass row inside the header.
-    if fromTop, let row = cutouts.map({ $0.rect.midY }).filter({ $0 <= edgeStart }).max() {
-      edgeStart = max(row, 0)
+    bands.forEach { $0.keepFilter() }
+    if !detectGlass && applied?.size == bounds.size { return }
+    let candidates = detectGlass ? glassAbove() : []
+    var detected = fromTop ? candidates : []
+    var estimated: [Hole] = []
+    for hole in holes {
+      // UIKit can expose a single backdrop spanning both tabs and action. Never cut a
+      // container or a selection indicator out of the gap between separate controls.
+      if let match = candidates.first(where: { candidate in
+        let frame = candidate.rect
+        return abs(frame.width - hole.rect.width) <= 12
+          && abs(frame.height - hole.rect.height) <= 12
+          && frame.intersection(hole.rect).area > 0.6 * hole.rect.area
+      }) {
+        let capsule = hole.radius == hole.rect.height / 2
+        detected.append(Hole(rect: match.rect, radius: capsule ? match.rect.height / 2 : hole.radius))
+      } else {
+        estimated.append(hole)
+      }
     }
-    let mask = BlurMask(size: bounds.size, start: edgeStart, holes: cutouts)
-    guard mask != applied else { return }
-    applied = mask
-    blur.apply(radius: radius, mask: draw(mask))
+    let geometry = Geometry(size: bounds.size, start: detectGlass ? blurStart(estimated + detected) : start, estimated: estimated,
+      detected: detected, layers: layerCount, radius: radius, fromTop: fromTop, debug: debug)
+    guard geometry != applied else { return }
+    applied = geometry
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    layoutBands(geometry)
+    drawOutlines(geometry)
+    CATransaction.commit()
+  }
+
+  private func blurStart(_ cutouts: [Hole]) -> CGFloat {
+    let limit = min(max(start, 0), bounds.height)
+    let rows = cutouts.map { $0.rect.midY }
+    if fromTop {
+      // At the top the blur starts at the middle of the lowest glass row inside the header.
+      return rows.filter { $0 > 0 && $0 <= limit }.max() ?? limit
+    }
+    // Keep the requested offset from the topmost row when UIKit refines its frame.
+    guard let expected = holes.map({ $0.rect.midY }).min(),
+          let actual = rows.filter({ $0 >= 0 && $0 < bounds.height }).min() else { return limit }
+    return min(max(limit + (actual - expected), 0), bounds.height)
+  }
+
+  private func layoutBands(_ geometry: Geometry) {
+    let size = geometry.size
+    let extent = geometry.fromTop ? geometry.start : size.height - geometry.start
+    let count = extent >= 1 && geometry.radius > 0 ? geometry.layers : 0
+    while bands.count < count {
+      let band = BlurBand()
+      insertSubview(band, at: bands.count)
+      bands.append(band)
+    }
+    while bands.count > count {
+      bands.removeLast().removeFromSuperview()
+    }
+    let cutouts = CGMutablePath()
+    (geometry.estimated + geometry.detected).forEach { cutouts.addPath($0.path(inset: glassInset)) }
+    guard count > 0 else { return }
+    let frame = CGRect(x: 0, y: geometry.fromTop ? 0 : geometry.start, width: size.width, height: extent)
+    for (index, band) in bands.enumerated() {
+      let bandRadius = geometry.radius * sqrt(CGFloat(2 * index + 1)) / CGFloat(count)
+      band.update(frame: frame, fromTop: geometry.fromTop, cutouts: cutouts, radius: bandRadius)
+    }
+  }
+
+  private func drawOutlines(_ geometry: Geometry) {
+    estimatedOutline.isHidden = !geometry.debug
+    detectedOutline.isHidden = !geometry.debug
+    guard geometry.debug else { return }
+    let estimated = CGMutablePath()
+    geometry.estimated.forEach { estimated.addPath($0.path(inset: glassInset)) }
+    estimated.move(to: CGPoint(x: 0, y: geometry.start))
+    estimated.addLine(to: CGPoint(x: geometry.size.width, y: geometry.start))
+    let detected = CGMutablePath()
+    geometry.detected.forEach { detected.addPath($0.path(inset: glassInset)) }
+    estimatedOutline.frame = bounds
+    detectedOutline.frame = bounds
+    estimatedOutline.path = estimated
+    detectedOutline.path = detected
   }
 
   private func glassAbove() -> [Hole] {
@@ -137,50 +248,47 @@ private final class EdgeBlurView: ExpoView {
 
   private func collectGlass(in view: UIView, into found: inout [Hole]) {
     if view.isHidden || view.alpha < 0.01 { return }
-    if let glass = view as? UIVisualEffectView, let effect = glass.effect,
-       NSStringFromClass(type(of: effect)).contains("Glass") {
-      let rect = glass.convert(glass.bounds, to: self)
-      if rect.intersects(bounds) {
-        let corner = max(glass.layer.cornerRadius, glass.superview?.layer.cornerRadius ?? 0)
-        found.append(Hole(rect: rect, radius: min(corner, rect.width / 2, rect.height / 2)))
+    if view.clipsToBounds && !view.convert(view.bounds, to: self).intersects(bounds) { return }
+    if let glass = view as? UIVisualEffectView, let effect = glass.effect {
+      let name = NSStringFromClass(type(of: effect))
+      // A glass container only merges the shapes of its children. Its frame includes the gaps between them.
+      if name.contains("Glass") && !name.contains("Container") {
+        let rect = glass.convert(glass.bounds, to: self)
+        if rect.intersects(bounds) {
+          let corner = max(glass.layer.cornerRadius, glass.superview?.layer.cornerRadius ?? 0)
+          found.append(Hole(rect: rect, radius: min(corner, rect.width / 2, rect.height / 2)))
+        }
+        return
       }
-      return
     }
     view.subviews.forEach { collectGlass(in: $0, into: &found) }
   }
-
-  private func draw(_ mask: BlurMask) -> CGImage? {
-    let format = UIGraphicsImageRendererFormat()
-    format.scale = 1
-    format.opaque = false
-    return UIGraphicsImageRenderer(size: mask.size, format: format).image { context in
-      let colors = Self.strength.map { UIColor(white: 0, alpha: $0).cgColor } as CFArray
-      if let ramp = CGGradient(colorsSpace: nil, colors: colors, locations: Self.locations) {
-        context.cgContext.drawLinearGradient(ramp, start: CGPoint(x: 0, y: mask.start),
-          end: CGPoint(x: 0, y: fromTop ? 0 : mask.size.height), options: [])
-      }
-      // Hard edges: content under the glass stays sharp and blurs as soon as it leaves it.
-      context.cgContext.setBlendMode(.clear)
-      UIColor.black.setFill()
-      for hole in mask.holes {
-        UIBezierPath(roundedRect: hole.rect, cornerRadius: hole.radius).fill()
-      }
-    }.cgImage
-  }
 }
 
-// UIKit's public blur has a fixed radius and a tint. The private `variableBlur` filter on the backdrop
-// layer reads the radius from the alpha of a mask image, and the tint layers are hidden.
-private final class VariableBlurView: UIVisualEffectView {
-  private let filter: NSObject? = {
+// UIKit's public blur has a tint. Replace the backdrop filters and hide the tint layers.
+private final class BlurBand: UIVisualEffectView {
+  // Gaussian variances add. Weighting each by t² gives a combined radius of t × radius.
+  private static let rampColors = (0...32).map { index -> CGColor in
+    let t = CGFloat(index) / 32
+    return UIColor.black.withAlphaComponent(t * t).cgColor
+  }
+
+  private static func makeFilter() -> NSObject? {
     guard let type = NSClassFromString("CAFilter") as? NSObject.Type else { return nil }
     let make = NSSelectorFromString("filterWithType:")
     guard type.responds(to: make) else { return nil }
-    return type.perform(make, with: "variableBlur")?.takeUnretainedValue() as? NSObject
-  }()
+    return type.perform(make, with: "gaussianBlur")?.takeUnretainedValue() as? NSObject
+  }
+
+  private let filter: NSObject?
+  private var radius: CGFloat = 0
+  private weak var filtered: UIView?
+  private var filteredRadius: CGFloat = -1
 
   init() {
-    super.init(effect: UIBlurEffect(style: .regular))
+    let filter = BlurBand.makeFilter()
+    self.filter = filter
+    super.init(effect: filter == nil ? nil : UIBlurEffect(style: .regular))
     isUserInteractionEnabled = false
   }
 
@@ -188,23 +296,63 @@ private final class VariableBlurView: UIVisualEffectView {
     return nil
   }
 
-  func apply(radius: CGFloat, mask: CGImage?) {
-    guard let filter, let mask, let backdrop = subviews.first?.layer else { return }
+  func update(frame: CGRect, fromTop: Bool, cutouts: CGPath, radius: CGFloat) {
+    self.frame = frame
+    self.radius = radius
+    let bounds = CGRect(origin: .zero, size: frame.size)
+    var shift = CGAffineTransform(translationX: -frame.minX, y: -frame.minY)
+    let holes = cutouts.copy(using: &shift) ?? cutouts
+    let visible = CAShapeLayer()
+    visible.frame = bounds
+    visible.path = CGPath(rect: bounds, transform: nil).subtracting(holes, using: .winding)
+    visible.fillColor = UIColor.black.cgColor
+    let ramp = CAGradientLayer()
+    ramp.frame = bounds
+    ramp.colors = Self.rampColors
+    ramp.startPoint = CGPoint(x: 0.5, y: fromTop ? 1 : 0)
+    ramp.endPoint = CGPoint(x: 0.5, y: fromTop ? 0 : 1)
+    ramp.mask = visible
+    // A visual effect view is masked through `mask`; UIKit passes it on to the backdrop.
+    let mask = UIView(frame: bounds)
+    mask.isUserInteractionEnabled = false
+    mask.layer.addSublayer(ramp)
+    self.mask = mask
+    filteredRadius = -1
+    keepFilter()
+  }
+
+  // UIKit restores the material when it reconfigures the effect, so the filter is checked on every refresh.
+  func keepFilter() {
+    guard let filter else { return }
+    guard let backdrop = subviews.first(where: { NSStringFromClass(type(of: $0)).contains("Backdrop") }) else {
+      isHidden = true
+      return
+    }
+    isHidden = false
+    for view in subviews where view !== backdrop && view.alpha != 0 {
+      view.alpha = 0
+    }
+    if backdrop === filtered && filteredRadius == radius,
+       let filters = backdrop.layer.filters, filters.count == 1,
+       let current = filters.first as? NSObject, current === filter { return }
     filter.setValue(radius, forKey: "inputRadius")
-    filter.setValue(mask, forKey: "inputMaskImage")
     filter.setValue(true, forKey: "inputNormalizeEdges")
-    backdrop.filters = [filter]
-    subviews.dropFirst().forEach { $0.alpha = 0 }
+    backdrop.layer.filters = [filter]
+    if let window {
+      // Samples at the screen scale; the default leaves the faint first steps pixelated.
+      backdrop.layer.setValue(window.traitCollection.displayScale, forKey: "scale")
+    }
+    filtered = backdrop
+    filteredRadius = radius
   }
 
   override func didMoveToWindow() {
     super.didMoveToWindow()
-    guard let window, let backdrop = subviews.first?.layer else { return }
-    // Samples at the screen scale; the default leaves the unblurred part pixelated.
-    backdrop.setValue(window.traitCollection.displayScale, forKey: "scale")
+    filteredRadius = -1
+    keepFilter()
   }
 
   override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
-    // UIKit would reapply the blur effect with its tint and replace the variable blur.
+    // UIKit would reapply the blur effect with its tint.
   }
 }

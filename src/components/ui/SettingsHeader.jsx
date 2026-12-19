@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import AppBlur from './AppBlur';
 import AppButton from './AppButton';
 import AppGlass from './AppGlass';
+import GlassHeaderLayout from './GlassHeaderLayout';
 import AppToolbar from './AppToolbar';
 import EdgeGradientScrim, { HEADER_FADE_EXTENT } from './EdgeGradientScrim';
 import useAppTheme from '../../hooks/useAppTheme';
@@ -161,29 +162,36 @@ export default function SettingsHeader({
     );
   }
 
-  return (
-    <View style={[styles.container, { height: HEADER_HEIGHT, paddingTop: insets.top }]}>
-      <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { opacity: bgOpacity }]}>
-        {useIosEdgeHeader ? (
-          <EdgeGradientScrim
-            edge="top"
-            color={themeColors.backgroundColor}
-            height={HEADER_HEIGHT + HEADER_FADE_EXTENT}
-            intensity="header"
-            blurOpacity={1}
+  const backdrop = (
+    <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { opacity: bgOpacity }]}>
+      {useIosEdgeHeader ? (
+        <EdgeGradientScrim
+          edge="top"
+          color={themeColors.backgroundColor}
+          height={HEADER_HEIGHT + HEADER_FADE_EXTENT}
+          intensity="header"
+          headerMidpoint={insets.top + CONTENT_HEIGHT / 2}
+          blurOpacity={1}
+        />
+      ) : (
+        <>
+          <AppBlur
+            style={StyleSheet.absoluteFill}
+            material="header"
+            intensity={80}
           />
-        ) : (
-          <>
-            <AppBlur
-              style={StyleSheet.absoluteFill}
-              material="header"
-              intensity={80}
-            />
-            <View style={[styles.border, { backgroundColor: themeColors.textColor, opacity: 0.1 }]} />
-          </>
-        )}
-      </Animated.View>
+          <View style={[styles.border, { backgroundColor: themeColors.textColor, opacity: 0.1 }]} />
+        </>
+      )}
+    </Animated.View>
+  );
 
+  return (
+    <GlassHeaderLayout
+      style={[styles.container, { height: HEADER_HEIGHT, paddingTop: insets.top }]}
+      enabled={useIosEdgeHeader && globalSettings?.liquidGlass !== false}
+      backdrop={backdrop}
+    >
       <View style={[styles.content, { height: CONTENT_HEIGHT }]}>
         
         <View
@@ -264,7 +272,7 @@ export default function SettingsHeader({
         </View>
         
       </View>
-    </View>
+    </GlassHeaderLayout>
   );
 }
 
