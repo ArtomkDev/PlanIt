@@ -6,6 +6,8 @@ const babel = require('@babel/core');
 const React = require('react');
 const { act, create } = require('react-test-renderer');
 
+// Keep the fixed dates and the daylight saving cases in the same time zone.
+process.env.TZ = 'America/New_York';
 global.IS_REACT_ACT_ENVIRONMENT = true;
 const compiled = new Map();
 function load(relative, mocks = {}) {
@@ -558,13 +560,7 @@ test('the configured pause crosses midnight even when each day has different hou
   ]);
 });
 
-test('local availability never drifts past missing minutes or repeats a time during clock changes', t => {
-  const previous = process.env.TZ;
-  process.env.TZ = 'America/New_York';
-  t.after(() => {
-    if (previous === undefined) delete process.env.TZ;
-    else process.env.TZ = previous;
-  });
+test('local availability never drifts past missing minutes or repeats a time during clock changes', () => {
   const plan = (date, start, end, minutes) => buildWeeklyPlan([], [{ key: 'study', minutes, deadline: Infinity }],
     { ...options, start, end, daysOff: [1, 2, 3, 4, 5, 6] }, date);
   const spring = new Date(2026, 2, 8);

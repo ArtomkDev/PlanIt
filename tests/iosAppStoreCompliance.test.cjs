@@ -155,8 +155,15 @@ test('the iOS Firebase build script reads Hosting config from a file instead of 
 });
 
 test('Expo generates an iOS AdMob plist with delayed measurement, attribution and no ATT prompt', async t => {
+  const firebasePlist = path.join(createTempProject(t), 'GoogleService-Info.plist');
+  fs.writeFileSync(firebasePlist, `<plist version="1.0"><dict>
+    <key>PROJECT_ID</key><string>planit-hub</string>
+    <key>BUNDLE_ID</key><string>com.artomk.planit</string>
+    <key>REVERSED_CLIENT_ID</key><string>com.googleusercontent.apps.test</string>
+  </dict></plist>`);
   const env = {
     ...process.env, NODE_ENV: 'production', EXPO_NO_DOTENV: '1', EAS_BUILD_PLATFORM: 'ios',
+    GOOGLE_SERVICE_INFO_PLIST: firebasePlist,
     EXPO_PUBLIC_FORCE_TEST_ADS: 'true', EXPO_PUBLIC_FIREBASE_PROJECT_ID: '',
   };
   const projectRoot = path.resolve(__dirname, '..');

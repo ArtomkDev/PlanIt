@@ -304,13 +304,13 @@ test('hosts image previews above bottom sheets instead of nesting attachment mod
   const navigationContainerIndex = rootSource.indexOf('<ThemedNavigationContainer');
   const previewProviderEndIndex = rootSource.indexOf('</AttachmentImagePreviewProvider>');
   const providerChildrenIndex = providerSource.indexOf('{children}');
-  const previewHostIndex = providerSource.indexOf('<AttachmentImagePreview\n', providerChildrenIndex);
+  const previewHostIndex = providerSource.search(/<AttachmentImagePreview\r?\n/);
 
   assert.match(rootSource, /import \{ AttachmentImagePreviewProvider \} from "\.\/context\/AttachmentImagePreviewContext";/);
   assert.ok(previewProviderIndex >= 0, 'attachment preview provider must be rendered');
   assert.ok(previewProviderIndex < navigationContainerIndex, 'attachment preview provider must wrap navigation');
   assert.ok(previewProviderEndIndex > navigationContainerIndex, 'attachment preview provider must remain mounted around navigation');
-  assert.ok(providerChildrenIndex < previewHostIndex, 'the shared preview host must render after app content');
+  assert.ok(providerChildrenIndex >= 0 && providerChildrenIndex < previewHostIndex, 'the shared preview host must render after app content');
 
   assert.match(bottomSheetSource, /const BOTTOM_SHEET_LAYER = 1000;/);
   assert.match(bottomSheetSource, /zIndex: BOTTOM_SHEET_LAYER/);
