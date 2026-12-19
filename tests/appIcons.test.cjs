@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict');
+const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const Module = require('node:module');
 const os = require('node:os');
@@ -30,7 +31,7 @@ function load(file, mocks) {
   return mod.exports;
 }
 
-function setup(os, enabled = true) {
+function setup(os, enabled = true, moduleName = 'ExpoAlternateAppIcons', nativeApplicationVersion = '0.3.2') {
   let active = null;
   const listeners = new Set();
   const calls = [];
@@ -52,7 +53,10 @@ function setup(os, enabled = true) {
     },
   };
   const service = load('../src/services/appIconService.js', {
-    expo: { requireOptionalNativeModule: () => enabled ? native : null },
+    expo: { requireOptionalNativeModule(name) {
+      if (name === 'ExpoApplication') return { nativeApplicationVersion };
+      return enabled && name === moduleName ? native : null;
+    } },
     'react-native': { Platform: { OS: os }, AppState: appState },
     '../utils/analytics/crashlytics': { logCrashlyticsError: (error, context) => errors.push({ error, context }) },
   });
@@ -374,6 +378,112 @@ test('web keeps the picker, sidebar and tab in sync across reloads, theme and Or
   assert.equal(events.size, 0);
 });
 
+test('Expo links one app icon module per platform and keeps the Android launcher library', () => {
+  const cli = require.resolve('expo-modules-autolinking/bin/expo-modules-autolinking');
+  const icons = platform => JSON.parse(execFileSync(process.execPath, [cli, 'resolve', '--platform', platform, '--json'], {
+    cwd: path.join(__dirname, '..'), encoding: 'utf8',
+  })).modules.filter(item => ['planit-app-icon', 'expo-alternate-app-icons'].includes(item.packageName));
+  const apple = icons('apple');
+  assert.deepEqual(apple.map(item => item.packageName), ['planit-app-icon']);
+  assert.equal(apple[0].modules[0].class, 'PlanItAppIconModule');
+  assert.deepEqual(icons('android').map(item => item.packageName), ['expo-alternate-app-icons']);
+});
+
+test('old iOS clients cannot submit unregistered Orbit icons from Metro to UIKit', async () => {
+  const legacy = setup('ios', true, 'ExpoAlternateAppIcons', '0.3.0');
+  for (const icon of APP_ICONS.filter(icon => icon.premium)) {
+    await assert.rejects(legacy.service.setAppIcon(icon.id, true), { code: 'ERR_ICON_MISSING' });
+  }
+  await legacy.service.setAppIcon('sunset');
+  assert.deepEqual(legacy.calls, ['Sunset']);
+  const updated = setup('ios', true, 'PlanItAppIcon', '0.3.0');
+  await updated.service.setAppIcon('jade', true);
+  assert.deepEqual(updated.calls, ['Jade']);
+});
+
+test('iOS does not issue another system alert while a request is pending or the new name is propagating', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { service, native, calls } = setup('ios', true, 'PlanItAppIcon');
+  const apply = native.setAlternateAppIcon;
+  let finish;
+  let requests = 0;
+  native.setAlternateAppIcon = name => new Promise(resolve => {
+    requests++;
+    finish = () => {
+      resolve();
+      setTimeout(() => apply(name), 950);
+    };
+  });
+  const switching = service.setAppIcon('jade', true);
+  await assert.rejects(service.setAppIcon('sunset'), /already in progress/);
+  finish();
+  await new Promise(setImmediate);
+  await assert.rejects(service.setAppIcon('aurora'), /already in progress/);
+  for (let i = 0; i < 4; i++) {
+    await new Promise(setImmediate);
+    t.mock.timers.tick(250);
+  }
+  await switching;
+  assert.equal(requests, 1);
+  assert.deepEqual(calls, ['Jade']);
+});
+
+test('persistent iOS error 35 gives device recovery guidance and retains the original icon', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { service, native, errors } = setup('ios', true, 'PlanItAppIcon');
+  let attempts = 0;
+  native.setAlternateAppIcon = async () => {
+    attempts++;
+    throw Object.assign(new Error('Busy'), { code: 'NSPOSIXErrorDomain:35' });
+  };
+  const alerts = [];
+  const Screen = loadScreen({ os: 'ios', service, dialog: { alert: options => alerts.push(options) } });
+  let tree;
+  await act(async () => { tree = create(React.createElement(Screen)); });
+  const tile = id => tree.root.findByProps({ testID: 'app-icon-' + id });
+  await act(async () => { tile('sunset').props.onPress(); });
+  await act(async () => t.mock.timers.tick(500));
+  await act(async () => t.mock.timers.tick(250));
+  assert.equal(attempts, 2);
+  assert.equal(errors.length, 1);
+  assert.equal(alerts.length, 1);
+  assert.equal(alerts[0].message, require('../src/locales/uk.js').default.settings.app_icon_screen.ios_busy);
+  assert.equal(tile('classic').props.accessibilityState.checked, true);
+  assert.equal(tree.root.findAllByType('FullWindowOverlay').length, 0);
+  await act(async () => tree.unmount());
+});
+
+test('the iOS bridge retries only transient native failures and keeps the actual system code', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { service, native, calls, errors } = setup('ios', true, 'PlanItAppIcon');
+  const apply = native.setAlternateAppIcon;
+  const transient = ['ERR_ICON_INACTIVE', 'NSPOSIXErrorDomain:35'];
+  native.setAlternateAppIcon = async name => {
+    if (transient.length) throw Object.assign(new Error('Busy'), { code: transient.shift() });
+    await apply(name);
+  };
+  await assert.rejects(service.setAppIcon('jade'), /Unavailable/);
+  const switching = service.setAppIcon('jade', true);
+  for (const delay of [500, 1000]) {
+    await new Promise(setImmediate);
+    t.mock.timers.tick(delay);
+  }
+  await switching;
+  await service.setAppIcon('classic');
+  assert.deepEqual(calls, ['Jade', null]);
+  for (const code of ['ERR_ICON_MISSING', 'NSCocoaErrorDomain:35', 'ERR_UNEXPECTED']) {
+    let attempts = 0;
+    native.setAlternateAppIcon = async () => {
+      attempts++;
+      throw Object.assign(new Error('Unavailable'), { code });
+    };
+    await assert.rejects(service.setAppIcon('aurora'), { code });
+    assert.equal(attempts, 1);
+    assert.equal(errors.at(-1).error.code, code);
+    assert.equal(service.getAppIconId(), 'classic');
+  }
+});
+
 test('iOS switches immediately, restores the primary icon and propagates errors', async () => {
   const { service, native, calls, listeners } = setup('ios');
   await service.setAppIcon('bauble');
@@ -464,6 +574,34 @@ test('iOS recovers when the icon alert is busy for longer than half a second', a
   assert.deepEqual(errors, []);
 });
 
+test('iOS preserves retries while inactive and verifies a delayed change after the last rejection', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { service, native, appState, errors, calls } = setup('ios');
+  const apply = native.setAlternateAppIcon;
+  let attempts = 0;
+  native.setAlternateAppIcon = async name => {
+    if (++attempts === 4) setTimeout(() => apply(name), 150);
+    throw Object.assign(new Error('Busy'), { code: 35 });
+  };
+  const switching = service.setAppIcon('jade', true);
+  appState.currentState = 'inactive';
+  const tick = async ms => {
+    await new Promise(setImmediate);
+    t.mock.timers.tick(ms);
+  };
+  for (const delay of [500, 1000, 2000, 2000]) await tick(delay);
+  assert.equal(attempts, 1);
+  appState.currentState = 'active';
+  for (const delay of [250, 1000, 1999]) await tick(delay);
+  assert.equal(attempts, 3);
+  await tick(1);
+  assert.equal(attempts, 4);
+  await tick(250);
+  await switching;
+  assert.deepEqual(calls, ['Jade']);
+  assert.deepEqual(errors, []);
+});
+
 test('iOS stops retrying in the background and reports a persistent failure only once', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const { service, native, appState, errors } = setup('ios');
@@ -474,7 +612,7 @@ test('iOS stops retrying in the background and reports a persistent failure only
     throw failure;
   };
   const failed = assert.rejects(service.setAppIcon('aurora'), failure);
-  for (const delay of [500, 1000, 2000]) {
+  for (const delay of [500, 1000, 2000, 250]) {
     await new Promise(setImmediate);
     t.mock.timers.tick(delay);
   }

@@ -307,7 +307,12 @@ export default function AppIconSettings({ navigation }) {
 
   const showSwitchError = useCallback((error) => {
     setSelectedId(appIcons.getAppIconId());
-    const message = t('settings.app_icon_screen.error', lang);
+    let message = t('settings.app_icon_screen.error', lang);
+    if (Platform.OS === 'ios' && error?.code === 'NSPOSIXErrorDomain:35') {
+      message = t('settings.app_icon_screen.ios_busy', lang);
+    } else if (Platform.OS === 'ios' && error?.code === 'ERR_ICON_MISSING') {
+      message = t('settings.app_icon_screen.ios_missing', lang);
+    }
     const details = __DEV__ && Platform.OS === 'ios' && error
       ? [error.code, error.message].filter(Boolean).join(' · ')
       : '';

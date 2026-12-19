@@ -1750,6 +1750,8 @@ export default {
       },
       android_hint: "Return to your home screen to apply the new icon. If it disappears, add it again from the app drawer.",
       error: "Couldn't change the icon. Try again.",
+      ios_busy: "iOS couldn’t change the icon. Restart your device and try again.",
+      ios_missing: "This version of PlanIt doesn’t include that icon. Update PlanIt and try again.",
     },
 
     account_settings: {

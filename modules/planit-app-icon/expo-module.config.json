@@ -1,0 +1,7 @@
+{
+  "platforms": ["apple"],
+  "apple": {
+    "modules": ["PlanItAppIconModule"],
+    "podspecPath": "apple/PlanItAppIcon.podspec"
+  }
+}

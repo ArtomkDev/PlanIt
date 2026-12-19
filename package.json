@@ -2,6 +2,13 @@
   "name": "planit",
   "version": "0.3.2",
   "main": "index.js",
+  "expo": {
+    "autolinking": {
+      "ios": {
+        "exclude": ["expo-alternate-app-icons"]
+      }
+    }
+  },
   "scripts": {
     "postinstall": "node scripts/patch-apple-targets.cjs && node scripts/prepare-recognition.cjs",
     "icons:generate": "node scripts/generate-subject-patterns.cjs",
