@@ -1671,6 +1671,7 @@ test('card patterns reuse one icon and keep every rotated instance inside safe m
       Platform: { get OS() { return platform; }, select: (options) => options[platform] ?? options.default },
     },
     'react-native-svg': { __esModule: true, default: 'Svg', Defs: 'Defs', G: 'G', Use: 'Use', LinearGradient: 'LinearGradient', Mask: 'Mask', Rect: 'Rect', Stop: 'Stop' },
+    '../../../components/ClassPicture': { __esModule: true, default: 'ClassPicture' },
     './CardIcon': { __esModule: true, default: 'CardIcon' },
     '../../../components/SubjectPattern': { __esModule: true, default: 'SubjectPattern' },
     '../../../context/ScheduleProvider': { useScheduleData: () => ({ schedule, lang: 'en' }) },

@@ -1,0 +1,127 @@
+workflows:
+  planit-ios-dev:
+    name: PlanIt iOS Dev Client
+    instance_type: mac_mini_m2
+    max_build_duration: 45
+    environment:
+      xcode: latest
+      node: 22
+      cocoapods: default
+      ios_signing:
+        distribution_type: ad_hoc
+        bundle_identifier: com.artomk.planit
+      groups:
+        - planit_ios_dev
+      vars:
+        PLANIT_BUILD_PLATFORM: ios
+        GOOGLE_SERVICE_INFO_PLIST: ./GoogleService-Info.dev.plist
+        EXPO_PUBLIC_FORCE_TEST_ADS: "true"
+        EXPO_PUBLIC_FIREBASE_PROJECT_ID: planitflow-dev
+    scripts:
+      - name: Restore development Firebase configuration
+        script: |
+          node -e '
+            const fs = require("node:fs");
+            const plist = process.env.PLANIT_DEV_GOOGLE_SERVICE_INFO_BASE64;
+            if (!plist) throw new Error("Missing development Firebase plist in planit_ios_dev");
+            fs.writeFileSync(process.env.GOOGLE_SERVICE_INFO_PLIST, Buffer.from(plist, "base64"));
+          '
+          test "$(/usr/libexec/PlistBuddy -c 'Print PROJECT_ID' "$GOOGLE_SERVICE_INFO_PLIST")" = "planitflow-dev"
+          test "$(/usr/libexec/PlistBuddy -c 'Print BUNDLE_ID' "$GOOGLE_SERVICE_INFO_PLIST")" = "com.artomk.planit"
+      - &generate_ios
+        name: Generate and install iOS project
+        script: |
+          : "${APPLE_TEAM_ID:?Set APPLE_TEAM_ID in the workflow environment}"
+          npm ci --include=dev --legacy-peer-deps
+          npm run legal:sync
+          npx --no-install expo prebuild --platform ios --no-install
+          pod install --project-directory=ios
+      - name: Archive signed Dev Client
+        script: |
+          xcode-project use-profiles --project ios/PlanIt.xcodeproj
+          xcode-project build-ipa --workspace ios/PlanIt.xcworkspace --scheme PlanIt --config Debug
+      - name: Verify signed App Attest and passkey entitlements
+        script: |
+          set -e
+          check_dir=$(mktemp -d)
+          unzip -q build/ios/ipa/*.ipa -d "$check_dir"
+          codesign --display --entitlements :- "$check_dir"/Payload/*.app > "$check_dir/entitlements.plist"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.developer.devicecheck.appattest-environment' "$check_dir/entitlements.plist")" = production
+          /usr/libexec/PlistBuddy -c 'Print :com.apple.developer.associated-domains' "$check_dir/entitlements.plist" | grep -F 'webcredentials:planitflow-dev.firebaseapp.com'
+    artifacts:
+      - build/ios/ipa/*.ipa
+
+  planit-ios-testflight:
+    name: PlanIt iOS TestFlight
+    instance_type: mac_mini_m2
+    max_build_duration: 45
+    environment:
+      xcode: latest
+      node: 22
+      cocoapods: default
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: com.artomk.planit
+      groups:
+        - planit_ios_testflight
+      vars:
+        PLANIT_BUILD_PLATFORM: ios
+        GOOGLE_SERVICE_INFO_PLIST: ./GoogleService-Info.plist
+        NODE_ENV: production
+        __EXPO_CONFIG_MODE: production
+        EXPO_PUBLIC_FIREBASE_PROJECT_ID: planit-hub
+        EXPO_PUBLIC_SCHEDULE_RECOGNITION: "true"
+        EXPO_PUBLIC_TASK_ASSISTANT: "true"
+        PLANIT_TESTFLIGHT_STORE_TEST: "true"
+        EXPO_PUBLIC_FORCE_TEST_ADS: "true"
+    scripts:
+      - name: Restore production Firebase configuration
+        script: |
+          node -e '
+            const fs = require("node:fs");
+            const { PLANIT_STORE_CONFIG_BASE64, GOOGLE_SERVICE_INFO_PLIST, CM_ENV } = process.env;
+            if (!PLANIT_STORE_CONFIG_BASE64) throw new Error("Missing production client configuration");
+            const { buildNumber, teamId, firebasePlist, publicEnv } = JSON.parse(Buffer.from(PLANIT_STORE_CONFIG_BASE64, "base64"));
+            if (!/^[1-9][0-9]*$/.test(buildNumber) || !/^[A-Z0-9]{10}$/.test(teamId)) {
+              throw new Error("Invalid App Store Connect build number or Apple team");
+            }
+            if (typeof firebasePlist !== "string" || !firebasePlist) throw new Error("Missing production Firebase plist");
+            for (const key of ["API_KEY", "APP_ID", "AUTH_DOMAIN", "MESSAGING_SENDER_ID", "STORAGE_BUCKET"]) {
+              if (!publicEnv["EXPO_PUBLIC_FIREBASE_" + key]) throw new Error("Missing Firebase client setting " + key);
+            }
+            const settings = Object.entries(publicEnv).map(([key, value]) => {
+              if (!/^EXPO_PUBLIC_(FIREBASE_|ADMOB_IOS_|GOOGLE_WEB_CLIENT_ID$)[A-Z0-9_]*$/.test(key)
+                  || typeof value !== "string" || /[\r\n\x00]/.test(value)) throw new Error("Invalid client setting name or value");
+              return key + "=" + JSON.stringify(value);
+            });
+            fs.writeFileSync(".env", settings.join("\n") + "\n");
+            fs.writeFileSync(GOOGLE_SERVICE_INFO_PLIST, Buffer.from(firebasePlist, "base64"));
+            fs.appendFileSync(CM_ENV, "PLANIT_IOS_BUILD_NUMBER=" + buildNumber + "\nAPPLE_TEAM_ID=" + teamId + "\n");
+          '
+          test "$(/usr/libexec/PlistBuddy -c 'Print PROJECT_ID' "$GOOGLE_SERVICE_INFO_PLIST")" = "planit-hub"
+          test "$(/usr/libexec/PlistBuddy -c 'Print BUNDLE_ID' "$GOOGLE_SERVICE_INFO_PLIST")" = "com.artomk.planit"
+      - *generate_ios
+      - name: Archive App Store signed build
+        script: |
+          xcode-project use-profiles --project ios/PlanIt.xcodeproj
+          xcode-project build-ipa --workspace ios/PlanIt.xcworkspace --scheme PlanIt --config Release
+      - name: Verify TestFlight Firebase project and App Attest
+        script: |
+          set -e
+          check_dir=$(mktemp -d)
+          unzip -q build/ios/ipa/*.ipa -d "$check_dir"
+          app="$check_dir/Payload/PlanIt.app"
+          test "$(/usr/libexec/PlistBuddy -c 'Print PROJECT_ID' "$app/GoogleService-Info.plist")" = "planit-hub"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :PlanItTestFlightProduct' "$app/Info.plist")" = "com.artomk.planit.premium.monthly"
+          node -e '
+            const { APP_ICONS } = require("./src/config/appIcons.cjs");
+            const { execFileSync } = require("node:child_process");
+            const icons = JSON.parse(execFileSync("plutil", ["-extract", "CFBundleIcons.CFBundleAlternateIcons", "json", "-o", "-", process.argv[1]]));
+            for (const { nativeName } of APP_ICONS) {
+              if (nativeName && !Object.hasOwn(icons, nativeName)) throw new Error("Missing iPhone icon " + nativeName);
+            }
+          ' "$app/Info.plist"
+          codesign --display --entitlements :- "$app" > "$check_dir/entitlements.plist"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.developer.devicecheck.appattest-environment' "$check_dir/entitlements.plist")" = production
+    artifacts:
+      - build/ios/ipa/*.ipa

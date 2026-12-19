@@ -1,8 +1,9 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, Easing, Platform, StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { AppState, Platform, StyleSheet, Text, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import {
   CompassTool,
+  Drop,
   FlowerLotus,
   Palette,
   Planet,
@@ -10,153 +11,182 @@ import {
   Sparkle,
   StarFour,
 } from 'phosphor-react-native';
-import Svg, { Circle, Line, Path } from 'react-native-svg';
+import Svg, { Circle, Defs, G, Line, LinearGradient as SvgGradient, Path, Stop } from 'react-native-svg';
 import { RADIUS, SPACE, TYPE } from '../../../../config/uiTokens';
+import { AmbientView, createAmbientClocks } from './IconPackMotion';
 
 const CONTINUOUS_CURVE = Platform.OS === 'ios' ? { borderCurve: 'continuous' } : null;
 const DEFAULT_CARD_SIZE = Object.freeze({ width: 356, height: 220 });
 const DEFAULT_HERO_SIZE = Object.freeze({ width: 356, height: 148 });
 
 export const CLOCK_DURATIONS = Object.freeze({
-  slow: 9200,
-  mid: 6600,
-  fast: 4800,
+  slow: 15600,
+  mid: 10400,
+  fast: 6800,
 });
 
-// Single shared 3-speed native-driver animation clock for the entire screen (Hero + all 5 packs).
 export function useAmbientClocks(shouldAnimate) {
-  const clocksRef = useRef(null);
-  if (!clocksRef.current) {
-    clocksRef.current = {
-      slow: new Animated.Value(0),
-      mid: new Animated.Value(0),
-      fast: new Animated.Value(0),
-    };
-  }
-  const clocks = clocksRef.current;
+  const [{ clocks, update }] = useState(() => createAmbientClocks(
+    CLOCK_DURATIONS, shouldAnimate && AppState.currentState === 'active',
+  ));
 
   useEffect(() => {
-    if (!shouldAnimate) {
-      return undefined;
-    }
-
-    const useNativeDriver = Platform.OS !== 'web';
-    const loops = Object.entries(CLOCK_DURATIONS).map(([speed, duration]) => {
-      const value = clocks[speed];
-      value.setValue(0);
-      const loop = Animated.loop(
-        Animated.timing(value, {
-          toValue: 1,
-          duration,
-          easing: Easing.linear,
-          useNativeDriver,
-        }),
-      );
-      loop.start();
-      return loop;
-    });
-
+    if (!shouldAnimate) return undefined;
+    update(AppState.currentState);
+    const subscription = AppState.addEventListener('change', update);
     return () => {
-      for (const loop of loops) loop.stop();
+      subscription?.remove();
+      update('background');
     };
-  }, [clocks, shouldAnimate]);
+  }, [shouldAnimate, update]);
 
   return clocks;
+}
+
+// Sample once for both native interpolation and browser keyframes.
+const CYCLE = Array.from({ length: 25 }, (_, i) => i / 24);
+export function cycle(clock, sample) {
+  return clock.interpolate({
+    inputRange: CYCLE,
+    outputRange: CYCLE.map(t => sample(t === 1 ? 0 : t * 2 * Math.PI)),
+  });
 }
 
 const PACK_PARTICLES = Object.freeze({
   standard: {
     back: [
-      { id: 'st-b1', left: '9%', size: 4, kind: 'dot', speed: 'slow', phase: 0.2, sway: 7, opacity: 0.48, direction: 'up' },
-      { id: 'st-b2', left: '26%', size: 11, kind: 'star', speed: 'slow', phase: 0.62, sway: -6, opacity: 0.36, spin: 180, direction: 'up' },
-      { id: 'st-b3', left: '48%', size: 3.5, kind: 'dot', speed: 'mid', phase: 0.38, sway: 8, opacity: 0.44, direction: 'up' },
-      { id: 'st-b4', left: '70%', size: 4.5, kind: 'dot', speed: 'slow', phase: 0.78, sway: -7, opacity: 0.46, direction: 'up' },
-      { id: 'st-b5', left: '88%', size: 10, kind: 'star', speed: 'mid', phase: 0.45, sway: 6, opacity: 0.34, spin: -180, direction: 'up' },
+      { id: 'st-b1', left: '5%', top: 0.59, size: 4, speed: 'slow', opacity: 0.48 },
+      { id: 'st-b2', left: '24%', top: 0.27, size: 11, kind: 'star', speed: 'mid', opacity: 0.52 },
+      { id: 'st-b3', left: '46%', top: 0.06, size: 3.5, speed: 'fast', opacity: 0.52 },
+      { id: 'st-b4', left: '73%', top: 0.91, size: 4.5, speed: 'slow', opacity: 0.46 },
+      { id: 'st-b5', left: '95%', top: 0.52, size: 10, kind: 'star', speed: 'fast', opacity: 0.44 },
     ],
     front: [
-      { id: 'st-f1', left: '16%', size: 12, kind: 'star', speed: 'mid', phase: 0.31, sway: 9, opacity: 0.64, spin: 180, direction: 'up' },
-      { id: 'st-f2', left: '58%', size: 5, kind: 'dot', speed: 'fast', phase: 0.72, sway: -9, opacity: 0.62, direction: 'up' },
-      { id: 'st-f3', left: '82%', size: 4.5, kind: 'dot', speed: 'mid', phase: 0.24, sway: 8, opacity: 0.58, direction: 'up' },
+      { id: 'st-f1', left: '48%', top: 0.62, size: 12, kind: 'star', speed: 'fast', opacity: 0.64 },
+      { id: 'st-f2', left: '26%', top: 0.76, size: 4, speed: 'mid', opacity: 0.54 },
+      { id: 'st-f3', left: '73%', top: 0.38, size: 4, speed: 'mid', opacity: 0.58 },
     ],
     heroBack: [
-      { id: 'st-hb1', left: '18%', size: 3.5, kind: 'dot', speed: 'slow', phase: 0.28, sway: 6, opacity: 0.45, direction: 'up' },
-      { id: 'st-hb2', left: '56%', size: 10, kind: 'star', speed: 'mid', phase: 0.66, sway: -5, opacity: 0.42, spin: 180, direction: 'up' },
-      { id: 'st-hb3', left: '84%', size: 4, kind: 'dot', speed: 'slow', phase: 0.42, sway: 6, opacity: 0.46, direction: 'up' },
+      { id: 'st-hb1', left: '6%', top: 0.82, size: 3.5, speed: 'slow', opacity: 0.45 },
+      { id: 'st-hb2', left: '56%', top: 0.04, size: 10, kind: 'star', speed: 'mid', opacity: 0.42 },
+      { id: 'st-hb3', left: '84%', top: 0.85, size: 4, speed: 'slow', opacity: 0.46 },
     ],
     heroFront: [
-      { id: 'st-hf1', left: '36%', size: 4.5, kind: 'dot', speed: 'mid', phase: 0.52, sway: 7, opacity: 0.55, direction: 'up' },
-      { id: 'st-hf2', left: '76%', size: 11, kind: 'star', speed: 'fast', phase: 0.22, sway: -6, opacity: 0.58, spin: -180, direction: 'up' },
+      { id: 'st-hf1', left: '32%', top: 0.18, size: 4.5, speed: 'mid', opacity: 0.55 },
+      { id: 'st-hf2', left: '94%', top: 0.62, size: 11, kind: 'star', speed: 'fast', opacity: 0.58 },
     ],
   },
   craft: {
     back: [
-      { id: 'cr-b1', left: '11%', size: 8, kind: 'plus', speed: 'slow', phase: 0.24, sway: 6, opacity: 0.42, spin: 90, direction: 'up' },
-      { id: 'cr-b2', left: '32%', size: 6, kind: 'ring', speed: 'mid', phase: 0.68, sway: -6, opacity: 0.4, direction: 'up' },
-      { id: 'cr-b3', left: '54%', size: 3.5, kind: 'dot', speed: 'slow', phase: 0.4, sway: 7, opacity: 0.46, direction: 'up' },
-      { id: 'cr-b4', left: '74%', size: 8, kind: 'plus', speed: 'mid', phase: 0.8, sway: -7, opacity: 0.38, spin: -90, direction: 'up' },
-      { id: 'cr-b5', left: '90%', size: 6.5, kind: 'ring', speed: 'slow', phase: 0.32, sway: 5, opacity: 0.36, direction: 'up' },
+      { id: 'cr-b1', left: '7%', top: 0.31, size: 8, kind: 'plus', speed: 'mid', opacity: 0.5 },
+      { id: 'cr-b2', left: '32%', top: 0.12, size: 6, kind: 'ring', speed: 'fast', opacity: 0.35 },
+      { id: 'cr-b3', left: '54%', top: 0.38, size: 3.5, speed: 'slow', opacity: 0.46 },
+      { id: 'cr-b4', left: '74%', top: 0.72, size: 8, kind: 'plus', speed: 'mid', opacity: 0.48 },
+      { id: 'cr-b5', left: '94%', top: 0.38, size: 6.5, kind: 'ring', speed: 'slow', opacity: 0.46 },
     ],
     front: [
-      { id: 'cr-f1', left: '20%', size: 9, kind: 'plus', speed: 'mid', phase: 0.52, sway: 8, opacity: 0.58, spin: 90, direction: 'up' },
-      { id: 'cr-f2', left: '63%', size: 7, kind: 'ring', speed: 'fast', phase: 0.22, sway: -8, opacity: 0.54, direction: 'up' },
-      { id: 'cr-f3', left: '84%', size: 4.5, kind: 'dot', speed: 'mid', phase: 0.74, sway: 7, opacity: 0.62, direction: 'up' },
+      { id: 'cr-f1', left: '24%', top: 0.56, size: 9, kind: 'plus', speed: 'slow', opacity: 0.56 },
+      { id: 'cr-f2', left: '49%', top: 0.68, size: 7, kind: 'ring', speed: 'fast', opacity: 0.54 },
+      { id: 'cr-f3', left: '74%', top: 0.48, size: 4, speed: 'mid', opacity: 0.52 },
     ],
     heroBack: [
-      { id: 'cr-hb1', left: '22%', size: 8, kind: 'plus', speed: 'slow', phase: 0.3, sway: 5, opacity: 0.38, spin: 90, direction: 'up' },
-      { id: 'cr-hb2', left: '62%', size: 6, kind: 'ring', speed: 'mid', phase: 0.7, sway: -5, opacity: 0.36, direction: 'up' },
-      { id: 'cr-hb3', left: '86%', size: 3.5, kind: 'dot', speed: 'slow', phase: 0.48, sway: 5, opacity: 0.42, direction: 'up' },
+      { id: 'cr-hb1', left: '4%', top: 0.1, size: 8, kind: 'plus', speed: 'slow', opacity: 0.38 },
+      { id: 'cr-hb2', left: '62%', top: 0.08, size: 6, kind: 'ring', speed: 'mid', opacity: 0.36 },
+      { id: 'cr-hb3', left: '86%', top: 0.85, size: 3.5, speed: 'slow', opacity: 0.42 },
     ],
     heroFront: [
-      { id: 'cr-hf1', left: '42%', size: 4, kind: 'dot', speed: 'mid', phase: 0.6, sway: 6, opacity: 0.52, direction: 'up' },
-      { id: 'cr-hf2', left: '78%', size: 8, kind: 'plus', speed: 'fast', phase: 0.25, sway: -6, opacity: 0.52, spin: -90, direction: 'up' },
+      { id: 'cr-hf1', left: '32%', top: 0.75, size: 4, speed: 'mid', opacity: 0.52 },
+      { id: 'cr-hf2', left: '95%', top: 0.66, size: 8, kind: 'plus', speed: 'fast', opacity: 0.52 },
     ],
   },
   worlds: {
     back: [
-      { id: 'wo-b1', left: '8%', size: 9, kind: 'petal', speed: 'slow', phase: 0.22, sway: 12, opacity: 0.58, spin: 240 },
-      { id: 'wo-b2', left: '24%', size: 4, kind: 'dot', speed: 'mid', phase: 0.64, sway: -9, opacity: 0.52, direction: 'up' },
-      { id: 'wo-b3', left: '42%', size: 8.5, kind: 'petal', speed: 'slow', phase: 0.36, sway: 13, opacity: 0.54, spin: -220 },
-      { id: 'wo-b4', left: '60%', size: 4.5, kind: 'dot', speed: 'mid', phase: 0.78, sway: -10, opacity: 0.5, direction: 'up' },
-      { id: 'wo-b5', left: '76%', size: 9.5, kind: 'petal', speed: 'slow', phase: 0.5, sway: 11, opacity: 0.56, spin: 260 },
-      { id: 'wo-b6', left: '91%', size: 3.5, kind: 'dot', speed: 'mid', phase: 0.28, sway: -8, opacity: 0.48, direction: 'up' },
+      { id: 'wo-b1', left: '8%', size: 8, kind: 'petal', speed: 'slow', phase: 0.22, sway: 16, opacity: 0.52, spin: 240 },
+      { id: 'wo-b2', left: '24%', top: 0.68, size: 4, speed: 'mid', opacity: 0.6 },
+      { id: 'wo-b3', left: '40%', size: 8.5, kind: 'petal', speed: 'slow', phase: 0.56, sway: -18, opacity: 0.54, spin: -220 },
+      { id: 'wo-b4', left: '60%', top: 0.16, size: 4, speed: 'fast', opacity: 0.56 },
+      { id: 'wo-b5', left: '79%', size: 9.5, kind: 'petal', speed: 'slow', phase: 0.8, sway: 16, opacity: 0.54, spin: 260 },
     ],
     front: [
-      { id: 'wo-f1', left: '15%', size: 10.5, kind: 'petal', speed: 'mid', phase: 0.44, sway: 15, opacity: 0.8, spin: 300 },
-      { id: 'wo-f2', left: '49%', size: 5, kind: 'dot', speed: 'fast', phase: 0.2, sway: -11, opacity: 0.72, direction: 'up' },
-      { id: 'wo-f3', left: '69%', size: 10, kind: 'petal', speed: 'mid', phase: 0.72, sway: 14, opacity: 0.76, spin: -280 },
-      { id: 'wo-f4', left: '86%', size: 9.5, kind: 'petal', speed: 'fast', phase: 0.32, sway: -12, opacity: 0.72, spin: 260 },
+      { id: 'wo-f1', left: '24%', size: 9, kind: 'petal', speed: 'mid', phase: 0.44, sway: 10, opacity: 0.68, spin: 300 },
+      { id: 'wo-f2', left: '49%', top: 0.52, size: 4, speed: 'fast', opacity: 0.7 },
+      { id: 'wo-f3', left: '72%', size: 10, kind: 'petal', speed: 'mid', phase: 0.2, sway: -12, opacity: 0.74, spin: -280 },
     ],
     heroBack: [
       { id: 'wo-hb1', left: '16%', size: 8.5, kind: 'petal', speed: 'slow', phase: 0.26, sway: 10, opacity: 0.54, spin: 220 },
-      { id: 'wo-hb2', left: '54%', size: 4, kind: 'dot', speed: 'mid', phase: 0.68, sway: -8, opacity: 0.48, direction: 'up' },
+      { id: 'wo-hb2', left: '54%', top: 0.07, size: 4, speed: 'mid', opacity: 0.48 },
       { id: 'wo-hb3', left: '84%', size: 9, kind: 'petal', speed: 'slow', phase: 0.46, sway: 10, opacity: 0.52, spin: -220 },
     ],
     heroFront: [
-      { id: 'wo-hf1', left: '34%', size: 9.5, kind: 'petal', speed: 'mid', phase: 0.58, sway: 12, opacity: 0.7, spin: 260 },
-      { id: 'wo-hf2', left: '74%', size: 4.5, kind: 'dot', speed: 'fast', phase: 0.22, sway: -8, opacity: 0.62, direction: 'up' },
+      { id: 'wo-hf1', left: '92%', size: 9.5, kind: 'petal', speed: 'mid', phase: 0.58, sway: 12, opacity: 0.7, spin: 260 },
+      { id: 'wo-hf2', left: '30%', top: 0.78, size: 4, speed: 'fast', opacity: 0.62 },
     ],
   },
   art: {
     back: [
-      { id: 'ar-b1', left: '10%', size: 7, kind: 'diamond', speed: 'slow', phase: 0.2, sway: 9, opacity: 0.5, spin: 180, tone: 'primary' },
-      { id: 'ar-b2', left: '28%', size: 4, kind: 'dot', speed: 'mid', phase: 0.58, sway: -8, opacity: 0.48, direction: 'up', tone: 'secondary' },
-      { id: 'ar-b3', left: '47%', size: 8, kind: 'diamond', speed: 'slow', phase: 0.76, sway: 10, opacity: 0.46, spin: -180, tone: 'secondary' },
-      { id: 'ar-b4', left: '68%', size: 4.5, kind: 'dot', speed: 'mid', phase: 0.34, sway: -7, opacity: 0.5, direction: 'up', tone: 'primary' },
-      { id: 'ar-b5', left: '87%', size: 7.5, kind: 'diamond', speed: 'slow', phase: 0.5, sway: 8, opacity: 0.48, spin: 180, tone: 'tertiary' },
+      { id: 'ar-b1', left: '8%', top: 0.35, size: 7, kind: 'diamond', speed: 'slow', opacity: 0.5 },
+      { id: 'ar-b2', left: '28%', top: 0.07, size: 4, speed: 'mid', opacity: 0.48, tone: 'secondary' },
+      { id: 'ar-b3', left: '47%', top: 0.3, size: 8, kind: 'diamond', speed: 'mid', opacity: 0.46, tone: 'secondary' },
+      { id: 'ar-b4', left: '68%', top: 0.85, size: 4.5, speed: 'fast', opacity: 0.5 },
+      { id: 'ar-b5', left: '94%', top: 0.7, size: 7.5, kind: 'diamond', speed: 'slow', opacity: 0.48, tone: 'tertiary' },
     ],
     front: [
-      { id: 'ar-f1', left: '19%', size: 8.5, kind: 'diamond', speed: 'mid', phase: 0.42, sway: 12, opacity: 0.72, spin: 240, tone: 'primary' },
-      { id: 'ar-f2', left: '56%', size: 5, kind: 'dot', speed: 'fast', phase: 0.24, sway: -10, opacity: 0.66, direction: 'up', tone: 'secondary' },
-      { id: 'ar-f3', left: '80%', size: 8, kind: 'diamond', speed: 'mid', phase: 0.68, sway: 11, opacity: 0.68, spin: -240, tone: 'tertiary' },
+      { id: 'ar-f1', left: '24%', top: 0.63, size: 8.5, kind: 'diamond', speed: 'mid', opacity: 0.62 },
+      { id: 'ar-f2', left: '49%', top: 0.48, size: 5, speed: 'fast', opacity: 0.58, tone: 'secondary' },
+      { id: 'ar-f3', left: '73%', top: 0.58, size: 8, kind: 'diamond', speed: 'slow', opacity: 0.58, tone: 'tertiary' },
     ],
     heroBack: [
-      { id: 'ar-hb1', left: '20%', size: 7, kind: 'diamond', speed: 'slow', phase: 0.28, sway: 8, opacity: 0.48, spin: 180, tone: 'primary' },
-      { id: 'ar-hb2', left: '58%', size: 4, kind: 'dot', speed: 'mid', phase: 0.66, sway: -7, opacity: 0.46, direction: 'up', tone: 'secondary' },
-      { id: 'ar-hb3', left: '84%', size: 7.5, kind: 'diamond', speed: 'slow', phase: 0.44, sway: 8, opacity: 0.46, spin: -180, tone: 'tertiary' },
+      { id: 'ar-hb1', left: '6%', top: 0.8, size: 7, kind: 'diamond', speed: 'slow', opacity: 0.48 },
+      { id: 'ar-hb2', left: '58%', top: 0.08, size: 4, speed: 'mid', opacity: 0.46, tone: 'secondary' },
+      { id: 'ar-hb3', left: '86%', top: 0.72, size: 7.5, kind: 'diamond', speed: 'slow', opacity: 0.46, tone: 'tertiary' },
     ],
     heroFront: [
-      { id: 'ar-hf1', left: '38%', size: 8, kind: 'diamond', speed: 'mid', phase: 0.54, sway: 10, opacity: 0.64, spin: 220, tone: 'primary' },
-      { id: 'ar-hf2', left: '76%', size: 4.5, kind: 'dot', speed: 'fast', phase: 0.2, sway: -7, opacity: 0.58, direction: 'up', tone: 'secondary' },
+      { id: 'ar-hf1', left: '31%', top: 0.3, size: 8, kind: 'diamond', speed: 'mid', opacity: 0.5 },
+      { id: 'ar-hf2', left: '95%', top: 0.83, size: 4.5, speed: 'fast', opacity: 0.58, tone: 'secondary' },
+    ],
+  },
+  glass: {
+    back: [
+      { id: 'gl-b1', left: '2%', top: 0.3, size: 7, kind: 'ring', speed: 'slow', opacity: 0.46 },
+      { id: 'gl-b2', left: '48%', top: 0.05, size: 4, speed: 'mid', opacity: 0.56 },
+      { id: 'gl-b3', left: '96%', top: 0.58, size: 13, kind: 'ring', speed: 'mid', opacity: 0.52 },
+      { id: 'gl-b4', left: '4%', top: 0.94, size: 16, kind: 'ring', speed: 'fast', opacity: 0.35 },
+      { id: 'gl-b5', left: '74%', top: 0.9, size: 6, speed: 'mid', opacity: 0.48 },
+    ],
+    front: [
+      { id: 'gl-f1', left: '23%', top: 0.56, size: 6, kind: 'ring', speed: 'mid', opacity: 0.54 },
+      { id: 'gl-f2', left: '49%', top: 0.65, size: 4, speed: 'fast', opacity: 0.68 },
+      { id: 'gl-f3', left: '96%', top: 0.54, size: 4, speed: 'slow', opacity: 0.75 },
+    ],
+    heroBack: [
+      { id: 'gl-hb', left: '66%', top: 0.12, size: 12, kind: 'ring', speed: 'mid', opacity: 0.6 },
+    ],
+    heroFront: [
+      { id: 'gl-hf', left: '92%', top: 0.78, size: 9, kind: 'ring', speed: 'fast', opacity: 0.7 },
+    ],
+  },
+  gems: {
+    back: [
+      { id: 'ge-b1', left: '3%', top: 0.17, size: 4, speed: 'mid', opacity: 0.55 },
+      { id: 'ge-b2', left: '43%', top: 0.035, size: 8, kind: 'star', speed: 'fast', opacity: 0.75 },
+      { id: 'ge-b3', left: '57%', top: 0.18, size: 6, kind: 'diamond', speed: 'slow', tone: 'secondary', opacity: 0.52 },
+      { id: 'ge-b4', left: '2%', top: 0.68, size: 9, kind: 'star', speed: 'fast', tone: 'tertiary', opacity: 0.7 },
+      { id: 'ge-b5', left: '96%', top: 0.56, size: 5, kind: 'diamond', speed: 'mid', opacity: 0.62 },
+      { id: 'ge-b6', left: '58%', top: 0.94, size: 4, speed: 'slow', opacity: 0.68 },
+    ],
+    front: [
+      { id: 'ge-f1', left: '24%', top: 0.31, size: 10, kind: 'star', speed: 'fast', opacity: 0.78 },
+      { id: 'ge-f2', left: '49%', top: 0.61, size: 9, kind: 'star', speed: 'slow', tone: 'tertiary', opacity: 0.85 },
+      { id: 'ge-f3', left: '73%', top: 0.78, size: 8, kind: 'star', speed: 'mid', tone: 'secondary', opacity: 0.76 },
+    ],
+    heroBack: [
+      { id: 'ge-hb1', left: '5%', top: 0.74, size: 6, kind: 'diamond', speed: 'slow', opacity: 0.48 },
+      { id: 'ge-hb2', left: '66%', top: 0.05, size: 8, kind: 'star', speed: 'fast', opacity: 0.66 },
+      { id: 'ge-hb3', left: '91%', top: 0.8, size: 4, speed: 'mid', opacity: 0.58 },
+    ],
+    heroFront: [
+      { id: 'ge-hf1', left: '26%', top: 0.12, size: 10, kind: 'star', speed: 'mid', opacity: 0.8 },
+      { id: 'ge-hf2', left: '94%', top: 0.61, size: 8, kind: 'star', speed: 'fast', tone: 'tertiary', opacity: 0.68 },
     ],
   },
   winter: {
@@ -178,6 +208,7 @@ const PACK_PARTICLES = Object.freeze({
 });
 
 const PACK_HEADER_ICONS = Object.freeze({
+  glass: Drop,
   standard: Planet,
   craft: CompassTool,
   worlds: FlowerLotus,
@@ -191,6 +222,71 @@ export function getPackHeaderIcon(packId) {
 
 export function getPackTheme(packId, isDark) {
   switch (packId) {
+    case 'glass':
+      return {
+        fallback: isDark ? '#0A243A' : '#DBF5FF',
+        gradient: isDark ? ['#102840', '#0B3443', '#182344'] : ['#D7F9F4', '#DCF3FF', '#E6E4FF'],
+        aurora: isDark ? ['#16DEF43D', '#358AD833', '#836AEE1A', '#10284000']
+          : ['#FFFFFFED', '#FFFFFF80', '#9DEFF838', '#DAF2FF00'],
+        border: isDark ? '#86E7FF77' : '#79B8D7AA',
+        divider: isDark ? '#C0F6FF40' : '#1E597D34',
+        title: isDark ? '#F0FEFF' : '#103652',
+        subtitle: isDark ? '#C1ECFD' : '#34546D',
+        badgeBg: isDark ? '#BEEFFF1C' : '#FFFFFF8C',
+        badgeBorder: isDark ? '#C0F6FF66' : '#5C95AD80',
+        badgeText: isDark ? '#DCF9FF' : '#165473',
+        accent: isDark ? '#87E6F6' : '#126185',
+        textOnAccent: isDark ? '#0D2C3D' : '#FFFFFF',
+        label: isDark ? '#FFFFFF' : '#0D2947',
+        mutedLabel: isDark ? '#DCF6FF' : '#224461',
+        ringBorderBg: isDark ? '#143647' : '#DEF5FF',
+        particlePrimary: isDark ? '#A3EFFD' : '#3485AC',
+        particleSecondary: isDark ? '#FCF8FF' : '#56AFBC',
+        waveHighlight: isDark ? '#CAFCFF24' : '#FFFFFF9C',
+      };
+    case 'gems':
+      return isDark
+        ? {
+          fallback: '#14142D',
+          gradient: ['#24204B', '#11152F', '#0D2234'],
+          aurora: ['#9167FA40', '#9048C51C', '#3E66FF00', '#24204B00'],
+          border: '#A6A1FF66',
+          divider: '#BBBDFF36',
+          title: '#FCF9FF',
+          subtitle: '#CCC9EF',
+          badgeBg: '#CAB7FF22',
+          badgeBorder: '#CDBEFF5C',
+          badgeText: '#F0E8FF',
+          accent: '#C5B6FF',
+          textOnAccent: '#1E1746',
+          label: '#FFFFFF',
+          mutedLabel: '#DDDFFB',
+          ringBorderBg: '#191933',
+          particlePrimary: '#FFE6A7',
+          particleSecondary: '#A2FAFF',
+          particleTertiary: '#E4BCFF',
+        }
+        : {
+          fallback: '#EFEDFF',
+          gradient: ['#F5EAFF', '#F0F2FF', '#D9F5FC'],
+          aurora: ['#FFFFFFDF', '#FFC2E732', '#CBB7FF15', '#BED2FF00'],
+          border: '#8373CA5C',
+          divider: '#624DB630',
+          title: '#271D53',
+          subtitle: '#51477B',
+          badgeBg: '#FFFFFF80',
+          badgeBorder: '#6751AF40',
+          badgeText: '#574299',
+          accent: '#5542A4',
+          textOnAccent: '#FFFFFF',
+          label: '#261C52',
+          mutedLabel: '#473D70',
+          ringBorderBg: '#EEEFFF',
+          particlePrimary: '#8852CA',
+          particleSecondary: '#208EA6',
+          particleTertiary: '#B34F90',
+        };
+
     // Pure neutral obsidian & satin silver — zero purple/blue neon tint.
     case 'standard':
       return isDark
@@ -470,11 +566,9 @@ export function getPackTheme(packId, isDark) {
 const resolveParticleColor = (particle, palette) => {
   if (particle.tone === 'secondary') return palette.particleSecondary;
   if (particle.tone === 'tertiary') return palette.particleTertiary;
-  if (particle.kind === 'crystal') return palette.snowCrystal || palette.particleSecondary;
-  if (particle.kind === 'petal') return palette.particlePrimary;
-  return particle.direction === 'up' && particle.kind === 'dot'
-    ? palette.particleSecondary
-    : palette.particlePrimary;
+  if (particle.kind === 'crystal') return palette.snowCrystal;
+  if (!particle.kind && particle.top != null) return palette.particleSecondary;
+  return palette.particlePrimary;
 };
 
 const AmbientParticle = React.memo(function AmbientParticle({
@@ -485,76 +579,86 @@ const AmbientParticle = React.memo(function AmbientParticle({
   isDark,
 }) {
   const animatedStyle = useMemo(() => {
-    const upward = particle.direction === 'up';
-    const topY = -18;
-    const bottomY = travelHeight + 18;
-    const fromY = upward ? bottomY : topY;
-    const toY = upward ? topY : bottomY;
-    const startY = fromY + particle.phase * (toY - fromY);
-    const wrap = 1 - particle.phase;
-
-    const translateY = clock.interpolate({
-      inputRange: [0, wrap - 0.002, wrap + 0.002, 1],
-      outputRange: [startY, toY, fromY, startY],
-    });
-    const translateX = clock.interpolate({
-      inputRange: [0, 0.25, 0.5, 0.75, 1],
-      outputRange: [0, particle.sway, 0, -particle.sway, 0],
-    });
-    const opacity = clock.interpolate({
-      inputRange: [0, wrap - 0.12, wrap - 0.01, wrap + 0.01, wrap + 0.12, 1],
-      outputRange: [particle.opacity, particle.opacity, 0, 0, particle.opacity, particle.opacity],
-    });
-
-    const transform = [{ translateX }, { translateY }];
-    if (particle.spin) {
-      transform.push({
-        rotate: clock.interpolate({
-          inputRange: [0, 1],
-          outputRange: ['0deg', `${particle.spin}deg`],
-        }),
-      });
-    } else if (particle.kind === 'diamond') {
-      transform.push({ rotate: '45deg' });
+    const { kind, top, phase, sway, spin, opacity } = particle;
+    if (top != null) {
+      const pulse = t => Math.sin(t + top * 2 * Math.PI);
+      const style = {
+        top: top * travelHeight,
+        opacity: cycle(clock, t => opacity * (0.62 + 0.38 * pulse(t))),
+      };
+      if (kind === 'diamond') {
+        style.transform = [
+          { translateY: cycle(clock, t => 5 * pulse(t)) },
+          { rotate: cycle(clock, t => `${45 + 40 * pulse(t)}deg`) },
+        ];
+      } else if (kind) {
+        style.transform = [{ scale: cycle(clock, t => 0.95 + 0.24 * pulse(t)) }];
+      }
+      return style;
     }
 
-    return { opacity, transform };
+    // Reset both height and angle while invisible, never at a visible clock boundary.
+    const wrap = 1 - phase;
+    const inputRange = [0, wrap - 0.002, wrap + 0.002, 1];
+    const fall = [phase, 1, 0, phase];
+    const translateY = clock.interpolate({
+      inputRange,
+      outputRange: fall.map(progress => progress * (travelHeight + 24) - 12),
+    });
+    const translateX = cycle(clock, t => sway * Math.sin(t + phase * 2 * Math.PI));
+    const transform = [{ translateX }, { translateY }];
+    if (spin) {
+      transform.push({
+        rotate: clock.interpolate({
+          inputRange,
+          outputRange: fall.map(progress => `${progress * spin}deg`),
+        }),
+      });
+    }
+
+    return {
+      transform,
+      opacity: clock.interpolate({
+        inputRange: [0, wrap - 0.12, wrap - 0.01, wrap + 0.01, wrap + 0.12, 1],
+        outputRange: [opacity, opacity, 0, 0, opacity, opacity],
+      }),
+    };
   }, [clock, particle, travelHeight]);
 
   const color = resolveParticleColor(particle, palette);
 
   if (particle.kind === 'crystal') {
     return (
-      <Animated.View pointerEvents="none" style={[styles.particleAnchor, { left: particle.left }, animatedStyle]}>
+      <AmbientView pointerEvents="none" style={[styles.particleAnchor, { left: particle.left }, animatedStyle]}>
         <Snowflake size={particle.size} color={color} weight="bold" />
-      </Animated.View>
+      </AmbientView>
     );
   }
 
   if (particle.kind === 'star') {
     return (
-      <Animated.View pointerEvents="none" style={[styles.particleAnchor, { left: particle.left }, animatedStyle]}>
+      <AmbientView pointerEvents="none" style={[styles.particleAnchor, { left: particle.left }, animatedStyle]}>
         <StarFour size={particle.size} color={color} weight="fill" />
-      </Animated.View>
+      </AmbientView>
     );
   }
 
   if (particle.kind === 'plus') {
     const arm = particle.size;
     return (
-      <Animated.View
+      <AmbientView
         pointerEvents="none"
         style={[styles.particleAnchor, styles.plusBox, { left: particle.left, width: arm, height: arm }, animatedStyle]}
       >
         <View style={[styles.plusH, { width: arm, backgroundColor: color }]} />
         <View style={[styles.plusV, { height: arm, backgroundColor: color }]} />
-      </Animated.View>
+      </AmbientView>
     );
   }
 
   if (particle.kind === 'ring') {
     return (
-      <Animated.View
+      <AmbientView
         pointerEvents="none"
         style={[
           styles.particleAnchor,
@@ -576,7 +680,7 @@ const AmbientParticle = React.memo(function AmbientParticle({
     const w = particle.size;
     const h = Math.round(particle.size * 0.62 * 10) / 10;
     return (
-      <Animated.View
+      <AmbientView
         pointerEvents="none"
         style={[
           styles.particleAnchor,
@@ -598,7 +702,7 @@ const AmbientParticle = React.memo(function AmbientParticle({
 
   if (particle.kind === 'diamond') {
     return (
-      <Animated.View
+      <AmbientView
         pointerEvents="none"
         style={[
           styles.particleAnchor,
@@ -616,7 +720,7 @@ const AmbientParticle = React.memo(function AmbientParticle({
   }
 
   return (
-    <Animated.View
+    <AmbientView
       pointerEvents="none"
       style={[
         styles.particleAnchor,
@@ -644,6 +748,8 @@ export const AmbientParticleLayer = React.memo(function AmbientParticleLayer({
   style,
   testID,
 }) {
+  if (!clocks) return null;
+
   return (
     <View
       testID={testID}
@@ -669,6 +775,7 @@ export const AmbientParticleLayer = React.memo(function AmbientParticleLayer({
 
 const PackVectorScenery = React.memo(function PackVectorScenery({
   packId,
+  decorationColor,
   width,
   height,
   palette,
@@ -679,92 +786,97 @@ const PackVectorScenery = React.memo(function PackVectorScenery({
   const h = Math.max(compact ? 110 : 180, height);
 
   const motion = useMemo(() => {
-    if (!clocks) return null;
-    const slow = clocks.slow;
-    const mid = clocks.mid;
-    return {
-      spinCW: {
-        transform: [{
-          rotate: slow.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] }),
-        }],
-      },
-      spinCCW: {
-        transform: [{
-          rotate: slow.interpolate({ inputRange: [0, 1], outputRange: ['360deg', '0deg'] }),
-        }],
-      },
-      compassSweep: {
-        transform: [{
-          rotate: slow.interpolate({
-            inputRange: [0, 0.25, 0.5, 0.75, 1],
-            outputRange: ['-14deg', '16deg', '-6deg', '10deg', '-14deg'],
-          }),
-        }],
-      },
-      branchSway: {
-        transform: [
-          {
-            rotate: mid.interpolate({
-              inputRange: [0, 0.24, 0.52, 0.78, 1],
-              outputRange: ['0deg', '-6deg', '2deg', '-3.8deg', '0deg'],
-            }),
-          },
-          {
-            translateY: mid.interpolate({
-              inputRange: [0, 0.24, 0.52, 0.78, 1],
-              outputRange: [0, 2.4, -1, 1.4, 0],
-            }),
-          },
-        ],
-      },
-      mistDrift: {
-        transform: [{
-          translateX: slow.interpolate({
-            inputRange: [0, 0.5, 1],
-            outputRange: [-6, 6, -6],
-          }),
-        }],
-      },
-      prismShimmer: {
-        opacity: slow.interpolate({
-          inputRange: [0, 0.5, 1],
-          outputRange: [0.76, 1, 0.76],
-        }),
-        transform: [
-          {
-            rotate: slow.interpolate({
-              inputRange: [0, 0.5, 1],
-              outputRange: ['-3.2deg', '3.2deg', '-3.2deg'],
-            }),
-          },
-          {
-            scale: slow.interpolate({
-              inputRange: [0, 0.5, 1],
-              outputRange: [0.97, 1.04, 0.97],
-            }),
-          },
-        ],
-      },
-      shardPulse: {
-        opacity: mid.interpolate({
-          inputRange: [0, 0.5, 1],
-          outputRange: [0.72, 1, 0.72],
-        }),
-        transform: [{
-          translateY: mid.interpolate({
-            inputRange: [0, 0.5, 1],
-            outputRange: [2, -2, 2],
-          }),
-        }],
-      },
-    };
-  }, [clocks]);
+    const { slow, mid } = clocks;
+    if (packId === 'glass') {
+      return {
+        swell: { transform: [
+          { translateX: cycle(slow, t => w * 0.16 * Math.sin(t)) },
+          { translateY: cycle(mid, t => h * 0.065 * Math.cos(t)) },
+        ] },
+        ripple: { transform: [
+          { translateX: cycle(mid, t => -w * 0.15 * Math.sin(t)) },
+          { translateY: cycle(slow, t => h * 0.05 * Math.sin(t)) },
+        ] },
+      };
+    }
+    if (packId === 'standard') {
+      return {
+        spinCW: { transform: [{ rotate: slow.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] }) }] },
+        spinCCW: { transform: [{ rotate: mid.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '-360deg'] }) }] },
+      };
+    }
+    if (packId === 'craft') {
+      return {
+        compassSweep: {
+          transform: [{ rotate: cycle(mid, t => `${32 * Math.sin(t) + 8 * Math.sin(2 * t)}deg`) }],
+        },
+      };
+    }
+    if (packId === 'worlds') {
+      return {
+        branchSway: {
+          transform: [{ rotate: cycle(mid, t => `${3.8 * Math.sin(t) + 1.4 * Math.sin(2 * t + 0.5)}deg`) }],
+        },
+      };
+    }
+    if (packId === 'art') {
+      return {
+        prismShimmer: {
+          transform: [{ rotate: cycle(mid, t => `${15 + 22 * Math.sin(t)}deg`) }],
+        },
+        facets: {
+          opacity: cycle(mid, t => 0.78 + 0.22 * Math.cos(t)),
+          transform: [
+            { rotate: cycle(mid, t => `${15 - 22 * Math.sin(t)}deg`) },
+            { scale: cycle(mid, t => 0.92 + 0.12 * Math.sin(t)) },
+          ],
+        },
+      };
+    }
+    return null;
+  }, [clocks, packId, w, h]);
+
+  if (packId === 'glass') {
+    const id = compact ? 'hero-current' : 'glass-current';
+    const frame = { width: w * 1.4, height: h, viewBox: '0 0 504 300', preserveAspectRatio: 'none' };
+    const anchor = { position: 'absolute', left: -w * 0.2, opacity: compact ? 0.48 : 1 };
+    return (
+      <>
+        <AmbientView testID={id} style={[anchor, motion.swell]}>
+          <Svg {...frame}>
+            <Defs>
+              <SvgGradient id={id + '-ribbon'} x1={0} y1={0} x2={1} y2={0}>
+                <Stop offset={0} stopColor="#51FFEE" stopOpacity={0.34} />
+                <Stop offset={0.35} stopColor={decorationColor} stopOpacity={0.16} />
+                <Stop offset={0.65} stopColor={decorationColor} stopOpacity={0.1} />
+                <Stop offset={1} stopColor={decorationColor} stopOpacity={0.35} />
+              </SvgGradient>
+            </Defs>
+            <Path d="M0 54C156 250 280 8 504 38V128C282 1 159 299 0 131Z" fill={`url(#${id}-ribbon)`} />
+            <Path d="M0 54C156 250 280 8 504 38C270 18 153 260 0 54Z" fill={palette.waveHighlight} />
+          </Svg>
+        </AmbientView>
+        <AmbientView style={[anchor, motion.ripple]}>
+          <Svg {...frame}>
+            <Defs>
+              <SvgGradient id={id + '-tide'} x1={0} y1={1} x2={1} y2={0}>
+                <Stop offset={0} stopColor={decorationColor} stopOpacity={0.24} />
+                <Stop offset={0.56} stopColor="#94F8FA" stopOpacity={0.06} />
+                <Stop offset={1} stopColor="#60E8F6" stopOpacity={0.32} />
+              </SvgGradient>
+            </Defs>
+            <Path d="M0 260C159 105 286 307 504 84C309 348 178 123 0 285Z" fill={`url(#${id}-tide)`} />
+            <Path d="M0 260C159 105 286 307 504 84C287 316 157 105 0 260Z" fill={palette.waveHighlight} />
+          </Svg>
+        </AmbientView>
+      </>
+    );
+  }
 
   if (packId === 'standard') {
-    const cx = w - 18;
     const cy = 14;
-    const outerR = compact ? 84 : 112;
-    const innerR = compact ? 58 : 78;
+    const outerR = compact ? 72 : 94;
+    const innerR = compact ? 44 : 58;
     const outerBox = outerR * 2 + 16;
     const innerBox = innerR * 2 + 16;
     const oc = outerBox / 2;
@@ -781,19 +893,18 @@ const PackVectorScenery = React.memo(function PackVectorScenery({
           />
         </Svg>
 
-        {/* Slowly rotating outer dashed orbit + orbiting satellite */}
-        <Animated.View
+        <AmbientView
           testID="scenery-orbit-standard"
           pointerEvents="none"
           style={[
             styles.sceneryAnchor,
             {
-              left: cx - oc,
+              right: 18 - oc,
               top: cy - oc,
               width: outerBox,
               height: outerBox,
             },
-            motion?.spinCW,
+            motion.spinCW,
           ]}
         >
           <Svg width={outerBox} height={outerBox} viewBox={`0 0 ${outerBox} ${outerBox}`}>
@@ -806,30 +917,45 @@ const PackVectorScenery = React.memo(function PackVectorScenery({
               strokeWidth={0.95}
               strokeDasharray="4 6"
             />
-            <Circle cx={oc - outerR * 0.78} cy={oc + outerR * 0.62} r={3.2} fill={palette.sceneryAccent} />
-            <Circle cx={oc + outerR * 0.62} cy={oc - outerR * 0.78} r={2} fill={palette.particlePrimary} opacity={0.65} />
+            {[0, 90, 180, 270].map(angle => (
+              <G key={angle} transform={`rotate(${angle + 36} ${oc} ${oc})`}>
+                <Circle cx={oc} cy={oc + outerR} r={6.5} fill={palette.particlePrimary} opacity={0.12} />
+                <Circle cx={oc} cy={oc + outerR} r={3} fill={palette.particlePrimary} opacity={0.75} />
+                <Circle cx={oc + 9} cy={oc + outerR - 0.5} r={1.5} fill={palette.particlePrimary} opacity={0.46} />
+                <Circle cx={oc + 15} cy={oc + outerR - 1.3} r={1} fill={palette.particlePrimary} opacity={0.26} />
+              </G>
+            ))}
           </Svg>
-        </Animated.View>
+        </AmbientView>
 
-        {/* Counter-rotating inner orbital ring + small moon */}
-        <Animated.View
+        <AmbientView
           pointerEvents="none"
           style={[
             styles.sceneryAnchor,
             {
-              left: cx - ic,
+              right: 18 - ic,
               top: cy - ic,
               width: innerBox,
               height: innerBox,
             },
-            motion?.spinCCW,
+            motion.spinCCW,
           ]}
         >
           <Svg width={innerBox} height={innerBox} viewBox={`0 0 ${innerBox} ${innerBox}`}>
             <Circle cx={ic} cy={ic} r={innerR} fill="none" stroke={palette.sceneryStroke} strokeWidth={1.15} />
-            <Circle cx={ic - innerR} cy={ic} r={2.6} fill={palette.particlePrimary} opacity={0.72} />
+            {[0, 120, 240].map(angle => (
+              <Circle
+                key={angle}
+                transform={`rotate(${angle} ${ic} ${ic})`}
+                cx={ic - innerR}
+                cy={ic}
+                r={2.8}
+                fill={palette.particlePrimary}
+                opacity={0.62}
+              />
+            ))}
           </Svg>
-        </Animated.View>
+        </AmbientView>
       </>
     );
   }
@@ -840,9 +966,8 @@ const PackVectorScenery = React.memo(function PackVectorScenery({
     for (let x = step; x < w; x += step) vLines.push(x);
     const hLines = [];
     for (let y = step; y < h; y += step) hLines.push(y);
-    const dialR = compact ? 48 : 68;
-    const dialBox = dialR * 2 + 16;
-    const dc = dialBox / 2;
+    const dialSize = compact ? 44 : Math.min(56, Math.max(28, w - 278));
+    const dial = { right: compact ? 4 : 44, top: 31 - dialSize / 2, width: dialSize, height: dialSize };
 
     return (
       <>
@@ -857,174 +982,139 @@ const PackVectorScenery = React.memo(function PackVectorScenery({
           <Path d={`M ${w - 22} ${h - 12} L ${w - 12} ${h - 12} L ${w - 12} ${h - 22}`} fill="none" stroke={palette.sceneryAccent} strokeWidth={1.3} />
         </Svg>
 
-        {/* Gently sweeping drafting compass & graduated protractor dial */}
-        <Animated.View
+        <Svg width={dialSize} height={dialSize} viewBox="0 0 60 60" style={[styles.sceneryAnchor, dial]}>
+          <Circle cx={30} cy={30} r={25} fill="none" stroke={palette.sceneryAccent} />
+          <Circle cx={30} cy={30} r={18} fill="none" stroke={palette.sceneryStroke} strokeDasharray="2 3" />
+          {Array.from({ length: 24 }, (_, i) => (
+            <Path
+              key={i}
+              transform={`rotate(${15 * i} 30 30)`}
+              d={i % 3 === 0 ? 'M30 5 V11' : 'M30 5 V8'}
+              stroke={palette.sceneryAccent}
+              strokeWidth={i % 3 === 0 ? 1.5 : 1}
+            />
+          ))}
+        </Svg>
+        <AmbientView
           testID="scenery-compass-craft"
           pointerEvents="none"
-          style={[
-            styles.sceneryAnchor,
-            {
-              left: w - 22 - dc,
-              top: h - 14 - dc,
-              width: dialBox,
-              height: dialBox,
-            },
-            motion?.compassSweep,
-          ]}
+          style={[styles.sceneryAnchor, dial, motion.compassSweep]}
         >
-          <Svg width={dialBox} height={dialBox} viewBox={`0 0 ${dialBox} ${dialBox}`}>
-            <Circle
-              cx={dc}
-              cy={dc}
-              r={dialR}
-              fill="none"
-              stroke={palette.sceneryAccent}
-              strokeWidth={1.1}
-              strokeDasharray="5 5"
-            />
-            <Circle
-              cx={dc}
-              cy={dc}
-              r={dialR * 0.62}
-              fill="none"
-              stroke={palette.sceneryStroke}
-              strokeWidth={0.85}
-            />
-            <Line x1={dc - dialR - 4} y1={dc} x2={dc - dialR + 7} y2={dc} stroke={palette.sceneryAccent} strokeWidth={1.2} />
-            <Line x1={dc} y1={dc - dialR - 4} x2={dc} y2={dc - dialR + 7} stroke={palette.sceneryAccent} strokeWidth={1.2} />
-            <Line
-              x1={dc}
-              y1={dc}
-              x2={dc - dialR * 0.72}
-              y2={dc - dialR * 0.52}
-              stroke={palette.sceneryAccent}
-              strokeWidth={1.15}
-              strokeLinecap="round"
-            />
-            <Circle cx={dc - dialR * 0.72} cy={dc - dialR * 0.52} r={2.6} fill={palette.particlePrimary} opacity={0.75} />
+          <Svg width={dialSize} height={dialSize} viewBox="0 0 60 60">
+            <Path d="M30 7 L34 30 L30 28 L26 30 Z" fill={palette.particleTertiary} opacity={0.78} />
+            <Path d="M30 53 L34 30 L30 32 L26 30 Z" fill={palette.particleSecondary} opacity={0.54} />
+            <Circle cx={30} cy={30} r={2.5} fill={palette.particlePrimary} />
           </Svg>
-        </Animated.View>
+        </AmbientView>
       </>
     );
   }
 
   if (packId === 'worlds') {
-    // Center a square box right on the right-edge stem root (w + 4, 24) so rotation pivots cleanly at the root.
-    const branchBox = compact ? 196 : 236;
-    const bc = branchBox / 2;
-    const reach = compact ? 78 : 96;
+    const reach = compact ? 80 : Math.min(114, Math.max(80, w - 214));
+    const branchHeight = reach * 60 / 114;
 
     return (
       <>
-        <Animated.View
-          pointerEvents="none"
-          style={[
-            styles.sceneryAnchor,
-            { left: -8, top: 0, width: w + 16, height: h },
-            motion?.mistDrift,
-          ]}
-        >
-          <Svg width={w + 16} height={h} viewBox={`0 0 ${w + 16} ${h}`}>
-            <Path
-              d={`M 0 ${h - 16} Q ${(w + 16) * 0.3} ${h - 38}, ${(w + 16) * 0.62} ${h - 18} T ${w + 16} ${h - 26} L ${w + 16} ${h} L 0 ${h} Z`}
-              fill={palette.sceneryAccent}
-              opacity={0.4}
-            />
-            <Path
-              d={`M 0 ${h - 8} Q ${(w + 16) * 0.36} ${h - 26}, ${(w + 16) * 0.72} ${h - 10} T ${w + 16} ${h - 14} L ${w + 16} ${h} L 0 ${h} Z`}
-              fill={palette.sceneryStroke}
-              opacity={0.45}
-            />
-          </Svg>
-        </Animated.View>
-
-        {/* Delicate sakura bough rooted to the upper-right edge, gently swaying in the breeze */}
-        <Animated.View
+        <Svg width={w} height={32} viewBox="0 0 360 32" preserveAspectRatio="none" style={styles.bottomEdge}>
+          <Path d="M0 16 Q108 -6 223 14 T360 6 V32 H0Z" fill={palette.sceneryAccent} opacity={0.4} />
+          <Path d="M0 24 Q130 6 260 22 T360 18 V32 H0Z" fill={palette.sceneryStroke} opacity={0.45} />
+        </Svg>
+        <AmbientView
           testID="scenery-branch-worlds"
           pointerEvents="none"
           style={[
             styles.sceneryAnchor,
-            {
-              left: w + 4 - bc,
-              top: 24 - bc,
-              width: branchBox,
-              height: branchBox,
-            },
-            motion?.branchSway,
+            { right: -4 - reach, top: 0, width: reach * 2, height: branchHeight },
+            motion.branchSway,
           ]}
         >
-          <Svg width={branchBox} height={branchBox} viewBox={`0 0 ${branchBox} ${branchBox}`}>
+          <Svg width={reach} height={branchHeight} viewBox="0 0 114 60">
             <Path
-              d={`M ${bc} ${bc} Q ${bc - reach * 0.45} ${bc + 8}, ${bc - reach} ${bc - 12} M ${bc - reach * 0.38} ${bc + 3} Q ${bc - reach * 0.58} ${bc + 20}, ${bc - reach * 0.8} ${bc + 24} M ${bc - reach * 0.28} ${bc} Q ${bc - reach * 0.44} ${bc - 14}, ${bc - reach * 0.6} ${bc - 16}`}
+              d="M114 30 C82 24 64 4 12 22 M67 17 Q52 32 25 43 M49 15 Q37 6 29 7"
               fill="none"
-              stroke={palette.sceneryStroke}
-              strokeWidth={1.6}
+              stroke={palette.particlePrimary}
+              opacity={0.42}
+              strokeWidth={1.5}
               strokeLinecap="round"
             />
-            {/* Small botanical leaves */}
             <Path
-              d={`M ${bc - reach * 0.5} ${bc - 1} Q ${bc - reach * 0.56} ${bc - 10}, ${bc - reach * 0.44} ${bc - 9} Q ${bc - reach * 0.42} ${bc - 2}, ${bc - reach * 0.5} ${bc - 1} Z`}
+              d="M39 15 Q43 5 55 6 Q52 14 39 15 M44 34 Q54 34 58 44 Q46 43 44 34 M20 19 Q12 9 6 13 Q9 20 20 19"
               fill={palette.particleSecondary}
-              opacity={0.45}
+              opacity={0.58}
             />
-            <Path
-              d={`M ${bc - reach * 0.62} ${bc + 14} Q ${bc - reach * 0.56} ${bc + 24}, ${bc - reach * 0.68} ${bc + 22} Q ${bc - reach * 0.7} ${bc + 15}, ${bc - reach * 0.62} ${bc + 14} Z`}
-              fill={palette.particleSecondary}
-              opacity={0.42}
-            />
-            {/* Sakura blossom clusters along the bough */}
-            <Circle cx={bc - reach} cy={bc - 12} r={4.2} fill={palette.particlePrimary} opacity={0.58} />
-            <Circle cx={bc - reach - 4} cy={bc - 9} r={2.6} fill={palette.particleTertiary} opacity={0.55} />
-            <Circle cx={bc - reach + 3} cy={bc - 15} r={2.4} fill={palette.particleTertiary} opacity={0.52} />
-            <Circle cx={bc - reach * 0.8} cy={bc + 24} r={3.6} fill={palette.particlePrimary} opacity={0.52} />
-            <Circle cx={bc - reach * 0.8 + 3.5} cy={bc + 21} r={2.2} fill={palette.particleTertiary} opacity={0.48} />
-            <Circle cx={bc - reach * 0.6} cy={bc - 16} r={3.1} fill={palette.particlePrimary} opacity={0.48} />
-            <Circle cx={bc - reach * 0.34} cy={bc + 6} r={2.5} fill={palette.particlePrimary} opacity={0.42} />
+            {[[12, 22, 1], [29, 8, 0.55], [25, 43, 0.86], [55, 26, 0.68]].map(([x, y, size]) => (
+              <G key={x} transform={`translate(${x} ${y}) scale(${size})`}>
+                {[0, 72, 144, 216, 288].map(angle => (
+                  <Path
+                    key={angle}
+                    transform={`rotate(${angle})`}
+                    d="M0 0 C-6 -4 -3 -10 0 -7 C3 -10 6 -4 0 0Z"
+                    fill={angle < 144 ? palette.particleTertiary : palette.particlePrimary}
+                    opacity={0.84}
+                  />
+                ))}
+                <Circle r={1.8} fill={palette.particleSecondary} />
+              </G>
+            ))}
           </Svg>
-        </Animated.View>
+        </AmbientView>
       </>
     );
   }
 
+  if (packId === 'gems') {
+    const { particlePrimary, particleSecondary } = palette;
+    return (
+      <Svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} style={styles.scenerySvg}>
+        <G opacity={0.11}>
+          <Path d={`M0 0 H${w * 0.46} L0 26Z M${w} 0 V86 L${w - 120} 0Z`} fill={decorationColor} />
+          <Path d={`M${w} 0 V${h * 0.65} L${w - 46} 46Z M0 ${h} v-104 l42 69Z`} fill={particleSecondary} />
+          <Path d={`M0 ${h} l42 -35 l94 35Z M${w} ${h} v-90 l-69 68Z`} fill={particlePrimary} />
+          <Path d={`M0 ${h} l42 -35 l-13 35Z M${w} ${h} h-160 l91 -22Z`} fill={decorationColor} />
+          <Path d={`M${w} ${h - 90} l-69 68 l24 22Z`} fill={particleSecondary} />
+        </G>
+      </Svg>
+    );
+  }
+
   if (packId === 'art') {
-    const prismW = compact ? 104 : 124;
-    const prismH = compact ? 82 : 96;
+    const size = compact ? 48 : 58;
+    const prism = { right: compact ? 4 : 48, top: 2, width: size, height: size };
 
     return (
       <>
-        {/* Shimmering origami / stained-glass light prism in the upper-right corner */}
-        <Animated.View
+        <Svg width={w} height={48} viewBox={`0 0 ${w} 48`} style={styles.bottomEdge}>
+          <Path d="M0 4 L54 48 H0Z" fill={palette.particleSecondary} opacity={0.12} />
+          <Path d="M0 4 L84 34 L54 48Z" fill={palette.particlePrimary} opacity={0.1} />
+          <Path d={`M${w - 88} 48 L${w - 30} 8 L${w} 38 V48Z`} fill={palette.particleTertiary} opacity={0.14} />
+        </Svg>
+        <AmbientView
           testID="scenery-prism-art"
           pointerEvents="none"
-          style={[
-            styles.sceneryAnchor,
-            { right: -6, top: -6, width: prismW, height: prismH },
-            motion?.prismShimmer,
-          ]}
+          style={[styles.sceneryAnchor, prism, motion.prismShimmer]}
         >
-          <Svg width={prismW} height={prismH} viewBox="0 0 124 96">
-            <Path d="M 18 4 L 120 4 L 82 64 Z" fill={palette.particlePrimary} opacity={0.16} />
-            <Path d="M 120 4 L 120 82 L 82 64 Z" fill={palette.particleSecondary} opacity={0.18} />
-            <Path d="M 18 4 L 82 64 L 44 74 Z" fill={palette.particleTertiary} opacity={0.13} />
-            <Path d="M 18 4 L 82 64 L 120 82" fill="none" stroke={palette.sceneryStroke} strokeWidth={1} />
+          <Svg width={size} height={size} viewBox="0 0 64 64">
+            {[0, 60, 120, 180, 240, 300].map(angle => (
+              <G key={angle} transform={`rotate(${angle} 32 32)`}>
+                <Path d="M32 32 L20 13 L32 2Z" fill={palette.particleSecondary} opacity={0.48} />
+                <Path d="M32 32 V2 L44 13Z" fill={palette.particlePrimary} opacity={0.36} />
+              </G>
+            ))}
           </Svg>
-        </Animated.View>
-
-        {/* Gently pulsing studio corner facets along the bottom */}
-        <Animated.View
-          pointerEvents="none"
-          style={[
-            styles.sceneryAnchor,
-            { left: 0, bottom: 0, width: w, height: 68 },
-            motion?.shardPulse,
-          ]}
-        >
-          <Svg width={w} height={68} viewBox={`0 0 ${w} 68`}>
-            <Path d="M 0 16 L 54 68 L 0 68 Z" fill={palette.particleSecondary} opacity={0.12} />
-            <Path d="M 0 16 L 84 50 L 54 68 Z" fill={palette.particlePrimary} opacity={0.1} />
-            <Path d={`M ${w - 88} 68 L ${w - 30} 22 L ${w} 56 L ${w} 68 Z`} fill={palette.particleTertiary} opacity={0.14} />
+        </AmbientView>
+        <AmbientView pointerEvents="none" style={[styles.sceneryAnchor, prism, motion.facets]}>
+          <Svg width={size} height={size} viewBox="0 0 64 64">
+            <Path
+              d="M32 4 L56 18 V46 L32 60 L8 46 V18Z M32 10 L51 43 H13Z"
+              fill="none"
+              stroke={palette.particleTertiary}
+              opacity={0.82}
+              strokeLinejoin="round"
+            />
+            <Path d="M32 18 L44 25 V39 L32 46 L20 39 V25Z" fill={palette.particleTertiary} opacity={0.32} />
           </Svg>
-        </Animated.View>
+        </AmbientView>
       </>
     );
   }
@@ -1034,6 +1124,7 @@ const PackVectorScenery = React.memo(function PackVectorScenery({
 
 export const HeroPackBackdrop = React.memo(function HeroPackBackdrop({
   packId,
+  decorationColor,
   width,
   height,
   isDark,
@@ -1069,11 +1160,12 @@ export const HeroPackBackdrop = React.memo(function HeroPackBackdrop({
           style={StyleSheet.absoluteFill}
         />
         {packId === 'winter' ? (
-          <Animated.View style={[styles.heroWatermark, { opacity: isDark ? 0.14 : 0.16 }, winterSpinStyle]}>
+          <AmbientView style={[styles.heroWatermark, { opacity: isDark ? 0.14 : 0.16 }, winterSpinStyle]}>
             <Snowflake size={64} color={palette.snowCrystal} weight="thin" />
-          </Animated.View>
+          </AmbientView>
         ) : (
-          <PackVectorScenery packId={packId} width={width} height={height} palette={palette} clocks={clocks} compact />
+          <PackVectorScenery packId={packId} decorationColor={decorationColor}
+            width={width} height={height} palette={palette} clocks={clocks} compact />
         )}
       </View>
 
@@ -1114,8 +1206,10 @@ export const HeroPackForeground = React.memo(function HeroPackForeground({
 
 export default function PackShowcaseCard({
   packId,
+  decorationColor,
   title,
   count,
+  headerArt,
   isDark,
   palette,
   clocks,
@@ -1144,6 +1238,7 @@ export default function PackShowcaseCard({
         onLayout={handleLayout}
         style={[
           styles.card,
+          headerArt && styles.illustratedCard,
           {
             backgroundColor: palette.fallback,
             borderColor: palette.border,
@@ -1173,13 +1268,16 @@ export default function PackShowcaseCard({
             end={{ x: 0.42, y: 1 }}
             style={StyleSheet.absoluteFill}
           />
-          <PackVectorScenery
-            packId={packId}
-            width={cardSize.width}
-            height={cardSize.height}
-            palette={palette}
-            clocks={clocks}
-          />
+          {clocks && (
+            <PackVectorScenery
+              packId={packId}
+              decorationColor={decorationColor}
+              width={cardSize.width}
+              height={cardSize.height}
+              palette={palette}
+              clocks={clocks}
+            />
+          )}
         </View>
 
         <AmbientParticleLayer
@@ -1193,19 +1291,13 @@ export default function PackShowcaseCard({
         />
 
         <View style={styles.content}>
-          <View style={styles.header}>
+          <View style={[styles.header, headerArt && styles.illustratedHeader]}>
             <View style={styles.titleRow}>
-              <View
-                style={[
-                  styles.iconBubble,
-                  {
-                    backgroundColor: palette.badgeBg,
-                    borderColor: palette.badgeBorder,
-                  },
-                ]}
-              >
-                <HeaderIcon size={16} color={palette.badgeText} weight="bold" />
-              </View>
+              {!headerArt && (
+                <View style={[styles.iconBubble, { backgroundColor: palette.badgeBg, borderColor: palette.badgeBorder }]}>
+                  <HeaderIcon size={16} color={palette.badgeText} weight="bold" />
+                </View>
+              )}
               <Text
                 accessibilityRole="header"
                 style={[styles.title, { color: palette.title }]}
@@ -1226,6 +1318,7 @@ export default function PackShowcaseCard({
                 {count}
               </Text>
             </View>
+            {headerArt}
           </View>
 
           <View style={[styles.divider, { backgroundColor: palette.divider }]} />
@@ -1251,9 +1344,11 @@ export { DEFAULT_HERO_SIZE };
 
 const styles = StyleSheet.create({
   section: {
+    flexGrow: Platform.OS === 'web' ? 1 : 0,
     marginBottom: Platform.OS === 'android' ? 16 : 22,
   },
   card: {
+    flexGrow: Platform.OS === 'web' ? 1 : 0,
     position: 'relative',
     borderRadius: RADIUS.surface,
     ...CONTINUOUS_CURVE,
@@ -1262,6 +1357,14 @@ const styles = StyleSheet.create({
     paddingBottom: SPACE.sm,
     overflow: 'hidden',
   },
+  illustratedCard: {
+    paddingTop: 0,
+  },
+  illustratedHeader: {
+    justifyContent: 'flex-start',
+    paddingRight: SPACE.xs,
+    marginBottom: 0,
+  },
   backdropClip: {
     ...StyleSheet.absoluteFill,
     overflow: 'hidden',
@@ -1269,6 +1372,11 @@ const styles = StyleSheet.create({
   scenerySvg: {
     position: 'absolute',
     top: 0,
+    left: 0,
+  },
+  bottomEdge: {
+    position: 'absolute',
+    bottom: 0,
     left: 0,
   },
   sceneryAnchor: {

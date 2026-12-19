@@ -150,7 +150,7 @@ async function mountScreen(t, options = {}) {
     'react-native': {
       ...native,
       Platform: { OS: options.platform || 'web', select: values => values[options.platform || 'web'] ?? values.default },
-      Animated: { Value: class { setValue() {} } },
+      Animated: { Value: class { setValue() {} }, ScrollView: 'Scroll' },
       AppState: { addEventListener: (_type, listener) => { appListeners.push(listener); return { remove() {} }; } },
       Linking: { openURL: async url => { openedUrls.push(url); await options.openURL?.(url); } },
     },
@@ -162,6 +162,7 @@ async function mountScreen(t, options = {}) {
     '../../components/ui/PlanItWordmark': 'Wordmark',
     '../../components/ui/EdgeGradientScrim': { __esModule: true, default: 'EdgeScrim', HEADER_FADE_EXTENT: 48 },
     '../../components/ui/ScrollEdgeBackground': 'ScrollEdge',
+    '../../hooks/useScrollEdgeBlur': () => null,
     './PlanItWordmark': { WEBSITE_ACCENT_DARK: '#000' },
     './AppGlass': {
       __esModule: true,
@@ -169,6 +170,7 @@ async function mountScreen(t, options = {}) {
       AppGlassGroup: ({ children, style }) => React.createElement('AppGlassGroup', { style }, children),
     },
     '../../components/schedule/SharedScheduleAccessSheet': 'AccessSheet',
+    '../../components/schedule/LiveScheduleOptions': { __esModule: true, default: 'LiveOptions' },
     '../../services/legalAcceptanceService': {
       hasLegalAcceptance: async scope => { legalReads.push(scope); return options.readAcceptance ? options.readAcceptance(scope) : options.accepted !== false; },
       recordLegalAcceptance: async (_lang, scope) => { legalWrites.push(scope); },
@@ -176,7 +178,7 @@ async function mountScreen(t, options = {}) {
     '../../context/ScheduleProvider': {
       useScheduleData: () => state,
       useOptionalScheduleData: () => state,
-      useScheduleActions: () => ({ setSignedOutPreferences: value => preferences.push(value), addSchedule: async (copy, config) => {
+      useScheduleActions: () => ({ followSchedule: options.followSchedule, setSignedOutPreferences: value => preferences.push(value), addSchedule: async (copy, config) => {
         const owner = state.user?.uid || state.guest;
         added.push({ copy, config }); await options.persist?.();
         if (config.select && owner === (state.user?.uid || state.guest)) selected.push(copy.id);
@@ -187,7 +189,10 @@ async function mountScreen(t, options = {}) {
     '../../utils/haptics': { triggerHaptic() {} },
     '../../components/ui/MorphingLoader': 'Loader',
     '../../components/schedule/SharedSchedulePreview': 'Preview',
+    '../../components/schedule/ShareAuthor': 'ShareAuthor',
     '../../services/shareService': {
+      requestScheduleAccess: options.requestScheduleAccess,
+      isLiveCode: serviceHarness().service.isLiveCode,
       createSharedScheduleLink: serviceHarness().service.createSharedScheduleLink,
       fetchSharedSchedule: async () => options.fetch ? options.fetch() : payload(),
       readSharedScheduleImport: async () => pending,
@@ -213,10 +218,56 @@ async function mountScreen(t, options = {}) {
     update: async code => act(async () => tree.update(render(code))) };
 }
 
+test('live links require sign-in, then explicit consent to send a request with a task preference', async t => {
+  const code = 'LIVE' + 'C'.repeat(28);
+  const calls = [];
+  const env = await mountScreen(t, { followSchedule: async (...args) => { calls.push(args); return { access: 'pending' }; } });
+  const live = { id: code, live: true, allowTasks: true, requireApproval: true };
+  await env.update(code);
+  await env.emit({ ...live, access: 'signin' });
+  const options = () => env.tree.root.findByType('LiveOptions').props;
+  assert.equal(env.save(), undefined);
+  assert.equal(env.tree.root.findAllByType('Preview').length, 0);
+  await act(async () => options().onSignIn());
+  assert.equal(env.pending().follow, true);
+  await act(async () => env.tree.root.findByType('AccessSheet').props.onContinue('guest', true));
+  assert.deepEqual(env.guestStarts, []);
+  await act(async () => env.tree.root.findByType('AccessSheet').props.onContinue('signin', true));
+  env.state.user = { uid: 'reader', emailVerified: true };
+  await env.update(code);
+  await env.emit({ ...live, access: 'request' });
+  assert.deepEqual(calls, []);
+  assert.equal(options().includeTasks, false);
+  await act(async () => options().onChange(true));
+  await act(async () => options().onFollow('CS-21'));
+  assert.deepEqual(calls, [[code, true, { comment: 'CS-21' }]]);
+  await env.emit({ ...live, access: 'pending' });
+  assert.equal(options().share.access, 'pending');
+  assert.equal(env.save(), undefined);
+  assert.deepEqual(env.added, []);
+  assert.equal(env.pending(), null);
+  assert.equal(env.navigation.some(([name]) => name === 'MainLayout'), false);
+  await env.emit({ ...live, access: 'active', scheduleData: fixture() });
+  assert.ok(env.save());
+  assert.equal(env.tree.root.findAllByType('Preview').length, 1);
+  await env.emit({ ...live, access: 'blocked' });
+  assert.equal(env.save(), undefined);
+  assert.equal(env.tree.root.findAllByType('Preview').length, 0);
+});
+
+test('reopening a live link preserves the existing task choice', async t => {
+  const code = 'LIVE' + 'F'.repeat(28);
+  const env = await mountScreen(t, { state: { user: { uid: 'reader', emailVerified: true }, schedules: [{ liveCode: code, includeTasks: true }] } });
+  await env.update(code);
+  await env.emit({ ...payload(), id: code, live: true, allowTasks: true });
+  assert.equal(env.tree.root.findByType('LiveOptions').props.includeTasks, true);
+});
+
 test('signed-out visitors read the schedule without creating a guest session or saving a schedule', async t => {
   const env = await mountScreen(t);
   await env.emit();
   assert.equal(env.tree.root.findByType('Preview').props.schedule.name, 'University');
+  assert.equal(env.tree.root.findByType('ShareAuthor').props.share.ownerName, 'Teacher');
   assert.ok(env.save());
   assert.deepEqual(env.added, []);
   assert.deepEqual(env.selected, []);
@@ -590,6 +641,8 @@ test('all session choices stay disabled until the legal checkbox is explicitly s
   assert.ok(choices().every(node => !node.props.disabled));
   await act(async () => choices()[0].props.onPress());
   assert.deepEqual(calls, [['guest', true]]);
+  await act(async () => tree.update(React.createElement(Component, { visible: true, following: true, colors: {}, lang: 'en' })));
+  assert.deepEqual(choices().map(node => node.props.label), ['auth.signin.submit', 'auth.signup.title'].map(key => translate(key, 'en')));
 });
 
 test('a twelve-week cycle keeps empty weeks dimmed but selectable and names them on hover', async t => {
@@ -629,4 +682,119 @@ test('screens keep browser history instead of resetting the navigation state', (
   const files = fs.readdirSync(root, { recursive: true }).filter(file => /\.jsx?$/.test(file));
   const offenders = files.filter(file => /navigation\.reset\(|CommonActions\.reset/.test(fs.readFileSync(path.join(root, file), 'utf8')));
   assert.deepEqual(offenders, [], 'On web a reset replaces the current browser entry, so Back cannot return to the previous page. Navigate or push instead.');
+});
+
+test('live copies always recheck verified membership, including when local content is still cached', async () => {
+  const code = 'LIVE' + '5'.repeat(28);
+  const auth = { currentUser: null };
+  const calls = [];
+  let access = 'active';
+  const service = load('src/services/liveScheduleService.js', {
+    'firebase/firestore': {}, '../config/firebase': { db: {}, auth },
+    '../utils/idGenerator': { generateId: () => 'mine' },
+    './accountAccessService': {
+      postAccountRequest: async (uid, signal, endpoint, body) => {
+        calls.push({ uid, endpoint, body });
+        return access === 'active' ? { scheduleData: { ...fixture(), id: 'preview' }, access } : { access };
+      },
+    },
+  });
+  const pointer = { id: 'local', liveCode: code, includeTasks: false, name: 'Stale' };
+  await assert.rejects(service.copyLiveSchedule(code), /not_found/);
+  auth.currentUser = { uid: 'reader', emailVerified: false };
+  await assert.rejects(service.resolveLiveSchedule(pointer), /not_found/);
+  assert.equal(calls.length, 0);
+  auth.currentUser.emailVerified = true;
+  assert.equal((await service.copyLiveSchedule(code, false)).id, 'mine');
+  assert.equal((await service.resolveLiveSchedule(pointer)).name, 'University');
+  assert.deepEqual(calls[0], { uid: 'reader', endpoint: 'liveSchedules', body: { action: 'read', code, includeTasks: false } });
+  for (access of ['pending', 'declined', 'blocked', 'open']) {
+    await assert.rejects(service.copyLiveSchedule(code, true), /not_found/);
+    await assert.rejects(service.resolveLiveSchedule(pointer), /not_found/);
+  }
+});
+
+test('a restricted copy link returns from sign-in without saving or following, then waits for approval', async t => {
+  const code = 'C'.repeat(26);
+  const calls = [];
+  const env = await mountScreen(t, { requestScheduleAccess: async (...args) => calls.push(args) });
+  const info = { id: code, expiresAt: Date.now() + 60000, requireSignIn: true, requireApproval: true };
+  const controls = () => env.tree.root.findByType('LiveOptions').props;
+  await env.update(code);
+  await env.emit({ ...info, access: 'signin' });
+  await act(async () => controls().onSignIn());
+  const sheet = env.tree.root.findByType('AccessSheet');
+  assert.equal(sheet.props.restrictedCopy, true);
+  await act(async () => sheet.props.onContinue('guest', true));
+  assert.deepEqual(env.guestStarts, []);
+  await act(async () => sheet.props.onContinue('signin', true));
+  env.state.user = { uid: 'reader', emailVerified: true };
+  await env.update(code);
+  await env.emit({ ...info, access: 'request' });
+  assert.equal(env.save(), undefined);
+  assert.deepEqual(calls, []);
+  await act(async () => controls().onFollow('Group 12'));
+  assert.deepEqual(calls, [['reader', code, 'Group 12']]);
+  await env.emit({ ...info, access: 'pending' });
+  assert.equal(env.tree.root.findAllByType('Preview').length, 0);
+  assert.deepEqual(env.added, []);
+  await act(async () => controls().onRefresh());
+  await env.emit({ ...info, access: 'active', scheduleData: fixture() });
+  assert.ok(env.save());
+  assert.equal(env.tree.root.findAllByType('Preview').length, 1);
+  env.state.user = { uid: 'another', emailVerified: true };
+  await env.update(code);
+  assert.equal(env.tree.root.findAllByType('Preview').length, 0);
+});
+
+test('a protected projection asks for sign-in, checks the viewer on the server and ignores late responses', async () => {
+  const code = 'X'.repeat(26);
+  const data = { id: code, requireSignIn: true, requireApproval: true, isActive: true, expiresAt: Date.now() + 60000 };
+  const auth = { currentUser: null };
+  const snapshot = { exists: () => true, data: () => data, metadata: { fromCache: false } };
+  const received = [];
+  let deliver, finish;
+  const service = load('src/services/shareService.js', {
+    'expo-crypto': crypto, '@react-native-async-storage/async-storage': {},
+    '../config/firebase': { db: {}, auth },
+    'firebase/firestore': {
+      doc: (_db, ...parts) => parts.join('/'), getDocFromServer: async () => snapshot,
+      onSnapshot: (path, options, onData) => { deliver = onData; return () => {}; },
+    },
+    './liveScheduleService': {
+      isLiveCode: () => false,
+      changeLiveSchedule: (uid, body) => {
+        assert.equal(uid, 'reader');
+        assert.deepEqual(body, { action: 'read', code });
+        return new Promise(resolve => { finish = resolve; });
+      },
+    },
+  });
+  assert.equal((await service.fetchSharedSchedule(code)).access, 'signin');
+  auth.currentUser = { uid: 'reader', emailVerified: true };
+  const unsubscribe = service.subscribeToSharedSchedule(code, value => received.push(value), assert.fail);
+  deliver(snapshot);
+  unsubscribe();
+  finish({ ...data, access: 'active', scheduleData: fixture() });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(received, []);
+});
+
+test('guest live previews use the public endpoint only and never resolve a subscription', async () => {
+  const code = 'LIVE' + '9'.repeat(28);
+  let publicPreview = true;
+  const service = load('src/services/liveScheduleService.js', {
+    'firebase/firestore': {}, '../config/firebase': { db: {}, auth: { currentUser: null } },
+    './accountAccessService': {
+      previewPublicSchedule: async (signal, key) => {
+        assert.equal(key, code);
+        if (!publicPreview) throw Object.assign(new Error('not_found'), { status: 404 });
+        return { id: key, live: true, access: 'signin', scheduleData: fixture() };
+      },
+    },
+  });
+  assert.equal((await service.previewLiveSchedule(code)).scheduleData.name, 'University');
+  await assert.rejects(service.resolveLiveSchedule({ liveCode: code }), /not_found/);
+  publicPreview = false;
+  assert.deepEqual(await service.previewLiveSchedule(code), { id: code, live: true, access: 'signin' });
 });

@@ -19,11 +19,11 @@ export const LEGAL_DOCUMENTS = {
     "navigationTitle": "Privacy Policy",
     "summary": "Privacy at a glance",
     "effectiveDateLabel": "Effective and last updated:",
-    "effectiveDate": "2026-11-07",
-    "effectiveDateDisplay": "November 7, 2026",
-    "version": "2.4",
+    "effectiveDate": "2026-12-18",
+    "effectiveDateDisplay": "December 18, 2026",
+    "version": "2.11",
     "type": "privacy",
-    "effectiveDateLine": "Effective and last updated: November 7, 2026",
+    "effectiveDateLine": "Effective and last updated: December 18, 2026",
     "sourceFile": "content/legal/privacy.mdx",
     "sections": [
       {
@@ -32,7 +32,7 @@ export const LEGAL_DOCUMENTS = {
         "blocks": [
           {
             "type": "bullet",
-            "text": "Guest schedules are kept on the device and are not uploaded to PlanIt's account database. Native analytics, crash reporting, updates, Android advertising, and basic network services may still process technical data. Optional web Firebase Analytics remains off until the browser user accepts it; the PlanIt website at planitflow.com asks for this choice separately."
+            "text": "Guest schedules are kept on the device and are not uploaded to PlanIt's account database. Native analytics, crash reporting, updates, mobile advertising, and basic network services may still process technical data. Optional web Firebase Analytics remains off until the browser user accepts it; the PlanIt website at planitflow.com asks for this choice separately."
           },
           {
             "type": "bullet",
@@ -40,11 +40,11 @@ export const LEGAL_DOCUMENTS = {
           },
           {
             "type": "bullet",
-            "text": "AdMob banners are available only on Android. The Android app requests non-personalized ads after Google's User Messaging Platform permits the request. Google may still use device or advertising identifiers for purposes such as frequency capping, fraud prevention, and aggregated reporting."
+            "text": "On Android and iOS, the free version of PlanIt requests non-personalized ads after Google's User Messaging Platform permits the request. Google may still use device or advertising identifiers for purposes such as frequency capping, fraud prevention, and aggregated reporting."
           },
           {
             "type": "bullet",
-            "text": "PlanIt does not request GPS/location permission and does not currently use AI to analyze your content. IP addresses and file metadata may nevertheless reveal an approximate or embedded location."
+            "text": "PlanIt does not request GPS access. IP addresses and file metadata can reveal location. Optional AI schedule recognition sends selected content to OpenAI only with separate permission, including in Guest Mode."
           },
           {
             "type": "bullet",
@@ -81,7 +81,7 @@ export const LEGAL_DOCUMENTS = {
           {
             "type": "definition",
             "term": "Account and authentication data",
-            "text": "Email address, display name, Firebase user ID, email-verification status, sign-in provider and provider identifiers, authentication/session tokens, and account-security events. If you use email/password sign-in, Firebase Authentication handles the password; PlanIt does not have normal access to your plaintext password. Google or Apple may provide a name and email address that you authorize, including an Apple private-relay address."
+            "text": "Email address, display name, optional profile photo, Firebase user ID, email-verification status, sign-in provider and provider identifiers, authentication/session tokens, and account-security events. If you use email/password sign-in, Firebase Authentication handles the password; PlanIt does not have normal access to your plaintext password. Google or Apple may provide a name and email address that you authorize, including an Apple private-relay address. Google may also provide a profile photo, which PlanIt uses only after you confirm it. A Cloud Function re-encodes a photo you choose without its metadata and sends it to OpenAI for a content check before publishing it in Firebase Storage under a tokenized download URL. We keep it until you remove or replace it, we remove it, or you delete the account. To limit abuse, we count photo changes and reports per day. When you report a photo, we store a pseudonymous key for you and the report count with that photo. The photo owner does not see who reported it. After several reports the photo is hidden until we review it, and we can then restore or remove it."
           },
           {
             "type": "definition",
@@ -91,7 +91,7 @@ export const LEGAL_DOCUMENTS = {
           {
             "type": "definition",
             "term": "Files and attachments",
-            "text": "Photos and documents you select, their contents, file names, MIME types, sizes, storage paths, tokenized download URLs, upload timestamps, preview information, compression information, and local cache records. Some processed images are re-encoded and marked as having metadata removed, but this is not guaranteed for every image or document. Originals may contain EXIF, author, document-history, or location metadata."
+            "text": "Photos, videos, audio files and documents you select, their contents, file names, MIME types, sizes, storage paths, tokenized download URLs, upload timestamps, preview information, compression information, and local cache records. Some processed images are re-encoded and marked as having metadata removed, but this is not guaranteed for every image or document. Originals may contain EXIF, author, document-history, or location metadata. To enforce the storage allowance, we temporarily keep a digest of the upload path, file size and grant expiry. Grants expire within ten minutes. We remove them on release or during later upload requests."
           },
           {
             "type": "definition",
@@ -106,7 +106,7 @@ export const LEGAL_DOCUMENTS = {
           {
             "type": "definition",
             "term": "Shared-schedule data",
-            "text": "Share code, owner ID, optional owner name, schedule name, selected schedule fields, creation time, chosen expiry time, and active status. Depending on your sharing selections, a shared schedule may include teachers' contact details, links, notes, rooms, buildings, and reminder settings. PlanIt sanitizes the shared copy and does not intentionally include tasks or cloud attachments in that copy."
+            "text": "Share code, owner ID, optional owner name and profile photo, schedule name, selected schedule fields, creation time, chosen expiry time, and active status. Depending on your sharing selections, a shared schedule may include teachers' contact details, links, notes, rooms, buildings, and reminder settings. PlanIt sanitizes the shared copy and does not intentionally include tasks or cloud attachments in that copy. When you follow a schedule or ask for access, its owner sees your name, public ID and profile photo."
           },
           {
             "type": "definition",
@@ -130,11 +130,39 @@ export const LEGAL_DOCUMENTS = {
           },
           {
             "type": "subheading",
-            "text": "No active GPS collection or AI analysis."
+            "text": "Optional AI schedule recognition for adults"
           },
           {
             "type": "paragraph",
-            "text": "PlanIt does not request precise-location permission and does not currently use artificial-intelligence services to analyze user content or make decisions about users. IP-derived coarse location, text you enter, links, and metadata inside files can still reveal location or other sensitive information. Do not upload sensitive data unless it is necessary and you are authorized to do so."
+            "text": "On-device reading keeps the file on your device. Cloud recognition sends only selected files or a cropped image after you agree for that request. The picker can reuse up to three results in memory until you close it. PlanIt automatically keeps the last 10 cloud recognition results on this device, separately for each account and Guest Mode. History excludes source files. You can delete individual results in the recognition screen. Older results are replaced as new ones arrive. Photos, PDFs and Word files may contain names, locations, metadata or other personal information. Remove student names, grades, sensitive information and anything you do not have permission to share. PlanIt does not request precise location. File metadata, IP addresses, text and links may reveal location. Check the draft before saving. Manual entry works without AI."
+          },
+          {
+            "type": "paragraph",
+            "text": "To provide Orbit we keep access status, dates, trial use and a record of the first free plan (including a random request identifier for retries) in your private account record until account deletion. The device caches access for up to 24 hours. We retain the last 20 access changes and the most recent unresolved purchase verification error in that record for support. We periodically check subscription status with RevenueCat. To prevent duplicate payments, we record a random web checkout ID and an expiry time in the same account record. We clear these values when we receive confirmation of payment or checkout cancellation. Otherwise, they may remain until the next checkout or account deletion."
+          },
+          {
+            "type": "paragraph",
+            "text": "With account sync, Firebase also stores weekly plans, task IDs, time blocks, availability, busy periods, checklists, tags, priorities, time estimates, time spent, completion times, recurring tasks and design presets. Focus settings and timer state sync with the account, including up to 1,000 recent work intervals with timestamps and task and subject IDs. For older intervals we keep up to 128 time totals grouped by schedule, subject and week, without task IDs or exact times. As the archive fills, older totals may be combined across weeks or subjects within one schedule or removed. PlanIt uses these records for statistics and reminders. Notifications, widgets and Live Activities can show information on the lock screen. When you choose to export a plan or save a calendar event, the receiving app gets the event details. Its own privacy and retention settings apply."
+          },
+          {
+            "type": "paragraph",
+            "text": "When you view a subscription offer in the app or on the web, RevenueCat processes a random ID linked to your account, technical request data and purchase information to show prices, verify access and restore purchases. PlanIt does not receive the full card number or security code. We remove the ID link on account deletion. RevenueCat, Paddle and the app stores may retain separate purchase records under their policies and legal obligations."
+          },
+          {
+            "type": "paragraph",
+            "text": "With separate consent from an adult for each request, the AI assistant for tasks and classes sends the entered text, the current date, the class names of the selected schedules and a description of attached files through Firebase to OpenAI for content checks and draft generation. You can decline before sending. PlanIt keeps no server copy of the command or drafts. Confirmed tasks and class changes follow schedule sync settings. The App Check and OpenAI retention practices below apply. Consent, report and technical records without the submitted content become eligible for automatic deletion after 48 hours, and pseudonymous account counters after 8 days from the last request."
+          },
+          {
+            "type": "paragraph",
+            "text": "Files attached in the assistant are read on your device. For each file, the assistant sends only its name, type, size, page count or duration and up to 1,500 characters of text read from it, with links, email addresses and phone numbers removed. You can edit or remove that text before sending. The files themselves, speech in recordings, teachers, rooms, times, notes and tasks are not sent to OpenAI. Attached files stay on your device until you save them to a task or class or remove them; saved files follow your file storage settings. A file you turn into a new schedule goes through schedule recognition under its own terms. On Android, PlanIt uses the microphone only while you dictate. Your keyboard, browser or speech service may process dictation on its own servers. PlanIt does not store recordings. In the demo, Firebase processes the command without sending it to OpenAI."
+          },
+          {
+            "type": "paragraph",
+            "text": "For AI features, PlanIt records the date and time you confirm that you are 18 or older and each time you withdraw that confirmation. You can withdraw it and view the history in account settings. The history stays on this device, separately for each account, until you clear local app or browser data or delete the account on this device. For guests, it lasts only for the current session. Each time you choose to send content to OpenAI, you give permission for that request only."
+          },
+          {
+            "type": "paragraph",
+            "text": "Unfinished drafts, up to ten recent commands, subject shortcuts and references for undo are stored by account and schedule on this device. Background photos also remain on the device. These records remain until you remove them, clear local data or delete the account on this device. The administrator can review the category and time of a reported response and technical usage data. We may retain aggregate request counts, token totals and costs without user identifiers for budgeting."
           }
         ]
       },
@@ -156,7 +184,7 @@ export const LEGAL_DOCUMENTS = {
           },
           {
             "type": "bullet",
-            "text": "From service providers: authentication status, analytics, ad delivery and reporting, crash reports, hosting logs, update status, and push-delivery results."
+            "text": "From service providers: authentication status, subscription and payment status, analytics, ad delivery and reporting, crash reports, hosting logs, update status, and push-delivery results."
           },
           {
             "type": "bullet",
@@ -175,7 +203,7 @@ export const LEGAL_DOCUMENTS = {
           {
             "type": "definition",
             "term": "Provide the Service and perform our contract",
-            "text": "Authenticate accounts; save, synchronize, display, import, and share schedules; store attachments; manage devices; deliver requested notifications; provide support; and maintain your settings."
+            "text": "We authenticate accounts and manage devices. We save, synchronize, display, import and share schedules, store attachments, deliver requested notifications, provide support and maintain your settings. We also show prices and verify Orbit access."
           },
           {
             "type": "definition",
@@ -185,12 +213,17 @@ export const LEGAL_DOCUMENTS = {
           {
             "type": "definition",
             "term": "Consent",
-            "text": "Use permission-controlled features such as notifications, camera, and photo access, and process non-essential device technologies where applicable law requires consent. You can withdraw operating-system permissions in device settings. Withdrawal does not affect earlier lawful processing, but the related feature may stop working."
+            "text": "Use permission-controlled features such as notifications, camera, microphone, and photo access, and process non-essential device technologies where applicable law requires consent. You can withdraw operating-system permissions in device settings. Withdrawal does not affect earlier lawful processing, but the related feature may stop working."
           },
           {
             "type": "definition",
             "term": "Legal obligations and vital interests",
             "text": "Comply with binding law, lawful requests, tax or recordkeeping duties if they arise, and protect users or others from a serious threat where the law permits."
+          },
+          {
+            "type": "definition",
+            "term": "Optional recognition",
+            "text": "We rely on your separate consent for recognition and content checks. You can decline or cancel before sending and decline any future request. Withdrawal does not affect past processing. We use our legitimate interest in preventing abuse for request limits, verification, consent records and safety reports."
           },
           {
             "type": "paragraph",
@@ -212,7 +245,7 @@ export const LEGAL_DOCUMENTS = {
           },
           {
             "type": "paragraph",
-            "text": "Guest Mode does not disable Android advertising, native Firebase Analytics, Firebase Crashlytics, EAS Updates, hosting logs, or basic network processing. On the web, Firebase Analytics is not initialized unless the browser user has accepted analytics through PlanIt's cookie controls. Some services generate installation or device identifiers even without a PlanIt account."
+            "text": "Guest Mode does not disable mobile advertising, native Firebase Analytics, Firebase Crashlytics, EAS Updates, hosting logs, or basic network processing. On the web, Firebase Analytics is not initialized unless the browser user has accepted analytics through PlanIt's cookie controls. Some services generate installation or device identifiers even without a PlanIt account."
           }
         ]
       },
@@ -244,13 +277,23 @@ export const LEGAL_DOCUMENTS = {
           },
           {
             "type": "definition",
+            "term": "Subscriptions and payments",
+            "text": "Apple or Google handles mobile store payments. Paddle is the seller on the web. You enter your email and billing details at checkout. PlanIt does not prefill your account email. Paddle processes these details, your IP address and device information to calculate taxes, collect payment, prevent fraud and send receipts. Paddle and RevenueCat exchange purchase data to link your subscription to your Orbit access. See the Paddle Privacy Policy (https://www.paddle.com/legal/privacy) and the RevenueCat Privacy Policy (https://www.revenuecat.com/privacy)."
+          },
+          {
+            "type": "definition",
+            "term": "AI recognition and security",
+            "text": "Google Cloud processes the upload through a Firebase function in Belgium. Firebase App Check uses device or browser signals through Apple App Attest, Google Play Integrity or reCAPTCHA Enterprise. OpenAI receives processed page images or extracted content for moderation and schedule extraction. We do not send account credentials to OpenAI. Data may be processed outside your country, including in the US. See OpenAI API data controls (https://developers.openai.com/api/docs/guides/your-data)."
+          },
+          {
+            "type": "definition",
             "term": "Google Firebase and Google Cloud",
             "text": "Firebase Authentication, Cloud Firestore, Cloud Storage, Firebase Analytics, Firebase Crashlytics, and Firebase Hosting provide authentication, cloud storage/sync, diagnostics, analytics, and hosting. Data can include account data, user content, attachments, identifiers, IP addresses, device information, and crash data. See Firebase Privacy and Security (https://firebase.google.com/support/privacy) and Google's Privacy Policy (https://policies.google.com/privacy)."
           },
           {
             "type": "definition",
             "term": "Google Mobile Ads (AdMob) and Google Play services",
-            "text": "The Android app uses AdMob to request non-personalized banner ads. Before an ad request, Google's User Messaging Platform refreshes applicable privacy requirements and presents a Google-rendered message when required. Google and participating ad technology providers may receive IP address, device/app identifiers, ad interactions, coarse location, and technical data for ad delivery, frequency capping, aggregated reporting, security, and fraud prevention. See How Google uses information for advertising (https://policies.google.com/technologies/ads)."
+            "text": "On Android and iOS, PlanIt uses AdMob to request non-personalized banner ads. Before an ad request, Google's User Messaging Platform refreshes applicable privacy requirements and presents a Google-rendered message when required. Google and participating ad technology providers may receive IP address, device/app identifiers, ad interactions, coarse location, and technical data for ad delivery, frequency capping, aggregated reporting, security, and fraud prevention. See How Google uses information for advertising (https://policies.google.com/technologies/ads)."
           },
           {
             "type": "definition",
@@ -279,7 +322,7 @@ export const LEGAL_DOCUMENTS = {
           },
           {
             "type": "paragraph",
-            "text": "We do not exchange personal information for money. Advertising SDK disclosures may nevertheless be treated as a “sale,” “sharing,” or targeted-advertising activity under some laws; the Android app requests non-personalized ads and does not use PlanIt schedule content to personalize ads."
+            "text": "We do not exchange personal information for money. Advertising SDK disclosures may nevertheless be treated as a “sale,” “sharing,” or targeted-advertising activity under some laws; the Android and iOS apps request non-personalized ads and does not use PlanIt schedule content to personalize ads."
           }
         ]
       },
@@ -293,11 +336,15 @@ export const LEGAL_DOCUMENTS = {
           },
           {
             "type": "paragraph",
-            "text": "PlanIt requests non-personalized banner ads only on Android. Such ads are contextual rather than based on past behavior, but Google states that cookies or mobile advertising identifiers may still be used for frequency capping and aggregated reporting, and IP-derived coarse location may affect ad delivery. Device and regional privacy signals may further limit processing."
+            "text": "PlanIt requests non-personalized banner ads on Android and iOS. Such ads are contextual rather than based on past behavior, but Google states that cookies or mobile advertising identifiers may still be used for frequency capping and aggregated reporting, and IP-derived coarse location may affect ad delivery. Device and regional privacy signals may further limit processing."
           },
           {
             "type": "paragraph",
-            "text": "A non-personalized-ad request is not itself a consent mechanism. On each Android app launch, PlanIt asks Google's User Messaging Platform to refresh the applicable advertising privacy requirements and to present a Google-rendered message when required. The Mobile Ads SDK and banner request remain disabled unless the platform reports that ads may be requested. App measurement is delayed until that process is complete."
+            "text": "On iOS, PlanIt does not request tracking permission or access to the advertising identifier (IDFA). PlanIt asks Google to restrict data processing for all iOS ad requests. Apple’s SKAdNetwork can attribute app installs to ads without the IDFA. Google may process crash and performance data. PlanIt does not send schedules or tasks to AdMob. To report an ad, go to Settings and select Report an inappropriate ad."
+          },
+          {
+            "type": "paragraph",
+            "text": "A non-personalized-ad request is not itself a consent mechanism. On each launch with ads enabled on Android or iOS, PlanIt asks Google's User Messaging Platform to refresh the applicable advertising privacy requirements and to present a Google-rendered message when required. The Mobile Ads SDK and banner request remain disabled unless the platform reports that ads may be requested. AdMob measurement is delayed until that process is complete."
           },
           {
             "type": "paragraph",
@@ -336,6 +383,10 @@ export const LEGAL_DOCUMENTS = {
           {
             "type": "paragraph",
             "text": "We keep personal data only for as long as reasonably necessary for the stated purpose, subject to the following criteria:"
+          },
+          {
+            "type": "bullet",
+            "text": "Recognition: PlanIt processes uploads in memory and keeps no server copy of files or AI drafts. Temporary device copies may remain after interruptions. Confirmed schedules follow normal guest or account storage rules. OpenAI may retain abuse logs for up to 30 days or longer for safety or legal reasons. We mark pseudonymous account, installation and network counters, confirmation of adulthood and consent, token counts, estimated processing costs and report flags for deletion after 48 hours from the request or last counter update. Actual deletion can take longer. Reports do not include the file or draft."
           },
           {
             "type": "bullet",
@@ -557,11 +608,11 @@ export const LEGAL_DOCUMENTS = {
     "navigationTitle": "Terms & Conditions",
     "summary": "Important summary",
     "effectiveDateLabel": "Effective and last updated:",
-    "effectiveDate": "2026-08-30",
-    "effectiveDateDisplay": "August 30, 2026",
-    "version": "2.4",
+    "effectiveDate": "2026-12-17",
+    "effectiveDateDisplay": "December 17, 2026",
+    "version": "2.8",
     "type": "terms",
-    "effectiveDateLine": "Effective and last updated: August 30, 2026",
+    "effectiveDateLine": "Effective and last updated: December 17, 2026",
     "sourceFile": "content/legal/terms.mdx",
     "sections": [
       {
@@ -619,6 +670,10 @@ export const LEGAL_DOCUMENTS = {
           {
             "type": "paragraph",
             "text": "If you are below the age at which you can form a binding contract, your parent or legal guardian must review and accept these Terms for you and supervise your use. A parent or guardian is responsible for a minor's use to the extent permitted by law."
+          },
+          {
+            "type": "paragraph",
+            "text": "Only users aged 18 or older may use optional AI schedule recognition where available. Send only educational timetables you have permission to share with OpenAI, without student names, grades or sensitive data. Review the draft before saving. Report unsafe results in the app. Use is subject to size and frequency limits. Accepting these terms does not authorize sending a file."
           }
         ]
       },
@@ -632,7 +687,7 @@ export const LEGAL_DOCUMENTS = {
           },
           {
             "type": "paragraph",
-            "text": "Guest Mode stores schedule content locally and does not provide cloud account synchronization. Clearing browser/app storage, uninstalling the app, device loss, operating-system cleanup, or storage corruption may permanently remove guest data. Technical services such as Android advertising, analytics, crash reporting, app updates, and hosting may still operate as described in the Privacy Policy."
+            "text": "Guest Mode stores schedule content locally and does not provide cloud account synchronization. Clearing browser/app storage, uninstalling the app, device loss, operating-system cleanup, or storage corruption may permanently remove guest data. Technical services such as mobile advertising, analytics, crash reporting, app updates, and hosting may still operate as described in the Privacy Policy."
           },
           {
             "type": "subheading",
@@ -706,6 +761,10 @@ export const LEGAL_DOCUMENTS = {
           },
           {
             "type": "paragraph",
+            "text": "Profile photos and names. Your display name and profile photo may be shown to people you share schedules with and to owners of schedules you follow or ask to access. They must not contain sexual, violent, hateful, illegal or misleading content, or another person's image without their permission. An automated check through OpenAI may reject a photo before it is published. Signed-in users can report a photo. After several reports, it is hidden until we review it. We may remove a photo, turn off photo changes for the account, and report content where the law requires."
+          },
+          {
+            "type": "paragraph",
             "text": "PlanIt does not routinely review private user content. We may investigate, restrict, preserve, or remove content when reasonably necessary to operate or secure the Service, respond to a valid legal request, enforce these Terms, or protect users and others. We will use proportionate measures where practical."
           }
         ]
@@ -756,7 +815,7 @@ export const LEGAL_DOCUMENTS = {
         "blocks": [
           {
             "type": "paragraph",
-            "text": "The Service is free. The Android app requests non-personalized AdMob banners. Non-personalized ads do not use past behavior for ad selection, but advertising identifiers, cookies or equivalent storage, IP-derived coarse location, and technical data may still be used for frequency capping, aggregated reporting, fraud prevention, and delivery as explained in the Privacy Policy. Requesting non-personalized ads does not replace any consent or limited-data treatment required by local law. The Android app refreshes Google's User Messaging Platform privacy status before requesting ads, displays a Google-rendered message when required, and exposes Google's ongoing advertising privacy options in Settings whenever the platform requires that entry point."
+            "text": "PlanIt offers free features and optional Orbit access. The free version on Android and iOS requests non-personalized AdMob banners. Non-personalized ads do not use past behavior for ad selection, but advertising identifiers, cookies or equivalent storage, IP-derived coarse location, and technical data may still be used for frequency capping, aggregated reporting, fraud prevention, and delivery as explained in the Privacy Policy. Requesting non-personalized ads does not replace any consent or limited-data treatment required by local law. The app on Android and iOS refreshes Google's User Messaging Platform privacy status before requesting ads, displays a Google-rendered message when required, and exposes Google's ongoing advertising privacy options in Settings whenever the platform requires that entry point."
           },
           {
             "type": "paragraph",
@@ -768,7 +827,39 @@ export const LEGAL_DOCUMENTS = {
           },
           {
             "type": "paragraph",
-            "text": "If paid features are introduced, the price, billing interval, renewal and cancellation terms, and applicable store rules will be shown before purchase. We will not charge you without the authorization required by the relevant payment or app-store process."
+            "text": "Where subscriptions are available, the price, billing interval, renewal and cancellation terms, and applicable seller terms will be shown before purchase. We will not charge you without the authorization required by the relevant payment or app-store process."
+          },
+          {
+            "type": "subheading",
+            "text": "PlanIt Orbit"
+          },
+          {
+            "type": "paragraph",
+            "text": "Free includes one weekly plan per account and 20 MB of cloud storage. Saving that plan while signed in requires an internet connection. Guests can save one local plan per device. Orbit includes unlimited weekly planning, automatic replanning, advanced task tools, study statistics, focus intervals, additional designs, 500 MB of cloud storage and no banner ads on Android or iOS. Each file is limited to 20 MB. A request can produce up to five task drafts. Check estimated times, edits, moves and reminders before relying on the plan. Device permissions and operating system restrictions can affect reminders."
+          },
+          {
+            "type": "paragraph",
+            "text": "Subscriptions cover one PlanIt account and renew automatically every month until canceled. Sign in to the same PlanIt account to restore access. Deleting the app or account does not cancel the subscription. If you cancel renewal, you keep access through the paid period unless the seller revokes the purchase."
+          },
+          {
+            "type": "paragraph",
+            "text": "On the web, our authorized reseller Paddle.com is the Merchant of Record. Paddle processes payments, sends receipts and handles billing questions and refund requests. Check the currency and total including applicable taxes at checkout before confirming. Availability and payment methods vary by country. If a payment fails, Paddle may retry the charge. The Paddle Buyer Terms (https://www.paddle.com/legal/buyer-terms) apply."
+          },
+          {
+            "type": "paragraph",
+            "text": "To update your payment method or cancel renewal, open the Paddle portal from PlanIt Orbit in the web app or from your subscription confirmation email. Canceling renewal does not automatically issue a refund. You can request a refund through Paddle support (https://paddle.net/) under the Paddle Refund Policy (https://www.paddle.com/legal/refund-policy) and your statutory rights."
+          },
+          {
+            "type": "paragraph",
+            "text": "If you subscribed through the App Store or Google Play, manage billing, cancel renewal or request a refund in that store. To restore a purchase, also sign in to the same store account."
+          },
+          {
+            "type": "paragraph",
+            "text": "Where offered, the seven-day trial is available once per account without a card. It ends without a charge. When Orbit ends you keep your schedules, tasks and access to existing files. If you exceed the free storage allowance, free up space or renew Orbit to upload new files to the cloud."
+          },
+          {
+            "type": "paragraph",
+            "text": "The AI assistant for tasks and classes is for adults aged 18 or older and requires separate consent for each request. Do not send personal or sensitive data. Review suggested tasks, classes, dates and times. The limit is 3 completed responses per 7 days for free or 25 per 24 hours with Orbit, starting with the first completed response. Schedule recognition has separate limits."
           }
         ]
       },
@@ -787,6 +878,10 @@ export const LEGAL_DOCUMENTS = {
           {
             "type": "bullet",
             "text": "impersonate another person, create deceptive accounts, or submit false verification information;"
+          },
+          {
+            "type": "bullet",
+            "text": "use a profile photo or name to show sexual content involving minors, or other illegal, sexual, violent or hateful content, or file false reports about another person's photo;"
           },
           {
             "type": "bullet",
@@ -964,11 +1059,11 @@ export const LEGAL_DOCUMENTS = {
     "navigationTitle": "Cookie Policy",
     "summary": "Your choices at a glance",
     "effectiveDateLabel": "Effective and last updated:",
-    "effectiveDate": "2026-11-07",
-    "effectiveDateDisplay": "November 7, 2026",
-    "version": "1.1",
+    "effectiveDate": "2026-12-17",
+    "effectiveDateDisplay": "December 17, 2026",
+    "version": "1.6",
     "type": "cookies",
-    "effectiveDateLine": "Effective and last updated: November 7, 2026",
+    "effectiveDateLine": "Effective and last updated: December 17, 2026",
     "sourceFile": "content/legal/cookies.mdx",
     "sections": [
       {
@@ -1197,6 +1292,22 @@ export const LEGAL_DOCUMENTS = {
           {
             "type": "paragraph",
             "text": "PlanIt configures Cloud Firestore with an in-memory cache on the web; it does not enable Firestore's persistent offline cache. Separate PlanIt schedule and attachment storage is described in the table above."
+          },
+          {
+            "type": "paragraph",
+            "text": "For AI features, PlanIt records the date and time you confirm that you are 18 or older and each time you withdraw that confirmation. You can withdraw it and view the history in account settings. The history stays on this device, separately for each account, until you clear local app or browser data or delete the account on this device. For guests, it lasts only for the current session. Each time you choose to send content to OpenAI, you give permission for that request only."
+          },
+          {
+            "type": "paragraph",
+            "text": "PlanIt uses local storage for weekly plans, assistant drafts, recent commands, shortcuts, background photos and purchase verification. Offline Orbit access and pending purchase checks have a validity period of up to 24 hours. You can clear this storage in the browser or device settings."
+          },
+          {
+            "type": "paragraph",
+            "text": "PlanIt automatically keeps the last 10 cloud recognition results on this device, separately for each account and Guest Mode. History excludes source files. You can delete individual results in the recognition screen. Older results are replaced as new ones arrive."
+          },
+          {
+            "type": "paragraph",
+            "text": "When you request AI recognition, PlanIt stores a random identifier (planit_recognition_installation) on this device until app or browser data is cleared. It limits repeated requests. Firebase App Check uses Google reCAPTCHA Enterprise on the web to check for abuse. Google may use security cookies and browser signals. These checks are separate from optional analytics."
           }
         ]
       },
@@ -1258,6 +1369,10 @@ export const LEGAL_DOCUMENTS = {
         "title": "6. Provider-controlled technologies and third-party pages",
         "kind": "section",
         "blocks": [
+          {
+            "type": "paragraph",
+            "text": "PlanIt uses RevenueCat to display prices and start web checkout. We disable RevenueCat analytics and automatic collection of campaign tags (UTM parameters) on the web. When you open Paddle checkout or the customer portal, Paddle may use its own cookies and similar technologies to process the payment and secure the session. Your PlanIt analytics choice does not control those technologies. See the Paddle Privacy Policy (https://www.paddle.com/legal/privacy)."
+          },
           {
             "type": "paragraph",
             "text": "When you actively open Google or Apple sign-in, the provider's domain may read or set its own cookies or similar technologies to authenticate you, prevent fraud, remember provider-level settings, and secure the session. PlanIt cannot list or control every cookie already present in your Google or Apple account session, and those technologies follow the provider's policy:"
@@ -1352,7 +1467,7 @@ export const LEGAL_DOCUMENTS = {
         "blocks": [
           {
             "type": "paragraph",
-            "text": "Native PlanIt apps do not use browser cookies in the same way as the web app. They use app storage, secure authentication state, Firebase app-instance or installation identifiers, local notification data, cached attachments, and—where applicable—mobile advertising identifiers or provider SDK storage. Both apps use Firebase Analytics. The Android app may request non-personalized AdMob banners outside Expo Go. Before an ad request, Google's User Messaging Platform refreshes applicable privacy requirements and presents a Google-rendered message when required; the app does not request a banner unless the platform permits it. The Privacy Policy describes that processing and the available native advertising privacy options."
+            "text": "Native PlanIt apps do not use browser cookies in the same way as the web app. They use app storage, secure authentication state, Firebase app-instance or installation identifiers, local notification data, cached attachments, and—where applicable—mobile advertising identifiers or provider SDK storage. Both apps use Firebase Analytics. Both apps may request non-personalized AdMob banners outside Expo Go. Before an ad request, Google's User Messaging Platform refreshes applicable privacy requirements and presents a Google-rendered message when required; the app does not request a banner unless the platform permits it. The Privacy Policy describes that processing and the available native advertising privacy options."
           },
           {
             "type": "paragraph",
@@ -1400,17 +1515,21 @@ export const LEGAL_DOCUMENTS = {
     "navigationTitle": "Account Deletion",
     "summary": "Choose the path that matches your situation",
     "effectiveDateLabel": "Effective and last updated:",
-    "effectiveDate": "2026-12-06",
-    "effectiveDateDisplay": "December 6, 2026",
-    "version": "2.3",
+    "effectiveDate": "2026-12-16",
+    "effectiveDateDisplay": "December 16, 2026",
+    "version": "2.4",
     "type": "delete",
-    "effectiveDateLine": "Effective and last updated: December 6, 2026",
+    "effectiveDateLine": "Effective and last updated: December 16, 2026",
     "sourceFile": "content/legal/delete.mdx",
     "sections": [
       {
         "title": "Choose the path that matches your situation",
         "kind": "summary",
         "blocks": [
+          {
+            "type": "bullet",
+            "text": "Deleting your PlanIt account does not cancel Orbit billing. To stop charges for a web subscription, cancel renewal in the Paddle portal. Open it from PlanIt Orbit before deleting your account. You can still reach the portal through your Paddle subscription confirmation email after deletion. If you subscribed through the App Store or Google Play, cancel in that store."
+          },
           {
             "type": "bullet",
             "text": "Without the app (on this website): sign in to your PlanIt account in the deletion form above using email and password, Google, or Apple, then confirm permanent deletion. If Apple is linked, Apple verification is required so its authorization can be revoked."
@@ -1673,11 +1792,11 @@ export const LEGAL_DOCUMENTS = {
     "navigationTitle": "Third-Party Notices",
     "summary": "Third-party software notices at a glance",
     "effectiveDateLabel": "Effective and last updated:",
-    "effectiveDate": "2026-08-30",
-    "effectiveDateDisplay": "August 30, 2026",
-    "version": "1.2",
+    "effectiveDate": "2026-12-16",
+    "effectiveDateDisplay": "December 16, 2026",
+    "version": "1.5",
     "type": "licenses",
-    "effectiveDateLine": "Effective and last updated: August 30, 2026",
+    "effectiveDateLine": "Effective and last updated: December 16, 2026",
     "sourceFile": "content/legal/licenses.mdx",
     "sections": [
       {
@@ -1690,7 +1809,7 @@ export const LEGAL_DOCUMENTS = {
           },
           {
             "type": "bullet",
-            "text": "This inventory covers all 49 direct production dependencies declared in PlanIt's root package.json, using the exact versions resolved by package-lock.json on the date above."
+            "text": "This inventory covers all 68 direct production dependencies declared in PlanIt's root package.json, using the exact versions resolved by package-lock.json on the date above."
           },
           {
             "type": "bullet",
@@ -1748,8 +1867,17 @@ export const LEGAL_DOCUMENTS = {
           {
             "type": "tableRow",
             "cells": [
+              "@bacons/apple-targets (https://www.npmjs.com/package/@bacons/apple-targets)",
+              "5.0.0",
+              "MIT",
+              "Configures iOS widget targets."
+            ]
+          },
+          {
+            "type": "tableRow",
+            "cells": [
               "@expo/metro-runtime (https://www.npmjs.com/package/@expo/metro-runtime)",
-              "6.1.2",
+              "58.0.19",
               "MIT",
               "Provides Expo runtime support for Metro-bundled application code, including web runtime features."
             ]
@@ -1757,8 +1885,17 @@ export const LEGAL_DOCUMENTS = {
           {
             "type": "tableRow",
             "cells": [
+              "@expo/ui (https://www.npmjs.com/package/@expo/ui)",
+              "58.1.2",
+              "MIT",
+              "Provides native interface controls."
+            ]
+          },
+          {
+            "type": "tableRow",
+            "cells": [
               "@gorhom/bottom-sheet (https://www.npmjs.com/package/@gorhom/bottom-sheet)",
-              "5.2.10",
+              "5.2.14",
               "MIT",
               "Provides interactive bottom-sheet interfaces used for schedule import and other modal controls."
             ]
@@ -1776,7 +1913,7 @@ export const LEGAL_DOCUMENTS = {
             "type": "tableRow",
             "cells": [
               "@react-native-community/datetimepicker (https://www.npmjs.com/package/@react-native-community/datetimepicker)",
-              "8.4.4",
+              "9.2.1",
               "MIT",
               "Supplies native date and time controls for schedule editing and onboarding."
             ]
@@ -1785,7 +1922,7 @@ export const LEGAL_DOCUMENTS = {
             "type": "tableRow",
             "cells": [
               "@react-native-community/netinfo (https://www.npmjs.com/package/@react-native-community/netinfo)",
-              "11.4.1",
+              "12.0.1",
               "MIT",
               "Detects network availability so synchronization can respond to connectivity changes."
             ]
@@ -1794,7 +1931,7 @@ export const LEGAL_DOCUMENTS = {
             "type": "tableRow",
             "cells": [
               "@react-native-firebase/analytics (https://www.npmjs.com/package/@react-native-firebase/analytics)",
-              "24.0.0",
+              "24.1.1",
               "Apache-2.0",
               "Connects native builds to Google Analytics for Firebase."
             ]
@@ -1803,7 +1940,7 @@ export const LEGAL_DOCUMENTS = {
             "type": "tableRow",
             "cells": [
               "@react-native-firebase/app (https://www.npmjs.com/package/@react-native-firebase/app)",
-              "24.0.0",
+              "24.1.1",
               "Apache-2.0",
               "Provides the core native Firebase application integration required by Firebase modules."
             ]
@@ -1811,8 +1948,17 @@ export const LEGAL_DOCUMENTS = {
           {
             "type": "tableRow",
             "cells": [
+              "@react-native-firebase/app-check (https://www.npmjs.com/package/@react-native-firebase/app-check)",
+              "24.1.1",
+              "Apache-2.0",
+              "Checks requests to the recognition service."
+            ]
+          },
+          {
+            "type": "tableRow",
+            "cells": [
               "@react-native-firebase/crashlytics (https://www.npmjs.com/package/@react-native-firebase/crashlytics)",
-              "24.0.0",
+              "24.1.1",
               "Apache-2.0",
               "Reports native crashes and selected non-fatal diagnostic events through Firebase Crashlytics."
             ]
@@ -1821,7 +1967,7 @@ export const LEGAL_DOCUMENTS = {
             "type": "tableRow",
             "cells": [
               "@react-native-google-signin/google-signin (https://www.npmjs.com/package/@react-native-google-signin/google-signin)",
-              "16.1.2",
+              "16.1.5",
               "MIT",
               "Supports Google account authentication and account linking in native builds."
             ]
@@ -1830,7 +1976,7 @@ export const LEGAL_DOCUMENTS = {
             "type": "tableRow",
             "cells": [
               "@react-navigation/bottom-tabs (https://www.npmjs.com/package/@react-navigation/bottom-tabs)",
-              "7.15.10",
+              "7.22.1",
               "MIT",
               "Implements the application's bottom-tab navigation structure."
             ]
@@ -1839,7 +1985,7 @@ export const LEGAL_DOCUMENTS = {
             "type": "tableRow",
             "cells": [
               "@react-navigation/native (https://www.npmjs.com/package/@react-navigation/native)",
-              "7.2.2",
+              "7.5.3",
               "MIT",
               "Provides the navigation container, routing state, and navigation hooks."
             ]
@@ -1848,7 +1994,7 @@ export const LEGAL_DOCUMENTS = {
             "type": "tableRow",
             "cells": [
               "@react-navigation/native-stack (https://www.npmjs.com/package/@react-navigation/native-stack)",
-              "7.14.12",
+              "7.21.2",
               "MIT",
               "Provides native stack navigation for application and settings screens."
             ]
@@ -1856,8 +2002,26 @@ export const LEGAL_DOCUMENTS = {
           {
             "type": "tableRow",
             "cells": [
+              "@revenuecat/purchases-js (https://www.npmjs.com/package/@revenuecat/purchases-js)",
+              "1.83.0",
+              "MIT",
+              "Displays web subscription prices and opens Paddle checkout."
+            ]
+          },
+          {
+            "type": "tableRow",
+            "cells": [
+              "docx (https://www.npmjs.com/package/docx)",
+              "9.11.0",
+              "MIT",
+              "Creates Word exports of schedules."
+            ]
+          },
+          {
+            "type": "tableRow",
+            "cells": [
               "expo (https://www.npmjs.com/package/expo)",
-              "54.0.35",
+              "58.1.3",
               "MIT",
               "Supplies the Expo application runtime, module system, and root-component registration."
             ]
@@ -1865,8 +2029,17 @@ export const LEGAL_DOCUMENTS = {
           {
             "type": "tableRow",
             "cells": [
+              "expo-alternate-app-icons (https://www.npmjs.com/package/expo-alternate-app-icons)",
+              "11.0.0",
+              "MIT",
+              "Changes the app icon."
+            ]
+          },
+          {
+            "type": "tableRow",
+            "cells": [
               "expo-apple-authentication (https://www.npmjs.com/package/expo-apple-authentication)",
-              "8.0.8",
+              "58.0.3",
               "MIT",
               "Supports Sign in with Apple, account linking, reauthentication, and deletion authorization."
             ]
@@ -1874,8 +2047,17 @@ export const LEGAL_DOCUMENTS = {
           {
             "type": "tableRow",
             "cells": [
+              "expo-background-task (https://www.npmjs.com/package/expo-background-task)",
+              "58.0.14",
+              "MIT",
+              "Schedules background updates."
+            ]
+          },
+          {
+            "type": "tableRow",
+            "cells": [
               "expo-blur (https://www.npmjs.com/package/expo-blur)",
-              "15.0.8",
+              "58.0.6",
               "MIT",
               "Renders blurred interface surfaces where the platform supports them."
             ]
@@ -1883,8 +2065,17 @@ export const LEGAL_DOCUMENTS = {
           {
             "type": "tableRow",
             "cells": [
+              "expo-build-properties (https://www.npmjs.com/package/expo-build-properties)",
+              "58.0.12",
+              "MIT",
+              "Configures native builds."
+            ]
+          },
+          {
+            "type": "tableRow",
+            "cells": [
               "expo-clipboard (https://www.npmjs.com/package/expo-clipboard)",
-              "8.0.8",
+              "58.0.4",
               "MIT",
               "Copies shared-schedule information and other user-requested values to the clipboard."
             ]
@@ -1893,7 +2084,7 @@ export const LEGAL_DOCUMENTS = {
             "type": "tableRow",
             "cells": [
               "expo-constants (https://www.npmjs.com/package/expo-constants)",
-              "18.0.13",
+              "58.0.16",
               "MIT",
               "Exposes application, build, ownership, and runtime configuration metadata."
             ]
@@ -1902,7 +2093,7 @@ export const LEGAL_DOCUMENTS = {
             "type": "tableRow",
             "cells": [
               "expo-crypto (https://www.npmjs.com/package/expo-crypto)",
-              "15.0.8",
+              "58.0.9",
               "MIT",
               "Generates cryptographically strong identifiers and random values for local and account features."
             ]
@@ -1911,7 +2102,7 @@ export const LEGAL_DOCUMENTS = {
             "type": "tableRow",
             "cells": [
               "expo-dev-client (https://www.npmjs.com/package/expo-dev-client)",
-              "6.0.21",
+              "58.0.23",
               "MIT",
               "Supports custom Expo development builds; it is included because it is declared as a direct production dependency, although its current role is development-oriented."
             ]
@@ -1920,7 +2111,7 @@ export const LEGAL_DOCUMENTS = {
             "type": "tableRow",
             "cells": [
               "expo-device (https://www.npmjs.com/package/expo-device)",
-              "8.0.10",
+              "58.0.5",
               "MIT",
               "Provides device characteristics used for device registration and account-security records."
             ]
@@ -1929,7 +2120,7 @@ export const LEGAL_DOCUMENTS = {
             "type": "tableRow",
             "cells": [
               "expo-document-picker (https://www.npmjs.com/package/expo-document-picker)",
-              "14.0.8",
+              "58.0.5",
               "MIT",
               "Opens the system document picker when a user selects an attachment."
             ]
@@ -1938,7 +2129,7 @@ export const LEGAL_DOCUMENTS = {
             "type": "tableRow",
             "cells": [
               "expo-file-system (https://www.npmjs.com/package/expo-file-system)",
-              "19.0.23",
+              "58.0.18",
               "MIT",
               "Manages local attachment files, downloads, and the native attachment cache."
             ]
@@ -1946,8 +2137,17 @@ export const LEGAL_DOCUMENTS = {
           {
             "type": "tableRow",
             "cells": [
+              "expo-glass-effect (https://www.npmjs.com/package/expo-glass-effect)",
+              "58.0.6",
+              "MIT",
+              "Displays system glass effects."
+            ]
+          },
+          {
+            "type": "tableRow",
+            "cells": [
               "expo-haptics (https://www.npmjs.com/package/expo-haptics)",
-              "15.0.8",
+              "58.0.8",
               "MIT",
               "Provides tactile feedback for supported user interactions."
             ]
@@ -1955,8 +2155,17 @@ export const LEGAL_DOCUMENTS = {
           {
             "type": "tableRow",
             "cells": [
+              "expo-image (https://www.npmjs.com/package/expo-image)",
+              "58.0.19",
+              "MIT",
+              "Displays images."
+            ]
+          },
+          {
+            "type": "tableRow",
+            "cells": [
               "expo-image-manipulator (https://www.npmjs.com/package/expo-image-manipulator)",
-              "14.0.8",
+              "58.0.16",
               "MIT",
               "Resizes, compresses, and re-encodes selected image attachments."
             ]
@@ -1965,7 +2174,7 @@ export const LEGAL_DOCUMENTS = {
             "type": "tableRow",
             "cells": [
               "expo-image-picker (https://www.npmjs.com/package/expo-image-picker)",
-              "17.0.11",
+              "58.0.10",
               "MIT",
               "Lets users select attachment images or capture a photo with the device camera."
             ]
@@ -1973,8 +2182,17 @@ export const LEGAL_DOCUMENTS = {
           {
             "type": "tableRow",
             "cells": [
+              "expo-intent-launcher (https://www.npmjs.com/package/expo-intent-launcher)",
+              "58.0.3",
+              "MIT",
+              "Opens Android system screens."
+            ]
+          },
+          {
+            "type": "tableRow",
+            "cells": [
               "expo-linear-gradient (https://www.npmjs.com/package/expo-linear-gradient)",
-              "15.0.8",
+              "58.0.4",
               "MIT",
               "Renders gradient themes, backgrounds, and schedule-color controls."
             ]
@@ -1983,7 +2201,7 @@ export const LEGAL_DOCUMENTS = {
             "type": "tableRow",
             "cells": [
               "expo-linking (https://www.npmjs.com/package/expo-linking)",
-              "8.0.12",
+              "58.0.17",
               "MIT",
               "Creates and handles deep links, shared links, and widget navigation targets."
             ]
@@ -1992,7 +2210,7 @@ export const LEGAL_DOCUMENTS = {
             "type": "tableRow",
             "cells": [
               "expo-localization (https://www.npmjs.com/package/expo-localization)",
-              "17.0.8",
+              "58.0.5",
               "MIT",
               "Reads device locale information for PlanIt's language selection."
             ]
@@ -2000,8 +2218,17 @@ export const LEGAL_DOCUMENTS = {
           {
             "type": "tableRow",
             "cells": [
+              "expo-navigation-bar (https://www.npmjs.com/package/expo-navigation-bar)",
+              "58.0.4",
+              "MIT",
+              "Configures the Android navigation bar."
+            ]
+          },
+          {
+            "type": "tableRow",
+            "cells": [
               "expo-notifications (https://www.npmjs.com/package/expo-notifications)",
-              "0.32.17",
+              "58.1.11",
               "MIT",
               "Schedules local reminders and handles enabled push-notification features."
             ]
@@ -2009,8 +2236,17 @@ export const LEGAL_DOCUMENTS = {
           {
             "type": "tableRow",
             "cells": [
+              "expo-print (https://www.npmjs.com/package/expo-print)",
+              "58.0.9",
+              "MIT",
+              "Renders printable schedules."
+            ]
+          },
+          {
+            "type": "tableRow",
+            "cells": [
               "expo-sharing (https://www.npmjs.com/package/expo-sharing)",
-              "14.0.8",
+              "58.0.24",
               "MIT",
               "Opens the operating system's share interface for user-selected files."
             ]
@@ -2019,7 +2255,7 @@ export const LEGAL_DOCUMENTS = {
             "type": "tableRow",
             "cells": [
               "expo-splash-screen (https://www.npmjs.com/package/expo-splash-screen)",
-              "31.0.13",
+              "58.0.15",
               "MIT",
               "Controls the native splash screen while application startup completes."
             ]
@@ -2028,7 +2264,7 @@ export const LEGAL_DOCUMENTS = {
             "type": "tableRow",
             "cells": [
               "expo-status-bar (https://www.npmjs.com/package/expo-status-bar)",
-              "3.0.9",
+              "58.0.6",
               "MIT",
               "Coordinates status-bar appearance with the active PlanIt theme and layout."
             ]
@@ -2036,8 +2272,26 @@ export const LEGAL_DOCUMENTS = {
           {
             "type": "tableRow",
             "cells": [
+              "expo-system-ui (https://www.npmjs.com/package/expo-system-ui)",
+              "58.0.7",
+              "MIT",
+              "Controls system interface appearance."
+            ]
+          },
+          {
+            "type": "tableRow",
+            "cells": [
+              "expo-task-manager (https://www.npmjs.com/package/expo-task-manager)",
+              "58.0.15",
+              "MIT",
+              "Registers background tasks."
+            ]
+          },
+          {
+            "type": "tableRow",
+            "cells": [
               "expo-updates (https://www.npmjs.com/package/expo-updates)",
-              "29.0.18",
+              "58.0.23",
               "MIT",
               "Fetches and manages EAS-hosted application updates and related assets."
             ]
@@ -2054,6 +2308,24 @@ export const LEGAL_DOCUMENTS = {
           {
             "type": "tableRow",
             "cells": [
+              "jszip (https://www.npmjs.com/package/jszip)",
+              "3.10.1",
+              "(MIT OR GPL-3.0-or-later)",
+              "Packages schedule spreadsheets."
+            ]
+          },
+          {
+            "type": "tableRow",
+            "cells": [
+              "pdfmake (https://www.npmjs.com/package/pdfmake)",
+              "0.3.11",
+              "MIT",
+              "Creates PDF schedules on the web."
+            ]
+          },
+          {
+            "type": "tableRow",
+            "cells": [
               "phosphor-react-native (https://www.npmjs.com/package/phosphor-react-native)",
               "3.0.6",
               "MIT",
@@ -2064,7 +2336,7 @@ export const LEGAL_DOCUMENTS = {
             "type": "tableRow",
             "cells": [
               "react (https://www.npmjs.com/package/react)",
-              "19.1.0",
+              "19.3.0",
               "MIT",
               "Provides the component and state model used to build the user interface."
             ]
@@ -2073,7 +2345,7 @@ export const LEGAL_DOCUMENTS = {
             "type": "tableRow",
             "cells": [
               "react-dom (https://www.npmjs.com/package/react-dom)",
-              "19.1.0",
+              "19.3.0",
               "MIT",
               "Renders React components in the browser as part of the PlanIt web build."
             ]
@@ -2082,7 +2354,7 @@ export const LEGAL_DOCUMENTS = {
             "type": "tableRow",
             "cells": [
               "react-native (https://www.npmjs.com/package/react-native)",
-              "0.81.5",
+              "0.88.2",
               "MIT",
               "Provides the cross-platform native component, styling, and platform APIs used by PlanIt."
             ]
@@ -2091,7 +2363,7 @@ export const LEGAL_DOCUMENTS = {
             "type": "tableRow",
             "cells": [
               "react-native-android-widget (https://www.npmjs.com/package/react-native-android-widget)",
-              "0.20.1",
+              "0.20.3",
               "MIT",
               "Implements PlanIt's Android home-screen schedule widget."
             ]
@@ -2100,7 +2372,7 @@ export const LEGAL_DOCUMENTS = {
             "type": "tableRow",
             "cells": [
               "react-native-gesture-handler (https://www.npmjs.com/package/react-native-gesture-handler)",
-              "2.28.0",
+              "3.3.0",
               "MIT",
               "Provides native gesture handling for sheets, navigation, and attachment previews."
             ]
@@ -2109,7 +2381,7 @@ export const LEGAL_DOCUMENTS = {
             "type": "tableRow",
             "cells": [
               "react-native-google-mobile-ads (https://www.npmjs.com/package/react-native-google-mobile-ads)",
-              "16.3.3",
+              "16.5.0",
               "Apache-2.0",
               "Integrates Google Mobile Ads and displays configured native banner advertising."
             ]
@@ -2118,7 +2390,7 @@ export const LEGAL_DOCUMENTS = {
             "type": "tableRow",
             "cells": [
               "react-native-pager-view (https://www.npmjs.com/package/react-native-pager-view)",
-              "6.9.1",
+              "9.0.7",
               "MIT",
               "Provides paged native views used by the Android attachment-preview interface."
             ]
@@ -2126,8 +2398,26 @@ export const LEGAL_DOCUMENTS = {
           {
             "type": "tableRow",
             "cells": [
+              "react-native-passkey (https://www.npmjs.com/package/react-native-passkey)",
+              "3.7.1",
+              "MIT",
+              "Uses the system passkey prompt to confirm administrative actions on iOS and Android."
+            ]
+          },
+          {
+            "type": "tableRow",
+            "cells": [
+              "react-native-purchases (https://www.npmjs.com/package/react-native-purchases)",
+              "12.3.0",
+              "MIT",
+              "Verifies and restores mobile store subscriptions."
+            ]
+          },
+          {
+            "type": "tableRow",
+            "cells": [
               "react-native-reanimated (https://www.npmjs.com/package/react-native-reanimated)",
-              "4.1.7",
+              "4.7.1",
               "MIT",
               "Runs interface animations and transitions used by sheets, settings, and schedule controls."
             ]
@@ -2136,7 +2426,7 @@ export const LEGAL_DOCUMENTS = {
             "type": "tableRow",
             "cells": [
               "react-native-safe-area-context (https://www.npmjs.com/package/react-native-safe-area-context)",
-              "5.6.2",
+              "5.11.1",
               "MIT",
               "Positions screens and controls around device notches, status areas, and other safe-area insets."
             ]
@@ -2145,7 +2435,7 @@ export const LEGAL_DOCUMENTS = {
             "type": "tableRow",
             "cells": [
               "react-native-screens (https://www.npmjs.com/package/react-native-screens)",
-              "4.16.0",
+              "4.31.0",
               "MIT",
               "Supplies native screen primitives used by the React Navigation stack."
             ]
@@ -2154,7 +2444,7 @@ export const LEGAL_DOCUMENTS = {
             "type": "tableRow",
             "cells": [
               "react-native-svg (https://www.npmjs.com/package/react-native-svg)",
-              "15.12.1",
+              "15.16.0",
               "MIT",
               "Renders scalable vector graphics used by PlanIt's animated loading interface."
             ]
@@ -2163,7 +2453,7 @@ export const LEGAL_DOCUMENTS = {
             "type": "tableRow",
             "cells": [
               "react-native-web (https://www.npmjs.com/package/react-native-web)",
-              "0.21.2",
+              "0.21.4",
               "MIT",
               "Maps React Native components and APIs to the browser for the PlanIt web build."
             ]
@@ -2172,7 +2462,7 @@ export const LEGAL_DOCUMENTS = {
             "type": "tableRow",
             "cells": [
               "react-native-worklets (https://www.npmjs.com/package/react-native-worklets)",
-              "0.5.1",
+              "0.13.0",
               "MIT",
               "Provides the worklet runtime and build integration used by React Native Reanimated."
             ]
@@ -2194,11 +2484,15 @@ export const LEGAL_DOCUMENTS = {
         "blocks": [
           {
             "type": "paragraph",
-            "text": "The review found 44 packages identified as MIT and five packages identified as Apache-2.0. The Apache-2.0 entries are @react-native-firebase/analytics, @react-native-firebase/app, @react-native-firebase/crashlytics, firebase, and react-native-google-mobile-ads."
+            "text": "61 packages list MIT and six list Apache-2.0. The table identifies each package and its license."
           },
           {
             "type": "paragraph",
-            "text": "No direct production dependency had a missing license field, a SEE LICENSE IN reference, an unknown identifier, or a compound AND, OR, or WITH expression in the checked package metadata. No direct package therefore requires a manual review solely because its published license identifier is absent or ambiguous."
+            "text": "The on-device schedule reader bundles PDFium through @hyzyla/pdfium, Tesseract.js, tesseract.js-core, English and Ukrainian language data, fflate, saxes and xmlchars. The licenses directory in recognition.zip includes package notices and the PDFium third-party notices. The native reader uses Expo Asset and Expo DOM WebView."
+          },
+          {
+            "type": "paragraph",
+            "text": "JSZip offers a choice of MIT or GPL-3.0-or-later. Its published metadata lists both options."
           },
           {
             "type": "subheading",
@@ -2257,12 +2551,12 @@ export const LEGAL_DOCUMENTS_UK = {
     "navigationTitle": "Політика конфіденційності",
     "summary": "Конфіденційність коротко",
     "effectiveDateLabel": "Дата набрання чинності та останнього оновлення:",
-    "effectiveDate": "2026-11-07",
-    "effectiveDateDisplay": "7 листопада 2026 року",
-    "version": "2.4",
-    "translationSourceHash": "e06cf8f099e4e9c9c48c968851dda35eaadf00b4563fc7b164436b67f43a0dff",
+    "effectiveDate": "2026-12-18",
+    "effectiveDateDisplay": "18 грудня 2026 року",
+    "version": "2.11",
+    "translationSourceHash": "019b5eda107cfe5cd92467410a1b47a7c31dfce6b9a74425167d3109a1574ede",
     "type": "privacy",
-    "effectiveDateLine": "Дата набрання чинності та останнього оновлення: 7 листопада 2026 року",
+    "effectiveDateLine": "Дата набрання чинності та останнього оновлення: 18 грудня 2026 року",
     "sourceFile": "content/legal/uk/privacy.mdx",
     "sections": [
       {
@@ -2271,7 +2565,7 @@ export const LEGAL_DOCUMENTS_UK = {
         "blocks": [
           {
             "type": "bullet",
-            "text": "Гостьові розклади зберігаються на пристрої та не завантажуються до бази облікових записів PlanIt. Аналітика, звіти про збої, оновлення, реклама на Android і базові мережеві сервіси все одно можуть обробляти технічні дані. Необов’язкова вебверсія Firebase Analytics залишається вимкненою, доки користувач браузера не погодиться на неї; сайт PlanIt planitflow.com запитує цей вибір окремо."
+            "text": "Гостьові розклади зберігаються на пристрої та не завантажуються до бази облікових записів PlanIt. Аналітика, звіти про збої, оновлення, реклама на Android та iOS і базові мережеві сервіси все одно можуть обробляти технічні дані. Необов’язкова вебверсія Firebase Analytics залишається вимкненою, доки користувач браузера не погодиться на неї; сайт PlanIt planitflow.com запитує цей вибір окремо."
           },
           {
             "type": "bullet",
@@ -2279,11 +2573,11 @@ export const LEGAL_DOCUMENTS_UK = {
           },
           {
             "type": "bullet",
-            "text": "Рекламні банери AdMob є лише на Android. Застосунок для Android запитує неперсоналізовану рекламу після дозволу Google User Messaging Platform. Google може використовувати ідентифікатори пристрою чи рекламні ідентифікатори, зокрема для обмеження частоти показів, запобігання шахрайству й агрегованої звітності."
+            "text": "На Android та iOS безоплатна версія PlanIt запитує неперсоналізовану рекламу після дозволу Google User Messaging Platform. Google може використовувати ідентифікатори пристрою чи рекламні ідентифікатори, зокрема для обмеження частоти показів, запобігання шахрайству й агрегованої звітності."
           },
           {
             "type": "bullet",
-            "text": "PlanIt не запитує дозволу на GPS або визначення місцезнаходження й наразі не використовує ШІ для аналізу вашого вмісту. Проте IP-адреси та метадані файлів можуть розкривати приблизне місцезнаходження або дані про нього, вбудовані у файли."
+            "text": "PlanIt не запитує доступу до GPS. IP-адреса й метадані файлів можуть розкривати місцезнаходження. Для розпізнавання розкладу за допомогою ШІ ми передаємо вибраний вміст до OpenAI лише за окремою згодою, зокрема в гостьовому режимі."
           },
           {
             "type": "bullet",
@@ -2320,7 +2614,7 @@ export const LEGAL_DOCUMENTS_UK = {
           {
             "type": "definition",
             "term": "Дані облікового запису й автентифікації",
-            "text": "Електронна адреса, відображуване ім’я, ідентифікатор користувача Firebase, статус підтвердження електронної адреси, постачальник входу та його ідентифікатори, токени автентифікації й сеансу та події безпеки облікового запису. Якщо ви входите за електронною поштою та паролем, пароль обробляє Firebase Authentication; за звичайних умов PlanIt не має доступу до вашого пароля у відкритому вигляді. Google або Apple можуть передавати ім’я й електронну адресу, які ви дозволили передати, зокрема приватну адресу ретрансляції Apple."
+            "text": "Електронна адреса, відображуване ім’я, необов’язкове фото профілю, ідентифікатор користувача Firebase, статус підтвердження електронної адреси, постачальник входу та його ідентифікатори, токени автентифікації й сеансу та події безпеки облікового запису. Якщо ви входите за електронною поштою та паролем, пароль обробляє Firebase Authentication; за звичайних умов PlanIt не має доступу до вашого пароля у відкритому вигляді. Google або Apple можуть передавати ім’я й електронну адресу, які ви дозволили передати, зокрема приватну адресу ретрансляції Apple, а Google — ще й фото профілю, яке PlanIt використовує лише після вашого підтвердження. Cloud Function перекодовує вибране вами фото без метаданих і надсилає його OpenAI для перевірки вмісту, перш ніж опублікувати у Firebase Storage за посиланням із токеном. Ми зберігаємо фото, доки ви його не видалите чи не заміните, доки ми його не видалимо або доки ви не видалите обліковий запис. Щоб обмежити зловживання, ми рахуємо зміни фото та скарги за день. Коли ви скаржитеся на фото, ми зберігаємо разом із ним псевдонімний ключ для вас і кількість скарг. Власник фото не бачить, хто поскаржився. Після кількох скарг фото приховується до нашої перевірки, після чого ми можемо його повернути або видалити."
           },
           {
             "type": "definition",
@@ -2330,7 +2624,7 @@ export const LEGAL_DOCUMENTS_UK = {
           {
             "type": "definition",
             "term": "Файли та вкладення",
-            "text": "Вибрані вами фотографії й документи, їхній вміст, назви файлів, MIME-типи, розміри, шляхи зберігання, URL-адреси завантаження з токенами, часові позначки завантаження, відомості для попереднього перегляду, дані про стиснення й записи локального кешу. Деякі оброблені зображення перекодовуються та позначаються як очищені від метаданих, але це не гарантовано для кожного зображення чи документа. Оригінали можуть містити метадані EXIF, відомості про автора, історію документа або місцезнаходження."
+            "text": "Вибрані вами фотографії, відео, аудіофайли й документи, їхній вміст, назви файлів, MIME-типи, розміри, шляхи зберігання, URL-адреси завантаження з токенами, часові позначки завантаження, відомості для попереднього перегляду, дані про стиснення й записи локального кешу. Деякі оброблені зображення перекодовуються та позначаються як очищені від метаданих, але це не гарантовано для кожного зображення чи документа. Оригінали можуть містити метадані EXIF, відомості про автора, історію документа або місцезнаходження. Для перевірки ліміту сховища ми тимчасово зберігаємо хеш шляху до файлу, його розмір і строк дії дозволу на запис. Дозвіл діє до десяти хвилин. Запис про нього видаляємо після завершення передавання або під час наступних запитів на запис."
           },
           {
             "type": "definition",
@@ -2345,7 +2639,7 @@ export const LEGAL_DOCUMENTS_UK = {
           {
             "type": "definition",
             "term": "Дані поширених розкладів",
-            "text": "Код поширення, ідентифікатор власника, необов’язкове ім’я власника, назва розкладу, вибрані поля, час створення, вибраний строк дії та активність. Залежно від вибору поширення копія може містити контакти викладачів, посилання, нотатки, аудиторії, корпуси й налаштування нагадувань. PlanIt очищує копію для поширення й навмисно не включає до неї завдання та хмарні вкладення."
+            "text": "Код поширення, ідентифікатор власника, необов’язкові ім’я та фото профілю власника, назва розкладу, вибрані поля, час створення, вибраний строк дії та активність. Залежно від вибору поширення копія може містити контакти викладачів, посилання, нотатки, аудиторії, корпуси й налаштування нагадувань. PlanIt очищує копію для поширення й навмисно не включає до неї завдання та хмарні вкладення. Коли ви підписуєтеся на розклад або просите доступ, його власник бачить ваше ім’я, публічний ID і фото профілю."
           },
           {
             "type": "definition",
@@ -2369,11 +2663,39 @@ export const LEGAL_DOCUMENTS_UK = {
           },
           {
             "type": "subheading",
-            "text": "Без активного збору GPS та аналізу ШІ."
+            "text": "Розпізнавання розкладу за допомогою ШІ для повнолітніх"
           },
           {
             "type": "paragraph",
-            "text": "PlanIt не запитує дозволу на точну геолокацію й наразі не використовує сервіси штучного інтелекту для аналізу вмісту чи ухвалення рішень щодо користувачів. Приблизне місцезнаходження за IP, введений текст, посилання й метадані файлів усе одно можуть розкривати місцезнаходження або інші чутливі відомості. Не завантажуйте чутливі дані без необхідності та належного дозволу."
+            "text": "Під час локального розпізнавання файл залишається на пристрої. Для хмарного розпізнавання ми надсилаємо лише вибрані файли або фрагмент зображення після окремої згоди на цей запит. До закриття вікна розпізнавання застосунок може повторно використати до трьох результатів із пам’яті. PlanIt автоматично зберігає на цьому пристрої останні 10 результатів хмарного розпізнавання окремо для кожного акаунта й гостьового режиму. Вихідні файли в історію не потрапляють. Окремі результати можна видалити у вікні розпізнавання. Нові результати замінюють найстаріші. Фото, PDF і документи Word можуть містити імена, адреси, метадані й іншу персональну інформацію. Приберіть імена учнів, оцінки, чутливі дані та все, чим ви не маєте права ділитися. PlanIt не запитує точного місцезнаходження. Його можуть розкрити метадані файлів, IP-адреси, текст і посилання. Перевірте чернетку перед збереженням. Розклад можна створити вручну без ШІ."
+          },
+          {
+            "type": "paragraph",
+            "text": "Для роботи Orbit ми зберігаємо статус і строки доступу, відомості про використання пробного періоду й першого безкоштовного плану, зокрема випадковий ідентифікатор для повторної спроби збереження, в закритому записі акаунта до його видалення. На пристрої строк доступу кешується до 24 годин. Для підтримки ми зберігаємо в цьому записі до 20 останніх змін доступу та час останньої невиправленої помилки перевірки покупки. Ми періодично звіряємо стан підписки з RevenueCat. Щоб запобігти подвійній оплаті у вебверсії, у тому самому записі зберігаємо випадковий ідентифікатор спроби оплати та строк його дії. Ми видаляємо ці дані, коли отримуємо підтвердження платежу або скасування спроби оплати. Інакше вони можуть залишатися до наступної спроби оплати чи видалення акаунта."
+          },
+          {
+            "type": "paragraph",
+            "text": "Під час синхронізації акаунта у Firebase також зберігаються плани тижня, ідентифікатори завдань, блоки часу, доступні й зайняті години, чеклісти, теги, пріоритети, оцінки часу, витрачений час, дати виконання, повтори завдань і набори оформлення. З акаунтом синхронізуються налаштування й стан таймера та до 1 000 останніх робочих інтервалів із часом початку й завершення та ідентифікаторами завдань і предметів. Для давніших інтервалів зберігаємо до 128 підсумків часу за розкладом, предметом і тижнем без ідентифікаторів завдань і точного часу сеансів. Коли архів заповнюється, давніші підсумки можуть об’єднуватися за кілька тижнів чи предметів одного розкладу або видалятися. Ці дані потрібні для статистики й нагадувань. Сповіщення, віджети й Live Activities можуть показувати інформацію на заблокованому екрані. Коли ви експортуєте план або зберігаєте подію в календарі, застосунок-одержувач отримує відомості про події. Далі діють його правила конфіденційності та зберігання даних."
+          },
+          {
+            "type": "paragraph",
+            "text": "Коли ви переглядаєте пропозицію підписки в застосунку або вебверсії, RevenueCat обробляє випадковий ідентифікатор, пов’язаний з акаунтом, технічні дані запиту та відомості про покупки, щоб показувати ціни, перевіряти й відновлювати доступ. PlanIt не отримує повного номера картки чи коду безпеки. Під час видалення акаунта ми видаляємо прив’язку ідентифікатора. RevenueCat, Paddle і магазини застосунків можуть зберігати власні записи про покупки відповідно до своїх правил і вимог закону."
+          },
+          {
+            "type": "paragraph",
+            "text": "За окремою згодою повнолітньої особи на кожний запит ШІ-помічник надсилає введений текст, поточну дату, назви занять вибраних розкладів і опис прикріплених файлів через Firebase до OpenAI для перевірки вмісту й створення чернеток. Можна відмовитися до надсилання. Ми не зберігаємо текст запиту чи чернетки на сервері PlanIt. Підтверджені завдання та зміни занять синхронізуються за правилами розкладу. Діють описані нижче умови перевірки App Check і зберігання даних OpenAI. Позначки згоди, скарги та технічні записи без вмісту запиту підлягають автоматичному видаленню через 48 годин, а псевдонімні лічильники акаунта — через 8 днів після останнього запиту."
+          },
+          {
+            "type": "paragraph",
+            "text": "ШІ-помічник читає прикріплені файли на пристрої. Про кожний файл він надсилає лише назву, тип, розмір, кількість сторінок або тривалість і до 1500 символів прочитаного з нього тексту без посилань, адрес електронної пошти й номерів телефонів. Цей текст можна виправити або прибрати перед надсиланням. Самі файли, мовлення в записах, викладачі, аудиторії, час, нотатки й завдання до OpenAI не надсилаються. Прикріплені файли залишаються на пристрої, доки ви не збережете їх у завданні чи занятті або не приберете. Збережені файли зберігаються за вашими налаштуваннями сховища. Файл, з якого ви створюєте новий розклад, обробляється розпізнаванням розкладу за його власними умовами. На Android PlanIt використовує мікрофон лише під час диктування. Клавіатура, браузер або служба розпізнавання мовлення можуть обробляти диктування на своїх серверах. PlanIt не зберігає аудіозаписів. У деморежимі Firebase обробляє запит без передавання в OpenAI."
+          },
+          {
+            "type": "paragraph",
+            "text": "Для функцій ШІ PlanIt записує дату й час кожного підтвердження повноліття та його відкликання. Відкликати підтвердження й переглянути історію можна в налаштуваннях акаунта. Історія зберігається лише на цьому пристрої окремо для кожного акаунта, доки ви не очистите локальні дані застосунку чи браузера або не видалите акаунт на цьому пристрої. У гостьовому режимі підтвердження діє лише протягом поточного сеансу. Дозвіл на передавання даних до OpenAI стосується лише одного запиту."
+          },
+          {
+            "type": "paragraph",
+            "text": "Чернетки, до десяти останніх запитів, скорочення предметів і дані для скасування дії зберігаються на пристрої окремо для кожного акаунта й розкладу. Фонові фотографії також залишаються на пристрої. Ці записи зберігаються до їх видалення, очищення локальних даних або видалення акаунта на цьому пристрої. Адміністратор бачить категорію і час скарги на відповідь та технічні дані про використання. Для контролю бюджету ми можемо зберігати зведені показники кількості запитів, токенів і витрат без ідентифікаторів користувачів."
           }
         ]
       },
@@ -2395,7 +2717,7 @@ export const LEGAL_DOCUMENTS_UK = {
           },
           {
             "type": "bullet",
-            "text": "Від постачальників послуг: стан автентифікації, аналітика, доставка реклами та звітність, звіти про збої, журнали хостингу, стан оновлень і результати доставки push."
+            "text": "Від постачальників послуг: стан автентифікації, відомості про підписку та її оплату, аналітика, доставка реклами та звітність, звіти про збої, журнали хостингу, стан оновлень і результати доставки push."
           },
           {
             "type": "bullet",
@@ -2414,7 +2736,7 @@ export const LEGAL_DOCUMENTS_UK = {
           {
             "type": "definition",
             "term": "Надання Сервісу й виконання договору",
-            "text": "Автентифікація облікових записів; збереження, синхронізація, показ, імпорт і поширення розкладів; зберігання вкладень; керування пристроями; доставка замовлених сповіщень; підтримка; збереження налаштувань."
+            "text": "Ми перевіряємо дані для входу в акаунт і керуємо пристроями. Ми зберігаємо, синхронізуємо, показуємо, імпортуємо й поширюємо розклади, зберігаємо вкладення й налаштування, надсилаємо замовлені сповіщення та надаємо підтримку. Також ми показуємо ціни й перевіряємо право на доступ до Orbit."
           },
           {
             "type": "definition",
@@ -2424,12 +2746,17 @@ export const LEGAL_DOCUMENTS_UK = {
           {
             "type": "definition",
             "term": "Згода",
-            "text": "Використання функцій, що потребують дозволів, зокрема сповіщень, камери й фото, та обробка необов’язкових технологій пристрою, коли закон вимагає згоди. Дозволи операційної системи можна відкликати в налаштуваннях пристрою. Це не впливає на попередню законну обробку, але пов’язана функція може перестати працювати."
+            "text": "Використання функцій, що потребують дозволів, зокрема сповіщень, камери, мікрофона й фото, та обробка необов’язкових технологій пристрою, коли закон вимагає згоди. Дозволи операційної системи можна відкликати в налаштуваннях пристрою. Це не впливає на попередню законну обробку, але пов’язана функція може перестати працювати."
           },
           {
             "type": "definition",
             "term": "Юридичні обов’язки та життєво важливі інтереси",
             "text": "Виконання обов’язкового законодавства, законних запитів, податкових чи облікових обов’язків, якщо вони виникають, і захист користувачів та інших осіб від серйозної загрози в дозволених законом випадках."
+          },
+          {
+            "type": "definition",
+            "term": "Добровільне розпізнавання",
+            "text": "Для розпізнавання й перевірки вмісту ми запитуємо вашу окрему згоду. Ви можете відмовитися до надсилання або не погодитися на наступні запити. Відкликання згоди не впливає на вже виконану обробку. Для обмеження та перевірки запитів, обліку згоди й розгляду скарг ми спираємося на законний інтерес у запобіганні зловживанням."
           },
           {
             "type": "paragraph",
@@ -2451,7 +2778,7 @@ export const LEGAL_DOCUMENTS_UK = {
           },
           {
             "type": "paragraph",
-            "text": "Гостьовий режим не вимикає рекламу на Android, нативну Firebase Analytics, Firebase Crashlytics, EAS Updates, журнали хостингу чи базову мережеву обробку. У вебверсії Firebase Analytics не ініціалізується без згоди користувача через налаштування cookies PlanIt. Деякі сервіси створюють ідентифікатори інсталяції або пристрою навіть без облікового запису PlanIt."
+            "text": "Гостьовий режим не вимикає рекламу на Android та iOS, нативну Firebase Analytics, Firebase Crashlytics, EAS Updates, журнали хостингу чи базову мережеву обробку. У вебверсії Firebase Analytics не ініціалізується без згоди користувача через налаштування cookies PlanIt. Деякі сервіси створюють ідентифікатори інсталяції або пристрою навіть без облікового запису PlanIt."
           }
         ]
       },
@@ -2483,13 +2810,23 @@ export const LEGAL_DOCUMENTS_UK = {
           },
           {
             "type": "definition",
+            "term": "Підписки й платежі",
+            "text": "Оплату в мобільних магазинах обробляє Apple або Google. У вебверсії продавцем є Paddle. Під час оформлення підписки ви вказуєте електронну адресу й платіжні дані у формі оплати. PlanIt не підставляє адресу з вашого акаунта. Paddle обробляє ці дані, IP-адресу й відомості про пристрій для розрахунку податків, приймання платежів, запобігання шахрайству та надсилання квитанцій. Paddle і RevenueCat обмінюються даними про покупку, щоб пов’язати підписку з вашим доступом до Orbit. Докладніше див. у Політиці конфіденційності Paddle (https://www.paddle.com/legal/privacy) та Політиці конфіденційності RevenueCat (https://www.revenuecat.com/privacy)."
+          },
+          {
+            "type": "definition",
+            "term": "Розпізнавання за допомогою ШІ й безпека",
+            "text": "Google Cloud обробляє файл через функцію Firebase у Бельгії. Firebase App Check перевіряє дані пристрою чи браузера через Apple App Attest, Google Play Integrity або reCAPTCHA Enterprise. OpenAI отримує оброблені зображення сторінок або виділений вміст для модерації й розпізнавання розкладу. Ми не передаємо OpenAI даних для входу в акаунт. Обробка можлива за межами вашої країни, зокрема у США. Докладніше про обробку даних в API OpenAI (https://developers.openai.com/api/docs/guides/your-data)."
+          },
+          {
+            "type": "definition",
             "term": "Google Firebase та Google Cloud",
             "text": "Firebase Authentication, Cloud Firestore, Cloud Storage, Firebase Analytics, Firebase Crashlytics і Firebase Hosting забезпечують автентифікацію, хмарне зберігання й синхронізацію, діагностику, аналітику та хостинг. Дані можуть охоплювати обліковий запис, вміст користувача, вкладення, ідентифікатори, IP-адреси, пристрої та збої. Див. «Конфіденційність і безпека Firebase» (https://firebase.google.com/support/privacy) і Політику конфіденційності Google (https://policies.google.com/privacy)."
           },
           {
             "type": "definition",
             "term": "Google Mobile Ads (AdMob) і сервіси Google Play",
-            "text": "Застосунок для Android використовує AdMob для неперсоналізованих банерів. Перед запитом Google User Messaging Platform оновлює застосовні вимоги конфіденційності й за потреби показує повідомлення Google. Google та залучені постачальники рекламних технологій можуть отримувати IP-адресу, ідентифікатори пристрою й застосунку, рекламні взаємодії, приблизне місцезнаходження та технічні дані для доставки реклами, обмеження частоти, агрегованої звітності, безпеки й запобігання шахрайству. Див. використання інформації Google для реклами (https://policies.google.com/technologies/ads)."
+            "text": "Застосунок для Android та iOS використовує AdMob для неперсоналізованих банерів. Перед запитом Google User Messaging Platform оновлює застосовні вимоги конфіденційності й за потреби показує повідомлення Google. Google та залучені постачальники рекламних технологій можуть отримувати IP-адресу, ідентифікатори пристрою й застосунку, рекламні взаємодії, приблизне місцезнаходження та технічні дані для доставки реклами, обмеження частоти, агрегованої звітності, безпеки й запобігання шахрайству. Див. використання інформації Google для реклами (https://policies.google.com/technologies/ads)."
           },
           {
             "type": "definition",
@@ -2518,7 +2855,7 @@ export const LEGAL_DOCUMENTS_UK = {
           },
           {
             "type": "paragraph",
-            "text": "Ми не обмінюємо персональну інформацію на гроші. Водночас розкриття через рекламні SDK за деякими законами може вважатися «продажем», «поширенням» або діяльністю з таргетованої реклами; застосунок для Android запитує неперсоналізовану рекламу й не використовує вміст розкладу PlanIt для її персоналізації."
+            "text": "Ми не обмінюємо персональну інформацію на гроші. Водночас розкриття через рекламні SDK за деякими законами може вважатися «продажем», «поширенням» або діяльністю з таргетованої реклами; застосунок для Android та iOS запитує неперсоналізовану рекламу й не використовує вміст розкладу PlanIt для її персоналізації."
           }
         ]
       },
@@ -2532,11 +2869,15 @@ export const LEGAL_DOCUMENTS_UK = {
           },
           {
             "type": "paragraph",
-            "text": "PlanIt запитує неперсоналізовані рекламні банери лише на Android. Така реклама залежить від контексту. Google зазначає, що cookies або мобільні рекламні ідентифікатори можуть використовуватися для обмеження частоти показів і агрегованої звітності, а приблизне місцезнаходження за IP може впливати на доставку реклами. Сигнали конфіденційності пристрою й регіону можуть додатково обмежувати обробку."
+            "text": "PlanIt запитує неперсоналізовані рекламні банери на Android та iOS. Така реклама залежить від контексту. Google зазначає, що cookies або мобільні рекламні ідентифікатори можуть використовуватися для обмеження частоти показів і агрегованої звітності, а приблизне місцезнаходження за IP може впливати на доставку реклами. Сигнали конфіденційності пристрою й регіону можуть додатково обмежувати обробку."
           },
           {
             "type": "paragraph",
-            "text": "Запит неперсоналізованої реклами сам по собі не є механізмом отримання згоди. Під час кожного запуску на Android PlanIt просить Google User Messaging Platform оновити застосовні вимоги щодо конфіденційності реклами та за потреби показати повідомлення, сформоване Google. Mobile Ads SDK і запит банера залишаються вимкненими, доки платформа не повідомить, що рекламу можна запитувати. Вимірювання показників застосунку відкладається до завершення цієї процедури."
+            "text": "На iOS PlanIt не запитує дозволу на відстеження чи доступу до рекламного ідентифікатора (IDFA). Для всіх рекламних запитів на iOS PlanIt просить Google обмежити обробку даних. Система Apple SKAdNetwork може пов’язувати встановлення застосунків із рекламою без IDFA. Google може обробляти дані про збої та швидкодію. PlanIt не передає в AdMob розклади й завдання. Щоб повідомити про оголошення, у налаштуваннях виберіть «Поскаржитися на недоречну рекламу»."
+          },
+          {
+            "type": "paragraph",
+            "text": "Запит неперсоналізованої реклами сам по собі не є механізмом отримання згоди. Під час кожного запуску з увімкненою рекламою на Android та iOS PlanIt просить Google User Messaging Platform оновити застосовні вимоги щодо конфіденційності реклами та за потреби показати повідомлення, сформоване Google. Mobile Ads SDK і запит банера залишаються вимкненими, доки платформа не повідомить, що рекламу можна запитувати. Вимірювання в AdMob відкладається до завершення цієї процедури."
           },
           {
             "type": "paragraph",
@@ -2575,6 +2916,10 @@ export const LEGAL_DOCUMENTS_UK = {
           {
             "type": "paragraph",
             "text": "Ми зберігаємо персональні дані лише протягом обґрунтовано необхідного для заявленої цілі строку з урахуванням таких критеріїв:"
+          },
+          {
+            "type": "bullet",
+            "text": "Розпізнавання. PlanIt обробляє файли в пам’яті й не зберігає на сервері копії файлів чи чернеток ШІ. Після переривання на пристрої можуть залишитися тимчасові копії. Для підтверджених розкладів діють звичайні правила гостьового режиму чи акаунта. OpenAI може зберігати журнали запобігання зловживанням до 30 днів або довше з міркувань безпеки чи на вимогу закону. Псевдонімізовані лічильники акаунта, інсталяції та мережі, підтвердження повноліття й згоди, кількість токенів, оцінка вартості обробки й позначки скарг підлягають видаленню через 48 годин після запиту або останнього оновлення лічильника. Фактичне видалення може тривати довше. Скарги не містять файлів чи чернетки."
           },
           {
             "type": "bullet",
@@ -2796,12 +3141,12 @@ export const LEGAL_DOCUMENTS_UK = {
     "navigationTitle": "Умови користування",
     "summary": "Важливе коротко",
     "effectiveDateLabel": "Дата набрання чинності та останнього оновлення:",
-    "effectiveDate": "2026-08-30",
-    "effectiveDateDisplay": "30 серпня 2026 року",
-    "version": "2.4",
-    "translationSourceHash": "f6898551cc158e6a7c2091d875dbb0001fc9f72800e5539f79c6e8a4942a76ca",
+    "effectiveDate": "2026-12-17",
+    "effectiveDateDisplay": "17 грудня 2026 року",
+    "version": "2.8",
+    "translationSourceHash": "f68dfa10d89ab9d4cae2f54e9c61ce5f7b8b5bbdae0d3879e27599afb46ed2fd",
     "type": "terms",
-    "effectiveDateLine": "Дата набрання чинності та останнього оновлення: 30 серпня 2026 року",
+    "effectiveDateLine": "Дата набрання чинності та останнього оновлення: 17 грудня 2026 року",
     "sourceFile": "content/legal/uk/terms.mdx",
     "sections": [
       {
@@ -2859,6 +3204,10 @@ export const LEGAL_DOCUMENTS_UK = {
           {
             "type": "paragraph",
             "text": "Якщо ви ще не досягли віку, з якого можете укладати обов’язкову угоду, один із батьків або законний опікун має прочитати й прийняти ці Умови від вашого імені та наглядати за користуванням. Батьки чи опікун відповідають за користування неповнолітнього в межах, дозволених законом."
+          },
+          {
+            "type": "paragraph",
+            "text": "Якщо розпізнавання розкладу за допомогою ШІ доступне, ним можуть користуватися лише особи від 18 років. Надсилайте лише навчальні розклади, якими маєте право ділитися з OpenAI, без імен учнів, оцінок і чутливих даних. Перевірте чернетку перед збереженням. Про небезпечний результат повідомте в застосунку. Діють обмеження розміру файлів і частоти запитів. Прийняття цих Умов не дає дозволу на надсилання файлу."
           }
         ]
       },
@@ -2872,7 +3221,7 @@ export const LEGAL_DOCUMENTS_UK = {
           },
           {
             "type": "paragraph",
-            "text": "Гостьовий режим зберігає вміст розкладу локально та не забезпечує хмарної синхронізації облікового запису. Очищення сховища браузера чи застосунку, видалення застосунку, втрата пристрою, очищення операційною системою або пошкодження сховища можуть безповоротно видалити гостьові дані. Технічні служби, зокрема реклама на Android, аналітика, звіти про збої, оновлення й хостинг, можуть продовжувати працювати відповідно до Політики конфіденційності."
+            "text": "Гостьовий режим зберігає вміст розкладу локально та не забезпечує хмарної синхронізації облікового запису. Очищення сховища браузера чи застосунку, видалення застосунку, втрата пристрою, очищення операційною системою або пошкодження сховища можуть безповоротно видалити гостьові дані. Технічні служби, зокрема реклама на Android та iOS, аналітика, звіти про збої, оновлення й хостинг, можуть продовжувати працювати відповідно до Політики конфіденційності."
           },
           {
             "type": "subheading",
@@ -2946,6 +3295,10 @@ export const LEGAL_DOCUMENTS_UK = {
           },
           {
             "type": "paragraph",
+            "text": "Фото профілю та імена. Ваше відображуване ім’я та фото профілю можуть бачити ті, з ким ви ділитеся розкладами, і власники розкладів, на які ви підписуєтеся або до яких просите доступ. Вони не повинні містити сексуального, жорстокого, ненависницького, незаконного чи оманливого вмісту або зображення іншої особи без її дозволу. Автоматична перевірка через OpenAI може відхилити фото до публікації. Користувачі, які увійшли в обліковий запис, можуть поскаржитися на фото. Після кількох скарг фото приховується до нашої перевірки. Ми можемо видалити фото, вимкнути зміну фото для облікового запису й повідомити про вміст, коли цього вимагає закон."
+          },
+          {
+            "type": "paragraph",
             "text": "PlanIt зазвичай не переглядає приватний вміст користувачів. Ми можемо досліджувати, обмежувати, зберігати або видаляти вміст, коли це обґрунтовано необхідно для роботи чи безпеки Сервісу, виконання належного законного запиту, забезпечення цих Умов або захисту користувачів та інших осіб. Де практично можливо, застосовуватимемо пропорційні заходи."
           }
         ]
@@ -2996,7 +3349,7 @@ export const LEGAL_DOCUMENTS_UK = {
         "blocks": [
           {
             "type": "paragraph",
-            "text": "Сервіс безоплатний. Застосунок для Android запитує неперсоналізовані банери AdMob. Для вибору такої реклами не використовується минула поведінка, але рекламні ідентифікатори, cookies або аналогічне сховище, приблизне місцезнаходження за IP-адресою й технічні дані все одно можуть застосовуватися для обмеження частоти показів, агрегованої звітності, запобігання шахрайству та доставки відповідно до Політики конфіденційності. Запит неперсоналізованої реклами не замінює згоди чи обмеженого використання даних, яких вимагає місцеве законодавство. Тому перед запитом реклами застосунок для Android оновлює статус конфіденційності Google User Messaging Platform, за потреби показує повідомлення Google та надає доступ до постійних параметрів рекламної конфіденційності Google в налаштуваннях, коли платформа вимагає такого доступу."
+            "text": "У PlanIt є безоплатні функції та додатковий доступ Orbit. Безоплатна версія для Android та iOS запитує неперсоналізовані банери AdMob. Для вибору такої реклами не використовується минула поведінка, але рекламні ідентифікатори, cookies або аналогічне сховище, приблизне місцезнаходження за IP-адресою й технічні дані все одно можуть застосовуватися для обмеження частоти показів, агрегованої звітності, запобігання шахрайству та доставки відповідно до Політики конфіденційності. Запит неперсоналізованої реклами не замінює згоди чи обмеженого використання даних, яких вимагає місцеве законодавство. Тому перед запитом реклами застосунок для Android та iOS оновлює статус конфіденційності Google User Messaging Platform, за потреби показує повідомлення Google та надає доступ до постійних параметрів рекламної конфіденційності Google в налаштуваннях, коли платформа вимагає такого доступу."
           },
           {
             "type": "paragraph",
@@ -3008,7 +3361,39 @@ export const LEGAL_DOCUMENTS_UK = {
           },
           {
             "type": "paragraph",
-            "text": "Якщо з’являться платні функції, ціну, періодичність оплати, умови поновлення й скасування та застосовні правила магазину буде показано до придбання. Ми не стягуватимемо плату без дозволу, потрібного для відповідної платіжної процедури чи магазину застосунків."
+            "text": "Де доступна підписка, ціну, періодичність оплати, умови поновлення й скасування та правила продавця буде показано до придбання. Ми не стягуватимемо плату без дозволу, потрібного для відповідної платіжної процедури чи магазину застосунків."
+          },
+          {
+            "type": "subheading",
+            "text": "PlanIt Orbit"
+          },
+          {
+            "type": "paragraph",
+            "text": "Безкоштовно для одного акаунта доступні один план тижня і 20 МБ у хмарі. Щоб зберегти цей план після входу в акаунт, потрібен інтернет. У гостьовому режимі можна зберегти один локальний план на пристрої. Orbit включає необмежене планування тижня, автоматичне перепланування, розширені функції завдань, статистику навчання, таймер фокусування, додаткове оформлення, 500 МБ у хмарі та відсутність рекламних банерів на Android та iOS. Розмір одного файлу обмежено 20 МБ. За один запит помічник може запропонувати до п’яти чернеток. Перевіряйте оцінки часу, зміни й перенесення завдань та нагадування. Доставка нагадувань залежить від дозволів і обмежень операційної системи."
+          },
+          {
+            "type": "paragraph",
+            "text": "Підписка діє для одного акаунта PlanIt і автоматично поновлюється щомісяця до скасування. Для відновлення доступу увійдіть у той самий акаунт PlanIt. Видалення застосунку чи акаунта не скасовує підписку. Після скасування поновлення доступ діє до кінця оплаченого періоду, якщо продавець не відкличе покупку."
+          },
+          {
+            "type": "paragraph",
+            "text": "У вебверсії підписку продає наш уповноважений торговельний партнер Paddle.com (Merchant of Record). Paddle приймає платежі, надсилає квитанції та розглядає звернення про оплату й повернення коштів. Перед підтвердженням покупки перевірте суму з податками та валюту на сторінці оплати. Доступність підписки й способи оплати залежать від країни. Якщо платіж не пройде, Paddle може повторити спробу списання. Діють Умови користування Paddle для покупців (https://www.paddle.com/legal/buyer-terms)."
+          },
+          {
+            "type": "paragraph",
+            "text": "Щоб змінити спосіб оплати чи скасувати поновлення, відкрийте портал Paddle в розділі «PlanIt Orbit» у вебверсії або за посиланням у листі про оформлення підписки. Скасування поновлення не означає автоматичного повернення коштів. Запит на повернення можна подати через підтримку Paddle (https://paddle.net/). Застосовуються правила повернення коштів Paddle (https://www.paddle.com/legal/refund-policy) та права, гарантовані законом."
+          },
+          {
+            "type": "paragraph",
+            "text": "Якщо підписку оформлено в App Store або Google Play, керуйте оплатою, скасовуйте поновлення й запитуйте повернення коштів у тому самому магазині. Щоб відновити покупку, увійдіть також у той самий акаунт магазину."
+          },
+          {
+            "type": "paragraph",
+            "text": "Якщо доступний семиденний пробний період без картки, його можна активувати раз на акаунт. Він закінчиться без списання коштів. Після завершення Orbit зберігаються розклади, завдання й доступ до наявних файлів. Якщо перевищено безоплатний ліміт сховища, для завантаження нових файлів у хмару потрібно звільнити місце або поновити Orbit."
+          },
+          {
+            "type": "paragraph",
+            "text": "ШІ-помічник для завдань і занять доступний від 18 років за окремою згодою на кожний запит. Не надсилайте персональні чи чутливі дані. Перевірте запропоновані завдання, заняття, дати й час. Ліміт готових відповідей — 3 за 7 днів безкоштовно або 25 за 24 години з Orbit. Відлік починається з першої готової відповіді. Ліміти розпізнавання розкладу діють окремо."
           }
         ]
       },
@@ -3027,6 +3412,10 @@ export const LEGAL_DOCUMENTS_UK = {
           {
             "type": "bullet",
             "text": "видавати себе за іншу особу, створювати оманливі облікові записи чи надавати неправдиві відомості для перевірки;"
+          },
+          {
+            "type": "bullet",
+            "text": "використовувати фото профілю чи ім’я, щоб показувати сексуальний вміст за участю неповнолітніх або інший незаконний, сексуальний, жорстокий чи ненависницький вміст, або надсилати неправдиві скарги на чуже фото;"
           },
           {
             "type": "bullet",
@@ -3204,12 +3593,12 @@ export const LEGAL_DOCUMENTS_UK = {
     "navigationTitle": "Політика cookies",
     "summary": "Ваш вибір коротко",
     "effectiveDateLabel": "Дата набрання чинності та останнього оновлення:",
-    "effectiveDate": "2026-11-07",
-    "effectiveDateDisplay": "7 листопада 2026 року",
-    "version": "1.1",
-    "translationSourceHash": "be698fafd6cd69776fdf135729457da3eb287c1fdcc5447023db42820bf67a65",
+    "effectiveDate": "2026-12-17",
+    "effectiveDateDisplay": "17 грудня 2026 року",
+    "version": "1.6",
+    "translationSourceHash": "849d8b59ecbc2c96f27e98402a128129064818ad768ecde5ae8a9e1e6adf28a7",
     "type": "cookies",
-    "effectiveDateLine": "Дата набрання чинності та останнього оновлення: 7 листопада 2026 року",
+    "effectiveDateLine": "Дата набрання чинності та останнього оновлення: 17 грудня 2026 року",
     "sourceFile": "content/legal/uk/cookies.mdx",
     "sections": [
       {
@@ -3438,6 +3827,22 @@ export const LEGAL_DOCUMENTS_UK = {
           {
             "type": "paragraph",
             "text": "PlanIt налаштовує Cloud Firestore у вебверсії з кешем в оперативній пам’яті та не вмикає постійний офлайн-кеш Firestore. Окреме сховище розкладів і вкладень PlanIt описано в таблиці вище."
+          },
+          {
+            "type": "paragraph",
+            "text": "Для функцій ШІ PlanIt записує дату й час кожного підтвердження повноліття та його відкликання. Відкликати підтвердження й переглянути історію можна в налаштуваннях акаунта. Історія зберігається лише на цьому пристрої окремо для кожного акаунта, доки ви не очистите локальні дані застосунку чи браузера або не видалите акаунт на цьому пристрої. У гостьовому режимі підтвердження діє лише протягом поточного сеансу. Дозвіл на передавання даних до OpenAI стосується лише одного запиту."
+          },
+          {
+            "type": "paragraph",
+            "text": "У локальному сховищі PlanIt зберігає тижневі плани, чернетки помічника, останні запити, скорочення, фонові фото й дані перевірки покупки. Офлайн-доступ Orbit і повторні перевірки непідтвердженої покупки діють до 24 годин. Очистити сховище можна в налаштуваннях браузера або пристрою."
+          },
+          {
+            "type": "paragraph",
+            "text": "PlanIt автоматично зберігає на цьому пристрої останні 10 результатів хмарного розпізнавання окремо для кожного акаунта й гостьового режиму. Вихідні файли в історію не потрапляють. Окремі результати можна видалити у вікні розпізнавання. Нові результати замінюють найстаріші."
+          },
+          {
+            "type": "paragraph",
+            "text": "Під час запиту на розпізнавання за допомогою ШІ PlanIt зберігає на пристрої випадковий ідентифікатор (planit_recognition_installation) до очищення даних застосунку чи браузера. Він обмежує повторні запити. Для захисту від зловживань у вебверсії Firebase App Check використовує Google reCAPTCHA Enterprise. Google може використовувати захисні файли cookie й сигнали браузера. Ці перевірки не залежать від необов’язкової аналітики."
           }
         ]
       },
@@ -3499,6 +3904,10 @@ export const LEGAL_DOCUMENTS_UK = {
         "title": "6. Технології постачальників і сторонні сторінки",
         "kind": "section",
         "blocks": [
+          {
+            "type": "paragraph",
+            "text": "Для показу ціни й оформлення вебпідписки PlanIt використовує RevenueCat. У вебверсії ми вимкнули аналітику RevenueCat та автоматичний збір рекламних міток UTM. Коли ви відкриваєте форму оплати або портал Paddle, сервіс може використовувати власні файли cookie й подібні технології для проведення платежу та захисту сеансу. Налаштування аналітики PlanIt не керують цими технологіями. Див. Політику конфіденційності Paddle (https://www.paddle.com/legal/privacy)."
+          },
           {
             "type": "paragraph",
             "text": "Коли ви самі відкриваєте вхід через Google або Apple, домен постачальника може читати чи встановлювати власні cookies або подібні технології для автентифікації, запобігання шахрайству, запам’ятовування налаштувань постачальника й захисту сеансу. PlanIt не може перелічити чи контролювати всі cookies, які вже є у вашому сеансі Google або Apple; вони підпорядковуються політиці постачальника:"
@@ -3593,7 +4002,7 @@ export const LEGAL_DOCUMENTS_UK = {
         "blocks": [
           {
             "type": "paragraph",
-            "text": "Нативні застосунки PlanIt не використовують cookies браузера так само, як вебверсія. Вони використовують сховище застосунку, захищений стан автентифікації, ідентифікатори екземпляра чи інсталяції Firebase, локальні дані сповіщень, кешовані вкладення та, де застосовно, мобільні рекламні ідентифікатори чи сховище SDK постачальників. Обидва застосунки використовують Firebase Analytics. Застосунок для Android може запитувати неперсоналізовані банери AdMob поза Expo Go. Перед рекламним запитом Google User Messaging Platform оновлює застосовні вимоги конфіденційності та за потреби показує повідомлення Google; застосунок не запитує банер без дозволу платформи. Цю обробку й доступні нативні параметри рекламної конфіденційності описано в Політиці конфіденційності."
+            "text": "Нативні застосунки PlanIt не використовують cookies браузера так само, як вебверсія. Вони використовують сховище застосунку, захищений стан автентифікації, ідентифікатори екземпляра чи інсталяції Firebase, локальні дані сповіщень, кешовані вкладення та, де застосовно, мобільні рекламні ідентифікатори чи сховище SDK постачальників. Обидва застосунки використовують Firebase Analytics. Застосунок для Android та iOS може запитувати неперсоналізовані банери AdMob поза Expo Go. Перед рекламним запитом Google User Messaging Platform оновлює застосовні вимоги конфіденційності та за потреби показує повідомлення Google; застосунок не запитує банер без дозволу платформи. Цю обробку й доступні нативні параметри рекламної конфіденційності описано в Політиці конфіденційності."
           },
           {
             "type": "paragraph",
@@ -3641,18 +4050,22 @@ export const LEGAL_DOCUMENTS_UK = {
     "navigationTitle": "Видалення облікового запису",
     "summary": "Виберіть спосіб, що відповідає вашій ситуації",
     "effectiveDateLabel": "Дата набрання чинності та останнього оновлення:",
-    "effectiveDate": "2026-12-06",
-    "effectiveDateDisplay": "6 грудня 2026 року",
-    "version": "2.3",
-    "translationSourceHash": "5783e35c879da48c115f0c66867bcff09d1f1b243a9a41f56e402b638295c421",
+    "effectiveDate": "2026-12-16",
+    "effectiveDateDisplay": "16 грудня 2026 року",
+    "version": "2.4",
+    "translationSourceHash": "6365bd82e93515c05f48a668afe2212ae8ff57ffd098f2560b3ca19087ac3066",
     "type": "delete",
-    "effectiveDateLine": "Дата набрання чинності та останнього оновлення: 6 грудня 2026 року",
+    "effectiveDateLine": "Дата набрання чинності та останнього оновлення: 16 грудня 2026 року",
     "sourceFile": "content/legal/uk/delete.mdx",
     "sections": [
       {
         "title": "Виберіть спосіб, що відповідає вашій ситуації",
         "kind": "summary",
         "blocks": [
+          {
+            "type": "bullet",
+            "text": "Видалення акаунта PlanIt не скасовує підписку Orbit. Щоб припинити списання за вебпідпискою, скасуйте поновлення на порталі Paddle. До видалення акаунта відкрийте портал у розділі «PlanIt Orbit». Навіть після видалення можна перейти на портал за посиланням у листі від Paddle про оформлення підписки. Підписку, оформлену в App Store або Google Play, скасуйте в тому самому магазині."
+          },
           {
             "type": "bullet",
             "text": "Без застосунку (на цьому сайті): увійдіть у свій акаунт PlanIt у формі видалення вище за допомогою електронної пошти й пароля, Google або Apple, а потім підтвердьте незворотне видалення. Якщо пов’язано Apple, потрібне підтвердження через Apple, щоб відкликати наданий дозвіл."
@@ -3915,12 +4328,12 @@ export const LEGAL_DOCUMENTS_UK = {
     "navigationTitle": "Стороннє програмне забезпечення",
     "summary": "Повідомлення про стороннє програмне забезпечення коротко",
     "effectiveDateLabel": "Дата набрання чинності та останнього оновлення:",
-    "effectiveDate": "2026-08-30",
-    "effectiveDateDisplay": "30 серпня 2026 року",
-    "version": "1.2",
-    "translationSourceHash": "f6d4384ac0095e67ed698f646304fe68fba04fe448fb03e2b255227c41812c33",
+    "effectiveDate": "2026-12-16",
+    "effectiveDateDisplay": "16 грудня 2026 року",
+    "version": "1.5",
+    "translationSourceHash": "5d6744a582cffb221c0a822d1741aa6c3fc8feb49aabe48c8fd3ddee339d3359",
     "type": "licenses",
-    "effectiveDateLine": "Дата набрання чинності та останнього оновлення: 30 серпня 2026 року",
+    "effectiveDateLine": "Дата набрання чинності та останнього оновлення: 16 грудня 2026 року",
     "sourceFile": "content/legal/uk/licenses.mdx",
     "sections": [
       {
@@ -3933,7 +4346,7 @@ export const LEGAL_DOCUMENTS_UK = {
           },
           {
             "type": "bullet",
-            "text": "Цей перелік охоплює всі 49 прямих залежностей робочої версії, оголошених у кореневому package.json PlanIt, з точними версіями, визначеними package-lock.json на зазначену вище дату."
+            "text": "Цей перелік охоплює всі 68 прямих залежностей робочої версії, оголошених у кореневому package.json PlanIt, з точними версіями, визначеними package-lock.json на зазначену вище дату."
           },
           {
             "type": "bullet",
@@ -3991,8 +4404,17 @@ export const LEGAL_DOCUMENTS_UK = {
           {
             "type": "tableRow",
             "cells": [
+              "@bacons/apple-targets (https://www.npmjs.com/package/@bacons/apple-targets)",
+              "5.0.0",
+              "MIT",
+              "Налаштовує цілі збірки віджетів iOS."
+            ]
+          },
+          {
+            "type": "tableRow",
+            "cells": [
               "@expo/metro-runtime (https://www.npmjs.com/package/@expo/metro-runtime)",
-              "6.1.2",
+              "58.0.19",
               "MIT",
               "Забезпечує підтримку середовища Expo для коду, зібраного Metro, зокрема можливості вебсередовища."
             ]
@@ -4000,8 +4422,17 @@ export const LEGAL_DOCUMENTS_UK = {
           {
             "type": "tableRow",
             "cells": [
+              "@expo/ui (https://www.npmjs.com/package/@expo/ui)",
+              "58.1.2",
+              "MIT",
+              "Надає нативні елементи інтерфейсу."
+            ]
+          },
+          {
+            "type": "tableRow",
+            "cells": [
               "@gorhom/bottom-sheet (https://www.npmjs.com/package/@gorhom/bottom-sheet)",
-              "5.2.10",
+              "5.2.14",
               "MIT",
               "Надає інтерактивні нижні панелі для імпорту розкладу та інших модальних елементів."
             ]
@@ -4019,7 +4450,7 @@ export const LEGAL_DOCUMENTS_UK = {
             "type": "tableRow",
             "cells": [
               "@react-native-community/datetimepicker (https://www.npmjs.com/package/@react-native-community/datetimepicker)",
-              "8.4.4",
+              "9.2.1",
               "MIT",
               "Надає нативні елементи вибору дати й часу для редагування розкладу та початкового налаштування."
             ]
@@ -4028,7 +4459,7 @@ export const LEGAL_DOCUMENTS_UK = {
             "type": "tableRow",
             "cells": [
               "@react-native-community/netinfo (https://www.npmjs.com/package/@react-native-community/netinfo)",
-              "11.4.1",
+              "12.0.1",
               "MIT",
               "Визначає доступність мережі, щоб синхронізація реагувала на зміни з’єднання."
             ]
@@ -4037,7 +4468,7 @@ export const LEGAL_DOCUMENTS_UK = {
             "type": "tableRow",
             "cells": [
               "@react-native-firebase/analytics (https://www.npmjs.com/package/@react-native-firebase/analytics)",
-              "24.0.0",
+              "24.1.1",
               "Apache-2.0",
               "Підключає нативні збірки до Google Analytics for Firebase."
             ]
@@ -4046,7 +4477,7 @@ export const LEGAL_DOCUMENTS_UK = {
             "type": "tableRow",
             "cells": [
               "@react-native-firebase/app (https://www.npmjs.com/package/@react-native-firebase/app)",
-              "24.0.0",
+              "24.1.1",
               "Apache-2.0",
               "Надає основну нативну інтеграцію Firebase, потрібну його модулям."
             ]
@@ -4054,8 +4485,17 @@ export const LEGAL_DOCUMENTS_UK = {
           {
             "type": "tableRow",
             "cells": [
+              "@react-native-firebase/app-check (https://www.npmjs.com/package/@react-native-firebase/app-check)",
+              "24.1.1",
+              "Apache-2.0",
+              "Перевіряє запити до сервісу розпізнавання."
+            ]
+          },
+          {
+            "type": "tableRow",
+            "cells": [
               "@react-native-firebase/crashlytics (https://www.npmjs.com/package/@react-native-firebase/crashlytics)",
-              "24.0.0",
+              "24.1.1",
               "Apache-2.0",
               "Передає звіти про нативні збої та вибрані некритичні діагностичні події через Firebase Crashlytics."
             ]
@@ -4064,7 +4504,7 @@ export const LEGAL_DOCUMENTS_UK = {
             "type": "tableRow",
             "cells": [
               "@react-native-google-signin/google-signin (https://www.npmjs.com/package/@react-native-google-signin/google-signin)",
-              "16.1.2",
+              "16.1.5",
               "MIT",
               "Забезпечує автентифікацію Google та приєднання облікових записів у нативних збірках."
             ]
@@ -4073,7 +4513,7 @@ export const LEGAL_DOCUMENTS_UK = {
             "type": "tableRow",
             "cells": [
               "@react-navigation/bottom-tabs (https://www.npmjs.com/package/@react-navigation/bottom-tabs)",
-              "7.15.10",
+              "7.22.1",
               "MIT",
               "Реалізує структуру нижньої навігації із вкладками."
             ]
@@ -4082,7 +4522,7 @@ export const LEGAL_DOCUMENTS_UK = {
             "type": "tableRow",
             "cells": [
               "@react-navigation/native (https://www.npmjs.com/package/@react-navigation/native)",
-              "7.2.2",
+              "7.5.3",
               "MIT",
               "Надає контейнер навігації, стан маршрутів і навігаційні хуки."
             ]
@@ -4091,7 +4531,7 @@ export const LEGAL_DOCUMENTS_UK = {
             "type": "tableRow",
             "cells": [
               "@react-navigation/native-stack (https://www.npmjs.com/package/@react-navigation/native-stack)",
-              "7.14.12",
+              "7.21.2",
               "MIT",
               "Надає нативну стекову навігацію для екранів застосунку й налаштувань."
             ]
@@ -4099,8 +4539,26 @@ export const LEGAL_DOCUMENTS_UK = {
           {
             "type": "tableRow",
             "cells": [
+              "@revenuecat/purchases-js (https://www.npmjs.com/package/@revenuecat/purchases-js)",
+              "1.83.0",
+              "MIT",
+              "Показує ціни вебпідписки й відкриває сторінку оплати Paddle."
+            ]
+          },
+          {
+            "type": "tableRow",
+            "cells": [
+              "docx (https://www.npmjs.com/package/docx)",
+              "9.11.0",
+              "MIT",
+              "Створює документи Word із розкладом."
+            ]
+          },
+          {
+            "type": "tableRow",
+            "cells": [
               "expo (https://www.npmjs.com/package/expo)",
-              "54.0.35",
+              "58.1.3",
               "MIT",
               "Надає середовище виконання Expo, систему модулів і реєстрацію кореневого компонента."
             ]
@@ -4108,8 +4566,17 @@ export const LEGAL_DOCUMENTS_UK = {
           {
             "type": "tableRow",
             "cells": [
+              "expo-alternate-app-icons (https://www.npmjs.com/package/expo-alternate-app-icons)",
+              "11.0.0",
+              "MIT",
+              "Змінює іконку застосунку."
+            ]
+          },
+          {
+            "type": "tableRow",
+            "cells": [
               "expo-apple-authentication (https://www.npmjs.com/package/expo-apple-authentication)",
-              "8.0.8",
+              "58.0.3",
               "MIT",
               "Підтримує вхід з Apple, приєднання облікового запису, повторну автентифікацію та дозвіл на видалення."
             ]
@@ -4117,8 +4584,17 @@ export const LEGAL_DOCUMENTS_UK = {
           {
             "type": "tableRow",
             "cells": [
+              "expo-background-task (https://www.npmjs.com/package/expo-background-task)",
+              "58.0.14",
+              "MIT",
+              "Планує фонові оновлення."
+            ]
+          },
+          {
+            "type": "tableRow",
+            "cells": [
               "expo-blur (https://www.npmjs.com/package/expo-blur)",
-              "15.0.8",
+              "58.0.6",
               "MIT",
               "Відображає розмиті поверхні інтерфейсу на підтримуваних платформах."
             ]
@@ -4126,8 +4602,17 @@ export const LEGAL_DOCUMENTS_UK = {
           {
             "type": "tableRow",
             "cells": [
+              "expo-build-properties (https://www.npmjs.com/package/expo-build-properties)",
+              "58.0.12",
+              "MIT",
+              "Налаштовує нативні збірки."
+            ]
+          },
+          {
+            "type": "tableRow",
+            "cells": [
               "expo-clipboard (https://www.npmjs.com/package/expo-clipboard)",
-              "8.0.8",
+              "58.0.4",
               "MIT",
               "Копіює дані поширеного розкладу та інші запитані значення до буфера обміну."
             ]
@@ -4136,7 +4621,7 @@ export const LEGAL_DOCUMENTS_UK = {
             "type": "tableRow",
             "cells": [
               "expo-constants (https://www.npmjs.com/package/expo-constants)",
-              "18.0.13",
+              "58.0.16",
               "MIT",
               "Надає метадані застосунку, збірки, власника й конфігурації середовища виконання."
             ]
@@ -4145,7 +4630,7 @@ export const LEGAL_DOCUMENTS_UK = {
             "type": "tableRow",
             "cells": [
               "expo-crypto (https://www.npmjs.com/package/expo-crypto)",
-              "15.0.8",
+              "58.0.9",
               "MIT",
               "Генерує криптографічно стійкі ідентифікатори й випадкові значення для локальних функцій та облікового запису."
             ]
@@ -4154,7 +4639,7 @@ export const LEGAL_DOCUMENTS_UK = {
             "type": "tableRow",
             "cells": [
               "expo-dev-client (https://www.npmjs.com/package/expo-dev-client)",
-              "6.0.21",
+              "58.0.23",
               "MIT",
               "Підтримує спеціальні збірки Expo для розробки; його включено, оскільки він оголошений прямою залежністю робочої версії, хоча його поточне призначення пов’язане з розробкою."
             ]
@@ -4163,7 +4648,7 @@ export const LEGAL_DOCUMENTS_UK = {
             "type": "tableRow",
             "cells": [
               "expo-device (https://www.npmjs.com/package/expo-device)",
-              "8.0.10",
+              "58.0.5",
               "MIT",
               "Надає характеристики пристрою для реєстрації та записів безпеки облікового запису."
             ]
@@ -4172,7 +4657,7 @@ export const LEGAL_DOCUMENTS_UK = {
             "type": "tableRow",
             "cells": [
               "expo-document-picker (https://www.npmjs.com/package/expo-document-picker)",
-              "14.0.8",
+              "58.0.5",
               "MIT",
               "Відкриває системний вибір документів для додавання вкладення."
             ]
@@ -4181,7 +4666,7 @@ export const LEGAL_DOCUMENTS_UK = {
             "type": "tableRow",
             "cells": [
               "expo-file-system (https://www.npmjs.com/package/expo-file-system)",
-              "19.0.23",
+              "58.0.18",
               "MIT",
               "Керує локальними файлами вкладень, завантаженнями та нативним кешем вкладень."
             ]
@@ -4189,8 +4674,17 @@ export const LEGAL_DOCUMENTS_UK = {
           {
             "type": "tableRow",
             "cells": [
+              "expo-glass-effect (https://www.npmjs.com/package/expo-glass-effect)",
+              "58.0.6",
+              "MIT",
+              "Відображає системні ефекти скла."
+            ]
+          },
+          {
+            "type": "tableRow",
+            "cells": [
               "expo-haptics (https://www.npmjs.com/package/expo-haptics)",
-              "15.0.8",
+              "58.0.8",
               "MIT",
               "Забезпечує тактильний відгук для підтримуваних взаємодій."
             ]
@@ -4198,8 +4692,17 @@ export const LEGAL_DOCUMENTS_UK = {
           {
             "type": "tableRow",
             "cells": [
+              "expo-image (https://www.npmjs.com/package/expo-image)",
+              "58.0.19",
+              "MIT",
+              "Відображає зображення."
+            ]
+          },
+          {
+            "type": "tableRow",
+            "cells": [
               "expo-image-manipulator (https://www.npmjs.com/package/expo-image-manipulator)",
-              "14.0.8",
+              "58.0.16",
               "MIT",
               "Змінює розмір, стискає й перекодовує вибрані зображення-вкладення."
             ]
@@ -4208,7 +4711,7 @@ export const LEGAL_DOCUMENTS_UK = {
             "type": "tableRow",
             "cells": [
               "expo-image-picker (https://www.npmjs.com/package/expo-image-picker)",
-              "17.0.11",
+              "58.0.10",
               "MIT",
               "Дозволяє вибирати зображення для вкладень або фотографувати камерою пристрою."
             ]
@@ -4216,8 +4719,17 @@ export const LEGAL_DOCUMENTS_UK = {
           {
             "type": "tableRow",
             "cells": [
+              "expo-intent-launcher (https://www.npmjs.com/package/expo-intent-launcher)",
+              "58.0.3",
+              "MIT",
+              "Відкриває системні екрани Android."
+            ]
+          },
+          {
+            "type": "tableRow",
+            "cells": [
               "expo-linear-gradient (https://www.npmjs.com/package/expo-linear-gradient)",
-              "15.0.8",
+              "58.0.4",
               "MIT",
               "Відображає градієнтні теми, тло й елементи вибору кольору розкладу."
             ]
@@ -4226,7 +4738,7 @@ export const LEGAL_DOCUMENTS_UK = {
             "type": "tableRow",
             "cells": [
               "expo-linking (https://www.npmjs.com/package/expo-linking)",
-              "8.0.12",
+              "58.0.17",
               "MIT",
               "Створює й обробляє глибокі посилання, посилання поширення та переходи з віджета."
             ]
@@ -4235,7 +4747,7 @@ export const LEGAL_DOCUMENTS_UK = {
             "type": "tableRow",
             "cells": [
               "expo-localization (https://www.npmjs.com/package/expo-localization)",
-              "17.0.8",
+              "58.0.5",
               "MIT",
               "Читає мовні налаштування пристрою для вибору мови PlanIt."
             ]
@@ -4243,8 +4755,17 @@ export const LEGAL_DOCUMENTS_UK = {
           {
             "type": "tableRow",
             "cells": [
+              "expo-navigation-bar (https://www.npmjs.com/package/expo-navigation-bar)",
+              "58.0.4",
+              "MIT",
+              "Налаштовує навігаційну панель Android."
+            ]
+          },
+          {
+            "type": "tableRow",
+            "cells": [
               "expo-notifications (https://www.npmjs.com/package/expo-notifications)",
-              "0.32.17",
+              "58.1.11",
               "MIT",
               "Планує локальні нагадування та обробляє ввімкнені push-сповіщення."
             ]
@@ -4252,8 +4773,17 @@ export const LEGAL_DOCUMENTS_UK = {
           {
             "type": "tableRow",
             "cells": [
+              "expo-print (https://www.npmjs.com/package/expo-print)",
+              "58.0.9",
+              "MIT",
+              "Готує розклади до друку."
+            ]
+          },
+          {
+            "type": "tableRow",
+            "cells": [
               "expo-sharing (https://www.npmjs.com/package/expo-sharing)",
-              "14.0.8",
+              "58.0.24",
               "MIT",
               "Відкриває системне меню поширення для вибраних файлів."
             ]
@@ -4262,7 +4792,7 @@ export const LEGAL_DOCUMENTS_UK = {
             "type": "tableRow",
             "cells": [
               "expo-splash-screen (https://www.npmjs.com/package/expo-splash-screen)",
-              "31.0.13",
+              "58.0.15",
               "MIT",
               "Керує нативною заставкою під час запуску застосунку."
             ]
@@ -4271,7 +4801,7 @@ export const LEGAL_DOCUMENTS_UK = {
             "type": "tableRow",
             "cells": [
               "expo-status-bar (https://www.npmjs.com/package/expo-status-bar)",
-              "3.0.9",
+              "58.0.6",
               "MIT",
               "Узгоджує вигляд рядка стану з активною темою та макетом PlanIt."
             ]
@@ -4279,8 +4809,26 @@ export const LEGAL_DOCUMENTS_UK = {
           {
             "type": "tableRow",
             "cells": [
+              "expo-system-ui (https://www.npmjs.com/package/expo-system-ui)",
+              "58.0.7",
+              "MIT",
+              "Налаштовує вигляд системного інтерфейсу."
+            ]
+          },
+          {
+            "type": "tableRow",
+            "cells": [
+              "expo-task-manager (https://www.npmjs.com/package/expo-task-manager)",
+              "58.0.15",
+              "MIT",
+              "Реєструє фонові завдання."
+            ]
+          },
+          {
+            "type": "tableRow",
+            "cells": [
               "expo-updates (https://www.npmjs.com/package/expo-updates)",
-              "29.0.18",
+              "58.0.23",
               "MIT",
               "Отримує й керує оновленнями застосунку та ресурсами, розміщеними в EAS."
             ]
@@ -4297,6 +4845,24 @@ export const LEGAL_DOCUMENTS_UK = {
           {
             "type": "tableRow",
             "cells": [
+              "jszip (https://www.npmjs.com/package/jszip)",
+              "3.10.1",
+              "(MIT OR GPL-3.0-or-later)",
+              "Пакує електронні таблиці розкладу."
+            ]
+          },
+          {
+            "type": "tableRow",
+            "cells": [
+              "pdfmake (https://www.npmjs.com/package/pdfmake)",
+              "0.3.11",
+              "MIT",
+              "Створює PDF із розкладом у вебверсії."
+            ]
+          },
+          {
+            "type": "tableRow",
+            "cells": [
               "phosphor-react-native (https://www.npmjs.com/package/phosphor-react-native)",
               "3.0.6",
               "MIT",
@@ -4307,7 +4873,7 @@ export const LEGAL_DOCUMENTS_UK = {
             "type": "tableRow",
             "cells": [
               "react (https://www.npmjs.com/package/react)",
-              "19.1.0",
+              "19.3.0",
               "MIT",
               "Надає модель компонентів і стану для побудови інтерфейсу."
             ]
@@ -4316,7 +4882,7 @@ export const LEGAL_DOCUMENTS_UK = {
             "type": "tableRow",
             "cells": [
               "react-dom (https://www.npmjs.com/package/react-dom)",
-              "19.1.0",
+              "19.3.0",
               "MIT",
               "Відображає компоненти React у браузері у складі вебзбірки PlanIt."
             ]
@@ -4325,7 +4891,7 @@ export const LEGAL_DOCUMENTS_UK = {
             "type": "tableRow",
             "cells": [
               "react-native (https://www.npmjs.com/package/react-native)",
-              "0.81.5",
+              "0.88.2",
               "MIT",
               "Надає кросплатформні нативні компоненти, стилізацію та платформні API."
             ]
@@ -4334,7 +4900,7 @@ export const LEGAL_DOCUMENTS_UK = {
             "type": "tableRow",
             "cells": [
               "react-native-android-widget (https://www.npmjs.com/package/react-native-android-widget)",
-              "0.20.1",
+              "0.20.3",
               "MIT",
               "Реалізує віджет розкладу PlanIt на головному екрані Android."
             ]
@@ -4343,7 +4909,7 @@ export const LEGAL_DOCUMENTS_UK = {
             "type": "tableRow",
             "cells": [
               "react-native-gesture-handler (https://www.npmjs.com/package/react-native-gesture-handler)",
-              "2.28.0",
+              "3.3.0",
               "MIT",
               "Забезпечує нативну обробку жестів для панелей, навігації та перегляду вкладень."
             ]
@@ -4352,7 +4918,7 @@ export const LEGAL_DOCUMENTS_UK = {
             "type": "tableRow",
             "cells": [
               "react-native-google-mobile-ads (https://www.npmjs.com/package/react-native-google-mobile-ads)",
-              "16.3.3",
+              "16.5.0",
               "Apache-2.0",
               "Інтегрує Google Mobile Ads і показує налаштовані нативні рекламні банери."
             ]
@@ -4361,7 +4927,7 @@ export const LEGAL_DOCUMENTS_UK = {
             "type": "tableRow",
             "cells": [
               "react-native-pager-view (https://www.npmjs.com/package/react-native-pager-view)",
-              "6.9.1",
+              "9.0.7",
               "MIT",
               "Надає нативні подання зі сторінками для перегляду вкладень на Android."
             ]
@@ -4369,8 +4935,26 @@ export const LEGAL_DOCUMENTS_UK = {
           {
             "type": "tableRow",
             "cells": [
+              "react-native-passkey (https://www.npmjs.com/package/react-native-passkey)",
+              "3.7.1",
+              "MIT",
+              "Дає змогу підтверджувати дії адміністратора системним ключем доступу на iOS та Android."
+            ]
+          },
+          {
+            "type": "tableRow",
+            "cells": [
+              "react-native-purchases (https://www.npmjs.com/package/react-native-purchases)",
+              "12.3.0",
+              "MIT",
+              "Перевіряє та відновлює підписки в мобільних магазинах."
+            ]
+          },
+          {
+            "type": "tableRow",
+            "cells": [
               "react-native-reanimated (https://www.npmjs.com/package/react-native-reanimated)",
-              "4.1.7",
+              "4.7.1",
               "MIT",
               "Виконує анімації й переходи панелей, налаштувань та елементів розкладу."
             ]
@@ -4379,7 +4963,7 @@ export const LEGAL_DOCUMENTS_UK = {
             "type": "tableRow",
             "cells": [
               "react-native-safe-area-context (https://www.npmjs.com/package/react-native-safe-area-context)",
-              "5.6.2",
+              "5.11.1",
               "MIT",
               "Розміщує екрани й елементи з урахуванням вирізів пристрою, системних ділянок та інших безпечних відступів."
             ]
@@ -4388,7 +4972,7 @@ export const LEGAL_DOCUMENTS_UK = {
             "type": "tableRow",
             "cells": [
               "react-native-screens (https://www.npmjs.com/package/react-native-screens)",
-              "4.16.0",
+              "4.31.0",
               "MIT",
               "Надає нативні примітиви екранів для стеку React Navigation."
             ]
@@ -4397,7 +4981,7 @@ export const LEGAL_DOCUMENTS_UK = {
             "type": "tableRow",
             "cells": [
               "react-native-svg (https://www.npmjs.com/package/react-native-svg)",
-              "15.12.1",
+              "15.16.0",
               "MIT",
               "Відображає масштабовану векторну графіку анімованого індикатора завантаження PlanIt."
             ]
@@ -4406,7 +4990,7 @@ export const LEGAL_DOCUMENTS_UK = {
             "type": "tableRow",
             "cells": [
               "react-native-web (https://www.npmjs.com/package/react-native-web)",
-              "0.21.2",
+              "0.21.4",
               "MIT",
               "Відображає компоненти й API React Native у браузері для вебзбірки PlanIt."
             ]
@@ -4415,7 +4999,7 @@ export const LEGAL_DOCUMENTS_UK = {
             "type": "tableRow",
             "cells": [
               "react-native-worklets (https://www.npmjs.com/package/react-native-worklets)",
-              "0.5.1",
+              "0.13.0",
               "MIT",
               "Надає середовище worklet та інтеграцію збирання для React Native Reanimated."
             ]
@@ -4437,11 +5021,15 @@ export const LEGAL_DOCUMENTS_UK = {
         "blocks": [
           {
             "type": "paragraph",
-            "text": "Під час перевірки виявлено 44 пакети з ліцензією MIT і п’ять — Apache-2.0. Apache-2.0 мають @react-native-firebase/analytics, @react-native-firebase/app, @react-native-firebase/crashlytics, firebase та react-native-google-mobile-ads."
+            "text": "Для 61 пакета указано ліцензію MIT, для шести — Apache-2.0. Ліцензію кожного пакета наведено в таблиці."
           },
           {
             "type": "paragraph",
-            "text": "У перевірених метаданих жодна пряма залежність робочої версії не мала відсутнього поля ліцензії, посилання SEE LICENSE IN, невідомого ідентифікатора чи складеного виразу AND, OR або WITH. Тому жоден прямий пакет не потребує ручного перегляду лише через відсутній або неоднозначний опублікований ідентифікатор ліцензії."
+            "text": "Для розпізнавання розкладу на пристрої PlanIt містить PDFium через @hyzyla/pdfium, Tesseract.js, tesseract.js-core, дані української й англійської мов, fflate, saxes та xmlchars. У каталозі licenses архіву recognition.zip є повідомлення про пакети та сторонні компоненти PDFium. На мобільних пристроях також використовуються Expo Asset і Expo DOM WebView."
+          },
+          {
+            "type": "paragraph",
+            "text": "JSZip пропонує на вибір MIT або GPL-3.0-or-later. В опублікованих метаданих зазначено обидва варіанти."
           },
           {
             "type": "subheading",

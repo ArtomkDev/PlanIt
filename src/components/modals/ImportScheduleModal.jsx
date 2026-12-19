@@ -6,13 +6,15 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
-import { CaretRight, DownloadSimple, FileArrowUp } from "phosphor-react-native";
+import { CaretRight, DownloadSimple, FileArrowUp, Scan } from "phosphor-react-native";
 import { useScheduleActions, useScheduleData } from "../../context/ScheduleProvider";
 import useCoarsePointer from "../../hooks/useCoarsePointer";
-import { fetchSharedSchedule, getSharedScheduleErrorKey, MIN_SHARE_CODE_LENGTH } from "../../services/shareService";
+import useRecognitionSession from "../../hooks/useRecognitionSession";
+import { fetchSharedSchedule, getSharedScheduleErrorKey, MIN_SHARE_CODE_LENGTH, requestScheduleAccess } from "../../services/shareService";
 import { sanitizeImportedSchedule } from "../../utils/scheduleValidation";
 import { getScheduleCopyName } from "../../utils/scheduleDisplay";
 import { getFittedSheetSnapPoints, getSafeBottomPadding, SHEET_HANDLE_HEIGHT } from "../../config/layoutMetrics";
+import { recognitionTitleKey, showScheduleRecognition } from "../../config/scheduleRecognition";
 import useAppTheme from "../../hooks/useAppTheme";
 import { t } from "../../utils/i18n";
 import BottomSheet, { SheetScrollView } from "../ui/BottomSheet";
@@ -23,18 +25,29 @@ import { useBottomSheetPresentation } from "../../context/BottomSheetPresentatio
 import { triggerHaptic } from "../../utils/haptics";
 import SharedSchedulePreview from "../schedule/SharedSchedulePreview";
 import ScheduleCodeReveal from "../schedule/ScheduleCodeReveal";
+import ShareAuthor from "../schedule/ShareAuthor";
 
 const MAX_IMPORT_FILE_BYTES = 8 * 1024 * 1024;
 const FORM_DIALOG_HEIGHT = 470;
 
-export default function ImportScheduleModal({ visible, onClose, initialCode = "" }) {
-  const { lang, schedules = [] } = useScheduleData();
-  const { addSchedule } = useScheduleActions();
+export default function ImportScheduleModal({
+  visible, onClose, initialCode = "", initialRecognition = false, initialSources, onImported,
+}) {
+  const { lang, user, guest, schedules = [] } = useScheduleData();
+  const { addSchedule, followSchedule } = useScheduleActions();
+  const [includeTasks, setIncludeTasks] = useState(false);
   const { usesDialogs } = useBottomSheetPresentation();
   const { height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const { colors: themeColors } = useAppTheme();
 
+  const canRecognize = showScheduleRecognition && !initialCode;
+  const [recognizing, setRecognizing] = useState(false);
+  const showRecognition = canRecognize && (initialRecognition || recognizing);
+  const Recognition = visible && showRecognition ? require('../schedule/recognition/ScheduleRecognition').default : null;
+  const recognitionSession = useRecognitionSession(visible && showRecognition, initialSources);
+  const scroll = useRef(null);
+  const scrollToTop = () => scroll.current?.scrollTo?.({ y: 0, animated: false });
   const [code, setCode] = useState(initialCode);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
@@ -50,6 +63,8 @@ export default function ImportScheduleModal({ visible, onClose, initialCode = ""
   const requestIdRef = useRef(0);
   const importingRef = useRef(false);
   const importCopyRef = useRef(null);
+  const liveId = previewData?.live ? previewData.id : null;
+  const subscribed = !!liveId && schedules.some(item => item.liveCode === liveId);
   const importName = previewData && (importCopyRef.current?.preview === previewData
     ? importCopyRef.current.schedule.name
     : getScheduleCopyName({ name: previewData.scheduleName }, schedules, lang, { keepOriginalName: true }));
@@ -60,6 +75,7 @@ export default function ImportScheduleModal({ visible, onClose, initialCode = ""
     if (!visible) {
       requestIdRef.current += 1;
       setLoading(false);
+      setRecognizing(false);
       setCode('');
       setError(null);
       setFileError(null);
@@ -83,6 +99,7 @@ export default function ImportScheduleModal({ visible, onClose, initialCode = ""
       if (requestId !== requestIdRef.current) return;
       // The keyboard goes only once there is a preview; after a failed search the code stays ready to fix.
       if (options.dismissKeyboard !== false) Keyboard.dismiss();
+      setIncludeTasks(schedules.find(item => item.liveCode === data.id)?.includeTasks === true);
       setPreviewData(data);
       triggerHaptic("success");
     } catch (err) {
@@ -92,7 +109,7 @@ export default function ImportScheduleModal({ visible, onClose, initialCode = ""
     } finally {
       if (requestId === requestIdRef.current) setLoading(false);
     }
-  }, [lang]);
+  }, [lang, schedules]);
   useEffect(() => {
     if (visible && initialCode) {
       const normalizedInitialCode = initialCode.toUpperCase();
@@ -107,6 +124,13 @@ export default function ImportScheduleModal({ visible, onClose, initialCode = ""
       lastAutoFetchedCodeRef.current = "";
     }
   }, [visible, initialCode, fetchSchedulePreview]);
+
+  useEffect(() => {
+    if (!visible || !liveId || !user?.emailVerified || importingRef.current) return;
+    if (subscribed !== (previewData.access === 'active') && previewData.access !== 'owner') {
+      fetchSchedulePreview(liveId, { dismissKeyboard: false });
+    }
+  }, [visible, liveId, subscribed, user?.uid]);
 
   // A failed search hands the field back, so the code can be corrected right away.
   useEffect(() => {
@@ -147,18 +171,45 @@ export default function ImportScheduleModal({ visible, onClose, initialCode = ""
     }
   };
 
-  const handleImport = async () => {
+  const LiveScheduleOptions = previewData?.live || (previewData?.requireSignIn && !previewData.scheduleData) ? require('../schedule/LiveScheduleOptions').default : null;
+  const handleImport = async (follow = false, comment) => {
     if (!previewData || importingRef.current) return;
     importingRef.current = true;
     const requestId = ++requestIdRef.current;
     setLoading(true);
     setError(null);
     try {
-      if (importCopyRef.current?.preview !== previewData) {
-        const schedule = previewData.fromFile ? previewData.scheduleData : sanitizeImportedSchedule(previewData.scheduleData);
-        importCopyRef.current = { preview: previewData, schedule: { ...schedule, name: importName } };
+      if ((previewData.live || previewData.requireSignIn) && (guest || !user?.emailVerified)) throw new Error('auth_required');
+      if (follow) {
+        const response = previewData.live ? await followSchedule(previewData.id, includeTasks, { comment })
+          : await requestScheduleAccess(user.uid, previewData.id, comment);
+        if (response?.access === 'pending') {
+          if (requestId === requestIdRef.current) setPreviewData({ ...previewData, access: 'pending', requireApproval: true });
+          return;
+        }
+        if (!previewData.live) {
+          if (requestId === requestIdRef.current) {
+            importingRef.current = false;
+            await fetchSchedulePreview(previewData.id, { dismissKeyboard: false });
+          }
+          return;
+        }
+      } else {
+        if (previewData.live || previewData.requireSignIn || importCopyRef.current?.preview !== previewData) {
+          const current = previewData.requireSignIn ? await fetchSharedSchedule(previewData.id) : previewData;
+          if (!current.scheduleData) {
+            if (requestId === requestIdRef.current) setPreviewData(current);
+            return;
+          }
+          const schedule = current.fromFile ? current.scheduleData : current.live
+            ? await require('../../services/liveScheduleService').copyLiveSchedule(current.id, includeTasks)
+            : sanitizeImportedSchedule(current.scheduleData);
+          importCopyRef.current = { preview: previewData, schedule: { ...schedule, name: importName } };
+        }
+        if (requestId !== requestIdRef.current) return;
+        await addSchedule(importCopyRef.current.schedule, { persistLocally: true, select: true });
+        onImported?.();
       }
-      await addSchedule(importCopyRef.current.schedule, { persistLocally: true, select: true });
       if (requestId !== requestIdRef.current) return;
       triggerHaptic("success");
       resetAndClose(false);
@@ -220,28 +271,31 @@ export default function ImportScheduleModal({ visible, onClose, initialCode = ""
   const errorText = (message, id) => message && (
     <Text nativeID={id} accessibilityRole="alert" accessibilityLiveRegion="polite" style={[styles.errorText, { color: themeColors.dangerColor }]}>{message}</Text>
   );
-  const compactDialog = usesDialogs && !previewData;
+  const expanded = !!previewData || showRecognition;
+  const compactDialog = usesDialogs && !expanded;
   const scrollBottomPadding = usesDialogs ? 24 : getSafeBottomPadding(insets.bottom, 24, 16);
   const phoneEntrySizing = getFittedSheetSnapPoints({
-    contentHeight: SHEET_HANDLE_HEIGHT + 292 + (initialCode ? 0 : 108) + (error || fileError ? 32 : 0) + scrollBottomPadding,
+    contentHeight: SHEET_HANDLE_HEIGHT + 292 + (canRecognize ? 68 : 0) + (initialCode ? 0 : 108) + (error || fileError ? 32 : 0) + scrollBottomPadding,
     windowHeight: height,
     topInset: insets.top,
     minHeight: 320,
     initialMaxRatio: 1,
     alwaysExpandable: true,
   });
-  const snapPoints = previewData
+  const snapPoints = expanded
     ? ["72%", usesDialogs ? "94%" : "100%"]
     : compactDialog
-      ? [FORM_DIALOG_HEIGHT]
+      ? [FORM_DIALOG_HEIGHT + (canRecognize ? 68 : 0)]
       : phoneEntrySizing.snapPoints;
-  const initialSnapIndex = previewData ? 1 : compactDialog ? 0 : phoneEntrySizing.initialSnapIndex;
+  const initialSnapIndex = expanded ? 1 : compactDialog ? 0 : phoneEntrySizing.initialSnapIndex;
   const importing = loading && !!previewData;
 
+  const title = showRecognition ? t('recognition.sheet_title', lang)
+    : initialCode ? t('share.open_title', lang) : t('share.import_title', lang);
   const header = (
     <View style={[styles.header, { borderBottomColor: themeColors.borderColor }]}>
       <Text accessibilityRole="header" style={[styles.title, { color: themeColors.textColor }]}>
-        {initialCode ? t("share.open_title", lang) : t("share.import_title", lang)}
+        {title}
       </Text>
       <CloseButton onPress={resetAndClose} disabled={importing} themeColors={themeColors} accessibilityLabel={t('common.close', lang)} />
     </View>
@@ -260,23 +314,29 @@ export default function ImportScheduleModal({ visible, onClose, initialCode = ""
       keyboardBehavior="interactive"
       backgroundColor={themeColors.backgroundColor}
       handleColor={themeColors.textColor3}
-      accessibilityLabel={initialCode ? t("share.open_title", lang) : t("share.import_title", lang)}
+      accessibilityLabel={title}
       closeAccessibilityLabel={t("common.close", lang)}
       testID="import-schedule-sheet"
       header={header}
       floatingHeader={Platform.OS === "ios"}
       // A dialog opens ready for typing; a phone sheet waits for a tap before raising the keyboard.
-      initialFocusRef={initialCode ? undefined : codeInput}
+      initialFocusRef={initialCode || showRecognition ? undefined : codeInput}
     >
             <SheetScrollView
+              ref={scroll}
               underHeader
               style={styles.scrollView}
               contentContainerStyle={[styles.content, { paddingBottom: scrollBottomPadding }]}
               showsVerticalScrollIndicator={false}
               keyboardShouldPersistTaps="handled"
             >
-              {!previewData ? (
+              {Recognition && <Recognition session={recognitionSession} hidden={!!previewData} scrollToTop={scrollToTop}
+                onPreview={data => { setPreviewData(data); scrollToTop(); }} />}
+              {!previewData ? !showRecognition && (
                 <>
+                  {canRecognize && <AppButton label={t(recognitionTitleKey, lang)} variant="tinted"
+                    fullWidth size="lg" icon={Scan} themeColors={themeColors} disabled={loading}
+                    style={{ marginBottom: 18 }} onPress={() => { Keyboard.dismiss(); setRecognizing(true); scrollToTop(); }} />}
                   <Text style={[styles.label, { color: themeColors.textColor2 }]}>
                     {t("share.enter_code", lang)}
                   </Text>
@@ -391,31 +451,41 @@ export default function ImportScheduleModal({ visible, onClose, initialCode = ""
                 </>
               ) : (
                 <View style={styles.previewContainer}>
-                  <View style={[styles.previewCard, { backgroundColor: themeColors.backgroundColor2, borderColor: themeColors.borderColor }]}>
+                  {!!previewData.scheduleData && <View style={[styles.previewCard, { backgroundColor: themeColors.backgroundColor2, borderColor: themeColors.borderColor }]}>
                     <Text style={[styles.previewLabel, { color: themeColors.textColor2 }]}>{t("common.schedule_name", lang)}</Text>
-                    <Text style={[styles.previewValue, { color: themeColors.textColor }]}>{importName}</Text>
+                    <Text style={[styles.previewValue, { color: themeColors.textColor }]}>{previewData.live ? previewData.scheduleName : importName}</Text>
                     
-                    {previewData.ownerName && <>
-                      <Text style={[styles.previewLabel, { color: themeColors.textColor2, marginTop: 16 }]}>{t("share.author", lang)}</Text>
-                      <Text style={[styles.previewValue, { color: themeColors.textColor }]}>{previewData.ownerName}</Text>
-                    </>}
-                  </View>
+                    <ShareAuthor share={previewData} lang={lang} themeColors={themeColors} style={styles.previewAuthor} />
+                  </View>}
+                  {!previewData.scheduleData && <ShareAuthor share={previewData} lang={lang} themeColors={themeColors} />}
 
-                  <Text style={[styles.previewHint, { color: themeColors.textColor2 }]}>
-                    {t(previewData.isBackup ? 'share.format_json_desc' : 'share.preview_hint', lang)}
+                  {LiveScheduleOptions ? <LiveScheduleOptions key={`${user?.uid}:${previewData.id}:${previewData.access}`}
+                    lang={lang} themeColors={themeColors} disabled={importing}
+                    share={previewData} includeTasks={includeTasks}
+                    onRefresh={() => fetchSchedulePreview(previewData.id, { dismissKeyboard: false })}
+                    onChange={value => { importCopyRef.current = null; setIncludeTasks(value); }}
+                    onFollow={comment => handleImport(true, comment)} /> : <Text style={[styles.previewHint, { color: themeColors.textColor2 }]}>
+                    {t(previewData.recognized
+                      ? (previewData.exampleOnly ? 'recognition.example_notice' : 'recognition.verify')
+                      : (previewData.isBackup ? 'share.format_json_desc' : 'share.preview_hint'), lang)}
                     {previewData.isBackup ? ` · ${t('tasks.count', lang, { count: previewData.scheduleData.tasks.length })}` : ''}
-                  </Text>
-                  <SharedSchedulePreview key={previewData.id || code} schedule={previewData.scheduleData} lang={lang} themeColors={themeColors} />
+                  </Text>}
+                  {!!previewData.scheduleData && <SharedSchedulePreview key={previewData.id || code} schedule={previewData.scheduleData} lang={lang} themeColors={themeColors} />}
                   {errorText(error)}
-                  <AppButton
-                    variant="primary" size="lg" fullWidth themeColors={themeColors}
+                  {previewData.recognized && <AppButton variant="secondary" fullWidth themeColors={themeColors}
+                    label={t('common.edit', lang)} disabled={importing} onPress={() => {
+                      setError(null);
+                      setPreviewData(null);
+                      scrollToTop();
+                    }} />}
+                  {!!previewData.scheduleData && previewData.access !== 'signin' && <AppButton
+                    variant={previewData.live ? 'secondary' : 'primary'} size="lg" fullWidth themeColors={themeColors}
                     icon={DownloadSimple}
-                    label={t("share.add_to_account_btn", lang)}
-                    accessibilityLabel={t('share.add_to_account_btn', lang)}
+                    label={previewData.live ? t('share.save_copy', lang) : previewData.recognized ? t("onboarding.create_schedule", lang) : t("share.add_to_account_btn", lang)}
                     loading={importing}
-                    onPress={handleImport}
+                    onPress={() => handleImport()}
                     style={styles.buttonSpacing}
-                  />
+                  />}
                 </View>
               )}
             </SheetScrollView>
@@ -447,4 +517,5 @@ const styles = StyleSheet.create({
   previewCard: { width: "100%", padding: 24, borderRadius: 16, borderWidth: 1, marginBottom: 10 },
   previewLabel: { fontSize: 12, textTransform: "uppercase", fontWeight: "700", marginBottom: 6, letterSpacing: 0.5 },
   previewValue: { fontSize: 20, fontWeight: "700" },
+  previewAuthor: { marginTop: 16 },
 });

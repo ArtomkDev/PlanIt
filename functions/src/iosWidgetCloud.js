@@ -1,3 +1,4 @@
+import { resolveLiveReference } from './liveSchedules.js';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore, Timestamp } from 'firebase-admin/firestore';
@@ -15,7 +16,7 @@ export const activeWidgetDevice = (device, session) => device?.status === 'activ
   && !!deviceLogin(device) && deviceLogin(device) === session?.login
   && session.expiresAt?.toMillis() > Date.now();
 
-function sessionRefs(db, uid, deviceId) {
+export function sessionRefs(db, uid, deviceId) {
   return [
     db.doc('users/' + uid + '/_internalWidgetSessions/' + deviceId),
     db.doc('users/' + uid + '/devices/' + deviceId),
@@ -73,10 +74,11 @@ export async function handleWidgetRequest(req, res) {
   if (body.action === 'register') return register(db, token, body, res);
 
   const read = body.action === 'read';
+  const live = body.action === 'live';
   const updatePush = body.subscription !== undefined;
-  if (!validId(body.uid) || (!read && body.action !== 'subscribe')
+  if (!validId(body.uid) || (!read && !live && body.action !== 'subscribe')
     || (read && (!validId(body.scheduleId) || !Number.isSafeInteger(body.version) || body.version < 1))
-    || (!read && !updatePush) || (updatePush && !validSubscription(body.subscription))) {
+    || (!read && !live && !updatePush) || (live && updatePush) || (updatePush && !validSubscription(body.subscription))) {
     return res.status(400).json({ error: 'invalid_request' });
   }
   if (!/^[A-Za-z0-9+/]{43}=$/.test(token)) return res.status(401).json({ error: 'invalid_key' });
@@ -99,6 +101,20 @@ export async function handleWidgetRequest(req, res) {
     return res.status(403).json({ error: 'revoked' });
   }
 
+  if (live) {
+    const { validLiveRegistration, enqueueLiveCheck } = await import('./liveClassPush.js');
+    if (!validLiveRegistration(body.live)) return res.status(400).json({ error: 'invalid_activity' });
+    await db.runTransaction(async tx => {
+      const [latest] = await tx.getAll(refs[0]);
+      if (latest.data()?.keyHash !== session.keyHash || latest.data()?.login !== session.login) {
+        throw new Error('Device login changed');
+      }
+      tx.update(refs[0], { live: body.live });
+    });
+    if (body.live.enabled) await enqueueLiveCheck(body.uid, body.deviceId);
+    return res.json({ subscribed: body.live.enabled });
+  }
+
   if (updatePush) {
     const { token: pushToken, sandbox, scheduleIds } = body.subscription;
     const ids = [...new Set(scheduleIds)].sort();
@@ -113,7 +129,8 @@ export async function handleWidgetRequest(req, res) {
   if (!read) return res.json({ subscribed: true });
 
   const snapshot = await db.doc('users/' + body.uid + '/schedules/' + body.scheduleId).get();
-  const schedule = snapshot.data();
+  const raw = snapshot.data();
+  const schedule = raw?.liveCode ? await resolveLiveReference(db, body.uid, { ...raw, id: body.scheduleId }) : raw;
   if (!schedule || schedule.isDeleted) {
     return res.json({ deleted: true, version: Math.max(body.version, Number(schedule?.version) || 0) });
   }

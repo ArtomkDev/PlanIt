@@ -8,8 +8,12 @@ import { clearSharedFileCache } from './fileSharingService';
 import { clearAllLocalNotifications } from './notificationService';
 import { clearWidgetScheduleData } from '../widgets/widgetService';
 import { clearLegalAcceptance } from './legalAcceptanceService';
+import { aiAgeKey } from './aiAgeStorage';
 import { clearAccountScheduleExportPreferences } from './scheduleExportPreferences';
 import { clearAccountTaskViewPreferences } from './taskViewPreferences';
+import { clearAccountAssistant } from './taskAssistantStorage';
+import { clearAccountWeeklyPlan } from './weeklyPlanStorage';
+import { clearStudyBackgrounds } from './studyBackground';
 
 const LOCAL_ACCOUNT_KEYS = [
   'app_device_settings',
@@ -51,10 +55,14 @@ export const clearLocalAccountData = async (userId) => {
     clearAccountSchedulesAndFiles(userId),
     clearAccountScheduleExportPreferences(userId),
     clearAccountTaskViewPreferences(userId),
+    clearAccountAssistant(userId),
+    clearAccountWeeklyPlan(userId),
     clearSharedFileCache(),
     clearAllLocalNotifications(),
     clearWidgetScheduleData(),
-    AsyncStorage.multiRemove(LOCAL_ACCOUNT_KEYS),
+    clearStudyBackgrounds(userId),
+    AsyncStorage.multiRemove([...LOCAL_ACCOUNT_KEYS, 'planit_premium_until:' + userId, 'planit_purchase_pending:' + userId,
+      aiAgeKey(userId), 'planit_premium_notice:' + userId]),
   ]);
   throwCleanupFailures(cleanupResults.flatMap((result) => result.status === 'rejected' ? [result.reason] : []));
 };

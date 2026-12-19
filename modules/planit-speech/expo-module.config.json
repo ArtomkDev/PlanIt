@@ -1,0 +1,10 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": {
+    "modules": ["PlanItSpeechModule"],
+    "podspecPath": "apple/PlanItSpeech.podspec"
+  },
+  "android": {
+    "modules": ["com.planit.speech.PlanItSpeechModule"]
+  }
+}

@@ -25,8 +25,8 @@ async function verifySignature(message, keyId) {
   assert.ok(verified.payload.iat > Date.now() / 1000 - 60);
 }
 
-function harness({ status = 'active', deleted = false, results = [200], sandbox = true } = {}) {
-  const session = { login: 500, pushToken: '1234', sandbox: true, authTime: 10, expiresAt: stamp(Date.now() + 60000) };
+function harness({ status = 'active', deleted = false, results = [200], sandbox = true, scheduleSync } = {}) {
+  const session = { login: 500, scheduleIds: ['college'], pushToken: '1234', sandbox: true, authTime: 10, expiresAt: stamp(Date.now() + 60000) };
   const sent = [];
   const snapshot = {
     id: 'phone', updateTime: 1, data: () => session,
@@ -39,7 +39,7 @@ function harness({ status = 'active', deleted = false, results = [200], sandbox 
     collection: name => ({
       doc: id => name + '/' + id,
       where: (key, op, value) => {
-        assert.deepEqual([name, key, op, value], ['_internalWidgetSessions', 'scheduleIds', 'array-contains', 'college']);
+        assert.deepEqual([name, key, op, value], ['_internalWidgetSessions', 'scheduleIds', 'array-contains-any', ['college']]);
         return { get: async () => ({ docs: [snapshot] }) };
       },
     }),
@@ -51,12 +51,11 @@ function harness({ status = 'active', deleted = false, results = [200], sandbox 
       teamId: 'team', sandbox: sandbox && sandboxKey, production: productionKey,
     }) } },
     FieldValue: { delete: () => null },
-    onDocumentWritten: (_, handler) => handler,
     getFirestore: () => ({
       doc: path => path === 'users/alex' ? user : path,
       getAll: async (...refs) => {
         assert.deepEqual(refs, ['deleted_accounts/alex', 'account_security/alex', 'devices/phone']);
-        return [{ exists: deleted }, { data: () => ({}) }, { data: () => ({ status, lastLogin: stamp(500), platform: 'iOS' }) }];
+        return [{ exists: deleted }, { data: () => ({}) }, { data: () => ({ status, lastLogin: stamp(500), platform: 'iOS', scheduleSync }) }];
       },
     }),
     connect: host => {
@@ -78,12 +77,10 @@ function harness({ status = 'active', deleted = false, results = [200], sandbox 
     },
   });
   vm.runInContext(source.replace(/^import .*;\r?\n/gm, '').replace(/^export /gm, '') +
-    '\nglobalThis.handler = syncIosScheduleWidgets;', context);
+    '\nglobalThis.handler = deliverIosWidgets; globalThis.live = sendClassPush;', context);
   return {
-    session, sent,
-    invoke: (time = new Date().toISOString()) => context.handler({
-      id: 'event-1', time, params: { userId: 'alex', scheduleId: 'college' },
-    }),
+    session, sent, live: context.live,
+    invoke: () => context.handler('alex', [{ id: 'college', version: 3 }], 'event-1'),
   };
 }
 
@@ -108,10 +105,16 @@ test('revoked devices and deleted accounts never receive pushes', async () => {
   }
 });
 
-test('a permanent rejection or stale retry cannot keep the push trigger running', async () => {
-  const stale = harness();
-  await stale.invoke(new Date(Date.now() - 16 * 60000).toISOString());
-  assert.equal(stale.sent.length, 0);
+test('an applied version skips only the widget that follows the active schedule', async () => {
+  const current = harness({ scheduleSync: { scheduleId: 'college', version: 3 } });
+  await current.invoke();
+  assert.equal(current.sent.length, 0);
+  const pinned = harness({ scheduleSync: { scheduleId: 'other', version: 4 } });
+  await pinned.invoke();
+  assert.equal(pinned.sent.length, 1);
+});
+
+test('a permanent rejection cannot keep the push trigger running', async () => {
   const forbidden = harness({ results: [403] });
   await forbidden.invoke();
   assert.equal(forbidden.sent.length, 1);
@@ -136,4 +139,17 @@ test('distribution signatures fall back to production, invalid tokens expire and
   await assert.rejects(transient.invoke(), /503/);
   await transient.invoke();
   assert.equal(transient.session.lastPushId, 'event-1');
+});
+
+test('ActivityKit uses its own APNs topic and retries a production-signed development token once', async () => {
+  const h = harness({ results: [400, 200] });
+  const aps = { event: 'start', timestamp: 100, 'stale-date': 300 };
+  assert.equal(await h.live('abc', true, aps), true);
+  assert.deepEqual(h.sent.map(m => m.host), ['https://api.sandbox.push.apple.com', 'https://api.push.apple.com']);
+  const message = h.sent[1];
+  assert.equal(message.headers['apns-topic'], 'com.artomk.planit.push-type.liveactivity');
+  assert.equal(message.headers['apns-push-type'], 'liveactivity');
+  assert.equal(message.headers['apns-priority'], '10');
+  assert.equal(message.headers['apns-expiration'], '220');
+  assert.deepEqual(JSON.parse(message.body), { aps });
 });

@@ -1,0 +1,303 @@
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { AppState, Platform } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { requestAccountAccess, requestPremiumAccess } from '../../services/accountAccessService';
+import { aiAgeKey, readAiAgeHistory, recordAiAge } from '../../services/aiAgeStorage';
+
+const AccountAccessContext = createContext({});
+export const useAccountAccess = () => useContext(AccountAccessContext);
+const DAY = 24 * 60 * 60 * 1000;
+
+function readLease(value) {
+  try {
+    return JSON.parse(value);
+  } catch {
+    return null;
+  }
+}
+
+function leaseUntil(expires, now, limit) {
+  if (expires === 'lifetime') return limit;
+  return Number.isSafeInteger(expires) && expires > now ? Math.min(limit, expires) : 0;
+}
+
+// An age declaration is a device preference. Permission to send content is never persisted.
+function useAiAge(uid) {
+  const [state, setState] = useState(null);
+  const pending = useRef(null);
+  const current = state?.uid === uid ? state : null;
+  const update = useCallback(async (operation, previous) => {
+    pending.current = operation;
+    setState(previous ? { ...previous, pending: true, error: false } : null);
+    try {
+      const history = await operation;
+      if (pending.current === operation) setState({ uid, history });
+    } catch {
+      if (pending.current !== operation) return;
+      setState(previous ? { ...previous, error: true } : { uid, history: [], readError: true });
+    } finally {
+      if (pending.current === operation) pending.current = null;
+    }
+  }, [uid]);
+  const load = useCallback(() => update(readAiAgeHistory(uid)), [uid, update]);
+
+  useEffect(() => {
+    if (!uid) {
+      setState({ uid, history: [] });
+      return;
+    }
+    load();
+    const browser = Platform.OS === 'web' && typeof window !== 'undefined' ? window : null;
+    const changed = event => {
+      if (event.key === null || event.key === aiAgeKey(uid)) load();
+    };
+    browser?.addEventListener('storage', changed);
+    return () => {
+      pending.current = null;
+      browser?.removeEventListener('storage', changed);
+    };
+  }, [load, uid]);
+
+  const setConfirmed = useCallback(confirmed => {
+    if (!current || current.readError || pending.current || (current.history[0]?.confirmed ?? false) === confirmed) return;
+    if (uid) return update(recordAiAge(uid, confirmed), current);
+    setState({ uid, history: [{ confirmed, at: Date.now() }] });
+  }, [uid, current, update]);
+  return useMemo(() => ({
+    guest: !uid, history: current?.history ?? [], pending: !current || !!current.pending,
+    error: current?.error, retry: current?.readError ? load : null, setConfirmed,
+  }), [current, uid, load, setConfirmed]);
+}
+
+export function AccountAccessProvider({ children, uid, isOnline, change, sessionStart }) {
+  const online = useRef(isOnline);
+  const lastChange = useRef(null);
+  const age = useAiAge(uid);
+  const [pending, setPending] = useState(null);
+  const [result, setResult] = useState(null);
+  const requests = useRef(null);
+  const retry = useCallback(() => { requests.current?.load(); }, []);
+  const refreshMembership = useCallback((testExpired = false) => {
+    if (uid && requests.current?.uid === uid) requests.current.refreshMembership(testExpired);
+  }, [uid]);
+  const current = uid && result?.uid === uid && result.sessionStart === sessionStart ? result : null;
+
+  useEffect(() => {
+    if (online.current === isOnline) return;
+    online.current = isOnline;
+    if (uid && requests.current?.uid === uid) retry();
+  }, [isOnline, uid, retry]);
+
+  useEffect(() => {
+    setResult(null);
+    setPending(null);
+    if (!uid) return;
+    let controller;
+    let refresh;
+    let foreground = true;
+    let lease;
+    let manualUntil = null;
+    const key = 'planit_premium_until:' + uid;
+    // Keep the latest verified limit even if an older value is still on disk.
+    const saveLease = (until, revision = lease?.revision ?? 0) => {
+      lease = { uid, sessionStart, verifiedAt: Date.now(), until, revision };
+      const save = until ? AsyncStorage.setItem(key, JSON.stringify(lease)) : AsyncStorage.removeItem(key);
+      save.catch(() => {}); // A cache failure never invalidates the verified response.
+    };
+    const load = async () => {
+      clearTimeout(refresh);
+      controller?.abort();
+      const request = new AbortController();
+      controller = request;
+      const timer = setTimeout(() => request.abort(), 15000);
+      try {
+        if (!online.current) throw new Error('offline');
+        let account = await requestAccountAccess(uid, request.signal);
+        if (controller !== request) return;
+        if (account.recheckSubscription && !account.premiumSandbox && (account.billingAvailable || account.webBillingAvailable)) {
+          await requestPremiumAccess(uid, 'sync');
+          if (controller !== request) return;
+          account = await requestAccountAccess(uid, request.signal);
+          if (controller !== request) return;
+        }
+        const now = Date.now();
+        const serverTime = Number.isSafeInteger(account.serverTime) ? account.serverTime : now;
+        const end = leaseUntil(account.premiumUntil, serverTime, serverTime + DAY);
+        const until = end ? now + (end - serverTime) : 0;
+        manualUntil = account.premiumSandbox && (!account.subscriptionStore || account.subscriptionStore === 'planit_dev')
+          ? leaseUntil(account.manualPremiumUntil, now, until) : null;
+        setResult({ uid, sessionStart, account, until, revision: account.accessRevision ?? 0 });
+        // Only local features may use this short offline lease. Cloud writes check server rights.
+        saveLease(until, account.accessRevision ?? 0);
+      } catch (error) {
+        if (controller !== request) return;
+        const denied = error.status === 401 || error.status === 403 || error.message === 'account_changed'
+          || ['auth/user-disabled', 'auth/user-token-expired', 'auth/invalid-user-token', 'auth/user-not-found'].includes(error.code);
+        if (denied) {
+          manualUntil = null;
+          saveLease(0);
+        }
+        const cached = lease ?? (sessionStart ? readLease(await AsyncStorage.getItem(key).catch(() => null)) : null);
+        if (controller !== request) return;
+        const now = Date.now();
+        const valid = cached?.uid === uid && cached.sessionStart === sessionStart
+          && Number.isSafeInteger(cached.verifiedAt) && cached.verifiedAt <= now
+          && Number.isSafeInteger(cached.until) && cached.until > cached.verifiedAt
+          && cached.until - cached.verifiedAt <= DAY && Number.isSafeInteger(cached.revision);
+        setResult({ uid, sessionStart, failed: true, until: valid && cached.until > now ? cached.until : 0,
+          revision: valid ? cached.revision : undefined, offlineExpired: valid && cached.until <= now });
+      } finally {
+        clearTimeout(timer);
+      }
+      if (foreground && online.current && controller === request) refresh = setTimeout(load, 15 * 60 * 1000);
+    };
+    requests.current = {
+      uid, load,
+      invalidate() {
+        manualUntil = null;
+        saveLease(0);
+        setResult({ uid, sessionStart, until: 0, checking: true });
+        load();
+      },
+      refreshMembership(testExpired) {
+        if (testExpired && manualUntil !== null) {
+          const until = manualUntil > Date.now() ? manualUntil : 0;
+          saveLease(until);
+          setResult({ uid, sessionStart, until, checking: true });
+        } else {
+          setResult(previous => ({ ...(previous?.uid === uid ? previous : null), uid, sessionStart, failed: false, checking: true }));
+        }
+        load();
+      },
+    };
+    load();
+    const subscription = AppState.addEventListener('change', state => {
+      foreground = state === 'active';
+      if (foreground) {
+        // The expiry timer may have been suspended while the app was in the background.
+        const now = Date.now();
+        setResult(previous => {
+          if (!previous) return previous;
+          return previous.until && previous.until <= now ? null : { ...previous };
+        });
+        load();
+      } else clearTimeout(refresh);
+    });
+    return () => {
+      requests.current = null;
+      subscription.remove();
+      clearTimeout(refresh);
+      controller?.abort();
+      controller = null;
+    };
+  }, [uid, sessionStart]);
+
+  useEffect(() => {
+    if (!uid || change?.uid !== uid) return;
+    const previous = lastChange.current;
+    if (previous === change || !current) return;
+    // Compare the first snapshot to the initial response, then handle each signal once.
+    lastChange.current = change;
+    const revision = previous?.uid === uid ? previous.revision : current.revision ?? 0;
+    if (revision < change.revision) requests.current?.invalidate();
+    else if (previous?.uid === uid && previous.restrictedUntil !== change.restrictedUntil) retry();
+  }, [uid, change, retry, current]);
+
+  const now = Date.now();
+  const account = current?.account;
+  const isPremium = current?.until > now;
+  const pendingKey = 'planit_purchase_pending:' + uid;
+  const checkoutUntil = account?.webCheckoutUntil > now ? account.webCheckoutUntil : 0;
+  const localPending = uid && pending?.uid === uid ? pending.until : 0;
+  const pendingUntil = Math.max(localPending, checkoutUntil);
+  const markPurchasePending = useCallback(() => {
+    if (!uid || requests.current?.uid !== uid) return;
+    const until = Date.now() + DAY;
+    setPending({ uid, until });
+    AsyncStorage.setItem(pendingKey, String(until)).catch(() => {});
+  }, [uid, pendingKey]);
+
+  const checkingPurchase = (account?.webBillingAvailable === true || account?.billingAvailable === true) && !account.premiumSandbox;
+  const confirmed = account?.subscriptionUntil > now;
+  useEffect(() => {
+    if (!uid) return;
+    let active = true;
+    if (confirmed) {
+      setPending({ uid, until: 0 });
+      AsyncStorage.removeItem(pendingKey).catch(() => {});
+    } else if (!localPending) {
+      AsyncStorage.getItem(pendingKey).catch(() => null).then(value => {
+        if (!active) return;
+        const until = Number(value);
+        const valid = Number.isSafeInteger(until) && until > Date.now() && until <= Date.now() + DAY;
+        setPending(previous => previous?.uid === uid ? previous : { uid, until: valid ? until : 0 });
+      });
+    }
+    return () => { active = false; };
+  }, [uid, pendingKey, confirmed, localPending]);
+
+  useEffect(() => {
+    if (!pendingUntil || confirmed) return;
+    const expiry = setTimeout(() => {
+      setPending({ uid, until: 0 });
+      AsyncStorage.removeItem(pendingKey).catch(() => {});
+      if (online.current) retry();
+    }, Math.max(0, pendingUntil - Date.now()));
+    return () => clearTimeout(expiry);
+  }, [uid, pendingKey, pendingUntil, confirmed, retry]);
+
+  useEffect(() => {
+    if (!pendingUntil || confirmed || !checkingPurchase || !isOnline) return;
+    let timer;
+    let cancelled = false;
+    let delay = 10000;
+    const check = async () => {
+      if (pendingUntil <= Date.now()) return;
+      try {
+        const response = await requestPremiumAccess(uid, 'sync');
+        if (cancelled) return;
+        if (response.active || checkoutUntil) retry();
+        delay = Math.min(delay * 2, 15 * 60000);
+      } catch {
+        delay = Math.min(delay * 3, 15 * 60000);
+      }
+      if (!cancelled && Date.now() + delay < pendingUntil) timer = setTimeout(check, delay);
+    };
+    timer = setTimeout(check, delay);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [uid, isOnline, pendingUntil, checkoutUntil, confirmed, checkingPurchase, retry]);
+  // An individual term can end while another grant keeps Premium active.
+  const leaseElapsed = current?.until > 0 && !isPremium;
+  const nextExpiry = leaseElapsed ? current.until : Math.min(...[current?.until, account?.trialUntil, account?.subscriptionUntil,
+    account?.devPendingUntil, account?.autoResumeAt, account?.manualPremiumUntil, account?.restrictedUntil, account?.graceUntil]
+    .filter(value => Number.isSafeInteger(value) && value > now));
+  useEffect(() => {
+    if (!Number.isFinite(nextExpiry)) return;
+    const timer = setTimeout(() => {
+      setResult(previous => {
+        if (previous !== current) return previous;
+        // An elapsed local lease cannot confirm a downgrade or stop a synced focus timer.
+        if (previous.until && previous.until <= Date.now()) return { uid, sessionStart, checking: true, until: 0 };
+        return { ...previous };
+      });
+      retry();
+    }, Math.min(2 ** 31 - 1, Math.max(0, nextExpiry - Date.now())));
+    return () => clearTimeout(timer);
+  }, [current, nextExpiry, retry, uid, sessionStart]);
+
+  const notice = account?.billingIssue ? (account.subscriptionStore === 'planit_dev' ? 'dev_payment_issue'
+    : account.subscriptionStore === 'paddle' ? 'web_payment_issue' : 'payment_issue')
+    : account?.trialUntil === account?.premiumUntil && account?.trialUntil > now
+      && account.trialUntil - now <= 2 * DAY ? 'trial_warning' : null;
+  const purchasePending = pendingUntil > now && !confirmed;
+  const checkingAccess = leaseElapsed || current?.checking === true || (checkingPurchase && !confirmed && pending?.uid !== uid);
+  const value = useMemo(() => ({
+    adult: age.history[0]?.confirmed === true, age,
+    account: current?.account, failed: current?.failed, loading: !!uid && !current,
+    offlineUntil: current?.failed && isPremium ? current.until : null,
+    offlineExpired: current?.offlineExpired === true,
+    checkingAccess,
+    purchasePending, markPurchasePending, isPremium, notice, retry, refreshMembership,
+  }), [age, current, uid, isPremium, retry, refreshMembership, checkingAccess, purchasePending, notice, markPurchasePending]);
+  return <AccountAccessContext.Provider value={value}>{children}</AccountAccessContext.Provider>;
+}

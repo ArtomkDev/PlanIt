@@ -32,8 +32,10 @@ test('application URLs use short public paths and restore the requested screen',
     '/tasks': ['TasksTab'],
     '/settings': ['SettingsTab', 'SettingsOverview'],
     '/settings/account': ['SettingsTab', 'AccountSettings'],
+    '/settings/admin': ['SettingsTab', 'Administration'],
     '/settings/account/password': ['SettingsTab', 'ChangePassword'],
     '/settings/theme': ['SettingsTab', 'Theme'],
+    '/settings/app-icon': ['SettingsTab', 'AppIcon'],
     '/settings/files': ['SettingsTab', 'FileLibrary'],
     '/settings/general': ['SettingsTab', 'General'],
     '/settings/keyboard': ['SettingsTab', 'KeyboardShortcuts'],
@@ -142,14 +144,15 @@ test('Hosting restricts app scripts and prevents caching account and sharing lin
   const html = fs.readFileSync(require.resolve('../public/index.html'), 'utf8');
   const inlineScript = html.match(/<script>([\s\S]*?)<\/script>/)[1].replace(/\r\n?/g, '\n');
   const hash = createHash('sha256').update(inlineScript).digest('base64');
-  const sensitive = ['/auth', '/auth/', '/password-reset', '/password-reset/', '/share/SHARE123', '/share/SHARE123/'];
+  const sensitive = ['/auth', '/auth/', '/password-reset', '/password-reset/', '/settings/admin', '/settings/admin/',
+    '/share/SHARE123', '/share/SHARE123/'];
   for (const path of ['/', '/index.html', '/settings/account/password', '/tasks', ...sensitive]) {
     const headers = customHeaders(path);
     assert.equal(headers['Strict-Transport-Security'], 'max-age=31536000');
     const directives = headers['Content-Security-Policy'].split('; ');
     assert.deepEqual(directives, [
       "frame-ancestors 'none'", "base-uri 'none'", "object-src 'none'", "form-action 'self'",
-      `script-src 'self' 'sha256-${hash}' https://apis.google.com https://www.google.com/recaptcha/ https://www.gstatic.com/recaptcha/ https://www.googletagmanager.com/gtag/js`,
+      `script-src 'self' 'sha256-${hash}' https://apis.google.com https://www.google.com/recaptcha/ https://www.gstatic.com/recaptcha/ https://www.googletagmanager.com/gtag/js https://cdn.paddle.com/paddle/v2/paddle.js`,
       'upgrade-insecure-requests',
     ], path);
     assert.equal(headers['Cache-Control'], sensitive.includes(path) ? 'no-store' : 'no-cache', path);
@@ -174,6 +177,24 @@ test('native app links use the same application origin as public web shares', ()
   const host = new URL(WEB_APP_URL).hostname;
   assert.deepEqual(shareFilter.data, [{ scheme: 'https', host, pathPrefix: '/share' }]);
   assert.ok(config.ios.associatedDomains.includes(`applinks:${host}`));
+  const dev = process.env.EXPO_PUBLIC_FIREBASE_PROJECT_ID === 'planitflow-dev';
+  assert.ok(config.ios.associatedDomains.includes('webcredentials:' + (dev ? 'planitflow-dev.firebaseapp.com' : host)));
+});
+
+test('passkey associations keep development certificates off the production domain', () => {
+  const associations = require('../scripts/app-associations.cjs');
+  const signers = project => {
+    const files = associations(project);
+    const [asset] = files['.well-known/assetlinks.json'];
+    assert.ok(asset.relation.includes('delegate_permission/common.get_login_creds'));
+    assert.equal(asset.target.package_name, 'com.artomk.planit');
+    const apple = files['.well-known/apple-app-site-association'];
+    assert.deepEqual(apple.webcredentials.apps, [apple.applinks.details[0].appID]);
+    return asset.target.sha256_cert_fingerprints;
+  };
+  const production = signers('planit-hub');
+  assert.ok(signers('planitflow-dev').every(cert => !production.includes(cert)));
+  assert.equal(hosting.appAssociation, 'NONE');
 });
 
 test('the separately deployed Functions package receives the canonical website configuration', async () => {

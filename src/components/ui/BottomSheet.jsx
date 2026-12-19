@@ -31,11 +31,10 @@ import {
   useBottomSheetInternal,
   useBottomSheetSpringConfigs,
 } from "@gorhom/bottom-sheet";
-import { Gesture, GestureDetector } from "react-native-gesture-handler";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Gesture, GestureDetector, GestureHandlerRootView } from "react-native-gesture-handler";
 import Reanimated, { ReduceMotion, useAnimatedStyle, useSharedValue } from "react-native-reanimated";
 import { DURATION, EXIT_DURATION } from "../../config/motion";
-import { getSheetTopInset, SHEET_HANDLE_HEIGHT } from "../../config/layoutMetrics";
+import { getSheetTopInset, getSheetUsableHeight, SHEET_HANDLE_HEIGHT } from "../../config/layoutMetrics";
 import { SURFACE } from "../../config/uiTokens";
 import { useBottomSheetPresentation } from "../../context/BottomSheetPresentationContext";
 import { BottomSheetSurfaceContext } from "../../context/BottomSheetSurfaceContext";
@@ -168,7 +167,7 @@ const BottomSheet = forwardRef(function BottomSheet(
   const modalRef = useRef(null);
   const sheetId = useId();
   const animatedIndex = useSharedValue(-1);
-  const { registerSheet, unregisterSheet, isTopSheet, usesDialogs } = useBottomSheetPresentation();
+  const { registerSheet, unregisterSheet, isTopSheet, usesDialogs, insets } = useBottomSheetPresentation();
   const { colors, colorScheme } = useAppTheme();
   const { lang } = useScheduleTheme();
   const closeLabel = closeAccessibilityLabel || t("common.close", lang);
@@ -190,11 +189,17 @@ const BottomSheet = forwardRef(function BottomSheet(
   const [measuringAnchor, setMeasuringAnchor] = useState(false);
   const [keyboardHeight, setKeyboardHeight] = useState(0);
   const { width, height } = useWindowDimensions();
-  const insets = useSafeAreaInsets();
+  // The portal covers the window even when the screen below the banner has a zero top inset.
+  const usableHeight = getSheetUsableHeight(height, insets.top);
 
-  const snapPointsKey = JSON.stringify(snapPoints);
+  const snapPointsKey = JSON.stringify([snapPoints, usableHeight, usesDialogs]);
   const resolvedSnapPoints = useMemo(
-    () => (Array.isArray(snapPoints) && snapPoints.length ? snapPoints : DEFAULT_SNAP_POINTS),
+    () => {
+      const points = Array.isArray(snapPoints) && snapPoints.length ? snapPoints : DEFAULT_SNAP_POINTS;
+      if (usesDialogs) return points;
+      const capped = points.map(point => typeof point === "number" ? Math.min(point, usableHeight) : point);
+      return [...new Set(capped)];
+    },
     [snapPointsKey]
   );
   const openIndex = Math.max(
@@ -664,7 +669,8 @@ const BottomSheet = forwardRef(function BottomSheet(
       aria-modal={Platform.OS === 'web' ? true : undefined}
       aria-label={accessibilityLabel}
     >
-      <View style={popoverFrame
+      {/* Android delivers gestures inside a Modal only to a root of its own. */}
+      <GestureHandlerRootView style={popoverFrame
         ? styles.popoverRoot
         : iosDialogKeyboardInset > 0
           ? [styles.dialogRoot, { paddingBottom: iosDialogKeyboardInset + DIALOG_WINDOW_MARGIN }]
@@ -711,7 +717,7 @@ const BottomSheet = forwardRef(function BottomSheet(
             </View>
           </BottomSheetSurfaceContext.Provider>
         </DialogCard>}
-      </View>
+      </GestureHandlerRootView>
     </Modal>
   );
 
@@ -772,8 +778,7 @@ const BottomSheet = forwardRef(function BottomSheet(
         enablePanDownToClose={enablePanDownToClose && !onRequestClose}
         enableContentPanningGesture={enableContentPanningGesture}
         enableHandlePanningGesture
-        enableOverDrag
-        overDragResistanceFactor={3.2}
+        enableOverDrag={false}
         keyboardBehavior={keyboardBehavior}
         keyboardBlurBehavior="restore"
         enableBlurKeyboardOnGesture

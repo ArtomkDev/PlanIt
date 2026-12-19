@@ -1,11 +1,9 @@
 import { connect } from 'node:http2';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
-import { onDocumentWritten } from 'firebase-functions/v2/firestore';
 import { importPKCS8, SignJWT } from 'jose';
 import { activeWidgetDevice } from './iosWidgetCloud.js';
 
 const authorizations = new Map();
-const MAX_EVENT_AGE_MS = 15 * 60000;
 
 async function providerToken(sandbox) {
   const cached = authorizations.get(sandbox);
@@ -19,7 +17,7 @@ async function providerToken(sandbox) {
   return value;
 }
 
-export function sendWidgetPush(token, sandbox, jwt) {
+function sendApplePush(token, sandbox, jwt, headers, payload) {
   const host = sandbox ? 'api.sandbox.push.apple.com' : 'api.push.apple.com';
   return new Promise((resolve, reject) => {
     const client = connect('https://' + host);
@@ -33,11 +31,7 @@ export function sendWidgetPush(token, sandbox, jwt) {
       ':method': 'POST',
       ':path': '/3/device/' + token,
       authorization: 'bearer ' + jwt,
-      'apns-topic': 'com.artomk.planit.push-type.widgets',
-      'apns-push-type': 'widgets',
-      'apns-priority': '5',
-      'apns-collapse-id': 'planit-agenda',
-      'apns-expiration': String(Math.floor(Date.now() / 1000) + 3600),
+      ...headers,
     });
     let status;
     let body = '';
@@ -53,8 +47,37 @@ export function sendWidgetPush(token, sandbox, jwt) {
         reject(error);
       }
     });
-    stream.end(JSON.stringify({ aps: { 'content-changed': true } }));
+    stream.end(JSON.stringify(payload));
   });
+}
+
+export function sendWidgetPush(token, sandbox, jwt) {
+  return sendApplePush(token, sandbox, jwt, {
+    'apns-topic': 'com.artomk.planit.push-type.widgets',
+    'apns-push-type': 'widgets', 'apns-priority': '5', 'apns-collapse-id': 'planit-agenda',
+    'apns-expiration': String(Math.floor(Date.now() / 1000) + 3600),
+  }, { aps: { 'content-changed': true } });
+}
+
+export async function sendClassPush(token, preferSandbox, aps) {
+  const hasSandbox = !!JSON.parse(process.env.WIDGET_APNS).sandbox;
+  const headers = {
+    'apns-topic': 'com.artomk.planit.push-type.liveactivity',
+    'apns-push-type': 'liveactivity', 'apns-priority': aps.event === 'update' ? '5' : '10',
+    'apns-expiration': String(aps.event === 'end' ? aps.timestamp + 3600
+      : Math.min(aps['stale-date'], aps.timestamp + 120)),
+  };
+  let sandbox = hasSandbox && preferSandbox;
+  const send = async () => sendApplePush(token, sandbox, await providerToken(sandbox), headers, { aps });
+  let result = await send();
+  if (result.reason === 'BadDeviceToken' && hasSandbox) {
+    sandbox = !sandbox;
+    result = await send();
+  }
+  if (result.status === 200) return true;
+  if (result.status === 410 || result.reason === 'BadDeviceToken') return false;
+  if (result.reason === 'ExpiredProviderToken') authorizations.delete(sandbox);
+  throw new Error('ActivityKit rejected ' + aps.event + ': ' + (result.reason || result.status));
 }
 
 async function deliver(snapshot, eventId) {
@@ -84,21 +107,19 @@ async function deliver(snapshot, eventId) {
     .catch(error => { if (error.code !== 9 && error.code !== 5) throw error; });
 }
 
-export const syncIosScheduleWidgets = onDocumentWritten({
-  document: 'users/{userId}/schedules/{scheduleId}',
-  region: 'europe-west1', memory: '256MiB', timeoutSeconds: 60, maxInstances: 10,
-  secrets: ['WIDGET_APNS'], retry: true,
-}, async event => {
-  // The periodic timeline will recover stale data after a longer outage.
-  if (Date.now() - Date.parse(event.time) >= MAX_EVENT_AGE_MS) return;
-  const { userId, scheduleId } = event.params;
+export async function deliverIosWidgets(userId, changes, key) {
   const db = getFirestore();
   const user = db.doc('users/' + userId);
-  const sessions = await user.collection('_internalWidgetSessions')
-    .where('scheduleIds', 'array-contains', scheduleId).get();
-  const targets = sessions.docs.filter(doc => {
+  const ids = changes.map(change => change.id);
+  const sessions = new Map();
+  for (let i = 0; i < ids.length; i += 30) {
+    const page = await user.collection('_internalWidgetSessions')
+      .where('scheduleIds', 'array-contains-any', ids.slice(i, i + 30)).get();
+    for (const doc of page.docs) sessions.set(doc.id, doc);
+  }
+  const targets = [...sessions.values()].filter(doc => {
     const session = doc.data();
-    return session.pushToken && session.lastPushId !== event.id && session.expiresAt.toMillis() > Date.now();
+    return session.pushToken && session.lastPushId !== key && session.expiresAt.toMillis() > Date.now();
   });
   if (!targets.length) return;
   const [deleted, security, ...devices] = await db.getAll(
@@ -108,10 +129,14 @@ export const syncIosScheduleWidgets = onDocumentWritten({
   if (deleted.exists) return;
   const results = await Promise.allSettled(targets.map((doc, index) => {
     const session = doc.data();
-    if (!activeWidgetDevice(devices[index].data(), session)
+    const device = devices[index].data();
+    if (!activeWidgetDevice(device, session)
         || session.authTime < (security.data()?.minAuthTime || 0)) return;
-    return deliver(doc, event.id);
+    const sub = device.scheduleSync;
+    if (sub && !changes.some(change => session.scheduleIds.includes(change.id)
+        && (change.id !== sub.scheduleId || change.version > sub.version))) return;
+    return deliver(doc, key);
   }));
   const failure = results.find(result => result.status === 'rejected');
   if (failure) throw failure.reason;
-});
+}

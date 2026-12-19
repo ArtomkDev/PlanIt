@@ -15,6 +15,8 @@ builds/
 
 # Native/generated app outputs
 android/
+!/modules/planit-icon-motion/android/
+!/modules/planit-speech/android/
 ios/
 
 # Dependencies and logs

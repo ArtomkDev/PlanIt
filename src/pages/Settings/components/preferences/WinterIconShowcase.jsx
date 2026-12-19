@@ -1,10 +1,12 @@
 import React, { useCallback, useMemo, useState } from 'react';
-import { Animated, Platform, StyleSheet, Text, View } from 'react-native';
+import { Platform, StyleSheet, Text, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Snowflake, Sparkle } from 'phosphor-react-native';
 import Svg, { Defs, LinearGradient as SvgLinearGradient, Path, Stop } from 'react-native-svg';
 import { RADIUS, SPACE, TYPE } from '../../../../config/uiTokens';
-import { AmbientParticleLayer, getPackTheme } from './IconPackShowcase';
+import themes from '../../../../config/themes';
+import { AmbientView } from './IconPackMotion';
+import { AmbientParticleLayer, cycle, getPackTheme } from './IconPackShowcase';
 
 const CONTINUOUS_CURVE = Platform.OS === 'ios' ? { borderCurve: 'continuous' } : null;
 const DEFAULT_CARD_SIZE = Object.freeze({ width: 356, height: 320 });
@@ -20,26 +22,22 @@ const BACK_SNOW_FLAKES = [
   { id: 'b3', left: '22%', size: 12, kind: 'crystal', speed: 'slow', phase: 0.32, sway: 10, opacity: 0.42, spin: 180 },
   { id: 'b4', left: '31%', size: 4, speed: 'mid', phase: 0.78, sway: -9, opacity: 0.48 },
   { id: 'b5', left: '40%', size: 4.5, speed: 'slow', phase: 0.44, sway: 8, opacity: 0.5 },
-  { id: 'b6', left: '49%', size: 3.5, speed: 'mid', phase: 0.22, sway: -7, opacity: 0.46 },
   { id: 'b7', left: '58%', size: 11, kind: 'crystal', speed: 'slow', phase: 0.68, sway: 9, opacity: 0.38, spin: -180 },
   { id: 'b8', left: '67%', size: 4.5, speed: 'mid', phase: 0.38, sway: -8, opacity: 0.5 },
   { id: 'b9', left: '76%', size: 3.5, speed: 'slow', phase: 0.82, sway: 7, opacity: 0.45 },
   { id: 'b10', left: '84%', size: 12, kind: 'crystal', speed: 'mid', phase: 0.5, sway: -9, opacity: 0.4, spin: 180 },
-  { id: 'b11', left: '91%', size: 4, speed: 'slow', phase: 0.26, sway: 6, opacity: 0.48 },
   { id: 'b12', left: '96%', size: 3.5, speed: 'mid', phase: 0.72, sway: -6, opacity: 0.42 },
 ];
 
 const FRONT_SNOW_FLAKES = [
-  { id: 'f1', left: '9%', size: 5.5, speed: 'mid', phase: 0.24, sway: 13, opacity: 0.86 },
-  { id: 'f2', left: '19%', size: 5, speed: 'fast', phase: 0.64, sway: -11, opacity: 0.78 },
-  { id: 'f3', left: '30%', size: 14, kind: 'crystal', speed: 'mid', phase: 0.17, sway: 14, opacity: 0.72, spin: 360 },
-  { id: 'f4', left: '42%', size: 6, speed: 'fast', phase: 0.82, sway: -13, opacity: 0.84 },
-  { id: 'f5', left: '53%', size: 5, speed: 'mid', phase: 0.46, sway: 12, opacity: 0.76 },
-  { id: 'f6', left: '63%', size: 13, kind: 'crystal', speed: 'fast', phase: 0.31, sway: -14, opacity: 0.68, spin: -360 },
-  { id: 'f7', left: '74%', size: 6, speed: 'mid', phase: 0.74, sway: 12, opacity: 0.82 },
-  { id: 'f8', left: '83%', size: 5, speed: 'fast', phase: 0.52, sway: -10, opacity: 0.74 },
-  { id: 'f9', left: '92%', size: 12, kind: 'crystal', speed: 'mid', phase: 0.37, sway: 11, opacity: 0.66, spin: 360 },
-  { id: 'f10', left: '25%', size: 4.5, speed: 'fast', phase: 0.41, sway: -9, opacity: 0.72 },
+  { id: 'f1', left: '3%', size: 5.5, speed: 'mid', phase: 0.24, sway: 13, opacity: 0.66 },
+  { id: 'f3', left: '24%', size: 14, kind: 'crystal', speed: 'mid', phase: 0.17, sway: 14, opacity: 0.72, spin: 360 },
+  { id: 'f4', left: '39%', size: 4, speed: 'fast', phase: 0.82, sway: -13, opacity: 0.56 },
+  { id: 'f5', left: '49%', size: 5, speed: 'mid', phase: 0.46, sway: 12, opacity: 0.76 },
+  { id: 'f6', left: '73%', size: 13, kind: 'crystal', speed: 'fast', phase: 0.31, sway: -14, opacity: 0.68, spin: -360 },
+  { id: 'f8', left: '87%', size: 5, speed: 'fast', phase: 0.52, sway: -10, opacity: 0.54 },
+  { id: 'f9', left: '95%', size: 12, kind: 'crystal', speed: 'mid', phase: 0.37, sway: 11, opacity: 0.66, spin: 360 },
+  { id: 'f10', left: '61%', size: 4.5, speed: 'fast', phase: 0.41, sway: -9, opacity: 0.72 },
 ];
 
 const SKY_STARS = [
@@ -210,7 +208,7 @@ export const WinterIconCap = React.memo(function WinterIconCap({ iconId, palette
               d="M 5 15 C 5 8.2, 10.5 4, 19.5 4.2 C 25.5 4.4, 29.5 2.4, 35 2.4 C 40.5 2.4, 44.5 4.4, 50.5 4.2 C 59.5 4, 65 8.2, 65 15 C 65 16.8, 62.6 17, 62 15.2 C 60.8 11.8, 57.5 11, 53.5 12 C 49.5 13, 45.5 9.8, 41 11.4 C 36.8 12.8, 33.2 12.8, 29 11.4 C 24.5 9.8, 20.5 13, 16.5 12 C 12.5 11, 9.2 11.8, 8 15.2 C 7.4 17, 5 16.8, 5 15 Z"
               fill={`url(#${gradId})`}
             />
-            <Path d="M 50.2 5.4 C 50.2 4.1, 52.2 4.1, 52.2 5.4 C 52.2 6.7, 50.2 6.7, 50.2 5.4 Z" fill="#EF4444" />
+            <Path d="M 50.2 5.4 C 50.2 4.1, 52.2 4.1, 52.2 5.4 C 52.2 6.7, 50.2 6.7, 50.2 5.4 Z" fill={themes.accentColors.red} />
             <Path d="M 53.8 6.4 C 53.8 5.2, 55.6 5.2, 55.6 6.4 C 55.6 7.6, 53.8 7.6, 53.8 6.4 Z" fill="#22C55E" />
           </>
         );
@@ -417,7 +415,6 @@ export const WinterBottomLandscape = React.memo(function WinterBottomLandscape({
 
 const WinterScenery = React.memo(function WinterScenery({ width, isDark, palette, clocks }) {
   const motion = useMemo(() => {
-    if (!clocks) return null;
     return {
       spinCW: {
         transform: [{
@@ -430,28 +427,12 @@ const WinterScenery = React.memo(function WinterScenery({ width, isDark, palette
         }],
       },
       sparklePrimary: {
-        opacity: clocks.mid.interpolate({
-          inputRange: [0, 0.5, 1],
-          outputRange: isDark ? [0.28, 0.72, 0.28] : [0.22, 0.55, 0.22],
-        }),
-        transform: [{
-          scale: clocks.mid.interpolate({
-            inputRange: [0, 0.5, 1],
-            outputRange: [0.84, 1.18, 0.84],
-          }),
-        }],
+        opacity: cycle(clocks.mid, t => (isDark ? 0.5 : 0.38) * (1 - 0.44 * Math.cos(t))),
+        transform: [{ scale: cycle(clocks.mid, t => 1 - 0.17 * Math.cos(t)) }],
       },
       sparkleSecondary: {
-        opacity: clocks.fast.interpolate({
-          inputRange: [0, 0.5, 1],
-          outputRange: isDark ? [0.5, 0.18, 0.5] : [0.38, 0.14, 0.38],
-        }),
-        transform: [{
-          scale: clocks.fast.interpolate({
-            inputRange: [0, 0.5, 1],
-            outputRange: [1.14, 0.82, 1.14],
-          }),
-        }],
+        opacity: cycle(clocks.fast, t => (isDark ? 0.34 : 0.26) * (1 + 0.46 * Math.cos(t))),
+        transform: [{ scale: cycle(clocks.fast, t => 0.98 + 0.16 * Math.cos(t)) }],
       },
     };
   }, [clocks, isDark]);
@@ -491,22 +472,22 @@ const WinterScenery = React.memo(function WinterScenery({ width, isDark, palette
         />
       ))}
 
-      <Animated.View style={[styles.skySparklePrimary, motion?.sparklePrimary || { opacity: isDark ? 0.52 : 0.38 }]}>
+      <AmbientView style={[styles.skySparklePrimary, motion.sparklePrimary]}>
         <Sparkle size={14} color={palette.star} weight="fill" />
-      </Animated.View>
-      <Animated.View style={[styles.skySparkleSecondary, motion?.sparkleSecondary || { opacity: isDark ? 0.34 : 0.24 }]}>
+      </AmbientView>
+      <AmbientView style={[styles.skySparkleSecondary, motion.sparkleSecondary]}>
         <Sparkle size={10} color={palette.snowCrystal} weight="fill" />
-      </Animated.View>
+      </AmbientView>
 
-      <Animated.View
+      <AmbientView
         testID="winter-watermark-spin"
-        style={[styles.watermarkTopRight, { opacity: isDark ? 0.14 : 0.15 }, motion?.spinCW]}
+        style={[styles.watermarkTopRight, { opacity: isDark ? 0.14 : 0.15 }, motion.spinCW]}
       >
         <Snowflake size={84} color={palette.snowCrystal} weight="thin" />
-      </Animated.View>
-      <Animated.View style={[styles.watermarkBottomLeft, { opacity: isDark ? 0.1 : 0.12 }, motion?.spinCCW]}>
+      </AmbientView>
+      <AmbientView style={[styles.watermarkBottomLeft, { opacity: isDark ? 0.1 : 0.12 }, motion.spinCCW]}>
         <Snowflake size={44} color={palette.snowCrystal} weight="thin" />
-      </Animated.View>
+      </AmbientView>
 
       <WinterBottomLandscape width={width} palette={palette} />
     </View>
@@ -556,7 +537,7 @@ export default function WinterIconShowcase({
           style={StyleSheet.absoluteFill}
         />
 
-        <WinterScenery width={cardSize.width} isDark={isDark} palette={palette} clocks={clocks} />
+        {clocks && <WinterScenery width={cardSize.width} isDark={isDark} palette={palette} clocks={clocks} />}
 
         <AmbientParticleLayer
           testID="winter-snow-back"
@@ -621,7 +602,7 @@ export default function WinterIconShowcase({
         />
       </View>
 
-      <WinterCardRoofCap width={cardSize.width} palette={palette} />
+      {clocks && <WinterCardRoofCap width={cardSize.width} palette={palette} />}
     </View>
   );
 }

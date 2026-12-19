@@ -1,6 +1,6 @@
 const fs = require('node:fs');
 const path = require('node:path');
-const { withAppDelegate, withDangerousMod, withInfoPlist } = require('@expo/config-plugins');
+const { IOSConfig, withAppDelegate, withDangerousMod, withInfoPlist, withXcodeProject } = require('@expo/config-plugins');
 
 // expo-task-manager is used only by the Android widget push task in PlanIt, but
 // its config plugin unconditionally adds `fetch` to iOS UIBackgroundModes.
@@ -20,20 +20,6 @@ const stripUnusedIosBackgroundFetch = (infoPlist) => {
   return infoPlist;
 };
 
-const ADMOB_IOS_PLIST_KEYS = [
-  'GADApplicationIdentifier',
-  'GADDelayAppMeasurementInit',
-  'SKAdNetworkItems',
-  'NSUserTrackingUsageDescription',
-];
-
-const stripIosAdMobPlistKeys = (infoPlist) => {
-  for (const key of ADMOB_IOS_PLIST_KEYS) {
-    delete infoPlist[key];
-  }
-  return infoPlist;
-};
-
 // Expo SDK 58 starts React Native in SceneDelegate, so @react-native-firebase/app's
 // AppDelegate.swift anchor (`factory.startReactNative(`) no longer matches and skips
 // `FirebaseApp.configure()`. Ensure Firebase initializes during app launch before any scene starts.
@@ -46,8 +32,18 @@ const ensureIosFirebaseConfigured = (contents) => {
     }
     patched = patched.replace(expoImport, '$1\nimport FirebaseCore');
   }
+  // RNFB's App Check plugin supplies the bridging header but also misses the SDK 58 launch hook.
+  // The provider factory has to exist before the single Firebase initialization.
+  const initialize = '$1RNFBAppCheckModule.sharedInstance()\n$1FirebaseApp.configure()';
   if (patched.includes('FirebaseApp.configure()')) {
-    return patched;
+    if (patched.includes('RNFBAppCheckModule.sharedInstance()')) {
+      if (patched.indexOf('RNFBAppCheckModule.sharedInstance()') > patched.indexOf('FirebaseApp.configure()') ||
+        patched.split('FirebaseApp.configure()').length !== 2) {
+        throw new Error('Unexpected Firebase App Check launch order in AppDelegate.swift.');
+      }
+      return patched;
+    }
+    return patched.replace(/^([ \t]*)FirebaseApp\.configure\(\)/m, initialize);
   }
   const superLaunchReturn = /^([ \t]*)return super\.application\(application, didFinishLaunchingWithOptions: launchOptions\)/m;
   if (!superLaunchReturn.test(patched)) {
@@ -55,7 +51,7 @@ const ensureIosFirebaseConfigured = (contents) => {
   }
   return patched.replace(
     superLaunchReturn,
-    '$1FirebaseApp.configure()\n$1return super.application(application, didFinishLaunchingWithOptions: launchOptions)',
+    initialize + '\n$1return super.application(application, didFinishLaunchingWithOptions: launchOptions)',
   );
 };
 
@@ -77,7 +73,19 @@ const patchIosFirebaseConfigScript = (script) => {
       `$1_JSON_OUTPUT_BASE64=$(python3 -c '${encodeConfig}' "$_SEARCH_RESULT" || echo "e30=")`);
 };
 
-const withIosAppStoreCompliance = (config, options = {}) => {
+const withIosAppStoreCompliance = (config) => {
+  config = withXcodeProject(config, (modConfig) => {
+    const project = modConfig.modResults;
+    const attributes = project.getFirstProject().firstProject.attributes;
+    for (const [uuid, target] of IOSConfig.Target.getNativeTargets(project)) {
+      if (!IOSConfig.Target.isTargetOfType(target, IOSConfig.Target.TargetType.APPLICATION)) continue;
+      project.addTargetAttribute('SystemCapabilities', {
+        ...attributes.TargetAttributes?.[uuid]?.SystemCapabilities,
+        'com.apple.InAppPurchase': { enabled: 1 },
+      }, { uuid });
+    }
+    return modConfig;
+  });
   config = withDangerousMod(config, ['ios', (modConfig) => {
     const { projectRoot } = modConfig.modRequest;
     const firebasePackage = require.resolve('@react-native-firebase/app/package.json', { paths: [projectRoot] });
@@ -92,9 +100,7 @@ const withIosAppStoreCompliance = (config, options = {}) => {
 
   config = withInfoPlist(config, (plistConfig) => {
     stripUnusedIosBackgroundFetch(plistConfig.modResults);
-    if (options.stripAdMobKeys !== false) {
-      stripIosAdMobPlistKeys(plistConfig.modResults);
-    }
+    delete plistConfig.modResults.NSUserTrackingUsageDescription;
     return plistConfig;
   });
 
@@ -112,6 +118,5 @@ const withIosAppStoreCompliance = (config, options = {}) => {
 
 module.exports = withIosAppStoreCompliance;
 module.exports.stripUnusedIosBackgroundFetch = stripUnusedIosBackgroundFetch;
-module.exports.stripIosAdMobPlistKeys = stripIosAdMobPlistKeys;
 module.exports.ensureIosFirebaseConfigured = ensureIosFirebaseConfigured;
 module.exports.patchIosFirebaseConfigScript = patchIosFirebaseConfigScript;

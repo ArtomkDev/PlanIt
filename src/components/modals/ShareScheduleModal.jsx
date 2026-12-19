@@ -4,18 +4,21 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ShareNetwork, Copy, CheckCircle, FilePdf, FileDoc, Table, ChatText, Check, CalendarBlank,
   Stack, SquaresFour, ListBullets, ListChecks, Translate, SlidersHorizontal, CaretDown, CaretUp, FileArrowDown, ArrowCounterClockwise } from "phosphor-react-native";
 import * as Clipboard from "expo-clipboard";
-import { useScheduleData } from "../../context/ScheduleProvider";
+import { useTimeFormat } from "../../context/TimeFormatContext";
+import { useScheduleActions, useScheduleData } from "../../context/ScheduleProvider";
 import { createSharedSchedule, createSharedScheduleLink, createSharedSchedulePath } from "../../services/shareService";
 import { exportSchedule } from "../../services/scheduleExportService";
 import { getScheduleExportPreferenceKey, loadScheduleExportPreferences, saveScheduleExportPreferences } from "../../services/scheduleExportPreferences";
 import { sanitizeSharedSchedule } from "../../utils/scheduleValidation";
 import TabSwitcher from "../ui/TabSwitcher";
+import ScheduleAccessSettings from "../schedule/ScheduleAccessSettings";
 import AppSwitch from "../ui/AppSwitch";
 import SettingsGroup from "../ui/SettingsKit/SettingsGroup";
 import SettingsRow from "../ui/SettingsKit/SettingsRow";
 import CalendarSheet from "../CalendarSheet/CalendarSheet";
 import { getFittedSheetSnapPoints, getSafeBottomPadding, SHEET_HANDLE_HEIGHT } from "../../config/layoutMetrics";
 import useAppTheme from "../../hooks/useAppTheme";
+import useAccountProfile from "../../hooks/useAccountProfile";
 import { useBottomSheetPresentation } from "../../context/BottomSheetPresentationContext";
 import { SUPPORTED_LANGUAGES, getLocale, t } from "../../utils/i18n";
 import { getScheduleWeekNumbers } from "../../utils/scheduleTime";
@@ -24,6 +27,7 @@ import { SCHEDULE_EXPORT_DEFAULTS, SCHEDULE_EXPORT_CHOICES, SCHEDULE_EXPORT_CALE
 import BottomSheet, { SheetScrollView } from "../ui/BottomSheet";
 import AppButton from "../ui/AppButton";
 import CloseButton from "../ui/CloseButton";
+import { CurrentAccountIcon } from "../ui/AccountAvatar";
 import SelectionButton from "../ui/SelectionButton";
 import { triggerHaptic } from "../../utils/haptics";
 import { logCrashlyticsError } from "../../utils/analytics/crashlytics";
@@ -61,16 +65,27 @@ function ExportSection({ title, icon, value, desc, expanded, onPress, disabled, 
 
 export default function ShareScheduleModal({ visible, onClose, scheduleToShare, initialMethod = 'document' }) {
   const signIn = useGuestSignIn();
-  const { user, lang } = useScheduleData();
+  const clock = useTimeFormat();
+  const { user, lang, schedules } = useScheduleData();
+  const profile = useAccountProfile();
+  const accountPhoto = profile && profile.uid === user?.uid ? profile.photoURL : '';
+  const { saveNow } = useScheduleActions();
+  const [allowTasks, setAllowTasks] = useState(false);
+  const [showLiveAuthor, setShowLiveAuthor] = useState(false);
+  const [livePolicy, setLivePolicy] = useState({ requireSignIn: true, requireApproval: false });
+  const [codePolicy, setCodePolicy] = useState({ requireSignIn: false, requireApproval: false });
+  const [confirmStop, setConfirmStop] = useState(false);
   const { usesDialogs } = useBottomSheetPresentation();
   const { height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const { colors: themeColors } = useAppTheme();
   const [method, setMethod] = useState(initialMethod);
+  const policy = method === 'live' ? livePolicy : codePolicy;
+  const canPublishLive = !scheduleToShare?.liveCode && (!user?.uid || schedules?.some(item => item.id === scheduleToShare?.id));
   const [duration, setDuration] = useState("7");
   const [loading, setLoading] = useState(false);
   const [generatedCode, setGeneratedCode] = useState(null);
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState(null);
   const [errorMessage, setErrorMessage] = useState("");
   const [successMessage, setSuccessMessage] = useState("");
   const [shareTeachers, setShareTeachers] = useState(true);
@@ -99,10 +114,15 @@ export default function ShareScheduleModal({ visible, onClose, scheduleToShare, 
     sessionRef.current += 1;
     if (!visible) return undefined;
     setGeneratedCode(null);
-    setCopied(false);
+    setCopied(null);
     setErrorMessage("");
     setSuccessMessage("");
     setMethod(initialMethod);
+    setAllowTasks(false);
+    setShowLiveAuthor(false);
+    setLivePolicy({ requireSignIn: true, requireApproval: false });
+    setCodePolicy({ requireSignIn: false, requireApproval: false });
+    setConfirmStop(false);
     setDuration("7");
     setShareTeachers(true);
     setShareGradients(true);
@@ -159,6 +179,27 @@ export default function ShareScheduleModal({ visible, onClose, scheduleToShare, 
     onClose();
   };
 
+  const openLive = async () => {
+    if (!user?.uid) return;
+    const session = sessionRef.current;
+    setLoading(true);
+    busyRef.current = true;
+    try {
+      const { getLiveShare } = require('../../services/liveScheduleService');
+      const existing = await getLiveShare(user.uid, scheduleToShare.id);
+      if (session !== sessionRef.current) return;
+      setGeneratedCode(existing?.code || null);
+      setAllowTasks(existing?.allowTasks === true);
+      setShowLiveAuthor(existing?.showAuthor === true);
+      if (existing) setLivePolicy({ requireSignIn: existing.requireSignIn !== false, requireApproval: !!existing.requireApproval });
+    } catch {
+      if (session === sessionRef.current) setErrorMessage(t('common.action_failed', lang));
+    } finally {
+      busyRef.current = false;
+      setLoading(false);
+    }
+  };
+
   const handleCreate = async () => {
     if (!scheduleToShare || busyRef.current || (method === "document" ? !preferencesReady || !!calendarError : !user?.uid)) return;
     const session = sessionRef.current;
@@ -169,15 +210,30 @@ export default function ShareScheduleModal({ visible, onClose, scheduleToShare, 
     try {
       if (method === "document") {
         await exportSchedule(scheduleToShare, format, exportLanguage === "auto" ? lang : exportLanguage, {
-          ...documentOptions, includeWeekCalendar: calendarAvailable && documentOptions.includeWeekCalendar,
+          ...documentOptions, is24Hour: clock.is24Hour, includeWeekCalendar: calendarAvailable && documentOptions.includeWeekCalendar,
           selectedWeeks, authorName: user?.displayName,
         });
         if (session !== sessionRef.current) return;
         if (Platform.OS === "web" && format === "pdf") setSuccessMessage(t("share.pdf_download_ready", lang));
+      } else if (method === 'live') {
+        const { changeLiveSchedule } = require('../../services/liveScheduleService');
+        if (!generatedCode && !await saveNow()) throw new Error('sync_required');
+        if (session !== sessionRef.current) return;
+        const result = await changeLiveSchedule(user.uid, {
+          action: generatedCode ? 'stop' : 'publish', scheduleId: scheduleToShare.id, code: generatedCode, allowTasks,
+          showAuthor: showLiveAuthor && !!user.displayName, ...livePolicy,
+        });
+        if (session !== sessionRef.current) return;
+        setConfirmStop(false);
+        setGeneratedCode(result.code || null);
+        setAllowTasks(result.allowTasks === true);
+        setShowLiveAuthor(result.showAuthor === true);
+        setLivePolicy({ requireSignIn: result.requireSignIn !== false, requireApproval: !!result.requireApproval });
       } else {
         const code = await createSharedSchedule(
           { ...user, displayName: shareAuthorName ? user.displayName || t("share.anonymous", lang) : t("share.anonymous", lang) },
           sanitizeSharedSchedule(scheduleToShare, { shareTeachers, shareGradients, shareLinks, shareNotes, shareAuthorName }), Number(duration),
+          { ...codePolicy, author: shareAuthorName ? { name: user.displayName, photoURL: accountPhoto } : null },
         );
         if (session !== sessionRef.current) return;
         setGeneratedCode(code);
@@ -194,12 +250,12 @@ export default function ShareScheduleModal({ visible, onClose, scheduleToShare, 
     }
   };
 
-  const handleCopy = async () => {
+  const handleCopy = async value => {
     try {
-      await Clipboard.setStringAsync(shareUrl);
-      setCopied(true);
+      if (await Clipboard.setStringAsync(value) === false) throw new Error('clipboard_unavailable');
+      setCopied(value);
       clearTimeout(copyTimer.current);
-      copyTimer.current = setTimeout(() => setCopied(false), 2000);
+      copyTimer.current = setTimeout(() => setCopied(null), 2000);
       triggerHaptic("success");
     } catch (error) { setErrorMessage(t("common.action_failed", lang)); }
   };
@@ -218,6 +274,7 @@ export default function ShareScheduleModal({ visible, onClose, scheduleToShare, 
       />
     );
   };
+  const authorOption = { icon: CurrentAccountIcon, iconBgColor: "transparent" };
   const sectionProps = (id) => ({ expanded: expandedSection === id, onPress: () => setExpandedSection(previous => previous === id ? null : id),
     disabled: loading, themeColors });
   const updateDocumentOption = (key, value) => updatePreferences({ [key]: value });
@@ -242,7 +299,7 @@ export default function ShareScheduleModal({ visible, onClose, scheduleToShare, 
   const backup = method === 'document' && format === 'json';
   const textAction = Platform.OS === 'web' ? 'share.save_text' : 'share.send_text';
   const fileAction = backup ? 'share.save_backup' : format === 'text' ? textAction : 'share.create_file';
-  const actionLabel = t(loading ? 'share.preparing' : method === 'code' ? 'share.generate_btn' : fileAction, lang, { format: format.toUpperCase() });
+  const actionLabel = t(loading ? 'share.preparing' : method === 'live' ? 'share.publish_live' : method === 'code' ? 'share.generate_btn' : fileAction, lang, { format: format.toUpperCase() });
   const calendarAvailable = preferencesReady && cycle && method === "document" && formattedFile;
   let calendarPreview = null;
   let calendarError = "";
@@ -262,9 +319,11 @@ export default function ShareScheduleModal({ visible, onClose, scheduleToShare, 
   };
 
   const footerBottomPadding = usesDialogs ? 16 : getSafeBottomPadding(insets.bottom, 16, 10);
+  const LiveScheduleMembers = visible && generatedCode && user?.uid
+    ? require('../schedule/LiveScheduleMembers').default : null;
   const showShareAction = !generatedCode && (method === "document" || !!user?.uid);
   const showFooter = showShareAction || !!errorMessage || !!successMessage;
-  const codeView = !!generatedCode || method === "code";
+  const codeView = !!generatedCode || method !== "document";
   // A floating header lies over the content, whose measured height already leaves room for it.
   const floatHeader = Platform.OS === "ios";
   const measuredHeight = headerHeight && contentHeight && (!showFooter || footerHeight)
@@ -310,10 +369,12 @@ export default function ShareScheduleModal({ visible, onClose, scheduleToShare, 
         keyboardShouldPersistTaps="handled">
         {!generatedCode ? <>
           <View style={styles.methodTabs}>
-            <TabSwitcher tabs={[{ id: "document", label: t("share.document_tab", lang) }, { id: "code", label: t("share.code_tab", lang) }]}
+            <TabSwitcher tabs={[{ id: "document", label: t("share.document_tab", lang) }, { id: "code", label: t("share.code_tab", lang) },
+              ...(canPublishLive ? [{ id: 'live', label: t('share.live_tab', lang) }] : [])]}
               activeTab={method} onTabPress={(value) => {
                 if (loading || method === value) return;
                 setMethod(value);
+                if (value === 'live') openLive();
                 setExpandedSection(null);
                 setCalendarField(null);
                 setErrorMessage("");
@@ -412,7 +473,13 @@ export default function ShareScheduleModal({ visible, onClose, scheduleToShare, 
                 </SelectionButton>)}
               </View>
             </ExportSection>}
-          </> : <Text accessibilityLiveRegion="polite" style={[styles.description, { color: themeColors.textColor2 }]}>{t("share.preferences_loading", lang)}</Text> : user?.uid ? <>
+          </> : <Text accessibilityLiveRegion="polite" style={[styles.description, { color: themeColors.textColor2 }]}>{t("share.preferences_loading", lang)}</Text> : user?.uid && method === 'live' ? <>
+            <Text style={[styles.description, { color: themeColors.textColor2 }]}>{t('share.live_publish_hint', lang)}</Text>
+            <SettingsGroup themeColors={themeColors}>
+              {optionRow('share.allow_tasks', allowTasks, setAllowTasks, { desc: t('share.allow_tasks_hint', lang) })}
+              {!!user.displayName && optionRow('share.include_author_photo', showLiveAuthor, setShowLiveAuthor, authorOption)}
+            </SettingsGroup>
+          </> : user?.uid ? <>
             <Text style={[styles.label, { color: themeColors.textColor2 }]}>{t("share.select_duration", lang)}</Text>
             <TabSwitcher tabs={["1", "3", "7", "30"].map((id) => ({ id, label: t("share.duration_" + id + "d", lang) }))}
               activeTab={duration} onTabPress={(value) => { if (!loading) setDuration(value); }} themeColors={themeColors} />
@@ -423,6 +490,9 @@ export default function ShareScheduleModal({ visible, onClose, scheduleToShare, 
             <AppButton variant="ghost" label={t('share.document_tab', lang)} themeColors={themeColors}
               fullWidth onPress={() => setMethod('document')} />
           </View>}
+
+          {user?.uid && method !== 'document' && <ScheduleAccessSettings {...policy} lang={lang} themeColors={themeColors}
+            disabled={loading} onChange={method === 'live' ? setLivePolicy : setCodePolicy} />}
 
           {((method === "document" && preferencesReady && !backup) || (method === "code" && user?.uid)) && <>
             <ExportSection title={t(method === "document" ? "share.document_content" : "share.privacy_settings", lang)} icon={ListChecks}
@@ -444,7 +514,7 @@ export default function ShareScheduleModal({ visible, onClose, scheduleToShare, 
                 {optionRow("share.include_links", shareLinks, setShareLinks)}
                 {optionRow("share.include_notes", shareNotes, setShareNotes)}
                 {optionRow("share.include_colors", shareGradients, setShareGradients)}
-                {!!user?.displayName && optionRow("share.include_author", shareAuthorName, setShareAuthorName)}
+                {!!user?.displayName && optionRow("share.include_author_photo", shareAuthorName, setShareAuthorName, authorOption)}
               </>}
             </ExportSection>
           </>}
@@ -491,12 +561,12 @@ export default function ShareScheduleModal({ visible, onClose, scheduleToShare, 
             </SettingsGroup>}
           </>}
         </> : <View>
-          <Text style={[styles.title, { color: themeColors.textColor }]}>{t("share.success_title", lang)}</Text>
+          <Text style={[styles.title, { color: themeColors.textColor }]}>{t(method === 'live' ? 'share.live_tab' : 'share.success_title', lang)}</Text>
           <View style={[styles.codeBox, { backgroundColor: themeColors.backgroundColor2, borderColor: themeColors.borderColor }]}>
             <Text selectable style={[styles.sharedCode, { color: themeColors.accentTextColor }]}>{generatedCode}</Text>
             <Text selectable style={[styles.link, { color: themeColors.textColor2 }]}>{shareUrl}</Text>
           </View>
-          <Text style={[styles.fieldHint, { color: themeColors.textColor2 }]}>{t("share.snapshot_hint", lang)}</Text>
+          <Text style={[styles.fieldHint, { color: themeColors.textColor2 }]}>{t(method === 'live' ? (allowTasks ? 'share.live_with_tasks' : 'share.live_classes') : 'share.snapshot_hint', lang)}</Text>
           <TouchableOpacity accessibilityRole="link" accessibilityLabel={t("share.view_link", lang)}
             {...(Platform.OS === "web" ? { href: createSharedSchedulePath(generatedCode), hrefAttrs: { target: "_blank", rel: "noopener noreferrer" } } : {
               onPress: () => {
@@ -509,10 +579,24 @@ export default function ShareScheduleModal({ visible, onClose, scheduleToShare, 
           </TouchableOpacity>
           <View style={styles.actionRow}>
             <AppButton variant="secondary" size="lg" themeColors={themeColors} style={{ flex: 1 }}
-              icon={copied ? CheckCircle : Copy} label={t(copied ? "common.copied" : "share.copy_link", lang)} onPress={handleCopy} />
+              icon={copied === shareUrl ? CheckCircle : Copy} label={t(copied === shareUrl ? "common.copied" : "share.copy_link", lang)}
+              onPress={() => handleCopy(shareUrl)} />
             <AppButton variant="primary" size="lg" themeColors={themeColors} style={{ flex: 1 }}
               icon={ShareNetwork} label={t("common.share", lang)} onPress={handleShare} />
           </View>
+          {LiveScheduleMembers && <LiveScheduleMembers key={generatedCode} uid={user.uid} scheduleId={method === 'live' ? scheduleToShare.id : undefined}
+            code={generatedCode} {...policy} lang={lang} themeColors={themeColors} />}
+          {method === 'live' && <SettingsGroup themeColors={themeColors}>
+            <SettingsRow themeColors={themeColors} showCaret={false} icon={copied === generatedCode ? CheckCircle : Copy}
+              label={t(copied === generatedCode ? 'common.copied' : 'share.manager_copy_code', lang)}
+              onPress={() => handleCopy(generatedCode)} />
+            <SettingsRow themeColors={themeColors} danger showCaret={false} disabled={loading}
+              label={t(confirmStop ? 'share.confirm_stop' : 'share.stop_live', lang)}
+              desc={confirmStop ? t('share.stop_hint', lang) : undefined}
+              onPress={() => confirmStop ? handleCreate() : setConfirmStop(true)} />
+            {confirmStop && <SettingsRow themeColors={themeColors} label={t('common.cancel', lang)}
+              showCaret={false} disabled={loading} onPress={() => setConfirmStop(false)} />}
+          </SettingsGroup>}
         </View>}
       </SheetScrollView>
       {showFooter && <View style={[styles.footer, { borderColor: themeColors.borderColor, paddingBottom: footerBottomPadding }]}

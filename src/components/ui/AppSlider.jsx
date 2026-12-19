@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Animated, PanResponder, Platform, StyleSheet, Text, View } from "react-native";
+import { Animated, Platform, StyleSheet, Text, View } from "react-native";
+import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import { useOptionalScheduleData } from "../../context/ScheduleProvider";
 import useReducedMotionPreference from "../../hooks/useReducedMotionPreference";
 import { triggerHaptic } from "../../utils/haptics";
@@ -49,7 +50,6 @@ export default function AppSlider({
 
   const [trackWidth, setTrackWidth] = useState(0);
   const [dragging, setDragging] = useState(false);
-  const gestureStartX = useRef(0);
   const rawValueRef = useRef(clampedValue);
   const pendingValueRef = useRef(clampedValue);
   const frameRef = useRef(null);
@@ -131,30 +131,28 @@ export default function AppSlider({
     onSlidingComplete?.(finalValue);
   }, [animateThumb, emitValue, onInteractionChange, onSlidingComplete, resolveReleaseValue, resolveValue]);
 
-  const panResponder = useMemo(() => PanResponder.create({
-    onStartShouldSetPanResponder: () => !disabled,
-    onStartShouldSetPanResponderCapture: () => !disabled,
-    onMoveShouldSetPanResponder: () => !disabled,
-    onMoveShouldSetPanResponderCapture: () => !disabled,
-    onPanResponderTerminationRequest: () => false,
-    onShouldBlockNativeResponder: () => true,
-    onPanResponderGrant: (event) => {
-      if (disabled) return;
-      setDragging(true);
-      animateThumb(true);
-      onInteractionChange?.(true);
-      onSlidingStart?.(rawValueRef.current);
-      triggerHaptic("dragStart", { key: hapticKey });
-      gestureStartX.current = event.nativeEvent.locationX;
-      updateFromX(gestureStartX.current);
-    },
-    onPanResponderMove: (_, gestureState) => {
-      if (disabled) return;
-      updateFromX(gestureStartX.current + gestureState.dx);
-    },
-    onPanResponderRelease: finishGesture,
-    onPanResponderTerminate: finishGesture,
-  }), [animateThumb, disabled, finishGesture, hapticKey, onInteractionChange, onSlidingStart, updateFromX]);
+  const startGesture = useCallback((x) => {
+    setDragging(true);
+    animateThumb(true);
+    onInteractionChange?.(true);
+    onSlidingStart?.(rawValueRef.current);
+    triggerHaptic("dragStart", { key: hapticKey });
+    updateFromX(x);
+  }, [animateThumb, hapticKey, onInteractionChange, onSlidingStart, updateFromX]);
+
+  // The gesture stays the same object while the finger moves, so it reads the latest handlers here.
+  const gestureHandlers = useRef(null);
+  gestureHandlers.current = { start: startGesture, move: updateFromX, finish: finishGesture };
+  // A native pan that starts on the first movement keeps the finger on the slider, so a screen's
+  // swipe-back or a scroll view underneath cannot take the drag over.
+  const pan = useMemo(() => Gesture.Pan()
+    .runOnJS(true)
+    .enabled(!disabled)
+    .minDistance(0)
+    .shouldCancelWhenOutside(false)
+    .onBegin((event) => gestureHandlers.current.start(event.x))
+    .onUpdate((event) => gestureHandlers.current.move(event.x))
+    .onFinalize(() => gestureHandlers.current.finish()), [disabled]);
 
   const handleAccessibilityAction = useCallback((event) => {
     if (disabled) return;
@@ -184,146 +182,147 @@ export default function AppSlider({
   };
 
   return (
-    <View
-      testID={testID}
-      style={[
-        styles.touchArea,
-        isIOS && styles.iosTouchArea,
-        !hasTickLabels && styles.compactTouchArea,
-        disabled && styles.disabled,
-        style,
-      ]}
-      accessible
-      accessibilityRole="adjustable"
-      accessibilityLabel={accessibilityLabel}
-      accessibilityState={{ disabled }}
-      accessibilityValue={{ min, max, now: Math.round(clampedValue) }}
-      accessibilityActions={[{ name: "increment" }, { name: "decrement" }]}
-      onAccessibilityAction={handleAccessibilityAction}
-      onLayout={(event) => {
-        const nextWidth = event.nativeEvent.layout.width;
-        setTrackWidth((prev) => (prev === nextWidth ? prev : nextWidth));
-      }}
-      {...panResponder.panHandlers}
-    >
+    <GestureDetector gesture={pan} touchAction="pan-y">
       <View
-        pointerEvents="none"
+        testID={testID}
         style={[
-          styles.track,
-          isIOS ? styles.iosTrack : styles.defaultTrack,
-          { backgroundColor: trackBackground },
+          styles.touchArea,
+          isIOS && styles.iosTouchArea,
+          !hasTickLabels && styles.compactTouchArea,
+          disabled && styles.disabled,
+          style,
         ]}
+        accessible
+        accessibilityRole="adjustable"
+        accessibilityLabel={accessibilityLabel}
+        accessibilityState={{ disabled }}
+        accessibilityValue={{ min, max, now: Math.round(clampedValue) }}
+        accessibilityActions={[{ name: "increment" }, { name: "decrement" }]}
+        onAccessibilityAction={handleAccessibilityAction}
+        onLayout={(event) => {
+          const nextWidth = event.nativeEvent.layout.width;
+          setTrackWidth((prev) => (prev === nextWidth ? prev : nextWidth));
+        }}
       >
         <View
           pointerEvents="none"
           style={[
-            styles.trackFill,
-            {
-              width: trackWidth > 0 ? fillWidth : `${ratio * 100}%`,
-              backgroundColor: accentColor,
-            },
+            styles.track,
+            isIOS ? styles.iosTrack : styles.defaultTrack,
+            { backgroundColor: trackBackground },
           ]}
-        />
-        {!isIOS && Array.isArray(ticks) && ticks.map((tickValue) => (
+        >
           <View
-            key={tickValue}
             pointerEvents="none"
             style={[
-              styles.defaultTick,
+              styles.trackFill,
               {
-                left: getTickLeft(tickValue),
-                backgroundColor: themeColors?.textColor || "#000",
+                width: trackWidth > 0 ? fillWidth : `${ratio * 100}%`,
+                backgroundColor: accentColor,
+              },
+            ]}
+          />
+          {!isIOS && Array.isArray(ticks) && ticks.map((tickValue) => (
+            <View
+              key={tickValue}
+              pointerEvents="none"
+              style={[
+                styles.defaultTick,
+                {
+                  left: getTickLeft(tickValue),
+                  backgroundColor: themeColors?.textColor || "#000",
+                },
+              ]}
+            />
+          ))}
+        </View>
+
+        {isIOS && Array.isArray(ticks) && ticks.length > 0 && (
+          <View pointerEvents="none" style={styles.iosDotsRow}>
+            {ticks.map((tickValue) => (
+              <View
+                key={tickValue}
+                style={[
+                  styles.iosTickDot,
+                  {
+                    left: getTickLeft(tickValue),
+                    backgroundColor: isDarkTheme ? "rgba(255,255,255,0.28)" : "rgba(15,23,42,0.22)",
+                  },
+                ]}
+              />
+            ))}
+          </View>
+        )}
+
+        {trackWidth > 0 && (isIOS ? (
+          activeGlassLens ? (
+            <Animated.View
+              testID={testID ? `${testID}-glass-thumb` : "app-slider-glass-thumb"}
+              pointerEvents="none"
+              style={[
+                styles.iosGlassThumbWrap,
+                {
+                  left: centerX - IOS_GLASS_THUMB_WIDTH / 2,
+                  transform: [{ scale: thumbScale }],
+                },
+              ]}
+            >
+              <AppGlass
+                variant="control"
+                glassStyle="clear"
+                interactive
+                elevated
+                borderRadius={IOS_GLASS_THUMB_HEIGHT / 2}
+                themeColors={themeColors}
+                style={styles.iosGlassThumb}
+              />
+            </Animated.View>
+          ) : (
+            <Animated.View
+              testID={testID ? `${testID}-pill-thumb` : "app-slider-pill-thumb"}
+              pointerEvents="none"
+              style={[
+                styles.iosPillThumb,
+                {
+                  left: centerX - IOS_REST_THUMB_WIDTH / 2,
+                  transform: [{ scale: thumbScale }],
+                },
+              ]}
+            />
+          )
+        ) : (
+          <View
+            pointerEvents="none"
+            style={[
+              styles.defaultThumb,
+              {
+                left: centerX - DEFAULT_THUMB_SIZE / 2,
+                backgroundColor: accentColor,
               },
             ]}
           />
         ))}
+
+        {hasTickLabels && (
+          <View pointerEvents="none" style={[styles.scaleRow, isIOS && styles.iosScaleRow]}>
+            {ticks.map((tickValue) => (
+              <Text
+                key={tickValue}
+                style={[
+                  styles.scaleLabel,
+                  {
+                    left: getTickLeft(tickValue),
+                    color: themeColors?.textColor2 || "#6B7280",
+                  },
+                ]}
+              >
+                {formatTickLabel(tickValue)}
+              </Text>
+            ))}
+          </View>
+        )}
       </View>
-
-      {isIOS && Array.isArray(ticks) && ticks.length > 0 && (
-        <View pointerEvents="none" style={styles.iosDotsRow}>
-          {ticks.map((tickValue) => (
-            <View
-              key={tickValue}
-              style={[
-                styles.iosTickDot,
-                {
-                  left: getTickLeft(tickValue),
-                  backgroundColor: isDarkTheme ? "rgba(255,255,255,0.28)" : "rgba(15,23,42,0.22)",
-                },
-              ]}
-            />
-          ))}
-        </View>
-      )}
-
-      {trackWidth > 0 && (isIOS ? (
-        activeGlassLens ? (
-          <Animated.View
-            testID={testID ? `${testID}-glass-thumb` : "app-slider-glass-thumb"}
-            pointerEvents="none"
-            style={[
-              styles.iosGlassThumbWrap,
-              {
-                left: centerX - IOS_GLASS_THUMB_WIDTH / 2,
-                transform: [{ scale: thumbScale }],
-              },
-            ]}
-          >
-            <AppGlass
-              variant="control"
-              glassStyle="clear"
-              interactive
-              elevated
-              borderRadius={IOS_GLASS_THUMB_HEIGHT / 2}
-              themeColors={themeColors}
-              style={styles.iosGlassThumb}
-            />
-          </Animated.View>
-        ) : (
-          <Animated.View
-            testID={testID ? `${testID}-pill-thumb` : "app-slider-pill-thumb"}
-            pointerEvents="none"
-            style={[
-              styles.iosPillThumb,
-              {
-                left: centerX - IOS_REST_THUMB_WIDTH / 2,
-                transform: [{ scale: thumbScale }],
-              },
-            ]}
-          />
-        )
-      ) : (
-        <View
-          pointerEvents="none"
-          style={[
-            styles.defaultThumb,
-            {
-              left: centerX - DEFAULT_THUMB_SIZE / 2,
-              backgroundColor: accentColor,
-            },
-          ]}
-        />
-      ))}
-
-      {hasTickLabels && (
-        <View pointerEvents="none" style={[styles.scaleRow, isIOS && styles.iosScaleRow]}>
-          {ticks.map((tickValue) => (
-            <Text
-              key={tickValue}
-              style={[
-                styles.scaleLabel,
-                {
-                  left: getTickLeft(tickValue),
-                  color: themeColors?.textColor2 || "#6B7280",
-                },
-              ]}
-            >
-              {formatTickLabel(tickValue)}
-            </Text>
-          ))}
-        </View>
-      )}
-    </View>
+    </GestureDetector>
   );
 }
 

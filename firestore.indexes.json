@@ -1,12 +1,33 @@
 {
   "indexes": [],
   "fieldOverrides": [
+    { "collectionGroup": "liveMembers", "fieldPath": "uid", "indexes": [
+      { "order": "ASCENDING", "queryScope": "COLLECTION_GROUP" }
+    ] },
+    { "collectionGroup": "liveMembers", "fieldPath": "code", "indexes": [
+      { "order": "ASCENDING", "queryScope": "COLLECTION_GROUP" }
+    ] },
+    { "collectionGroup": "schedules", "fieldPath": "liveCode", "indexes": [
+      { "order": "ASCENDING", "queryScope": "COLLECTION_GROUP" }
+    ] },
+    {
+      "collectionGroup": "devices",
+      "fieldPath": "expoPushToken",
+      "indexes": [
+        { "order": "ASCENDING", "queryScope": "COLLECTION_GROUP" },
+        { "order": "ASCENDING", "queryScope": "COLLECTION" },
+        { "order": "DESCENDING", "queryScope": "COLLECTION" }
+      ]
+    },
+    { "collectionGroup": "_internalRecognition", "fieldPath": "expiresAt", "ttl": true, "indexes": [] },
+    { "collectionGroup": "_internalTaskAssistant", "fieldPath": "expiresAt", "ttl": true, "indexes": [] },
     { "collectionGroup": "account_deletion_receipts", "fieldPath": "expiresAt", "ttl": true, "indexes": [] },
     { "collectionGroup": "shared_schedules", "fieldPath": "expiresAt", "ttl": true, "indexes": [] },
     { "collectionGroup": "public_shared_schedules", "fieldPath": "expiresAt", "ttl": true, "indexes": [] },
     { "collectionGroup": "_internalRestoreCredentialChallenges", "fieldPath": "expiresAt", "ttl": true, "indexes": [] },
     { "collectionGroup": "_internalRestoreCredentials", "fieldPath": "expiresAt", "ttl": true, "indexes": [] },
     { "collectionGroup": "_internalPasswordEmailRateLimits", "fieldPath": "expiresAt", "ttl": true, "indexes": [] },
+    { "collectionGroup": "_internalScheduleSync", "fieldPath": "expiresAt", "ttl": true, "indexes": [] },
     { "collectionGroup": "_internalWidgetSync", "fieldPath": "expiresAt", "ttl": true, "indexes": [] },
     {
       "collectionGroup": "notifications",

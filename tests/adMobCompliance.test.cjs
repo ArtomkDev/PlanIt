@@ -76,6 +76,22 @@ const mountBanner = async (t, options = {}) => {
       useWindowDimensions: () => ({ width }),
     }),
     'react-native-safe-area-context': () => ({ useSafeAreaInsets: () => insets }),
+    // Animations finish at once; animated styles read their shared values when the test inspects them.
+    'react-native-reanimated': () => ({
+      __esModule: true,
+      default: { View: 'AnimatedView' },
+      Easing: { bezier: () => value => value },
+      runOnJS: callback => callback,
+      useSharedValue: value => React.useRef({ value }).current,
+      useAnimatedStyle: (updater) => Object.defineProperties({}, Object.fromEntries(Object.keys(updater())
+        .map(key => [key, { enumerable: true, get: () => updater()[key] }]))),
+      withTiming: (value, config, callback) => {
+        callback?.(true);
+        return value;
+      },
+    }),
+    '../../config/motion': () => loadAdComponent('src/config/motion.js', {}, null),
+    '../../hooks/useReducedMotionPreference': () => () => false,
     'react-native-google-mobile-ads': () => ({
       BannerAd,
       BannerAdSize: { ANCHORED_ADAPTIVE_BANNER: 'ANCHORED_ADAPTIVE_BANNER' },
@@ -98,7 +114,9 @@ const mountBanner = async (t, options = {}) => {
     },
   });
   let tree;
-  const element = () => React.createElement(Component, { visible, reserveSpace });
+  const spaces = [];
+  const onSpaceChange = value => spaces.push(value);
+  const element = () => React.createElement(Component, { visible, reserveSpace, onSpaceChange });
   await act(async () => { tree = create(element()); });
   t.after(async () => {
     await act(async () => tree.unmount());
@@ -107,6 +125,7 @@ const mountBanner = async (t, options = {}) => {
   return {
     tree,
     counts: () => ({ imports, mounts, unmounts }),
+    occupiesTop: () => spaces.at(-1) ?? false,
     async emit(name, value) {
       await act(async () => listeners.get(name)?.(value));
     },
@@ -127,22 +146,26 @@ const flattenStyle = style => Object.assign({}, ...(Array.isArray(style) ? style
 const loadAdConfig = ({
   platform = 'android',
   isDev = false,
+  iosAppId = 'ca-app-pub-1234567890123456~1122334455',
   forceTestAds = 'false',
   productionBannerId = 'ca-app-pub-1234567890123456/1234567890',
 } = {}) => {
-  const previousForceTestAds = process.env.EXPO_PUBLIC_FORCE_TEST_ADS;
-  const previousAndroidBannerId =
-    process.env.EXPO_PUBLIC_ADMOB_ANDROID_BANNER_ID;
+  const previousEnv = process.env;
   const previousDev = global.__DEV__;
-
-  process.env.EXPO_PUBLIC_FORCE_TEST_ADS = forceTestAds;
-  process.env.EXPO_PUBLIC_ADMOB_ANDROID_BANNER_ID = productionBannerId;
+  process.env = {
+    ...previousEnv,
+    EXPO_PUBLIC_FORCE_TEST_ADS: forceTestAds,
+    EXPO_PUBLIC_ADMOB_ANDROID_BANNER_ID: platform === 'android' ? productionBannerId : 'ca-app-pub-1234567890123456/0000000000',
+    EXPO_PUBLIC_ADMOB_IOS_APP_ID: iosAppId,
+    EXPO_PUBLIC_ADMOB_IOS_BANNER_ID: platform === 'ios' ? productionBannerId : '',
+  };
   global.__DEV__ = isDev;
 
   try {
     const source = fs.readFileSync(adConfigPath, 'utf8');
     const transformed = babel.transformSync(source, {
       filename: adConfigPath,
+      configFile: false,
       plugins: ['@babel/plugin-transform-modules-commonjs'],
     }).code;
     const testModule = new Module(adConfigPath, module);
@@ -165,17 +188,7 @@ const loadAdConfig = ({
     testModule._compile(transformed, adConfigPath);
     return testModule.exports.AD_UNITS;
   } finally {
-    if (previousForceTestAds === undefined) {
-      delete process.env.EXPO_PUBLIC_FORCE_TEST_ADS;
-    } else {
-      process.env.EXPO_PUBLIC_FORCE_TEST_ADS = previousForceTestAds;
-    }
-    if (previousAndroidBannerId === undefined) {
-      delete process.env.EXPO_PUBLIC_ADMOB_ANDROID_BANNER_ID;
-    } else {
-      process.env.EXPO_PUBLIC_ADMOB_ANDROID_BANNER_ID =
-        previousAndroidBannerId;
-    }
+    process.env = previousEnv;
     if (previousDev === undefined) {
       delete global.__DEV__;
     } else {
@@ -242,7 +255,10 @@ const loadAdService = ({
 
   const originalRequire = testModule.require.bind(testModule);
   testModule.require = function mockedRequire(request) {
-    if (request === 'react-native') return { Platform: { OS: platform } };
+    if (request === 'react-native') return {
+      Platform: { OS: platform },
+      Settings: { set: values => calls.push(['setSettings', values]) },
+    };
     if (request === 'expo') return expoModule;
     if (request === 'react-native-google-mobile-ads') {
       adsModuleLoads += 1;
@@ -281,11 +297,14 @@ for (const [name, options] of [
   });
 }
 
-test('reserves a separate fixed banner slot before loading and keeps it stable after loading', async t => {
+test('opens a separate banner slot only once an ad loads and keeps it stable after loading', async t => {
   const banner = await mountBanner(t, { insets: { left: 12, right: 8 } });
+  const slot = banner.tree.root.findAllByType('AnimatedView')[0];
   const views = banner.tree.root.findAllByType('View');
   const placement = flattenStyle(views[0].props.style);
   const frame = flattenStyle(views[1].props.style);
+  assert.equal(flattenStyle(slot.props.style).height, 0, 'the content keeps its space while the ad loads');
+  assert.equal(banner.occupiesTop(), false);
   assert.equal(placement.paddingTop, 24);
   assert.equal(placement.paddingLeft, 12);
   assert.equal(placement.paddingRight, 8);
@@ -306,6 +325,11 @@ test('reserves a separate fixed banner slot before loading and keeps it stable a
   assert.equal(ad.props.width, 370);
   assert.equal(ad.props.requestOptions.requestNonPersonalizedAdsOnly, true);
   await act(async () => ad.props.onAdLoaded());
+  await act(async () => views[0].props.onLayout({ nativeEvent: { layout: { height: 92.4 } } }));
+  assert.equal(banner.occupiesTop(), true);
+  assert.equal(flattenStyle(slot.props.style).height, 93, 'an open slot shows the whole placement');
+  assert.equal(flattenStyle(slot.props.style).overflow, 'hidden');
+  assert.equal(flattenStyle(banner.tree.root.findAllByType('AnimatedView')[1].props.style).opacity, 1);
   assert.deepEqual(flattenStyle(views[0].props.style), placement);
   assert.deepEqual(flattenStyle(views[1].props.style), frame);
   await banner.update();
@@ -353,28 +377,37 @@ test('does not request the first banner behind an overlay or in the background',
   assert.equal(banner.counts().mounts, 1);
 });
 
-test('hides the native banner with a stable measured slot and reuses it after overlays close', async t => {
+test('hides the native banner in a stable measured slot, collapses the slot off banner screens and reuses it', async t => {
   const banner = await mountBanner(t);
-  await act(async () => banner.tree.root.findByType('BannerAd').props.onSizeChange({ height: 72 }));
+  const ad = banner.tree.root.findByType('BannerAd');
+  await act(async () => ad.props.onAdLoaded());
+  await act(async () => ad.props.onSizeChange({ height: 72 }));
+  const [slot, wrapper] = banner.tree.root.findAllByType('AnimatedView');
+  const [placement, frame] = banner.tree.root.findAllByType('View');
+  await act(async () => placement.props.onLayout({ nativeEvent: { layout: { height: 104.2 } } }));
   await banner.update({ visible: false, reserveSpace: true });
-  const views = banner.tree.root.findAllByType('View');
-  assert.equal(flattenStyle(views[0].props.style).display, undefined);
-  assert.equal(views[0].props.pointerEvents, 'none');
-  assert.equal(views[0].props.importantForAccessibility, 'no-hide-descendants');
-  assert.equal(flattenStyle(views[1].props.style).minHeight, 72);
-  assert.equal(flattenStyle(views[2].props.style).display, 'none');
+  assert.equal(flattenStyle(slot.props.style).height, 105, 'an overlay keeps the slot open');
+  assert.equal(slot.props.pointerEvents, 'none');
+  assert.equal(slot.props.importantForAccessibility, 'no-hide-descendants');
+  assert.equal(flattenStyle(frame.props.style).minHeight, 72);
+  assert.equal(flattenStyle(wrapper.props.style).opacity, 0);
+  assert.equal(flattenStyle(wrapper.props.style).display, 'none', 'a faded banner leaves the native hierarchy');
+  assert.equal(banner.occupiesTop(), true);
   await banner.update({ reserveSpace: false });
-  assert.equal(flattenStyle(views[0].props.style).display, 'none');
+  assert.equal(flattenStyle(slot.props.style).height, 0);
+  assert.equal(banner.occupiesTop(), false, 'a closed slot hands the top inset back to the content');
   await banner.update({ visible: true });
-  assert.equal(flattenStyle(views[0].props.style).display, undefined);
-  assert.equal(flattenStyle(views[2].props.style).display, undefined);
-  assert.equal(views[0].props.pointerEvents, 'box-none');
+  assert.equal(flattenStyle(slot.props.style).height, 105);
+  assert.equal(flattenStyle(wrapper.props.style).display, undefined);
+  assert.equal(flattenStyle(wrapper.props.style).opacity, 1);
+  assert.equal(slot.props.pointerEvents, 'box-none');
+  assert.equal(banner.occupiesTop(), true);
   assert.deepEqual(banner.counts(), { imports: 1, mounts: 1, unmounts: 0 });
 });
 
 test('hides banners during keyboard, privacy, and app interruptions on android', async t => {
   const banner = await mountBanner(t, { platform: 'android', reserveSpace: true });
-  const hidden = () => flattenStyle(banner.tree.root.findAllByType('View')[2].props.style).display === 'none';
+  const hidden = () => flattenStyle(banner.tree.root.findAllByType('AnimatedView')[1].props.style).display === 'none';
   await banner.emit('keyboardDidShow');
   assert.equal(hidden(), true);
   await banner.update({ isPrivacyOptionsLoading: true });
@@ -397,38 +430,136 @@ test('hides banners during keyboard, privacy, and app interruptions on android',
   assert.deepEqual(banner.counts(), { imports: 1, mounts: 1, unmounts: 0 });
 });
 
-test('disables AdBanner rendering and AdMob initialization completely on iOS', async t => {
-  const banner = await mountBanner(t, { platform: 'ios', canShowAds: true, reserveSpace: true });
-  assert.equal(banner.tree.toJSON(), null);
-  assert.deepEqual(banner.counts(), { imports: 0, mounts: 0, unmounts: 0 });
-
-  assert.equal(loadAdConfig({ platform: 'ios', forceTestAds: 'true', isDev: true }).BANNER, null);
-  assert.equal(
-    loadAdConfig({
-      platform: 'ios',
-      forceTestAds: 'false',
-      isDev: false,
-      productionBannerId: 'ca-app-pub-1234567890123456/1234567890',
-    }).BANNER,
-    null,
-  );
-
-  const env = loadAdService({
-    platform: 'ios',
-    consentInfo: { canRequestAds: true, privacyOptionsRequirementStatus: 'REQUIRED' },
-  });
-  const state = await env.service.initAds();
-  assert.equal(env.getAdsModuleLoads(), 0);
-  assert.deepEqual(env.calls, []);
-  assert.deepEqual(state, { canRequestAds: false, initialized: false, privacyOptionsRequired: false });
-  assert.deepEqual(await env.service.showAdPrivacyOptions(), {
-    canRequestAds: false,
-    initialized: false,
-    privacyOptionsRequired: false,
-  });
+test('iOS uses the adaptive demo unit for development and requires matching production IDs', () => {
+  const ios = options => loadAdConfig({ platform: 'ios', ...options }).BANNER;
+  const demo = 'ca-app-pub-3940256099942544/2435281174';
+  assert.equal(ios({ isDev: true }), demo);
+  assert.equal(ios({ forceTestAds: 'true' }), demo);
+  assert.equal(ios({}), 'ca-app-pub-1234567890123456/1234567890');
+  assert.equal(ios({ iosAppId: '' }), null);
+  assert.equal(ios({ iosAppId: 'ca-app-pub-3940256099942544~1458002511' }), null);
+  for (const productionBannerId of ['', demo, 'invalid', 'ca-app-pub-2222222222222222/1234567890',
+    'ca-app-pub-1234567890123456/0000000000']) {
+    assert.equal(ios({ productionBannerId }), null);
+  }
+  assert.equal(loadAdConfig({ platform: 'web', isDev: true }).BANNER, null);
 });
 
-for (const platform of ['web', 'android']) {
+test('iOS consent gates initialization and a changed privacy decision survives remounts', async () => {
+  const consentInfo = { canRequestAds: false, privacyOptionsRequirementStatus: 'REQUIRED' };
+  const { service, calls, getAdsModuleLoads } = loadAdService({ platform: 'ios', consentInfo });
+  assert.deepEqual(await service.initAds(), { canRequestAds: false, initialized: false, privacyOptionsRequired: true });
+  assert.deepEqual(calls, [['gatherConsent']]);
+  consentInfo.canRequestAds = true;
+  assert.equal((await service.showAdPrivacyOptions()).initialized, true);
+  assert.deepEqual(calls.slice(1), [
+    ['showPrivacyOptionsForm'],
+    ['setSettings', { gad_rdp: true }],
+    ['setRequestConfiguration', { maxAdContentRating: 'G' }],
+    ['initialize'],
+  ]);
+  consentInfo.canRequestAds = false;
+  await service.showAdPrivacyOptions();
+  assert.equal((await service.initAds()).canRequestAds, false);
+  assert.equal(getAdsModuleLoads(), 1);
+  assert.equal(calls.filter(([name]) => name === 'initialize').length, 1);
+});
+
+test('iOS keeps a single banner below the notch and reloads a suspended view only when visible', async t => {
+  const banner = await mountBanner(t, { platform: 'ios', reserveSpace: true, insets: { top: 59 } });
+  const slot = () => banner.tree.root.findAllByType('AnimatedView')[0].props;
+  assert.equal(flattenStyle(banner.tree.root.findAllByType('View')[0].props.style).paddingTop, 59);
+  assert.equal(banner.tree.root.findByType('BannerAd').props.requestOptions.requestNonPersonalizedAdsOnly, true);
+  await banner.emit('keyboardWillShow');
+  assert.equal(slot().pointerEvents, 'none');
+  assert.equal(slot().accessibilityElementsHidden, true);
+  await banner.emit('keyboardDidHide');
+  await banner.emit('change', 'inactive');
+  assert.equal(slot().pointerEvents, 'none');
+  await banner.emit('change', 'active');
+  assert.equal(slot().pointerEvents, 'box-none');
+  assert.equal(banner.counts().mounts, 1);
+  await banner.emit('change', 'background');
+  assert.equal(banner.tree.toJSON(), null);
+  await banner.update({ visible: false });
+  await banner.emit('change', 'active');
+  assert.equal(banner.counts().mounts, 1);
+  await banner.update({ visible: true });
+  assert.equal(banner.counts().mounts, 2);
+  await banner.update({ isPrivacyOptionsLoading: true });
+  assert.equal(banner.tree.toJSON(), null);
+  await banner.update({ isPrivacyOptionsLoading: false, canShowAds: false });
+  assert.deepEqual(banner.counts(), { imports: 2, mounts: 2, unmounts: 2 });
+});
+
+test('iPhone guests can report an ad even when Google does not require a privacy form', async t => {
+  const support = loadAdComponent('src/config/support.js', {}, null);
+  let confirmed = false;
+  let privacyOptionsRequired = false;
+  let mailAvailable = true;
+  let email;
+  let alert;
+  const dialog = {
+    confirm: async options => {
+      assert.equal(options.message, 'settings.menu.ad_report.details');
+      return confirmed;
+    },
+    alert: options => { alert = options; },
+  };
+  const useSections = loadAdComponent('src/pages/Settings/useSettingsSections.jsx', {
+    'react-native': () => ({
+      Platform: { OS: 'ios', Version: '18' },
+      Linking: { openURL: async url => {
+        if (!mailAvailable) throw new Error('Mail unavailable');
+        email = new URL(url);
+      } },
+    }),
+    'phosphor-react-native': () => ({}),
+    '../../components/ui/BrandIcons': () => ({}),
+    '../../components/ui/AccountAvatar': () => ({ CurrentAccountIcon: 'CurrentAccountIcon' }),
+    '../../components/ui/AppSwitch': () => 'AppSwitch',
+    '../../context/TimeFormatContext': () => ({ useTimeFormat: () => ({ time: value => value }) }),
+    '../../context/ScheduleProvider': () => ({
+      useScheduleData: () => ({ global: {}, lang: 'en' }), useScheduleActions: () => ({}),
+    }),
+    '../../config/support': () => support,
+    '../../config/themes': () => ({ getColors: () => ({}) }),
+    '../../utils/i18n': () => ({ t: (key, lang, params) => params?.email || key }),
+    '../../utils/scheduleDisplay': () => ({}),
+    '../../utils/haptics': () => ({}),
+    '../../context/AdsContext': () => ({ useAds: () => ({ privacyOptionsRequired }) }),
+    '../../context/AppDialogContext': () => ({ useAppDialog: () => dialog }),
+    '../../services/cookieConsentService': () => ({}),
+    './AccountAccessContext': () => ({ useAccountAccess: () => ({}) }),
+    '../../services/appIconService': () => ({}),
+  });
+  let rows;
+  function Probe() {
+    rows = useSections({ guest: true, embedded: true }).sections.flatMap(section => section.data);
+    return null;
+  }
+  let tree;
+  await act(async () => { tree = create(React.createElement(Probe)); });
+  t.after(() => act(async () => tree.unmount()));
+  const report = rows.find(row => row.label === 'settings.menu.ad_report.title');
+  const privacy = () => rows.find(row => row.label === 'settings.menu.ad_privacy.title');
+  assert.equal(privacy(), undefined);
+  await report.action();
+  assert.equal(email, undefined);
+  confirmed = true;
+  await report.action();
+  assert.equal(email.protocol, 'mailto:');
+  assert.equal(email.pathname, support.SUPPORT_EMAIL);
+  assert.deepEqual([...email.searchParams.keys()], ['subject']);
+  mailAvailable = false;
+  await report.action();
+  assert.equal(alert.message, support.SUPPORT_EMAIL);
+  privacyOptionsRequired = true;
+  await act(async () => tree.update(React.createElement(Probe)));
+  assert.equal(typeof privacy().action, 'function');
+});
+
+for (const platform of ['web', 'android', 'ios']) {
 test(`MainLayout scopes screen safe areas without reserving a missing banner on ${platform}`, async t => {
   const wrapper = ({ children }) => React.createElement('Navigator', null, children);
   class AnimatedValue {
@@ -453,6 +584,8 @@ test(`MainLayout scopes screen safe areas without reserving a missing banner on 
     return React.createElement('TabNavigator', props);
   };
   const mocks = {
+    '../config/scheduleRecognition': () => ({ taskAssistantEnabled: false }),
+    '../pages/Settings/components/Premium/PremiumNotice': () => 'PremiumNotice',
     'expo-status-bar': () => ({ StatusBar: 'StatusBar' }),
     'expo': () => ({ requireOptionalNativeModule: () => ({ setStyle: async style => {
       barStyles.push(style);
@@ -493,6 +626,7 @@ test(`MainLayout scopes screen safe areas without reserving a missing banner on 
     }),
     '../context/BottomSheetPresentationContext': () => ({ useBottomSheetPresentation: () => ({ hasPresentedSheets }) }),
     '../context/AttachmentImagePreviewContext': () => ({ useAttachmentImagePreview: () => ({ isImagePreviewOpen }) }),
+    '../context/OwnerSessionContext': () => ({ OwnerSessionProvider: ({ children }) => children }),
     '../context/KeyBindingsContext': () => ({ KeyBindingsProvider: ({ children }) => children }),
     '../context/AdsContext': () => ({ useAds: () => ({ canShowAds: true, isLoading: true }) }),
     '../hooks/useAppTheme': () => () => ({ colorScheme: 'light', colors: { backgroundColor: '#fff' } }),
@@ -549,10 +683,10 @@ test(`MainLayout scopes screen safe areas without reserving a missing banner on 
   isImagePreviewOpen = false;
   await update();
   assert.equal(props().visible, true);
-  const drawerVisibility = tree.root.findByType('TabNavigator').props.onNotificationsVisibilityChange;
-  await act(async () => drawerVisibility(true));
-  assert.equal(props().visible, false);
-  await act(async () => drawerVisibility(false));
+  const popoverVisibility = tree.root.findByType('TabNavigator').props.onNotificationsPopoverVisibilityChange;
+  await act(async () => popoverVisibility(true));
+  assert.equal(props().visible, false, 'the modal notifications popover hides the banner');
+  await act(async () => popoverVisibility(false));
   assert.equal(props().visible, true);
   for (const name of ['SettingsTab', 'Settings', 'LegalDocument', 'ScheduleEditorScreen', 'Onboarding', 'PasswordReset']) {
     routeName = name;
@@ -789,8 +923,9 @@ test('keeps the banner out of the navigation controls and hardens build configur
   assert.match(mainLayout, /<AdBanner\s+visible=/);
   assert.match(adConfig, /GOOGLE_DEMO_BANNER_IDS/);
   assert.doesNotMatch(adConfig, /react-native-google-mobile-ads/);
-  assert.match(adConfig, /PROD_BANNER_ID_PATTERN/);
-  assert.match(adConfig, /GOOGLE_DEMO_PUBLISHER_PREFIX/);
+  const ids = fs.readFileSync(path.resolve(__dirname, '../src/config/adMob.cjs'), 'utf8');
+  assert.match(ids, /PROD_BANNER_ID_PATTERN/);
+  assert.match(ids, /GOOGLE_DEMO_PUBLISHER_PREFIX/);
   assert.match(appConfig, /delayAppMeasurementInit["']?:\s*true/);
   assert.match(appConfig, /resolveAdMobAppId/);
   assert.match(appConfig, /activeBuildPlatform === platform/);

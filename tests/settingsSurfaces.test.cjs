@@ -35,6 +35,49 @@ const presentationModule = load('src/layouts/SettingsPresentationContext.js');
 const colors = themes.getColors('light', 'blue');
 const flat = style => Object.assign({}, ...[].concat(style).flat(Infinity).filter(Boolean));
 
+test('the public ID row retries with the signed-in identity and copies only the returned code', async t => {
+  const auth = { currentUser: { uid: 'owner', getIdToken: async () => 'user-token' } };
+  const calls = [];
+  const copied = [];
+  t.mock.method(global, 'fetch', async (url, request) => {
+    calls.push({ url, request });
+    return calls.length === 1 ? Response.json({}, { status: 503 }) : Response.json({ publicId: 'ABCD-2345' });
+  });
+  const access = load('src/pages/Settings/AccountAccessContext.jsx', {
+    '@react-native-async-storage/async-storage': { getItem: async () => null, removeItem: async () => {} },
+    'react-native': { Platform: { OS: 'web' }, AppState: { addEventListener: () => ({ remove() {} }) } },
+    '../../context/ScheduleProvider': { useScheduleData: () => ({ user: auth.currentUser }), useScheduleSync: () => ({ isOnline: true }) },
+    '../config/firebase': { app: { options: { projectId: 'demo-test' } }, auth },
+  });
+  const Row = load('src/pages/Settings/components/AccountSettings/components/PublicIdRow.jsx', {
+    '../../../AccountAccessContext': access,
+    'react-native': { Text: 'Text' }, 'phosphor-react-native': {},
+    '../config/firebase': { app: { options: { projectId: 'demo-test' } }, auth },
+    'expo-clipboard': { setStringAsync: async id => { copied.push(id); return copied.length > 1; } },
+    '../../../../../components/ui/IconButton': 'Button',
+    '../../../../../components/ui/SettingsKit/SettingsRow': 'Row',
+  }).default;
+  let tree;
+  await act(async () => { tree = create(React.createElement(access.AccountAccessProvider,
+    { uid: 'owner', isOnline: true }, React.createElement(Row, { lang: 'uk', themeColors: colors }))); });
+  t.after(async () => act(async () => tree.unmount()));
+  const row = () => tree.root.findByType('Row').props;
+  const press = () => act(async () => row().rightContent.props.onPress());
+  assert.equal(row().desc, 'Не вдалося отримати ID. Повторіть спробу.');
+  await press();
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1].url, 'https://europe-west1-demo-test.cloudfunctions.net/getAccountPublicId');
+  assert.equal(calls[1].request.headers.Authorization, 'Bearer user-token');
+  assert.equal(calls[1].request.body, '{}');
+  assert.equal(row().value.props.children, 'ABCD-2345');
+  assert.equal(row().value.props.selectable, true);
+  await press();
+  assert.equal(row().desc.props.children, 'Не вдалося скопіювати. Виділіть і скопіюйте ID вручну.');
+  await press();
+  assert.equal(row().desc.props.children, 'Скопійовано');
+  assert.deepEqual(copied, ['ABCD-2345', 'ABCD-2345']);
+});
+
 // The shared dialog pieces are mocked as plain hosts, so the tests read what the settings code asks of them.
 const dialogSurface = {
   __esModule: true,
@@ -54,6 +97,7 @@ function animatedNative(timings, os = 'web') {
     Animated: {
       View: 'AnimatedView',
       ScrollView: 'Scroll',
+      FlatList: 'FlatList',
       Value,
       event: () => () => {},
       timing: (value, config) => ({ start() { timings.push({ value, ...config }); }, stop() {} }),
@@ -84,6 +128,7 @@ async function mountLayer(t, initial = {}) {
     navigate: name => closed.push(name),
   };
   const Layer = load('src/pages/Settings/SettingsLayer.jsx', {
+    './AccountAccessContext': { useAccountAccess: () => ({ retry: () => {} }) },
     'react-native': animatedNative(timings, env.platform || 'ios'),
     '@react-navigation/native': {
       CommonActions: { goBack: () => ({ type: 'GO_BACK' }) },
@@ -169,6 +214,17 @@ test('narrower windows show the settings as a page without a dialog', async t =>
   assert.equal(ui.tree.root.findAllByType('Bar').length, 0, 'narrow settings omit the unsaved-changes bar');
 });
 
+test('the wider web dialog is limited to the icon catalog', async t => {
+  const originalDocument = global.document;
+  global.document = { addEventListener() {}, removeEventListener() {} };
+  const ui = await mountLayer(t, { platform: 'web', route: 'AppIcon', windowClass: 'xlarge' });
+  t.after(() => { global.document = originalDocument; });
+  const maxWidth = () => flat(ui.tree.root.findByType('DialogCard').props.style).maxWidth;
+  assert.ok(maxWidth() > SURFACE.dialogWidth.xl);
+  await ui.update({ route: 'Theme' });
+  assert.equal(maxWidth(), undefined);
+});
+
 test('on web Escape closes Settings only after the native time picker dialog closes', async t => {
   const originalDocument = global.document;
   let keydown;
@@ -230,7 +286,7 @@ async function mountScreenLayout(t, initial = {}) {
     '../hooks/useSettingsScreenEnter': () => ({}),
     './SettingsPresentationContext': { ...presentationModule, useSettingsPresentation: () => ({ embedded: env.embedded }) },
   }).default;
-  const element = () => React.createElement(Layout, null, React.createElement('Form'));
+  const element = () => React.createElement(Layout, { listProps: env.listProps }, React.createElement('Form'));
   let tree;
   await act(async () => { tree = create(element()); });
   t.after(async () => act(async () => tree.unmount()));
@@ -239,6 +295,19 @@ async function mountScreenLayout(t, initial = {}) {
     async update(next) { Object.assign(env, next); await act(async () => tree.update(element())); },
   };
 }
+
+test('a settings list uses the page scroll container and keeps its header and footer', async t => {
+  const listProps = { data: ['icons'], ListFooterComponent: React.createElement('Hint') };
+  const ui = await mountScreenLayout(t, { route: 'AppIcon', listProps });
+  const list = ui.tree.root.findByType('FlatList');
+  assert.equal(ui.tree.root.findAllByType('Scroll').length, 0);
+  assert.equal(list.props.ListHeaderComponent.type, 'Form');
+  assert.equal(list.props.ListFooterComponent.type, 'Hint');
+  assert.equal(list.props.data, listProps.data);
+  assert.equal(typeof list.props.onScroll, 'function');
+  await ui.update({ listProps: undefined });
+  assert.equal(ui.tree.root.findByType('Scroll').findByType('Form').type, 'Form');
+});
 
 test('settings status bar follows the resolved system appearance', async t => {
   const ui = await mountScreenLayout(t, { embedded: false, systemScheme: 'light' });
@@ -367,4 +436,803 @@ test('the phone header keeps its title symmetrically centered regardless of left
   const wideStyle = flat(wideTitle.props.style);
   assert.equal(wideStyle.left, wideStyle.right, 'a wider right action keeps the title centered without overlap');
   assert.equal(wideStyle.left, 104);
+});
+
+test('administration opens with a passkey, confirms each change and clears the reviewed account on edit', async ctx => {
+  let allow = false;
+  const calls = [];
+  const env = await mountOwnerSession(ctx, {
+    confirm: async options => {
+      assert.match(options.title, /BBBB-3333/);
+      return allow;
+    },
+    action: async (uid, action, publicId, signal, { ticket, parameters }) => {
+      calls.push({ uid, action, publicId, ticket, parameters });
+      if (action === 'unlock') return { ticket: 'verified' };
+      return { status: { publicId, unlimited: action === 'grant', restrictedUntil: 0, bonusUntil: 0 } };
+    },
+  });
+  const { press, tree, input } = env;
+  await env.open();
+  assert.equal(calls[0].action, 'unlock');
+  await input('bbbb3333');
+  await press('Перевірити доступ');
+  await press('Увімкнути безліміт ШІ');
+  assert.equal(calls.length, 2);
+  assert.deepEqual(calls[1], { uid: 'owner', action: 'status', publicId: 'BBBB-3333', ticket: 'verified', parameters: {} });
+  allow = true;
+  await press('Увімкнути безліміт ШІ');
+  assert.deepEqual(calls[2], { uid: 'owner', action: 'grant', publicId: 'BBBB-3333', ticket: 'verified', parameters: {} });
+  assert.equal(tree.root.findAllByProps({ label: 'Вимкнути безліміт ШІ' }).length, 1);
+  await input('AAAA-2222');
+  assert.deepEqual(tree.root.findAllByType('Button').map(node => node.props.label),
+    ['Перевірити доступ', 'Очистити', 'Показники Orbit', 'Показати фото зі скаргами']);
+  await press('Перевірити доступ');
+  assert.equal(tree.root.findAllByProps({ label: 'Призупинити зміни в хмарі на добу' }).length, 0);
+});
+
+test('a reported photo opens its account, and removing it needs a confirmed change', async ctx => {
+  const calls = [];
+  const confirms = [];
+  const preview = 'data:image/jpeg;base64,AA';
+  const env = await mountOwnerSession(ctx, {
+    confirm: async options => {
+      confirms.push(options);
+      return true;
+    },
+    action: async (uid, action, publicId) => {
+      calls.push({ action, publicId });
+      if (action === 'unlock') return { ticket: 'verified' };
+      if (action === 'avatarReports') return { avatarReports: [{ publicId: 'BBBB-3333', reports: 3, hidden: true, preview }] };
+      const reviewed = action === 'status';
+      return { status: { publicId, restrictedUntil: 0, bonusUntil: 0, avatarPhoto: reviewed, avatarHidden: reviewed,
+        avatarReports: reviewed ? 3 : 0, avatarBlocked: false, ...(reviewed && { avatarPreview: preview }) } };
+    },
+  });
+  const { press, tree } = env;
+  await env.open();
+  await press('Показати фото зі скаргами');
+  assert.equal(confirms.length, 0);
+  const report = tree.root.findAllByType('Row').find(row => row.props.label === 'BBBB-3333');
+  assert.equal(report.props.desc, '3 скарги · Приховано до перевірки');
+  assert.equal(report.props.leading.props.uri, preview);
+  await act(async () => report.props.onPress());
+  assert.deepEqual(calls.at(-1), { action: 'status', publicId: 'BBBB-3333' });
+  const photo = () => tree.root.findAllByType('Row').find(row => row.props.label === 'Фото профілю').props;
+  assert.equal(photo().desc, 'Приховано до перевірки · 3 скарги');
+  assert.equal(photo().leading.props.uri, preview);
+  await press('Видалити фото');
+  assert.equal(confirms.at(-1).title, 'Видалити фото профілю BBBB-3333?');
+  assert.equal(confirms.at(-1).destructive, true);
+  assert.deepEqual(calls.at(-1), { action: 'removeAvatar', publicId: 'BBBB-3333' });
+  assert.equal(photo().desc, 'Немає фото');
+  assert.equal(tree.root.findAllByProps({ label: 'Видалити фото' }).length, 0);
+});
+
+test('registration and manual credential selection only show the fingerprint after a signed assertion', async ctx => {
+  const { open, press, tree } = await mountOwnerSession(ctx, {
+    stage: 'setup',
+    action: async (uid, action) => {
+      if (action === 'register') return { registered: true };
+      assert.equal(action, 'confirmKey');
+      return { fingerprint: 'a'.repeat(32) };
+    },
+  });
+  await open();
+  await press('Створити ключ адміністратора');
+  assert.equal(tree.root.findAllByProps({ label: 'Скопіювати відбиток' }).length, 0);
+  await press('Вибрати ключ вручну');
+  assert.equal(tree.root.findByProps({ label: 'Вибрати ключ вручну' }).props.rightContent.props.value, true);
+  await press('Підтвердити збережений ключ');
+  assert.equal(tree.root.findAllByProps({ label: 'Скопіювати відбиток' }).length, 1);
+});
+
+async function mountOwnerSession(ctx, { age = 0, action = async () => ({ ticket: 'open' }),
+  confirm, stage = 'active', save = async () => true, platform = 'web', hasPasskey = true } = {}) {
+  const login = 1700000000000;
+  ctx.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: login + age });
+  const claims = { auth_time: login / 1000 };
+  const user = { uid: 'owner', getIdTokenResult: async () => ({ claims }) };
+  const auth = { currentUser: user };
+  const storage = new Map();
+  const browser = Object.assign(new EventTarget(), { sessionStorage: {
+    getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value),
+    removeItem: key => storage.delete(key),
+  } });
+  const location = { origin: 'https://planitflow-dev.firebaseapp.com' };
+  const document = new EventTarget();
+  let tree;
+  ctx.after(() => act(async () => tree?.unmount()));
+  for (const [name, value] of Object.entries({ window: browser, document, location })) {
+    const previous = Object.getOwnPropertyDescriptor(global, name);
+    Object.defineProperty(global, name, { value, configurable: true });
+    ctx.after(() => {
+      if (previous) Object.defineProperty(global, name, previous);
+      else delete global[name];
+    });
+  }
+  const alerts = [];
+  const dialog = { confirm, alert: message => alerts.push(message) };
+  const logout = ctx.mock.fn(save);
+  const lockOwnerSession = ctx.mock.fn();
+  const states = new Set();
+  const openURL = ctx.mock.fn(async () => {});
+  const native = {
+    NativeModules: hasPasskey ? { Passkey: {} } : {}, Linking: { openURL },
+    Platform: { OS: platform }, Text: 'Text', View: 'View', StyleSheet: { create: value => value },
+    AppState: { addEventListener: (event, handler) => {
+      states.add(handler);
+      return { remove: () => states.delete(handler) };
+    } },
+  };
+  const session = load('src/context/OwnerSessionContext.jsx', {
+    'react-native': native,
+    '@react-native-async-storage/async-storage': browser.sessionStorage,
+    '../auth/authServices': { ACCOUNT_REAUTH_MAX_AGE_MS: 300000 },
+    '../config/firebase': { auth },
+    './AppDialogContext': { useAppDialog: () => dialog },
+    './ScheduleProvider': { useScheduleActions: () => ({ safeLogout: logout }) },
+  });
+  const Panel = load('src/pages/Settings/components/Administration/OwnerPanel.jsx', {
+    'react-native': native,
+    'phosphor-react-native': {}, 'expo-clipboard': {}, 'expo-image': { Image: 'Image' },
+    '../../../../components/ui/BrandIcons': { OrbitIcon: 'Orbit' },
+    '../../../../components/ui/AppSwitch': 'Switch',
+    '../../../../config/firebase': { app: { options: { projectId: 'planitflow-dev' } } },
+    '../../../../context/AppDialogContext': { useAppDialog: () => dialog },
+    '../../../../context/OwnerSessionContext': session,
+    '../../../../components/ui/SettingsKit/SettingsGroup': 'Group',
+    '../../../../components/ui/SettingsKit/SettingsRow': 'Row',
+    '../../../../components/ui/AppButton': 'Button',
+    '../../../../components/ui/AppTextInput': 'Input',
+    '../../../../services/ownerPasskey': platform === 'web' ? { getPasskeyIssue: () => null }
+      : load('src/services/ownerPasskey.native.js', {
+        'react-native': native, 'react-native-passkey': { Passkey: { isSupported: () => true } },
+      }),
+    '../../../../services/ownerAccessService': { authorizeAccountAction: action, lockOwnerSession },
+  }).default;
+  const view = (key, panel = true) => React.createElement(session.OwnerSessionProvider, { key, user, lang: 'uk' },
+    panel && React.createElement(Panel, { uid: user.uid, ownId: 'AAAA-2222', stage, lang: 'uk', themeColors: colors }));
+  await act(async () => { tree = create(view('first', false)); });
+  const press = label => act(async () => tree.root.findByProps({ label }).props.onPress());
+  return {
+    auth, claims, alerts, document, storage, tree, browser, press, openURL,
+    input: value => act(async () => tree.root.findAllByType('Input')[0].props.onChangeText(value)),
+    foreground: () => act(async () => { for (const handler of states) handler('active'); }),
+    background: () => act(async () => { for (const handler of states) handler('background'); }),
+    lockOwnerSession,
+    logouts: () => logout.mock.callCount(),
+    tick: ms => act(async () => ctx.mock.timers.tick(ms)),
+    open: () => act(async () => tree.update(view('first'))),
+    closeSettings: () => act(async () => tree.update(view('first', false))),
+    reload: () => act(async () => tree.update(view('reload', false))),
+  };
+}
+
+test('only opening administration arms logout, measured from sign-in even after leaving settings and reloading', async ctx => {
+  const env = await mountOwnerSession(ctx);
+  await env.tick(240000);
+  assert.equal(env.storage.size, 0);
+  await env.open();
+  await env.tick(30000);
+  await env.closeSettings();
+  await env.reload();
+  await env.tick(29999);
+  assert.equal(env.logouts(), 0);
+  await env.tick(1);
+  assert.equal(env.logouts(), 1);
+  assert.equal(env.storage.size, 0);
+});
+
+test('an old ordinary session stays signed in until opening administration, then exits without prompting for a key', async ctx => {
+  const env = await mountOwnerSession(ctx);
+  await env.tick(301000);
+  assert.equal(env.logouts(), 0);
+  await env.open();
+  assert.equal(env.logouts(), 1);
+  assert.equal(env.tree.root.findAllByType('Input').length, 0);
+});
+
+for (const platform of ['ios', 'android']) {
+  test(platform + ' without the passkey module offers an explicit fallback and never starts an admin session', async ctx => {
+    const action = ctx.mock.fn();
+    const env = await mountOwnerSession(ctx, { platform, action, hasPasskey: false });
+    await env.open();
+    assert.equal(action.mock.callCount(), 0);
+    assert.equal(env.tree.root.findByType('Row').props.desc,
+      'У цій збірці немає підтримки ключів доступу. Встановіть нову збірку PlanIt.');
+    assert.equal(env.tree.root.findAllByType('Input').length, 0);
+    assert.equal(env.openURL.mock.callCount(), 0);
+    await env.press('Відкрити на сайті PlanIt');
+    assert.deepEqual(env.openURL.mock.calls[0].arguments, ['https://planitflow-dev.firebaseapp.com/settings/admin']);
+    assert.equal(env.storage.size, 0);
+    await env.tick(301000);
+    assert.equal(env.logouts(), 0);
+  });
+
+  test(platform + ' requests the passkey directly, remembers only logout time and checks it on resume', async ctx => {
+    const action = ctx.mock.fn(async () => ({ ticket: 'memory-only' }));
+    const env = await mountOwnerSession(ctx, { platform, action });
+    await env.open();
+    assert.equal(action.mock.callCount(), 1);
+    assert.equal(action.mock.calls[0].arguments[1], 'unlock');
+    assert.equal(env.tree.root.findAllByType('Input').length, 1);
+    assert.deepEqual([...env.storage.values()], ['owner:1700000000000']);
+    await env.reload();
+    ctx.mock.timers.setTime(Date.now() + 301000);
+    await env.foreground();
+    assert.equal(env.logouts(), 1);
+    assert.equal(env.storage.size, 0);
+  });
+}
+
+test('blocked browser storage and closing the panel do not disable logout', async ctx => {
+  const env = await mountOwnerSession(ctx, { age: 290000 });
+  Object.defineProperty(env.browser, 'sessionStorage', { get() { throw new Error('blocked'); } });
+  await env.open();
+  assert.equal(env.tree.root.findAllByType('Input').length, 1);
+  await env.closeSettings();
+  assert.equal(env.tree.root.findAllByType('Input').length, 0);
+  assert.deepEqual(env.lockOwnerSession.mock.calls[0].arguments, ['owner', 'open']);
+  await env.tick(10000);
+  assert.equal(env.logouts(), 1);
+});
+
+for (const platform of ['web', 'ios', 'android']) {
+  test(platform + ' hides the reviewed account on background and requires a fresh passkey on return', async ctx => {
+    let unlocks = 0;
+    const env = await mountOwnerSession(ctx, {
+      platform,
+      action: async (uid, action, publicId) => action === 'unlock'
+        ? { ticket: 'ticket-' + ++unlocks } : { status: { publicId, unlimited: true } },
+    });
+    await env.open();
+    await env.input('BBBB-3333');
+    await env.press('Перевірити доступ');
+    assert.equal(env.tree.root.findAllByProps({ label: 'Вимкнути безліміт ШІ' }).length, 1);
+    await env.background();
+    await env.foreground();
+    assert.equal(env.tree.root.findAllByType('Input').length, 0);
+    assert.equal(env.tree.root.findAllByProps({ label: 'Вимкнути безліміт ШІ' }).length, 0);
+    assert.equal(env.lockOwnerSession.mock.callCount(), 1);
+    assert.deepEqual(env.lockOwnerSession.mock.calls[0].arguments, ['owner', 'ticket-1']);
+    assert.equal(unlocks, 1);
+    await env.press('Підтвердити ключем доступу');
+    assert.equal(unlocks, 2);
+    assert.equal(env.tree.root.findByType('Input').props.value, '');
+    await env.closeSettings();
+    assert.deepEqual(env.lockOwnerSession.mock.calls[1].arguments, ['owner', 'ticket-2']);
+  });
+}
+
+test('a late lookup cannot reopen a panel locked in the background', async ctx => {
+  let resolveLookup, signal;
+  const env = await mountOwnerSession(ctx, {
+    action: async (uid, action, publicId, request) => {
+      if (action === 'unlock') return { ticket: 'open' };
+      signal = request;
+      return new Promise(resolve => { resolveLookup = () => resolve({ status: { publicId, unlimited: true } }); });
+    },
+  });
+  await env.open();
+  await env.input('BBBB-3333');
+  await act(async () => { env.tree.root.findByProps({ label: 'Перевірити доступ' }).props.onPress(); });
+  await env.background();
+  assert.equal(signal.aborted, true);
+  await act(async () => resolveLookup());
+  await env.foreground();
+  assert.equal(env.tree.root.findAllByType('Input').length, 0);
+  assert.equal(env.tree.root.findAllByProps({ label: 'Вимкнути безліміт ШІ' }).length, 0);
+});
+
+test('the Android credential picker may briefly take over the foreground', async ctx => {
+  let confirmKey;
+  const env = await mountOwnerSession(ctx, {
+    platform: 'android',
+    action: async (uid, action, publicId, signal, { onPrompt }) => {
+      onPrompt(true);
+      await new Promise(resolve => { confirmKey = resolve; });
+      onPrompt(false);
+      assert.equal(signal.aborted, false);
+      return { ticket: 'verified' };
+    },
+  });
+  await env.open();
+  await env.background();
+  await env.foreground();
+  await act(async () => confirmKey());
+  assert.equal(env.tree.root.findAllByType('Input').length, 1);
+  await env.background();
+  assert.equal(env.tree.root.findAllByType('Input').length, 0);
+});
+
+test('an expired server response signs out but other passkey errors keep the session', async ctx => {
+  let failure = 'wrong_key';
+  const env = await mountOwnerSession(ctx, { action: async () => { throw new Error(failure); } });
+  await env.open();
+  assert.equal(env.tree.root.findAllByType('Input').length, 0);
+  assert.equal(env.logouts(), 0);
+  failure = 'recent_sign_in';
+  await env.press('Підтвердити ключем доступу');
+  assert.equal(env.logouts(), 1);
+  await env.tick(300000);
+  assert.equal(env.logouts(), 1);
+});
+
+test('resuming a suspended tab aborts the passkey prompt and starts only one safe logout', async ctx => {
+  let signal;
+  const env = await mountOwnerSession(ctx, { action: async (_uid, _action, _id, request) => {
+    signal = request;
+    return new Promise((_resolve, reject) => request.addEventListener('abort', () => reject(request.reason)));
+  } });
+  await env.open();
+  assert.equal(signal.aborted, false);
+  ctx.mock.timers.setTime(Date.now() + 305000);
+  await act(async () => {
+    env.document.dispatchEvent(new Event('visibilitychange'));
+    env.document.dispatchEvent(new Event('visibilitychange'));
+  });
+  assert.equal(env.logouts(), 1);
+  assert.equal(signal.aborted, true);
+  assert.equal(env.tree.root.findAllByType('Input').length, 0);
+});
+
+test('a newer sign-in or different user cannot be signed out by the old timer', async ctx => {
+  const env = await mountOwnerSession(ctx, { age: 299000 });
+  await env.open();
+  env.claims.auth_time += 299;
+  await env.tick(1000);
+  assert.equal(env.logouts(), 0);
+  await env.closeSettings();
+  await env.open();
+  env.auth.currentUser = { uid: 'other' };
+  await env.tick(300000);
+  assert.equal(env.logouts(), 0);
+});
+
+test('if safe logout cannot preserve a draft the panel closes and the user can retry', async ctx => {
+  const env = await mountOwnerSession(ctx, { age: 299000, save: async () => false });
+  await env.open();
+  await env.tick(1000);
+  assert.equal(env.logouts(), 1);
+  assert.equal(env.tree.root.findAllByType('Input').length, 0);
+  assert.equal(env.alerts[0].message, 'Не вдалося вийти з акаунта.');
+  await env.closeSettings();
+  await env.open();
+  assert.equal(env.logouts(), 2);
+});
+
+test('reconfirming the pending passkey uses the browser assertion and computes its fingerprint locally', async ctx => {
+  const { createHash } = require('node:crypto');
+  const proof = 'local-signature';
+  let selectedId = 'key';
+  let manual = false;
+  const requests = [];
+  const api = class {
+    static parseCreationOptionsFromJSON(options) { return options; }
+    static parseRequestOptionsFromJSON(options) { return options; }
+    toJSON() { return { id: selectedId, response: { signature: proof } }; }
+  };
+  const restore = (object, key, value) => {
+    const previous = Object.getOwnPropertyDescriptor(object, key);
+    Object.defineProperty(object, key, { value, configurable: true });
+    ctx.after(() => { if (previous) Object.defineProperty(object, key, previous); else delete object[key]; });
+  };
+  restore(global, 'PublicKeyCredential', api);
+  restore(global, 'navigator', { credentials: {
+    create: () => ({ toJSON: () => ({ id: 'key', response: { attestationObject: 'registration' } }) }),
+    get({ publicKey }) {
+      assert.equal(publicKey.challenge, 'fresh');
+      assert.deepEqual(publicKey.allowCredentials, manual ? [] : [{ id: 'key' }]);
+      return new api();
+    },
+  } });
+  const { authorizeAccountAction } = load('src/services/ownerAccessService.js', {
+    './ownerPasskey': load('src/services/ownerPasskey.web.js'),
+    'expo-crypto': { CryptoDigestAlgorithm: { SHA256: 'sha256' },
+      digestStringAsync: async (hash, input) => createHash(hash).update(input).digest('hex') },
+    './accountAccessService': { requestAccountAccess: async (uid, signal, request) => {
+      requests.push(request);
+      return request.action === 'finish' ? { registered: true } : { options: { challenge: 'fresh', allowCredentials: [{ id: 'key' }] } };
+    } },
+  });
+  const signal = new AbortController().signal;
+  const registration = await authorizeAccountAction('owner', 'register', '', signal);
+  assert.deepEqual(registration, { registered: true });
+  requests.length = 0;
+  const response = await authorizeAccountAction('owner', 'confirmKey', '', signal);
+  assert.deepEqual(requests, [{ action: 'confirmKey' }, { action: 'finish', credential: new api().toJSON() }]);
+  assert.equal(response.fingerprint, createHash('sha256').update(proof).digest('hex').slice(0, 32));
+  manual = true;
+  assert.deepEqual(await authorizeAccountAction('owner', 'confirmKey', '', signal, { chooseKey: true }), response);
+  selectedId = 'previously-revoked-key';
+  requests.length = 0;
+  await assert.rejects(authorizeAccountAction('owner', 'confirmKey', '', signal, { chooseKey: true }), /wrong_key/);
+  assert.deepEqual(requests, [{ action: 'confirmKey' }]);
+});
+
+test('only the owner can mount admin tools, even via a direct route', async ctx => {
+  const popTo = ctx.mock.fn();
+  const access = { account: null };
+  const Screen = load('src/pages/Settings/components/Administration/Administration.jsx', {
+    '@react-navigation/native': { useNavigation: () => ({ popTo }), useIsFocused: () => true },
+    '../../../../context/ScheduleProvider': { useScheduleData: () => ({ user: { uid: 'user' }, lang: 'uk' }) },
+    '../../../../hooks/useAppTheme': () => ({ colors }),
+    '../../../../layouts/SettingsScreenLayout': 'Layout',
+    '../../../../components/ui/AppButton': 'Button',
+    '../../../../components/ui/MorphingLoader': 'Loader',
+    '../../AccountAccessContext': { useAccountAccess: () => access },
+    './OwnerPanel': 'Panel',
+  }).default;
+  let tree;
+  await act(async () => { tree = create(React.createElement(Screen)); });
+  ctx.after(() => act(async () => tree.unmount()));
+  assert.equal(tree.root.findAllByType('Panel').length, 0);
+  access.account = { publicId: 'AAAA-2222' };
+  await act(async () => tree.update(React.createElement(Screen)));
+  assert.deepEqual(popTo.mock.calls[0].arguments, ['SettingsOverview']);
+  assert.equal(tree.root.findAllByType('Panel').length, 0);
+  access.account = { ...access.account, administration: 'active' };
+  await act(async () => tree.update(React.createElement(Screen)));
+  assert.equal(tree.root.findByType('Panel').props.ownId, 'AAAA-2222');
+  assert.equal(tree.root.findByType('Layout').props.title, 'Адміністрування');
+});
+
+test('the account badge only shows a current term or lifetime status', async ctx => {
+  const account = {};
+  const Badge = load('src/pages/Settings/components/AccountSettings/components/PremiumBadge.jsx', {
+    'react-native': { Text: 'Text', View: 'View', StyleSheet: { create: value => value } },
+    '../../../../../components/ui/BrandIcons': { OrbitWordmark: 'OrbitWordmark' },
+    '../../../AccountAccessContext': { useAccountAccess: () => ({ account }) },
+  }).default;
+  const view = () => React.createElement(Badge, { lang: 'uk', themeColors: colors });
+  let tree;
+  await act(async () => { tree = create(view()); });
+  ctx.after(() => act(async () => tree.unmount()));
+  assert.equal(tree.toJSON(), null);
+  const render = async until => {
+    account.premiumUntil = until;
+    await act(async () => tree.update(view()));
+    return tree.root.findAllByType('Text').map(node => node.props.children);
+  };
+  assert.deepEqual(await render('lifetime'), ['Безстроково']);
+  assert.equal(tree.root.findByProps({ accessibilityLabel: 'Orbit' }).findAllByType('OrbitWordmark').length, 1);
+  assert.match((await render(Date.now() + 86400000))[0], /^Діє до /);
+  assert.deepEqual(await render(Date.now()), []);
+  assert.deepEqual(await render(true), []);
+});
+
+test('Premium controls validate days, distinguish extending from replacing and keep AI attempts separate', async ctx => {
+  const confirmations = [];
+  const operations = [];
+  const account = { premiumUntil: 0 };
+  const env = await mountOwnerSession(ctx, {
+    confirm: async options => { confirmations.push(options); return true; },
+    action: async (uid, action, publicId, signal, { ticket, parameters: values }) => {
+      if (action === 'unlock') return { ticket: 'verified' };
+      assert.equal(ticket, 'verified');
+      operations.push([action, values]);
+      if (action === 'setPremium') account.premiumUntil = Date.now() + values.days * 86400000;
+      if (action === 'lifetime') account.premiumUntil = 'lifetime';
+      if (action === 'removePremium') account.premiumUntil = 0;
+      return { status: { publicId, ...account, reviewUntil: Date.now() + 180000,
+        history: [{ at: Date.now(), action: 'setPremium', days: 21 }] } };
+    },
+  });
+  const { tree, press } = env;
+  const grant = 'Установити Orbit від сьогодні';
+  const change = days => act(async () => tree.root.findByProps({ accessibilityLabel: 'Кількість днів' }).props.onChangeText(days));
+  await env.open();
+  await env.input('bbbb–3333');
+  await press('Перевірити доступ');
+  for (const text of ['0', '1.5', '36501', '-2', '']) {
+    await change(text);
+    assert.equal(tree.root.findByProps({ label: grant }).props.disabled, true);
+  }
+  await change('21');
+  await press(grant);
+  assert.match(confirmations[0].title, /BBBB-3333 на 21 день/);
+  assert.deepEqual(operations.at(-1), ['setPremium', { days: 21 }]);
+  await press('90');
+  await press('Продовжити Orbit');
+  assert.deepEqual(operations.at(-1), ['extendPremium', { days: 90 }]);
+  await press('Надати Orbit безстроково');
+  assert.equal(tree.root.findByProps({ label: 'Orbit' }).props.desc, 'Безстроково');
+  assert.equal(tree.root.findAllByProps({ label: 'Продовжити Orbit' }).length, 0);
+  await press(grant);
+  assert.equal(confirmations.at(-1).destructive, true);
+  assert.equal(confirmations.at(-1).message, 'Новий строк замінить чинний.');
+  await press('Скасувати Orbit');
+  assert.equal(tree.root.findByProps({ label: 'Orbit' }).props.desc, 'Неактивний');
+  await press('3');
+  await press('Додати спроби на 24 години');
+  assert.deepEqual(operations.at(-1), ['bonus', { count: 3 }]);
+  await press('Останні зміни');
+  assert.ok(tree.root.findByProps({ label: 'Orbit надано на 21 день' }));
+  await env.tick(180000);
+  assert.equal(tree.root.findAllByProps({ label: grant }).length, 0);
+});
+
+test('App Check rejection stops the owner request before the picker and gives a device-specific error', async ctx => {
+  const user = { uid: 'owner', getIdToken: async () => 'user-token' };
+  const fetch = ctx.mock.method(global, 'fetch', async () => assert.fail('Must not call the function'));
+  const { requestAccountAccess } = load('src/services/accountAccessService.js', {
+    'react-native': { Platform: { OS: 'ios' } },
+    '../config/firebase': { app: { options: { projectId: 'planitflow-dev' } }, auth: { currentUser: user } },
+    './recognitionAppCheck': { getRecognitionToken: async () => { throw new Error('403'); } },
+  });
+  const env = await mountOwnerSession(ctx, {
+    platform: 'ios',
+    action: (uid, action, id, signal) => requestAccountAccess(uid, signal, { action }),
+  });
+  await env.open();
+  assert.equal(fetch.mock.callCount(), 0);
+  assert.equal(env.tree.root.findByProps({ accessibilityRole: 'alert' }).props.children,
+    'Не вдалося перевірити PlanIt на цьому пристрої. Перевірте з’єднання та повторіть спробу.');
+  assert.equal(env.tree.root.findAllByProps({ accessibilityRole: 'switch' }).length, 0);
+  assert.equal(env.tree.root.findAllByType('Input').length, 0);
+});
+
+test('a missing iOS domain association offers the trusted site without forwarding credentials or opening it automatically', async ctx => {
+  const env = await mountOwnerSession(ctx, {
+    platform: 'ios', action: async () => { throw new Error('passkey_configuration'); },
+  });
+  await env.open();
+  assert.equal(env.openURL.mock.callCount(), 0);
+  assert.equal(env.tree.root.findAllByType('Input').length, 0);
+  assert.equal(env.tree.root.findAllByProps({ accessibilityRole: 'switch' }).length, 0);
+  await env.press('Відкрити на сайті PlanIt');
+  assert.deepEqual(env.openURL.mock.calls[0].arguments, ['https://planitflow-dev.firebaseapp.com/settings/admin']);
+});
+
+test('unsupported devices and misconfigured native passkeys have distinct errors', async () => {
+  let supported = false;
+  const { getPasskeyIssue, requestPasskey } = load('src/services/ownerPasskey.native.js', {
+    'react-native': { NativeModules: { Passkey: {} }, Platform: { OS: 'ios' } },
+    'react-native-passkey': { Passkey: {
+      isSupported: () => supported, get: async () => { throw { error: 'BadConfiguration' }; },
+    } },
+  });
+  assert.equal(getPasskeyIssue(), 'unsupported');
+  await assert.rejects(requestPasskey({}), /unsupported/);
+  supported = true;
+  assert.equal(getPasskeyIssue(), null);
+  await assert.rejects(requestPasskey({}), /passkey_configuration/);
+});
+
+test('iOS uses the password manager for the registered key and offers all providers for manual selection', async () => {
+  const options = { rpId: 'planitflow-dev.firebaseapp.com', challenge: 'one-time', userVerification: 'required',
+    allowCredentials: [{ id: 'registered' }] };
+  const manual = { ...options, allowCredentials: [] };
+  const calls = [];
+  const Passkey = {
+    isSupported: () => true,
+    getPlatformKey: async request => calls.push(['platform', request]),
+    get: async request => calls.push(['all', request]),
+    create: async request => calls.push(['create', request]),
+  };
+  const { requestPasskey } = load('src/services/ownerPasskey.native.js', {
+    'react-native': { NativeModules: { Passkey: {} }, Platform: { OS: 'ios' } },
+    'react-native-passkey': { Passkey },
+  });
+  await requestPasskey(options);
+  await requestPasskey(manual);
+  await requestPasskey(options, true);
+  assert.deepEqual(calls, [['platform', options], ['all', manual], ['create', options]]);
+  for (const [error, message, expected] of [
+    ['NoCredentials', 'private details', 'passkey_missing'],
+    ['TimedOut', 'private details', 'passkey_timeout'],
+    ['UserCancelled', 'private details', 'passkey_interrupted'],
+    ['RequestFailed', 'Application is not associated with domain example.org', 'passkey_configuration'],
+    ['RequestFailed', 'private details', 'passkey_request'],
+  ]) {
+    Passkey.getPlatformKey = async () => { throw { error, message }; };
+    await assert.rejects(requestPasskey(options), { message: expected });
+  }
+  assert.equal(calls.length, 3);
+});
+
+test('the native picker is used for authentication and no credential is sent after closing', async () => {
+  const requests = [];
+  const controller = new AbortController();
+  const options = { rpId: 'planitflow-dev.firebaseapp.com', allowCredentials: [{ id: 'key' }] };
+  let cancel = false;
+  const Passkey = {
+    isSupported: () => true,
+    async get(request) {
+      assert.deepEqual(request, options);
+      if (cancel) controller.abort();
+      return { id: 'key' };
+    },
+  };
+  const { authorizeAccountAction, lockOwnerSession } = load('src/services/ownerAccessService.js', {
+    './ownerPasskey': load('src/services/ownerPasskey.native.js', {
+      'react-native': { NativeModules: { Passkey: {} }, Platform: { OS: 'android' } }, 'react-native-passkey': { Passkey },
+    }),
+    'expo-crypto': {},
+    './accountAccessService': { requestAccountAccess: async (uid, signal, request) => {
+      requests.push(request);
+      if (request.action === 'finish') return { ticket: 'verified', status: { publicId: 'BBBB-3333' } };
+      if (request.action === 'status') return { status: { publicId: request.publicId } };
+      return { options };
+    } },
+  });
+  const prompts = [];
+  const run = (action, params) => authorizeAccountAction('owner', action, 'BBBB-3333', controller.signal,
+    { ...params, onPrompt: value => prompts.push(value) });
+  const { ticket } = await run('unlock');
+  await run('status', { ticket });
+  await run('setPremium', { ticket, parameters: { days: 11 } });
+  await lockOwnerSession('owner', ticket);
+  assert.deepEqual(prompts, [true, false, true, false]);
+  assert.deepEqual(requests, [
+    { action: 'unlock' }, { action: 'finish', credential: { id: 'key' } },
+    { action: 'status', publicId: 'BBBB-3333', ticket: 'verified' },
+    { action: 'setPremium', publicId: 'BBBB-3333', days: 11, ticket: 'verified' },
+    { action: 'finish', credential: { id: 'key' }, ticket: 'verified' },
+    { action: 'lock', ticket: 'verified' },
+  ]);
+  cancel = true;
+  await assert.rejects(run('unlock'), /verification/);
+  assert.deepEqual(requests.at(-1), { action: 'unlock' });
+});
+
+test('the open account page refreshes the same Firebase user on a token change, on resume and while focused', async t => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  let tokenChanged, appState, focused = true, premium = false;
+  const user = { uid: 'me', displayName: 'Alice', email: 'old@example.org', emailVerified: true, providerData: [], reload: t.mock.fn(async () => {}) };
+  const auth = { currentUser: user };
+  let publishPhoto;
+  const firebase = { auth, db: {}, doc: (_db, ...parts) => parts.join('/'), onSnapshot: (path, next) => {
+    assert.equal(path, 'account_profiles/me');
+    publishPhoto = photoURL => next({ data: () => ({ photoURL }) });
+    return () => { publishPhoto = null; };
+  } };
+  const history = [{ confirmed: true, at: 60000 }];
+  const age = { history, setConfirmed: confirmed => history.unshift({ confirmed, at: 120000 }) };
+  const Account = load('src/pages/Settings/components/AccountSettings/AccountSettings.jsx', {
+    'react-native': { Platform: { OS: 'android' }, View: 'View', Text: 'Text', Pressable: 'Pressable', StyleSheet: { create: s => s },
+      AppState: { currentState: 'active', addEventListener: (_, fn) => { appState = fn; return { remove() { appState = null; } }; } } },
+    'phosphor-react-native': { Camera: 'Camera' }, 'expo-constants': {},
+    '@react-navigation/native': { useNavigation: () => ({}), useIsFocused: () => focused },
+    'firebase/auth': { onIdTokenChanged: (_, fn) => { tokenChanged = fn; return () => { tokenChanged = null; }; } },
+    '../../../../config/firebase': firebase, '../config/firebase': firebase,
+    '../../../../context/ScheduleProvider': { useScheduleData: () => ({ user, lang: 'en' }), useScheduleSync: () => ({ isOnline: true }) },
+    '../../../../context/AppDialogContext': { useAppDialog: () => ({}) },
+    '../../../../hooks/useAppTheme': () => ({ colors }),
+    '../../../../layouts/SettingsPresentationContext': { useSettingsPresentation: () => ({}) },
+    '../../../../auth/authServices': {},
+    '../../../../auth/appleAuthUtils': {}, '../../../../components/ui/BrandIcons': {},
+    '../../../../components/ui/AppButton': 'Button', '../../../../components/ui/MorphingLoader': 'Loader',
+    '../../../../components/ui/AccountAvatar': 'Avatar', '../../../../components/ui/ContextMenu': 'Menu',
+    '../../../../services/accountAvatarService': {},
+    '../../../../layouts/SettingsScreenLayout': 'Layout', '../../../../components/ui/SettingsKit/SettingsGroup': 'Group',
+    '../../../../components/ui/SettingsKit/SettingsRow': 'Row',
+    '../../../../utils/i18n': { t: (key, lang, params) => params?.time ? key + ' ' + params.time : key, getLocale: () => 'en-US' },
+    '../../../../context/TimeFormatContext': { useTimeFormat: () => ({ dateTime: time => String(time) }) },
+    '../../AccountAccessContext': { useAccountAccess: () => ({ isPremium: premium, adult: history[0].confirmed, age }) },
+    './components/PublicIdRow': 'PublicId', './components/PremiumBadge': 'Badge',
+  }).default;
+  let tree;
+  const render = () => React.createElement(Account);
+  await act(async () => { tree = create(render()); });
+  t.after(() => act(async () => tree.unmount()));
+  const row = label => tree.root.findAllByType('Row').find(node => node.props.label === label).props;
+  assert.equal(row('recognition.age_history').value, 'recognition.age_confirmed 60000');
+  await act(async () => row('recognition.age_history').onPress());
+  await act(async () => { row('recognition.revoke_age').onPress(); tree.update(render()); });
+  assert.equal(row('recognition.age_history').value, 'recognition.age_revoked 120000');
+  assert.ok(row('recognition.age_confirmed 60000'));
+  assert.equal(tree.root.findAllByProps({ label: 'recognition.revoke_age' }).length, 0);
+  assert.equal(row('settings.account_settings.name').value, 'Alice');
+  assert.equal(tree.root.findByType('Avatar').props.photoURL, '');
+  // Any client can set its Auth photo, so only the moderated photo the server published is shown.
+  user.photoURL = 'https://example.org/forged.jpg';
+  user.displayName = 'Mary';
+  await act(async () => tokenChanged(user));
+  assert.equal(row('settings.account_settings.name').value, 'Mary');
+  assert.equal(tree.root.findByType('Avatar').props.photoURL, '');
+  await act(async () => publishPhoto('https://example.org/me.jpg'));
+  assert.equal(tree.root.findByType('Avatar').props.photoURL, 'https://example.org/me.jpg');
+  assert.equal(tree.root.findByType('Pressable').props.accessibilityLabel, 'settings.account_settings.photo_change');
+  user.email = 'new@example.org';
+  user.providerData.push({ providerId: 'google.com' });
+  await act(async () => t.mock.timers.tick(30000));
+  assert.equal(row('auth.fields.email').value, 'new@example.org');
+  assert.equal(row('Google').rightContent.props.label, 'settings.account_settings.unlink_btn');
+  user.displayName = 'Mia';
+  await act(async () => appState('active'));
+  assert.equal(row('settings.account_settings.name').value, 'Mia');
+  premium = true;
+  await act(async () => tree.update(render()));
+  assert.equal(row('premium.title').value, 'premium.active');
+  focused = false;
+  await act(async () => tree.update(render()));
+  await act(async () => t.mock.timers.tick(60000));
+  assert.equal(user.reload.mock.callCount(), 3);
+  assert.equal(appState, null);
+});
+
+test('settings screens settle in where no stack animation runs: the dialog, and the web stack without replaying the tab', async () => {
+  const runs = [];
+  const environment = { os: 'web', embedded: false, focused: true, reduceMotion: false, state: null, routeKey: 'overview' };
+  class Value {
+    constructor(value) { this.value = value; }
+    setValue(value) { this.value = value; }
+    interpolate() { return this; }
+  }
+  const useSettingsScreenEnter = load('src/hooks/useSettingsScreenEnter.js', {
+    'react-native': {
+      Platform: { get OS() { return environment.os; } },
+      Easing: { bezier: () => value => value },
+      Animated: {
+        Value,
+        timing: (value, config) => ({
+          start() { runs.push(config.toValue); value.setValue(config.toValue); },
+          stop() {},
+        }),
+      },
+    },
+    '@react-navigation/native': {
+      useIsFocused: () => environment.focused,
+      useRoute: () => ({ key: environment.routeKey }),
+      useNavigationState: select => select(environment.state),
+    },
+    '../layouts/SettingsPresentationContext': { useSettingsPresentation: () => ({ embedded: environment.embedded }) },
+    './useReducedMotionPreference': { __esModule: true, default: () => environment.reduceMotion },
+  }).default;
+  const Probe = () => React.createElement('Probe', useSettingsScreenEnter());
+  const routes = [{ key: 'overview' }, { key: 'theme' }];
+  const mount = async () => {
+    let tree;
+    await act(async () => { tree = create(React.createElement(Probe)); });
+    return {
+      opacity: () => tree.root.findByType('Probe').props.opacity.value,
+      update: async next => {
+        Object.assign(environment, next);
+        await act(async () => tree.update(React.createElement(Probe)));
+      },
+      unmount: () => act(async () => tree.unmount()),
+    };
+  };
+
+  environment.state = { index: 0, routes: routes.slice(0, 1) };
+  const overview = await mount();
+  assert.equal(overview.opacity(), 1);
+  assert.deepEqual(runs, [], 'the stack root arrives with the Settings tab transition');
+  await overview.update({ state: { index: 1, routes } });
+  assert.deepEqual(runs, []);
+  await overview.update({ state: { index: 0, routes: routes.slice(0, 1) } });
+  assert.deepEqual(runs, [1], 'going back settles the overview in');
+  await overview.update({ focused: false });
+  await overview.update({ focused: true });
+  assert.deepEqual(runs, [1], 'returning to the Settings tab does not replay it');
+  await overview.unmount();
+
+  runs.length = 0;
+  environment.routeKey = 'theme';
+  environment.state = { index: 1, routes };
+  const pushed = await mount();
+  assert.deepEqual(runs, [1], 'a pushed web screen settles in');
+  await pushed.unmount();
+
+  runs.length = 0;
+  Object.assign(environment, { os: 'android', routeKey: 'overview', state: { index: 0, routes: routes.slice(0, 1) } });
+  const native = await mount();
+  await native.update({ state: { index: 1, routes } });
+  await native.update({ state: { index: 0, routes: routes.slice(0, 1) } });
+  assert.deepEqual(runs, [], 'the native stack animates its own screens');
+  assert.equal(native.opacity(), 1);
+  await native.unmount();
+
+  Object.assign(environment, { embedded: true, focused: false });
+  const dialog = await mount();
+  assert.deepEqual(runs, []);
+  await dialog.update({ focused: true });
+  assert.deepEqual(runs, [1], 'a settings dialog screen settles in as it gains focus, root or not');
+  await dialog.update({ reduceMotion: true, focused: false });
+  await dialog.update({ focused: true });
+  assert.deepEqual(runs, [1]);
+  assert.equal(dialog.opacity(), 1);
+  await dialog.unmount();
 });

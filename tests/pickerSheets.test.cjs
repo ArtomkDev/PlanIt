@@ -68,7 +68,7 @@ const scheduleData = () => ({ global: { theme: ['light', 'blue'], currentSchedul
 const utils = {
   haptics: { triggerHaptic() {} },
   i18n: { t: key => key },
-  display: { getScheduleDisplayName: item => item.name },
+  display: load('src/utils/scheduleDisplay.js'),
   colors: {
     resolveScheduleColor: item => item.color,
     scheduleColorWithAlpha: (color, alpha) => `${color}@${alpha}`,
@@ -121,6 +121,21 @@ function schedulePicker(props, realRows = false, platform = 'android', widget = 
   }).default;
   return React.createElement(Sheet, { visible: true, onClose() {}, ...props });
 }
+
+test('live subscriptions have one visible badge and a spoken label in both pickers', async t => {
+  const previous = state.schedules;
+  t.after(() => { state.schedules = previous; });
+  state.schedules = [previous[0], { ...previous[1], liveCode: 'LIVE', version: 2 }];
+  for (const usesDialogs of [true, false]) {
+    state.usesDialogs = usesDialogs;
+    const tree = await mount(t, schedulePicker({ anchorRef: { current: {} } }, true));
+    const text = tree.root.findAllByType('Text').map(node => node.props.children);
+    assert.equal(text.filter(value => value === 'Live').length, 1);
+    assert.ok(text.includes('Art'));
+    assert.ok(!text.includes('Live · Art'));
+    assert.ok(tree.root.findAllByProps({ accessibilityLabel: 'Live · Art' }).length);
+  }
+});
 
 test('the schedule switcher popover is 360 wide and lists its schedules as menu rows', async t => {
   state.usesDialogs = true;

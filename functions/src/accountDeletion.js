@@ -2,6 +2,8 @@ import { getAuth } from 'firebase-admin/auth';
 import { FieldValue, getFirestore, Timestamp } from 'firebase-admin/firestore';
 import { getStorage } from 'firebase-admin/storage';
 import { onDocumentCreated } from 'firebase-functions/v2/firestore';
+import { retirePublicId } from './accountAccess.js';
+import { deleteAccountAvatar } from './accountAvatars.js';
 
 const deleteQuery = async (db, query, projectionCollection) => {
   const projected = typeof query.select === 'function' ? query.select() : query;
@@ -26,10 +28,16 @@ export const completeAccountDeletion = onDocumentCreated({
   retry: true,
   maxInstances: 10,
 }, async (event) => {
-  if (event.data?.data()?.serverManaged !== true) return;
-
   const { uid } = event.params;
   const db = getFirestore();
+  await deleteQuery(db, db.collectionGroup('liveMembers').where('uid', '==', uid));
+  await deleteQuery(db, db.collection('_liveCodes').where('ownerId', '==', uid), 'live_updates');
+  if (event.data?.data()?.serverManaged !== true) {
+    // Older clients cannot reach the server-owned photo.
+    await deleteAccountAvatar(db, uid);
+    await retirePublicId(db, uid);
+    return;
+  }
   const auth = getAuth();
   const marker = db.doc(`deleted_accounts/${uid}`);
   const state = (await marker.get()).data();
@@ -40,6 +48,7 @@ export const completeAccountDeletion = onDocumentCreated({
   });
 
   await Promise.all([
+    retirePublicId(db, uid),
     db.recursiveDelete(db.doc(`users/${uid}`)),
     db.doc(`schedules/${uid}`).delete(),
     deleteQuery(db, db.collection('shared_schedules').where('ownerId', '==', uid), 'public_shared_schedules'),
@@ -47,6 +56,7 @@ export const completeAccountDeletion = onDocumentCreated({
     deleteQuery(db, db.collection('_internalRestoreCredentialChallenges').where('uid', '==', uid)),
     db.doc(`_internalPasswordEmailRateLimits/${uid}`).delete(),
     getStorage().bucket().deleteFiles({ prefix: `users/${uid}/attachments/` }),
+    deleteAccountAvatar(db, uid),
   ]);
 
   await auth.deleteUser(uid).catch((error) => {

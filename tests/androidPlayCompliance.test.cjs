@@ -58,7 +58,9 @@ test('the root compiler uses the configured Kotlin version before native library
 test('release manifest blocks permissions PlanIt does not use', () => {
   const appConfig = fs.readFileSync(path.resolve(__dirname, '../app.config.js'), 'utf8');
   const blocked = appConfig.match(/blockedPermissions:\s*\[([^\]]*)\]/)?.[1] || '';
-  assert.match(blocked, /"android\.permission\.RECORD_AUDIO"/);
+  assert.doesNotMatch(blocked, /RECORD_AUDIO/, 'assistant dictation needs the microphone');
+  const permissions = appConfig.match(/\n\s*permissions:\s*\[([^\]]*)\]/)?.[1] || '';
+  assert.match(permissions, /"android\.permission\.RECORD_AUDIO"/);
   assert.match(blocked, /"android\.permission\.SYSTEM_ALERT_WINDOW"/);
 
   const attachmentService = fs.readFileSync(
@@ -178,4 +180,12 @@ test('Android version codes remain increasing after patch 99 and across minor an
   for (const version of ['0.0.0', '0.100.0', '0.1.10000', '999999.0.0', '1.2', '1.2.3-beta']) {
     assert.throws(() => getAndroidVersionCode(version));
   }
+});
+
+test('Play Billing retains the checkout activity when the bank opens another app', async () => {
+  const config = require('../plugins/withAndroidPlayCompliance')({});
+  const main = { $: { 'android:name': '.MainActivity', 'android:launchMode': 'singleTask' } };
+  const app = { $: { 'android:name': '.MainApplication' }, activity: [main] };
+  await config.mods.android.manifest({ modResults: { manifest: { application: [app] } }, modRequest: {} });
+  assert.equal(main.$['android:launchMode'], 'singleTop');
 });

@@ -24,7 +24,7 @@ function load(relative, mocks = {}) {
 
 async function renderViewer(t, {
   subject = {}, lesson = {}, readOnly = false, nativeOverrides = {}, dialog = { alert: async () => {} },
-  deleteLesson = async () => false, ...props
+  deleteLesson = async () => false, premiumAppearance = false, ...props
 } = {}) {
   const native = {
     View: 'View', Text: 'Text', TouchableOpacity: 'Button', ScrollView: 'PanelScroll',
@@ -40,13 +40,14 @@ async function renderViewer(t, {
     'phosphor-react-native': new Proxy({}, { get: (_, name) => name }),
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 24, bottom: 20 }) },
     '../../../context/ScheduleProvider': {
-      useScheduleData: () => ({ schedule: { subjects: [{ id: 'subject', name: 'Systems', ...subject }] }, global: {}, lang: 'uk' }),
+      useScheduleData: () => ({ schedule: { subjects: [{ id: 'subject', name: 'Systems', ...subject }] }, global: {}, lang: 'uk', premiumAppearance }),
       useScheduleActions: () => ({ setScheduleDraft() {} }),
     },
     '../../../context/DayScheduleProvider': { useOptionalDaySchedule: () => null },
     '../../../hooks/useLessonDeletion': { __esModule: true, default: () => deleteLesson },
     '../../../config/themes': { getColors: () => theme, accentColors: {} },
     '../../../components/ui/GradientBackground': 'GradientBackground',
+    '../../../components/ClassPicture': { ClassPictureBackground: 'ClassPictureBackground' },
     '../../../config/subjectIcons': { getIconComponent: () => null },
     '../../../config/contactTypes': {
       getLinkTypeMeta: () => ({ color: '#2458ad', labelKey: 'common.link' }),
@@ -176,6 +177,22 @@ test('light cover gets a dark handle and dark cover gets a white handle', async 
   assert.equal(light.sheet().handleColor, '#111827');
   assert.equal(dark.sheet().handleColor, '#ffffff');
   assert.equal(light.sheet().headerBackground.props.fallbackColor, '#ffffff');
+});
+
+test('the sheet and week panel use the class picture and respect Orbit access', async t => {
+  const subject = { color: '#ffffff', picture: 'hideAndSeek' };
+  const sheet = await renderViewer(t, { subject });
+  assert.equal(sheet.sheet().headerBackground.props.picture.id, subject.picture);
+  assert.equal(sheet.sheet().handleColor, '#ffffff');
+  for (const premiumAppearance of [false, true]) {
+    const viewer = await renderViewer(t, {
+      presentation: 'panel', subject: { ...subject, picture: 'jellyfish' }, premiumAppearance,
+    });
+    const panel = viewer.root().find(node => node.type?.name === 'SidePanel').props;
+    assert.equal(panel.headerForeground, premiumAppearance ? '#ffffff' : '#111827');
+    if (premiumAppearance) assert.equal(panel.headerBackground.props.picture.id, 'jellyfish');
+    else assert.equal(panel.headerBackground.props.fallbackColor, subject.color);
+  }
 });
 
 test('height fits class details up to the safe top inset', async (t) => {

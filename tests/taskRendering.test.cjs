@@ -40,8 +40,10 @@ const i18n = load(path.join(root, 'src/utils/i18n.js'), {});
 async function mountTasks(t, platform = 'android', {
   placement = 'bottom', otherSchedules = [], width = 1440, windowClass = 'large', reduceMotion = false, taskCount = 3, taskList,
   links = [], createNodeMock, deferAnimations = false, scheduleFields, scheduleTime, openImagePreview = () => {}, viewPreferences,
+  assistantEnabled = false, selectedIds, isPremium = false, isPreferencesLoaded = true,
 } = {}) {
   const layout = { placement, width, windowClass };
+  const dialog = { alert: async () => {} };
   let patternRenders = 0, savedData, updateCount = 0, focused = true, listRenders = 0;
   const animations = [];
   const PatternIcon = props => { patternRenders++; return React.createElement('PatternIcon', props); };
@@ -50,7 +52,7 @@ async function mountTasks(t, platform = 'android', {
     subjects: [{ id: 'math', name: 'Math', color: '#3456ab', icon: 'math' }],
     tasks: taskList || Array.from({ length: taskCount }, (_, index) => ({ id: `task-${index}`, text: `Task ${index}`, subjectId: 'math', createdAt: 3 - index })),
   };
-  const data = { schedule, schedules: [schedule, ...otherSchedules], global: { currentScheduleId: schedule.id, theme: ['light', 'blue'] }, lang: 'uk' };
+  const data = { schedule, premiumAppearance: isPremium, schedules: [schedule, ...otherSchedules], global: { currentScheduleId: schedule.id, theme: ['light', 'blue'] }, lang: 'uk' };
   const actions = { setData: update => { updateCount++; savedData = update(data); } };
   class Value {
     constructor(value) { this.value = value; }
@@ -64,6 +66,7 @@ async function mountTasks(t, platform = 'android', {
     return React.createElement('List', props, props.data.map(item => React.cloneElement(props.renderItem({ item }), { key: item.key })));
   }));
   const mocks = {
+    '../Settings/AccountAccessContext': { useAccountAccess: () => ({ isPremium }) },
     ...(scheduleTime && { './scheduleTime': scheduleTime }),
     'react-native-reanimated': {
       __esModule: true,
@@ -79,6 +82,8 @@ async function mountTasks(t, platform = 'android', {
     },
     '../../context/BottomSheetPresentationContext': { useBottomSheetPresentation: () => ({ hasPresentedSheets: false }) },
     '../../components/ui/AppToolbar': { __esModule: true, default: props => React.createElement('Toolbar', props, props.right) },
+    '../../../components/ui/ContextMenu': props => props.visible ? React.createElement('PlanningMenu', props) : null,
+    '../../../config/scheduleRecognition': { taskAssistantEnabled: assistantEnabled },
     '../../components/ui/AppButton': { __esModule: true, default: props => React.createElement('AppButton', props), getInteractionStyle: ({ hovered }) => (hovered ? { hovered: true } : null), WEB_TRANSITION: null },
     '../../components/ui/IconButton': { __esModule: true, default: props => React.createElement('Button', props) },
     '../../components/ui/SidePanel': {
@@ -91,7 +96,7 @@ async function mountTasks(t, platform = 'android', {
       StyleSheet: { create: value => value, hairlineWidth: 1 },
       Platform: { OS: platform, select: value => value[platform] || value.default },
       Animated: {
-        Value, View: 'AnimatedView',
+        Value, View: 'AnimatedView', FlatList,
         timing(value, options) {
           const animation = { ...options, value };
           let onEnd;
@@ -119,13 +124,16 @@ async function mountTasks(t, platform = 'android', {
     },
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 24, bottom: 20, left: 0, right: 0 }) },
     '@react-navigation/native': { useIsFocused: () => focused },
-    'react-native-svg': { __esModule: true, default: 'Svg', Defs: 'Defs', G: 'G', Use: 'Use' },
+    'react-native-svg': { __esModule: true, default: 'Svg', Defs: 'Defs', G: 'G', Use: 'Use',
+      Path: 'Path', Circle: 'Circle', Ellipse: 'Ellipse', Rect: 'Rect', LinearGradient: 'LinearGradient', Stop: 'Stop' },
     'phosphor-react-native': new Proxy({}, { get: (_, name) => name }),
     '../../context/ScheduleProvider': { useScheduleData: () => data, useOptionalScheduleData: () => data, useScheduleActions: () => actions, useScheduleLayout: () => ({ tabBarHeight: 80 }) },
     '../context/ScheduleProvider': { useScheduleActions: () => actions },
-    '../../context/TaskScheduleFilterContext': { useTaskScheduleFilter: () => ({ selectedIds: [schedule.id], setSelectedIds() {}, viewPreferences }) },
+    '../../context/TaskScheduleFilterContext': { useTaskScheduleFilter: () => ({
+      selectedIds: selectedIds ?? [schedule.id], setSelectedIds() {}, viewPreferences, isPreferencesLoaded,
+    }) },
     '../../context/AttachmentImagePreviewContext': { useAttachmentImagePreview: () => ({ openImagePreview }) },
-    '../../context/AppDialogContext': { useAppDialog: () => ({ alert: async () => {} }) },
+    '../../context/AppDialogContext': { useAppDialog: () => dialog },
     '../../config/subjectIcons': { getIconComponent: () => PatternIcon },
     '../../hooks/useReducedMotionPreference': () => reduceMotion,
     '../../hooks/useNavigationPlacement': { __esModule: true, default: () => layout.placement },
@@ -144,14 +152,8 @@ async function mountTasks(t, platform = 'android', {
       default: ({ children, style }) => React.createElement('AppGlass', { style }, children),
       AppGlassGroup: ({ children, style }) => React.createElement('AppGlassGroup', { style }, children),
     },
-    '../../components/ui/EdgeGradientScrim': Object.assign(() => null, { HEADER_FADE_EXTENT: 48 }),
-    '../../components/ui/FloatingActionButton': ({ onPress, accessibilityLabel, bottomOffset, themeColors }) => React.createElement('Button', {
-      onPress,
-      accessibilityLabel,
-      accessibilityRole: 'button',
-      style: { position: 'absolute', bottom: bottomOffset, right: 20, width: 56, height: 56, borderRadius: 28, backgroundColor: themeColors?.accentColor },
-    }),
-    '../../navigation/navigationMetrics': { usesFloatingBottomNavigation: () => false, getFloatingActionGap: () => 16, usesNativeCreateButton: () => false },
+    '../../components/ui/EdgeGradientScrim': { __esModule: true, default: 'Scrim', HEADER_FADE_EXTENT: 48 },
+    '../../navigation/navigationMetrics': { usesFloatingBottomNavigation: () => platform === 'ios', usesNativeTabBar: () => false },
     '../../components/ui/AppTextInput': 'QuickInput',
     '../../components/ui/Popover': 'Popover',
     '../../components/ui/GradientBackground': 'Gradient',
@@ -159,12 +161,23 @@ async function mountTasks(t, platform = 'android', {
     '../../components/ScheduleIcon': 'ScheduleIcon',
     '../Schedule/components/LessonViewer': 'Viewer',
     './components/TaskEditor': { __esModule: true, default: 'Editor' },
+    './components/StudySheet': { __esModule: true, default: 'StudySheet' },
     './components/TaskScheduleFilterSheet': 'Filter',
     '../../utils/idGenerator': { generateId: () => 'quick-task' },
   };
+  mocks['../../hooks/useScrollEdgeBlur'] = load(path.join(root, 'src/hooks/useScrollEdgeBlur.js'), {
+    'react-native': { Platform: { OS: platform }, Animated: require('react-native-web').Animated },
+  });
+  mocks['../../../components/ui/AppButton'] = mocks['../../components/ui/AppButton'];
+  mocks['../../../components/ui/IconButton'] = mocks['../../components/ui/IconButton'];
   const Tasks = load(path.join(root, 'src/pages/Tasks/Tasks.jsx'), mocks).default;
   const clearedParams = [];
-  const navigation = { setParams: params => clearedParams.push(params) };
+  const destinations = [];
+  const navigation = {
+    setParams: params => clearedParams.push(params),
+    navigate: (...args) => destinations.push(args),
+    isFocused: () => focused,
+  };
   let route;
   const screen = () => React.createElement(Tasks, { navigation, route });
   let tree;
@@ -172,7 +185,16 @@ async function mountTasks(t, platform = 'android', {
   t.after(async () => act(async () => tree.unmount()));
   return {
     tree, animations, patternRenders: () => patternRenders, savedSchedule: () => savedData.schedules[0],
-    savedData: () => savedData, updateCount: () => updateCount, clearedParams,
+    savedData: () => savedData, updateCount: () => updateCount, clearedParams, destinations,
+    async routeParams(params) {
+      route = { params };
+      await act(async () => tree.update(screen()));
+    },
+    async restoreFilter(ids) {
+      selectedIds = ids;
+      isPreferencesLoaded = true;
+      await act(async () => tree.update(screen()));
+    },
     async requestTask(createTaskIntent) {
       route = { params: { createTaskIntent } };
       await act(async () => tree.update(screen()));
@@ -198,6 +220,70 @@ async function mountTasks(t, platform = 'android', {
     },
   };
 }
+
+test('iOS task navigation has no material over empty space, including after resizing', async t => {
+  const { tree, listRenders } = await mountTasks(t, 'ios');
+  const list = () => tree.root.findByType('List').props;
+  const edges = () => tree.root.findAllByType('Scrim').map(node => node.props.blurOpacity?.__getValue());
+  const resize = height => act(async () => list().onLayout({ nativeEvent: { layout: { height } } }));
+  await act(async () => list().onContentSizeChange(390, 720));
+  await resize(850);
+  assert.deepEqual(edges(), [0, 0]);
+  await resize(500);
+  assert.deepEqual(edges(), [0, 1]);
+  const before = listRenders();
+  list().onScroll({ nativeEvent: { contentOffset: { y: 220 } } });
+  assert.deepEqual(edges(), [1, 0]);
+  assert.equal(listRenders(), before);
+  await resize(850);
+  assert.deepEqual(edges(), [0, 0]);
+});
+
+test('planning from an empty list opens the selected week directly without a second assistant button', async t => {
+  for (const platform of ['ios', 'android', 'web']) {
+    const { tree, destinations, focus } = await mountTasks(t, platform, {
+      placement: platform === 'web' ? 'sidebar' : 'bottom', assistantEnabled: true,
+      taskCount: 0, otherSchedules: [{ id: 'studio', name: 'Design', tasks: [] }], selectedIds: ['studio'],
+    });
+    const button = platform === 'web'
+      ? tree.root.findByProps({ label: 'План на тиждень' })
+      : tree.root.findAllByType('Button').find(node => node.props.accessibilityLabel === 'План на тиждень');
+    await act(async () => button.props.onPress());
+    assert.deepEqual(destinations, [['SettingsTab', {
+      screen: 'WeeklyPlanner', initial: false, params: { fromTasks: true, scheduleIds: ['studio'] },
+    }]]);
+    await focus(false);
+    button.props.onPress();
+    assert.equal(destinations.length, 1);
+    await focus(true);
+    assert.equal(tree.root.findAllByType('PlanningMenu').length, 0);
+  }
+});
+
+test('the study menu keeps all filtered schedules, excludes AI and closes on blur', async t => {
+  const ids = ['evening', 'studio'];
+  const { tree, destinations, focus } = await mountTasks(t, 'ios', {
+    assistantEnabled: true, isPremium: true, selectedIds: ids, otherSchedules: ids.map(id => ({ id, name: id, tasks: [] })),
+  });
+  const button = tree.root.findAllByType('Button').find(node => node.props.accessibilityLabel === 'Планування та навчання');
+  await act(async () => button.props.onPress());
+  const items = tree.root.findByType('PlanningMenu').props.items;
+  assert.deepEqual(items.map(item => item.key), ['week', 'focus', 'report', 'bulk']);
+  items[0].onPress();
+  assert.deepEqual(destinations[0][1].params, { fromTasks: true, scheduleIds: ids });
+  await focus(false);
+  await focus(true);
+  assert.equal(tree.root.findAllByType('PlanningMenu').length, 0);
+});
+
+test('without the assistant the planning button goes straight to the weekly planner', async t => {
+  const { tree, destinations } = await mountTasks(t);
+  tree.root.findByProps({ accessibilityLabel: 'План на тиждень' }).props.onPress();
+  assert.deepEqual(destinations, [['SettingsTab', {
+    screen: 'WeeklyPlanner', initial: false, params: { fromTasks: true },
+  }]]);
+  assert.equal(tree.root.findAllByType('PlanningMenu').length, 0);
+});
 
 test('a create-task request survives a schedule refresh while the discard prompt is open', async t => {
   const tasks = await mountTasks(t, 'web', { placement: 'sidebar' });
@@ -280,6 +366,49 @@ test('switching tasks or opening a new one respects the current editor leave dec
   assert.ok(tasks.tree.root.findAllByType('Text').some(node => node.props.children === i18n.t('tasks.desktop.quick_add_context', 'uk')));
 });
 
+test('tasks follow the linked subject picture, including existing and completed tasks', async t => {
+  const tasks = await mountTasks(t, 'ios', { taskList: [
+    { id: 'task', subjectId: 'math', text: 'Read' },
+    { id: 'done', completed: true, text: 'Write', lessonRef: { subjectId: 'math', scheduleId: 'schedule', date: '2026-12-30' } },
+  ] });
+  const subjects = picture => [{ id: 'math', name: 'Math', picture, color: '#ffffff', icon: 'math' }];
+  await tasks.refreshSchedules({ subjects: subjects('paperBoat') });
+  const cards = tasks.tree.root.findAllByType('Gradient');
+  assert.equal(cards.length, 2);
+  for (const card of cards) {
+    assert.equal(card.props.fallbackColor, '#092739');
+    const svg = card.findByType('Svg');
+    assert.equal(svg.props.width, '100%');
+    assert.equal(svg.props.height, '100%');
+    assert.ok(svg.findAllByType('Path').length > 0);
+    assert.equal(card.findAllByType('Use').length, 0);
+  }
+  const ids = tasks.tree.root.findAllByType('LinearGradient').map(node => node.props.id);
+  assert.equal(new Set(ids).size, 4);
+  await tasks.refreshSchedules({ subjects: subjects('jellyfish') });
+  assert.equal(tasks.tree.root.findAllByType('Svg').length, 0);
+  assert.equal(cards[0].props.fallbackColor, '#ffffff');
+});
+
+test('all picture packs render on linked task cards with distinct SVG gradients', async t => {
+  const { CLASS_PICTURES } = require('../src/config/classPictures.js');
+  const tasks = await mountTasks(t, 'web', { isPremium: true, taskCount: 1 });
+  for (const { id } of CLASS_PICTURES) {
+    await tasks.refreshSchedules({ subjects: [{ id: 'math', name: 'Math', picture: id }] });
+    const svg = tasks.tree.root.findByType('Svg');
+    const gradients = svg.findAllByType('LinearGradient').map(node => node.props.id);
+    assert.equal(new Set(gradients).size, gradients.length, id);
+    assert.ok(svg.findAllByType('Path').some(node => node.props.d), id);
+  }
+});
+
+test('Orbit pictures replace the icon pattern on Android task cards', async t => {
+  const tasks = await mountTasks(t, 'android', { isPremium: true, taskCount: 1 });
+  await tasks.refreshSchedules({ subjects: [{ id: 'math', name: 'Math', picture: 'jellyfish', icon: 'math' }] });
+  assert.equal(tasks.tree.root.findAllByType('SubjectPattern').length, 0);
+  assert.equal(tasks.tree.root.findAllByType('Svg').length, 1);
+});
+
 test('beside the sidebar task cards look as on a phone: the subject colour and its icon pattern', async t => {
   const tasks = await mountTasks(t, 'web', { placement: 'sidebar' });
   const cards = tasks.tree.root.findAllByType('Gradient');
@@ -340,6 +469,27 @@ test('a task checkbox forwards its own entry to the schedule update', async t =>
   assert.equal(tasks.savedSchedule().tasks[0].completed, true);
   assert.equal(tasks.savedSchedule().tasks[1].completed, undefined);
   assert.equal(tasks.savedSchedule().tasks[2].completed, undefined);
+});
+
+test('a followed schedule marks the owner’s tasks apart from the follower’s own and checks either privately', async t => {
+  const tasks = await mountTasks(t, 'android', {
+    scheduleFields: { liveCode: 'LIVE' + 'F'.repeat(28) },
+    taskList: [
+      { id: 'owner', text: 'Owner task', subjectId: 'math', createdAt: 2, fromLiveOwner: true },
+      { id: 'mine', text: 'My task', subjectId: 'math', createdAt: 1 },
+    ],
+  });
+  const labels = tasks.tree.root.findAllByType('Text').map(node => node.props.children);
+  assert.equal(labels.filter(label => label === 'Від власника').length, 1);
+  assert.equal(labels.filter(label => label === 'Лише для вас').length, 1);
+  const checkbox = label => tasks.tree.root.findAllByType('Pressable')
+    .find(button => button.props.accessibilityRole === 'checkbox' && button.props.accessibilityLabel === `Math: ${label}`);
+  assert.notEqual(checkbox('Owner task').props.disabled, true);
+  await act(async () => checkbox('Owner task').props.onPress({ stopPropagation() {} }));
+  assert.deepEqual(tasks.savedSchedule().completedOwnerTasks.map(entry => entry.id), ['owner']);
+  assert.equal(tasks.savedSchedule().tasks.find(task => task.id === 'owner').completed, undefined, 'the owner’s task itself is unchanged');
+  await act(async () => checkbox('My task').props.onPress({ stopPropagation() {} }));
+  assert.equal(tasks.savedSchedule().tasks.find(task => task.id === 'mine').completed, true);
 });
 
 const flattenStyle = style => Object.assign({}, ...[style].flat(Infinity).filter(Boolean));
@@ -551,12 +701,27 @@ test('Android tasks use the shared cached image pattern without mounting SVG dec
   assert.equal(tasks.tree.root.findByType('Editor').props.task.id, 'task-0');
 });
 
-test('side navigation replaces the corner add button with the quick-add field and a filter popover', async t => {
+test('a task requested from the bar waits for the saved filter and opens only once', async t => {
+  const phone = await mountTasks(t, 'ios', {
+    isPreferencesLoaded: false, otherSchedules: [{ id: 'studio', name: 'Design', tasks: [] }],
+  });
+  await phone.routeParams({ createRequest: 123 });
+  assert.equal(phone.tree.root.findAllByType('Editor').length, 0);
+  assert.deepEqual(phone.clearedParams, []);
+  await phone.restoreFilter(['studio']);
+  assert.equal(phone.tree.root.findByType('Editor').props.sourceSchedule.id, 'studio');
+  await phone.refreshSchedules();
+  assert.deepEqual(phone.clearedParams, [{ createRequest: undefined }]);
+});
+
+test('phones create tasks from the bottom bar and side navigation uses quick add and a filter popover', async t => {
   const flatten = style => Object.assign({}, ...[style].flat(Infinity).filter(Boolean));
   const addButtons = tree => tree.root.findAllByType('Button').filter(button => button.props.accessibilityLabel === 'Додати завдання');
   const phone = await mountTasks(t, 'web');
-  assert.equal(addButtons(phone.tree).length, 1);
-  assert.equal(flatten(addButtons(phone.tree)[0].props.style).position, 'absolute');
+  assert.equal(addButtons(phone.tree).length, 0, 'no second plus above the bottom bar');
+  await phone.routeParams({ createRequest: 123 });
+  assert.deepEqual(phone.clearedParams, [{ createRequest: undefined }]);
+  assert.equal(phone.tree.root.findByType('Editor').props.sourceSchedule.id, 'schedule');
   assert.equal(phone.tree.root.findByType('Filter').props.presentation, 'sheet');
 
   const single = await mountTasks(t, 'web', { placement: 'sidebar' });
@@ -916,4 +1081,36 @@ test('active view options keep their count inside the phone filter button on eve
     assert.equal(button.findAll(node => flattenStyle(node.props.style).position === 'absolute').length, 0,
       `${platform}: nothing hangs off the button`);
   }
+});
+
+test('Premium exposes the focus timer, report and bulk editing with the assistant disabled', async t => {
+  const { tree } = await mountTasks(t, 'ios', { isPremium: true, assistantEnabled: false });
+  const button = tree.root.findAllByType('Button').find(node => node.props.accessibilityLabel === 'Планування та навчання');
+  await act(async () => button.props.onPress());
+  const menu = tree.root.findByType('PlanningMenu').props;
+  assert.deepEqual(menu.items.map(item => item.key), ['week', 'focus', 'report', 'bulk']);
+});
+
+test('study links open the selected tool only for Premium, and timer notification links still work', async t => {
+  const free = await mountTasks(t, 'ios');
+  await free.routeParams({ study: 'report' });
+  assert.equal(free.tree.root.findAllByType('StudySheet').length, 0);
+  const paid = await mountTasks(t, 'ios', { isPremium: true });
+  await paid.routeParams({ study: 'unknown' });
+  assert.equal(paid.tree.root.findAllByType('StudySheet').length, 0);
+  for (const params of [{ study: 'report' }, { study: 'bulk' }, { focus: '1' }]) {
+    await paid.routeParams(params);
+    assert.equal(paid.tree.root.findByType('StudySheet').props.page, params.study || 'focus');
+    assert.deepEqual(paid.clearedParams.at(-1), { study: undefined, focus: undefined });
+  }
+});
+
+test('the deadline warning advances to overdue without a task edit', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: new Date(2026, 11, 16, 8, 59).getTime() });
+  const task = { id: 'task', text: 'Read', lessonRef: { scheduleId: 'schedule', date: '2026-12-16', start: '09:00' } };
+  const { tree } = await mountTasks(t, 'ios', { isPremium: true, taskList: [task] });
+  const labels = () => tree.root.findAllByType('Text').map(node => node.props.children);
+  assert.ok(labels().includes('До дедлайну менш як доба'));
+  await act(async () => t.mock.timers.tick(60010));
+  assert.ok(labels().includes('Прострочено'));
 });

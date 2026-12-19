@@ -96,3 +96,38 @@ test('themes.getColors caches frozen palettes by mode and accent and guards inva
     assert.equal(themes.getColors('dark', hex).accentColor, hex);
   }
 });
+
+test('custom Premium palettes keep text readable and separate tint from accent', () => {
+  for (const mode of ['light', 'dark', 'oled']) {
+    const palette = themes.getColors(mode, '#125A80#FEC202');
+    assert.equal(palette.accentColor, '#125A80');
+    assert.notEqual(palette.backgroundColor, themes.getColors(mode, '#125A80').backgroundColor);
+    for (const color of ['accentTextColor', 'textColor', 'textColor2', 'dangerColor']) {
+      for (const bg of ['backgroundColor', 'backgroundColor2', 'backgroundColor3']) {
+        assert.ok(require('tinycolor2').readability(palette[color], palette[bg]) >= 4.5, mode + '/' + color + '/' + bg);
+      }
+    }
+  }
+});
+
+test('studio themes keep independent button colors, corners and readable text on user-picked surfaces', () => {
+  const { isCustomPalette, resolveSessionTheme } = require('../src/config/themes.js');
+  const custom = { accent: '#333333', button: '#ffe54f', background: '#000000', surface: '#ffffff', radius: 20 };
+  assert.equal(isCustomPalette({ ...custom, radius: 10000 }), false);
+  assert.equal(isCustomPalette({ ...custom, background: 'red' }), false);
+  const standard = ['light', 'blue'];
+  for (const mode of MODES) {
+    const chosen = [mode, custom];
+    assert.equal(resolveSessionTheme(chosen, standard, true, null), chosen);
+    assert.equal(resolveSessionTheme(chosen, ['dark', 'pine'], false, standard), standard);
+    const colors = themes.getColors(...chosen);
+    assert.equal(colors.buttonColor, custom.button);
+    assert.equal(colors.radius, 20);
+    assert.ok(tinycolor.readability(colors.textOnButton, colors.buttonColor) >= 4.5);
+    for (const color of ['accentTextColor', 'textColor', 'textColor2', 'textColor3', 'dangerColor']) {
+      for (const bg of ['backgroundColor', 'backgroundColor2', 'backgroundColor3', 'backgroundColor4']) {
+        assert.ok(tinycolor.readability(colors[color], colors[bg]) >= 4.5, mode + '/' + color + '/' + bg);
+      }
+    }
+  }
+});

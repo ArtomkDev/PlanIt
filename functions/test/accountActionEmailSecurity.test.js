@@ -4,7 +4,11 @@ import fs from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
 import * as accountEmailConfig from '../src/accountEmailConfig.js';
-import { getClientIp, guardAccountRequest, hasValidSessionTime } from '../src/httpUtils.js';
+import { accountRef, getOrCreateAccountAccess, ownerRef } from '../src/accountAccess.js';
+import * as premium from '../src/premium.js';
+import { handleOwnerAccess, isOwnerSignIn, ownerStage } from '../src/ownerAccess.js';
+import ownerApps from '../src/ownerApps.cjs';
+import { getClientIp, guardAccountRequest, hasValidSessionTime, MAX_FIREBASE_REAUTH_AGE_SECONDS } from '../src/httpUtils.js';
 
 import {
   createAccountActionEmailContent,
@@ -31,6 +35,8 @@ const loadHandlers = ({
   authAgeSeconds = 0,
   tokenClaims = {},
   invalidToken = false,
+  billingEnv = {},
+  syncSubscription = premium.syncSubscription,
   actionLink = firebaseActionLink,
 } = {}) => {
   const mail = [];
@@ -38,9 +44,11 @@ const loadHandlers = ({
   const lookups = [];
   const limits = new Map();
   const revoked = [];
+  const tokenChecks = [];
   let now = Date.now();
   const firebaseAuth = {
-    verifyIdToken: async () => {
+    verifyIdToken: async (token, checkRevoked) => {
+      tokenChecks.push({ token, checkRevoked });
       if (invalidToken) throw new Error('Invalid token');
       return { uid: defaultUser.uid, auth_time: Math.floor(now / 1000) - authAgeSeconds, ...tokenClaims };
     },
@@ -80,18 +88,22 @@ const loadHandlers = ({
   const context = vm.createContext({
     URL,
     Date: { now: () => now },
-    process: { env: { GCLOUD_PROJECT: 'planit-hub' } },
+    process: { env: { GCLOUD_PROJECT: 'planit-hub', ...billingEnv } },
     website: { WEB_APP_URL: 'https://app.planitflow.com' },
     console: { error: () => {} },
     createHash,
     getClientIp,
     guardAccountRequest,
-    hasValidSessionTime,
+    ...premium, syncSubscription, accountRef, getOrCreateAccountAccess, ownerRef, isOwnerSignIn, ownerStage,
+    handleOwnerAccess: (request, response, options) => handleOwnerAccess(request, response, {
+      ...options, apps: ownerApps['planit-hub'],
+      verifyApp: async token => ({ appId: ownerApps['planit-hub'].web, alreadyConsumed: token !== 'fresh' }),
+    }),
+    hasValidSessionTime, MAX_FIREBASE_REAUTH_AGE_SECONDS,
     Timestamp: { fromMillis: (millis) => millis },
     FieldValue: { serverTimestamp: () => now },
-    widgetSyncHandler: () => {},
+    liveOperation: async (_db, uid, _body, profile) => ({ uid, ...profile }),
     iosWidgetCloudHandler: () => {},
-    iosWidgetPushHandler: () => {},
     accountDeletionHandler: () => {},
     restoreCredentialsHandler: () => {},
     createAccountActionEmailContent,
@@ -109,13 +121,16 @@ const loadHandlers = ({
         get: async (reference) => reference.path ? {
           docs: [...limits].filter(([key]) => key.startsWith(reference.path + '/'))
             .map(([ref, record]) => ({ ref, data: () => ({ [reference.field]: record[reference.field] }) })),
-        } : { data: () => limits.get(reference.key || reference) },
+        } : { exists: limits.has(reference.key || reference), data: () => limits.get(reference.key || reference) },
+        create: (reference, value) => limits.set(reference.key, value),
+        update: (reference, value) => Object.assign(limits.get(reference.key), value),
         set: (reference, value) => limits.set(reference.key || reference, value),
       }),
     }),
     defineSecret: () => ({ value: () => 'abcdefghijklmnop' }),
     defineString: () => ({ value: () => '' }),
     onRequest: (_options, handler) => handler,
+    onSchedule: (_options, handler) => handler,
     createRemoteJWKSet: () => ({}),
     nodemailer: {
       createTransport: () => ({
@@ -128,8 +143,9 @@ const loadHandlers = ({
   });
   const executable = source
     .replace(/^import[\s\S]*?from ['"][^'"]+['"];\r?\n/gm, '')
+    .replace(/^export \{.*\} from .*;$/gm, '')
     .replace(/^export /gm, '');
-  vm.runInContext(executable + '\nglobalThis.handlers = { sendAddPasswordEmail, sendPasswordResetEmail, sendAccountVerificationEmail, sendEmailChangeEmail, revokeAccountSessions };', context);
+  vm.runInContext(executable + '\nglobalThis.handlers = { liveSchedules, sendAddPasswordEmail, sendPasswordResetEmail, sendAccountVerificationEmail, sendEmailChangeEmail, revokeAccountSessions, getAccountPublicId, manageAccountAccess, premiumAccess };', context);
 
   const invoke = async (name, {
     body = name === 'revokeAccountSessions' ? undefined : { email: defaultUser.email, locale: 'uk' },
@@ -138,7 +154,7 @@ const loadHandlers = ({
     headers = {},
     authorization,
   } = {}) => {
-    const result = { status: null, body: null, headers: {} };
+    const result = { status: 200, body: null, headers: {} };
     const response = {
       set: (key, value) => { result.headers[key] = value; },
       status: (status) => { result.status = status; return response; },
@@ -148,13 +164,95 @@ const loadHandlers = ({
     await context.handlers[name]({
       method, body, ip, rawBody: Buffer.from(JSON.stringify(body) ?? ''),
       headers: { 'content-type': 'application/json; charset=utf-8', ...headers },
-      get: () => authorization,
+      get: name => name === 'Authorization' ? authorization : headers[name.toLowerCase()],
     }, response);
     return result;
   };
 
-  return { invoke, mail, generatedLinks, lookups, limits, revoked, advanceTime: (ms) => { now += ms; } };
+  return { invoke, mail, generatedLinks, lookups, limits, revoked, tokenChecks, serverTime: now, advanceTime: (ms) => { now += ms; } };
 };
+
+test('live schedule reads, follows and moderation use only verified, unrevoked token identities', async () => {
+  const claims = { email_verified: true, name: 'Reader', picture: 'https://example.com/reader.jpg' };
+  const signed = loadHandlers({ tokenClaims: claims });
+  const invalid = loadHandlers({ invalidToken: true });
+  const unverified = loadHandlers({ tokenClaims: { email_verified: false } });
+  for (const action of ['read', 'follow', 'request', 'policy', 'approve', 'block']) {
+    const body = { action, uid: 'owner', displayName: 'Forged', photoURL: 'https://example.com/forged.jpg', email_verified: true };
+    const options = { body, authorization: 'Bearer valid-token' };
+    assert.equal((await signed.invoke('liveSchedules', { body })).status, 401);
+    assert.equal((await invalid.invoke('liveSchedules', options)).status, 401);
+    assert.equal((await unverified.invoke('liveSchedules', options)).status, 403);
+    const result = await signed.invoke('liveSchedules', options);
+    assert.deepEqual(result.body, { uid: defaultUser.uid, name: 'Reader' });
+    assert.equal(result.headers['Cache-Control'], 'no-store');
+    assert.equal(signed.tokenChecks.at(-1).checkRevoked, true);
+  }
+});
+
+test('the owner HTTP handler requires a recent, non-revoked login and a fresh App Check token', async () => {
+  const tokenClaims = { email_verified: true, firebase: { sign_in_provider: 'apple.com' } };
+  const headers = { origin: 'https://app.planitflow.com', 'x-firebase-appcheck': 'fresh' };
+  const options = { body: { action: 'unlock' }, authorization: 'Bearer valid-token', headers };
+  const invoke = (app, overrides) => app.invoke('manageAccountAccess', { ...options, ...overrides });
+  for (const properties of [{ invalidToken: true }, { authAgeSeconds: 301 }]) {
+    const app = loadHandlers({ tokenClaims, ...properties });
+    const result = await invoke(app);
+    assert.equal(result.status, 401);
+    assert.deepEqual(result.body, { error: 'recent_sign_in' });
+    assert.equal(result.headers['Cache-Control'], 'no-store');
+    assert.deepEqual(app.tokenChecks, [{ token: 'valid-token', checkRevoked: true }]);
+  }
+  const app = loadHandlers({ tokenClaims });
+  assert.equal((await invoke(app, { authorization: undefined })).status, 401);
+  assert.equal((await invoke(app, { method: 'GET' })).status, 405);
+  assert.equal((await invoke(app, { body: { payload: 'a'.repeat(32768) } })).status, 413);
+  assert.equal((await invoke(app, { headers: { ...headers, 'content-type': 'text/plain' } })).status, 415);
+  const uid = defaultUser.uid;
+  const publicId = 'AAAA-2222';
+  app.limits.set('_internalAccounts/' + uid, { publicId });
+  app.limits.set('_internalPublicIds/' + publicId, { uid });
+  app.limits.set('_internalAdministration/owner', { uid, publicId, stage: 'active', key: { id: 'a2V5' } });
+  assert.equal((await invoke(app, { headers: { ...headers, 'x-firebase-appcheck': 'used' } })).status, 403);
+  const result = await invoke(app);
+  assert.equal(result.body.options.userVerification, 'required');
+  assert.equal(result.body.options.rpId, 'app.planitflow.com');
+  assert.equal(result.headers['Cache-Control'], 'no-store');
+});
+
+test('only the verified owner can get a stable public ID and no lookup or entitlement fields are accepted', async () => {
+  const { invoke, limits, serverTime } = loadHandlers({ tokenClaims: { email_verified: true } });
+  const options = { body: {}, authorization: 'Bearer valid-token' };
+  assert.equal((await invoke('getAccountPublicId', { body: {} })).status, 401);
+  assert.equal((await loadHandlers().invoke('getAccountPublicId', options)).status, 403);
+  for (const body of [{ uid: 'other' }, { publicId: 'AAAA-BBBB' }, { unlimitedRecognition: true }]) {
+    assert.equal((await invoke('getAccountPublicId', { ...options, body })).status, 400);
+  }
+  assert.equal(limits.size, 0);
+  const response = await invoke('getAccountPublicId', options);
+  assert.equal(response.status, 200);
+  assert.deepEqual(response.body, { publicId: response.body.publicId, accessRevision: 0, serverTime });
+  assert.match(response.body.publicId, /^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/);
+  assert.deepEqual((await invoke('getAccountPublicId', options)).body, response.body);
+  const profile = limits.get('_internalAccounts/' + defaultUser.uid);
+  profile.entitlements = { manualPremiumUntil: 'lifetime', unlimitedRecognition: true };
+  profile.accessHistory = [{ action: 'grant' }];
+  assert.deepEqual((await invoke('getAccountPublicId', options)).body, { ...response.body, premiumUntil: 'lifetime' });
+  profile.entitlements.manualPremiumUntil = Date.now() - 1;
+  assert.deepEqual((await invoke('getAccountPublicId', options)).body, { ...response.body, premiumEnded: true });
+  assert.equal(limits.get('_internalPublicIds/' + response.body.publicId).uid, defaultUser.uid);
+  limits.set('deleted_accounts/' + defaultUser.uid, { serverManaged: true });
+  assert.equal((await invoke('getAccountPublicId', options)).status, 401);
+});
+
+test('membership responses reject client-provided access fields', async () => {
+  const { invoke, limits } = loadHandlers({ tokenClaims: { email_verified: true } });
+  for (const body of [{ accessRevision: 7 }, { premiumUntil: 'lifetime' }, { serverTime: Date.now() }]) {
+    const result = await invoke('getAccountPublicId', { authorization: 'Bearer valid-token', body });
+    assert.equal(result.status, 400);
+  }
+  assert.equal(limits.size, 0);
+});
 
 test('add-password mail requires authentication, a verified email, and no password provider', async () => {
   const unauthenticated = loadHandlers();
@@ -523,4 +621,107 @@ test('restored custom-token sessions are rejected by sensitive account endpoints
   assert.equal(result.status, 401);
   assert.equal(result.body.error, 'recent_reauthentication_required');
   assert.equal(app.mail.length, 0);
+});
+
+test('account settings only expose the enrollment state to the mapped owner and never include key material', async () => {
+  const tokenClaims = { email_verified: true, firebase: { sign_in_provider: 'password' } };
+  const { invoke, limits, serverTime } = loadHandlers({ tokenClaims });
+  const read = async () => (await invoke('getAccountPublicId', { body: {}, authorization: 'Bearer valid-token' })).body;
+  const { publicId } = await read();
+  const expected = { publicId, accessRevision: 0, serverTime };
+  const owner = { uid: 'another', publicId, stage: 'active', key: { publicKey: 'private metadata' } };
+  limits.set('_internalAdministration/owner', owner);
+  assert.deepEqual(await read(), expected);
+  owner.uid = defaultUser.uid;
+  assert.deepEqual(await read(), { ...expected, administration: 'active' });
+  for (const provider of ['anonymous', undefined]) {
+    tokenClaims.firebase.sign_in_provider = provider;
+    assert.deepEqual(await read(), expected);
+  }
+  tokenClaims.firebase.sign_in_provider = 'custom';
+  assert.deepEqual(await read(), { error: 'invalid_firebase_token' });
+  tokenClaims.restoreAuthTime = Math.floor(Date.now() / 1000);
+  assert.deepEqual(await read(), expected);
+  delete tokenClaims.restoreAuthTime;
+  tokenClaims.firebase.sign_in_provider = 'google.com';
+  const restrictedUntil = Date.now() + 60_000;
+  limits.set('account_security/' + defaultUser.uid, { restrictedUntil, accessRevision: 7 });
+  assert.deepEqual(await read(), { ...expected, accessRevision: 7, restrictedUntil });
+  limits.delete('account_security/' + defaultUser.uid);
+  assert.deepEqual(await read(), { ...expected, administration: 'active' });
+  owner.publicId = 'wrong';
+  assert.deepEqual(await read(), expected);
+});
+
+test('web-only billing authenticates the owner and refuses client identities, prices, and mobile checkout', async () => {
+  const price = 'pri_01hv8y5ehszzq0yv20ttx3166y';
+  const billingEnv = { PLANIT_WEB_BILLING_ENABLED: 'true', PLANIT_PADDLE_PRICE_IDS: price };
+  const auth = { authorization: 'Bearer valid-token' };
+  const { invoke, limits } = loadHandlers({ billingEnv, tokenClaims: { email_verified: true } });
+  const call = body => invoke('premiumAccess', { ...auth, body });
+  assert.equal((await invoke('premiumAccess', { body: { action: 'prepareWeb' } })).status, 401);
+  assert.equal((await loadHandlers({ billingEnv }).invoke('premiumAccess', { ...auth, body: { action: 'prepareWeb' } })).status, 403);
+  const account = (await invoke('getAccountPublicId', { ...auth, body: {} })).body;
+  assert.equal(account.webPriceId, price);
+  assert.equal(account.webBillingAvailable, true);
+  assert.equal(account.billingAvailable, undefined);
+  assert.equal((await call({ action: 'prepare' })).status, 503);
+  assert.equal((await call({ action: 'manageWeb', billingId: 'someone-else' })).status, 400);
+  assert.equal((await call({ action: 'checkoutWeb', id: 'pri_01j7zbyqs3vah3aafp4jf62qaw' })).status, 503);
+  assert.equal((await call({ action: 'checkoutWeb', id: price, amount: 1 })).status, 400);
+  assert.equal((await call({ action: 'closeWeb', id: 'wrong' })).status, 400);
+  const response = await call({ action: 'prepareWeb' });
+  assert.equal(response.headers['Cache-Control'], 'no-store');
+  assert.equal(response.body.priceId, price);
+  assert.equal(response.body.billingId, limits.get('_internalAccounts/' + defaultUser.uid).billingId);
+  assert.notEqual(response.body.billingId, account.publicId);
+  limits.set('account_security/' + defaultUser.uid, { restrictedUntil: Date.now() + 60000 });
+  assert.equal((await call({ action: 'prepareWeb' })).status, 503);
+});
+
+test('store checkout checks the current subscriber and shares a reservation across Apple, Google and Paddle', async () => {
+  const price = 'pri_01hv8y5ehszzq0yv20ttx3166y';
+  const billingEnv = { PLANIT_BILLING_ENABLED: 'true', PLANIT_APP_STORE_PRODUCT_IDS: 'premium.monthly',
+    PLANIT_PLAY_STORE_PRODUCT_IDS: 'premium:monthly', PLANIT_WEB_BILLING_ENABLED: 'true', PLANIT_PADDLE_PRICE_IDS: price };
+  let subscribed = false;
+  const { invoke, limits } = loadHandlers({ billingEnv, tokenClaims: { email_verified: true },
+    syncSubscription: async (db, ref, id, options) => {
+      assert.deepEqual(options.nativeProducts.play_store, ['premium:monthly']);
+      assert.equal(id, limits.get('_internalAccounts/' + defaultUser.uid).billingId);
+      return subscribed;
+    } });
+  const auth = { authorization: 'Bearer valid-token' };
+  const call = body => invoke('premiumAccess', { ...auth, body });
+  const profile = await invoke('getAccountPublicId', { ...auth, body: {} });
+  assert.equal(profile.body.storeProducts.app_store, 'premium.monthly');
+  const prepared = await call({ action: 'prepare' });
+  assert.equal(prepared.body.storeProducts.play_store, 'premium:monthly');
+  const play = { action: 'checkoutNative', id: 'play_store' };
+  const apple = { action: 'checkoutNative', id: 'app_store' };
+  assert.equal((await call({ ...play, billingId: 'someone-else' })).status, 400);
+  assert.equal((await call({ ...play, id: 'arbitrary_sku' })).status, 400);
+  const first = await call(play);
+  assert.equal(first.body.productId, 'premium:monthly');
+  assert.equal(first.body.billingId, prepared.body.billingId);
+  assert.equal((await call(apple)).body.pending, true);
+  assert.equal((await call({ action: 'checkoutWeb', id: price })).body.pending, true);
+  assert.equal((await call({ action: 'closeNative', id: first.body.checkoutId })).body.ok, true);
+  assert.equal((await call(apple)).body.productId, 'premium.monthly');
+  subscribed = true;
+  assert.equal((await call(play)).body.active, true);
+  limits.set('account_security/' + defaultUser.uid, { restrictedUntil: Date.now() + 60000 });
+  assert.equal((await call(apple)).status, 503);
+});
+
+test('a disabled mobile store never creates a subscription or accepts another store as a fallback', async () => {
+  const auth = { authorization: 'Bearer valid-token' };
+  for (const enabled of [true, false]) {
+    const billingEnv = { PLANIT_APP_STORE_PRODUCT_IDS: 'monthly', PLANIT_BILLING_ENABLED: String(enabled) };
+    const { invoke } = loadHandlers({ billingEnv, tokenClaims: { email_verified: true } });
+    const call = body => invoke('premiumAccess', { ...auth, body });
+    await invoke('getAccountPublicId', { ...auth, body: {} });
+    assert.equal((await call({ action: 'prepare' })).body.storeProducts.app_store, enabled ? 'monthly' : null);
+    assert.equal((await call({ action: 'checkoutNative', id: 'play_store' })).status, 503);
+    if (!enabled) assert.equal((await call({ action: 'checkoutNative', id: 'app_store' })).status, 503);
+  }
 });

@@ -178,19 +178,87 @@ test('AppGlass selects native GlassView, iOS BlurView, or solid View according t
   assert.ok(tinycolor.readability(darkColors.accentTextColor, controlTokens.solidBackground) >= 4.5);
 });
 
-test('EdgeGradientScrim renders seamless multi-stop gradients on iOS only', async (t) => {
-  const loadScrim = (os, reduced = false) => loadStrict('src/components/ui/EdgeGradientScrim.jsx', {
+function swiftUI(expoUI, components, modifiers) {
+  return loadStrict('src/utils/swiftUI.ios.js', {
+    expo: { requireOptionalNativeModule: name => name === 'ExpoUI' ? expoUI : null },
+    '@expo/ui/swift-ui': components,
+    '@expo/ui/swift-ui/modifiers': modifiers,
+  });
+}
+
+function rasterize(svgInstance) {
+  const { Resvg } = require('@resvg/resvg-js');
+  const { renderToStaticMarkup } = require('react-dom/server');
+  const { width } = svgInstance.props;
+  const svg = React.createElement('svg', { xmlns: 'http://www.w3.org/2000/svg', ...svgInstance.props, style: undefined });
+  const { pixels } = new Resvg(renderToStaticMarkup(svg)).render();
+  return (x, y) => pixels.slice(4 * (y * width + x), 4 * (y * width + x) + 4);
+}
+
+// Draws the SwiftUI blur mask the scrim builds and reads back the alpha that luminanceToAlpha produces.
+function rasterizeBlurMask(root, width, height) {
+  const { Resvg } = require('@resvg/resvg-js');
+  const stack = root.findByType('MaskContent').findByType('ZStack');
+  assert.equal(stack.props.alignment, 'topLeading');
+  assert.deepEqual(stack.props.modifiers, ['luminanceToAlpha']);
+  const { colors, startPoint, endPoint } = stack.findByType('Rectangle').props.modifiers[0];
+  const stops = colors.map((color, i) => `<stop offset="${i / (colors.length - 1)}" stop-color="${color}"/>`).join('');
+  const holes = stack.findAllByType('RoundedRectangle').map(node => {
+    const [fill, { frame }, { offset }] = node.props.modifiers;
+    assert.equal(fill, '#000000');
+    return `<rect x="${offset.x}" y="${offset.y}" width="${frame.width}" height="${frame.height}"
+      rx="${node.props.cornerRadius}" fill="#000"/>`;
+  }).join('');
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">
+    <defs><linearGradient id="ramp" gradientUnits="userSpaceOnUse" x1="0" x2="0"
+      y1="${startPoint.y * height}" y2="${endPoint.y * height}">${stops}</linearGradient></defs>
+    <rect width="${width}" height="${height}" fill="url(#ramp)"/>${holes}</svg>`;
+  const { pixels } = new Resvg(svg).render();
+  return (x, y) => pixels[4 * (y * width + x)];
+}
+
+const studyBackgroundContext = loadStrict('src/context/StudyBackgroundContext.js', { react: React });
+
+function loadScrim(os, reduced = false, expoUI = {}, edgeBlur = null) {
+  const Mask = Object.assign(({ children }) => React.createElement('Mask', null, children), { Content: 'MaskContent' });
+  return loadStrict('src/components/ui/EdgeGradientScrim.jsx', {
     react: React,
+    '../../utils/swiftUI': swiftUI(expoUI, {
+      Host: 'Host', Mask, Rectangle: 'Rectangle', RoundedRectangle: 'RoundedRectangle', ZStack: 'ZStack',
+    }, {
+      foregroundStyle: style => style, overlay: ({ color }) => ({ overlay: color }),
+      frame: frame => ({ frame }), offset: offset => ({ offset }), luminanceToAlpha: () => 'luminanceToAlpha',
+    }),
     '../../hooks/useReduceTransparencyPreference': { __esModule: true, default: () => reduced },
+    '../../context/StudyBackgroundContext': studyBackgroundContext,
+    expo: {
+      requireOptionalNativeModule: name => name === 'PlanItEdgeBlur' ? edgeBlur : null,
+      requireNativeView: name => {
+        assert.equal(name, 'PlanItEdgeBlur');
+        return 'EdgeBlurView';
+      },
+    },
     'react-native': {
       Platform: { OS: os },
+      Animated: { View: 'AnimatedView' },
       StyleSheet: { create: (v) => v, absoluteFill: { position: 'absolute' } },
       View: 'View',
     },
     'expo-linear-gradient': { LinearGradient: 'LinearGradient' },
+    'react-native-svg': {
+      __esModule: true, default: 'svg', Defs: 'defs', LinearGradient: 'linearGradient', Path: 'path', Stop: 'stop',
+      Mask: 'mask', Rect: 'rect', Use: 'use',
+    },
+    '../../navigation/navigationMetrics': loadStrict('src/navigation/navigationMetrics.js', {
+      'react-native': { Platform: { OS: os, Version: '26.0' } },
+      'expo-constants': { __esModule: true, default: {}, ExecutionEnvironment: { StoreClient: 'storeClient' } },
+      expo: { requireOptionalNativeModule: () => null },
+    }),
     '../../utils/gradientColors': gradientColors,
   });
+}
 
+test('EdgeGradientScrim renders seamless multi-stop gradients on iOS only', async (t) => {
   const iosScrim = loadScrim('ios');
   const headerStops = iosScrim.getEdgeScrimStops('#121214', 'top', 'header');
   const bottomStops = iosScrim.getEdgeScrimStops('#121214', 'bottom', 'medium');
@@ -229,6 +297,242 @@ test('EdgeGradientScrim renders seamless multi-stop gradients on iOS only', asyn
   });
   t.after(async () => act(async () => androidTree.unmount()));
   assert.equal(androidTree.toJSON(), null);
+});
+
+test('navigation blur fades inward on both edges and preserves plain gradients when unavailable', async t => {
+  let tree;
+  const render = async (component, edge, color, blur = true) => {
+    const element = React.createElement(component, {
+      edge, color, blurOpacity: blur ? 0.5 : undefined, iosOnly: false,
+      intensity: edge === 'top' ? 'header' : 'subtle', height: edge === 'top' ? 188 : 116,
+    });
+    await act(async () => {
+      if (tree) tree.update(element);
+      else tree = create(element);
+    });
+  };
+  t.after(async () => act(async () => tree.unmount()));
+  const ios = loadScrim('ios').default;
+  for (const [side, start, color, scheme] of [
+    ['top', 0, '#121214', 'dark'], ['bottom', 1, '#121214', 'dark'],
+    ['bottom', 1, '#000000', 'dark'], ['bottom', 1, '#fff', 'light'],
+  ]) {
+    await render(ios, side, color);
+    const host = tree.root.findByType('Host');
+    assert.equal(host.props.pointerEvents, 'none');
+    assert.equal(host.props.colorScheme, scheme);
+    const { height, opacity } = tree.root.findByType('AnimatedView').props.style.at(-1);
+    assert.equal(opacity, 0.5);
+    assert.equal(height, side === 'top' ? 152 : 110);
+    assert.equal(tree.root.findByType('LinearGradient').props.style.opacity, undefined);
+    const [[surface, tint], [mask]] = host.findAllByType('Rectangle').map(node => node.props.modifiers);
+    assert.deepEqual(surface, { type: 'material', material: 'ultraThin' });
+    if (scheme === 'light') assert.equal(tint, undefined);
+    else {
+      const correction = tinycolor(tint.overlay);
+      assert.equal(correction.toHexString(), '#000000');
+      const channel = tinycolor(color).toRgb().g;
+      const corrected = (channel + 22) * (1 - correction.getAlpha());
+      assert.ok(Math.abs(corrected - channel) < (channel ? 1 : 3));
+    }
+    assert.equal(mask.type, 'linearGradient');
+    assert.equal(Math.round(Math.abs(mask.startPoint.y - mask.endPoint.y) * height), 32);
+    assert.equal(mask.endPoint.y, 1 - start);
+    const alpha = mask.colors.map(value => tinycolor(value).getAlpha());
+    assert.equal(alpha[0], 1);
+    assert.equal(alpha.at(-1), 0);
+    assert.ok(alpha.every((value, i) => i === 0 || value <= alpha[i - 1]));
+  }
+  for (const [component, enabled] of [
+    [ios, false], [loadScrim('ios', true).default, true], [loadScrim('ios', false, null).default, true],
+    [loadScrim('android').default, true], [loadScrim('web').default, true],
+  ]) {
+    await render(component, 'top', '#121214', enabled);
+    assert.equal(tree.root.findAllByType('Host').length, 0);
+    assert.equal(tree.root.findAllByType('LinearGradient').length, 1);
+  }
+});
+
+test('over a background photo the edges blur the photo instead of painting it with the theme colour', async t => {
+  let tree;
+  const render = async (component, overPhoto, props) => {
+    const element = React.createElement(studyBackgroundContext.StudyBackgroundContext.Provider, { value: overPhoto },
+      React.createElement(component, { color: '#121214', blurOpacity: 1, ...props }));
+    await act(async () => {
+      if (tree) tree.update(element);
+      else tree = create(element);
+    });
+    const view = tree.root.findAllByType('View')[0];
+    if (view.props.onLayout) await act(async () => view.props.onLayout({ nativeEvent: { layout: { width: 428 } } }));
+  };
+  t.after(async () => act(async () => tree.unmount()));
+  const header = { edge: 'top', height: 150, intensity: 'header' };
+  const bottom = {
+    edge: 'bottom', height: 116, intensity: 'subtle',
+    navigation: { settings: { navigationStyle: 'liquidGlass' }, bottomInset: 34 },
+  };
+  const paint = () => tree.root.findAll(node => node.type === 'LinearGradient' || node.type === 'svg');
+  const topAlpha = () => tinycolor(tree.root.findByType('LinearGradient').props.colors[0]).getAlpha();
+  const materialTint = () => tree.root.findAllByType('Rectangle')[0].props.modifiers[1];
+  const ios = loadScrim('ios').default;
+  await render(ios, false, header);
+  assert.equal(topAlpha(), 1);
+  assert.ok(materialTint(), 'over the plain background the material is matched to the theme colour');
+  await render(ios, true, header);
+  assert.deepEqual(paint(), [], 'no theme colour over the photo under the status bar');
+  assert.equal(materialTint(), undefined, 'the glass blurs the photo in its own colours');
+  await render(ios, false, bottom);
+  assert.equal(paint().length, 1, 'over the plain background the content fades into the theme colour');
+  await render(ios, true, bottom);
+  assert.deepEqual(paint(), [], 'no theme colour over the photo around the tabs');
+  assert.ok(tree.root.findByType('ZStack'), 'the content still blurs outside the glass');
+  await render(ios, true, { ...header, blurOpacity: undefined });
+  assert.equal(topAlpha(), 0.45, 'without a blur a light tint keeps the edge legible');
+  await render(loadScrim('ios', true).default, true, header);
+  assert.equal(topAlpha(), 1, 'Reduce Transparency keeps the solid header');
+});
+
+test('the lower blur starts at the controls’ midpoint and cuts out each glass surface', async t => {
+  const Scrim = loadScrim('ios').default;
+  let tree;
+  t.after(async () => act(async () => tree.unmount()));
+  async function render(width, height, options = {}) {
+    const navigation = { settings: { navigationStyle: 'liquidGlass' }, bottomInset: 34, ...options };
+    const element = React.createElement(Scrim, { height, navigation, color: '#121214', intensity: 'subtle', blurOpacity: 1 });
+    await act(async () => { if (tree) tree.update(element); else tree = create(element); });
+    await act(async () => tree.root.findByType('View').props.onLayout({ nativeEvent: { layout: { width } } }));
+    const [tint, host] = tree.root.findByType('AnimatedView').children;
+    assert.ok(tint.findByType('svg') && host.findByType('Host'), 'only the scrolling content fades, before the glass samples it');
+    assert.equal(tree.root.findAllByType('LinearGradient').length, 0);
+    assert.equal(tree.root.findAllByType('RNHost').length, 0, 'a hosted view cannot act as a SwiftUI mask');
+    return rasterizeBlurMask(tree.root, width, height);
+  }
+  const tabs = await render(428, 116);
+  assert.equal(tabs(341, 63), 0, 'no blur above the middle even in the gap');
+  assert.ok(tabs(10, 65) > 0);
+  assert.ok(tabs(341, 65) > 0);
+  assert.ok(tabs(341, 80) > tabs(341, 65));
+  assert.equal(tabs(200, 90), 0, 'the content under the tabs stays sharp');
+  assert.equal(tabs(376, 90), 0, 'the content under the plus stays sharp');
+  assert.ok(Math.abs(tabs(341, 90) - tabs(10, 90)) <= 2, 'the gap between the controls blurs like the edges');
+  const edge = [...Array(428).keys()].find(x => x > 200 && tabs(x, 90) > 0);
+  assert.ok(tabs(edge + 2, 90) >= tabs(10, 90) - 2, 'content blurs as soon as it leaves the glass');
+  for (const x of [10, 341]) {
+    for (let y = 64; y < 116; y++) {
+      const step = tabs(x, y) - tabs(x, y - 1);
+      assert.ok(step >= -1 && step <= 24, `abrupt opacity change at ${x}, ${y}: ${step}`);
+    }
+    assert.ok(tabs(x, 115) > 235 && tabs(x, 115) < 250, 'little sharp detail remains at the bottom');
+  }
+  assert.ok(tabs(10, 95) < tabs(10, 100) && tabs(10, 100) < tabs(10, 110), 'the blur builds up toward the edge');
+  const chat = await render(428, 146, { composer: { accessory: true, height: 48 } });
+  assert.equal(chat(10, 30), 0);
+  assert.ok(chat(10, 45) > 0);
+  assert.equal(chat(200, 45), 0, 'native input');
+  assert.ok(chat(200, 60) > 0, 'the gap between input and tabs blurs');
+  assert.equal(chat(200, 75), 0);
+  assert.equal(chat(376, 100), 0);
+  const typing = await render(390, 108, {
+    showTabs: false, composer: { bottom: 8, height: 100, inset: 16, maxWidth: 720, radius: 30 },
+  });
+  assert.equal(typing(4, 49), 0);
+  assert.equal(typing(180, 90), 0);
+  assert.ok(typing(180, 104) > 70 && typing(180, 104) < typing(180, 107), 'the strip below the input blurs');
+  const compact = await render(320, 80, {
+    settings: { navigationStyle: 'floating', navigationLabels: false }, bottomInset: 0,
+  });
+  assert.equal(compact(256, 43), 0);
+  assert.ok(compact(256, 56) > 0);
+  assert.equal(compact(286, 64), 0);
+});
+
+test('the native variable blur replaces the paint and the material around the glass', async t => {
+  const Scrim = loadScrim('ios', false, {}, {}).default;
+  let tree;
+  t.after(async () => act(async () => tree.unmount()));
+  for (const overPhoto of [false, true]) {
+    const element = React.createElement(studyBackgroundContext.StudyBackgroundContext.Provider, { value: overPhoto },
+      React.createElement(Scrim, {
+        height: 116, color: '#121214', intensity: 'subtle', blurOpacity: 1,
+        navigation: { settings: { navigationStyle: 'liquidGlass' }, bottomInset: 34 },
+      }));
+    await act(async () => { if (tree) tree.update(element); else tree = create(element); });
+    await act(async () => tree.root.findAllByType('View')[0].props.onLayout({ nativeEvent: { layout: { width: 428 } } }));
+    const layer = tree.root.findByType('AnimatedView');
+    const blur = layer.findByType('EdgeBlurView');
+    assert.equal(layer.children.length, 1, 'no theme colour and no material beside the blur');
+    assert.deepEqual(tree.root.findAll(node => ['svg', 'Host', 'LinearGradient'].includes(node.type)), []);
+    assert.ok(blur.props.radius >= 16);
+    assert.ok(blur.props.start > 58 && blur.props.start < 116, 'the blur starts at the controls’ midpoint');
+    assert.equal(blur.props.holes.length, 2, 'the tabs and the plus');
+    for (const hole of blur.props.holes) {
+      assert.ok(hole.y + hole.height <= 116 && hole.radius <= hole.height / 2);
+      assert.ok(Math.abs(hole.y + hole.height / 2 - blur.props.start) < 0.01 || hole.y + hole.height / 2 > blur.props.start);
+    }
+  }
+});
+
+test('each screen header blurs natively around its own glass instead of painting the theme colour', async t => {
+  let tree;
+  t.after(async () => act(async () => tree.unmount()));
+  const render = async (Scrim, props) => {
+    const element = React.createElement(Scrim, { edge: 'top', color: '#121214', intensity: 'header', ...props });
+    await act(async () => { if (tree) tree.update(element); else tree = create(element); });
+  };
+  const Native = loadScrim('ios', false, {}, {}).default;
+  await render(Native, { height: 188, blurOpacity: 1 });
+  const blur = tree.root.findByType('EdgeBlurView');
+  assert.deepEqual(
+    { edge: blur.props.edge, start: blur.props.start, holes: blur.props.holes },
+    { edge: 'top', start: 140, holes: [] },
+    'the native view finds the header glass itself and starts no lower than the header');
+  assert.ok(blur.props.radius >= 16);
+  assert.deepEqual(tree.root.findAll(node => ['LinearGradient', 'Host'].includes(node.type)), []);
+  await render(Native, { height: 188, barHeight: 120, blurOpacity: 1 });
+  assert.equal(tree.root.findByType('EdgeBlurView').props.start, 120);
+  await render(Native, { height: 188 });
+  assert.equal(tree.root.findAllByType('EdgeBlurView').length, 0, 'headers without a blur keep their fade');
+  assert.equal(tree.root.findAllByType('LinearGradient').length, 1);
+  await render(loadScrim('ios').default, { height: 188, blurOpacity: 1 });
+  assert.equal(tree.root.findAllByType('Host').length, 1, 'older dev clients keep the SwiftUI material');
+});
+
+test('the iPhone backdrop fades content outside the glass and leaves it for the lens inside', async t => {
+  const Scrim = loadScrim('ios').default;
+  const navigation = { settings: { navigationStyle: 'liquidGlass' }, bottomInset: 34 };
+  const height = 116;
+  let tree;
+  t.after(async () => act(async () => tree.unmount()));
+  for (const color of ['#101226', '#121214', '#000000', '#f2f4f7']) {
+    const view = opacity => React.createElement(Scrim, {
+      navigation, color, height, intensity: 'subtle', blurOpacity: opacity,
+    });
+    await act(async () => { if (tree) tree.update(view(0)); else tree = create(view(0)); });
+    await act(async () => tree.root.findByType('View').props.onLayout({ nativeEvent: { layout: { width: 428 } } }));
+    const layer = () => tree.root.findByType('AnimatedView');
+    assert.equal(layer().props.style.at(-1).opacity, 0, 'the entire effect disappears at rest');
+    await act(async () => tree.update(view(1)));
+    const stops = layer().children[0].findAllByType('stop');
+    assert.ok(stops.every(stop => /^#[0-9a-f]{6}$/.test(stop.props.stopColor)), 'iOS ignores the alpha of an rgba stopColor');
+    const pixel = rasterize(layer().children[0].findByType('svg'));
+    const opacityAt = (x, y) => pixel(x, y)[3] / 255;
+    const expected = tinycolor(color).toRgb();
+    const [r, g, b] = Array.from(pixel(10, 110).slice(0, 3), channel => channel * 255 / pixel(10, 110)[3]);
+    assert.ok([r - expected.r, g - expected.g, b - expected.b].every(d => Math.abs(d) <= 3), 'the tint is the theme colour');
+    const contrast = (x, y) => {
+      const fade = foreground => tinycolor.mix(foreground, color, 100 * opacityAt(x, y));
+      return tinycolor.readability(fade('#fff'), fade('#07636b'));
+    };
+    assert.ok(contrast(10, 15) > 6, 'the visible class stays legible above the bar');
+    assert.ok(contrast(10, 90) < 1.2, 'content beside the glass recedes');
+    const inside = opacityAt(200, 90);
+    assert.ok(inside > 0.2 && inside < 0.32, 'the lens refracts the content under a light tint');
+    assert.ok(contrast(200, 90) > 2, 'the refracted content keeps its contrast');
+    for (let y = 1; y < height; y++) {
+      const step = opacityAt(10, y) - opacityAt(10, y - 1);
+      assert.ok(step >= -0.01 && step < 0.05, 'no abrupt horizontal strip');
+    }
+  }
 });
 
 test('AppBlur respects iOS Reduce Transparency and Apple system material tints', async (t) => {
@@ -273,7 +577,8 @@ test('AppBlur respects iOS Reduce Transparency and Apple system material tints',
 });
 
 test('usesFloatingBottomNavigation distinguishes floating and native Liquid Glass bars from attached styles', () => {
-  const loadMetrics = (osVersion, nativeGlassAvailable = null) => loadStrict('src/navigation/navigationMetrics.js', {
+  const loadMetrics = (osVersion, nativeGlassAvailable = null, taskAssistantEnabled = false) => loadStrict('src/navigation/navigationMetrics.js', {
+    '../config/scheduleRecognition': { taskAssistantEnabled },
     'react-native': { Platform: { OS: 'ios', Version: osVersion } },
     expo: {
       requireOptionalNativeModule: (name) => (
@@ -290,6 +595,9 @@ test('usesFloatingBottomNavigation distinguishes floating and native Liquid Glas
   });
 
   const ios26 = loadMetrics('26.0');
+  const chat = loadMetrics('26.0', true, true);
+  assert.equal(chat.usesNativeTabBar({ navigationStyle: 'liquidGlass' }), true, 'the AI tab keeps native glass');
+  assert.equal(chat.usesFloatingBottomNavigation('liquidGlass'), true);
   assert.equal(ios26.usesFloatingBottomNavigation('liquidGlass'), true);
   assert.equal(ios26.usesFloatingBottomNavigation('floating'), true);
   assert.equal(ios26.usesFloatingBottomNavigation('classic'), false);
@@ -311,11 +619,11 @@ test('usesFloatingBottomNavigation distinguishes floating and native Liquid Glas
   assert.equal(ios26.getFloatingActionGap({ navigationStyle: 'floating' }), 16);
   assert.equal(ios18.getFloatingActionGap({ navigationStyle: 'liquidGlass' }), 16);
 
-  assert.equal(ios26.usesNativeCreateButton({ navigationStyle: 'liquidGlass' }), true);
-  assert.equal(ios26.usesNativeCreateButton({ navigationStyle: 'liquidGlass', liquidGlass: false }), false);
-  assert.equal(ios26.usesNativeCreateButton({ navigationStyle: 'floating' }), false);
-  assert.equal(loadMetrics('27.0').usesNativeCreateButton({ navigationStyle: 'liquidGlass' }), true, 'iOS 27 detaches the prominent tab');
-  assert.equal(ios18.usesNativeCreateButton({ navigationStyle: 'liquidGlass' }), false);
+  assert.equal(ios26.usesNativeTabBar({ navigationStyle: 'liquidGlass' }), true);
+  assert.equal(ios26.usesNativeTabBar({ navigationStyle: 'liquidGlass', liquidGlass: false }), false);
+  assert.equal(ios26.usesNativeTabBar({ navigationStyle: 'floating' }), false);
+  assert.equal(loadMetrics('27.0').usesNativeTabBar({ navigationStyle: 'liquidGlass' }), true, 'iOS 27 detaches the prominent tab');
+  assert.equal(ios18.usesNativeTabBar({ navigationStyle: 'liquidGlass' }), false);
 
   // First launch on an iOS 26+ iPhone defaults to Liquid Glass even when cloud synced an Android/Web style.
   assert.equal(ios26.resolveInitialDeviceNavigationStyle('floating'), 'liquidGlass');
@@ -330,6 +638,7 @@ test('NavigationSettings shows a blur/Liquid Glass disabled notice with a Theme 
   const mountNavSettings = async ({ osVersion = '26.1', blur = false, liquidGlass = true }) => {
     const navigated = [];
     const metrics = loadStrict('src/navigation/navigationMetrics.js', {
+      '../config/scheduleRecognition': { taskAssistantEnabled: false },
       'react-native': { Platform: { OS: 'ios', Version: osVersion } },
       expo: { requireOptionalNativeModule: () => null },
       'expo-constants': {
@@ -342,6 +651,7 @@ test('NavigationSettings shows a blur/Liquid Glass disabled notice with a Theme 
       react: React,
       'react-native': {
         Platform: { OS: 'ios', select: (v) => v.ios ?? v.default },
+        useWindowDimensions: () => ({ width: 320 }),
         StyleSheet: { create: (v) => v, hairlineWidth: 1 },
         View: 'View',
         Text: 'Text',
@@ -366,6 +676,7 @@ test('NavigationSettings shows a blur/Liquid Glass disabled notice with a Theme 
       '../../../../config/themes': { __esModule: true, default: themes },
       '../../../../utils/i18n': { t: (key) => key },
       '../../../../navigation/navigationMetrics': metrics,
+      '../../../../config/scheduleRecognition': { taskAssistantEnabled: true },
       '../../../../utils/haptics': { triggerHaptic() {} },
     }).default;
     let tree;
@@ -386,6 +697,9 @@ test('NavigationSettings shows a blur/Liquid Glass disabled notice with a Theme 
 
   const bothOn = await mountNavSettings({ osVersion: '26.1', blur: true, liquidGlass: true });
   assert.equal(bothOn.tree.root.findAllByProps({ testID: 'liquid-glass-blur-notice' }).length, 0);
+
+  assert.equal(bothOn.tree.root.findAllByType('Plus').length, 4, 'all four previews include the action');
+  assert.equal(bothOn.tree.root.findAllByType('Sparkle').length, 4, 'the previews include AI when enabled');
 
   const olderIos = await mountNavSettings({ osVersion: '18.4', blur: false });
   assert.equal(olderIos.tree.root.findAllByProps({ testID: 'liquid-glass-blur-notice' }).length, 0);
@@ -509,14 +823,26 @@ test('AppSlider uses iOS 26 pill thumb at rest and clear Liquid Glass magnifying
           View: 'AnimatedView',
           spring: () => ({ start() {}, stop() {} }),
         },
-        PanResponder: {
-          create: (cfg) => {
-            panHandlers = cfg;
-            return { panHandlers: {} };
-          },
-        },
         Text: 'Text',
         View: 'View',
+      },
+      'react-native-gesture-handler': {
+        GestureDetector: ({ gesture, children }) => {
+          panHandlers = gesture;
+          return children;
+        },
+        Gesture: {
+          Pan: () => {
+            const gesture = { config: {} };
+            for (const option of ['runOnJS', 'enabled', 'minDistance', 'shouldCancelWhenOutside']) {
+              gesture[option] = (value) => { gesture.config[option] = value; return gesture; };
+            }
+            for (const event of ['onBegin', 'onUpdate', 'onFinalize']) {
+              gesture[event] = (callback) => { gesture[event.slice(2).toLowerCase()] = callback; return gesture; };
+            }
+            return gesture;
+          },
+        },
       },
       '../../context/ScheduleProvider': { useOptionalScheduleData: () => ({ global: { blur, liquidGlass } }) },
       '../../hooks/useReducedMotionPreference': { __esModule: true, default: () => false },
@@ -555,7 +881,9 @@ test('AppSlider uses iOS 26 pill thumb at rest and clear Liquid Glass magnifying
   assert.equal(flatten(restPill.props.style).height, 24);
   assert.equal(iosGlass.tree.root.findAllByType('AppGlass').length, 0, 'resting thumb stays clean solid white pill');
 
-  await act(async () => iosGlass.getPan().onPanResponderGrant({ nativeEvent: { locationX: 150 } }));
+  assert.deepEqual(iosGlass.getPan().config, { runOnJS: true, enabled: true, minDistance: 0, shouldCancelWhenOutside: false },
+    'the drag starts natively on the first movement, before a swipe-back can take it');
+  await act(async () => iosGlass.getPan().begin({ x: 150 }));
   assert.equal(iosGlass.interactions.at(-1), true);
   const glassThumb = iosGlass.tree.root.findByType('AppGlass');
   assert.equal(glassThumb.props.glassStyle, 'clear', 'active drag morphs into clear Liquid Glass lens');
@@ -563,14 +891,15 @@ test('AppSlider uses iOS 26 pill thumb at rest and clear Liquid Glass magnifying
   assert.equal(flatten(glassThumb.props.style).width, 54);
   assert.equal(flatten(glassThumb.props.style).height, 32);
 
-  await act(async () => iosGlass.getPan().onPanResponderRelease());
+  await act(async () => iosGlass.getPan().update({ x: 200 }));
+  await act(async () => iosGlass.getPan().finalize());
   assert.equal(iosGlass.interactions.at(-1), false);
   assert.equal(iosGlass.tree.root.findAllByType('AppGlass').length, 0);
   assert.ok(iosGlass.values.length >= 1);
 
   // iOS with Liquid Glass OFF: identical 38x24 white pill both at rest and while dragging (no glass lens).
   const iosNoGlass = await mountSlider({ os: 'ios', blur: true, liquidGlass: false });
-  await act(async () => iosNoGlass.getPan().onPanResponderGrant({ nativeEvent: { locationX: 150 } }));
+  await act(async () => iosNoGlass.getPan().begin({ x: 150 }));
   assert.equal(iosNoGlass.tree.root.findAllByType('AppGlass').length, 0);
   assert.equal(flatten(iosNoGlass.tree.root.findByProps({ testID: 'angle-slider-pill-thumb' }).props.style).width, 38);
 
@@ -585,15 +914,13 @@ test('iOS switchers use the system segmented control when the build has @expo/ui
   const loadTabs = ({ expoUI = {}, runtime = true } = {}) => loadStrict('src/components/ui/NativeSegmentedTabs.ios.jsx', {
     react: React,
     'react-native': { StyleSheet: { create: (v) => v }, View: 'View' },
-    expo: { requireOptionalNativeModule: (name) => (name === 'ExpoUI' ? expoUI : null) },
     '../../utils/iosGlass': { isIOSLiquidGlassRuntimeSupported: () => runtime },
-    '@expo/ui/swift-ui': { Host: 'Host', Picker: 'Picker', Text: 'SwiftText' },
-    '@expo/ui/swift-ui/modifiers': {
+    '../../utils/swiftUI': swiftUI(expoUI, { Host: 'Host', Picker: 'Picker', Text: 'SwiftText' }, {
       pickerStyle: (style) => ({ pickerStyle: style }),
       tag: (value) => ({ tag: value }),
       controlSize: (size) => ({ controlSize: size }),
       accessibilityLabel: (label) => ({ accessibilityLabel: label }),
-    },
+    }),
   });
 
   assert.equal(loadTabs({ expoUI: null }).isNativeSegmentedTabsAvailable(), false, 'an older build without ExpoUI keeps the drawn switcher');
@@ -610,6 +937,10 @@ test('iOS switchers use the system segmented control when the build has @expo/ui
   t.after(async () => act(async () => tree.unmount()));
   const host = tree.root.findByType('Host');
   assert.equal(host.props.colorScheme, 'dark');
+  assert.equal(host.props.ignoreSafeArea, 'all', 'the inline picker uses the parent layout for safe area spacing');
+  assert.equal(host.props.style, false);
+  await act(async () => host.props.onLayoutContent({ nativeEvent: { width: 98, height: 36 } }));
+  assert.deepEqual(tree.root.findByType('Host').props.style, { minHeight: 36 }, 'the measured height survives a host that loses its native size');
   const wrapper = tree.root.findByType('View');
   assert.deepEqual(wrapper.props.style.at(-1), { width: 98 });
   assert.equal(wrapper.props.onStartShouldSetResponder(), true, 'the control owns its touches');

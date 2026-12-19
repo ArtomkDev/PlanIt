@@ -131,14 +131,15 @@ test('startup mounts header and pager only after hydration, already on the chose
     '../../hooks/useTaskActions': { __esModule: true, default: () => ({}) },
     '../../config/themes': { __esModule: true, default: { getColors: () => ({}) } },
     '../../utils/scheduleTime': time,
+    '../../utils/oneTimeClasses': { hasOneTimeDay: () => false, restoreRegularDay: schedule => schedule },
     '../../utils/taskLessonLinking': {},
     '../../utils/haptics': { triggerHaptic() {} },
     '../../utils/i18n': { t: key => key },
-    '../../navigation/navigationMetrics': { usesFloatingBottomNavigation: () => false, getFloatingActionGap: () => 16, usesNativeCreateButton: () => false },
+    '../../navigation/navigationMetrics': { usesFloatingBottomNavigation: () => false, getFloatingActionGap: () => 16, usesNativeTabBar: () => false },
     './components/Header': props => { seen.push(+props.currentDate); return React.createElement('Header', props); },
     './components/DayPager': props => React.createElement('Pager', props),
   };
-  for (const name of ['./components/WeekStrip', './components/DaySchedule', './components/LessonViewer', '../../components/CalendarSheet/CalendarSheet', '../../components/ui/AppBlur', '../../components/ui/EdgeGradientScrim', '../../components/ui/FloatingActionButton']) mocks[name] = Object.assign(() => null, { HEADER_FADE_EXTENT: 48 });
+  for (const name of ['./components/WeekStrip', './components/DaySchedule', './components/LessonViewer', '../../components/CalendarSheet/CalendarSheet', '../../components/ui/AppBlur', '../../components/ui/EdgeGradientScrim']) mocks[name] = Object.assign(() => null, { HEADER_FADE_EXTENT: 48 });
   const Schedule = load('src/pages/Schedule/Schedule.jsx', mocks).default;
   let tree;
   await act(async () => { tree = create(React.createElement(Schedule)); });

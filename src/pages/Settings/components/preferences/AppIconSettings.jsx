@@ -1,10 +1,19 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, Image, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
-import { useIsFocused } from '@react-navigation/native';
+import { Animated, AppState, Image, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useIsFocused, usePreventRemove } from '@react-navigation/native';
+import { FullWindowOverlay } from 'react-native-screens';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Check, Moon, Sun } from 'phosphor-react-native';
+import { Check, LockSimple, Moon, Sun } from 'phosphor-react-native';
+import AppGlass from '../../../../components/ui/AppGlass';
+import MorphingLoader from '../../../../components/ui/MorphingLoader';
+import { useAccountAccess } from '../../AccountAccessContext';
 import SettingsScreenLayout from '../../../../layouts/SettingsScreenLayout';
 import SelectionButton from '../../../../components/ui/SelectionButton';
+import TabSwitcher from '../../../../components/ui/TabSwitcher';
+import OrbitGem, { GemSheen } from './GemstoneShowcase';
+import GlassOrbs, { GlassReflection } from './LiquidGlassShowcase';
+import OrbitIconSheet from './OrbitIconSheet';
+import { clipsNativeMotion } from './IconPackMotion';
 import PackShowcaseCard, {
   DEFAULT_HERO_SIZE,
   HeroPackBackdrop,
@@ -18,86 +27,53 @@ import { useScheduleData } from '../../../../context/ScheduleProvider';
 import { useAppDialog } from '../../../../context/AppDialogContext';
 import useAppTheme from '../../../../hooks/useAppTheme';
 import useReducedMotionPreference from '../../../../hooks/useReducedMotionPreference';
+import { getPreviewSource } from '../../../../config/appIconPreviews';
 import { APP_ICON_PACKS, APP_ICONS } from '../../../../config/appIcons.cjs';
-import { PRESSED_OPACITY, RADIUS, SHADOW, SPACE, TYPE } from '../../../../config/uiTokens';
-import { getAppIconId, onAppIconSwitchError, setAppIcon } from '../../../../services/appIconService';
+import { CONTROL_HEIGHT, PRESSED_OPACITY, RADIUS, SHADOW, SPACE, TYPE } from '../../../../config/uiTokens';
+import * as appIcons from '../../../../services/appIconService';
 import { triggerHaptic } from '../../../../utils/haptics';
 import { t } from '../../../../utils/i18n';
 
-const PREVIEWS = {
-  classic: require('../../../../../assets/app-icons/preview/classic.png'),
-  sunset: require('../../../../../assets/app-icons/preview/sunset.png'),
-  aurora: require('../../../../../assets/app-icons/preview/aurora.png'),
-  neon: require('../../../../../assets/app-icons/preview/neon.png'),
-  graphite: require('../../../../../assets/app-icons/preview/graphite.png'),
-  ivory: require('../../../../../assets/app-icons/preview/ivory.png'),
-  cobalt: require('../../../../../assets/app-icons/preview/cobalt.png'),
-  velvet: require('../../../../../assets/app-icons/preview/velvet.png'),
-  blueprint: require('../../../../../assets/app-icons/preview/blueprint.png'),
-  notebook: require('../../../../../assets/app-icons/preview/notebook.png'),
-  chalkboard: require('../../../../../assets/app-icons/preview/chalkboard.png'),
-  braun: require('../../../../../assets/app-icons/preview/braun.png'),
-  eclipse: require('../../../../../assets/app-icons/preview/eclipse.png'),
-  orrery: require('../../../../../assets/app-icons/preview/orrery.png'),
-  biolum: require('../../../../../assets/app-icons/preview/biolum.png'),
-  matcha: require('../../../../../assets/app-icons/preview/matcha.png'),
-  sakura: require('../../../../../assets/app-icons/preview/sakura.png'),
-  lavender: require('../../../../../assets/app-icons/preview/lavender.png'),
-  amber: require('../../../../../assets/app-icons/preview/amber.png'),
-  glacier: require('../../../../../assets/app-icons/preview/glacier.png'),
-  terracotta: require('../../../../../assets/app-icons/preview/terracotta.png'),
-  stained: require('../../../../../assets/app-icons/preview/stained.png'),
-  risograph: require('../../../../../assets/app-icons/preview/risograph.png'),
-  origami: require('../../../../../assets/app-icons/preview/origami.png'),
-  evergreen: require('../../../../../assets/app-icons/preview/evergreen.png'),
-  snowcap: require('../../../../../assets/app-icons/preview/snowcap.png'),
-  santa: require('../../../../../assets/app-icons/preview/santa.png'),
-  bauble: require('../../../../../assets/app-icons/preview/bauble.png'),
-  polaris: require('../../../../../assets/app-icons/preview/polaris.png'),
-  gingerbread: require('../../../../../assets/app-icons/preview/gingerbread.png'),
-  cocoa: require('../../../../../assets/app-icons/preview/cocoa.png'),
-  frost: require('../../../../../assets/app-icons/preview/frost.png'),
-};
-
-const DARK_PREVIEWS = {
-  ivory: require('../../../../../assets/app-icons/preview/ivory-dark.png'),
-  blueprint: require('../../../../../assets/app-icons/preview/blueprint-dark.png'),
-  notebook: require('../../../../../assets/app-icons/preview/notebook-dark.png'),
-  braun: require('../../../../../assets/app-icons/preview/braun-dark.png'),
-  matcha: require('../../../../../assets/app-icons/preview/matcha-dark.png'),
-  sakura: require('../../../../../assets/app-icons/preview/sakura-dark.png'),
-  lavender: require('../../../../../assets/app-icons/preview/lavender-dark.png'),
-  glacier: require('../../../../../assets/app-icons/preview/glacier-dark.png'),
-  terracotta: require('../../../../../assets/app-icons/preview/terracotta-dark.png'),
-  risograph: require('../../../../../assets/app-icons/preview/risograph-dark.png'),
-  origami: require('../../../../../assets/app-icons/preview/origami-dark.png'),
-  bauble: require('../../../../../assets/app-icons/preview/bauble-dark.png'),
-  cocoa: require('../../../../../assets/app-icons/preview/cocoa-dark.png'),
-  frost: require('../../../../../assets/app-icons/preview/frost-dark.png'),
-};
-
 const ICON_SIZE = 60;
 const HERO_ICON_SIZE = 72;
+const SWITCH_CARD_SIZE = 168;
 const RING_GAP = 3;
 const CONTINUOUS_CURVE = Platform.OS === 'ios' ? { borderCurve: 'continuous' } : null;
+const PACK_TILE_WIDTH = 80;
+const PACK_ROW_SPACING = SPACE.lg + 2 * SPACE.md;
 
-const getPreviewSource = (id, previewDark) => (
-  (previewDark && DARK_PREVIEWS[id]) || PREVIEWS[id]
-);
+function buildPackRows(capacity) {
+  if (!capacity) return APP_ICON_PACKS.map(pack => [pack]);
+  const rows = [];
+  let remaining = 0;
+  for (const pack of APP_ICON_PACKS) {
+    if (pack.icons.length > remaining) {
+      rows.push([]);
+      remaining = capacity;
+    }
+    rows[rows.length - 1].push(pack);
+    remaining -= pack.icons.length;
+  }
+  return rows;
+}
 
-function IconTile({
+const packRowKey = row => row.map(pack => pack.id).join('-');
+
+const IconTile = React.memo(function IconTile({
   icon,
   selected,
+  locked,
   switching,
   previewDark,
   reduceMotion,
   lang,
-  accentColor,
-  textOnAccent,
-  labelColor,
-  mutedLabelColor,
-  badgeBg,
-  winterPalette,
+  palette,
+  winter,
+  sheenClock,
+  row,
+  column,
+  Reflection,
+  previewing,
   onSelect,
 }) {
   const name = t(`settings.app_icon_screen.icons.${icon.id}`, lang);
@@ -106,45 +82,50 @@ function IconTile({
   return (
     <SelectionButton
       testID={`app-icon-${icon.id}`}
-      accessibilityRole="radio"
+      accessibilityRole={locked ? 'button' : 'radio'}
       disabled={switching}
-      accessibilityState={{ checked: selected, disabled: switching }}
-      aria-checked={selected}
-      accessibilityLabel={name}
-      onPress={() => onSelect(icon.id)}
+      accessibilityState={{ checked: locked ? undefined : selected, selected: locked ? previewing : undefined, disabled: switching }}
+      aria-checked={locked ? undefined : selected}
+      accessibilityLabel={locked ? [name, t('settings.app_icon_screen.preview_appearance', lang), t('premium.title', lang)].join(' · ') : name}
+      onPress={() => onSelect(icon)}
       style={({ pressed }) => [
         styles.tile,
+        (Platform.OS === 'web' || Reflection) && styles.compactTile,
         pressed && !reduceMotion && styles.tilePressed,
         pressed && { opacity: PRESSED_OPACITY },
       ]}
     >
       <View style={styles.iconFrame}>
-        <View style={[styles.ring, { borderColor: selected ? accentColor : 'transparent' }]}>
+        <View style={[styles.ring, { borderColor: selected || previewing ? palette.accent : 'transparent' }]}>
           <Image
             source={getPreviewSource(icon.id, previewDark)}
             style={styles.icon}
           />
         </View>
-        {winterPalette && <WinterIconCap iconId={icon.id} palette={winterPalette} />}
-        {selected && (
+        {Reflection && sheenClock && (
+          <Reflection clock={sheenClock} row={row} column={column} size={ICON_SIZE} radius={RADIUS.card} />
+        )}
+        {winter && <WinterIconCap iconId={icon.id} palette={palette} />}
+        {(selected || locked) && (
           <View
             pointerEvents="none"
             style={[
               styles.checkBadge,
-              { backgroundColor: accentColor, borderColor: badgeBg },
+              { backgroundColor: palette.accent, borderColor: palette.ringBorderBg },
             ]}
           >
-            <Check size={11} color={textOnAccent} weight="bold" />
+            {selected ? <Check size={11} color={palette.textOnAccent} weight="bold" />
+              : <LockSimple size={11} color={palette.textOnAccent} weight="bold" />}
           </View>
         )}
-        {showAdaptiveDot && !selected && (
+        {showAdaptiveDot && !selected && !locked && (
           <View
             pointerEvents="none"
             style={[
               styles.adaptivePip,
               {
                 backgroundColor: previewDark ? '#18181B' : '#FFFFFF',
-                borderColor: badgeBg,
+                borderColor: palette.ringBorderBg,
               },
             ]}
           >
@@ -158,36 +139,118 @@ function IconTile({
         numberOfLines={2}
         style={[
           styles.label,
-          { color: selected ? labelColor : mutedLabelColor },
+          Reflection && styles.orbitLabel,
+          { color: selected || previewing ? palette.label : palette.mutedLabel },
         ]}
       >
         {name}
       </Text>
     </SelectionButton>
   );
-}
+});
 
-export default function AppIconSettings() {
+const ORBIT_ART = {
+  gems: { Header: OrbitGem, Reflection: GemSheen },
+  glass: { Header: GlassOrbs, Reflection: GlassReflection },
+};
+
+const IconPack = React.memo(function IconPack({
+  pack, palette, clocks, lang, isDark, isFocused, reduceMotion, previewDark, wide,
+  selectedId, switching, locked, previewIcon, decorationColor, onSelect,
+}) {
+  const title = t(`settings.app_icon_screen.packs.${pack.id}`, lang);
+  const artwork = ORBIT_ART[pack.id];
+  const winter = pack.theme === 'winter';
+  const columns = wide ? pack.icons.length : 4;
+  const gridStyle = wide ? styles.wideGrid : (Platform.OS === 'web' || artwork) && styles.fourColumnGrid;
+  const handleSelect = useCallback(icon => onSelect(icon, pack), [onSelect, pack]);
+  const grid = (
+    <View style={[styles.grid, gridStyle]}
+      accessibilityRole={locked ? undefined : 'radiogroup'}>
+      {pack.icons.map((icon, index) => (
+        <IconTile
+          key={icon.id}
+          icon={icon}
+          locked={locked && icon.id !== selectedId}
+          previewing={locked && icon === previewIcon}
+          Reflection={artwork?.Reflection}
+          sheenClock={artwork && !reduceMotion && clocks?.fast}
+          row={Math.floor(index / columns)}
+          column={index % columns}
+          selected={icon.id === selectedId}
+          switching={switching}
+          previewDark={previewDark}
+          reduceMotion={reduceMotion}
+          lang={lang}
+          palette={palette}
+          winter={winter && !!clocks}
+          onSelect={handleSelect}
+        />
+      ))}
+    </View>
+  );
+
+  if (winter) {
+    return (
+      <WinterIconShowcase title={title} badgeLabel={t('settings.app_icon_screen.winter_badge', lang)}
+        isDark={isDark} palette={palette} clocks={clocks}>
+        {grid}
+      </WinterIconShowcase>
+    );
+  }
+
+  return (
+    <PackShowcaseCard packId={pack.id} title={title} count={pack.icons.length}
+      isDark={isDark} palette={palette} clocks={clocks} decorationColor={decorationColor}
+      headerArt={artwork && (
+        <artwork.Header tint={decorationColor} palette={palette}
+          clocks={clocks} animateChanges={!!clocks && !locked && !reduceMotion && isFocused} />
+      )}>
+      {grid}
+    </PackShowcaseCard>
+  );
+});
+
+export default function AppIconSettings({ navigation }) {
   const { lang } = useScheduleData();
+  const { isPremium } = useAccountAccess();
   const { colors: themeColors, colorScheme } = useAppTheme();
   const reduceMotion = useReducedMotionPreference();
   const isFocused = useIsFocused();
   const dialog = useAppDialog();
   const isDarkTheme = colorScheme === 'dark';
 
-  const [selectedId, setSelectedId] = useState(getAppIconId);
+  const [selectedId, setSelectedId] = useState(() => appIcons.getAppIconId());
+  const initialSelection = useRef(true);
+  const [visiblePacks, setVisiblePacks] = useState([]);
+  const [lastPressedByPack, setLastPressedByPack] = useState({});
+  const [previewPack, setPreviewPack] = useState(null);
   const [switching, setSwitching] = useState(false);
+  const iosSwitchInFlight = useRef(null);
   const [previewOverride, setPreviewOverride] = useState(null);
   const [heroSize, setHeroSize] = useState(DEFAULT_HERO_SIZE);
+  const webWidth = Platform.OS === 'web' ? heroSize.width : 0;
+  const availableTiles = Math.floor((webWidth - PACK_ROW_SPACING) / PACK_TILE_WIDTH);
+  const rowCapacity = availableTiles >= 16 ? 16 : availableTiles >= 12 ? 12 : 0;
+  const packRows = useMemo(() => buildPackRows(rowCapacity), [rowCapacity]);
 
-  const heroScale = useRef(new Animated.Value(1)).current;
-  const heroRipple = useRef(new Animated.Value(0)).current;
+  const changingIcon = Platform.OS === 'ios' && isFocused && switching;
+  const progressLabel = changingIcon && t('settings.app_icon_screen.changing', lang);
+  usePreventRemove(changingIcon, () => {});
+
+  const [heroScale] = useState(() => new Animated.Value(1));
+  const [heroRipple] = useState(() => new Animated.Value(0));
   const prevSelectedRef = useRef(selectedId);
   const clocks = useAmbientClocks(!reduceMotion && isFocused);
+  const showHeroArt = clipsNativeMotion || visiblePacks.length === 0 || visiblePacks.includes(APP_ICON_PACKS[0].id);
+  const onViewableItemsChanged = useCallback(({ viewableItems }) => {
+    setVisiblePacks(viewableItems.flatMap(({ item }) => item.map(pack => pack.id)));
+  }, []);
 
   const showIosAppearanceToggle = Platform.OS === 'ios';
   const previewAppearance = previewOverride ?? (isDarkTheme ? 'dark' : 'light');
-  const previewDark = showIosAppearanceToggle && previewAppearance === 'dark';
+  const previewDark = Platform.OS === 'web' ? isDarkTheme : showIosAppearanceToggle && previewAppearance === 'dark';
+  const previewSource = useCallback(id => getPreviewSource(id, previewDark), [previewDark]);
 
   const selectedMeta = useMemo(() => {
     for (const pack of APP_ICON_PACKS) {
@@ -208,11 +271,13 @@ export default function AppIconSettings() {
         friction: 6,
         tension: 220,
         useNativeDriver,
+        isInteraction: false,
       }),
       Animated.timing(heroRipple, {
         toValue: 1,
         duration: 520,
         useNativeDriver,
+        isInteraction: false,
       }),
     ]).start();
   }, [heroRipple, heroScale, reduceMotion]);
@@ -233,45 +298,83 @@ export default function AppIconSettings() {
     const measuredHeight = Math.round(event.nativeEvent.layout.height);
     if (measuredWidth > 0 && measuredHeight > 0) {
       setHeroSize(current => (
-        Math.abs(current.width - measuredWidth) >= 2 || Math.abs(current.height - measuredHeight) >= 6
+        current.width !== measuredWidth || Math.abs(current.height - measuredHeight) >= 6
           ? { width: measuredWidth, height: measuredHeight }
           : current
       ));
     }
   }, []);
 
-  const showSwitchError = useCallback(() => {
-    setSelectedId(getAppIconId());
-    dialog.alert({ title: t('common.error', lang), message: t('settings.app_icon_screen.error', lang) });
+  const showSwitchError = useCallback((error) => {
+    setSelectedId(appIcons.getAppIconId());
+    const message = t('settings.app_icon_screen.error', lang);
+    const details = __DEV__ && Platform.OS === 'ios' && error
+      ? [error.code, error.message].filter(Boolean).join(' · ')
+      : '';
+    dialog.alert({ title: t('common.error', lang), message: details ? `${message}\n\n${details}` : message });
   }, [dialog, lang]);
 
-  useEffect(() => onAppIconSwitchError(showSwitchError), [showSwitchError]);
+  useEffect(() => {
+    if (Platform.OS === 'web') {
+      return appIcons.subscribeAppIcon(() => setSelectedId(appIcons.getAppIconId()));
+    }
+    return appIcons.onAppIconSwitchError(showSwitchError);
+  }, [showSwitchError]);
+  useEffect(() => {
+    if (!isFocused || isPremium) setPreviewPack(null);
+    if (isFocused && !initialSelection.current) setSelectedId(appIcons.getAppIconId());
+    initialSelection.current = false;
+    if (!isFocused || Platform.OS !== 'ios') return;
+    const cancel = () => {
+      if (!iosSwitchInFlight.current) return;
+      iosSwitchInFlight.current.abort();
+      iosSwitchInFlight.current = null;
+      setSwitching(false);
+    };
+    const subscription = AppState.addEventListener('change', state => {
+      if (state === 'background') cancel();
+      if (state === 'active') setSelectedId(appIcons.getAppIconId());
+    });
+    return () => {
+      subscription?.remove();
+      cancel();
+    };
+  }, [isFocused, isPremium]);
 
-  const selectIcon = async (id) => {
-    if (switching || id === selectedId) return;
+  const selectIcon = useCallback(async (icon, pack) => {
+    if (switching || iosSwitchInFlight.current || icon.id === selectedId) return;
+    if (pack.premium) {
+      setLastPressedByPack(previous => ({ ...previous, [pack.id]: icon }));
+      if (!isPremium) {
+        setPreviewPack(pack);
+        return;
+      }
+    }
+    const request = Platform.OS === 'ios' ? new AbortController() : null;
+    iosSwitchInFlight.current = request;
     setSwitching(true);
     try {
-      await setAppIcon(id);
-      setSelectedId(getAppIconId());
+      await appIcons.setAppIcon(icon.id, isPremium, request?.signal);
+      if (request?.signal.aborted) return;
+      setSelectedId(appIcons.getAppIconId());
       triggerHaptic('selection');
-    } catch (_error) {
-      showSwitchError();
+    } catch (error) {
+      if (!request?.signal.aborted) showSwitchError(error);
     } finally {
-      setSwitching(false);
+      if (iosSwitchInFlight.current === request) {
+        iosSwitchInFlight.current = null;
+        setSwitching(false);
+      }
     }
-  };
-
-  const togglePreviewAppearance = (nextMode) => {
-    if (previewAppearance === nextMode) return;
-    triggerHaptic('selection');
-    setPreviewOverride(nextMode);
-  };
+  }, [isPremium, selectedId, showSwitchError, switching]);
 
   const packThemes = useMemo(() => (
     Object.fromEntries(APP_ICON_PACKS.map(pack => [pack.id, getPackTheme(pack.id, isDarkTheme)]))
   ), [isDarkTheme]);
 
   const selectedIconName = t(`settings.app_icon_screen.icons.${selectedMeta.icon.id}`, lang);
+  const previewIcon = previewPack && lastPressedByPack[previewPack.id];
+  const HeroArtwork = ORBIT_ART[selectedMeta.pack.id]?.Header;
   const selectedPackName = t(`settings.app_icon_screen.packs.${selectedMeta.pack.id}`, lang);
   const isWinterSelected = selectedMeta.pack.theme === 'winter';
   const heroTheme = packThemes[selectedMeta.pack.id] || packThemes.standard;
@@ -290,9 +393,63 @@ export default function AppIconSettings() {
     }],
   }), [heroRipple]);
 
-  return (
-    <SettingsScreenLayout wideContent>
-      <View style={styles.container}>
+  const renderPack = pack => {
+    const locked = pack.premium && !isPremium;
+    const decoration = lastPressedByPack[pack.id] ?? (pack === selectedMeta.pack ? selectedMeta.icon : pack.icons[0]);
+    return (
+      <IconPack
+        pack={pack}
+        wide={webWidth >= 800}
+        palette={packThemes[pack.id]}
+        clocks={clipsNativeMotion || visiblePacks.includes(pack.id) ? clocks : null}
+        lang={lang}
+        isDark={isDarkTheme}
+        isFocused={isFocused}
+        reduceMotion={reduceMotion}
+        previewDark={previewDark}
+        selectedId={selectedId}
+        switching={switching}
+        locked={locked}
+        previewIcon={pack === previewPack ? previewIcon : null}
+        decorationColor={decoration.previewColor}
+        onSelect={selectIcon}
+      />
+    );
+  };
+
+  const settings = (
+    <SettingsScreenLayout
+      wideContent
+      contentContainerStyle={styles.container}
+      listProps={{
+        data: packRows,
+        keyExtractor: packRowKey,
+        renderItem: ({ item: row }) => row.length === 1 ? renderPack(row[0]) : (
+          <View style={styles.packRow}>
+            {row.map(pack => (
+              <View key={pack.id} style={{ flex: pack.icons.length, minWidth: 0 }}>
+                {renderPack(pack)}
+              </View>
+            ))}
+          </View>
+        ),
+        initialNumToRender: 2,
+        maxToRenderPerBatch: 1,
+        ...(clipsNativeMotion
+          ? { removeClippedSubviews: true, windowSize: 3 }
+          : { onViewableItemsChanged }),
+        ListFooterComponent: (
+          <View style={styles.footer}>
+            {Platform.OS === 'android' && (
+              <Text style={[styles.hint, { color: themeColors.textColor2 }]}>
+                {t('settings.app_icon_screen.android_hint', lang)}
+              </Text>
+            )}
+          </View>
+        ),
+      }}
+    >
+      <View style={styles.header}>
         <View style={[styles.heroSection, isWinterSelected && styles.heroSectionWinter]}>
           <View
             testID="app-icon-hero-card"
@@ -313,15 +470,21 @@ export default function AppIconSettings() {
               end={{ x: 0.95, y: 1 }}
               style={StyleSheet.absoluteFill}
             />
-            <HeroPackBackdrop
-              packId={selectedMeta.pack.id}
-              width={heroSize.width}
-              height={heroSize.height}
-              isDark={isDarkTheme}
-              palette={heroTheme}
-              clocks={clocks}
-            />
-            {isWinterSelected && (
+            {showHeroArt && (
+              <HeroPackBackdrop
+                packId={selectedMeta.pack.id}
+                decorationColor={selectedMeta.icon.previewColor}
+                width={heroSize.width}
+                height={heroSize.height}
+                isDark={isDarkTheme}
+                palette={heroTheme}
+                clocks={clocks}
+              />
+            )}
+            {showHeroArt && HeroArtwork && (
+              <HeroArtwork tint={selectedMeta.icon.previewColor} palette={heroTheme} clocks={clocks} compact />
+            )}
+            {showHeroArt && isWinterSelected && (
               <WinterBottomLandscape
                 width={heroSize.width}
                 palette={heroTheme}
@@ -420,68 +583,19 @@ export default function AppIconSettings() {
                   </Text>
                 )}
               </View>
-
-              {showIosAppearanceToggle && (
-                <View
-                  style={[
-                    styles.appearanceToggle,
-                    {
-                      backgroundColor: isDarkTheme ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.06)',
-                      borderColor: heroTheme.badgeBorder,
-                    },
-                  ]}
-                >
-                  {[
-                    { key: 'light', icon: Sun, label: t('settings.app_icon_screen.preview_light', lang) },
-                    { key: 'dark', icon: Moon, label: t('settings.app_icon_screen.preview_dark', lang) },
-                  ].map(({ key, icon: ModeIcon, label }) => {
-                    const active = previewAppearance === key;
-                    return (
-                      <SelectionButton
-                        key={key}
-                        testID={`app-icon-preview-${key}`}
-                        accessibilityRole="radio"
-                        accessibilityState={{ checked: active }}
-                        aria-checked={active}
-                        onPress={() => togglePreviewAppearance(key)}
-                        style={[
-                          styles.appearanceOption,
-                          active && {
-                            backgroundColor: isDarkTheme ? 'rgba(255,255,255,0.16)' : '#FFFFFF',
-                          },
-                        ]}
-                      >
-                        <ModeIcon
-                          size={13}
-                          weight={active ? 'fill' : 'regular'}
-                          color={active ? heroTheme.title : heroTheme.subtitle}
-                        />
-                        <Text
-                          style={[
-                            styles.appearanceLabel,
-                            {
-                              color: active ? heroTheme.title : heroTheme.subtitle,
-                            },
-                          ]}
-                        >
-                          {label}
-                        </Text>
-                      </SelectionButton>
-                    );
-                  })}
-                </View>
-              )}
             </View>
           </View>
-            <HeroPackForeground
-              packId={selectedMeta.pack.id}
-              height={heroSize.height}
-              isDark={isDarkTheme}
-              palette={heroTheme}
-              clocks={clocks}
-            />
+            {showHeroArt && (
+              <HeroPackForeground
+                packId={selectedMeta.pack.id}
+                height={heroSize.height}
+                isDark={isDarkTheme}
+                palette={heroTheme}
+                clocks={clocks}
+              />
+            )}
           </View>
-          {isWinterSelected && (
+          {showHeroArt && isWinterSelected && (
             <WinterCardRoofCap
               width={heroSize.width}
               palette={heroTheme}
@@ -491,91 +605,87 @@ export default function AppIconSettings() {
           )}
         </View>
 
-        {APP_ICON_PACKS.map((pack) => {
-          const packTitle = t(`settings.app_icon_screen.packs.${pack.id}`, lang);
-          const palette = packThemes[pack.id];
-          if (pack.theme === 'winter') {
-            return (
-              <WinterIconShowcase
-                key={pack.id}
-                title={packTitle}
-                badgeLabel={t('settings.app_icon_screen.winter_badge', lang)}
-                isDark={isDarkTheme}
-                palette={palette}
-                clocks={clocks}
-              >
-                <View style={styles.grid} accessibilityRole="radiogroup">
-                  {pack.icons.map(icon => (
-                    <IconTile
-                      key={icon.id}
-                      icon={icon}
-                      selected={icon.id === selectedId}
-                      switching={switching}
-                      previewDark={previewDark}
-                      reduceMotion={reduceMotion}
-                      lang={lang}
-                      accentColor={palette.accent}
-                      textOnAccent={palette.textOnAccent}
-                      labelColor={palette.label}
-                      mutedLabelColor={palette.mutedLabel}
-                      badgeBg={palette.ringBorderBg}
-                      winterPalette={palette}
-                      onSelect={selectIcon}
-                    />
-                  ))}
-                </View>
-              </WinterIconShowcase>
-            );
-          }
-
-          return (
-            <PackShowcaseCard
-              key={pack.id}
-              packId={pack.id}
-              title={packTitle}
-              count={pack.icons.length}
-              isDark={isDarkTheme}
-              palette={palette}
-              clocks={clocks}
-            >
-              <View style={styles.grid} accessibilityRole="radiogroup">
-                {pack.icons.map(icon => (
-                  <IconTile
-                    key={icon.id}
-                    icon={icon}
-                    selected={icon.id === selectedId}
-                    switching={switching}
-                    previewDark={previewDark}
-                    reduceMotion={reduceMotion}
-                    lang={lang}
-                    accentColor={palette.accent}
-                    textOnAccent={palette.textOnAccent}
-                    labelColor={palette.label}
-                    mutedLabelColor={palette.mutedLabel}
-                    badgeBg={palette.ringBorderBg}
-                    onSelect={selectIcon}
-                  />
-                ))}
-              </View>
-            </PackShowcaseCard>
-          );
-        })}
-
-        {Platform.OS === 'android' && (
-          <Text style={[styles.hint, { color: themeColors.textColor2 }]}>
-            {t('settings.app_icon_screen.android_hint', lang)}
-          </Text>
+        {showIosAppearanceToggle && (
+          <View style={styles.catalogPreview} testID="app-icon-catalog-preview">
+            <Text style={[styles.previewLabel, { color: themeColors.textColor2 }]}>
+              {t('settings.app_icon_screen.preview_appearance', lang)}
+            </Text>
+            <TabSwitcher
+              tabs={[
+                { id: 'light', label: t('settings.app_icon_screen.preview_light', lang) },
+                { id: 'dark', label: t('settings.app_icon_screen.preview_dark', lang) },
+              ]}
+              activeTab={previewAppearance}
+              onTabPress={setPreviewOverride}
+              themeColors={themeColors}
+              style={styles.appearanceToggle}
+            />
+          </View>
         )}
       </View>
     </SettingsScreenLayout>
   );
+
+  return (
+    <>
+      {settings}
+      {!isPremium && isFocused && (
+        <OrbitIconSheet
+          icon={previewIcon}
+          icons={previewPack?.icons}
+          getSource={previewSource}
+          lang={lang}
+          onClose={() => setPreviewPack(null)}
+          onShowPremium={() => navigation.navigate('Premium', undefined, { pop: true })}
+        />
+      )}
+      {changingIcon && (
+        <FullWindowOverlay>
+          <View
+            pointerEvents="box-only"
+            accessible
+            accessibilityRole="progressbar"
+            accessibilityLabel={progressLabel}
+            accessibilityState={{ busy: true }}
+            style={[styles.switchOverlay, { backgroundColor: themeColors.scrimColor }]}
+          >
+            <AppGlass variant="prominent" borderRadius={36} elevated style={styles.switchCard}>
+              <MorphingLoader size={60} />
+              <Text style={[styles.switchLabel, { color: themeColors.textColor }]}>{progressLabel}</Text>
+            </AppGlass>
+          </View>
+        </FullWindowOverlay>
+      )}
+    </>
+  );
 }
 
 const styles = StyleSheet.create({
+  switchOverlay: {
+    ...StyleSheet.absoluteFill,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: SPACE.xl,
+  },
+  switchCard: {
+    width: SWITCH_CARD_SIZE,
+    minHeight: SWITCH_CARD_SIZE,
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: SPACE.md,
+    gap: SPACE.md,
+  },
+  switchLabel: {
+    ...TYPE.label,
+    textAlign: 'center',
+  },
   container: {
-    width: '100%',
-    paddingHorizontal: SPACE.lg,
+    paddingHorizontal: Platform.OS === 'web' ? SPACE.md : SPACE.lg,
+  },
+  header: {
     paddingTop: SPACE.xs,
+  },
+  footer: {
     paddingBottom: SPACE.md,
   },
   heroSection: {
@@ -674,26 +784,28 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '500',
   },
-  appearanceToggle: {
+  catalogPreview: {
     flexDirection: 'row',
-    alignSelf: 'flex-start',
-    borderRadius: RADIUS.pill,
-    borderWidth: StyleSheet.hairlineWidth,
-    padding: 3,
-    gap: 2,
-    marginTop: 8,
-  },
-  appearanceOption: {
-    flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: RADIUS.pill,
+    justifyContent: 'space-between',
+    gap: SPACE.sm,
+    marginBottom: SPACE.md,
   },
-  appearanceLabel: {
-    fontSize: 12,
+  previewLabel: {
+    fontSize: 13,
     fontWeight: '600',
+  },
+  appearanceToggle: {
+    width: 164,
+    maxWidth: '100%',
+    minHeight: CONTROL_HEIGHT.md,
+    justifyContent: 'center',
+    marginBottom: 0,
+  },
+  packRow: {
+    flexDirection: 'row',
+    gap: SPACE.lg,
   },
   grid: {
     flexDirection: 'row',
@@ -706,15 +818,34 @@ const styles = StyleSheet.create({
     width: '25%',
     minWidth: 82,
     maxWidth: 116,
+    flexShrink: Platform.OS === 'web' ? 1 : 0,
     alignItems: 'center',
     paddingVertical: 8,
     paddingHorizontal: 4,
+  },
+  wideGrid: {
+    flexWrap: 'nowrap',
+    justifyContent: 'center',
+  },
+  fourColumnGrid: {
+    width: '100%',
+    maxWidth: 472,
+    alignSelf: 'center',
+  },
+  compactTile: {
+    minWidth: 68,
+    paddingHorizontal: 0,
+  },
+  orbitLabel: {
+    fontSize: 11.5,
+    paddingHorizontal: 0,
   },
   tilePressed: {
     transform: [{ scale: 0.96 }],
   },
   iconFrame: {
     position: 'relative',
+    justifyContent: 'center',
   },
   ring: {
     padding: RING_GAP,

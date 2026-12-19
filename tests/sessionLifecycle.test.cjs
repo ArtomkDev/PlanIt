@@ -40,22 +40,23 @@ async function mountRoot(t, options = {}) {
   const scheduleState = { isDevicePrefsReady: options.prefsReady ?? true, isLangLoading: false, lang: 'uk' };
   const colors = { backgroundColor: '#F2F4F7' };
   const mocks = {
-    'react-native': { View: host('View'), StyleSheet: { absoluteFill: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 } } },
+    'react-native': { Platform: { OS: options.platform || 'ios' }, View: host('View'), StyleSheet: { absoluteFill: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 } } },
     'react-native-gesture-handler': { GestureHandlerRootView: wrapper },
     '@react-navigation/native': { NavigationContainer: host('navigation'), DarkTheme: { colors: {} }, DefaultTheme: { colors: {} },
       getStateFromPath: require('@react-navigation/core').getStateFromPath },
     './hooks/useAppTheme': () => ({ colorScheme: 'light', colors }),
-    './hooks/useSystemThemeColors': () => ({ colors }),
-    './components/ui/MorphingLoader': 'Loader',
+    './hooks/useSystemThemeColors': options.systemTheme || (() => ({ colors })),
     './utils/i18n': { t: key => key },
     './components/ui/NativeThemeStyles': wrapper,
     '@react-navigation/native-stack': { createNativeStackNavigator: () => ({
-      Navigator: ({ screenLayout, children }) => screenLayout({ children }),
+      Navigator: ({ screenLayout, children }) => screenLayout({
+        children, route: { name: options.route || 'Auth' }, navigation: { isFocused: () => true },
+      }),
       Screen: ({ name, children }) => options.renderMainLayout && name === 'MainLayout'
         ? children({ navigation: {} }) : React.createElement('screen', { name }),
     }) },
     'firebase/auth': { onIdTokenChanged: (_auth, callback) => { onAuth = callback; return noop; }, signOut: async () => { signouts.push(auth.currentUser?.uid); } },
-    'expo-splash-screen': { preventAutoHideAsync: async () => {}, hideAsync: options.hideSplash || (async () => {}) },
+    'expo-splash-screen': { preventAutoHideAsync: async () => {}, setOptions: options.setSplashOptions || noop, hideAsync: options.hideSplash || (async () => {}) },
     'expo-status-bar': { StatusBar: () => null },
     'react-native-safe-area-context': { SafeAreaProvider: wrapper },
     'expo-linking': { createURL: () => 'planit://', getInitialURL: async () => options.initialURL || null },
@@ -82,7 +83,9 @@ async function mountRoot(t, options = {}) {
     './context/AppDialogContext': { AppDialogProvider: wrapper },
     './context/ScheduleProvider': { ScheduleProvider: host('schedule-provider'), useScheduleData: () => scheduleState },
     './context/AttachmentImagePreviewContext': { AttachmentImagePreviewProvider: wrapper },
-    './context/AdsContext': { AdsProvider: wrapper },
+    './hooks/useNetworkStatus': () => true,
+    './pages/Settings/AccountAccessContext': { AccountAccessProvider: wrapper },
+    './context/AdsContext': { AdsProvider: host('ads-provider') },
     './auth/accountEmailService': { createPasswordResetNavigationUrl: value => value },
     './auth/authServices': { resolveWebAuthRedirectOnce: async () => null },
     './navigation/mainLayoutLinking': {},
@@ -103,6 +106,30 @@ async function mountRoot(t, options = {}) {
   };
   for (const name of ['./auth/AuthScreen', './layouts/MainLayout', './pages/Settings/components/LegalDocumentScreen', './components/privacy/CookieConsentBanner', './components/ui/WebThemeStyles', './auth/PasswordResetScreen']) mocks[name] = wrapper;
   mocks['./layouts/MainLayout'] = { default: host('private-layout') };
+  class Value {
+    setValue(value) { this.value = value; }
+    interpolate(config) { return config; }
+  }
+  mocks['./components/ui/StartupScreen'] = load('src/components/ui/StartupScreen.jsx', {
+    'react-native': {
+      Platform: { OS: options.platform || 'ios' },
+      StyleSheet: { create: styles => styles, absoluteFill: mocks['react-native'].StyleSheet.absoluteFill },
+      Animated: {
+        Value, View: 'StartupOverlay', Image: 'Logo',
+        loop: () => ({ start: noop, stop: noop }),
+        timing: (_, config) => ({
+          start: callback => options.fade ? options.fade(callback, config) : callback({ finished: true }),
+          stop: noop,
+        }),
+      },
+    },
+    'expo-splash-screen': mocks['expo-splash-screen'],
+    '../../hooks/useReducedMotionPreference': () => options.reduceMotion ?? true,
+    '../../config/motion': require('../src/config/motion.js'),
+    '../../utils/i18n': mocks['./utils/i18n'],
+    '../../../assets/splash-icon.png': 'light-logo',
+    '../../../assets/splash-icon-dark.png': 'dark-logo',
+  });
   const Root = load('src/Root.jsx', mocks).default;
   let tree;
   await act(async () => { tree = create(React.createElement(Root)); });
@@ -123,13 +150,13 @@ async function mountRoot(t, options = {}) {
   };
 }
 
-test('main layout renders a loaded schedule and retains the manual onboarding import', async t => {
+function loadMainLayout(getState, getSync = () => 'synced', retryInitialization = () => {}) {
   const noop = () => {};
-  const item = { id: 'existing' };
   const insets = { top: 0, right: 0, bottom: 0, left: 0 };
-  let state = { user: { uid: 'owner' }, schedule: item, schedules: [item], isLoading: false, lang: 'uk' };
   class Value { stopAnimation() {} }
-  const Layout = load('src/layouts/MainLayout.jsx', {
+  return load('src/layouts/MainLayout.jsx', {
+    '../pages/Settings/components/Premium/PremiumNotice': 'PremiumNotice',
+    '../pages/Settings/components/Premium/AssistantNotice': { default: 'AssistantNotice' },
     '../components/ui/AppButton': 'Button',
     'expo-status-bar': { StatusBar: 'StatusBar' },
     expo: { requireOptionalNativeModule: () => null },
@@ -150,11 +177,12 @@ test('main layout renders a loaded schedule and retains the manual onboarding im
       useSafeAreaInsets: () => insets,
     },
     '@react-native-async-storage/async-storage': { getItem: async () => null },
+    '../config/scheduleRecognition': { taskAssistantEnabled: true },
     '../components/NetworkStatusToast': 'NetworkStatusToast',
     '../context/ScheduleProvider': {
-      useScheduleData: () => state,
-      useScheduleSync: () => ({ cloudSyncState: 'synced', conflictQueue: [] }),
-      useScheduleActions: () => ({}),
+      useScheduleData: getState,
+      useScheduleSync: () => ({ cloudSyncState: getSync(), conflictQueue: [] }),
+      useScheduleActions: () => ({ retryInitialization }),
     },
     '../hooks/useAppTheme': () => ({ colors: {}, colorScheme: 'light' }),
     '../hooks/useGuestSignIn': { __esModule: true, default: () => noop, GuestSignInContext: React.createContext(null) },
@@ -169,15 +197,59 @@ test('main layout renders a loaded schedule and retains the manual onboarding im
     '../context/BottomSheetPresentationContext': { useBottomSheetPresentation: () => ({ hasPresentedSheets: false }) },
     '../context/AttachmentImagePreviewContext': { useAttachmentImagePreview: () => ({ isImagePreviewOpen: false }) },
     '../context/KeyBindingsContext': { KeyBindingsProvider: ({ children }) => children },
+    '../context/OwnerSessionContext': { OwnerSessionProvider: ({ children }) => children },
     '../pages/SyncConflict/SyncConflictScreen': 'Conflicts',
     '../pages/Schedule/components/SchedulePickerSheet': 'Picker',
     '../pages/Onboarding/OnboardingWizard': { default: 'Wizard' },
     '../navigation/TabNavigator': { default: 'Tabs' },
   }).default;
+}
+
+test('startup waits for the actual initial screen and releases recovery even without a layout', async t => {
+  let sync = 'syncing', ready, retries = 0, tree;
+  let state = { user: { uid: 'owner' }, schedules: [], isLoading: true, lang: 'uk' };
+  const Layout = loadMainLayout(() => state, () => sync, () => { retries++; });
+  const onStartupReady = value => { ready = value; };
+  const render = () => React.createElement(Layout, { guest: false, onStartupReady });
+  await act(async () => { tree = create(render()); });
+  t.after(async () => act(async () => tree.unmount()));
+  assert.equal(ready, false);
+  assert.equal(tree.root.findAllByType('Loader').length, 0);
+  state = { ...state, isLoading: false };
+  await act(async () => tree.update(render()));
+  await act(async () => tree.root.findByType('Tabs').props.onLayout());
+  assert.equal(ready, false);
+  sync = 'synced';
+  await act(async () => tree.update(render()));
+  assert.equal(ready, false, 'a previous tab layout cannot reveal an unpainted wizard');
+  await act(async () => tree.root.findByType('Wizard').props.onLayout());
+  assert.equal(ready, true);
+  assert.equal(tree.root.findAllByType('Overlay').length, 0);
+
+  ready = false;
+  state = { ...state, error: 'storage unavailable' };
+  await act(async () => tree.update(React.createElement(Layout, { key: 'retry', onStartupReady })));
+  assert.equal(ready, true);
+  assert.equal(tree.root.findByType('Overlay').props.accessibilityLabel, 'main_layout.fatal_title');
+  await act(async () => tree.root.findByType('Button').props.onPress());
+  assert.equal(retries, 1);
+});
+
+test('main layout renders a loaded schedule and retains the manual onboarding import', async t => {
+  const item = { id: 'existing' };
+  let state = { user: { uid: 'owner', emailVerified: true }, schedule: item, schedules: [item], isLoading: false, lang: 'uk' };
+  const Layout = loadMainLayout(() => state);
   let tree;
   const render = () => React.createElement(Layout, { guest: false });
   await act(async () => { tree = create(render()); });
   t.after(async () => act(async () => tree.unmount()));
+  const noticeKeys = () => tree.root.findByType('PremiumNotice').parent.props.children
+    .filter(child => ['PremiumNotice', 'AssistantNotice'].includes(child?.type)).map(child => child.key);
+  const before = noticeKeys();
+  assert.equal(new Set(before).size, 2);
+  state = { ...state, user: { ...state.user, uid: 'next' } };
+  await act(async () => tree.update(render()));
+  assert.ok(noticeKeys().every(key => !before.includes(key)));
   await act(async () => tree.root.findByType('Tabs').props.onLayout());
   assert.equal(tree.root.findByType('Banner').props.visible, true);
   state = { ...state, schedule: null, schedules: [] };
@@ -198,6 +270,7 @@ test('shared schedules remain registered for signed-out visitors without enterin
   const names = env.tree.root.findAllByType('screen').map(node => node.props.name);
   assert.ok(names.includes('SharedSchedule'));
   assert.ok(names.includes('Auth'));
+  assert.equal(env.tree.root.findAllByType('ads-provider').length, 0);
   assert.equal(names.includes('MainLayout'), false);
   assert.equal(env.tree.root.findByType('schedule-provider').props.guest, false);
 });
@@ -209,7 +282,7 @@ for (const guest of [false, true]) {
       readGuest: async () => guest ? { schedules: [{ id: 'existing' }] } : null,
       readAcceptance: async () => { reads++; throw new Error('receipt storage unavailable'); } });
     await act(async () => env.emit(guest ? null : env.user('existing-user')));
-    assert.equal(env.tree.root.findAllByType('private-layout').length, 1);
+    assert.equal(env.tree.root.findByType('ads-provider').findAllByType('private-layout').length, 1);
     assert.equal(reads, 0);
     assert.equal(env.tree.root.findByType('schedule-provider').props.guest, guest);
   });
@@ -254,6 +327,7 @@ test('leaving guest mode after joining from a shared link opens sign-in instead 
   const names = env.tree.root.findAllByType('screen').map(node => node.props.name);
   assert.ok(names.includes('Auth'));
   assert.equal(names.includes('MainLayout'), false);
+  assert.equal(env.tree.root.findAllByType('ads-provider').length, 0);
   const navigation = env.tree.root.findByType('navigation');
   assert.equal(navigation.props.initialState, undefined);
   assert.equal(await navigation.props.linking.getInitialURL(), null);
@@ -284,8 +358,8 @@ test('startup keeps the splash until session restoration, navigation and the the
   let restoring;
   await act(async () => { restoring = env.emit(null); });
   const startup = env.tree.root.findByProps({ accessibilityRole: 'progressbar' });
-  assert.equal(startup.props.style[0].backgroundColor, '#F2F4F7');
-  assert.equal(env.tree.root.findAllByType('Loader').length, 1);
+  assert.equal(startup.props.style[1].backgroundColor, '#F2F4F7');
+  assert.equal(env.tree.root.findAllByType('Logo').length, 1);
   assert.equal(hides, 0);
 
   await act(async () => { reading.resolve(null); await restoring; });
@@ -294,20 +368,71 @@ test('startup keeps the splash until session restoration, navigation and the the
 
   await act(async () => env.tree.root.findByType('navigation').props.onReady());
   assert.equal(hides, 0, 'navigation readiness alone cannot expose an unpainted surface');
-  assert.equal(env.tree.root.findAllByType('Loader').length, 1, 'the startup surface covers the first native screen while it lays out');
+  assert.equal(env.tree.root.findAllByType('Logo').length, 1, 'the startup surface covers the first native screen while it lays out');
   await env.layout();
-  assert.equal(env.tree.root.findAllByType('Loader').length, 1);
+  assert.equal(env.tree.root.findAllByType('Logo').length, 1);
   assert.equal(hides, 0, 'the themed frame is committed before dismissing the native splash');
   await act(async () => frames.shift()());
-  assert.equal(env.tree.root.findAllByType('Loader').length, 0);
+  assert.equal(env.tree.root.findAllByType('Logo').length, 0);
   assert.equal(hides, 1);
+});
+
+for (const platform of ['android', 'ios', 'web']) {
+  test(`${platform} keeps one launch logo through theme restoration and reveals the main screen once`, async t => {
+    const frames = [];
+    t.mock.method(global, 'requestAnimationFrame', callback => { frames.push(callback); return frames.length; });
+    t.mock.method(global, 'cancelAnimationFrame', () => {});
+    let isDark = true, hides = 0, finish, nativeOptions;
+    const env = await mountRoot(t, {
+      platform, route: 'MainLayout', renderMainLayout: true, prefsReady: false, reduceMotion: false,
+      systemTheme: () => ({ isDark, colors: { backgroundColor: isDark ? '#121214' : '#F2F4F7' } }),
+      hideSplash: async () => { hides++; },
+      setSplashOptions: value => { nativeOptions = value; },
+      fade: (callback, config) => {
+        assert.equal(config.useNativeDriver, platform !== 'web');
+        assert.equal(config.toValue, 0);
+        assert.ok(config.duration > 0);
+        finish = callback;
+      },
+    });
+    const logo = env.tree.root.findByType('Logo');
+    await act(async () => logo.props.onLoad());
+    await act(async () => env.emit(env.user('existing')));
+    isDark = false;
+    await env.updateScheduleState({ isDevicePrefsReady: true });
+    await env.layout();
+    assert.equal(frames.length, 0);
+    await act(async () => env.tree.root.findByType('navigation').props.onReady());
+    await act(async () => frames.shift()());
+    assert.equal(hides, 1);
+    assert.deepEqual(nativeOptions, { fade: false, duration: 0 });
+    assert.equal(finish, undefined, 'the schedule is still loading');
+    assert.equal(env.tree.root.findByType('Logo'), logo);
+    assert.equal(logo.props.source, 'dark-logo');
+    assert.equal(env.tree.root.findByType('StartupOverlay').props.style[1].backgroundColor, '#121214');
+    await act(async () => env.tree.root.findByType('private-layout').props.onStartupReady(true));
+    assert.equal(env.tree.root.findByType('Logo'), logo);
+    await act(async () => finish({ finished: true }));
+    assert.equal(env.tree.root.findAllByType('Logo').length, 0);
+    assert.equal(hides, 1);
+  });
+}
+
+test('a shared link opens without waiting for the main schedule or a missing logo', async t => {
+  let options;
+  const env = await mountRoot(t, { route: 'SharedSchedule', setSplashOptions: value => { options = value; } });
+  await act(async () => env.emit(env.user('existing')));
+  await act(async () => env.tree.root.findByType('navigation').props.onReady());
+  await env.layout();
+  assert.deepEqual(options, { fade: false, duration: 0 });
+  assert.equal(env.tree.root.findAllByType('Logo').length, 0);
 });
 
 test('saved theme and language are restored before mounting any navigation screen', async t => {
   const env = await mountRoot(t, { prefsReady: false });
   await act(async () => env.emit(null));
   assert.equal(env.tree.root.findAllByType('navigation').length, 0);
-  assert.equal(env.tree.root.findAllByType('Loader').length, 1);
+  assert.equal(env.tree.root.findAllByType('Logo').length, 1);
   await env.updateScheduleState({ isDevicePrefsReady: true, isLangLoading: true });
   assert.equal(env.tree.root.findAllByType('navigation').length, 0);
   await env.updateScheduleState({ isLangLoading: false });
@@ -337,6 +462,19 @@ test('leaving an authenticated session clears its widget and local notifications
   await act(async () => env.emit(env.user('owner')));
   await act(async () => env.emit(null));
   assert.deepEqual(clears, ['notifications', 'widget']);
+});
+
+test('direct switches clear notifications even if the next account is unverified', async t => {
+  const events = [];
+  const env = await mountRoot(t, {
+    register: async uid => events.push(uid),
+    clearNotifications: async ({ unregisterPush }) => events.push(unregisterPush ? 'unregister' : 'clear'),
+  });
+  await act(async () => env.emit(env.user('first')));
+  await act(async () => env.emit(env.user('second')));
+  await act(async () => env.emit({ uid: 'unverified', emailVerified: false }));
+  await act(async () => env.emit(null));
+  assert.deepEqual(events, ['first', 'clear', 'second', 'unregister']);
 });
 
 for (const emailVerified of [true, false]) {
@@ -594,14 +732,17 @@ test('the account cutoff ends only the affected online session, including a rest
     'firebase/auth': {},
     '../services/notificationService': {}, './notificationPreferences': {}, './i18n': {}, './storage': {},
   });
-  const unsubscribe = await service.listenForDeviceRemoval('owner', () => { removals++; });
+  const changes = [];
+  const unsubscribe = await service.listenForDeviceRemoval('owner', () => { removals++; },
+    (revision, restrictedUntil) => changes.push({ revision, restrictedUntil }));
   const notice = listeners.get('account_security/owner');
-  const snapshot = (metadata = {}) => ({ metadata, data: () => ({ minAuthTime: 101 }) });
+  const snapshot = (metadata = {}) => ({ metadata, data: () => ({ minAuthTime: 101, accessRevision: 5, restrictedUntil: 200 }) });
   await notice(snapshot());
   claims = { auth_time: 100 };
   await notice(snapshot({ fromCache: true }));
   await notice(snapshot({ hasPendingWrites: true }));
   assert.equal(removals, 0);
+  assert.deepEqual(changes, [{ revision: 5, restrictedUntil: 200 }]);
   await notice(snapshot());
   claims = { auth_time: 103, restoreAuthTime: 100 };
   await notice(snapshot());
@@ -620,6 +761,9 @@ test('the account cutoff ends only the affected online session, including a rest
   reading.resolve({ claims });
   await pending;
   assert.equal(removals, 3);
+  const count = changes.length;
+  await notice(snapshot());
+  assert.equal(changes.length, count);
   unsubscribe();
   assert.equal(listeners.size, 0);
 });

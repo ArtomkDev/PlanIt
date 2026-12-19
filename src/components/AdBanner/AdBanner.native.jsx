@@ -10,7 +10,6 @@ const isExpoGo = isRunningInExpoGo();
 const useDevAdsHidden = __DEV__ ? require('../../config/development/screenshotMode').useDevAdsHidden : () => false;
 
 export default function AdBanner({ visible = true, reserveSpace = false, onSpaceChange }) {
-  const isIosDisabled = Platform.OS === 'ios';
   const { canShowAds, isPrivacyOptionsLoading } = useAds();
   const isDialogVisible = useIsAppDialogVisible();
   const devAdsHidden = useDevAdsHidden();
@@ -21,9 +20,12 @@ export default function AdBanner({ visible = true, reserveSpace = false, onSpace
   const bannerVisible = visible && appActive && windowFocused && !keyboardVisible && !isPrivacyOptionsLoading && !isDialogVisible;
 
   useEffect(() => {
-    if (isIosDisabled) return undefined;
     const subscriptions = [
-      AppState.addEventListener('change', (state) => setAppActive(state === 'active')),
+      AppState.addEventListener('change', (state) => {
+        setAppActive(state === 'active');
+        // iOS can discard the banner's WKWebView while suspended.
+        if (Platform.OS === 'ios' && state === 'background') setRealAdComponent(null);
+      }),
       Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow', () => setKeyboardVisible(true)),
       Keyboard.addListener('keyboardDidHide', () => setKeyboardVisible(false)),
     ];
@@ -37,7 +39,7 @@ export default function AdBanner({ visible = true, reserveSpace = false, onSpace
   }, []);
 
   useEffect(() => {
-    if (isIosDisabled || !canShowAds) {
+    if (!canShowAds || (Platform.OS === 'ios' && isPrivacyOptionsLoading)) {
       setRealAdComponent(null);
     } else if (!isExpoGo && bannerVisible && !RealAdComponent) {
       try {
@@ -49,9 +51,9 @@ export default function AdBanner({ visible = true, reserveSpace = false, onSpace
         }
       }
     }
-  }, [canShowAds, bannerVisible, RealAdComponent]);
+  }, [canShowAds, bannerVisible, isPrivacyOptionsLoading, RealAdComponent]);
 
-  const shouldMountBanner = !isIosDisabled && !isExpoGo && canShowAds && !devAdsHidden && Boolean(RealAdComponent);
+  const shouldMountBanner = !isExpoGo && canShowAds && !devAdsHidden && Boolean(RealAdComponent);
 
   useEffect(() => {
     if (!shouldMountBanner) onSpaceChange?.(false);

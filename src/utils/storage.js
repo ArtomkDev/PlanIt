@@ -154,6 +154,7 @@ const getScheduleStorageKeys = (userId) => {
     mirror: `${primary}${LOCAL_MIRROR_SUFFIX}`,
     backup: `${primary}${LOCAL_BACKUP_SUFFIX}`,
     recovery: `${primary}${LOCAL_RECOVERY_SUFFIX}`,
+    recognition: `${primary}.recognition`,
   };
 };
 
@@ -395,6 +396,42 @@ export async function getScheduleRecoverySnapshots(userId = null) {
   });
 }
 
+const MAX_RECOGNITION_RESULTS = 10;
+
+async function readRecognitionHistory(key) {
+  const raw = await readStorageValue(key);
+  if (!raw) return [];
+  const entries = JSON.parse(raw);
+  return entries.filter(entry => typeof entry?.requestId === 'string' && Number.isSafeInteger(entry.at)
+    && Array.isArray(entry.draft?.slots) && Array.isArray(entry.draft.lessons)
+    && entry.draft.lessons.every(row => (row?.subject === null || typeof row?.subject === 'string') && Array.isArray(row.weeks)));
+}
+
+export function getRecognitionHistory(userId) {
+  return runScheduleStorageOperation(userId, () => readRecognitionHistory(getScheduleStorageKeys(userId).recognition));
+}
+
+function changeRecognitionHistory(userId, update) {
+  return runScheduleStorageOperation(userId, async () => {
+    assertScheduleWritesAllowed(userId);
+    const { recognition } = getScheduleStorageKeys(userId);
+    const next = update(await readRecognitionHistory(recognition));
+    if (next.length) await writeStorageValue(recognition, serializeJson(next));
+    else await removeStorageValue(recognition);
+    return next;
+  });
+}
+
+export function saveRecognitionResult(userId, { requestId, draft }) {
+  const result = { requestId, draft, at: Date.now() };
+  return changeRecognitionHistory(userId, entries =>
+    [result, ...entries.filter(entry => entry.requestId !== requestId)].slice(0, MAX_RECOGNITION_RESULTS));
+}
+
+export function deleteRecognitionResult(userId, requestId) {
+  return changeRecognitionHistory(userId, entries => entries.filter(entry => entry.requestId !== requestId));
+}
+
 export async function getLocalScheduleCopies(userId = null) {
   return runScheduleStorageOperation(userId, async () => {
     const scope = getStorageScope(userId);
@@ -402,6 +439,7 @@ export async function getLocalScheduleCopies(userId = null) {
     const copies = [];
     const seen = new Set();
     for (const key of Object.values(keys)) {
+      if (key === keys.recognition) continue;
       let raw;
       try {
         raw = await readStorageValue(key);
@@ -434,6 +472,7 @@ export async function clearLocalSchedule(userId = null, options = {}) {
         removeStorageValue(keys.mirror),
         removeStorageValue(keys.backup),
         removeStorageValue(keys.recovery),
+        removeStorageValue(keys.recognition),
       ]);
       const failure = removals.find((result) => result.status === 'rejected');
       if (failure) throw failure.reason;

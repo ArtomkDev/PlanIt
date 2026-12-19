@@ -18,6 +18,7 @@ function loadLessonCard() {
   const code = babel.transformSync(fs.readFileSync(filename, 'utf8'), { filename, presets: ['babel-preset-expo'] }).code;
   const mocks = {
     './useActivityTransition': { __esModule: true, default: () => ({ activeOpacity: 0, inactiveOpacity: 1 }) },
+    '../../../components/ClassPicture': { __esModule: true, default: 'ClassPicture' },
     './CardIcon': { __esModule: true, default: 'CardIcon' },
     'react-native-reanimated': {
       createAnimatedComponent: component => component,
@@ -31,7 +32,7 @@ function loadLessonCard() {
       cancelAnimation() {},
     },
     'react-native': {
-      StyleSheet: { create: x => x, absoluteFill: {} },
+      StyleSheet: { create: x => x, absoluteFill: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 } },
       Text: 'Text', View: 'View', TouchableOpacity: 'TouchableOpacity',
       Animated: { View: 'AnimatedView', Value: class { constructor(value) { this.value = value; } } },
       Platform: { OS: 'web', select: options => options.web ?? options.default },
@@ -183,4 +184,60 @@ test('a week card that appears in the middle of a resize is measured at once', a
   await act(async () => tree.root.findByType('GradientBackground').props.onLayout({ nativeEvent: { layout: { width: 180, height: 80 } } }));
   const teacher = tree.root.findAll(node => node.type === 'Text' && node.props.children === 'Ada Lovelace');
   assert.equal(flatten(teacher[0].parent.parent.props.style).flexDirection, 'row');
+});
+
+test('short week rows hide decorative icons but keep the chosen picture when the panel opens', async t => {
+  const subject = { ...schedule.subjects[0], picture: 'hideAndSeek' };
+  const card = await mountCard(t, {
+    compact: true, decorationsReady: false, schedule: { ...schedule, subjects: [subject] },
+  });
+  for (const width of [210, 148]) {
+    await card.layout(width, 76);
+    const art = card.tree.root.findByType('ClassPicture');
+    assert.equal(art.props.picture.id, 'hideAndSeek');
+    assert.equal(art.props.ratio, width / 76);
+    assert.equal(card.tree.root.findAllByType('PatternIcon').length, 0);
+  }
+});
+
+test('full-bleed pictures follow the actual aspect ratio, with ten free and 13 total', async t => {
+  const { CLASS_PICTURES, getClassPicture } = require('../src/config/classPictures.js');
+  assert.equal(new Set(CLASS_PICTURES.map(item => item.id)).size, 13);
+  assert.equal(CLASS_PICTURES.filter(item => getClassPicture(item.id, false)).length, 10);
+  assert.equal(CLASS_PICTURES.filter(item => getClassPicture(item.id, true)).length, 13);
+  for (const id of ['hideAndSeek', 'loop', 'paperBoat', 'frog', 'sakura', 'honeybee', 'koi', 'fox', 'rocket', 'headphones']) {
+    assert.equal(getClassPicture(id, false).id, id);
+  }
+  for (const id of ['jellyfish', 'vinyl', 'flyingSaucer']) {
+    assert.equal(getClassPicture(id, false), undefined);
+    assert.equal(getClassPicture(id, true).id, id);
+  }
+  assert.equal(getClassPicture('https://example.org/art.png', true), undefined);
+  const illustrated = picture => ({ ...schedule, subjects: [{ ...schedule.subjects[0], picture }] });
+  const card = await mountCard(t, { schedule: illustrated('paperBoat'), compact: true });
+  for (const [width, height] of [[300, 100], [108, 144], [80, 144]]) {
+    await card.layout(width, height);
+    const art = card.tree.root.findByType('ClassPicture');
+    assert.equal(art.props.ratio, width / height);
+    assert.equal(art.parent.props.pointerEvents, 'none');
+    assert.equal(art.parent.props.style[0].position, 'absolute');
+    assert.equal(card.tree.root.findAllByType('PatternIcon').length, 0);
+    assert.equal(flatten(card.tree.root.findByProps({ children: 'Mathematics' }).props.style).color, '#FFFFFF');
+  }
+  const retired = await mountCard(t, { schedule: illustrated('dunes-amber'), premiumAppearance: true });
+  assert.equal(retired.tree.root.findAllByType('ClassPicture').length, 0);
+  const premium = illustrated('jellyfish');
+  const locked = await mountCard(t, { schedule: premium });
+  await locked.layout(360, 98);
+  assert.equal(locked.tree.root.findAllByType('ClassPicture').length, 0);
+  const compact = await mountCard(t, { schedule: premium, compact: true });
+  await compact.layout(180, 112);
+  await compact.layout(104, 112);
+  await act(async () => compact.tree.update(React.createElement(LessonCardPure, {
+    lesson, lang: 'en', compact: true, schedule: premium, premiumAppearance: true,
+  })));
+  assert.equal(compact.tree.root.findByType('ClassPicture').props.ratio, 104 / 112);
+  const unlocked = await mountCard(t, { schedule: premium, premiumAppearance: true });
+  await unlocked.layout(360, 98);
+  assert.equal(unlocked.tree.root.findByType('ClassPicture').props.picture.id, 'jellyfish');
 });

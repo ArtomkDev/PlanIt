@@ -7,6 +7,7 @@ import { DayScheduleProvider } from "../../../context/DayScheduleProvider";
 import useReducedMotionPreference from "../../../hooks/useReducedMotionPreference";
 import { CURVES, DURATION, WEEK_RESHAPE_MS } from "../../../config/motion";
 import { getWeekGridRowTime, showAllWeekGridDays, suggestWeekGridOwnTime } from "../../../utils/scheduleWeekGrid";
+import { useTimeFormat } from "../../../context/TimeFormatContext";
 import { t } from "../../../utils/i18n";
 import {
   DAY_HEADER_HEIGHT, GRID_GAP, GRID_PADDING, GROW_EDGE, GROW_INTERVAL, MIN_ROW_HEIGHT, TIME_COLUMN_WIDTH,
@@ -140,6 +141,7 @@ const WeekLessonCard = React.memo(function WeekLessonCard({
 
 // A row's slot number and times, which stay as they are while the row itself changes height.
 const RowTime = React.memo(function RowTime({ row, table, labels, themeColors, lang }) {
+  const clock = useTimeFormat();
   return (
     <View accessibilityRole={table ? "rowheader" : undefined} style={[styles.timeColumn, row.ownTime && styles.dim]}>
       <Text style={[styles.slotNumber, {
@@ -150,9 +152,9 @@ const RowTime = React.memo(function RowTime({ row, table, labels, themeColors, l
       {row.ownTime ? (
         <Text style={[styles.slotHint, { color: themeColors.textColor2 }]} numberOfLines={2}>{labels.anyTime}</Text>
       ) : <>
-        <Text style={[styles.slotTime, { color: row.pastDayEnd ? themeColors.dangerColor : themeColors.textColor2 }]}>{row.start}</Text>
+        <Text style={[styles.slotTime, { color: row.pastDayEnd ? themeColors.dangerColor : themeColors.textColor2 }]}>{clock.time(row.start)}</Text>
         <Text style={[styles.slotTime, { color: row.pastDayEnd ? themeColors.dangerColor : themeColors.textColor3 || themeColors.textColor2 }]}>
-          {row.pastDayEnd ? `${row.end} ${labels.nextDay}` : row.end}
+          {row.pastDayEnd ? `${clock.time(row.end)} ${labels.nextDay}` : clock.time(row.end)}
         </Text>
       </>}
     </View>
@@ -167,14 +169,15 @@ const WeekCell = React.memo(function WeekCell({
   movingCard, drag, editable, menu, renderLesson, previewSchedule, isDark, getLessonTaskCount, decorationsReady,
   resizeGate, onPastHint,
 }) {
+  const clock = useTimeFormat();
   const lessons = row.cells[column];
   const cellKey = `${rowIndex}:${column}`;
   const blocked = !!row.blocked?.[column];
-  const slotLabel = `${moving ? labels.moveHere : labels.newLesson}, ${dayLabel}, ${row.ownTime ? labels.customTime : row.start}`;
+  const slotLabel = `${moving ? labels.moveHere : labels.newLesson}, ${dayLabel}, ${row.ownTime ? labels.customTime : clock.time(row.start)}`;
   const dim = !!day.added || !!row.ownTime;
   const pressCell = (event) => handlers.current.pressSlot(day.date, row, event, rowIndex, column);
   const freeLabel = table && !lessons.length
-    ? `${capitalize(day.date.toLocaleDateString(locale, { weekday: "long" }))}, ${row.start} – ${row.end}, ${labels.free}`
+    ? `${capitalize(day.date.toLocaleDateString(locale, { weekday: "long" }))}, ${clock.range(row.start, row.end)}, ${labels.free}`
     : undefined;
   const slot = leaving ? null : adding && row.pastDayEnd ? (
     <Pressable accessibilityRole="button" accessibilityLabel={labels.pastDayEnd}
@@ -275,6 +278,7 @@ export default function WeekGrid({
   getLessonMoveCheck,
   getLessonSwapCheck,
 }) {
+  const clock = useTimeFormat();
   const [viewportHeight, setViewportHeight] = useState(0);
   const isWeb = Platform.OS === "web";
   // Editing (the edit key held, or the toolbar button) opens the week up the way a drag does: the days without
@@ -589,7 +593,7 @@ export default function WeekGrid({
         {!timeOnly && <View pointerEvents="none" style={styles.ghostCard}>{renderMovingCard(source)}</View>}
         <View pointerEvents="none" style={[styles.ghostTime, { backgroundColor: themeColors.accentColor }]}>
           <Text numberOfLines={1} style={[styles.ghostTimeText, { color: themeColors.textOnAccent }]}>
-            {row.ownTime ? cellLabels.anyTime : `${row.start} – ${row.end}`}
+            {row.ownTime ? cellLabels.anyTime : clock.range(row.start, row.end)}
           </Text>
         </View>
       </>
@@ -729,7 +733,7 @@ export default function WeekGrid({
   };
   const pastDayEndHint = grid.pastDayEndRow ? {
     title: cellLabels.pastDayEnd,
-    message: t("schedule.week_grid.past_day_end", lang, { end: grid.pastDayEndRow.end }),
+    message: t("schedule.week_grid.past_day_end", lang, { end: clock.time(grid.pastDayEndRow.end) }),
   } : null;
   const getTargetHint = (target) => (target?.status === "outside" ? pastDayEndHint : null);
   handlers.current = {
@@ -779,7 +783,8 @@ export default function WeekGrid({
   // The scroll view makes its first child sticky, so the day headers and each row stay separate children: inside
   // one fragment they would all become that sticky child, and the rows would lose the gap between them.
   const content = [
-      <View key="days" accessibilityRole={table ? "row" : undefined} style={[styles.row, styles.headerRow, { backgroundColor: themeColors.backgroundColor }]}>
+      <View key="days" accessibilityRole={table ? "row" : undefined} style={[styles.row, styles.headerRow, !embedded && styles.stickyHeaderRow,
+        { backgroundColor: themeColors.backgroundColor }]}>
         <View accessibilityRole={table ? "columnheader" : undefined} style={styles.timeColumn}>
           {table && <Text style={[styles.slotNumber, { color: themeColors.textColor2 }]}>{t("share.time", lang)}</Text>}
         </View>
@@ -905,6 +910,9 @@ const styles = StyleSheet.create({
   content: { padding: GRID_PADDING, paddingTop: 0, gap: GRID_GAP },
   row: { flexDirection: "row", gap: GRID_GAP },
   headerRow: { height: DAY_HEADER_HEIGHT, paddingTop: 6, paddingBottom: 4, zIndex: 2 },
+  // The sticky row's fill reaches past the grid padding to the scroll view's edges, so over a gradient or a photo it
+  // does not stop short of them; the days keep their place.
+  stickyHeaderRow: { marginHorizontal: -GRID_PADDING, paddingHorizontal: GRID_PADDING },
   timeColumn: { width: TIME_COLUMN_WIDTH, justifyContent: "center", gap: 1, paddingRight: 4 },
   slotNumber: { fontSize: 12, fontWeight: "700" },
   slotTime: { fontSize: 12, fontWeight: "600", fontVariant: ["tabular-nums"] },

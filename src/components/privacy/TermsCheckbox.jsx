@@ -5,8 +5,11 @@ import SelectionButton from '../ui/SelectionButton';
 import { t } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
 
-const TermsCheckbox = forwardRef(function TermsCheckbox({ acceptedTerms, onToggle, error, colors, lang, onOpenDocument, disabled = false }, ref) {
+const TermsCheckbox = forwardRef(function TermsCheckbox({
+  acceptedTerms, onToggle, error, colors, lang, onOpenDocument, disabled = false, statement,
+}, ref) {
   const errorId = useId();
+  const prefix = statement ? statement + ' ' : '';
   const toggleTerms = () => {
     if (disabled) return;
     triggerHaptic(acceptedTerms ? "toggleOff" : "toggleOn");
@@ -41,7 +44,7 @@ const TermsCheckbox = forwardRef(function TermsCheckbox({ acceptedTerms, onToggl
           aria-invalid={error ? true : undefined}
           aria-describedby={error ? errorId : undefined}
           disabled={disabled}
-          accessibilityLabel={t('auth.terms.accept_label', lang)}
+          accessibilityLabel={prefix + t('auth.terms.accept_label', lang)}
           accessibilityHint={error}
           style={styles.checkboxButton}
           onPress={toggleTerms}
@@ -52,7 +55,7 @@ const TermsCheckbox = forwardRef(function TermsCheckbox({ acceptedTerms, onToggl
           }
         </SelectionButton>
         <Text style={[styles.checkboxText, { color: colors.textColor2 }]}>
-          <Text onPress={toggleTerms}>{t('auth.terms.agree_prefix', lang)}</Text>
+          <Text onPress={toggleTerms}>{prefix + t('auth.terms.agree_prefix', lang)}</Text>
           <Text {...documentLinkProps('privacy')} style={{ color: colors.accentTextColor }}>
             {t('auth.terms.privacy_policy', lang)}
           </Text>

@@ -6,20 +6,38 @@ import { triggerHaptic } from "../utils/haptics";
 import { t } from "../utils/i18n";
 import { deleteScheduleLesson } from "../utils/scheduleDeletion";
 import { getLessonSeriesContext } from '../utils/lessonRecurrence';
+import { setOneTimeDay } from '../utils/oneTimeClasses';
+import { getScheduleDateLessons } from '../utils/scheduleTime';
 
 // Confirms and deletes one class. A repeating class asks whether to remove this week only or the whole series.
+// On a date with one-time changes only that date's class is removed.
 export default function useLessonDeletion() {
   const { lang, schedule } = useScheduleData();
   const { setScheduleDraft } = useScheduleActions();
   const dialog = useAppDialog();
 
-  return useCallback(async (lesson, dayIndex, weekNumber) => {
+  return useCallback(async (lesson, dayIndex, weekNumber, date) => {
     const data = lesson?.data || {};
+    const name = schedule?.subjects?.find(subject => subject.id === lesson.subjectId)?.name || lesson.subjectName || '';
+    const title = t('schedule.scope.delete_title', lang, { name });
+    // Cycle grids show regular classes for real dates, so only a class taken from that date's list is one-time.
+    if (date && lesson?.data && getScheduleDateLessons(schedule, date)?.[lesson.index] === lesson.data) {
+      triggerHaptic("warning");
+      if (!await dialog.confirm({
+        title, message: t('schedule.scope.delete_hint', lang), confirmLabel: t('common.delete', lang), destructive: true,
+      })) return false;
+      triggerHaptic("success");
+      // The emptied place keeps the positions of the other classes that tasks link to.
+      setScheduleDraft((prev) => {
+        const lessons = getScheduleDateLessons(prev, date);
+        return lessons?.[lesson.index] === lesson.data
+          ? setOneTimeDay(prev, date, lessons.map((item, index) => index === lesson.index ? null : item)) : prev;
+      });
+      return true;
+    }
     const { selection } = getLessonSeriesContext(schedule, dayIndex, weekNumber, lesson.index);
     const recurrenceWeeks = selection.weeks;
     const isRepeating = recurrenceWeeks.length > 1;
-    const name = schedule?.subjects?.find(subject => subject.id === lesson.subjectId)?.name || lesson.subjectName || '';
-    const title = t('schedule.scope.delete_title', lang, { name });
     const message = `${t('schedule.scope.cycle_hint', lang)}\n\n${t('schedule.scope.delete_hint', lang)}`;
 
     triggerHaptic("warning");

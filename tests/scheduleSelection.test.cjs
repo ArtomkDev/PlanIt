@@ -268,12 +268,14 @@ async function renderScreen(t, options = {}) {
     '../../../layouts/SettingsScreenLayout': 'Layout', '../../../components/ui/MorphingLoader': 'Loader',
     '../../../components/ui/AppButton': 'Button', '../../../components/ui/IconButton': 'Button',
     '../../../components/ui/SelectionButton': 'Pressable',
+    '../../../components/ui/AppSwitch': 'Switch',
     '../../../layouts/SettingsPresentationContext': { useSettingsPresentation: () => ({ embedded: !!options.embedded }) },
     '../../../components/ScheduleIcon': 'ScheduleIcon', '../../../config/themes': { getColors: () => colors, accentColors: {} },
+    '../../../components/schedule/LiveScheduleBadge': load('src/components/schedule/LiveScheduleBadge.jsx', { 'react-native': native }),
     '../../../hooks/useAppTheme': () => ({ colors, mode: 'light', colorScheme: 'light' }),
     '../../../utils/i18n': i18n, '../../../utils/idGenerator': ids, '../../../utils/scheduleCopy': copyUtils,
     '../../../utils/storage': { getLocalSchedule: async () => structuredClone(local), saveLocalSchedule: async data => calls.saved.push(data) },
-    '../../../utils/haptics': { triggerHaptic() {} }, '../../../utils/scheduleDisplay': { getScheduleDisplayName: s => s.name },
+    '../../../utils/haptics': { triggerHaptic() {} }, '../../../utils/scheduleDisplay': load('src/utils/scheduleDisplay.js'),
     '../../../utils/scheduleOwnership': ownership,
     '../../../services/attachmentService': {
       copyScheduleAttachments: async schedule => ({ schedule: structuredClone(schedule), files: [] }),
@@ -293,6 +295,16 @@ async function renderScreen(t, options = {}) {
     action: label => tree.root.findAllByType('Action').find(n => n.props.label === label),
   };
 }
+
+test('my schedules distinguishes a live subscription from an editable copy with the same name', async t => {
+  const screen = await renderScreen(t, { state: { schedules: [
+    { id: 'one', name: 'Курс', version: 1, liveCode: 'LIVE' }, { id: 'two', name: 'Курс' },
+  ] } });
+  assert.equal(screen.text().match(/Наживо/g)?.length, 1);
+  assert.match(screen.text(), /Лише для перегляду/);
+  const rows = screen.tree.root.findAllByProps({ accessibilityRole: 'radio' });
+  assert.deepEqual(rows.map(row => row.props.accessibilityLabel), ['Наживо · Курс', 'Курс']);
+});
 
 test('screen uses shared tabs and separate selection/menu; copying account schedule is deduplicated', async t => {
   const ui = await renderScreen(t);

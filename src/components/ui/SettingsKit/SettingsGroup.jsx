@@ -41,7 +41,7 @@ export default function SettingsGroup({
           styles.contentContainer, 
           !isAndroid && {
             backgroundColor: themeColors.backgroundColor2,
-            borderRadius: Platform.OS === "ios" ? 16 : 12,
+            borderRadius: themeColors.radius ?? (Platform.OS === "ios" ? 16 : 12),
             ...(Platform.OS === "ios" ? { borderCurve: "continuous" } : null),
             overflow: "hidden",
           },

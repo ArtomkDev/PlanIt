@@ -38,14 +38,21 @@ const sync = compileModule(syncPath, new Map([
 ]));
 const createDefaultDataPath = path.resolve(__dirname, '../src/config/createDefaultData.js');
 const navigationMetrics = compileModule(path.resolve(__dirname, '../src/navigation/navigationMetrics.js'), new Map([
+  ['../config/scheduleRecognition', { taskAssistantEnabled: false }],
   ['expo-constants', { __esModule: true, default: {}, ExecutionEnvironment: { StoreClient: 'storeClient' } }],
   ['react-native', { Platform: { OS: 'web' } }],
 ]));
 const createDefaultData = compileModule(createDefaultDataPath, new Map([
   ['../navigation/navigationMetrics', navigationMetrics],
 ])).default;
+const liveService = compileModule(path.resolve(__dirname, '../src/services/liveScheduleService.js'), new Map([
+  ['firebase/firestore', {}],
+  ['../config/firebase', { db: {} }],
+  ['../utils/scheduleIdentity', identity],
+]));
 const shareServicePath = path.resolve(__dirname, '../src/services/shareService.js');
 const shareService = compileModule(shareServicePath, new Map([
+  ['./liveScheduleService', liveService],
   ['react-native', { Platform: { OS: 'web' } }],
   ['firebase/firestore', {}],
   ['expo-crypto', {}],
@@ -56,6 +63,7 @@ const shareService = compileModule(shareServicePath, new Map([
 test('new public shares start with 26-character random codes and do not expose the account email', async () => {
   const writes = [];
   const service = compileModule(shareServicePath, new Map([
+    ['./liveScheduleService', liveService],
     ['react-native', { Platform: { OS: 'web' } }],
     ['firebase/firestore', {
       doc: (_db, ...segments) => segments.join('/'),
@@ -75,6 +83,20 @@ test('new public shares start with 26-character random codes and do not expose t
   assert.equal('ownerName' in writes[1].value, false);
   assert.equal(JSON.stringify(writes[0].value).includes('private@example.com'), false);
   assert.equal(service.normalizeShareCodeInput('ABCDE'), 'ABCDE');
+  await service.createSharedSchedule({ uid: 'owner' }, { name: 'Secret' }, 7, { requireApproval: true });
+  assert.equal(writes[2].value.requireSignIn, true);
+  assert.equal(writes[2].value.scheduleName, 'Secret');
+  assert.deepEqual(Object.keys(writes[3].value).sort(), ['expiresAt', 'id', 'isActive', 'requireApproval', 'requireSignIn']);
+  assert.equal(writes[3].value.requireApproval, true);
+  await service.createSharedSchedule({ uid: 'owner' }, { name: 'Signed' }, 7, {
+    author: { name: ' Olena ', photoURL: 'https://example.com/a.jpg', uid: 'owner' },
+  });
+  assert.deepEqual(writes[4].value.author, { name: 'Olena', photoURL: 'https://example.com/a.jpg' });
+  assert.deepEqual(writes[5].value.author, writes[4].value.author);
+  await service.createSharedSchedule({ uid: 'owner' }, { name: 'Unsafe' }, 7, { author: { name: 'Olena', photoURL: 'javascript:alert(1)' } });
+  assert.deepEqual(writes[7].value.author, { name: 'Olena' });
+  assert.equal(service.getSharedScheduleAuthor({ ownerName: 'Teacher' }).name, 'Teacher');
+  assert.equal(service.getSharedScheduleAuthor({}), null);
 });
 
 const shareServiceWith = ({ isTaken, isHidden = () => false, canCreate = true }) => {
@@ -83,6 +105,7 @@ const shareServiceWith = ({ isTaken, isHidden = () => false, canCreate = true })
   let seed = 0;
   const denied = () => Object.assign(new Error('denied'), { code: 'permission-denied' });
   const service = compileModule(shareServicePath, new Map([
+    ['./liveScheduleService', liveService],
     ['react-native', { Platform: { OS: 'web' } }],
     ['firebase/firestore', {
       doc: (_db, ...segments) => segments.join('/'),
@@ -173,17 +196,20 @@ async function mountSyncProvider(t, options = {}) {
           return { remove() {} };
         } },
       }],
-      ['../hooks/useNetworkStatus', { __esModule: true, default: () => options.online ?? false }],
+      ['../pages/Settings/AccountAccessContext', { useAccountAccess: () => ({ isPremium: false }) }],
+      ['../config/scheduleRecognition', { taskAssistantEnabled: false }],
+      ['../config/themes', require('../src/config/themes.js')],
       ['@react-native-async-storage/async-storage', { setItem: noop }],
       ['firebase/auth', { signOut: options.signOut || noop }],
       ['../config/firebase', { auth: {}, app: {} }],
       ['../config/firestore', {
         getScheduleFromServer: options.readCloud || noop,
         saveSchedule: options.saveCloud || noop,
-        subscribeToSchedule: () => () => {},
+        subscribeToSchedule: options.subscribe || (() => () => {}),
+        updateDeviceSyncTimeAndCleanUp: noop,
       }],
       ['../utils/storage', {
-        getLocalSchedule: async (userId) => data(schedule({ name: userId }), { language: 'en' }),
+        getLocalSchedule: async (userId) => options.local || data(schedule({ name: userId }), { language: 'en' }),
         getDevicePrefs: async () => ({}),
         saveDevicePrefs: noop,
         saveLocalSchedule: async (snapshot, userId) => {
@@ -193,33 +219,39 @@ async function mountSyncProvider(t, options = {}) {
         saveScheduleRecoverySnapshot: options.saveRecovery || noop,
       }],
       ['../config/createDefaultData', createDefaultData],
+      ['expo-localization', { useCalendars: () => [{ uses24hourClock: true }] }],
       ['../hooks/useAppLanguage', () => ({ lang: 'en' })],
       ['../utils/deviceService', { syncCurrentDeviceLanguage: noop, signOutCurrentDevice: async (uid) => {
         assert.equal(uid, 'account-a');
+        options.onDeviceLogout?.(uid);
         await options.signOut?.();
         return true;
       } }],
-      ['../widgets/widgetService', { getWidgetSelectedScheduleId: noop, syncScheduleToWidget: noop }],
+      ['../widgets/widgetService', { getWidgetSelectedScheduleId: noop, syncScheduleToWidget: noop, syncWidgetPushSubscription: noop }],
       ['../utils/scheduleDataFingerprint', fingerprint],
       ['../services/notificationService', { reconcileScheduleNotifications: noop, cancelScheduleNotifications: noop }],
       ['../utils/haptics', { setHapticsEnabled() {} }],
       ['../services/attachmentService', { setAttachmentNetworkAvailable: options.onAttachmentNetworkChange || noop }],
       ['../utils/analytics/crashlytics', {}],
       ['../navigation/navigationMetrics', navigationMetrics],
-      ['../utils/idGenerator', {}],
+      ['../services/liveScheduleService', options.liveService || liveService],
+      ['../utils/scheduleIdentity', identity],
+      ['../utils/idGenerator', { generateId: () => 'guest-live-id' }],
       ['../utils/scheduleDisplay', {}],
+      ['../utils/scheduleCopy', { createScheduleCopy() { throw new Error('not copied in sync tests'); } }],
       ['../utils/i18n', {}],
       ['../utils/scheduleTime', {}],
       ['../utils/scheduleSync', sync],
-      ['../utils/scheduleOwnership', {}],
+      ['../utils/notificationPreferences', { getNotificationSchedules: active => [active] }],
+      ['../utils/scheduleOwnership', { markScheduleAsAccountOwned: value => value }],
     ]),
   );
   let state, tree;
   function Probe() { state = useSchedule(); return null; }
   const render = (uid) => React.createElement(ScheduleProvider, {
-    user: uid ? { uid } : null,
+    user: uid ? { uid, emailVerified: options.verified !== false } : null, guest: options.guest, isOnline: options.online ?? false,
   }, React.createElement(Probe));
-  await act(async () => { tree = create(render('account-a')); });
+  await act(async () => { tree = create(render(options.guest ? null : 'account-a')); });
   t.after(async () => act(async () => tree.unmount()));
   return {
     state: () => state,
@@ -403,13 +435,14 @@ test('offline logout proceeds once the draft is durable locally', async (t) => {
   const provider = await mountSyncProvider(t, {
     writeLocal: async () => { events.push('saved locally'); },
     saveCloud: async () => { events.push('sent to cloud'); },
+    onDeviceLogout: uid => events.push('revoke ' + uid),
     signOut: async () => { events.push('signed out'); },
   });
   await act(async () => {
     provider.edit('Offline draft');
     assert.equal(await provider.state().safeLogout(), true);
   });
-  assert.deepEqual(events, ['saved locally', 'signed out']);
+  assert.deepEqual(events, ['saved locally', 'revoke account-a', 'signed out']);
 });
 
 test('backgrounding flushes online edits while waiting for the first server snapshot', async (t) => {
@@ -535,6 +568,42 @@ test('a task edit does not serialize unchanged siblings in the edited schedule',
   const marked = sync.markScheduleDataDirty(previous, next);
   assert.equal(sync.isSyncEntityDirty(marked.schedules[0]), true);
   assert.equal(reads, 0);
+});
+
+test('repeated offline edits never acquire the right to replace a first cloud version', () => {
+  const initial = data(schedule({ version: 0, baseVersion: 0, lastSynced: 0 }), {
+    version: 0, baseVersion: 0, lastSynced: 0,
+  });
+  const edited = sync.markScheduleDataDirty(initial, data(schedule({ name: 'Edited' }), { language: 'uk' }));
+  const cloud = data(schedule({ version: 1, baseVersion: 1 }), { version: 1, baseVersion: 1, language: 'en' });
+  for (const item of [edited.global, edited.schedules[0]]) {
+    assert.equal(item.version, 0);
+    assert.equal(item.baseVersion, 0);
+  }
+  const result = sync.resolveSyncConflict(edited, cloud);
+  assert.deepEqual(result.conflicts.map(item => item.kind), ['schedule', 'global']);
+  assert.equal(result.needsPushToCloud, false);
+});
+
+test('a server snapshot recovers a lost acknowledgement without a duplicate upload or a conflict', () => {
+  const local = data(schedule({ lastModified: 150 }), { lastModified: 120 });
+  const cloud = data(schedule({ version: 4, baseVersion: 4 }), { version: 3, baseVersion: 3 });
+  const result = sync.resolveSyncConflict(local, cloud);
+  assert.deepEqual(result.conflicts, []);
+  assert.equal(result.needsPushToCloud, false);
+  assert.deepEqual(result.mergedData, cloud);
+});
+
+test('choosing both keeps cloud-only settings, prioritizes local values and retains both libraries', () => {
+  const local = data(null, { lastModified: 120, language: 'uk', fileLibrary: [{ id: 'a' }] });
+  const cloud = data(null, { version: 3, baseVersion: 3, language: 'en', extra: 7, fileLibrary: [{ id: 'b' }] });
+  const [conflict] = sync.resolveSyncConflict(local, cloud).conflicts;
+  const merged = sync.resolveConflictChoice(local, conflict, 'both').global;
+  assert.equal(merged.extra, 7);
+  assert.equal(merged.language, 'uk');
+  assert.deepEqual(merged.fileLibrary, [{ id: 'b' }, { id: 'a' }]);
+  assert.equal(merged.baseVersion, 3);
+  assert.ok(sync.isSyncEntityDirty(merged));
 });
 
 test('clean local entity accepts the newer cloud entity', () => {
@@ -771,7 +840,7 @@ test('an expected conflict cannot poison the fatal application error state', () 
   const resolveStart = providerSource.indexOf('const handleResolveConflict');
   const resolveEnd = providerSource.indexOf('const dataValue', resolveStart);
   const resolveHandler = providerSource.slice(resolveStart, resolveEnd);
-  assert.match(resolveHandler, /if \(resolutionDurable\) setError\(null\)/);
+  assert.match(resolveHandler, /await saveLocalScheduleIfChanged\(resolved, userId\)[\s\S]*if \(!isActive\(\)\) return false;[\s\S]*setConflictQueue\(remaining\);[\s\S]*setError\(null\)/);
 });
 
 test('main layout keeps a usable schedule visible during a transient sync error', () => {
@@ -841,7 +910,9 @@ test('shared schedule links open as a preview before account import', () => {
   );
 
   assert.match(shareModalSource, /createSharedScheduleLink\(generatedCode\)/);
-  assert.match(shareModalSource, /Clipboard\.setStringAsync\(shareUrl\)/);
+  assert.match(shareModalSource, /handleCopy\(shareUrl\)/);
+  assert.match(shareModalSource, /handleCopy\(generatedCode\)/);
+  assert.match(shareModalSource, /Clipboard\.setStringAsync\(value\)/);
   assert.match(importModalSource, /fetchSchedulePreview\(normalizedInitialCode, \{ dismissKeyboard: false \}\)/);
   assert.match(importModalSource, /t\("share\.add_to_account_btn", lang\)/);
 });
@@ -949,4 +1020,152 @@ test('schedule fingerprinting handles cyclic arrays, deep nesting, and order-ind
   const s2 = schedule({ id: 'b', name: 'Beta' });
   assert.equal(fp.hasScheduleDataChanged({ global: { theme: ['light', 'blue'] }, schedules: [s1, s2] }, { global: { theme: ['light', 'blue'] }, schedules: [s2, s1] }), false);
   assert.equal(fp.hasScheduleDataChanged({ global: { theme: ['light', 'blue'] }, schedules: [s1, s2] }, { global: { theme: ['light', 'blue'] }, schedules: [s2, { ...s1, name: 'Gamma' }] }), true);
+});
+
+test('an active-only updater cannot discard a pending deletion of a previously synced schedule', () => {
+  const deleted = schedule({ isDeleted: true, deletedAt: 150, lastModified: 150 });
+  const result = sync.markScheduleDataDirty(data(deleted), data(null));
+  assert.deepEqual(result.schedules, [deleted]);
+  assert.equal(sync.isSyncEntityDirty(result.schedules[0]), true);
+});
+
+test('a recovered copy fits the server name limit and does not retain a synthetic deletion or old task links', () => {
+  const local = data(schedule({
+    name: '📚'.repeat(60), tasks: [{ id: 'task', lessonRef: { scheduleId: 'schedule-1' } }],
+  }));
+  const [conflict] = sync.resolveSyncConflict(local, null).conflicts;
+  const resolved = sync.resolveConflictChoice(local, conflict, 'both', () => 'recovered', 201, 'en');
+  assert.equal(resolved.schedules.length, 1);
+  const [copy] = resolved.schedules;
+  assert.ok(copy.name.length <= 120);
+  assert.equal(copy.name.isWellFormed(), true);
+  assert.ok(copy.name.endsWith(' (Recovered copy)'));
+  assert.equal(copy.tasks[0].lessonRef.scheduleId, 'recovered');
+  assert.equal(Object.hasOwn(copy, 'deletedAt'), false);
+  assert.equal(sync.isSyncEntityDirty(copy), true);
+});
+
+test('live schedules follow one server reference, refresh read-only data, and detach a writable copy', async t => {
+  const code = 'LIVE' + 'A'.repeat(28);
+  let publish;
+  let version = 1;
+  const pointer = () => ({
+    id: 'live-123', liveCode: code, includeTasks: true, allowTasks: true, sourceVersion: version,
+    version, baseVersion: version, lastModified: 110 + version, lastSynced: 110 + version,
+  });
+  const provider = await mountSyncProvider(t, {
+    online: true,
+    subscribe: (_uid, receive) => { publish = receive; return () => {}; },
+    liveService: {
+      readLiveSchedule: async () => ({ sourceVersion: version, allowTasks: true,
+        scheduleData: { id: 'preview', name: 'Group ' + version, schedule: [], subjects: [], repeat: 1,
+          tasks: [{ id: 'task', lessonRef: { scheduleId: 'preview' } }] } }),
+      changeLiveSchedule: async () => pointer(),
+    },
+  });
+  await act(async () => { await provider.state().followSchedule(code, true); });
+  await act(async () => { await provider.state().followSchedule(code, true); });
+  assert.equal(provider.state().schedules.length, 2);
+  assert.equal(provider.state().schedule.name, 'Group 1');
+  assert.equal(provider.state().schedule.tasks[0].lessonRef.scheduleId, 'live-123');
+  await act(async () => {
+    provider.state().setScheduleDraft(() => { throw new Error('read-only draft ran'); });
+    provider.state().setData(prev => ({ ...prev, schedules: prev.schedules.map(item =>
+      item.liveCode ? { ...item, name: 'Illegal', tasks: [] } : item) }));
+  });
+  assert.equal(provider.state().schedule.name, 'Group 1');
+  const cloud = data(schedule({ name: 'account-a' }), {
+    language: 'en', currentScheduleId: 'live-123', version: 3, baseVersion: 3,
+  });
+  version++;
+  await act(async () => { await publish({ ...cloud, schedules: [...cloud.schedules, pointer()] }, false); });
+  assert.equal(provider.state().schedule.name, 'Group 2');
+  assert.equal(provider.state().schedule.version, 2);
+  assert.equal(provider.state().isDirty, false);
+  assert.deepEqual(provider.state().conflictQueue, []);
+  const { createScheduleCopy } = compileModule(path.resolve(__dirname, '../src/utils/scheduleCopy.js'), new Map([
+    ['./idGenerator', { generateId: () => 'mine' }], ['./scheduleIdentity', identity], ['./scheduleDisplay', scheduleDisplay],
+  ]));
+  const copy = createScheduleCopy(provider.state().schedule, provider.state().schedules, 'en');
+  assert.equal(copy.tasks[0].lessonRef.scheduleId, 'mine');
+  assert.equal(copy.liveCode, undefined);
+  assert.equal(copy.name.includes('Live'), false);
+  assert.equal(JSON.stringify(copy).includes(code), false);
+  await act(async () => {
+    provider.state().setData(prev => ({ ...prev, schedules: prev.schedules.map(item =>
+      item.liveCode ? { ...item, tasks: [{ id: 'own', text: 'Mine' }] } : item) }));
+  });
+  const shown = provider.state().schedule.tasks;
+  assert.equal(shown[0].fromLiveOwner, true, 'the owner tasks stay marked as theirs');
+  assert.deepEqual(shown.at(-1), { id: 'own', text: 'Mine' });
+  assert.equal(provider.state().isDirty, true);
+  assert.equal(createScheduleCopy(provider.state().schedule, [], 'en').tasks.some(task => 'fromLiveOwner' in task), false);
+  await act(async () => { await provider.state().unfollowSchedule('live-123'); });
+  assert.equal(provider.state().schedule.id, 'schedule-1');
+  assert.equal(provider.state().schedules.length, 1);
+});
+
+test('guests lose legacy live caches and cannot subscribe, even offline', async t => {
+  const code = 'LIVE' + 'B'.repeat(28);
+  const local = data(schedule());
+  local.schedules.push(schedule({ id: 'old', liveCode: code, liveCache: { name: 'Private' } }));
+  let stored;
+  const provider = await mountSyncProvider(t, {
+    guest: true, online: false, local,
+    writeLocal: (snapshot, uid) => { assert.equal(uid, null); stored = snapshot; },
+  });
+  assert.equal(provider.state().schedules.length, 1);
+  assert.equal(JSON.stringify(stored).includes(code), false);
+  await assert.rejects(provider.state().followSchedule(code), /auth_required/);
+  const unverified = await mountSyncProvider(t, { verified: false, online: true });
+  await assert.rejects(unverified.state().followSchedule(code), /auth_required/);
+});
+
+test('a pending request never creates a draft or reads a schedule before approval', async t => {
+  const code = 'LIVE' + 'D'.repeat(28);
+  const comment = 'Group CS-21';
+  const provider = await mountSyncProvider(t, { online: true, liveService: {
+    changeLiveSchedule: async (uid, operation) => {
+      assert.deepEqual(operation, { action: 'follow', code, includeTasks: false, comment });
+      return { access: 'pending' };
+    },
+    readLiveSchedule: async () => assert.fail('request must not read private content'),
+  } });
+  await act(async () => { assert.equal((await provider.state().followSchedule(code, false, { comment })).access, 'pending'); });
+  assert.equal(provider.state().schedules.length, 1);
+  assert.equal(provider.state().schedule.id, 'schedule-1');
+});
+
+test('a follower edits only their own tasks on a subscription, and those edits survive owner updates', () => {
+  const liveCode = 'LIVE' + 'D'.repeat(28);
+  const subscription = schedule({ liveCode, sourceVersion: 2, liveCache: { name: 'Group', tasks: [{ id: 'owner' }] } });
+  const own = [{ id: 'mine', text: 'Read' }];
+  const edited = sync.markScheduleDataDirty(data(subscription), data({ ...subscription, name: 'Renamed', tasks: own }), 200);
+  const local = edited.schedules[0];
+  assert.equal(local.name, 'Local', 'the owner part stays read-only');
+  assert.deepEqual(local.tasks, own);
+  assert.equal(local.lastModified > local.lastSynced, true);
+  assert.equal(sync.markScheduleDataDirty(data(subscription), data({ ...subscription, tasks: [] }), 200).schedules[0], subscription,
+    'an empty own list is not a change');
+
+  const cloud = schedule({ liveCode, sourceVersion: 3, version: 4, baseVersion: 4, lastModified: 300, lastSynced: 300 });
+  const result = sync.resolveSyncConflict(edited, data(cloud));
+  const merged = result.mergedData.schedules[0];
+  assert.deepEqual(result.conflicts, []);
+  assert.equal(result.needsPushToCloud, true);
+  assert.equal(merged.sourceVersion, 3);
+  assert.deepEqual(merged.tasks, own);
+  assert.equal(merged.lastModified > merged.lastSynced, true, 'the own tasks still upload');
+
+  const uploaded = sync.resolveSyncConflict(data({ ...local, lastModified: 100 }), data({ ...cloud, tasks: own }));
+  assert.equal(uploaded.needsPushToCloud, false);
+  assert.deepEqual(uploaded.mergedData.schedules[0].tasks, own);
+});
+
+test('a revoked reference is dropped without a conflict or recovery upload', () => {
+  const subscription = schedule({ liveCode: 'LIVE' + 'C'.repeat(28), liveCache: { name: 'Group' } });
+  const result = sync.resolveSyncConflict(data(subscription), data(null));
+  assert.equal(result.needsPushToCloud, false);
+  assert.deepEqual(result.conflicts, []);
+  assert.deepEqual(result.mergedData.schedules, []);
 });

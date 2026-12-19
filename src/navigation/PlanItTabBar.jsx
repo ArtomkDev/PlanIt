@@ -1,11 +1,14 @@
 import React, { startTransition, useEffect, useRef, useState } from 'react';
-import { Animated, Easing, Keyboard, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Animated, Easing, Keyboard, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Plus } from 'phosphor-react-native';
 import { useScheduleData } from '../context/ScheduleProvider';
 import themes from '../config/themes';
+import { CONTROL_HEIGHT, SPACE } from '../config/uiTokens';
 import AppBlur from '../components/ui/AppBlur';
 import AppGlass from '../components/ui/AppGlass';
+import IconButton from '../components/ui/IconButton';
 import { formatBadge } from '../components/ui/MenuItem';
-import { LIQUID_GLASS_NAVIGATION_STYLE, NAVIGATION_METRICS, resolveNavigationStyle } from './navigationMetrics';
+import { getFloatingBarLayout, LIQUID_GLASS_NAVIGATION_STYLE, NAVIGATION_METRICS, resolveNavigationStyle } from './navigationMetrics';
 import { triggerHaptic } from '../utils/haptics';
 import useReducedMotionPreference from '../hooks/useReducedMotionPreference';
 
@@ -159,6 +162,7 @@ function TabItem({
   navigation,
   focused,
   showLabels,
+  labelSize,
   animationsEnabled,
   themeColors,
   isDark,
@@ -198,8 +202,7 @@ function TabItem({
     : (options.title || route.name);
   const activeColor = strategy.getActiveColor({ themeColors });
   const color = focused ? activeColor : themeColors.textColor2;
-  const iconColor = focused ? themeColors.accentColor : themeColors.textColor2;
-  const icon = options.tabBarIcon?.({ color: iconColor, size: metrics.iconSize, focused }) ?? null;
+  const icon = options.tabBarIcon?.({ color, size: metrics.iconSize, focused }) ?? null;
 
   const animatePress = (pressed) => {
     pressScale.stopAnimation();
@@ -223,7 +226,7 @@ function TabItem({
     });
 
     if (!focused && !event.defaultPrevented) {
-      navigation.navigate(route.name, route.params);
+      navigation.navigate(route.name, route.name === 'AssistantTab' ? {} : route.params);
     }
     triggerHaptic(focused ? "selection" : "tab");
   };
@@ -253,10 +256,10 @@ function TabItem({
       accessibilityState={focused ? { selected: true } : {}}
       aria-selected={focused}
       accessibilityLabel={options.tabBarAccessibilityLabel || label}
-      hitSlop={6}
       onPressIn={() => animatePress(true)}
       onPressOut={() => animatePress(false)}
       onPress={onPress}
+      delayLongPress={route.name === 'AssistantTab' ? 350 : undefined}
       onLongPress={onLongPress}
       style={styles.item}
       testID={options.tabBarButtonTestID}
@@ -289,8 +292,8 @@ function TabItem({
         {icon}
         {badge > 0 && (
           <View aria-hidden accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
-            style={[styles.badge, { left: metrics.iconSize - 5, backgroundColor: themeColors.accentColor }]}>
-            <Text maxFontSizeMultiplier={1.25} style={[styles.badgeText, { color: themeColors.textOnAccent }]}>
+            style={[styles.badge, { left: metrics.iconSize - 7, backgroundColor: themeColors.dangerFill }]}>
+            <Text maxFontSizeMultiplier={1.15} style={[styles.badgeText, { color: themeColors.onDanger }]}>
               {formatBadge(badge)}
             </Text>
           </View>
@@ -298,24 +301,16 @@ function TabItem({
       </Animated.View>
 
       {showLabels && (
-        <Animated.View
-          style={{
-            opacity: progress.interpolate({ inputRange: [0, 1], outputRange: [0.7, 1] }),
-            transform: [
-              { translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [1, 0] }) },
-            ],
-          }}
-        >
-          <Text numberOfLines={1} style={[styles.label, { color, fontSize: metrics.labelSize }]}>
-            {label}
-          </Text>
-        </Animated.View>
+        <Text numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.15}
+          style={[styles.label, { color, fontSize: labelSize }]}>
+          {label}
+        </Text>
       )}
     </Pressable>
   );
 }
 
-export default function PlanItTabBar({ state, descriptors, navigation, insets, onLayout }) {
+export default function PlanItTabBar({ state, descriptors, navigation, insets, onLayout, onCreate, createLabel }) {
   useEffect(() => {
     if (Platform.OS !== 'android') return;
     const initialState = navigation.getState();
@@ -353,6 +348,7 @@ export default function PlanItTabBar({ state, descriptors, navigation, insets, o
     return () => { show.remove(); hide.remove(); };
   }, []);
   const { global } = useScheduleData();
+  const { width } = useWindowDimensions();
   const reduceMotion = useReducedMotionPreference();
   const [mode, accent] = global?.theme || ['light', 'blue'];
   const themeColors = themes.getColors(mode, accent);
@@ -367,15 +363,40 @@ export default function PlanItTabBar({ state, descriptors, navigation, insets, o
   const contentHeight = showLabels ? metrics.heightWithLabels : metrics.heightIconsOnly;
   const isFloating = metrics.placement === 'floating';
   const isIosFloatingGlass = Platform.OS === 'ios' && isFloating;
+  const availableWidth = width - insets.left - insets.right;
+  const narrow = availableWidth < 360;
   const bottomInset = Math.max(insets?.bottom || 0, 0);
-  const barHeight = isFloating ? contentHeight : contentHeight + bottomInset;
-  const surfaceBottomGap = isFloating ? metrics.bottomGap + bottomInset : 0;
+  const floating = isFloating ? getFloatingBarLayout(availableWidth, bottomInset, showLabels) : null;
+  const margin = floating?.margin ?? metrics.horizontalMargin;
+  const barHeight = floating?.height ?? contentHeight + bottomInset;
   const fallbackColor = strategy.getSurfaceFillColor({ themeColors });
   const rowPadding = metrics.rowPaddingHorizontal || 0;
   const configKey = `${styleVariant}-${showLabels ? 'labels' : 'icons'}-${animationsEnabled ? 'motion' : 'still'}-${bottomInset}`;
 
   if (keyboardVisible) return null;
 
+  const createSize = isFloating ? contentHeight : CONTROL_HEIGHT.md;
+  const createButton = (
+    <IconButton
+      icon={Plus}
+      iconSize={isFloating ? 28 : 24}
+      iconWeight="bold"
+      size={createSize}
+      variant={isIosFloatingGlass ? 'glass' : 'plain'}
+      iconColor={isIosFloatingGlass ? themeColors.accentTextColor : themeColors.textOnAccent}
+      themeColors={themeColors}
+      accessibilityLabel={createLabel}
+      tooltip={createLabel}
+      disabled={!onCreate}
+      onPress={onCreate}
+      style={[
+        styles.createButton,
+        !isFloating && { marginLeft: SPACE.sm },
+        !isIosFloatingGlass && { backgroundColor: themeColors.accentColor, borderRadius: createSize / 2 },
+        isFloating && !isIosFloatingGlass && styles.floatingSurfaceOuter,
+      ]}
+    />
+  );
   const itemsRow = (
     <View style={[styles.itemsRow, { paddingHorizontal: rowPadding }]}>
       {state.routes.map((route, index) => (
@@ -386,6 +407,7 @@ export default function PlanItTabBar({ state, descriptors, navigation, insets, o
           navigation={navigation}
           focused={state.index === index}
           showLabels={showLabels}
+          labelSize={narrow ? 9 : metrics.labelSize}
           animationsEnabled={animationsEnabled}
           themeColors={themeColors}
           isDark={isDark}
@@ -393,11 +415,21 @@ export default function PlanItTabBar({ state, descriptors, navigation, insets, o
           strategy={strategy}
         />
       ))}
+      {!isFloating && createButton}
     </View>
   );
 
   return (
-    <View key={`tabbar-${configKey}`} style={[styles.root, { paddingLeft: insets?.left || 0, paddingRight: insets?.right || 0 }]} onLayout={onLayout}>
+    <View
+      key={`tabbar-${configKey}`}
+      onLayout={onLayout}
+      style={[styles.root, {
+        paddingLeft: insets.left + margin,
+        paddingRight: insets.right + margin,
+        paddingBottom: floating?.bottom ?? 0,
+        gap: floating?.gap ?? SPACE.sm,
+      }]}
+    >
       {isIosFloatingGlass ? (
         <AppGlass
           key={`surface-${configKey}`}
@@ -408,14 +440,7 @@ export default function PlanItTabBar({ state, descriptors, navigation, insets, o
           blurIntensity={strategy.blurIntensity}
           themeColors={themeColors}
           mode={mode}
-          style={[
-            styles.surfaceOuter,
-            {
-              height: barHeight,
-              marginHorizontal: metrics.horizontalMargin,
-              marginBottom: surfaceBottomGap,
-            },
-          ]}
+          style={[styles.surfaceOuter, { height: barHeight }]}
         >
           {itemsRow}
         </AppGlass>
@@ -426,12 +451,7 @@ export default function PlanItTabBar({ state, descriptors, navigation, insets, o
           renderToHardwareTextureAndroid={Platform.OS === 'android'}
           style={[
             styles.surfaceOuter,
-            {
-              height: barHeight,
-              marginHorizontal: metrics.horizontalMargin,
-              marginBottom: surfaceBottomGap,
-              borderRadius: metrics.radius,
-            },
+            { height: barHeight, borderRadius: metrics.radius },
             strategy.getSurfaceOuterStyle({ fallbackColor, themeColors }),
           ]}
         >
@@ -455,6 +475,7 @@ export default function PlanItTabBar({ state, descriptors, navigation, insets, o
           </View>
         </View>
       )}
+      {isFloating && createButton}
     </View>
   );
 }
@@ -462,12 +483,18 @@ export default function PlanItTabBar({ state, descriptors, navigation, insets, o
 const styles = StyleSheet.create({
   root: {
     position: 'absolute',
+    flexDirection: 'row',
     left: 0,
     right: 0,
     bottom: 0,
   },
   surfaceOuter: {
-    position: 'relative',
+    flex: 1,
+    minWidth: 0,
+  },
+  createButton: {
+    alignSelf: 'center',
+    flexShrink: 0,
   },
   floatingSurfaceOuter: {
     ...Platform.select({
@@ -525,7 +552,7 @@ const styles = StyleSheet.create({
   },
   item: {
     flex: 1,
-    minWidth: 64,
+    minWidth: 0,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 2,
@@ -543,9 +570,9 @@ const styles = StyleSheet.create({
   },
   badgeText: { fontSize: 10, lineHeight: 13, fontWeight: '700' },
   label: {
-    position: 'relative',
+    width: '100%',
     zIndex: 2,
-    fontWeight: '700',
-    letterSpacing: 0,
+    textAlign: 'center',
+    fontWeight: '600',
   },
 });

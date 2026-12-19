@@ -1,0 +1,126 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <radialGradient id="Sky" gradientUnits="userSpaceOnUse" cx="455" cy="361" r="790">
+      <stop offset="0" stop-color="#4a416c"/>
+      <stop offset="0.56" stop-color="#27253f"/>
+      <stop offset="1" stop-color="#100f23"/>
+    </radialGradient>
+    <radialGradient id="Umbra" gradientUnits="userSpaceOnUse" cx="528" cy="585" r="390">
+      <stop offset="0" stop-color="#110525" stop-opacity=".54"/>
+      <stop offset="0.43" stop-color="#100428" stop-opacity=".38"/>
+      <stop offset="0.73" stop-color="#120725" stop-opacity=".10"/>
+      <stop offset="1" stop-color="#120725" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="MetalBack" gradientUnits="userSpaceOnUse" x1="-346" y1="0" x2="346" y2="0">
+      <stop offset="0" stop-color="#655799"/>
+      <stop offset="0.12" stop-color="#a27fc5"/>
+      <stop offset="0.23" stop-color="#ffdfff"/>
+      <stop offset="0.43" stop-color="#c9f9ff"/>
+      <stop offset="0.79" stop-color="#9993db"/>
+      <stop offset="0.92" stop-color="#ffe3ff"/>
+      <stop offset="1" stop-color="#8984db"/>
+    </linearGradient>
+    <linearGradient id="MetalFront" gradientUnits="userSpaceOnUse" x1="-346" y1="0" x2="346" y2="0">
+      <stop offset="0" stop-color="#655799"/>
+      <stop offset="0.115" stop-color="#a27fc5"/>
+      <stop offset="0.269" stop-color="#ffdfff"/>
+      <stop offset="0.445" stop-color="#c9f9ff"/>
+      <stop offset="0.656" stop-color="#9993db"/>
+      <stop offset="0.84" stop-color="#ffe3ff"/>
+      <stop offset="1" stop-color="#8984db"/>
+    </linearGradient>
+    <radialGradient id="Stone" gradientUnits="userSpaceOnUse" cx="396" cy="334" r="427">
+      <stop offset="0" stop-color="#fffde7"/>
+      <stop offset="0.26" stop-color="#8ad6ee"/>
+      <stop offset="0.54" stop-color="#b796eb"/>
+      <stop offset="0.78" stop-color="#629bf3"/>
+      <stop offset="1" stop-color="#454aab"/>
+    </radialGradient>
+    <linearGradient id="Fire" gradientUnits="userSpaceOnUse" x1="355" y1="384" x2="473" y2="579">
+      <stop offset="0" stop-color="#ffacc3"/>
+      <stop offset="0.5" stop-color="#f885c9"/>
+      <stop offset="1" stop-color="#c46feb"/>
+    </linearGradient>
+    <linearGradient id="Lagoon" gradientUnits="userSpaceOnUse" x1="410" y1="502" x2="464" y2="630">
+      <stop offset="0" stop-color="#b4ffd1"/>
+      <stop offset="0.5" stop-color="#58e7dc"/>
+      <stop offset="1" stop-color="#63c8ff"/>
+    </linearGradient>
+    <linearGradient id="Rim" gradientUnits="userSpaceOnUse" x1="457" y1="395" x2="461" y2="735">
+      <stop offset="0" stop-color="#ffffff" stop-opacity=".94"/>
+      <stop offset="0.38" stop-color="#ffffff" stop-opacity="0"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity=".31"/>
+    </linearGradient>
+    <linearGradient id="Enamel" gradientUnits="userSpaceOnUse" x1="488" y1="359" x2="536" y2="537">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="0.7" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#fbfcff"/>
+    </linearGradient>
+    <linearGradient id="Glint" gradientUnits="userSpaceOnUse" x1="-314" y1="0" x2="308" y2="0">
+      <stop offset="0" stop-color="#ffffff" stop-opacity=".7"/>
+      <stop offset="0.17" stop-color="#ffffff" stop-opacity="0"/>
+      <stop offset="0.51" stop-color="#ffffff" stop-opacity=".7"/>
+      <stop offset="0.79" stop-color="#ffffff" stop-opacity="0"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity=".55"/>
+    </linearGradient>
+    <radialGradient id="Flash360" gradientUnits="userSpaceOnUse" cx="360" cy="367" r="42.0">
+      <stop offset="0" stop-color="#ffffff" stop-opacity=".54"/>
+      <stop offset="0.5" stop-color="#ffffff" stop-opacity=".17"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="Flash718" gradientUnits="userSpaceOnUse" cx="718" cy="522" r="68.88">
+      <stop offset="0" stop-color="#ffffff" stop-opacity=".54"/>
+      <stop offset="0.5" stop-color="#ffffff" stop-opacity=".17"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect id="Background" x="0" y="0" width="1024" height="1024" rx="0" fill="url(#Sky)"/>
+  <g id="Constellation">
+    <path transform="translate(211 315)" d="M0 -27C4.86 -4.86 4.86 -4.86 27 0C4.86 4.86 4.86 4.86 0 27C-4.86 4.86 -4.86 4.86 -27 0C-4.86 -4.86 -4.86 -4.86 0 -27Z" fill="#fbfcff" opacity="0.91"/>
+    <path transform="translate(832 653)" d="M0 -27C4.86 -4.86 4.86 -4.86 27 0C4.86 4.86 4.86 4.86 0 27C-4.86 4.86 -4.86 4.86 -27 0C-4.86 -4.86 -4.86 -4.86 0 -27Z" fill="#fbfcff" opacity="0.83"/>
+    <path transform="translate(275 756)" d="M0 -14C2.52 -2.52 2.52 -2.52 14 0C2.52 2.52 2.52 2.52 0 14C-2.52 2.52 -2.52 2.52 -14 0C-2.52 -2.52 -2.52 -2.52 0 -14Z" fill="#fbfcff" opacity="0.63"/>
+    <path transform="translate(695 775)" d="M0 -15C2.7 -2.7 2.7 -2.7 15 0C2.7 2.7 2.7 2.7 0 15C-2.7 2.7 -2.7 2.7 -15 0C-2.7 -2.7 -2.7 -2.7 0 -15Z" fill="#fbfcff" opacity="0.78"/>
+    <path transform="translate(646 196)" d="M0 -12C2.16 -2.16 2.16 -2.16 12 0C2.16 2.16 2.16 2.16 0 12C-2.16 2.16 -2.16 2.16 -12 0C-2.16 -2.16 -2.16 -2.16 0 -12Z" fill="#fbfcff" opacity="0.69"/>
+    <path transform="translate(327 223)" d="M0 -12C2.16 -2.16 2.16 -2.16 12 0C2.16 2.16 2.16 2.16 0 12C-2.16 2.16 -2.16 2.16 -12 0C-2.16 -2.16 -2.16 -2.16 0 -12Z" fill="#fbfcff" opacity="0.78"/>
+  </g>
+  <circle id="Shadow" cx="528" cy="585" r="390" fill="url(#Umbra)" opacity="0.56"/>
+  <g id="PlanIt">
+    <g id="Distant-orbit" transform="translate(512 512) rotate(-27)">
+      <path d="M-346 0A346 125 0 0 1 346 0L286 0A286 67 0 0 0 -286 0Z" fill="url(#MetalBack)"/>
+      <path d="M-346 0A346 125 0 0 1 346 0L286 0A286 67 0 0 0 -286 0Z" fill="#0c1035" opacity="0.16"/>
+      <path d="M220 -92Q320 -59 334 -23Q314 -65 220 -92Z" fill="#ffffff" opacity="0.6"/>
+    </g>
+    <g id="Gemstone">
+      <circle id="Body" cx="512" cy="512" r="224" fill="url(#Stone)"/>
+      <g id="Inclusions">
+        <path d="M296.68 450.26C409 483 486 392 584.93 300.2A224 224 0 0 1 726.21 446.51C542 452 474 599 301.51 588.61A224 224 0 0 1 296.68 450.26Z" fill="url(#Fire)"/>
+        <path d="M301.51 588.61C462 610 527 433 726.21 446.51A224 224 0 0 1 726.21 577.49C550 516 449 610 350.87 667.6A224 224 0 0 1 301.51 588.61Z" fill="url(#Lagoon)"/>
+        <path d="M288.31 500.28Q472 467 584.93 300.2A224 224 0 0 1 610.2 310.67Q455 480 288.03 515.91A224 224 0 0 1 288.31 500.28Z" fill="#fff1e9" opacity="0.46"/>
+        <path d="M322.04 630.7C502 493 570 568 734.77 488.59A224 224 0 0 1 735.86 519.82C593 598 512 519 362.11 678.46A224 224 0 0 1 322.04 630.7Z" fill="#ffffff" opacity="0.32"/>
+        <path d="M302.88 431.73A224 224 0 0 1 428.09 304.31L480 445Z" fill="#e7fdff" opacity="0.23"/>
+      </g>
+      <path d="M315.93 595.23A213 213 0 1 1 722.93 482.36L717.98 483.05A208 208 0 1 0 320.53 593.27Z" fill="url(#Rim)" opacity="0.65"/>
+      <path d="M710.98 569.06A207 207 0 0 1 411.64 693.05L414.07 688.67A202 202 0 0 0 706.17 567.68Z" fill="#fcfdff" opacity="0.24"/>
+      <path d="M288 512A224 224 0 0 0 728.37 569.98Q680 714 510 712Q335 704 288 512Z" fill="#21114b" opacity="0.18"/>
+      <path d="M315 434Q364 303 505 298Q392 318 315 434Z" fill="#ffffff" opacity="0.69"/>
+      <path id="Orbit-shadow" d="M350 620C443 612 601 545 725 451L733 491C652 563 474 655 373 665Z" fill="#2e125e" opacity="0.2"/>
+    </g>
+    <g id="Enamel-check">
+      <path transform="translate(0 17)" d="M397 436A38 38 0 0 1 452 384L511 447L614 346A38 38 0 0 1 668 400L537 528Q510 554 482 527Z" fill="#130822" opacity="0.19"/>
+      <path transform="translate(0 9)" d="M397 436A38 38 0 0 1 452 384L511 447L614 346A38 38 0 0 1 668 400L537 528Q510 554 482 527Z" fill="#180923" opacity="0.14"/>
+      <path transform="translate(0 4)" d="M397 436A38 38 0 0 1 452 384L511 447L614 346A38 38 0 0 1 668 400L537 528Q510 554 482 527Z" fill="#170827" opacity="0.15"/>
+      <path id="Check" d="M397 436A38 38 0 0 1 452 384L511 447L614 346A38 38 0 0 1 668 400L537 528Q510 554 482 527Z" fill="url(#Enamel)"/>
+      <circle cx="360" cy="367" r="42.0" fill="url(#Flash360)"/>
+      <circle cx="718" cy="522" r="68.88" fill="url(#Flash718)"/>
+    </g>
+    <g id="Near-orbit" transform="translate(512 512) rotate(-27)">
+      <path d="M-346 -1A346 125 0 0 0 346 -1L286 -1A286 67 0 0 1 -286 -1Z" fill="url(#MetalFront)"/>
+      <path d="M-318 5C-309 99 277 116 319 6C283 126 -315 100 -325 5Z" fill="url(#Glint)"/>
+      <path d="M-303 49Q-244 101 -63 116Q-236 109 -303 49Z" fill="#ffffff" opacity="0.38"/>
+    </g>
+    <g id="Reflections">
+      <path transform="translate(360 367)" d="M0 -25C4.5 -4.5 4.5 -4.5 25 0C4.5 4.5 4.5 4.5 0 25C-4.5 4.5 -4.5 4.5 -25 0C-4.5 -4.5 -4.5 -4.5 0 -25Z" fill="#ffffff"/>
+      <path transform="translate(718 522)" d="M0 -41C7.38 -7.38 7.38 -7.38 41 0C7.38 7.38 7.38 7.38 0 41C-7.38 7.38 -7.38 7.38 -41 0C-7.38 -7.38 -7.38 -7.38 0 -41Z" fill="#ffffff"/>
+    </g>
+  </g>
+</svg>

@@ -1,12 +1,17 @@
 import { useEffect, useLayoutEffect } from 'react';
 import { Appearance, AppState, Platform } from 'react-native';
 import { useScheduleData } from '../../context/ScheduleProvider';
+import { cancelPendingPremiumIcon } from '../../services/appIconService';
 import useAppTheme from '../../hooks/useAppTheme';
 
 export default function NativeThemeStyles() {
   const { user, guest, global } = useScheduleData();
   const { colorScheme } = useAppTheme();
   const scheme = (user || guest) && global?.theme?.[0] !== 'system' ? colorScheme : 'unspecified';
+
+  useLayoutEffect(() => {
+    if (user?.uid && Platform.OS === 'android') return cancelPendingPremiumIcon;
+  }, [user?.uid]);
 
   useLayoutEffect(() => {
     if (Platform.OS === 'web') return;

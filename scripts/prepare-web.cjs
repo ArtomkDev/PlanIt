@@ -2,13 +2,28 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
 const { WEBSITE_URL, WEB_APP_URL } = require('../src/config/website.cjs');
+const splash = require('../src/config/splash.cjs');
 
 const output = path.resolve(__dirname, '../dist');
 const index = path.join(output, 'index.html');
 const title = 'PlanIt — розклад занять і завдання';
 const description = 'Плануйте навчання в браузері. Розклад занять, завдання й матеріали в одному місці. Спробуйте PlanIt без акаунта.';
 const image = `${WEBSITE_URL}/uk/opengraph-image`;
+// Paint the same logo before the JS bundle runs, using Metro's content-hashed URL.
+const assets = fs.readdirSync(path.join(output, 'assets', 'assets'));
+const splashUrl = image => {
+  const name = path.parse(image).name;
+  const file = assets.find(asset => asset.startsWith(name + '.') && asset.endsWith('.png'));
+  if (!file) throw new Error(`Missing exported splash image: ${image}`);
+  return `/assets/assets/${file}`;
+};
 const metadata = [
+  `<style>
+    #root:empty { background: url("${splashUrl(splash.image)}") center / ${splash.imageWidth}px auto no-repeat; }
+    @media (prefers-color-scheme: dark) {
+      #root:empty { background-image: url("${splashUrl(splash.dark.image)}"); }
+    }
+  </style>`,
   '<meta name="robots" content="noindex" />',
   `<meta name="description" content="${description}" />`,
   '<meta property="og:type" content="website" />',
@@ -30,6 +45,13 @@ fs.writeFileSync(index, fs.readFileSync(index, 'utf8').replace(
   '</head>', `${metadata.join('\n')}\n</head>`,
 ));
 fs.writeFileSync(path.join(output, 'robots.txt'), 'User-agent: *\nAllow: /\n');
+
+const { FIREBASE_PRODUCTION_PROJECT_ID } = require('../src/config/firebaseProjects.cjs');
+const appAssociations = require('./app-associations.cjs');
+fs.mkdirSync(path.join(output, '.well-known'), { recursive: true });
+for (const [file, value] of Object.entries(appAssociations(FIREBASE_PRODUCTION_PROJECT_ID))) {
+  fs.writeFileSync(path.join(output, file), JSON.stringify(value) + '\n');
+}
 
 const files = {};
 for (const file of fs.readdirSync(output, { recursive: true }).sort()) {

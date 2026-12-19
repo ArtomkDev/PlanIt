@@ -33,7 +33,10 @@ import {
   // Природа, Розваги та Інше (Misc & Fun)
   Ghost, PuzzlePiece, FlowerTulip, Grains, Snowflake, Waves, Spiral, 
   YinYang, Star, StarFour, StarAndCrescent, Tent, MapTrifold, MapPin, 
-  BowlSteam, Warning, WarningDiamond, SealWarning, Airplane
+  BowlSteam, Warning, WarningDiamond, SealWarning, Airplane,
+
+  RocketLaunch, Planet, MoonStars, Meteor, ShootingStar, Sun,
+  Leaf, TreeEvergreen, Butterfly, Bird, Fish, Mountains,
 } from 'phosphor-react-native';
 
 export const SUBJECT_ICONS = {
@@ -168,6 +171,19 @@ export const SUBJECT_ICONS = {
   warning: Warning,
   danger: WarningDiamond,
   seal_warning: SealWarning,
+
+  rocket: RocketLaunch,
+  planet: Planet,
+  moon_stars: MoonStars,
+  meteor: Meteor,
+  shooting_star: ShootingStar,
+  sun: Sun,
+  leaf: Leaf,
+  evergreen: TreeEvergreen,
+  butterfly: Butterfly,
+  bird: Bird,
+  fish: Fish,
+  mountains: Mountains,
 };
 
 
@@ -203,7 +219,17 @@ export const ICON_CATEGORIES = [
   {
     id: 'misc',
     icons: ['ghost', 'puzzle', 'nature', 'grains', 'winter', 'sea', 'spiral', 'zen', 'star', 'star_special', 'religion', 'camp', 'map', 'loc', 'food', 'travel', 'warning', 'danger', 'seal_warning']
-  }
+  },
+  {
+    id: 'space',
+    premium: true,
+    icons: ['rocket', 'planet', 'moon_stars', 'meteor', 'shooting_star', 'sun'],
+  },
+  {
+    id: 'nature',
+    premium: true,
+    icons: ['leaf', 'evergreen', 'butterfly', 'bird', 'fish', 'mountains'],
+  },
 ];
 
 

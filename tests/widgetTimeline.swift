@@ -27,6 +27,27 @@ struct WidgetTimelineTest {
         precondition(solid.count == 2 && solid[0].color != solid[1].color)
     }
 
+    static func checkSnapshot(_ data: Data) throws {
+        let suite = "PlanIt.widget.test." + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(String(decoding: data, as: UTF8.self), forKey: "schedule.v1")
+        let initial = WidgetSchedule.read(from: defaults)!
+        precondition(WidgetSchedule.read(from: defaults)?.selected(id: "pinned") != nil)
+
+        var updated = try JSONSerialization.jsonObject(with: data) as! [String: Any]
+        updated["name"] = initial.name + " 2"
+        updated["alternatives"] = []
+        let changed = try JSONSerialization.data(withJSONObject: updated)
+        defaults.set(String(decoding: changed, as: UTF8.self), forKey: "schedule.v1")
+        let next = WidgetSchedule.read(from: defaults)!
+        precondition(next.name == initial.name + " 2" && next.selected(id: "pinned") == nil)
+        defaults.set("{", forKey: "schedule.v1")
+        precondition(WidgetSchedule.read(from: defaults) == nil)
+        defaults.removeObject(forKey: "schedule.v1")
+        precondition(WidgetSchedule.read(from: defaults) == nil)
+    }
+
     static func checkNavigation(_ calendar: Calendar, at now: Date, target: Date) {
         let suite = "PlanIt.widget.test." + UUID().uuidString
         let defaults = UserDefaults(suiteName: suite)!
@@ -39,13 +60,23 @@ struct WidgetTimelineTest {
         let key = navigation().id
         AgendaNavigation.select(target, for: key, at: now, defaults: defaults)
         let saved = navigation()
-        precondition(saved.justTapped(at: now) && !saved.justTapped(at: now.addingTimeInterval(10)))
+        precondition(saved.consumeTap(at: now))
+        precondition(navigation().consumeTap(at: now.addingTimeInterval(2)))
+        precondition(!navigation().consumeTap(at: now.addingTimeInterval(10)))
         precondition(saved.day(at: now, calendar: calendar) == target)
         precondition(saved.day(at: now.addingTimeInterval(599), calendar: calendar) == target)
         precondition(saved.day(at: now.addingTimeInterval(600), calendar: calendar) == nil)
         for other in [navigation("other"), navigation("account", "b"), navigation(active: false), navigation(name: "Uni")] {
             precondition(other.day(at: now, calendar: calendar) == nil)
+            precondition(!other.consumeTap(at: now))
         }
+
+        // A delayed first reload stays local. The next background request can use the network.
+        AgendaNavigation.select(target, for: key, at: now.addingTimeInterval(1), defaults: defaults)
+        precondition(navigation().consumeTap(at: now.addingTimeInterval(10)))
+        precondition(!navigation().consumeTap(at: now.addingTimeInterval(11)))
+        AgendaNavigation.select(nil, for: key, at: now.addingTimeInterval(12), defaults: defaults)
+        precondition(!navigation().consumeTap(at: now.addingTimeInterval(72)))
 
         let midnight = calendar.startOfDay(for: target)
         AgendaNavigation.select(target, for: key, at: midnight.addingTimeInterval(-10), defaults: defaults)
@@ -70,6 +101,7 @@ struct WidgetTimelineTest {
     @MainActor
     static func main() throws {
         let data = FileHandle.standardInput.readDataToEndOfFile()
+        try checkSnapshot(data)
         let schedule = try JSONDecoder().decode(WidgetSchedule.self, from: data)
         precondition(schedule.selected(id: nil)?.scheduleId == "a+b & c")
         precondition(schedule.selected(id: "pinned")?.scheduleId == "pinned")
@@ -89,6 +121,11 @@ struct WidgetTimelineTest {
         precondition(upcoming.progressInterval == nil)
         let first = upcoming.classes.first!
         checkPalette(first)
+        precondition(first.timeRange == "10:00–10:45")
+        var twelveHour = schedule
+        twelveHour.is24Hour = false
+        let alternate = ScheduleTimeline(twelveHour, timeZone: timeline.calendar.timeZone)!
+        precondition(alternate.agenda(at: morning).classes.first?.timeRange == "10:00 AM–10:45 AM")
         precondition(first.gradient?.angle == 30 && first.gradient?.radial == false)
         precondition(first.gradient?.stops.last?.color == "#007D86")
         precondition(!first.isCurrent(at: morning) && first.isCurrent(at: first.start))

@@ -8,20 +8,22 @@ import * as ImagePicker from "expo-image-picker";
 import {
   deleteObject,
   getBytes,
+  getMetadata,
   ref,
   uploadBytesResumable,
   uploadString,
 } from "firebase/storage";
 
+import { MAX_ATTACHMENT_SIZE_BYTES, MAX_ATTACHMENTS_PER_ENTITY } from "../../functions/src/attachmentLimits.cjs";
+import { getAccountStorageLimit } from "../config/attachmentQuota";
 import { auth, storage, storageBucketName } from "../config/firebase";
 import { generateId } from "../utils/idGenerator";
 import { getScheduleAttachmentLists } from "../utils/scheduleAttachments";
 import { t, formatText as interpolate } from "../utils/i18n";
+import { postAccountRequest } from "./accountAccessService";
 import { shareLocalFile } from "./fileSharingService";
 
-export const MAX_ATTACHMENT_SIZE_BYTES = 20 * 1024 * 1024;
-export const MAX_ATTACHMENTS_PER_ENTITY = 10;
-export const MAX_ACCOUNT_ATTACHMENT_STORAGE_BYTES = 20 * 1024 * 1024;
+export { MAX_ATTACHMENT_SIZE_BYTES, MAX_ATTACHMENTS_PER_ENTITY };
 
 const IMAGE_UPLOAD_COMPRESSION_TARGET_BYTES = 620 * 1024;
 const IMAGE_UPLOAD_COMPRESSION_MAX_DIMENSION = 1800;
@@ -68,6 +70,8 @@ const WEB_ATTACHMENT_CACHE_STORE = "attachments";
 const CACHE_FRESH_STATUSES = new Set(["local", "source"]);
 
 const MIME_BY_EXTENSION = {
+  "3gp": "video/3gpp",
+  aac: "audio/aac",
   bmp: "image/bmp",
   csv: "text/csv",
   doc: "application/msword",
@@ -77,12 +81,19 @@ const MIME_BY_EXTENSION = {
   heif: "image/heif",
   jpg: "image/jpeg",
   jpeg: "image/jpeg",
+  m4a: "audio/mp4",
   md: "text/markdown",
+  mov: "video/quicktime",
+  mp3: "audio/mpeg",
+  mp4: "video/mp4",
+  ogg: "audio/ogg",
   pdf: "application/pdf",
   png: "image/png",
   ppt: "application/vnd.ms-powerpoint",
   pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
   txt: "text/plain",
+  wav: "audio/wav",
+  webm: "video/webm",
   webp: "image/webp",
   xls: "application/vnd.ms-excel",
   xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -99,6 +110,11 @@ const EXTENSION_BY_MIME = {
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "docx",
   "application/x-zip-compressed": "zip",
   "application/zip": "zip",
+  "audio/aac": "aac",
+  "audio/mp4": "m4a",
+  "audio/mpeg": "mp3",
+  "audio/ogg": "ogg",
+  "audio/wav": "wav",
   "image/bmp": "bmp",
   "image/gif": "gif",
   "image/heic": "heic",
@@ -110,6 +126,10 @@ const EXTENSION_BY_MIME = {
   "text/csv": "csv",
   "text/markdown": "md",
   "text/plain": "txt",
+  "video/3gpp": "3gp",
+  "video/mp4": "mp4",
+  "video/quicktime": "mov",
+  "video/webm": "webm",
 };
 
 const MIME_ALIASES = new Map([
@@ -120,10 +140,19 @@ const MIME_ALIASES = new Map([
   ["text/x-csv", "text/csv"],
   ["application/csv", "text/csv"],
   ["text/x-markdown", "text/markdown"],
+  ["audio/x-m4a", "audio/mp4"],
+  ["audio/m4a", "audio/mp4"],
+  ["audio/mp3", "audio/mpeg"],
+  ["audio/x-wav", "audio/wav"],
+  ["audio/wave", "audio/wav"],
+  ["audio/vnd.wave", "audio/wav"],
+  ["audio/x-aac", "audio/aac"],
 ]);
 
 const PICKER_MIME_TYPES = [
   "image/*",
+  "video/*",
+  "audio/*",
   "text/*",
   ...Object.keys(EXTENSION_BY_MIME).filter((type) => type.startsWith("application/")),
   ...Array.from(MIME_ALIASES.keys()).filter((type) => type.startsWith("application/")),
@@ -183,7 +212,7 @@ const getAssetName = (asset = {}, fallbackPrefix = "attachment") => {
   const mime = inferAttachmentMimeType("", asset.mimeType || file?.type, "");
   const extension = Object.hasOwn(EXTENSION_BY_MIME, mime)
     ? EXTENSION_BY_MIME[mime]
-    : fallbackPrefix === "photo" ? "jpg" : "";
+    : fallbackPrefix === "photo" ? (asset.type === "video" ? "mp4" : "jpg") : "";
   return `${fallbackPrefix}-${Date.now()}${extension ? "." + extension : ""}`;
 };
 
@@ -306,11 +335,54 @@ export const normalizeAttachmentLibrary = (files) => (
     : []
 );
 
+// Compare Storage checksums only for same-size candidates. A matching name alone is not a duplicate.
+export async function findCloudDuplicates(files, uid) {
+  const cloud = files.filter(file => file.storagePath?.startsWith('users/' + uid + '/attachments/'));
+  const sizes = new Map();
+  for (const file of cloud) sizes.set(file.size, (sizes.get(file.size) ?? 0) + 1);
+  const candidates = cloud.filter(file => sizes.get(file.size) > 1);
+  const groups = new Map();
+  for (let i = 0; i < candidates.length; i += 4) {
+    if (auth.currentUser?.uid !== uid) throw makeAttachmentError('auth_required');
+    const batch = candidates.slice(i, i + 4);
+    const metadata = await Promise.all(batch.map(async file => {
+      try {
+        return await getMetadata(ref(storage, file.storagePath));
+      } catch (error) {
+        if (error.code === "storage/object-not-found") return null;
+        throw error;
+      }
+    }));
+    if (auth.currentUser?.uid !== uid) throw makeAttachmentError('auth_required');
+    // Keep the original library order even when metadata requests finish out of order.
+    for (const [index, file] of batch.entries()) {
+      const { md5Hash, size } = metadata[index] || {};
+      if (!md5Hash || size !== file.size) continue;
+      const key = size + ':' + md5Hash;
+      if (!groups.has(key)) groups.set(key, new Map());
+      groups.get(key).set(file.storagePath, file.id);
+    }
+  }
+  return [...groups.values()].filter(group => group.size > 1).map(group => [...group.values()]);
+}
+
 export const getAttachmentLibraryUsage = (files) => (
   normalizeAttachmentLibrary(files).reduce((total, file) => (
     file.storageMode === "local" ? total : total + (Number(file.size) || 0)
   ), 0)
 );
+
+// Only the final image size is known after privacy cleanup and compression.
+export const checkAttachmentStorage = (library, files, limit, beforeUpload = false) => {
+  const used = getAttachmentLibraryUsage(library);
+  const added = beforeUpload
+    ? files.reduce((sum, file) => isImageAttachment(file) ? sum : sum + Math.max(0, Number(file.size) || 0), 0)
+    : getAttachmentLibraryUsage(files);
+  if ((beforeUpload && used >= limit) || (added > 0 && used + added > limit)) {
+    return makeAttachmentError("storage_limit_reached", { limit });
+  }
+  return null;
+};
 
 export const upsertAttachmentLibraryFiles = (files, nextFiles) => {
   const byId = new Map(normalizeAttachmentLibrary(files).map((file) => [file.id, file]));
@@ -1486,6 +1558,7 @@ const createDraftAttachment = (asset, source) => {
     localUri: asset?.uri || null,
     file: Platform.OS === "web" ? getAssetFile(asset) : null,
     createdAt: Date.now(),
+    ...(asset?.duration > 0 && { duration: asset.duration }),
   };
 };
 
@@ -1625,7 +1698,7 @@ export const pickAttachmentFiles = async ({ currentCount = 0 } = {}) => {
   }
 };
 
-export const pickAttachmentPhotos = async ({ currentCount = 0 } = {}) => {
+export const pickAttachmentPhotos = async ({ currentCount = 0, videos = false } = {}) => {
   try {
     if (Platform.OS !== "web") {
       const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
@@ -1635,7 +1708,7 @@ export const pickAttachmentPhotos = async ({ currentCount = 0 } = {}) => {
     }
 
     const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ["images"],
+      mediaTypes: videos ? ["images", "videos"] : ["images"],
       allowsMultipleSelection: true,
       selectionLimit: Math.max(1, MAX_ATTACHMENTS_PER_ENTITY - currentCount),
       exif: false,
@@ -1701,11 +1774,12 @@ export const formatAttachmentError = (error, lang) => {
   const fallback = t("attachments.errors.upload_failed", lang);
   const template = t(`attachments.errors.${code}`, lang);
   const resolvedTemplate = template === `attachments.errors.${code}` ? fallback : template;
+  const limit = code === "storage_limit_reached" ? params.limit || getAccountStorageLimit(false) : MAX_ATTACHMENT_SIZE_BYTES;
 
   return interpolate(resolvedTemplate, {
     name: params.name || t("attachments.file", lang),
     max: params.max || "",
-    limit: formatFileSize(MAX_ATTACHMENT_SIZE_BYTES, lang),
+    limit: formatFileSize(limit, lang),
   });
 };
 
@@ -1748,8 +1822,26 @@ export const normalizeAttachmentDraftList = (attachments) => (
 );
 
 const getStoragePath = (userId, attachment) => (
-  `users/${userId}/attachments/${attachment.id}/${generateId()}/${sanitizeFileName(attachment.name)}`
+  `users/${userId}/attachments/${sanitizePathSegment(attachment.id)}/${generateId()}/${sanitizeFileName(attachment.name)}`
 );
+
+const updateUploadGrant = async (userId, action, path, size) => {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 30000);
+  try {
+    const result = await postAccountRequest(userId, controller.signal, "reserveAttachmentUpload", { action, path, size });
+    if (result?.ok !== true) throw makeAttachmentError("upload_failed");
+  } catch (error) {
+    if (controller.signal.aborted) throw makeAttachmentError("network_failed");
+    if (error.message === "account_changed") throw makeAttachmentError("auth_required");
+    if (["auth_required", "email_unverified", "storage_limit_reached", "storage_quota_exceeded", "storage_unauthorized"].includes(error.message)) {
+      throw makeAttachmentError(error.message, { limit: error.limit });
+    }
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
+};
 
 const getAttachmentUploadUserId = async (requestedUserId) => {
   const currentUser = auth?.currentUser;
@@ -2362,11 +2454,17 @@ export const uploadAttachmentDraft = async (attachment, {
       },
     };
 
+    await updateUploadGrant(uploadUserId, "reserve", storagePath, normalized.size);
     let sourceBlob;
-    if (Platform.OS === "web") {
-      sourceBlob = await uploadWebAttachment(storageRef, normalized, metadata, onProgress);
-    } else {
-      await uploadNativeAttachment(storageRef, normalized, metadata, onProgress);
+    try {
+      if (Platform.OS === "web") {
+        sourceBlob = await uploadWebAttachment(storageRef, normalized, metadata, onProgress);
+      } else {
+        await uploadNativeAttachment(storageRef, normalized, metadata, onProgress);
+      }
+    } finally {
+      // An interrupted release expires server-side. Never fail an already completed transfer.
+      updateUploadGrant(uploadUserId, "release", storagePath).catch(() => {});
     }
 
     const uploadedAt = Date.now();

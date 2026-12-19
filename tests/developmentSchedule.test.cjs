@@ -342,7 +342,9 @@ test('real Expo Metro transform removes dev dependencies and button code from al
   const worker = require('../node_modules/@expo/metro-config/build/transform-worker/metro-transform-worker.js');
   for (const platform of ['android', 'ios', 'web']) {
     for (const dev of [false, true]) {
-      for (const filename of ['src/pages/Onboarding/OnboardingWizard.jsx', 'src/pages/Settings/components/ScheduleSwitcher.jsx']) {
+      for (const filename of ['src/pages/Onboarding/OnboardingWizard.jsx', 'src/pages/Settings/components/ScheduleSwitcher.jsx',
+        'src/components/schedule/recognition/ScheduleRecognition.jsx',
+        'src/services/recognitionAppCheck.native.js', 'src/services/recognitionAppCheck.web.js']) {
         const result = await worker.transform(config.transformer, root, filename, fs.readFileSync(path.join(root, filename)), {
           dev, hot: false, minify: !dev, platform, type: 'module', inlineRequires: false,
           experimentalImportSupport: false, customTransformOptions: {}, unstable_transformProfile: 'hermes-stable',

@@ -185,6 +185,7 @@ test('web buttons disable the shared transition under the reduced-motion media q
   const { WEB_TRANSITION } = mount('web').AppButton;
   const WebThemeStyles = load('src/components/ui/WebThemeStyles.web.jsx', {
     './WebTimePicker.css': {},
+    '../../hooks/useWebAppIcon': () => '/classic.png',
     '../../hooks/useAppTheme': () => ({ colorScheme: 'light', colors: themes.getColors('light') }),
     '../../context/ScheduleProvider': { useScheduleData: () => ({ lang: 'en' }) },
   }).default;

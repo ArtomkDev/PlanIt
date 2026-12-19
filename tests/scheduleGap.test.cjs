@@ -146,7 +146,10 @@ async function mountDay(t, options = {}) {
   const transition = name => ({ duration: duration => ({ name, duration, easing() { return this; } }) });
   const schedule = { start_time: '08:30', duration: 80, breaks: [10, 20], subjects: [] };
   const Day = load('src/pages/Schedule/components/DaySchedule.jsx', {
-    'react-native': { View: 'View', Text: 'Text', TouchableOpacity: 'TouchableOpacity', ScrollView: 'ScrollView', StyleSheet: { create: x => x }, useWindowDimensions: () => ({ height: 800 }) },
+    'react-native': { View: 'View', Text: 'Text', TouchableOpacity: 'TouchableOpacity', ScrollView: 'ScrollView', StyleSheet: { create: x => x }, useWindowDimensions: () => ({ height: 800 }),
+      Platform: { OS: 'ios' }, Animated: { ...require('react-native-web').Animated, ScrollView: 'ScrollView' } },
+    '../../../components/ui/EdgeGradientScrim': { __esModule: true, default: 'Scrim', HEADER_FADE_EXTENT: 48 },
+    '../../../navigation/navigationMetrics': { usesFloatingBottomNavigation: () => true },
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) },
     'react-native-reanimated': { __esModule: true, default: { View: 'TimelineRow' }, Easing: { out: x => x, cubic: x => x }, LinearTransition: transition('layout'), FadeIn: transition('enter'), FadeOut: transition('exit') },
     '../../../context/ScheduleProvider': { useScheduleData: () => ({ schedule, global: { theme: ['dark', 'blue'] }, lang: 'uk' }), useScheduleLayout: () => ({ tabBarHeight: 60 }) },
@@ -157,6 +160,8 @@ async function mountDay(t, options = {}) {
     '../../../utils/haptics': { triggerHaptic() {} },
     './LessonCard': 'LessonCard',
     './BreakCard': 'BreakCard',
+    'phosphor-react-native': { CalendarStar: 'CalendarStar' },
+    '../../../components/ui/AppButton': { __esModule: true, default: 'AppButton' },
   }).default;
   const props = { targetDate: new Date(2026, 8, 28), dayData: { lessons: ['math', 'code', 'data'] }, ...options };
   let tree;
@@ -178,6 +183,38 @@ async function mountDay(t, options = {}) {
     },
   };
 }
+
+test('only the day with content behind the navigation blurs its edges', async t => {
+  const short = await mountDay(t);
+  const long = await mountDay(t);
+  const opacity = day => day.root.findAllByType('Scrim').map(node => node.props.blurOpacity?.__getValue());
+  const scroll = day => day.root.findByType('ScrollView').props;
+  const layout = (node, y, height) => node.props.onLayout({ nativeEvent: { layout: { y, height } } });
+  const move = (day, y) => scroll(day).onScroll({ nativeEvent: { contentOffset: { y } } });
+  await act(async () => {
+    for (const day of [short, long]) {
+      layout(day.root.findByType('ScrollView'), 0, 800);
+      const touch = day.root.findByType('TouchableOpacity');
+      layout(touch, 108, day === short ? 480 : 876);
+      layout(touch.children.at(-1), day === short ? 220 : 816, 60);
+    }
+  });
+  assert.deepEqual(opacity(short), [0, 0]);
+  assert.deepEqual(opacity(long), [0, 1]);
+  move(long, 200);
+  assert.deepEqual(opacity(long), [1, 0]);
+  move(short, -300);
+  assert.deepEqual(opacity(short), [0, 0], 'blank long-press area does not trigger blur');
+  move(short, -428);
+  assert.deepEqual(opacity(short), [0, 0.5]);
+  move(short, -470);
+  assert.deepEqual(opacity(short), [0, 1], 'a card pulled under the tabs is blurred');
+  move(short, 40);
+  assert.deepEqual(opacity(short), [1, 0]);
+  move(short, 0);
+  assert.deepEqual(opacity(short), [0, 0]);
+  assert.deepEqual(opacity(long), [1, 0]);
+});
 
 test('day shows one upcoming gap, keeps it through its final second and then advances', async t => {
   const day = await mountDay(t);

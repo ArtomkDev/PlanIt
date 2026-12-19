@@ -5,7 +5,7 @@ import {
   ArrowLineDown,
   ArrowUp,
   Check,
-  Circle,
+  CircleIcon,
   Clock,
   Faders,
   Link as LinkIcon,
@@ -68,6 +68,7 @@ export default function TaskViewOptionsSheet({
   onReset,
   subjectOptions = [],
   showScheduleGroup = false,
+  isPremium = false,
   visibleCount = 0,
   totalCount = 0,
   themeColors,
@@ -83,7 +84,10 @@ export default function TaskViewOptionsSheet({
   const groupItems = showScheduleGroup
     ? GROUP_ITEMS
     : GROUP_ITEMS.filter((item) => item.id !== "schedule");
-  const sortItem = SORT_ITEMS.find((item) => item.id === preferences.sortBy) || SORT_ITEMS[0];
+  const sortItems = isPremium ? [
+    { id: "urgency", labelKey: "tasks.view.sort_urgency", Icon: Clock }, ...SORT_ITEMS,
+  ] : SORT_ITEMS;
+  const sortItem = sortItems.find((item) => item.id === preferences.sortBy) || SORT_ITEMS[0];
   const groupItem = groupItems.find((item) => item.id === preferences.groupBy) || groupItems[0];
 
   const sheetSizing = getFittedSheetSnapPoints({
@@ -111,7 +115,8 @@ export default function TaskViewOptionsSheet({
 
   const selectSort = (sortBy) => {
     const patch = { sortBy };
-    if ((sortBy === "created_desc" || sortBy === "created_asc") && preferences.groupBy === "date") {
+    if (sortBy === "urgency"
+      || ((sortBy === "created_desc" || sortBy === "created_asc") && preferences.groupBy === "date")) {
       patch.groupBy = "none";
     } else if (sortBy === "subject_asc" && preferences.groupBy === "date") {
       patch.groupBy = "subject";
@@ -272,7 +277,7 @@ export default function TaskViewOptionsSheet({
             accessibilityState={{ expanded: expanded === "sort" }}
             onPress={() => toggleExpanded("sort")}
           />
-          {expanded === "sort" && renderChoices(SORT_ITEMS, preferences.sortBy, selectSort)}
+          {expanded === "sort" && renderChoices(sortItems, preferences.sortBy, selectSort)}
           <SettingsRow
             label={t("tasks.view.group_section", lang)}
             value={t(groupItem.labelKey, lang)}
@@ -312,7 +317,7 @@ export default function TaskViewOptionsSheet({
                 : themeColors.textColor2;
               const SubjectIcon = option.key === NO_SUBJECT_FILTER_KEY
                 ? Tag
-                : getIconComponent(option.icon) || Circle;
+                : getIconComponent(option.icon) || CircleIcon;
               return (
                 <SettingsRow
                   key={option.key}
@@ -320,7 +325,7 @@ export default function TaskViewOptionsSheet({
                   icon={SubjectIcon}
                   iconColor={color}
                   iconBgColor={scheduleColorWithAlpha(color, 0.16)}
-                  iconWeight={SubjectIcon === Circle ? "fill" : undefined}
+                  iconWeight={SubjectIcon === CircleIcon ? "fill" : undefined}
                   themeColors={themeColors}
                   showCaret={false}
                   accessibilityRole="checkbox"

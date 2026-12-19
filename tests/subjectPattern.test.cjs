@@ -66,3 +66,49 @@ test('generated tiles cover every subject icon at all three pixel densities', ()
     }
   }
 });
+
+test('space and nature icons remain visible when Premium expires, but only members can pick them', async t => {
+  const icons = new Proxy({}, { get: (_, key) => key === '__esModule' ? false : key });
+  let isPremium = false;
+  const chosen = [];
+  const mocks = {
+    'phosphor-react-native': icons,
+    'react-native': { StyleSheet: { create: x => x }, Text: 'Text', View: 'View' },
+    '../../context/ScheduleProvider': { useScheduleData: () => ({ lang: 'uk' }) },
+    '../../pages/Settings/AccountAccessContext': { useAccountAccess: () => ({ isPremium }) },
+    './SelectionButton': 'Radio',
+    '../../utils/haptics': { triggerHaptic() {} },
+    '../../utils/i18n': { t: key => key },
+  };
+  function load(file) {
+    const filename = path.resolve(__dirname, '..', file);
+    const mod = new Module(filename, module);
+    mod.filename = filename;
+    mod.require = name => Object.hasOwn(mocks, name) ? mocks[name] : require(name);
+    mod._compile(babel.transformFileSync(filename).code, filename);
+    return mod.exports;
+  }
+  const catalog = load('src/config/subjectIcons.js');
+  mocks['../../config/subjectIcons'] = catalog;
+  const packs = catalog.ICON_CATEGORIES.filter(item => item.premium);
+  assert.deepEqual(packs.map(pack => [pack.id, pack.icons.length]), [['space', 6], ['nature', 6]]);
+  const keys = packs.flatMap(item => item.icons);
+  assert.equal(new Set(keys).size, 12);
+  assert.ok(keys.every(key => catalog.getIconComponent(key)));
+  const Grid = load('src/components/ui/AppIconPickerGrid.jsx').default;
+  const screen = () => React.createElement(Grid, {
+    themeColors: {}, selectedIcon: 'rocket', iconKeys: ['math', 'rocket', 'leaf'], onSelect: key => chosen.push(key),
+  });
+  let tree;
+  await act(async () => { tree = create(screen()); });
+  t.after(() => act(async () => tree.unmount()));
+  const rows = () => tree.root.findAllByType('Radio');
+  assert.deepEqual(rows().map(row => row.props.disabled), [false, false, true, true]);
+  assert.equal(rows()[2].props.accessibilityState.checked, true);
+  assert.equal(rows()[2].props.onPress, undefined);
+  rows()[1].props.onPress();
+  isPremium = true;
+  await act(async () => tree.update(screen()));
+  rows()[3].props.onPress();
+  assert.deepEqual(chosen, ['math', 'leaf']);
+});

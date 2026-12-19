@@ -231,6 +231,7 @@ test('the dialog header is a 60px bar with the shared title style, the Esc close
   assert.equal(iconOf(close, 'X').props.size, 18);
 
   await act(async () => tree.root.findByType('MainForm').props.onEditSubjectColor());
+  assert.equal(tree.root.findByType('ColorForm').props.split, true);
   const back = byLabel(tree.root, tr('common.back'));
   assert.deepEqual([flat(back.props.style).width, flat(back.props.style).height, flat(back.props.style).borderRadius], [CONTROL_HEIGHT.md, CONTROL_HEIGHT.md, RADIUS.control]);
   assert.equal(iconOf(back, 'CaretLeft').props.size, 22);

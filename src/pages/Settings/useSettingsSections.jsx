@@ -1,10 +1,14 @@
 import React, { useCallback, useState } from 'react';
-import { Platform } from 'react-native';
+import { Linking, Platform } from 'react-native';
 import {
-  Table, Stack, CalendarCheck, Palette, Translate, SignIn, UserCircle, Cpu, SlidersHorizontal,
-  SignOut, Trash, Info, ShareNetwork, SquaresFour, Bell, Vibrate, Files, Cookie, ShieldCheck, Keyboard, Planet,
+  Table, Stack, Clock, CalendarCheck, Palette, Translate, SignIn, Cpu, SlidersHorizontal,
+  AppWindow, SignOut, Trash, Info, Flag, ShareNetwork, SquaresFour, Bell, Vibrate, Files, Cookie, ShieldCheck, Keyboard,
 } from 'phosphor-react-native';
+import { OrbitIcon } from '../../components/ui/BrandIcons';
+import { CurrentAccountIcon } from '../../components/ui/AccountAvatar';
+import { useTimeFormat } from '../../context/TimeFormatContext';
 import { useScheduleActions, useScheduleData } from '../../context/ScheduleProvider';
+import { createSupportEmailLink, SUPPORT_EMAIL } from '../../config/support';
 import themes from '../../config/themes';
 import { t } from '../../utils/i18n';
 import { getScheduleDisplayName } from '../../utils/scheduleDisplay';
@@ -13,10 +17,28 @@ import { triggerHaptic } from '../../utils/haptics';
 import { useAds } from '../../context/AdsContext';
 import { useAppDialog } from '../../context/AppDialogContext';
 import { requestCookiePreferences } from '../../services/cookieConsentService';
+import { useAccountAccess } from './AccountAccessContext';
 import { supportsAppIcons } from '../../services/appIconService';
 
 function useGeneralPreferences(global, lang, themeColors) {
-  const { setGlobalDraft } = useScheduleActions();
+  const clock = useTimeFormat();
+  const { setGlobalDraft, setIs24Hour } = useScheduleActions();
+  const handleToggleTimeFormat = () => {
+    triggerHaptic(clock.is24Hour ? 'toggleOff' : 'toggleOn');
+    setIs24Hour(!clock.is24Hour);
+  };
+  const timeFormat = {
+    label: t('settings.menu.clock_24', lang),
+    desc: clock.time('13:30'),
+    icon: Clock,
+    action: handleToggleTimeFormat,
+    showCaret: false,
+    skipHaptic: true,
+    accessibilityRole: 'switch',
+    accessibilityState: { checked: clock.is24Hour },
+    rightContentPointerEvents: 'none',
+    rightContent: <AppSwitch value={clock.is24Hour} onValueChange={handleToggleTimeFormat} themeColors={themeColors} interactive={false} />,
+  };
   const hapticsEnabled = global?.hapticsEnabled !== false;
   const autoSelectLessonDay = global?.autoSelectLessonDay !== false;
 
@@ -70,21 +92,22 @@ function useGeneralPreferences(global, lang, themeColors) {
       />
     ),
   };
-  return { autoLessonDay, haptics };
+  return { autoLessonDay, haptics, timeFormat };
 }
 
 export function useGeneralSettingsRows() {
   const { global, lang } = useScheduleData();
   const themeColors = themes.getColors(...(global?.theme || ['light', 'blue']));
-  const { autoLessonDay, haptics } = useGeneralPreferences(global, lang, themeColors);
-  return { rows: Platform.OS === 'web' ? [autoLessonDay] : [autoLessonDay, haptics], themeColors };
+  const { autoLessonDay, haptics, timeFormat } = useGeneralPreferences(global, lang, themeColors);
+  return { rows: Platform.OS === 'web' ? [timeFormat, autoLessonDay] : [timeFormat, autoLessonDay, haptics], themeColors };
 }
 
 export default function useSettingsSections({ guest, onExitGuest, embedded = false } = {}) {
   const { user, global, schedule, lang } = useScheduleData();
   const { safeLogout } = useScheduleActions();
+  const { account, isPremium, notice } = useAccountAccess();
   const themeColors = themes.getColors(...(global?.theme || ['light', 'blue']));
-  const { autoLessonDay, haptics } = useGeneralPreferences(global, lang, themeColors);
+  const { autoLessonDay, haptics, timeFormat } = useGeneralPreferences(global, lang, themeColors);
   const {
     isPrivacyOptionsLoading,
     openPrivacyOptions,
@@ -121,6 +144,24 @@ export default function useSettingsSections({ guest, onExitGuest, embedded = fal
     if (confirmed) await performSignOut();
   };
 
+  const handleAdReport = async () => {
+    const title = t('settings.menu.ad_report.title', lang);
+    const confirmed = await dialog.confirm({
+      title,
+      message: t('settings.menu.ad_report.details', lang),
+      confirmLabel: t('share.report_open_email', lang),
+    });
+    if (!confirmed) return;
+    try {
+      await Linking.openURL(createSupportEmailLink(`PlanIt · ${title} (${Platform.OS})`));
+    } catch {
+      dialog.alert({
+        title,
+        message: t('settings.menu.ad_report.email_failed', lang, { email: SUPPORT_EMAIL }),
+      });
+    }
+  };
+
   const handleAdPrivacyOptions = useCallback(async () => {
     try {
       await openPrivacyOptions();
@@ -132,9 +173,12 @@ export default function useSettingsSections({ guest, onExitGuest, embedded = fal
     }
   }, [dialog, lang, openPrivacyOptions]);
 
-  const appIcon = { label: t('settings.menu.app_icon.title', lang), screen: 'AppIcon', icon: Planet, desc: t('settings.menu.app_icon.desc', lang) };
+  const appIcon = { label: t('settings.menu.app_icon.title', lang), screen: 'AppIcon', icon: AppWindow,
+    desc: t(Platform.OS === 'web' ? 'settings.menu.app_icon.web_desc' : 'settings.menu.app_icon.desc', lang) };
   const signOut = { label: t('settings.menu.logout.title', lang), action: handleSignOut, icon: SignOut,
     desc: t('settings.menu.logout.desc', lang), danger: true, leavesSettings: true };
+  const premium = { label: t('premium.title', lang), screen: 'Premium', icon: OrbitIcon,
+    desc: t(notice ? 'premium.' + notice : isPremium ? 'premium.manage_features' : 'premium.menu', lang) };
   const sections = [
     {
       title: t('settings.sections.schedule', lang),
@@ -195,15 +239,22 @@ export default function useSettingsSections({ guest, onExitGuest, embedded = fal
           meta: t(`languages.${lang}`, lang),
           desc: t('settings.menu.language.desc', lang)
         },
+        timeFormat,
       ],
     },
     {
       title: t('settings.sections.account', lang),
       data: !user ? [
+        premium,
         { label: t(embedded ? 'settings.layer.sign_in' : 'settings.menu.login.title', lang), action: handleAuthAction, icon: SignIn, desc: t('settings.menu.login.desc', lang), leavesSettings: true },
       ] : [
-        { label: t('settings.menu.account_settings.title', lang), screen: 'AccountSettings', icon: UserCircle, desc: t('settings.menu.account_settings.desc', lang) },
+        { label: t('settings.menu.account_settings.title', lang), screen: 'AccountSettings', icon: CurrentAccountIcon, iconBgColor: 'transparent', desc: t('settings.menu.account_settings.desc', lang) },
+        premium,
         { label: t('settings.menu.devices.title', lang), screen: 'DeviceManagement', icon: Cpu, desc: t('settings.menu.devices.desc', lang) },
+        ...(account?.administration ? [{
+          label: t('settings.account_settings.owner.title', lang), screen: 'Administration', icon: ShieldCheck,
+          desc: t('settings.account_settings.owner.menu_hint', lang),
+        }] : []),
         ...(!embedded ? [signOut] : []),
       ],
     },
@@ -221,6 +272,12 @@ export default function useSettingsSections({ guest, onExitGuest, embedded = fal
           action: requestCookiePreferences,
           icon: Cookie,
           desc: t('cookie_consent.settings_description', lang),
+        }] : []),
+        ...(Platform.OS !== 'web' ? [{
+          label: t('settings.menu.ad_report.title', lang),
+          action: handleAdReport,
+          icon: Flag,
+          desc: t('settings.menu.ad_report.desc', lang),
         }] : []),
         ...(Platform.OS !== 'web' && privacyOptionsRequired ? [{
           label: t('settings.menu.ad_privacy.title', lang),

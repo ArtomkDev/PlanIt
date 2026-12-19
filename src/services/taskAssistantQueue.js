@@ -1,0 +1,221 @@
+import { randomUUID } from 'expo-crypto';
+import { MAX_COMMAND_LENGTH, MAX_TASKS, TASK_ASSISTANT_CONSENT, parseDemoLines } from '../../functions/src/taskAssistantContract.cjs';
+import { requestTaskAssistant } from './taskAssistantService';
+import {
+  createScheduleSubjectMatcher, homeworkSubject, isSubjectChange, prepareAttachDraft, prepareClassDraft, prepareSubjectDraft,
+  subjectDraftMatches,
+} from '../utils/assistantClasses';
+import { fileStem, fileTurn, MAX_ASSISTANT_FILES } from '../utils/assistantFiles';
+import { formatLocalDateKey } from '../utils/scheduleTime';
+import { prepareTaskDraft } from '../utils/taskDraftReview';
+
+const deliveries = new Map();
+const errors = ['rejected', 'busy', 'empty', 'restricted', 'verification', 'dev_app_check', 'exhausted', 'demo_limit', 'invalid', 'incomplete'];
+
+function createRequest(messages, today, mode, scheduleIds, appLanguage, subjects, files) {
+  return {
+    id: randomUUID(), scheduleIds, appLanguage, messages, today, mode, attempts: 0, version: TASK_ASSISTANT_CONSENT,
+    ...(subjects?.length && { subjects }), ...(files?.length && { files }),
+  };
+}
+
+// Files travel with the message they were attached to.
+const withMessage = (files, message) => files?.map(file => ({ ...file, message }));
+
+export function enqueueMessage(queue, text, mode, scheduleIds, appLanguage, subjects, attached) {
+  const today = formatLocalDateKey();
+  const last = queue.at(-1);
+  if (last && !last.attempts && last.today === today && last.mode === mode && last.appLanguage === appLanguage
+    && JSON.stringify(last.scheduleIds) === JSON.stringify(scheduleIds)) {
+    const messages = [...last.messages, text];
+    const combined = messages.join('\n');
+    const files = [...(last.files || []), ...(withMessage(attached, last.messages.length) || [])];
+    if (messages.length <= MAX_TASKS && combined.length <= MAX_COMMAND_LENGTH && files.length <= MAX_ASSISTANT_FILES
+      && (mode !== 'demo' || parseDemoLines(combined))) {
+      return [...queue.slice(0, -1), { ...last, messages, ...(subjects?.length && { subjects }), ...(files.length && { files }) }];
+    }
+  }
+  return [...queue, createRequest([text], today, mode, scheduleIds, appLanguage, subjects, withMessage(attached, 0))];
+}
+
+const turnFor = ({ id, messages, scheduleIds, files }) => ({ id, messages, scheduleIds, ...(files && { files: fileTurn(files) }) });
+
+export function sendAssistantMessage(session, text, mode, scheduleIds, appLanguage, repeat, subjects, files) {
+  const queue = repeat
+    ? [...session.queue, createRequest([text], formatLocalDateKey(), mode, scheduleIds, appLanguage, subjects)]
+    : enqueueMessage(session.queue, text, mode, scheduleIds, appLanguage, subjects, files);
+  const turn = turnFor(queue.at(-1));
+  const turns = queue.length > session.queue.length ? [...session.turns, turn]
+    : session.turns.map(entry => entry.id === turn.id ? turn : entry);
+  return { queue, turns };
+}
+
+// Files a request or review no longer holds leave the device cache; saved files stay in the file library.
+export function releaseAssistantFiles(files) {
+  if (!files?.length) return;
+  const { deleteLocalAttachmentCaches } = require('./attachmentService');
+  deleteLocalAttachmentCaches(files.map(item => item.file)).catch(() => {});
+}
+
+export function closeAssistantRequest(session, item, status) {
+  return {
+    queue: session.queue.filter(entry => entry.id !== item.id),
+    turns: session.turns.map(turn => turn.id === item.id ? { ...turn, status } : turn),
+  };
+}
+
+function assignAssistantDraft(task, schedule, aliases, lang) {
+  if (task.operation === 'attachToClass') return { ...prepareAttachDraft(task, schedule, aliases), scheduleId: schedule.id };
+  if (isSubjectChange(task)) return { ...prepareSubjectDraft(task, schedule, aliases), scheduleId: schedule.id };
+  const prepared = prepareClassDraft(task, schedule, aliases) || prepareTaskDraft(task, schedule.tasks || [], lang);
+  if (prepared.operation === 'create' && prepared.subjectName === undefined) {
+    prepared.subjectName = homeworkSubject(prepared.text, lang) || null;
+  }
+  return { ...prepared, scheduleId: schedule.id };
+}
+
+export function moveAssistantDraft(item, schedule, aliases, lang) {
+  if (item.operation === 'attachToClass') {
+    const { id, operation, text, files, attachedAt, scheduleIds } = item;
+    return { ...assignAssistantDraft({ id, operation, text, files, attachedAt }, schedule, aliases, lang), scheduleIds };
+  }
+  if (isSubjectChange(item)) {
+    const { operation, target, text, styles } = item;
+    const input = operation === 'renameClass' ? { operation, target, text: item.newName ?? text }
+      : { operation, text, styles: styles.map(({ name, subject, icon, tone, picture }) => ({ subject: name ?? subject, icon, tone, picture })) };
+    return { ...assignAssistantDraft(input, schedule, aliases, lang), id: item.id, scheduleIds: item.scheduleIds };
+  }
+  const { operation, text, date, dateIsDefault, target, start, end, previousStart, room, fromDate } = item;
+  if (operation === 'create') {
+    return { ...item, scheduleId: schedule.id, manualRef: undefined, chosenSubjectId: undefined, classDraft: null, elsewhere: undefined };
+  }
+  const input = { operation, text, date, dateIsDefault, target, start, end, previousStart, room, fromDate,
+    scope: item.scope, subjectName: item.subjectName, subjectMention: item.subjectMention, files: item.files };
+  const moved = assignAssistantDraft(input, schedule, aliases, lang);
+  return { ...moved, id: item.id, scheduleIds: item.scheduleIds };
+}
+
+// A reply names files by their place in the request; the review keeps the stored files they stand for.
+function reviewFiles(item, result) {
+  const byRef = new Map(item.files?.map((file, index) => ['f' + (index + 1), file]));
+  const schedules = new Set(result.tasks.filter(task => task.operation === 'importSchedule').flatMap(task => task.files));
+  const files = item.files?.map((file, index) => {
+    const ref = 'f' + (index + 1);
+    const summary = result.files?.find(entry => entry.ref === ref)?.summary;
+    return { ...file, ...(summary && { summary }), ...(schedules.has(ref) && { schedule: true }) };
+  }) || [];
+  const tasks = result.tasks.filter(task => task.operation !== 'importSchedule')
+    .map(task => task.files ? { ...task, files: task.files.map(ref => byRef.get(ref).id) } : task);
+  return { files, tasks };
+}
+
+// A file the user places by hand becomes a new task named after it, or material for a class they choose.
+export function fileDraft(operation, file, schedule, aliases, lang, scheduleIds) {
+  const input = operation === 'attachToClass' ? { operation, text: '', files: [file.id] } : {
+    operation: 'create', target: null, text: fileStem(file.name).slice(0, 200), date: formatLocalDateKey(), dateIsDefault: true,
+    priority: 'normal', difficulty: 'normal', subtasks: [], files: [file.id],
+  };
+  return { ...assignAssistantDraft(input, schedule, aliases, lang), scheduleIds };
+}
+
+function complete(session, item, result, schedule, lang, schedules) {
+  const { files, tasks } = reviewFiles(item, result);
+  const ids = item.scheduleIds || [schedule.id];
+  const prepare = entry => {
+    const aliases = session.aliases.filter(alias => (alias.scheduleId || schedule.id) === entry.id);
+    return { entry, aliases, match: createScheduleSubjectMatcher(entry, aliases) };
+  };
+  const available = schedules.filter(entry => !entry.isDeleted);
+  const destinations = available.filter(entry => ids.includes(entry.id)).map(prepare);
+  const others = available.filter(entry => !ids.includes(entry.id) && !entry.liveCode).map(prepare);
+  const assign = (task, { entry, aliases, match }) => {
+    const draft = assignAssistantDraft(task, entry, aliases, lang);
+    const matches = isSubjectChange(draft) ? subjectDraftMatches(draft)
+      : draft.operation === 'create' ? match(draft).length : draft.targetId || draft.subjectId;
+    return { draft, matches };
+  };
+  const review = {
+    prompts: item.messages, requestId: result.requestId, files,
+    drafts: tasks.map(task => {
+      const options = destinations.map(destination => assign(task, destination));
+      const matches = options.filter(option => option.matches);
+      const selected = ids.length === 1 ? options[0] : matches.length === 1 ? matches[0] : null;
+      const draft = selected?.draft || assignAssistantDraft(task, schedule, [], lang);
+      // A class or task the selected schedules do not have may belong to another one.
+      const elsewhere = matches.length ? [] : others.filter(other => assign(task, other).matches).map(other => other.entry.id);
+      return { ...draft, scheduleIds: ids, scheduleId: selected?.draft.scheduleId ?? null, ...(elsewhere.length && { elsewhere }) };
+    }),
+  };
+  return {
+    queue: session.queue.filter(entry => entry.id !== item.id),
+    ...(session.drafts ? { reviews: [...session.reviews, review] } : review),
+  };
+}
+
+function failure(session, item, error) {
+  const { queue, turns } = session;
+  if (item.messages.length > 1 && ['incomplete', 'rejected', 'empty', 'demo_limit'].includes(error.message)) {
+    const parts = item.messages.map((text, index) => createRequest([text], item.today, item.mode, item.scheduleIds,
+      item.appLanguage, item.subjects, withMessage(item.files?.filter(file => file.message === index), 0)));
+    return {
+      queue: queue.flatMap(entry => entry.id === item.id ? parts : entry),
+      turns: turns.flatMap(turn => turn.id === item.id ? parts.map(turnFor) : turn),
+    };
+  }
+  if (error.message === 'empty') return closeAssistantRequest(session, item, 'empty');
+  const code = errors.includes(error.message) ? error.message : 'unavailable';
+  const retryAt = code === 'exhausted' ? error.quota?.resetAt
+    : ['unavailable', 'busy', 'verification', 'dev_app_check'].includes(code) && item.attempts < 6
+      ? Date.now() + Math.min(300_000, 5000 * 2 ** (item.attempts - 1)) : null;
+  return { queue: queue.map(entry => entry.id === item.id ? { ...item, error: code, retryAt } : entry) };
+}
+
+async function deliver(store, uid, schedule, lang, item, controller, schedules) {
+  const { messages, mode, today, id } = item;
+  let timedOut = false;
+  const timer = setTimeout(() => { timedOut = true; controller.abort(); }, 55_000);
+  try {
+    const result = await requestTaskAssistant(uid, controller.signal, {
+      messages, mode, today, requestId: id, adult: true, consent: true,
+      ...(item.appLanguage && { appLanguage: item.appLanguage }), ...(item.subjects && { subjects: item.subjects }),
+      ...(item.files && { files: item.files }),
+    });
+    if (controller.signal.aborted) return;
+    store.update({ quota: result.quota });
+    await store.change(session => complete(session, item, result, schedule, item.appLanguage || lang, schedules));
+  } catch (error) {
+    if (controller.signal.aborted && !timedOut) return;
+    if (error.quota) store.update({ quota: error.quota });
+    await store.change(session => failure(session, item, error));
+    if (item.messages.length === 1 && error.message === 'empty') releaseAssistantFiles(item.files);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export function nextAssistantRequest(queue) {
+  return queue.find(entry => !entry.error || (entry.retryAt && entry.retryAt <= Date.now()));
+}
+
+export function deliverNext(store, uid, schedule, lang, schedules = [schedule]) {
+  const { session, sending, storageError } = store.snapshot();
+  if (!session || sending || storageError) return;
+  const { queue } = session;
+  const item = nextAssistantRequest(queue);
+  if (!item) return;
+  const controller = new AbortController();
+  store.controller = controller;
+  store.update({ sending: item.id });
+  // The server permits only one active draft request per account, across all schedules.
+  const claimed = { ...item, attempts: item.attempts + 1, error: null, retryAt: null };
+  const saved = store.change({ queue: queue.map(entry => entry.id === item.id ? claimed : entry) });
+  const job = Promise.all([deliveries.get(uid), saved]).then(([, persisted]) => {
+    if (persisted && !controller.signal.aborted) return deliver(store, uid, schedule, lang, claimed, controller, schedules);
+  }).finally(() => {
+    if (deliveries.get(uid) === job) deliveries.delete(uid);
+    store.controller = null;
+    store.update({ sending: null });
+  });
+  deliveries.set(uid, job);
+  return job;
+}

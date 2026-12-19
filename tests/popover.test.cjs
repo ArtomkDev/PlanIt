@@ -46,6 +46,7 @@ const { default: Popover, getPopoverFrame, getPopoverMotion } = loadModule('src/
   react: React,
   'react-native': native,
   'react-native-safe-area-context': { SafeAreaInsetsContext: React.createContext(null) },
+  '../../context/BottomSheetPresentationContext': { usePresentationInsets: () => undefined },
   '../../config/motion': motion,
   '../../config/uiTokens': require('../src/config/uiTokens.js'),
   '../../hooks/usePresence': loadModule('src/hooks/usePresence.js', { react: React, 'react-native': native, '../config/motion': motion }),
@@ -61,7 +62,8 @@ test('iPhone popovers keep glass at full opacity, respect safe areas and support
     useWindowDimensions: () => ({ width: 390, height: 844 }) };
   const { default: IOSPopover } = loadModule('src/components/ui/Popover.jsx', {
     react: React, 'react-native': ios,
-    'react-native-safe-area-context': { SafeAreaInsetsContext: React.createContext({ top: 59, bottom: 34, left: 0, right: 0 }) },
+    'react-native-safe-area-context': { SafeAreaInsetsContext: React.createContext({ top: 0, bottom: 34, left: 0, right: 0 }) },
+    '../../context/BottomSheetPresentationContext': { usePresentationInsets: () => ({ top: 59, bottom: 34, left: 0, right: 0 }) },
     '../../config/motion': motion, '../../config/uiTokens': require('../src/config/uiTokens.js'),
     '../../hooks/usePresence': { __esModule: true, default: () => ({ mounted: true, progress: new AnimatedValue(0) }) },
     '../../hooks/useReducedMotionPreference': { __esModule: true, default: () => false },

@@ -25,6 +25,17 @@ struct WidgetSchedule: Decodable {
         var gradientIndex: Int?
     }
 
+    struct StudyBlock: Decodable {
+        let title: String
+        let start, end: Double
+
+        var startsAt: Date { Date(timeIntervalSince1970: start / 1000) }
+        var endsAt: Date { Date(timeIntervalSince1970: end / 1000) }
+    }
+
+    var study: [StudyBlock]?
+    var widgetStyle: String?
+    var assistant: String?
     let scheduleId, name, locale, anchor: String
     let labels: Labels
     let days: [[Lesson]]
@@ -32,6 +43,7 @@ struct WidgetSchedule: Decodable {
     let alternatives: [WidgetSchedule]?
     let cloudScope: String?
     let cloudVersion: Int?
+    var is24Hour: Bool?
 
     var choices: [WidgetSchedule] { [self] + (alternatives ?? []) }
 
@@ -40,9 +52,30 @@ struct WidgetSchedule: Decodable {
         return choices.first { $0.scheduleId == id }
     }
 
-    static func read() -> WidgetSchedule? {
-        guard let json = defaults?.string(forKey: "schedule.v1") else { return nil }
-        return try? JSONDecoder().decode(Self.self, from: Data(json.utf8))
+    private final class Snapshot {
+        let data: Data
+        let root: WidgetSchedule
+
+        init(data: Data) throws {
+            self.data = data
+            root = try JSONDecoder().decode(WidgetSchedule.self, from: data)
+        }
+    }
+
+    private static let snapshots = NSCache<NSString, Snapshot>()
+
+    static func read(from defaults: UserDefaults? = WidgetSchedule.defaults) -> WidgetSchedule? {
+        let key = "schedule.v1"
+        guard let json = defaults?.string(forKey: key) else {
+            snapshots.removeAllObjects()
+            return nil
+        }
+        // Reuse all decoded cycles across taps only while the exact published payload matches.
+        let data = Data(json.utf8)
+        if let snapshot = snapshots.object(forKey: key as NSString), snapshot.data == data { return snapshot.root }
+        guard let snapshot = try? Snapshot(data: data) else { return nil }
+        snapshots.setObject(snapshot, forKey: key as NSString)
+        return snapshot.root
     }
 }
 
@@ -51,6 +84,19 @@ struct ScheduledClass {
     let start, end: Date
     let url: URL?
     var gradient: WidgetSchedule.LessonGradient?
+
+    var is24Hour = true
+
+    private func timeLabel(_ minutes: Int) -> String {
+        let hour = minutes / 60
+        if is24Hour { return String(format: "%02d:%02d", hour, minutes % 60) }
+        return String(format: "%d:%02d", hour % 12 == 0 ? 12 : hour % 12, minutes % 60)
+            + (hour < 12 ? " AM" : " PM")
+    }
+
+    var startLabel: String { timeLabel(lesson.start) }
+    var endLabel: String { timeLabel(lesson.end) }
+    var timeRange: String { startLabel + "–" + endLabel }
 
     var countdownStart: Date { start.addingTimeInterval(-3600) }
     func isCurrent(at date: Date) -> Bool { start <= date && date < end }
@@ -126,7 +172,8 @@ final class ScheduleTimeline {
                 return gradients[index]
             }
             return ScheduledClass(lesson: lesson, start: start, end: end,
-                                  url: lessonURL(on: day, index: lesson.index), gradient: gradient)
+                                  url: lessonURL(on: day, index: lesson.index), gradient: gradient,
+                                  is24Hour: schedule.is24Hour ?? true)
         }
         days[day] = classes
         return classes

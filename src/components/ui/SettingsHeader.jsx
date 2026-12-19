@@ -170,6 +170,7 @@ export default function SettingsHeader({
             color={themeColors.backgroundColor}
             height={HEADER_HEIGHT + HEADER_FADE_EXTENT}
             intensity="header"
+            blurOpacity={1}
           />
         ) : (
           <>

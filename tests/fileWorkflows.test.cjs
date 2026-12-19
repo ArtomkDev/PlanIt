@@ -4,6 +4,7 @@ const Module = require('node:module');
 const path = require('node:path');
 const test = require('node:test');
 const { randomUUID } = require('node:crypto');
+const { getAttachmentStorageLimit } = require('../functions/src/attachmentLimits.cjs');
 const babel = require('@babel/core');
 const { IDBFactory, IDBObjectStore } = require('fake-indexeddb');
 const JSZip = require('jszip');
@@ -99,6 +100,8 @@ function environment(platform = 'android') {
       return () => { throw new Error('Unexpected Firebase call: ' + key); };
     } }),
     '../config/firebase': { auth: { currentUser: null }, storage: {}, storageBucketName: 'test' },
+    '../config/attachmentQuota': { getAccountStorageLimit: getAttachmentStorageLimit },
+    './accountAccessService': { postAccountRequest: async () => ({ ok: true }) },
     '../utils/idGenerator': { generateId: randomUUID },
     '../utils/i18n': i18n,
     '../utils/scheduleExport': exportsUtil,
@@ -407,6 +410,60 @@ test('cloud uploads require authentication; local storage failures never report 
   await assert.rejects(service.storeAttachmentDrafts([nativeDraft(env)], { storageMode: 'cloud' }), { attachmentCode: 'auth_required' });
   env.failCopies();
   await assert.rejects(service.storeAttachmentDrafts([nativeDraft(env)]), { attachmentCode: 'cache_unavailable' });
+});
+
+test('premium changes only cloud capacity, preserving the per-file ceiling and local files after expiry', () => {
+  const service = environment().attachments();
+  const MIB = 1024 * 1024;
+  const free = getAttachmentStorageLimit(false);
+  const premium = getAttachmentStorageLimit(true);
+  assert.equal(free, 20 * MIB);
+  assert.equal(premium, 500 * MIB);
+  assert.equal(service.MAX_ATTACHMENT_SIZE_BYTES, 20 * MIB);
+  const large = { id: 'cloud', name: 'file.pdf', size: 20 * MIB, storageMode: 'cloud' };
+  const library = Array.from({ length: 24 }, (_, index) => ({ ...large, id: String(index) }));
+  assert.equal(service.checkAttachmentStorage(library, [large], premium), null);
+  assert.equal(service.checkAttachmentStorage(library, [{ ...large, storageMode: 'local' }], free), null);
+  assert.equal(service.checkAttachmentStorage(library, [large], free, true).attachmentCode, 'storage_limit_reached');
+  const full = [...library, { ...large, size: 19 * MIB }];
+  const photo = { ...large, name: 'image.jpg', mimeType: 'image/jpeg' };
+  assert.equal(service.checkAttachmentStorage(full, [photo], premium, true), null);
+  const error = service.checkAttachmentStorage(full, [photo], premium);
+  assert.match(service.formatAttachmentError(error, 'en'), /500 MB/);
+  assert.match(service.formatAttachmentError({ attachmentCode: 'file_too_large' }, 'uk'), /20 МБ/);
+});
+
+test('quota-enabled uploads reserve their exact size first, fail closed, and release unsuccessful transfers', async t => {
+  const env = environment('web');
+  delete env.mocks['./accountAccessService'];
+  env.mocks['../config/firebase'].app = { options: { projectId: 'test' } };
+  env.mocks['../config/firebase'].auth.currentUser = { uid: 'account', getIdToken: async () => 'token' };
+  let approved = false;
+  const calls = [];
+  t.mock.method(global, 'fetch', async (url, options) => {
+    assert.equal(url, 'https://europe-west1-test.cloudfunctions.net/reserveAttachmentUpload');
+    assert.equal(options.headers.Authorization, 'Bearer token');
+    calls.push(JSON.parse(options.body));
+    return { ok: approved, json: async () => approved ? { ok: true } : { error: 'storage_limit_reached', limit: 500 * 1024 * 1024 } };
+  });
+  env.mocks['firebase/storage'] = {
+    ref: (_, location) => location,
+    uploadBytesResumable: path => ({ on: (_event, _progress, fail) => {
+      calls.push({ action: 'upload', path });
+      fail(new Error('Transfer failed'));
+    } }),
+  };
+  const upload = () => env.attachments().uploadAttachmentDraft(
+    { id: 'file', name: 'notes.pdf', size: 3, file: new Blob(['pdf']) }, { userId: 'account', skipAuthRefresh: true });
+  await assert.rejects(upload(), { attachmentCode: 'storage_limit_reached', params: { limit: 500 * 1024 * 1024 } });
+  assert.deepEqual(calls.map(call => call.action), ['reserve']);
+  approved = true;
+  await assert.rejects(upload(), /Transfer failed/);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(calls.map(call => call.action), ['reserve', 'reserve', 'upload', 'release']);
+  assert.equal(calls[1].size, 3);
+  assert.equal(calls[1].path, calls[2].path);
+  assert.equal(calls[1].path, calls[3].path);
 });
 
 test('a rejected native upload closes its blob and does not retry the whole file as base64', async t => {
@@ -1164,8 +1221,13 @@ test('account cleanup checks backup ownership and preserves current and archived
   const guestPreference = preferences.getScheduleExportPreferenceKey(null, 'schedule');
   const otherPreference = preferences.getScheduleExportPreferenceKey('account-id-other', 'schedule');
   await Promise.all([guestPreference, otherPreference].map(key => preferences.saveScheduleExportPreferences(key, { format: 'docx' })));
+  const age = load('src/services/aiAgeStorage.js', env.mocks);
+  await age.recordAiAge('account-id', true);
+  await age.recordAiAge('account-id-other', true);
   const queuedWrite = preferences.saveScheduleExportPreferences(accountPreference, { format: 'docx' });
   await Promise.all([queuedWrite, cleanup.clearLocalAccountData('account-id')]);
+  assert.deepEqual(await age.readAiAgeHistory('account-id'), []);
+  assert.equal((await age.readAiAgeHistory('account-id-other'))[0].confirmed, true);
   assert.equal(env.settings.has(accountPreference), false);
   assert.equal(env.settings.has(guestPreference), true);
   assert.equal(env.settings.has(otherPreference), true);
@@ -1266,6 +1328,20 @@ test('export follows schedule timing, sorting, all cycle weeks, and empty instan
   assert.equal(model.weeks[1].days[0].lessons[0].time, '08:30 – 09:15');
   assert.equal(model.weeks[0].days.length, 1);
   assert.equal(exportsUtil.buildScheduleExport(schedule(), 'uk', { showEmptyDays: true }).weeks[0].days[6].lessons.length, 0);
+});
+
+test('12-hour exports preserve chronological rows and numeric spreadsheet times', async () => {
+  const input = schedule();
+  input.schedule[0].week1.push({ subjectId: 's', timeMode: 'custom', startTime: '13:30', endTime: '14:45' });
+  const model = exportsUtil.buildScheduleExport(input, 'uk', { is24Hour: false });
+  const rows = exportsUtil.getScheduleExportRows(model.weeks[0]);
+  assert.deepEqual(rows.map(row => row.start), ['07:00', '09:25', '13:30']);
+  assert.match(exportsUtil.scheduleExportToText(model), /1:30 PM – 2:45 PM/);
+  assert.match(exportsUtil.scheduleExportToHtml(model), /1:30 PM<br><span>2:45 PM/);
+  assert.match(exportsUtil.scheduleExportToCsv(model), /"1:30 PM","2:45 PM"/);
+  const workbook = await JSZip.loadAsync(await spreadsheetUtil.createScheduleSpreadsheet(model), { base64: true });
+  assert.match(await workbook.file('xl/styles.xml').async('string'), /formatCode="h:mm AM\/PM"/);
+  assert.match(await workbook.file('xl/worksheets/sheet1.xml').async('string'), /<v>0\.5625<\/v>/);
 });
 
 test('new schedules without a lesson grid export as empty cycle weeks', () => {
@@ -1923,6 +1999,33 @@ test('Excel workbook stores typed times, safe text, filters, frozen headers, and
   assert.doesNotMatch(await privateZip.file('xl/worksheets/sheet1.xml').async('string'), /Олена|example.org|PRIVATE/);
 });
 
+test('study blocks open native calendar editors and fall back to iCalendar when no editor is available', async t => {
+  const event = ['Review', Date.UTC(2026, 11, 14, 9), Date.UTC(2026, 11, 14, 10)];
+  const android = environment('android');
+  assert.equal(await android.exports().openPlanEvent(...event), true);
+  assert.deepEqual(android.shared, [['android.intent.action.INSERT', {
+    data: 'content://com.android.calendar/events', extra: { title: event[0], beginTime: event[1], endTime: event[2] },
+  }]]);
+  const ios = environment('ios');
+  const openCalendarEvent = t.mock.fn(async () => true);
+  const module = { openCalendarEvent };
+  ios.mocks.expo = { requireOptionalNativeModule: name => name === 'PlanItWidget' ? module : null };
+  const service = ios.exports();
+  assert.equal(await service.openPlanEvent(...event), true);
+  assert.deepEqual(openCalendarEvent.mock.calls[0].arguments, event);
+  delete module.openCalendarEvent;
+  assert.equal(await service.openPlanEvent(...event), false);
+  const content = 'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nEND:VCALENDAR\r\n';
+  await service.exportPlanCalendar(content);
+  assert.equal(ios.shared[0].options.mimeType, 'text/calendar');
+  assert.equal(ios.shared[0].bytes.toString(), content);
+  const web = webExportEnvironment(t);
+  assert.equal(await web.service.openPlanEvent(...event), false);
+  await web.service.exportPlanCalendar(content);
+  assert.equal(web.downloads[0].name, 'PlanIt.ics');
+  assert.equal(await web.downloads[0].blob.text(), content);
+});
+
 test('native exports retain shared files for receivers and remove expired export caches', async () => {
   const env = environment();
   const service = env.exports();
@@ -2009,6 +2112,8 @@ test('transferring a schedule copies local bytes so deleting the source cannot e
 
 const theme = { backgroundColor: '#ffffff', backgroundColor2: '#f2f5fa', backgroundColor3: '#e8edf3', borderColor: '#dde4ef', textColor: '#17283c', textColor2: '#576879', textColor3: '#768797', accentColor: '#3674ba', accentTextColor: '#2362a0', textOnAccent: '#ffffff' };
 const uiMocks = {
+  '../AccountAccessContext': { useAccountAccess: () => ({ isPremium: false }) },
+  '../../pages/Settings/AccountAccessContext': { useAccountAccess: () => ({ isPremium: false }) },
   'react-native': { View: 'View', Text: 'Text', TouchableOpacity: 'Button', Pressable: 'Button', TextInput: 'Input', Platform: { OS: 'android' }, StyleSheet: { create: value => value, hairlineWidth: 1 },
     useWindowDimensions: () => ({ width: 390, height: 844 }), Dimensions: { get: () => ({ width: 390, height: 844 }) } },
   'phosphor-react-native': new Proxy({}, { get: (_, name) => name === '__esModule' ? false : name }),
@@ -2034,10 +2139,11 @@ test('web settings rows expose radio and expanded states to assistive technology
   assert.equal(presses, 1);
 });
 
-function shareUIEnvironment({ user = null, lang = 'uk', platform = 'android' } = {}) {
+function shareUIEnvironment({ user = null, lang = 'uk', platform = 'android', liveService, accountPhoto = '' } = {}) {
   const exported = [];
   const shared = [];
   const signIns = [];
+  const clipboard = [];
   const settings = new Map();
   const { default: Modal } = load('src/components/modals/ShareScheduleModal.jsx', {
     '../ui/AppButton': 'Button',
@@ -2048,7 +2154,9 @@ function shareUIEnvironment({ user = null, lang = 'uk', platform = 'android' } =
     'react-native': { ...uiMocks['react-native'], Platform: { OS: platform }, useWindowDimensions: () => ({ width: 390, height: 844 }) },
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) },
     '../../context/BottomSheetPresentationContext': { useBottomSheetPresentation: () => ({ usesDialogs: false }) },
-    '../../context/ScheduleProvider': { useScheduleData: () => ({ global: {}, lang, user }) },
+    '../../services/liveScheduleService': liveService,
+    '../schedule/LiveScheduleMembers': { __esModule: true, default: 'Members' },
+    '../../context/ScheduleProvider': { useScheduleData: () => ({ global: {}, lang, user, schedules: [{ id: 'share-ui' }] }), useScheduleActions: () => ({ saveNow: async () => true }) },
     '../../hooks/useAppTheme': () => ({ colors: theme }),
     '../../config/themes': { getColors: () => theme }, '../../utils/i18n': i18n,
     '../../utils/haptics': { triggerHaptic() {} },
@@ -2070,9 +2178,11 @@ function shareUIEnvironment({ user = null, lang = 'uk', platform = 'android' } =
     '../CalendarSheet/CalendarSheet': 'CalendarSheet',
     '../ui/SettingsKit/SettingsGroup': 'Group', '../ui/SettingsKit/SettingsRow': 'Row',
     '../ui/MorphingLoader': 'Loader', '../ui/BottomSheet': { __esModule: true, default: 'Sheet', SheetScrollView: 'Scroll' },
-    'expo-clipboard': {},
+    '../ui/AccountAvatar': { CurrentAccountIcon: 'CurrentAccountIcon' },
+    '../../hooks/useAccountProfile': () => user && { uid: user.uid, photoURL: accountPhoto },
+    'expo-clipboard': { setStringAsync: async text => clipboard.push(text) },
   });
-  return { Modal, exported, shared, signIns };
+  return { Modal, exported, shared, signIns, clipboard };
 }
 
 test('mobile document sharing fits the measured form through the export footer', async t => {
@@ -2218,7 +2328,11 @@ test('share defaults follow the cycle, retain at least one week, and recover fro
 });
 
 test('share details and appearance remain editable, and code sharing keeps its privacy choices', async t => {
-  const { Modal, exported, shared } = shareUIEnvironment({ user: { uid: 'author', displayName: 'Олена' }, platform: 'web', lang: 'en' });
+  // Any client can set its Auth photo, so only the photo published after moderation is attached.
+  const photoURL = 'https://firebasestorage.googleapis.com/v0/b/test/o/avatars%2Fauthor%2Fa.jpg?alt=media&token=t';
+  const { Modal, exported, shared } = shareUIEnvironment({
+    user: { uid: 'author', displayName: 'Олена', photoURL: 'https://example.com/forged.jpg' }, accountPhoto: photoURL, platform: 'web', lang: 'en',
+  });
   let tree;
   await act(async () => { tree = create(React.createElement(Modal, { visible: true, scheduleToShare: { ...schedule(), starting_week: '2026-08-31T12:00:00' }, onClose() {} })); });
   t.after(async () => { await act(async () => tree.unmount()); });
@@ -2243,11 +2357,17 @@ test('share details and appearance remain editable, and code sharing keeps its p
   assert.equal(row('Include class notes').props.accessibilityState.checked, false, 'document notes must not opt a public link into sharing notes');
   await act(async () => row('Include class notes').props.onPress());
   assert.equal(row('Include class notes').props.accessibilityState.checked, true);
-  await act(async () => row('Show my name').props.onPress());
+  assert.equal(row('Show my name and photo').props.icon, 'CurrentAccountIcon');
+  await act(async () => row('Show my name and photo').props.onPress());
+  assert.equal(row('Require sign-in').props.accessibilityState.checked, false);
+  await act(async () => row('Require my approval').props.onPress());
+  assert.equal(row('Require sign-in').props.accessibilityState.checked, true);
+  assert.equal(row('Require sign-in').props.disabled, true);
   await act(async () => submit().props.onPress());
   assert.equal(shared.length, 1);
   assert.equal(shared[0][0].displayName, 'Олена');
   assert.equal(shared[0][2], 30);
+  assert.deepEqual(shared[0][3], { requireSignIn: true, requireApproval: true, author: { name: 'Олена', photoURL } });
   assert.equal(tree.root.findAllByType('Text').some(item => item.props.children === 'SHARE123'), true);
   assert.equal(button(i18n.t('share.view_link', 'en')).props.href, '/share/SHARE123');
 });
@@ -2472,6 +2592,7 @@ test('browser backup download restores the schedule and tasks through the normal
   assert.match(downloads[0].name, /[.]json$/);
   assert.equal(downloads[0].blob.type, 'application/json');
   const restored = validation.sanitizeImportedSchedule(JSON.parse(await downloads[0].blob.text()));
+  assert.equal(Object.hasOwn(restored, 'reminder'), false, 'Auto stays linked to the receiving account’s default');
   assert.equal(restored.name, input.name);
   assert.equal(restored.repeat, input.repeat);
   assert.equal(restored.tasks.filter(task => !task.completed).length, input.tasks.filter(task => !task.completed && !task.isDeleted && task.text.trim()).length);
@@ -2632,6 +2753,7 @@ test('ImportScheduleModal cleans up native picker cache copies and rejects missi
     '../ui/AppTextInput': 'Input',
     '../schedule/SharedSchedulePreview': 'Preview',
     '../schedule/ScheduleCodeReveal': 'CodeReveal',
+    '../schedule/ShareAuthor': 'ShareAuthor',
   });
 
   let tree;
@@ -2699,10 +2821,13 @@ test('FileLibraryScreen limits photo preloading to visible slice, blocks double-
   const pickerGate = new Promise(resolve => { releasePicker = resolve; });
   let storeCalls = 0;
   const largePdf = { ...nativeDraft(env, 'quota'), size: 19 * 1024 * 1024 };
+  let isPremium = false;
 
   const Context = React.createContext(null);
   const { default: Library } = load('src/pages/Settings/components/FileLibraryScreen.jsx', {
     ...uiMocks,
+    '../AccountAccessContext': { useAccountAccess: () => ({ isPremium }) },
+    '../../../config/attachmentQuota': { getAccountStorageLimit: getAttachmentStorageLimit },
     '../../../layouts/SettingsScreenLayout': 'Layout',
     '../../../components/ui/SettingsKit/SettingsGroup': 'Group',
     '../../../utils/scheduleDisplay': { getScheduleDisplayName: item => item.name },
@@ -2785,4 +2910,220 @@ test('FileLibraryScreen limits photo preloading to visible slice, blocks double-
   assert.equal(storeCalls, 0);
   const expectedQuotaError = service.formatAttachmentError({ attachmentCode: 'storage_limit_reached' }, 'en');
   assert.ok(tree.root.findAllByType('Text').some(node => node.props.children === expectedQuotaError));
+
+  isPremium = true;
+  await act(async () => tree.update(React.createElement(Harness)));
+  assert.ok(rows().some(text => text.includes('500 MB')));
+  await act(async () => filesButton().props.onPress());
+  assert.equal(storeCalls, 1);
+  isPremium = false;
+  await act(async () => tree.update(React.createElement(Harness)));
+  assert.ok(rows().some(text => text.includes('20 MB')));
+  await act(async () => filesButton().props.onPress());
+  assert.equal(storeCalls, 1);
+});
+
+test('cloud duplicate scan compares storage hashes, skips other accounts and ignores similar names', async () => {
+  const env = environment('web');
+  const reads = [];
+  env.mocks['../config/firebase'].auth.currentUser = { uid: 'account' };
+  env.mocks['firebase/storage'] = {
+    ref: (_, path) => path,
+    getMetadata: async path => {
+      reads.push(path);
+      return { size: 3, md5Hash: path.endsWith('c') ? 'different' : 'same' };
+    },
+  };
+  const files = ['a', 'b', 'c', 'd', 'e'].map(id => ({ id, name: 'notes.pdf', size: id === 'd' ? 4 : 3,
+    storagePath: 'users/' + (id === 'e' ? 'other' : 'account') + '/attachments/' + id }));
+  const groups = await env.attachments().findCloudDuplicates(files, 'account');
+  assert.deepEqual(groups, [['a', 'b']]);
+  assert.equal(reads.length, 3);
+});
+
+test('cloud duplicate scanning skips missing objects, keeps library order and stops on account changes', async () => {
+  const env = environment();
+  const auth = env.mocks['../config/firebase'].auth;
+  auth.currentUser = { uid: 'account' };
+  const files = ['a', 'missing', 'b'].map(id => ({
+    id, size: 3, storagePath: 'users/account/attachments/' + id,
+  }));
+  let failure = 'storage/object-not-found';
+  env.mocks['firebase/storage'] = {
+    ref: (_, location) => location,
+    getMetadata: async location => {
+      if (location.endsWith('missing')) throw Object.assign(new Error('gone'), { code: failure });
+      if (location.endsWith('a')) await new Promise(resolve => setImmediate(resolve));
+      return { size: 3, md5Hash: 'same' };
+    },
+  };
+  const service = env.attachments();
+  assert.deepEqual(await service.findCloudDuplicates(files, 'account'), [['a', 'b']]);
+  failure = 'storage/unauthorized';
+  await assert.rejects(service.findCloudDuplicates(files, 'account'), { code: failure });
+  failure = 'storage/object-not-found';
+  const pending = service.findCloudDuplicates(files, 'account');
+  auth.currentUser = { uid: 'new' };
+  await assert.rejects(pending, { attachmentCode: 'auth_required' });
+});
+
+test('cleanup protects linked copies and rechecks the current schedules after confirmation', async t => {
+  const env = environment();
+  const fileLibrary = ['a', 'b', 'c', 'd', 'e', 'f'].map(id => ({
+    id, name: id + '.pdf', storagePath: 'users/account/attachments/' + id, size: 10, createdAt: 100,
+  }));
+  const original = { id: 'one', name: 'College', tasks: [{ attachments: [{ fileId: 'b' }] }] };
+  const deleted = { id: 'two', name: 'Previous term', isDeleted: true,
+    schedule: [{ week1: [{ attachments: [{ id: 'old-link', storagePath: fileLibrary[2].storagePath }] }] }] };
+  let current = { global: { fileLibrary }, schedules: [original, deleted] };
+  const cleared = [];
+  let confirm = async () => true;
+  const { default: Library } = load('src/pages/Settings/components/FileLibraryScreen.jsx', {
+    ...uiMocks,
+    '../../../config/attachmentQuota': { getAccountStorageLimit: getAttachmentStorageLimit },
+    '../../../layouts/SettingsScreenLayout': 'Layout',
+    '../../../layouts/SettingsPresentationContext': { useSettingsPresentation: () => ({ split: false }) },
+    '../../../components/ui/SettingsKit/SettingsGroup': 'Group',
+    '../../../utils/scheduleDisplay': { getScheduleDisplayName: item => item.name },
+    '../../../components/attachments/StagedAttachmentImage': 'Photo',
+    '../../../components/ui/TabSwitcher': 'Tabs',
+    '../../../context/ScheduleProvider': {
+      useScheduleSync: () => ({ isOnline: true }),
+      useScheduleData: () => ({ global: current.global, lang: 'en', user: { uid: 'account' },
+        schedules: current.schedules.filter(item => !item.isDeleted), deletedSchedules: [deleted] }),
+      useScheduleActions: () => ({ setData: updater => { current = updater(current); } }),
+    },
+    '../../../context/AttachmentImagePreviewContext': { useAttachmentImagePreview: () => ({}) },
+    '../../../context/AppDialogContext': { useAppDialog: () => ({ confirm: () => confirm() }) },
+    '../../../config/themes': { getColors: () => theme },
+    '../../../utils/i18n': i18n,
+    '../../../utils/haptics': { triggerHaptic() {} },
+    '../../../services/attachmentService': {
+      ...env.attachments(),
+      findCloudDuplicates: async () => [['a', 'b', 'c'], ['d', 'e']],
+      deleteLocalAttachmentCaches: async items => cleared.push(...items.map(item => item.id)),
+    },
+  });
+  let tree;
+  await act(async () => { tree = create(React.createElement(Library)); });
+  t.after(async () => act(async () => tree.unmount()));
+  const button = key => tree.root.findAllByType('Button').find(node => node.props.label === i18n.t('settings.files.' + key, 'en'));
+  const bulk = () => tree.root.findAllByType('Button').find(node => node.props.label?.startsWith('Delete ·'));
+  const checks = () => tree.root.findAllByType('Button').filter(node => node.props.accessibilityRole === 'checkbox');
+  const selected = () => checks().filter(node => node.props.accessibilityState.checked).map(node => node.props.accessibilityLabel[0]);
+  await act(async () => button('unused').props.onPress());
+  await act(async () => button('select_unused').props.onPress());
+  assert.deepEqual(selected(), ['a', 'd', 'e', 'f']);
+  const gate = Promise.withResolvers();
+  confirm = () => gate.promise;
+  const removing = bulk().props.onPress();
+  const linked = { ...original, subjects: [{ attachments: [{ libraryId: 'f' }] }] };
+  current = { ...current, schedules: [linked, deleted] };
+  await act(async () => { gate.resolve(true); await removing; });
+  assert.equal(current.global.fileLibrary, fileLibrary);
+  assert.equal(current.schedules[0], linked);
+  assert.equal(current.global.attachmentDeletionQueue, undefined);
+  assert.deepEqual(cleared, []);
+  assert.ok(tree.root.findAllByType('Text').some(node => node.props.children === i18n.t('attachments.errors.library_changed', 'en')));
+
+  await act(async () => button('duplicates').props.onPress());
+  await act(async () => button('select_copies').props.onPress());
+  assert.deepEqual(selected(), ['a', 'e']);
+  const linkedAgain = { ...linked, subjects: [{ attachments: [{ fileId: 'a' }, { fileId: 'f' }] }] };
+  current = { ...current, schedules: [linkedAgain, deleted] };
+  await act(async () => tree.update(React.createElement(Library)));
+  assert.deepEqual(selected(), ['e']);
+  confirm = async () => true;
+  await act(async () => bulk().props.onPress());
+  assert.deepEqual(cleared, ['e']);
+  assert.deepEqual(current.global.fileLibrary.map(file => file.id), ['a', 'b', 'c', 'd', 'f']);
+  assert.deepEqual(current.global.attachmentDeletionQueue, [{ storagePath: fileLibrary[4].storagePath, fileId: 'e' }]);
+  assert.equal(current.schedules[0], linkedAgain);
+  assert.equal(current.schedules[1], deleted);
+  await act(async () => tree.update(React.createElement(Library)));
+  await act(async () => button('largest').props.onPress());
+  const legacy = checks().find(node => node.props.accessibilityLabel.startsWith('c.pdf'));
+  await act(async () => legacy.props.onPress());
+  confirm = async () => {
+    current = { ...current, global: { ...current.global, fileLibrary: current.global.fileLibrary.map(file =>
+      file.id === 'c' ? { ...file, name: 'renamed.pdf' } : file) } };
+    return true;
+  };
+  await act(async () => bulk().props.onPress());
+  assert.deepEqual(cleared, ['e']);
+  assert.equal(current.schedules[1], deleted);
+  await act(async () => tree.update(React.createElement(Library)));
+  await act(async () => button('largest').props.onPress());
+  const renamed = checks().find(node => node.props.accessibilityLabel.startsWith('renamed.pdf'));
+  await act(async () => renamed.props.onPress());
+  confirm = async () => true;
+  await act(async () => bulk().props.onPress());
+  assert.deepEqual(cleared, ['e', 'c']);
+  assert.equal(current.schedules[1].schedule[0].week1[0].attachments, undefined);
+});
+
+test('Live sharing shows the owner only after they opt in', async t => {
+  const calls = [];
+  const { Modal } = shareUIEnvironment({ user: { uid: 'owner', displayName: 'Олена' }, liveService: {
+    getLiveShare: async () => null,
+    changeLiveSchedule: async (_uid, operation) => {
+      calls.push(operation);
+      return { code: 'LIVE' + 'C'.repeat(28), showAuthor: operation.showAuthor };
+    },
+  } });
+  let tree;
+  await act(async () => { tree = create(React.createElement(Modal, { visible: true, scheduleToShare: { ...schedule(), id: 'share-ui' }, onClose() {} })); });
+  t.after(async () => { await act(async () => tree.unmount()); });
+  await act(async () => tree.root.findAllByType('TabSwitcher')[0].props.onTabPress('live'));
+  const author = () => tree.root.findAllByType('Row').find(item => item.props.label === 'Показувати моє ім’я та фото');
+  assert.equal(author().props.accessibilityState.checked, false);
+  await act(async () => author().props.onPress());
+  await act(async () => tree.root.findAllByType('Button').find(item => item.props.label === 'Створити код підписки').props.onPress());
+  assert.equal(calls[0].showAuthor, true);
+});
+
+test('Live sharing starts with classes only, reuses a code and asks before stopping it', async t => {
+  let existing;
+  const calls = [];
+  const { Modal, shared, clipboard } = shareUIEnvironment({ user: { uid: 'owner' }, liveService: {
+    getLiveShare: async () => existing,
+    changeLiveSchedule: async (uid, operation) => {
+      assert.equal(uid, 'owner');
+      calls.push(operation);
+      existing = operation.action === 'publish' ? { code: 'LIVE' + 'B'.repeat(28), allowTasks: operation.allowTasks, requireApproval: operation.requireApproval } : null;
+      return existing || { stopped: true };
+    },
+  } });
+  const render = visible => React.createElement(Modal, { visible, scheduleToShare: { ...schedule(), id: 'share-ui' }, onClose() {} });
+  let tree;
+  await act(async () => { tree = create(render(true)); });
+  t.after(async () => { await act(async () => tree.unmount()); });
+  const liveTab = () => tree.root.findAllByType('TabSwitcher')[0].props.onTabPress('live');
+  const row = label => tree.root.findAllByType('Row').find(item => item.props.label === label);
+  await act(async () => liveTab());
+  assert.equal(row('Показувати моє ім’я та фото'), undefined);
+  assert.equal(row('Лише з мого дозволу').props.accessibilityState.checked, false);
+  await act(async () => row('Лише з мого дозволу').props.onPress());
+  assert.equal(row('Поширювати завдання').props.accessibilityState.checked, false);
+  await act(async () => row('Поширювати завдання').props.onPress());
+  await act(async () => tree.root.findAllByType('Button').find(item => item.props.label === 'Створити код підписки').props.onPress());
+  await act(async () => row('Скопіювати код доступу').props.onPress());
+  const code = 'LIVE' + 'B'.repeat(28);
+  assert.deepEqual(clipboard, [code]);
+  await act(async () => tree.root.findAllByType('Button').find(item => item.props.label === 'Скопіювати посилання').props.onPress());
+  assert.equal(clipboard[1], require('../src/config/website.cjs').WEB_APP_URL + '/share/' + code);
+  assert.equal(calls[0].scheduleId, 'share-ui');
+  assert.equal(calls[0].allowTasks, true);
+  assert.equal(calls[0].requireApproval, true);
+  assert.equal(calls[0].showAuthor, false, 'an account without a name has nothing to show');
+  assert.equal(tree.root.findByType('Members').props.requireApproval, true);
+  assert.equal(shared.length, 0);
+  await act(async () => tree.update(render(false)));
+  await act(async () => tree.update(render(true)));
+  await act(async () => liveTab());
+  await act(async () => row('Припинити поширення').props.onPress());
+  assert.equal(calls.length, 1);
+  await act(async () => row('Відкликати код').props.onPress());
+  assert.equal(calls[1].action, 'stop');
+  assert.equal(calls[1].code, 'LIVE' + 'B'.repeat(28));
 });

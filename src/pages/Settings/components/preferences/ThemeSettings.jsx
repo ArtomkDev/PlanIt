@@ -3,21 +3,28 @@ import SelectionButton from '../../../../components/ui/SelectionButton';
 import { StyleSheet, Text, View, Platform } from 'react-native';
 import { useFocusEffect, usePreventRemove } from '@react-navigation/native';
 import { PencilSimple, Check } from 'phosphor-react-native';
-import themes from '../../../../config/themes';
+import themes, { isCustomPalette, isPremiumAccent, premiumThemes, themePalette } from '../../../../config/themes';
 import { useScheduleActions, useScheduleData } from '../../../../context/ScheduleProvider';
 import useAppTheme from '../../../../hooks/useAppTheme';
 import SettingsScreenLayout from '../../../../layouts/SettingsScreenLayout';
 import { useSettingsPresentation } from '../../../../layouts/SettingsPresentationContext';
 import AdvancedColorPicker from '../../../../components/ui/AdvancedColorPicker';
+import AppButton from '../../../../components/ui/AppButton';
 import AppSwitch from '../../../../components/ui/AppSwitch';
 import SectionLabel from '../../../../components/ui/SectionLabel';
 import SettingsGroup from '../../../../components/ui/SettingsKit/SettingsGroup';
 import SettingsRow from '../../../../components/ui/SettingsKit/SettingsRow';
+import { OrbitIcon } from '../../../../components/ui/BrandIcons';
+import { useAccountAccess } from '../../AccountAccessContext';
+import AppearanceEditor, { ThemePreview } from './AppearanceEditor';
+import ThemePresets from './ThemePresets';
+import { TILE_GAP, ThemeTile, useTileGrid } from './ThemeTile';
 import { t } from '../../../../utils/i18n';
 import { triggerHaptic } from '../../../../utils/haptics';
 import { isIOSLiquidGlassRuntimeSupported } from '../../../../utils/iosGlass';
 
 const MODE_KEYS = ['light', 'dark', 'oled'];
+const ORBIT_KEYS = Object.keys(premiumThemes);
 const COLOR_KEYS = Object.keys(themes.accentColors);
 const PALETTE_SWATCH = 48;
 const PALETTE_MIN_GAP = 8;
@@ -30,9 +37,16 @@ const getPaletteColumns = (width) => {
   const fitting = PALETTE_COLUMNS.find(columns => columns * PALETTE_SWATCH + (columns - 1) * PALETTE_MIN_GAP <= width - 2 * PALETTE_PADDING);
   return fitting || PALETTE_COLUMNS[PALETTE_COLUMNS.length - 1];
 };
+const isNamedTheme = value => typeof value === 'string' && Object.hasOwn(premiumThemes, value);
+const resolvedTheme = (mode, accent) => {
+  const colors = themes.getColors(mode, accent);
+  return [colors.accentColor, colors.backgroundColor, colors.backgroundColor2, colors.textColor, colors.borderColor,
+    colors.buttonColor, colors.radius, colors.buttonRadius].join(':').toLowerCase();
+};
 
-export default function ThemeSettings() {
-  const { global, lang, savedAccent, accentPreview } = useScheduleData();
+export default function ThemeSettings({ route, navigation }) {
+  const { global, lang, savedAccent, accentPreview, canEditPremiumAppearance: canEdit } = useScheduleData();
+  const { loading: accessLoading, checkingAccess } = useAccountAccess();
   const { dialog, registerUnsavedChanges, warnUnsavedChanges } = useSettingsPresentation();
   const { setGlobalDraft, setAccentPreview } = useScheduleActions();
   const { mode, colors } = useAppTheme();
@@ -43,15 +57,22 @@ export default function ThemeSettings() {
   const liquidGlassEnabled = blurEnabled && (global?.liquidGlass ?? true);
   const [pickerVisible, setPickerVisible] = useState(false);
   const customColorRef = useRef(null);
+  const scrollRef = useRef(null);
+  const scrolledToStudio = useRef(route?.params?.panel !== 'cards');
+  const [lockedTheme, setLockedTheme] = useState(() => (isNamedTheme(route?.params?.preset) ? route.params.preset : null));
   const [paletteWidth, setPaletteWidth] = useState(0);
+  const orbitGrid = useTileGrid();
   const paletteColumns = getPaletteColumns(paletteWidth);
   const hasUnsavedChanges = usesChangesBar && accentPreview != null;
   const accentValue = colors.accentColor;
-  const isCustomColor = !COLOR_KEYS.includes(accent);
-  const colorLabel = isCustomColor
-    ? t('settings.theme_screen.custom_color', lang)
-    : t(`settings.theme_screen.colors.${accent}`, lang);
+  const selectedColor = COLOR_KEYS.includes(accent) ? accent
+    : COLOR_KEYS.find(key => themes.accentColors[key].toLowerCase() === accentValue.toLowerCase());
+  const colorLabel = isNamedTheme(accent) ? t('premium.' + accent, lang)
+    : selectedColor ? t(`settings.theme_screen.colors.${selectedColor}`, lang)
+      : t('settings.theme_screen.custom_color', lang);
 
+  // A standard accent keeps a "system" mode setting; Orbit palettes are saved with the mode on screen.
+  const modeFor = (prev, next) => (isPremiumAccent(next) ? mode : prev.theme?.[0] || mode);
   const resetColor = useCallback(() => {
     setPickerVisible(false);
     setAccentPreview(null);
@@ -59,7 +80,7 @@ export default function ThemeSettings() {
   const saveColor = useRef(null);
   saveColor.current = () => {
     if (!hasUnsavedChanges) return;
-    setGlobalDraft(prev => ({ ...prev, theme: [prev.theme?.[0] || mode, accentPreview] }));
+    setGlobalDraft(prev => ({ ...prev, theme: [modeFor(prev, accentPreview), accentPreview] }));
     resetColor();
   };
 
@@ -70,39 +91,65 @@ export default function ThemeSettings() {
     return registerUnsavedChanges({ save: () => saveColor.current(), reset: resetColor });
   }, [hasUnsavedChanges, registerUnsavedChanges, resetColor]));
 
-  const selectMode = (nextMode) => {
-    triggerHaptic(mode === nextMode ? 'selection' : 'success');
-    if (mode === nextMode) return;
-    setGlobalDraft(prev => ({ ...prev, theme: [nextMode, prev.theme?.[1] || savedAccent] }));
+  // Orbit changes build on the saved theme, so a color still waiting in the changes bar is settled first.
+  const guard = action => (hasUnsavedChanges ? warnUnsavedChanges?.() : action());
+  const sameTheme = (a, b) => resolvedTheme(mode, a) === resolvedTheme(mode, b);
+  // On an Orbit theme a new accent keeps its background, surfaces and corners; buttons follow the accent unless set apart.
+  const withAccent = color => {
+    if (!canEdit || !isPremiumAccent(savedAccent)) return color;
+    const palette = themePalette(mode, savedAccent);
+    const hex = themes.accentColors[color] || color;
+    const button = palette.button.toLowerCase() === palette.accent.toLowerCase() ? hex : palette.button;
+    return { ...palette, accent: hex, button };
   };
-  const selectColor = (nextColor) => {
-    triggerHaptic(accent === nextColor ? 'selection' : 'success');
-    if (!usesChangesBar) {
-      setAccentPreview(null);
-      if (nextColor !== savedAccent) {
-        setGlobalDraft(prev => ({ ...prev, theme: [prev.theme?.[0] || mode, nextColor] }));
-      }
+  // A mode keeps the current accent. A custom Orbit palette also keeps its buttons, corners and outlines,
+  // and takes the mode's own background, surfaces and text.
+  const forMode = (value, nextMode) => {
+    if (canEdit && isCustomPalette(value)) {
+      const { text, ...palette } = value;
+      return { ...palette, background: themes[nextMode].backgroundColor, surface: themes[nextMode].backgroundColor2 };
+    }
+    return isPremiumAccent(value) ? themes.getColors(mode, value).accentColor : value;
+  };
+
+  const selectMode = (nextMode) => {
+    const selected = mode === nextMode && !isNamedTheme(savedAccent);
+    triggerHaptic(selected ? 'selection' : 'success');
+    if (selected) return;
+    setGlobalDraft(prev => ({ ...prev, theme: [nextMode, forMode(prev.theme?.[1] || savedAccent, nextMode)] }));
+  };
+  const selectOrbitTheme = (key) => {
+    triggerHaptic('selection');
+    if (!canEdit) {
+      setLockedTheme(current => (current === key ? null : key));
       return;
     }
-    setAccentPreview(nextColor === savedAccent ? null : nextColor);
+    if (savedAccent === key) return;
+    guard(() => setGlobalDraft(prev => ({ ...prev, theme: [premiumThemes[key].mode, key] })));
+  };
+  const selectColor = (key) => {
+    const next = withAccent(key);
+    const unchanged = sameTheme(next, savedAccent);
+    triggerHaptic(sameTheme(next, accent) ? 'selection' : 'success');
+    if (!usesChangesBar) {
+      setAccentPreview(null);
+      if (!unchanged) setGlobalDraft(prev => ({ ...prev, theme: [modeFor(prev, next), next] }));
+      return;
+    }
+    setAccentPreview(unchanged ? null : next);
   };
   const previewCustomColor = (hex) => {
-    const savedHex = themes.getColors(mode, savedAccent).accentColor.toLowerCase();
-    const nextHex = hex.toLowerCase();
+    const next = withAccent(hex.toLowerCase());
     setAccentPreview(current => {
-      if (nextHex === savedHex) return null;
-      const currentHex = themes.accentColors[current] || current;
-      return nextHex === currentHex?.toLowerCase() ? current : nextHex;
+      if (sameTheme(next, savedAccent)) return null;
+      return current != null && sameTheme(next, current) ? current : next;
     });
   };
   const saveCustomColor = (hex) => {
-    const savedHex = themes.getColors(mode, savedAccent).accentColor.toLowerCase();
-    const nextHex = hex.toLowerCase();
+    const next = withAccent(hex.toLowerCase());
     setPickerVisible(false);
     setAccentPreview(null);
-    if (nextHex !== savedHex) {
-      setGlobalDraft(prev => ({ ...prev, theme: [prev.theme?.[0] || mode, nextHex] }));
-    }
+    if (!sameTheme(next, savedAccent)) setGlobalDraft(prev => ({ ...prev, theme: [modeFor(prev, next), next] }));
   };
   const toggleBlur = (enabled) => {
     triggerHaptic(enabled ? 'toggleOn' : 'toggleOff');
@@ -117,50 +164,50 @@ export default function ThemeSettings() {
     triggerHaptic(enabled ? 'toggleOn' : 'toggleOff');
     setGlobalDraft(prev => ({ ...prev, liquidGlass: enabled }));
   };
+  const showPremium = () => navigation.popTo('Premium');
+  const scrollToStudio = ({ nativeEvent }) => {
+    if (scrolledToStudio.current) return;
+    scrolledToStudio.current = true;
+    scrollRef.current?.scrollTo?.({ y: nativeEvent.layout.y, animated: false });
+  };
 
   return (
-    <SettingsScreenLayout wideContent>
+    <SettingsScreenLayout wideContent scrollRef={scrollRef}>
       <View style={styles.container}>
         <View style={styles.section}>
           <SectionLabel themeColors={colors}>{t('settings.theme_screen.mode_title', lang)}</SectionLabel>
-          <View style={styles.modes}>
-            {MODE_KEYS.map(key => {
-              const selected = mode === key;
-              const sample = themes.getColors(key, accent);
-              return (
-                <SelectionButton key={key} accessibilityRole="radio"
-                  accessibilityLabel={t(`settings.theme_screen.modes.${key}`, lang)}
-                  accessibilityState={{ checked: selected, selected }} aria-checked={selected} aria-selected={selected} onPress={() => selectMode(key)}
-                  style={({ pressed, focused }) => [styles.modeOption, {
-                    borderColor: selected ? colors.accentColor : colors.borderColor,
-                    opacity: pressed ? 0.7 : 1,
-                  }, Platform.OS === 'web' && focused && [styles.focusOutline, { outlineColor: colors.textColor }]]}>
-                  <View pointerEvents="none" importantForAccessibility="no-hide-descendants" accessibilityElementsHidden
-                    style={[styles.modeSample, { backgroundColor: sample.backgroundColor, borderColor: sample.borderColor }]}>
-                    <View style={styles.sampleToolbar}>
-                      <View style={[styles.sampleAvatar, { backgroundColor: sample.accentColor }]} />
-                      <View style={[styles.sampleHeading, { backgroundColor: sample.textColor }]} />
-                      <View style={[styles.sampleAction, { backgroundColor: sample.textColor3 }]} />
-                    </View>
-                    <View style={[styles.sampleLesson, { backgroundColor: sample.accentColor }]}>
-                      <View style={[styles.sampleLessonTitle, { backgroundColor: sample.textOnAccent }]} />
-                      <View style={[styles.sampleLessonDetail, { backgroundColor: sample.textOnAccent }]} />
-                    </View>
-                    <View style={[styles.sampleNextLesson, { backgroundColor: sample.backgroundColor2, borderColor: sample.borderColor }]}>
-                      <View style={[styles.sampleNextTitle, { backgroundColor: sample.textColor2 }]} />
-                    </View>
-                  </View>
-                  <View style={styles.modeLabelRow}>
-                    <Text style={[styles.modeLabel, { color: colors.textColor }]}>{t(`settings.theme_screen.modes.${key}`, lang)}</Text>
-                    <View style={[styles.radio, { borderColor: selected ? colors.accentColor : colors.textColor3 }]}>
-                      {selected && <View style={[styles.radioDot, { backgroundColor: colors.accentColor }]} />}
-                    </View>
-                  </View>
-                </SelectionButton>
-              );
-            })}
+          <View style={styles.tiles}>
+            {MODE_KEYS.map(key => (
+              <ThemeTile key={key} label={t(`settings.theme_screen.modes.${key}`, lang)} colors={colors} style={styles.modeTile}
+                sample={themes.getColors(key, forMode(accent, key))} selected={mode === key && !isNamedTheme(accent)}
+                onPress={() => selectMode(key)} />
+            ))}
           </View>
         </View>
+
+        <View style={styles.section}>
+          <View style={styles.sectionHeader}>
+            <OrbitIcon size={18} />
+            <SectionLabel themeColors={colors} style={styles.flexTitle}>{t('premium.themes', lang)}</SectionLabel>
+          </View>
+          <View style={[styles.tiles, styles.wrap]} onLayout={orbitGrid.onLayout}>
+            {ORBIT_KEYS.map(key => (
+              <ThemeTile key={key} label={t('premium.' + key, lang)} colors={colors}
+                style={orbitGrid.tileStyle}
+                sample={themes.getColors(premiumThemes[key].mode, key)} selected={accent === key}
+                highlighted={!canEdit && lockedTheme === key} locked={!canEdit}
+                onPress={() => selectOrbitTheme(key)} />
+            ))}
+          </View>
+          {!canEdit && lockedTheme && <>
+            <ThemePreview title={t('premium.' + lockedTheme, lang)} lang={lang}
+              preview={themes.getColors(premiumThemes[lockedTheme].mode, lockedTheme)} />
+            <AppButton fullWidth icon={OrbitIcon} variant="tinted" loading={accessLoading || checkingAccess}
+              label={t('premium.unlock_theme', lang)} themeColors={colors} onPress={showPremium} />
+          </>}
+        </View>
+
+        {canEdit && <ThemePresets colors={colors} mode={mode} lang={lang} guard={guard} />}
 
         <View style={styles.section}>
           <View style={styles.sectionHeader}>
@@ -172,21 +219,21 @@ export default function ThemeSettings() {
               {Array.from({ length: COLOR_KEYS.length / paletteColumns }, (_, row) => (
                 <View key={row} style={styles.paletteRow}>
                   {COLOR_KEYS.slice(row * paletteColumns, (row + 1) * paletteColumns).map(key => {
-                const selected = accent === key;
-                return (
-                  <SelectionButton key={key} accessibilityRole="radio"
-                    accessibilityLabel={t(`settings.theme_screen.colors.${key}`, lang)}
-                    accessibilityState={{ checked: selected, selected }} aria-checked={selected} aria-selected={selected} onPress={() => selectColor(key)}
-                    style={({ pressed, focused }) => [styles.colorOption, { opacity: pressed ? 0.6 : 1 },
-                      Platform.OS === 'web' && focused && [styles.focusOutline, { outlineColor: colors.textColor }]]}>
-                    <View style={[styles.swatchRing, { borderColor: selected ? colors.accentColor : 'transparent' }]}>
-                      <View style={[styles.swatch, { backgroundColor: themes.accentColors[key] }]}>
-                        {selected && <Check size={18} color={colors.textOnAccent} weight="bold" />}
-                      </View>
-                    </View>
-                  </SelectionButton>
-                );
-              })}
+                    const selected = selectedColor === key;
+                    return (
+                      <SelectionButton key={key} accessibilityRole="radio"
+                        accessibilityLabel={t(`settings.theme_screen.colors.${key}`, lang)}
+                        accessibilityState={{ checked: selected, selected }} aria-checked={selected} aria-selected={selected} onPress={() => selectColor(key)}
+                        style={({ pressed, focused }) => [styles.colorOption, { opacity: pressed ? 0.6 : 1 },
+                          Platform.OS === 'web' && focused && [styles.focusOutline, { outlineColor: colors.textColor }]]}>
+                        <View style={[styles.swatchRing, { borderColor: selected ? colors.accentColor : 'transparent' }]}>
+                          <View style={[styles.swatch, { backgroundColor: themes.accentColors[key] }]}>
+                            {selected && <Check size={18} color={colors.textOnAccent} weight="bold" />}
+                          </View>
+                        </View>
+                      </SelectionButton>
+                    );
+                  })}
                 </View>
               ))}
             </View>
@@ -199,6 +246,9 @@ export default function ThemeSettings() {
               onPress={() => setPickerVisible(true)} />
           </View>
         </View>
+
+        <AppearanceEditor colors={colors} mode={mode} lang={lang} canEdit={canEdit} guard={guard}
+          onShowPremium={showPremium} onLayout={scrollToStudio} />
 
         {Platform.OS !== 'android' && <SettingsGroup themeColors={colors}>
           <SettingsRow label={t('settings.theme_screen.blur_title', lang)}
@@ -230,26 +280,13 @@ export default function ThemeSettings() {
 const styles = StyleSheet.create({
   container: { width: '100%', paddingHorizontal: 16, paddingTop: 4, gap: 28 },
   section: { gap: 12 },
-  sectionHeader: { flexDirection: 'row', alignItems: 'baseline', gap: 12 },
+  sectionHeader: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   flexTitle: { flex: 1 },
   colorName: { maxWidth: '48%', flexShrink: 1, fontSize: 13, lineHeight: 19, textAlign: 'right' },
-  modes: { flexDirection: 'row', gap: 10 },
-  modeOption: { flex: 1, minWidth: 0, borderWidth: 2, borderRadius: 16, padding: 6 },
+  tiles: { flexDirection: 'row', gap: TILE_GAP },
+  wrap: { flexWrap: 'wrap' },
   focusOutline: { outlineStyle: 'solid', outlineWidth: 2, outlineOffset: 2 },
-  modeSample: { height: 92, borderRadius: 10, borderWidth: StyleSheet.hairlineWidth, padding: 8, gap: 7 },
-  sampleToolbar: { height: 10, flexDirection: 'row', alignItems: 'center', gap: 5 },
-  sampleAvatar: { width: 8, height: 8, borderRadius: 3 },
-  sampleHeading: { width: '42%', height: 3, borderRadius: 2, opacity: 0.8 },
-  sampleAction: { width: 5, height: 5, borderRadius: 2, marginLeft: 'auto' },
-  sampleLesson: { height: 30, borderRadius: 5, padding: 6, justifyContent: 'center', gap: 5 },
-  sampleLessonTitle: { width: '80%', height: 4, borderRadius: 2, opacity: 0.9 },
-  sampleLessonDetail: { width: '48%', height: 3, borderRadius: 2, opacity: 0.55 },
-  sampleNextLesson: { height: 18, borderRadius: 4, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 6, justifyContent: 'center' },
-  sampleNextTitle: { width: '64%', height: 3, borderRadius: 2, opacity: 0.7 },
-  modeLabelRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 4, paddingHorizontal: 2, paddingTop: 10, paddingBottom: 4 },
-  modeLabel: { flexShrink: 1, fontSize: 13, lineHeight: 19, fontWeight: '500' },
-  radio: { width: 16, height: 16, borderWidth: 1.5, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
-  radioDot: { width: 8, height: 8, borderRadius: 4 },
+  modeTile: { flex: 1 },
   paletteSurface: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 16, paddingTop: 14, overflow: 'hidden' },
   // Every row is full, so the squares spread evenly and a wide dialog shows the palette in two rows, not four.
   palette: { paddingHorizontal: PALETTE_PADDING, paddingBottom: 14, gap: 10 },

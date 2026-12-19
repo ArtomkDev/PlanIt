@@ -49,9 +49,10 @@ const mocks = {
     StyleSheet: { create: value => value, hairlineWidth: 1 },
   },
   'react-native-reanimated': reanimated,
-  'phosphor-react-native': { Bell: 'Bell', CaretUpDown: 'CaretUpDown', SidebarSimple: 'SidebarSimple', SignIn: 'SignIn', UserCircle: 'UserCircle' },
+  'phosphor-react-native': { Bell: 'Bell', CaretUpDown: 'CaretUpDown', SidebarSimple: 'SidebarSimple', SignIn: 'SignIn' },
   '../context/ScheduleProvider': {
     useScheduleData: () => environment.place,
+    useScheduleActions: () => ({ setGlobalDraft: update => { environment.place.global = update(environment.place.global); } }),
     useScheduleLayout: () => ({ setSidebarPreference: value => environment.preferences.push(value) }),
   },
   '../context/BottomSheetPresentationContext': { useBottomSheetPresentation: () => ({ hasPresentedSheets: false }) },
@@ -65,6 +66,7 @@ const mocks = {
   '../components/ui/PlanItWordmark': { __esModule: true, default: 'Wordmark' },
   '../components/modals/ImportScheduleModal': { __esModule: true, default: 'ImportScheduleModal' },
   '../pages/Schedule/components/SchedulePickerSheet': { __esModule: true, default: 'Picker' },
+  '../components/ui/AccountAvatar': { CurrentAccountIcon: 'CurrentAccountIcon' },
   '../hooks/useCoarsePointer': { __esModule: true, default: () => false },
   '../hooks/useNotifications': { __esModule: true, default: () => ({ unreadCount: 2 }) },
   '../hooks/useReducedMotionPreference': { __esModule: true, default: () => environment.reduceMotion },
@@ -149,6 +151,27 @@ async function mount(t, variant) {
   return view;
 }
 
+test('choosing a schedule in the sidebar clears an assistant target from a widget or task filter', async t => {
+  const original = environment.place.global;
+  t.after(() => { environment.place.global = original; });
+  const sidebar = await mount(t, 'sidebar');
+  const assistant = { key: 'assistant', name: 'AssistantTab', params: { scheduleId: 'live', voiceRequest: 123 } };
+  const navigate = t.mock.fn();
+  const render = () => React.createElement(PlanItSidebar, {
+    ...props, variant: 'sidebar', state: { routes: [...routes, assistant], index: routes.length },
+    navigation: { ...props.navigation, navigate },
+    descriptors: { ...props.descriptors, assistant: { options: { title: 'Assistant', tabBarIcon: icon } } },
+  });
+  await act(async () => sidebar.tree.update(render()));
+  const picker = () => sidebar.tree.root.findByType('Picker').props;
+  await act(async () => picker().onSelectSchedule('personal'));
+  assert.equal(environment.place.global.currentScheduleId, 'personal');
+  assert.deepEqual(navigate.mock.calls[0].arguments, ['AssistantTab', { scheduleId: undefined, voiceRequest: undefined }]);
+  assistant.params = {};
+  await act(async () => sidebar.tree.update(render()));
+  assert.equal(picker().onSelectSchedule, undefined);
+});
+
 test('the sidebar and the rail share one layout, so icons stay where they are', async t => {
   const sidebar = await mount(t, 'sidebar');
   const rail = await mount(t, 'rail');
@@ -159,6 +182,9 @@ test('the sidebar and the rail share one layout, so icons stay where they are', 
   assert.equal(RAIL_WIDTH - railRoot.paddingLeft - railRoot.paddingRight, 44, 'a rail item is a 44 px square');
 
   assert.ok(sidebar.wordmarks() === 1 && rail.wordmarks() === 0);
+  const appIcons = view => view.tree.root.findAll(node => node.props.dataSet?.planitAppIcon);
+  assert.equal(appIcons(sidebar).length, 1);
+  assert.equal(appIcons(rail).length, 0);
   for (const label of ['ScheduleTab', 'TasksTab', 'settings.menu.notifications.title', 'SettingsTab']) {
     assert.ok(sidebar.labels().includes(label), label);
   }
@@ -169,6 +195,13 @@ test('the sidebar and the rail share one layout, so icons stay where they are', 
   assert.equal(sidebar.tooltips().length, 0);
   const tooltipTop = flatten(rail.tooltips()[0].props.style);
   assert.equal(tooltipTop.top + tooltipTop.height / 2, 22, 'the tooltip is centered on its 44 px item');
+});
+
+test('the account item shows the signed-in account avatar in the sidebar and the rail', async t => {
+  for (const variant of ['sidebar', 'rail']) {
+    const view = await mount(t, variant);
+    assert.equal(view.button('settings.menu.account_settings.title').findByType('CurrentAccountIcon').props.size, 20);
+  }
 });
 
 test('collapsing keeps the labels until they have faded, then the width shrinks', async t => {

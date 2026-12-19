@@ -4,6 +4,7 @@ import { getAuth } from 'firebase-admin/auth';
 import { FieldValue, getFirestore, Timestamp } from 'firebase-admin/firestore';
 import { defineSecret, defineString } from 'firebase-functions/params';
 import { onRequest } from 'firebase-functions/v2/https';
+import { onSchedule } from 'firebase-functions/v2/scheduler';
 import nodemailer from 'nodemailer';
 import {
   SignJWT,
@@ -23,21 +24,32 @@ import {
   SMTP_USER,
 } from './accountEmailConfig.js';
 import { restoreCredentials as restoreCredentialsHandler } from './restoreCredentials.js';
-import { syncScheduleWidgets as widgetSyncHandler } from './widgetSync.js';
 import { iosWidgetCloud as iosWidgetCloudHandler } from './iosWidgetCloud.js';
-import { syncIosScheduleWidgets as iosWidgetPushHandler } from './iosWidgetPush.js';
 import { completeAccountDeletion as accountDeletionHandler } from './accountDeletion.js';
-import { getClientIp, guardAccountRequest, hasValidSessionTime } from './httpUtils.js';
+import { accountRef, getOrCreateAccountAccess, ownerRef } from './accountAccess.js';
+import {
+  billingConfiguration, claimWeeklyPlan, closeCheckout, getWebPortal, handleBillingEvent, paddlePricePattern,
+  prepareBilling, reconcileSubscriptions, reserveCheckout, sandboxActions, simulateSubscription, startPremiumTrial,
+  syncSubscription,
+} from './premium.js';
+import { handleAttachmentUpload } from './attachmentQuota.js';
+import { liveOperation } from './liveSchedules.js';
+import { handleAccountAvatar } from './accountAvatars.js';
+export { updateLiveSchedule, notifyLiveFollowers, removeCopyMembers } from './liveSchedules.js';
+import { handleTaskAssistant } from './taskAssistant.js';
+import { handleOwnerAccess, isOwnerSignIn, ownerStage } from './ownerAccess.js';
+import { getClientIp, guardAccountRequest, hasValidSessionTime, MAX_FIREBASE_REAUTH_AGE_SECONDS } from './httpUtils.js';
+import { handleRecognition } from './scheduleRecognition/handler.js';
 import website from './website.generated.cjs';
 
 if (getApps().length === 0) {
   initializeApp();
 }
 
+export { syncScheduleWidgets, syncScheduleSettings, dispatchScheduleSync } from './scheduleSync.js';
+export { detachStalePushTokens, notifyScheduleAccess } from './devicePush.js';
 export const restoreCredentials = restoreCredentialsHandler;
-export const syncScheduleWidgets = widgetSyncHandler;
 export const iosWidgetCloud = iosWidgetCloudHandler;
-export const syncIosScheduleWidgets = iosWidgetPushHandler;
 export const completeAccountDeletion = accountDeletionHandler;
 
 const APPLE_CLIENT_ID = defineSecret('APPLE_CLIENT_ID');
@@ -45,7 +57,9 @@ const APPLE_KEY_ID = defineSecret('APPLE_KEY_ID');
 const APPLE_PRIVATE_KEY = defineSecret('APPLE_PRIVATE_KEY');
 const APPLE_TEAM_ID = defineSecret('APPLE_TEAM_ID');
 const isDevelopmentProject = process.env.GCLOUD_PROJECT === 'planitflow-dev';
-const SMTP_APP_PASSWORD = defineSecret(isDevelopmentProject ? 'DEV_SMTP_APP_PASSWORD' : 'SMTP_APP_PASSWORD');
+// Only the Dev mail handlers require this secret. Declaring a global parameter
+// would also require it during discovery of unrelated Dev functions.
+const SMTP_APP_PASSWORD = isDevelopmentProject ? 'DEV_SMTP_APP_PASSWORD' : defineSecret('SMTP_APP_PASSWORD');
 const DEV_SMTP_USER = defineString('DEV_SMTP_USER', { default: '' });
 const DEV_ACCOUNT_ACTION_ORIGIN = defineString('DEV_ACCOUNT_ACTION_ORIGIN', { default: '' });
 const PASSWORD_RESET_CONTINUE_URL = defineString(
@@ -60,7 +74,6 @@ const APPLE_REVOKE_URL = `${APPLE_ISSUER}/auth/revoke`;
 const APPLE_JWKS = createRemoteJWKSet(APPLE_KEYS_URL);
 const REQUEST_TIMEOUT_MS = 10_000;
 const MAX_AUTHORIZATION_CODE_LENGTH = 4096;
-const MAX_FIREBASE_REAUTH_AGE_SECONDS = 5 * 60;
 const ACCOUNT_EMAIL_COOLDOWN_MS = 60 * 1000;
 const IOS_BUNDLE_ID = 'com.artomk.planit';
 const ANDROID_PACKAGE_NAME = 'com.artomk.planit';
@@ -119,7 +132,7 @@ const verifyFirebaseIdToken = async (request) => {
   }
 };
 
-const getVerifiedFirebaseIdentity = async (request) => {
+const getVerifiedAccount = async (request) => {
   const identity = await verifyFirebaseIdToken(request);
   const db = getFirestore();
   const [security, deletion] = await Promise.all([
@@ -129,8 +142,66 @@ const getVerifiedFirebaseIdentity = async (request) => {
   if (deletion.exists || !hasValidSessionTime(identity, security.data()?.minAuthTime)) {
     throw new PublicFunctionError(401, 'invalid_firebase_token');
   }
-  return identity;
+  return { identity, security: security.data() };
 };
+
+const getVerifiedFirebaseIdentity = async request => (await getVerifiedAccount(request)).identity;
+
+const recognitionEnabled = process.env.PLANIT_RECOGNITION_ENABLED === 'true';
+const assistantEnabled = process.env.PLANIT_TASK_ASSISTANT_ENABLED === 'true';
+const recognitionKey = recognitionEnabled || assistantEnabled
+  ? defineSecret(isDevelopmentProject ? 'DEV_RECOGNITION_KEY' : 'RECOGNITION_KEY')
+  : null;
+
+const recognitionSalt = recognitionKey
+  ? defineSecret(isDevelopmentProject ? 'DEV_RECOGNITION_SALT' : 'RECOGNITION_SALT')
+  : null;
+
+const assistantKey = assistantEnabled && process.env.PLANIT_ASSISTANT_DEDICATED_KEY === 'true'
+  ? defineSecret(isDevelopmentProject ? 'DEV_ASSISTANT_KEY' : 'ASSISTANT_KEY') : recognitionKey;
+
+const aiOptions = {
+  region: 'europe-west1', maxInstances: 3,
+  cors: isDevelopmentProject ? [
+    /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/,
+    'https://planitflow-dev.web.app', 'https://planitflow-dev.firebaseapp.com',
+  ] : [website.WEB_APP_URL],
+  ...(isDevelopmentProject && { serviceAccount: 'planit-recognition@planitflow-dev.iam.gserviceaccount.com' }),
+};
+
+export const recognizeSchedule = onRequest(
+  { ...aiOptions, secrets: recognitionEnabled ? [recognitionKey, recognitionSalt] : [],
+    concurrency: 1, memory: '1GiB', timeoutSeconds: 120 },
+  guardAccountRequest((request, response) => handleRecognition(request, response, {
+    apiKey: recognitionEnabled && recognitionKey.value(), salt: recognitionEnabled && recognitionSalt.value(),
+    verifyIdentity: getVerifiedFirebaseIdentity,
+  }), { maxBytes: 20 * 1024 * 1024 + 1024, burst: 4 }),
+);
+
+export const taskAssistant = onRequest(
+  { ...aiOptions, secrets: assistantEnabled ? [assistantKey, recognitionSalt] : [],
+    concurrency: 4, timeoutSeconds: 60 },
+  guardAccountRequest((request, response) => handleTaskAssistant(request, response, {
+    apiKey: assistantEnabled && assistantKey.value(), salt: assistantEnabled && recognitionSalt.value(),
+    verifyIdentity: getVerifiedFirebaseIdentity,
+  }), { maxBytes: 8192, burst: 6 }),
+);
+
+// Every photo passes moderation before anyone else can open it, so the endpoint stays closed without a key.
+export const accountAvatar = onRequest(
+  { region: 'europe-west1', cors: isDevelopmentProject ? true : [website.WEB_APP_URL],
+    secrets: assistantKey ? [assistantKey] : [], maxInstances: 5, concurrency: 8, memory: '512MiB', timeoutSeconds: 60 },
+  guardAccountRequest((request, response) => handleAccountAvatar(request, response, {
+    db: getFirestore(), apiKey: assistantKey?.value(), verifyAccount: getVerifiedAccount,
+  }), { maxBytes: 720 * 1024, burst: 6 }),
+);
+
+export const reserveAttachmentUpload = onRequest(
+  { region: 'europe-west1', cors: isDevelopmentProject ? true : [website.WEB_APP_URL],
+    maxInstances: 10, timeoutSeconds: 30 },
+  guardAccountRequest((request, response) => handleAttachmentUpload(request, response, getVerifiedFirebaseIdentity),
+    { maxBytes: 1024 }),
+);
 
 const getFirebaseIdentity = async (request) => {
   const identity = await getVerifiedFirebaseIdentity(request);
@@ -361,7 +432,8 @@ const buildAccountActionLink = (firebaseActionLink, locale) => {
 const getSmtpTransporter = (sender) => {
   if (smtpTransporter) return smtpTransporter;
 
-  const appPassword = SMTP_APP_PASSWORD.value().replace(/\s/g, '');
+  const password = isDevelopmentProject ? process.env[SMTP_APP_PASSWORD] : SMTP_APP_PASSWORD.value();
+  const appPassword = (password ?? '').replace(/\s/g, '');
   if (!/^[A-Za-z0-9]{16}$/.test(appPassword)) {
     throw new PublicFunctionError(503, 'email_service_unavailable');
   }
@@ -445,6 +517,166 @@ const respondWithAccountEmailError = (error, response, functionName) => {
     error: isPublicError ? error.publicCode : 'internal_error',
   });
 };
+
+const { enabled: billingEnabled, access: billingAccess, paddlePrices, nativeProducts } =
+  billingConfiguration(process.env, isDevelopmentProject);
+const billingKey = billingEnabled && defineSecret(isDevelopmentProject ? 'DEV_REVENUECAT_API_KEY' : 'REVENUECAT_API_KEY');
+const webhookKey = billingEnabled && defineSecret(isDevelopmentProject ? 'DEV_REVENUECAT_WEBHOOK' : 'REVENUECAT_WEBHOOK');
+const billingOptions = () => ({ apiKey: billingKey.value(), allowSandbox: isDevelopmentProject, paddlePrices, nativeProducts });
+const operationId = /^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i;
+
+export const liveSchedules = onRequest(
+  { region: 'europe-west1', cors: isDevelopmentProject ? true : [website.WEB_APP_URL], maxInstances: 10 },
+  guardAccountRequest(async (request, response) => {
+    try {
+      if (request.body.action === 'preview') {
+        const preview = await liveOperation(getFirestore(), null, request.body);
+        if (!preview) throw new PublicFunctionError(404, 'not_found');
+        return response.json(preview);
+      }
+      const { identity, security } = await getVerifiedAccount(request);
+      if (!identity.email_verified || security?.restrictedUntil > Date.now()) {
+        throw new PublicFunctionError(403, 'forbidden');
+      }
+      const result = await liveOperation(getFirestore(), identity.uid, request.body, { name: identity.name });
+      if (!result) throw new PublicFunctionError(404, 'not_found');
+      return response.json(result);
+    } catch (error) {
+      respondWithAccountEmailError(error, response, 'liveSchedules');
+    }
+  }),
+);
+
+export const premiumAccess = onRequest(
+  { region: 'europe-west1', cors: isDevelopmentProject ? true : [website.WEB_APP_URL], maxInstances: 5,
+    timeoutSeconds: 30, secrets: billingEnabled ? [billingKey] : [] },
+  guardAccountRequest(async (request, response) => {
+    try {
+      const { action, id } = request.body;
+      const simulation = isDevelopmentProject && sandboxActions.has(action);
+      const plan = action === 'claimPlan';
+      const nativeCheckout = action === 'checkoutNative';
+      const idPattern = plan || action === 'closeWeb' || action === 'closeNative' ? operationId
+        : action === 'checkoutWeb' ? paddlePricePattern : nativeCheckout ? /^(app_store|play_store)$/ : null;
+      if (idPattern ? Object.keys(request.body).length !== 2 || typeof id !== 'string' || !idPattern.test(id)
+        : Object.keys(request.body).length !== 1 || !(simulation || ['trial', 'prepare', 'prepareWeb', 'manageWeb', 'sync'].includes(action))) {
+        throw new PublicFunctionError(400, 'invalid_request');
+      }
+      const { identity, security } = await getVerifiedAccount(request);
+      if (!identity.email_verified) throw new PublicFunctionError(403, 'verified_email_required');
+      const db = getFirestore();
+      if (plan) {
+        const result = await claimWeeklyPlan(db, identity.uid, request.body.id);
+        if (!result) throw new PublicFunctionError(409, 'account_unavailable');
+        return response.json(result);
+      }
+      if (simulation) {
+        const result = await simulateSubscription(db, identity.uid, action);
+        if (!result) throw new PublicFunctionError(409, 'sandbox_unavailable');
+        return response.json(result);
+      }
+      if (action === 'trial') {
+        if (process.env.PLANIT_PREMIUM_TRIAL_ENABLED !== 'true' || !await startPremiumTrial(db, identity.uid)) {
+          throw new PublicFunctionError(409, 'trial_unavailable');
+        }
+        return response.json({ active: true });
+      }
+      if (!billingEnabled || (action === 'prepare' && !billingAccess.billingAvailable)
+        || (nativeCheckout && (!billingAccess.storeProducts?.[id] || security?.restrictedUntil > Date.now()))
+        || (action === 'manageWeb' && !billingAccess.webBillingAvailable)
+        || (['prepareWeb', 'checkoutWeb'].includes(action) && (!billingAccess.webPriceId
+          || security?.restrictedUntil > Date.now() || (action === 'checkoutWeb' && id !== billingAccess.webPriceId)))) {
+        throw new PublicFunctionError(503, 'billing_disabled');
+      }
+      if (action === 'closeWeb' || action === 'closeNative') {
+        await closeCheckout(db, identity.uid, id);
+        return response.json({ ok: true });
+      }
+      const billingId = await prepareBilling(db, identity.uid);
+      if (!billingId) throw new PublicFunctionError(409, 'account_unavailable');
+      if (action === 'prepare') return response.json({ billingId, storeProducts: billingAccess.storeProducts });
+      if (action === 'prepareWeb') return response.json({ billingId, priceId: billingAccess.webPriceId });
+      if (action === 'manageWeb') {
+        const url = await getWebPortal(billingId, billingOptions());
+        if (!url) throw new PublicFunctionError(409, 'portal_unavailable');
+        return response.json({ url });
+      }
+      const active = await syncSubscription(db, accountRef(db, identity.uid), billingId, billingOptions());
+      if ((action === 'checkoutWeb' || nativeCheckout) && !active) {
+        const reservation = await reserveCheckout(db, identity.uid, billingId);
+        if (!reservation) throw new PublicFunctionError(409, 'account_unavailable');
+        return response.json(nativeCheckout ? { ...reservation, productId: billingAccess.storeProducts[id] } : reservation);
+      }
+      return response.json({ active });
+    } catch (error) {
+      respondWithAccountEmailError(error, response, 'premiumAccess');
+    }
+  }, { maxBytes: 96, burst: 12 }),
+);
+
+export const reconcilePremium = onSchedule({
+  schedule: 'every 30 minutes', region: 'europe-west1', timeoutSeconds: 480, maxInstances: 1,
+  secrets: billingEnabled ? [billingKey] : [],
+}, async () => {
+  if (billingEnabled) await reconcileSubscriptions(getFirestore(), billingOptions());
+});
+
+export const premiumWebhook = onRequest(
+  { region: 'europe-west1', cors: false, maxInstances: 5, timeoutSeconds: 30,
+    secrets: billingEnabled ? [billingKey, webhookKey] : [] },
+  guardAccountRequest(async (request, response) => {
+    if (!billingEnabled) return response.status(503).end();
+    try {
+      return await handleBillingEvent(request, response, getFirestore(), {
+        ...billingOptions(), webhookSecret: webhookKey.value(),
+      });
+    } catch {
+      return response.status(503).end();
+    }
+  }, { maxBytes: 131072 }),
+);
+
+export const getAccountPublicId = onRequest(
+  {
+    region: 'europe-west1',
+    cors: isDevelopmentProject ? true : [website.WEB_APP_URL],
+    maxInstances: 10, timeoutSeconds: 30,
+  },
+  guardAccountRequest(async (request, response) => {
+    try {
+      if (Object.keys(request.body).length) throw new PublicFunctionError(400, 'invalid_request');
+      const { identity, security } = await getVerifiedAccount(request);
+      if (!identity.email_verified) throw new PublicFunctionError(403, 'verified_email_required');
+      const db = getFirestore();
+      const [account, owner] = await Promise.all([getOrCreateAccountAccess(db, identity.uid), ownerRef(db).get()]);
+      const restrictedUntil = security?.restrictedUntil;
+      const administration = isOwnerSignIn(identity) && !(restrictedUntil > Date.now())
+        && ownerStage(owner.data(), identity.uid, account.publicId);
+      response.status(200).json({
+        ...account, ...billingAccess, ...(administration && { administration }),
+        accessRevision: security?.accessRevision ?? 0, serverTime: Date.now(),
+        ...(restrictedUntil > Date.now() && { restrictedUntil }),
+      });
+    } catch (error) {
+      respondWithAccountEmailError(error, response, 'getAccountPublicId');
+    }
+  }, { maxBytes: 64, burst: 10 }),
+);
+
+const ownerOrigin = isDevelopmentProject ? 'https://planitflow-dev.firebaseapp.com' : website.WEB_APP_URL;
+export const manageAccountAccess = onRequest(
+  {
+    secrets: isDevelopmentProject && assistantEnabled ? [recognitionSalt] : [],
+    region: 'europe-west1', cors: [ownerOrigin], maxInstances: 2, concurrency: 4, timeoutSeconds: 30,
+    serviceAccount: isDevelopmentProject
+      ? 'planit-recognition@planitflow-dev.iam.gserviceaccount.com'
+      : 'planit-access@planit-hub.iam.gserviceaccount.com',
+  },
+  guardAccountRequest((request, response) => handleOwnerAccess(request, response, {
+    salt: isDevelopmentProject && assistantEnabled && recognitionSalt.value(),
+    db: getFirestore(), origin: ownerOrigin, verifyIdentity: getFirebaseIdentity,
+  }), { maxBytes: 32768, burst: 12 }),
+);
 
 export const revokeAccountSessions = onRequest(
   {

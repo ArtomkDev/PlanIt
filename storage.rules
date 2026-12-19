@@ -6,14 +6,30 @@ service firebase.storage {
       return owner(userId) && request.auth.token.email_verified == true;
     }
 
-    function owner(userId) {
+    function validAuthTime(value) {
+      return value is int || (value is float && value == math.floor(value));
+    }
+
+    function meetsSessionCutoff(userId) {
+      let token = request.auth.token;
+      let hasRestoreTime = 'restoreAuthTime' in token;
+      let restoreTime = hasRestoreTime ? token.restoreAuthTime : token.auth_time;
       let security = /databases/(default)/documents/account_security/$(userId);
-      return request.auth != null && request.auth.uid == userId
-        && request.auth.token.auth_time is int
-        && (request.auth.token.firebase.sign_in_provider != 'custom' || 'restoreAuthTime' in request.auth.token)
-        && request.auth.token.get('restoreAuthTime', request.auth.token.auth_time) is int
-        && (!firestore.exists(security) || (request.auth.token.auth_time >= firestore.get(security).data.minAuthTime
-          && request.auth.token.get('restoreAuthTime', request.auth.token.auth_time) >= firestore.get(security).data.minAuthTime));
+      return validAuthTime(token.auth_time)
+        && (token.firebase.sign_in_provider != 'custom' || hasRestoreTime)
+        && validAuthTime(restoreTime)
+        && (!firestore.exists(security) || (token.auth_time >= firestore.get(security).data.minAuthTime
+          && restoreTime >= firestore.get(security).data.minAuthTime));
+    }
+
+    function owner(userId) {
+      return request.auth != null && request.auth.uid == userId && meetsSessionCutoff(userId);
+    }
+
+    function cloudChangesAllowed(userId) {
+      let security = /databases/(default)/documents/account_security/$(userId);
+      return !firestore.exists(security)
+        || firestore.get(security).data.get('restrictedUntil', 0) <= request.time.toMillis();
     }
 
     function deletionRequested(userId) {
@@ -41,15 +57,28 @@ service firebase.storage {
           'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
           'application/vnd.openxmlformats-officedocument.presentationml.presentation',
           'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-          'application/vnd.ms-excel', 'application/vnd.ms-powerpoint', 'application/zip', 'application/x-zip-compressed'
+          'application/vnd.ms-excel', 'application/vnd.ms-powerpoint', 'application/zip', 'application/x-zip-compressed',
+          'video/mp4', 'video/quicktime', 'video/webm', 'video/3gpp',
+          'audio/mpeg', 'audio/mp4', 'audio/aac', 'audio/wav', 'audio/ogg'
         ];
+    }
+
+    function reservedUpload(userId) {
+      let security = /databases/(default)/documents/account_security/$(userId);
+      let key = hashing.sha256(request.resource.name).toHexString();
+      let grant = firestore.get(security).data.get('uploads', {}).get(key, {});
+      return grant.get('size', 0) == request.resource.size && grant.get('until', 0) > request.time.toMillis();
     }
 
     match /users/{userId}/attachments/{allPaths=**} {
       allow read, delete: if (verifiedOwner(userId) && !serverDeletionRequested(userId)) || deletingOwner(userId);
       allow create: if verifiedOwner(userId)
+        && resource == null
+        && cloudChangesAllowed(userId)
         && !deletionRequested(userId)
-        && validAttachmentUpload();
+        && validAttachmentUpload()
+        && firestore.exists(/databases/(default)/documents/account_security/$(userId))
+        && reservedUpload(userId);
       allow update: if false;
     }
 

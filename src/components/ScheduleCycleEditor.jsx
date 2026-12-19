@@ -11,7 +11,7 @@ import { t } from '../utils/i18n';
 export default function ScheduleCycleEditor({ value, onChange, themeColors, lang, active = true, title = t('onboarding.step2_title', lang) }) {
   const [calendarVisible, setCalendarVisible] = useState(false);
   useEffect(() => { if (!active) setCalendarVisible(false); }, [active]);
-  const date = normalizeScheduleDate(value.starting_week);
+  const date = normalizeScheduleDate(value.starting_week ?? undefined);
   const repeat = normalizeScheduleRepeat(value.repeat);
   const changeRepeat = (delta) => onChange({ ...value, repeat: String(Math.min(MAX_SCHEDULE_WEEKS, Math.max(1, repeat + delta))) });
   const stepButton = (delta, Icon, labelKey) => {
@@ -36,7 +36,7 @@ export default function ScheduleCycleEditor({ value, onChange, themeColors, lang
           </View>
         )} />
       <SettingsRow label={t('settings.menu.start_date.title', lang)}
-        value={date.toLocaleDateString(lang, { day: 'numeric', month: 'long', year: 'numeric' })}
+        value={value.starting_week ? date.toLocaleDateString(lang, { day: 'numeric', month: 'long', year: 'numeric' }) : null}
         desc={t('onboarding.starting_week_desc', lang)} valuePosition="below"
         icon={CalendarBlank} themeColors={themeColors} onPress={() => setCalendarVisible(true)} />
       <CalendarSheet visible={active && calendarVisible} onClose={() => setCalendarVisible(false)}

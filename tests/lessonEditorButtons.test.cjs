@@ -479,12 +479,16 @@ test('the latest subject reminder choice wins while notification permission is p
   const root = await render(t, 'screens/MainScreen.jsx', mainProps({
     onSubjectReminderChange: next => updates.push(next),
   }), [], {
+    '../../../../../context/ScheduleProvider': {
+      useScheduleData: () => ({ lang: 'uk', global: { notificationPreferences: { defaultReminderMinutes: 12 } } }),
+    },
     '../../../../../hooks/useNotificationAccess': () => ({
       enableNotifications: () => new Promise(resolve => { resolvePermission = resolve; }),
     }),
   });
   await press(byLabel(root, tr('schedule.lesson_editor.additional_details')));
   const reminder = () => buttons(root).find(node => node.props.accessibilityLabel?.startsWith(tr('schedule.reminders.mode') + ','));
+  assert.match(reminder().props.accessibilityLabel, /За замовчуванням \(за 12 хв\)/);
   assert.equal(reminder().props.accessibilityState.expanded, false);
   await press(reminder());
   assert.equal(reminder().props.accessibilityState.expanded, true);
@@ -504,4 +508,115 @@ test('the editor folder has no hard-coded danger reds and no leftover hand-made 
     assert.doesNotMatch(source, red, `${file}: use themeColors.dangerColor / dangerSoft`);
     assert.doesNotMatch(source, handMade, `${file}: use AppButton or IconButton`);
   }
+});
+
+test('retired pictures open the underlying color instead of selecting the first illustration', async t => {
+  const root = await render(t, 'screens/ColorScreen.jsx', {
+    currentSubject: { name: 'Фізика', picture: 'peaks-polar', typeColor: 'color', color: 'blue' },
+  });
+  assert.equal(root.findByType('Tabs').props.activeTab, 'color');
+  assert.equal(byLabel(root, tr('schedule.lesson_editor.colors.blue')).props.accessibilityState.checked, true);
+});
+
+test('background previews never apply a locked design and switching to a color clears the picture', async t => {
+  const changes = [];
+  const props = {
+    currentSubject: { name: 'Фізика', picture: 'paperBoat', typeColor: 'color', color: 'blue' },
+    onSelect: patch => changes.push(patch),
+  };
+  const root = await render(t, 'screens/ColorScreen.jsx', props, [], {
+    '../../../../../components/ClassPicture': { __esModule: true, default: 'Picture', ClassPictureBackground: 'PictureBackground' },
+  });
+  const choices = buttons(root).filter(node => node.props.accessibilityRole === 'radio');
+  assert.equal(choices.length, 13);
+  assert.equal(choices[0].props.accessibilityLabel, tr('schedule.lesson_editor.pictures.hideAndSeek'));
+  await press(choices[0]);
+  await press(byLabel(root, tr('common.done')));
+  assert.deepEqual(changes.pop(), { picture: 'hideAndSeek' });
+  await press(byLabel(root, 'Медуза · Лише з Orbit'));
+  assert.equal(byLabel(root, tr('schedule.lesson_editor.picture_locked')).props.disabled, true);
+  assert.deepEqual(changes, []);
+  await press(byLabel(root, 'Віраж'));
+  await press(byLabel(root, tr('common.done')));
+  assert.deepEqual(changes.pop(), { picture: 'loop' });
+  await press(byLabel(root, tr('schedule.lesson_editor.picture_remove')));
+  assert.deepEqual(changes.pop(), { picture: null });
+  await act(async () => root.findByType('Tabs').props.onTabPress('color'));
+  await press(byLabel(root, tr('schedule.lesson_editor.colors.blue')));
+  assert.deepEqual(changes.pop(), { color: 'blue', typeColor: 'color', picture: null });
+});
+
+test('an Orbit member can preview and select an additional full-card background', async t => {
+  const changes = [];
+  const root = await render(t, 'screens/ColorScreen.jsx', {
+    currentSubject: { name: 'Фізика', picture: 'paperBoat', typeColor: 'color' },
+    onSelect: patch => changes.push(patch),
+  }, [], {
+    '../../../../../components/ClassPicture': { __esModule: true, default: 'Picture', ClassPictureBackground: 'PictureBackground' },
+    '../../../../../context/ScheduleProvider': { useScheduleData: () => ({ lang: 'uk', canEditPremiumAppearance: true }) },
+  });
+  const jellyfish = () => byLabel(root, 'Медуза');
+  await press(jellyfish());
+  assert.equal(jellyfish().props.accessibilityState.checked, true);
+  assert.deepEqual(changes, []);
+  await press(byLabel(root, tr('common.done')));
+  assert.deepEqual(changes, [{ picture: 'jellyfish' }]);
+});
+
+test('the split editor previews Orbit art but sends only available choices directly to the draft', async t => {
+  const changes = [];
+  const root = await render(t, 'screens/ColorScreen.jsx', {
+    split: true,
+    currentSubject: { name: 'Фізика', picture: 'paperBoat' },
+    onSelect: patch => changes.push(patch),
+  }, [], {
+    '../../../../../components/ClassPicture': { __esModule: true, default: 'Picture', ClassPictureBackground: 'PictureBackground' },
+  });
+  assert.ok(!byLabel(root, tr('common.done')));
+  const previewId = () => root.findByType('PictureBackground').props.picture.id;
+  await act(async () => byLabel(root, 'Віраж').props.onHoverIn());
+  assert.equal(previewId(), 'loop');
+  await act(async () => byLabel(root, 'Віраж').props.onHoverOut());
+  assert.equal(previewId(), 'paperBoat');
+  await press(byLabel(root, 'Медуза · Лише з Orbit'));
+  assert.equal(previewId(), 'jellyfish');
+  assert.equal(byLabel(root, 'Паперовий човник').props.accessibilityState.checked, true);
+  assert.deepEqual(changes, []);
+  await press(byLabel(root, 'Віраж'));
+  assert.deepEqual(changes, [{ picture: 'loop' }]);
+  await press(byLabel(root, tr('schedule.lesson_editor.picture_remove')));
+  assert.deepEqual(changes.at(-1), { picture: null });
+});
+
+test('the picture list fits its pane and scrolls the preview too when height is tight', async t => {
+  const root = await render(t, 'ui/PictureGrid.jsx', {
+    split: true, currentSubject: { name: 'Фізика', picture: 'vinyl' },
+  }, [], {
+    '../../../../../components/ClassPicture': { __esModule: true, default: 'Picture', ClassPictureBackground: 'PictureBackground' },
+    '../../../../../context/ScheduleProvider': { useScheduleData: () => ({ lang: 'uk', canEditPremiumAppearance: true }) },
+    '../../../../../components/ui/BottomSheet': { SheetFlatList: 'List' },
+  });
+  const list = () => root.findByType('List').props;
+  const resize = (width, height) => act(async () => root.findAllByType('View')[0].props.onLayout({ nativeEvent: { layout: { width, height } } }));
+  await resize(594, 340);
+  assert.deepEqual(list().data.map(pack => pack.id), ['standard', 'worlds', 'winter', 'glass']);
+  assert.equal(list().initialScrollIndex, 3);
+  const wide = list().getItemLayout(null, 0);
+  assert.equal(wide.tile.width, (100 / 3) + '%');
+  const worlds = list().getItemLayout(null, 1);
+  assert.equal(worlds.tile.width, '25%');
+  assert.equal(list().getItemLayout(null, 3).offset, wide.length * 2 + worlds.length);
+  assert.ok(!list().ListHeaderComponent);
+  await resize(384, 340);
+  assert.ok(list().getItemLayout(null, 1).length > list().getItemLayout(null, 0).length);
+  await resize(384, 130);
+  assert.equal(list().initialScrollIndex, undefined);
+  assert.ok(list().ListHeaderComponent);
+  assert.equal(list().data.flatMap(pack => pack.pictures).length, 13);
+  await resize(320, 340);
+  const narrow = list().getItemLayout(null, 0);
+  assert.equal(narrow.tile.width, '50%');
+  assert.equal(narrow.offset, 0);
+  assert.ok(narrow.length > wide.length);
+  assert.equal(list().getItemLayout(null, 3).offset, narrow.length * 3);
 });

@@ -11,6 +11,7 @@ import {
 import { useNavigation, usePreventRemove } from "@react-navigation/native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { CaretLeft, PencilSimple } from "phosphor-react-native";
+import { useTimeFormat } from "../../../context/TimeFormatContext";
 import { useScheduleActions, useScheduleData } from "../../../context/ScheduleProvider";
 import { useDaySchedule } from "../../../context/DayScheduleProvider";
 import { useAppDialog } from "../../../context/AppDialogContext";
@@ -50,7 +51,6 @@ import useReducedMotionPreference from "../../../hooks/useReducedMotionPreferenc
 import useWindowClass from "../../../hooks/useWindowClass";
 import {
   deleteLocalAttachmentCaches,
-  MAX_ACCOUNT_ATTACHMENT_STORAGE_BYTES,
   normalizeAttachmentDraftList,
   normalizeAttachmentLibrary,
   resolveAttachmentList,
@@ -124,6 +124,7 @@ const getInitialEditorRoute = (initialEditTarget, dataSource, subjectId) => {
 };
 
 export default function LessonEditor({ lesson, initialEditTarget = null, onClose, onDelete, onPlaced, minimizedInTabBar = false }) {
+  const clock = useTimeFormat();
   const { global, schedule, lang, user } = useScheduleData();
   const { setGlobalDraft, setScheduleDraft } = useScheduleActions();
   const { getDayIndex, calculateCurrentWeek, currentDate } = useDaySchedule();
@@ -745,7 +746,7 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
       const conflict = findScheduleTimingConflict(schedule, candidate);
       if (conflict) {
         const day = new Date(2024, 0, 1 + conflict.dayIndex).toLocaleDateString(lang, { weekday: 'long' });
-        dialog.alert({ title: t('schedule.main_screen.time', lang), message: t('settings.schedule_editor.timing.conflict', lang, { ...conflict, day }) });
+        dialog.alert({ title: t('schedule.main_screen.time', lang), message: t('settings.schedule_editor.timing.conflict', lang, { ...conflict, day, start: clock.time(conflict.start), end: clock.time(conflict.end) }) });
         return;
       }
     }
@@ -1086,7 +1087,7 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
       return { ...prev, gradients: grads };
     });
 
-    handleUpdateSubject({ colorGradient: newGradient.id, typeColor: "gradient" });
+    handleUpdateSubject({ colorGradient: newGradient.id, typeColor: "gradient", ...(currentSubject.picture && { picture: null }) });
     goToScreen("main");
   };
 
@@ -1449,7 +1450,7 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
   const changes = hasUnsavedChanges ? { save: saveDraft, reset: lesson?.subjectId ? resetDraft : undefined } : null;
   const savedSubject = initialDraft.current?.[4]?.subjects?.find(subject => subject.id === selectedSubjectId) || {};
   const sharedFields = [
-    { fields: ['name', 'fullName', 'color', 'typeColor', 'colorGradient', 'icon', 'reminder'], label: 'common.subject' },
+    { fields: ['name', 'fullName', 'color', 'typeColor', 'colorGradient', 'picture', 'icon', 'reminder'], label: 'common.subject' },
     { fields: ['type'], label: 'common.class_type' },
     { fields: ['room', 'building'], label: 'schedule.main_screen.location' },
     { fields: ['teachers', 'teacher'], label: 'schedule.main_screen.people' },
@@ -1603,7 +1604,6 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
                 fileLibrary={fileLibrary}
                 getItemVisual={getItemVisual}
                 onFileLibraryChange={handleFileLibraryChange}
-                attachmentStorageLimitBytes={MAX_ACCOUNT_ATTACHMENT_STORAGE_BYTES}
                 enableFileDrop={splitEditor}
               />
             </View>
@@ -1636,6 +1636,7 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
 
             {currentScreen === "subjectColor" && (
               <LessonEditorSubjectColorScreen
+                  split={splitEditor}
                   themeColors={themeColors}
                   currentSubject={currentSubject}
                   gradients={localData.gradients}

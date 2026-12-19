@@ -63,7 +63,11 @@ actor WidgetCloud {
               let remote = RemoteSchedule.load(RemoteSchedule.key(scope, local)),
               remote.version >= version else { return local }
         if remote.deleted == true { return nil }
-        return remote.version > version ? remote.cycle ?? local : local
+        guard remote.version > version, var cycle = remote.cycle else { return local }
+        cycle.is24Hour = local.is24Hour
+        cycle.widgetStyle = local.widgetStyle
+        cycle.assistant = local.assistant
+        return cycle
     }
 
     func refresh(scheduleID: String?) async -> Bool {

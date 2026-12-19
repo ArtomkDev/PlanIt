@@ -2,6 +2,7 @@ import React, { useState, useMemo, useEffect, useRef, useCallback, useId } from 
 import { StyleSheet, Text, TouchableOpacity, View, Animated, Platform } from "react-native";
 import Svg, { Defs, G, Use, LinearGradient, Mask, Rect, Stop } from "react-native-svg";
 import { cancelAnimation, createAnimatedComponent, Easing, runOnJS, useAnimatedProps, useAnimatedReaction, useSharedValue, withDelay, withTiming } from "react-native-reanimated";
+import { useTimeFormat } from "../../../context/TimeFormatContext";
 import { useScheduleData } from "../../../context/ScheduleProvider";
 import { useDaySchedule } from "../../../context/DayScheduleProvider";
 import { useNowTick } from "../../../hooks/useNowTick";
@@ -15,6 +16,8 @@ import { t } from "../../../utils/i18n";
 import { formatLessonLocation } from "../../../utils/scheduleDisplay";
 import { getLessonColors } from "../../../utils/scheduleColors";
 import useActivityTransition from "./useActivityTransition";
+import { getClassPicture } from "../../../config/classPictures";
+import ClassPicture from "../../../components/ClassPicture";
 import CardIcon from "./CardIcon";
 import {
   colorWithAlpha,
@@ -108,7 +111,7 @@ function getTimerState(startStr, endStr, targetDate, nowValue) {
   return { isActive: false, isPast: diffDays === 0 && currentMins >= endMins };
 }
 
-function useLessonData(lesson, schedule, isDark, isSubdued = false) {
+function useLessonData(lesson, schedule, isDark, isSubdued, premiumAppearance) {
   return useMemo(() => {
     const { subjects = [], teachers = [] } = schedule || {};
     const subject = subjects.find((s) => s.id === lesson?.subjectId) || {};
@@ -119,6 +122,7 @@ function useLessonData(lesson, schedule, isDark, isSubdued = false) {
       : (instanceData.teacher ?? subject.teachers?.[0] ?? subject.teacher);
     const teacher = teachers.find((t) => t.id === teacherId) || {};
     
+    const picture = getClassPicture(subject.picture, premiumAppearance);
     const { subjectColor, activeGrad } = getLessonColors(lesson, schedule);
     const pastSurface = isDark ? '#121214' : '#F2F4F7';
     const displayColor = isSubdued && typeof subdueColor === 'function'
@@ -141,12 +145,13 @@ function useLessonData(lesson, schedule, isDark, isSubdued = false) {
       displayRoom: instanceData.room ?? subject.room,
       displayBuilding: instanceData.building ?? subject.building,
       MainIcon: getIconComponent(subject.icon),
-      activeGrad: displayGrad,
-      subjectColor: displayColor,
-      contentColor,
+      picture,
+      activeGrad: picture ? null : displayGrad,
+      subjectColor: picture ? picture.colors[0] : displayColor,
+      contentColor: picture ? '#FFFFFF' : contentColor,
       activePillText: '#111827',
     };
-  }, [lesson, schedule, isDark, isSubdued]);
+  }, [lesson, schedule, isDark, isSubdued, premiumAppearance]);
 }
 
 const ActiveHighlight = React.memo(({ opacity, isDark, radius }) => (
@@ -266,8 +271,9 @@ const LessonCountdown = React.memo(({ timeInfo, targetDate, enabled, lang, color
 // size, so neither its text nor its pattern renders again on every frame, and takes the final size once the gate opens.
 export const LessonCardPure = React.memo(({
   lesson, schedule, lang, targetDate, isDark, onPress, onLongPress, decorationsReady = true, moving,
-  firstOfDay = false, compact = false, taskCount = 0, resizeGate,
+  firstOfDay = false, compact = false, taskCount = 0, resizeGate, cardStyle, cardRadius, premiumAppearance,
 }) => {
+  const clock = useTimeFormat();
   const timerNow = useNowTick(targetDate, !!targetDate && !!lesson?.timeInfo?.start && !!lesson?.timeInfo?.end, 60000);
   const [cardSize, setCardSize] = useState({ width: 0, height: 0 });
   const [contentScale, setContentScale] = useState(1);
@@ -283,8 +289,8 @@ export const LessonCardPure = React.memo(({
 
   const {
     subject, teacher, displayType, displayRoom, displayBuilding, MainIcon, activeGrad,
-    subjectColor, contentColor, activePillText,
-  } = useLessonData(lesson, schedule, isDark, isSubdued);
+    subjectColor, contentColor, activePillText, picture,
+  } = useLessonData(lesson, schedule, isDark, isSubdued, premiumAppearance);
   const teacherName = teacher?.name?.trim();
   const footerItems = (teacherName ? 1 : 0) + (displayRoom || displayBuilding ? 1 : 0);
 
@@ -344,20 +350,24 @@ export const LessonCardPure = React.memo(({
   // A week card's pattern is centred in its frame and only grows, so a column narrowing beside a panel renders no card
   // again; its lines and footer follow its height. A day card's pattern is laid out for its exact width.
   const pendingLayout = useRef(null);
-  const measured = useRef(false);
+  const measured = useRef(null);
   const applyCardLayout = useCallback(({ width, height }) => {
-    measured.current = true;
+    measured.current = { width, height };
     if (compact) {
       const next = Math.min(MAX_CONTENT_SCALE, Math.max(1, Math.min(width / SCALE_BASE_WIDTH, height / SCALE_BASE_HEIGHT)));
       setContentScale(Math.round(next * 10) / 10);
     }
     setCardSize((previous) => {
-      const next = compact
+      const next = compact && !picture
         ? { width: Math.max(previous.width, Math.ceil(width / PATTERN_WIDTH_STEP) * PATTERN_WIDTH_STEP), height: Math.floor(height) }
         : { width: Math.round(width), height: Math.round(height) };
       return previous.width === next.width && previous.height === next.height ? previous : next;
     });
-  }, [compact]);
+  }, [compact, picture]);
+  useEffect(() => {
+    // Unlocking or selecting a picture can change the sizing rule without a new layout event.
+    if (picture && measured.current) applyCardLayout(measured.current);
+  }, [picture, applyCardLayout]);
   const handleCardLayout = useCallback((event) => {
     const { width, height } = event.nativeEvent.layout;
     if (width <= 0 || height <= 0) return;
@@ -384,15 +394,17 @@ export const LessonCardPure = React.memo(({
   const activePillBg = '#ffffff';
   const usesLightContent = isLightForeground(contentColor);
   const mutedContentColor = colorWithAlpha(contentColor, 0.86, contentColor);
-  const chipBackground = usesLightContent ? 'rgba(0,0,0,0.25)' : 'rgba(255,255,255,0.24)';
-  const subtleChipBackground = usesLightContent ? 'rgba(0,0,0,0.16)' : 'rgba(255,255,255,0.18)';
+  const chipBackground = picture ? 'rgba(0,0,0,0.55)' : usesLightContent ? 'rgba(0,0,0,0.25)' : 'rgba(255,255,255,0.24)';
+  const subtleChipBackground = picture ? 'rgba(0,0,0,0.46)' : usesLightContent ? 'rgba(0,0,0,0.16)' : 'rgba(255,255,255,0.18)';
   const titleShadowStyle = usesLightContent
     ? null
     : Platform.select({ web: { textShadow: 'none' }, default: { textShadowColor: 'transparent' } });
   // An Android day card's pattern fills the card by itself, so mounting a day costs no measure-and-render-again pass.
   const measuresCard = compact || Platform.OS !== 'android';
   const patternOpacity = isSubdued ? PATTERN_ICON_OPACITY * PAST_PATTERN_OPACITY_SCALE : PATTERN_ICON_OPACITY;
-  const androidPattern = decorationsReady && Platform.OS === 'android' && <SubjectPattern
+  const radius = cardRadius ?? (cardStyle === 'plain' ? 6 : compact ? COMPACT_BORDER_RADIUS : CARD_BORDER_RADIUS);
+  const patterned = !picture && decorationsReady && cardStyle !== 'plain';
+  const androidPattern = patterned && Platform.OS === 'android' && <SubjectPattern
     icon={subject.icon}
     color={contentColor}
     opacity={patternOpacity}
@@ -406,7 +418,9 @@ export const LessonCardPure = React.memo(({
       accessibilityRole={onPress ? "button" : undefined}
       gradient={activeGrad}
       fallbackColor={subjectColor}
-      style={[styles.cardContainer, compact && styles.compactCard]}
+      style={[styles.cardContainer, compact && styles.compactCard,
+        cardStyle === 'framed' && { borderWidth: 2, borderColor: contentColor },
+        { borderRadius: radius }]}
       activeOpacity={0.85}
       onPress={onPress ? handlePress : undefined}
       onPressIn={onPress ? handlePressIn : undefined}
@@ -414,10 +428,16 @@ export const LessonCardPure = React.memo(({
       onLayout={measuresCard ? handleCardLayout : undefined}
       delayLongPress={300}
     >
+      {picture && (
+        <View pointerEvents="none" accessible={false} onLayout={measuresCard ? undefined : handleCardLayout}
+          style={[StyleSheet.absoluteFill, { borderRadius: radius, overflow: 'hidden' }]}>
+          <ClassPicture picture={picture} ratio={cardSize.height ? cardSize.width / cardSize.height : undefined} subdued={isSubdued} />
+        </View>
+      )}
       {compact && androidPattern
         ? <View pointerEvents="none" style={[styles.patternLayer, styles.compactPatternFrame]}>{androidPattern}</View>
         : androidPattern}
-      {decorationsReady && Platform.OS !== 'android' && MainIcon && cardSize.width > 0 && cardSize.height > 0 && <BackgroundPattern
+      {patterned && Platform.OS !== 'android' && MainIcon && cardSize.width > 0 && cardSize.height > 0 && <BackgroundPattern
         MainIcon={MainIcon}
         color={contentColor}
         subdued={isSubdued}
@@ -429,7 +449,7 @@ export const LessonCardPure = React.memo(({
         frameStyle={compact ? styles.compactPatternFrame : undefined}
       />}
 
-      <ActiveHighlight opacity={activeOpacity} isDark={isDark} radius={compact ? COMPACT_BORDER_RADIUS : CARD_BORDER_RADIUS} />
+      <ActiveHighlight opacity={activeOpacity} isDark={isDark} radius={radius} />
 
       <View style={[styles.cardContent, compact && styles.compactContent, compactContentStyle]}>
         {(!compact || hasHeader) && <View style={[styles.headerRow, compact && styles.compactRow]}>
@@ -460,7 +480,7 @@ export const LessonCardPure = React.memo(({
               accessibilityElementsHidden={isActive} importantForAccessibility={isActive ? 'no-hide-descendants' : 'auto'}>
               <CardIcon name="clock" size={iconSize} color={contentColor} />
               <Text style={[styles.timeText, chipTextStyle, { color: contentColor }]}>
-                {lesson?.timeInfo?.start || "—"} – {lesson?.timeInfo?.end || "—"}
+                {clock.range(lesson?.timeInfo?.start, lesson?.timeInfo?.end) || "—"}
               </Text>
             </Animated.View>
             {countdownMounted && <Animated.View pointerEvents="none"
@@ -508,11 +528,12 @@ export const LessonCardPure = React.memo(({
 });
 
 export default function LessonCard(props) {
-  const { schedule, lang } = useScheduleData();
+  const { schedule, lang, global, premiumAppearance } = useScheduleData();
   const { currentDate } = useDaySchedule();
   const { isDark } = useSystemThemeColors();
 
-  return <LessonCardPure {...props} schedule={schedule} lang={lang} targetDate={currentDate} isDark={isDark} />;
+  return <LessonCardPure {...props} premiumAppearance={premiumAppearance} cardStyle={global?.appearance?.lesson} cardRadius={global?.theme?.[1]?.radius}
+    schedule={schedule} lang={lang} targetDate={currentDate} isDark={isDark} />;
 }
 
 const styles = StyleSheet.create({

@@ -30,6 +30,7 @@ const mainOptions = [
   { label: 'Юридичні документи · політика конфіденційності', options: legalOptions },
   { label: 'Зібрати Android Dev Client', script: 'build:dev' },
   { label: 'Зібрати iOS Dev Client · дев база', script: 'build:ios-dev' },
+  { label: 'iOS Dev Client · гілки Codemagic', script: 'ios:dev' },
   { label: 'Запустити Metro для Dev Client', script: 'dev-start' },
 ];
 

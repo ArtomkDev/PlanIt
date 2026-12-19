@@ -8,10 +8,10 @@ const { runEasBuildPreInstall } = require('../scripts/eas-build-pre-install.cjs'
 const {
   ensureIosFirebaseConfigured,
   patchIosFirebaseConfigScript,
-  stripIosAdMobPlistKeys,
   stripUnusedIosBackgroundFetch,
 } = require('../plugins/withIosAppStoreCompliance.js');
-const reactNativeConfig = require('../react-native.config.js');
+const { getConfig } = require('expo/config');
+const { compileModsAsync } = require('@expo/config-plugins');
 
 const createTempProject = (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'planit-ios-readiness-'));
@@ -82,7 +82,7 @@ test('eas-build-pre-install is a safe no-op when target file equals source or en
   );
 });
 
-test('withIosAppStoreCompliance strips unused fetch background mode and AdMob plist keys', () => {
+test('iOS preserves AdMob identifiers and strips unused fetch and tracking permission', async () => {
   const fetchOnly = {
     UIBackgroundModes: ['fetch'],
     GADApplicationIdentifier: 'ca-app-pub-3940256099942544~1458002511',
@@ -91,12 +91,12 @@ test('withIosAppStoreCompliance strips unused fetch background mode and AdMob pl
     NSUserTrackingUsageDescription: 'unused',
     CFBundleDisplayName: 'PlanIt',
   };
-  stripUnusedIosBackgroundFetch(fetchOnly);
-  stripIosAdMobPlistKeys(fetchOnly);
+  const config = require('../plugins/withIosAppStoreCompliance')({});
+  await config.mods.ios.infoPlist({ modResults: fetchOnly, modRequest: { nextMod: async value => value } });
   assert.equal('UIBackgroundModes' in fetchOnly, false);
-  assert.equal('GADApplicationIdentifier' in fetchOnly, false);
-  assert.equal('GADDelayAppMeasurementInit' in fetchOnly, false);
-  assert.equal('SKAdNetworkItems' in fetchOnly, false);
+  assert.equal(fetchOnly.GADApplicationIdentifier, 'ca-app-pub-3940256099942544~1458002511');
+  assert.equal(fetchOnly.GADDelayAppMeasurementInit, true);
+  assert.deepEqual(fetchOnly.SKAdNetworkItems, [{ SKAdNetworkIdentifier: 'example.skadnetwork' }]);
   assert.equal('NSUserTrackingUsageDescription' in fetchOnly, false);
   assert.equal(fetchOnly.CFBundleDisplayName, 'PlanIt');
 
@@ -126,7 +126,9 @@ class AppDelegate: ExpoAppDelegate, ExpoReactNativeFactoryProvider {
     patched,
     /    FirebaseApp\.configure\(\)\n    return super\.application\(application, didFinishLaunchingWithOptions: launchOptions\)/,
   );
+  assert.match(patched, /RNFBAppCheckModule\.sharedInstance\(\)\n    FirebaseApp\.configure\(\)/);
   assert.equal(ensureIosFirebaseConfigured(patched), patched);
+  assert.equal(ensureIosFirebaseConfigured(patched.replace('    RNFBAppCheckModule.sharedInstance()\n', '')), patched);
 
   const afterRnFirebasePartialPatch = sdk58AppDelegate.replace(
     'internal import Expo',
@@ -152,18 +154,50 @@ test('the iOS Firebase build script reads Hosting config from a file instead of 
   assert.equal(patchIosFirebaseConfigScript(patched), patched);
 });
 
-test('react-native.config.js excludes react-native-google-mobile-ads on iOS only', () => {
-  assert.equal(reactNativeConfig.dependencies['react-native-google-mobile-ads'].platforms.ios, null);
-  assert.equal(reactNativeConfig.dependencies['react-native-google-mobile-ads'].platforms.android, undefined);
+test('Expo generates an iOS AdMob plist with delayed measurement, attribution and no ATT prompt', async t => {
+  const env = {
+    ...process.env, NODE_ENV: 'production', EXPO_NO_DOTENV: '1', EAS_BUILD_PLATFORM: 'ios',
+    EXPO_PUBLIC_FORCE_TEST_ADS: 'true', EXPO_PUBLIC_FIREBASE_PROJECT_ID: '',
+  };
+  const projectRoot = path.resolve(__dirname, '..');
+  const initialEnv = process.env;
+  t.after(() => { process.env = initialEnv; });
+  const loadConfig = overrides => {
+    process.env = { ...env, ...overrides };
+    delete require.cache[require.resolve('../app.config.js')];
+    return getConfig(projectRoot, { isModdedConfig: true }).exp;
+  };
+  const getPlist = async overrides => {
+    const config = await compileModsAsync(loadConfig(overrides), { projectRoot, platforms: ['ios'], introspect: true });
+    return config._internal.modResults.ios.infoPlist;
+  };
+  const plist = await getPlist();
+  assert.equal(plist.PlanItTestFlightProduct, undefined);
+  const testflight = loadConfig({ EXPO_PUBLIC_FIREBASE_PROJECT_ID: 'planit-hub', PLANIT_TESTFLIGHT_STORE_TEST: 'true' });
+  assert.equal(testflight.ios.infoPlist.PlanItTestFlightProduct, 'com.artomk.planit.premium.monthly');
+  assert.equal(testflight.ios.entitlements['com.apple.developer.devicecheck.appattest-environment'], 'production');
+  assert.equal(plist.GADApplicationIdentifier, 'ca-app-pub-3940256099942544~1458002511');
+  assert.equal(plist.GADDelayAppMeasurementInit, true);
+  assert.equal(plist.NSUserTrackingUsageDescription, undefined);
+  const ids = plist.SKAdNetworkItems.map(item => item.SKAdNetworkIdentifier);
+  assert.ok(ids.includes('cstr6suwn9.skadnetwork'));
+  assert.equal(new Set(ids).size, ids.length);
+  assert.ok(ids.every(id => /^[a-z0-9]{10}\.skadnetwork$/.test(id)));
+  const { production } = require('../eas.json').build;
+  const prod = { ...production.env, ...production.ios.env };
+  const release = await getPlist(prod);
+  assert.equal(release.GADApplicationIdentifier, prod.EXPO_PUBLIC_ADMOB_IOS_APP_ID);
+  assert.throws(() => loadConfig({ ...prod, EXPO_PUBLIC_ADMOB_IOS_BANNER_ID: '' }), /production AdMob iOS/);
+  assert.throws(() => loadConfig({ ...prod, EXPO_PUBLIC_ADMOB_IOS_APP_ID: plist.GADApplicationIdentifier }), /production AdMob App ID/);
 });
 
-test('app.config.js, package.json, and eas.json maintain iOS release readiness without AdMob or iPad', () => {
+test('app.config.js, package.json, and eas.json maintain iPhone release readiness with AdMob', () => {
   const appConfigSource = fs.readFileSync(path.resolve(__dirname, '../app.config.js'), 'utf8');
   const pkg = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../package.json'), 'utf8'));
   const eas = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../eas.json'), 'utf8'));
 
   assert.equal(pkg.scripts['eas-build-pre-install'], 'node scripts/eas-build-pre-install.cjs');
-  assert.match(appConfigSource, /const iosAdsEnabled = false;/);
+  assert.match(appConfigSource, /"RNGoogleMobileAds"/);
   assert.match(appConfigSource, /supportsTablet:\s*false/);
   assert.doesNotMatch(appConfigSource, /UISupportedInterfaceOrientations~ipad/);
   assert.doesNotMatch(appConfigSource, /UIRequiresFullScreen/);
@@ -185,10 +219,30 @@ test('app.config.js, package.json, and eas.json maintain iOS release readiness w
   assert.equal(eas.build.testflight.distribution, 'store');
   assert.equal(eas.build.testflight.ios.buildConfiguration, 'Release');
   assert.equal(eas.build.testflight.ios.env.USE_FRAMEWORKS, 'static');
-  assert.equal(eas.build.testflight.env.EXPO_PUBLIC_FORCE_TEST_ADS, 'false');
+  assert.equal(eas.build.testflight.env.EXPO_PUBLIC_FORCE_TEST_ADS, 'true');
+  assert.equal(eas.build.testflight.env.EXPO_PUBLIC_SCHEDULE_RECOGNITION, 'true');
+  assert.equal(eas.build.testflight.env.EXPO_PUBLIC_TASK_ASSISTANT, 'true');
   assert.equal(eas.build.preview.environment, 'preview');
   assert.equal(eas.build.production.environment, 'production');
   assert.equal(eas.build.production.ios.env.USE_FRAMEWORKS, 'static');
   assert.equal(eas.build.production.android.env.GOOGLE_SERVICES_FILE, './google-services.json');
   assert.equal(eas.build.production.env.EXPO_PUBLIC_FORCE_TEST_ADS, 'false');
+});
+
+test('prebuild enables in-app purchases only on the app without replacing other iOS capabilities', async () => {
+  const config = require('../plugins/withIosAppStoreCompliance')({});
+  const capabilities = { 'com.apple.Push': { enabled: 1 } };
+  const attributes = { TargetAttributes: { APP: { SystemCapabilities: capabilities } } };
+  const project = {
+    getFirstProject: () => ({ firstProject: { attributes } }),
+    pbxNativeTargetSection: () => ({
+      APP: { productType: '"com.apple.product-type.application"' },
+      WIDGET: { productType: '"com.apple.product-type.app-extension"' },
+    }),
+    addTargetAttribute: (name, value, target) => { attributes.TargetAttributes[target.uuid][name] = value; },
+  };
+  for (let i = 0; i < 2; i++) await config.mods.ios.xcodeproj({ modResults: project, modRequest: {} });
+  assert.deepEqual(attributes.TargetAttributes.APP.SystemCapabilities,
+    { 'com.apple.Push': { enabled: 1 }, 'com.apple.InAppPurchase': { enabled: 1 } });
+  assert.equal(attributes.TargetAttributes.WIDGET, undefined);
 });

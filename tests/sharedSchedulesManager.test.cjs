@@ -40,14 +40,15 @@ const schedule = () => ({ name: 'Published copy', repeat: 1, subjects: [{ id: 'm
 const share = (overrides = {}) => ({ id: 'SHARED123', ownerId: 'owner', scheduleName: 'University', isActive: true,
   createdAt: Date.now() - 60000, expiresAt: Date.now() + 3600000, scheduleData: schedule(), ...overrides });
 
-function serviceHarness() {
+function serviceHarness(liveShares = []) {
   let value = share(), documents = [];
   const reads = [];
   const service = load('src/services/shareService.js', {
     '../config/firebase': { db: {} }, 'expo-crypto': {}, '@react-native-async-storage/async-storage': {},
     'firebase/firestore': { doc: (_db, ...parts) => parts.join('/'),
       getDocFromServer: async ref => { reads.push(ref); return { exists: () => value !== null, data: () => value }; },
-      collection: () => ({}), query: () => ({}), where: () => ({}), getDocs: async () => ({ docs: documents }),
+      collection: (...parts) => parts.at(-1), query: source => source, where: () => ({}),
+      getDocs: async source => ({ docs: source === 'liveShares' ? liveShares : documents }),
     },
   });
   return { service, reads, set: next => { value = next; }, docs: next => { documents = next; } };
@@ -72,6 +73,16 @@ test('owner previews include expired snapshots but never another account data or
   const reads = env.reads.length;
   await assert.rejects(env.service.getOwnedSharedSchedule(null, 'SHARED123'), /auth_required/);
   assert.equal(env.reads.length, reads);
+});
+
+test('live codes stay active alongside expiring copies and point back to the source', async () => {
+  const code = 'LIVE' + 'D'.repeat(28);
+  const env = serviceHarness([{ id: 'group', data: () => ({ code, createdAt: 3000, allowTasks: true }) }]);
+  env.docs([{ id: 'COPY123', data: () => share({ createdAt: 2000 }) }]);
+  const list = await env.service.getUserSharedSchedules('owner');
+  assert.deepEqual(list.map(item => item.id), [code, 'COPY123']);
+  assert.equal(list[0].scheduleId, 'group');
+  assert.equal(env.service.getSharedScheduleStatus(list[0]), 'active');
 });
 
 test('share lists use document IDs and sort numeric and Firestore timestamps consistently', async () => {
@@ -460,4 +471,105 @@ test('concurrent and split mounts share one list fetch and deleting updates the 
   const refreshButton = managerTree.root.findAllByType('Button').find(node => node.props.accessibilityLabel === 'share.manager_refresh');
   await act(async () => refreshButton.props.onPress());
   assert.equal(listRequests.length, 2);
+});
+
+function membersHarness(code, { confirmed = () => false } = {}) {
+  const operations = [];
+  const env = { operations, deliver: null };
+  const Row = props => React.createElement('Row', props, props.rightContent);
+  env.Row = Row;
+  env.Members = load('src/components/schedule/LiveScheduleMembers.jsx', {
+    'react-native': { View: 'View', Text: 'Text', StyleSheet: { create: value => value } },
+    'phosphor-react-native': { Check: 'Check', Prohibit: 'Prohibit', UserMinus: 'UserMinus', X: 'X' },
+    '../../context/AppDialogContext': { useAppDialog: () => ({ confirm: async () => confirmed() }) },
+    '../ui/AppButton': 'Button', '../ui/IconButton': 'IconButton', '../ui/TabSwitcher': 'Tabs', '../ui/AppSwitch': 'Switch',
+    '../ui/SettingsKit/SettingsGroup': 'Group', '../ui/SettingsKit/SettingsRow': Row, '../ui/AccountAvatar': 'Avatar',
+    './ReportPhotoButton': 'ReportPhoto',
+    '../../services/liveScheduleService': {
+      watchLiveMembers: (uid, scheduleId, key, next) => {
+        assert.deepEqual([uid, scheduleId, key], ['owner', 'group', code]);
+        env.deliver = next;
+        return () => {};
+      },
+      changeLiveSchedule: async (uid, operation) => {
+        assert.equal(uid, 'owner');
+        operations.push(operation);
+        return operation;
+      },
+    },
+  }).default;
+  return env;
+}
+
+test('owners can review requests, change approval and remove, block or unblock a follower', async t => {
+  const code = 'LIVE' + '5'.repeat(28);
+  let confirmed = false, tree;
+  const env = membersHarness(code, { confirmed: () => confirmed });
+  const { operations } = env;
+  await act(async () => { tree = create(React.createElement(env.Members, {
+    uid: 'owner', scheduleId: 'group', code, requireApproval: true, themeColors: {}, lang: 'uk',
+  })); });
+  t.after(async () => act(async () => tree.unmount()));
+  const show = status => act(async () => env.deliver([{ uid: 'reader', displayName: 'Назар', publicId: 'ABCD-2222',
+    photoURL: 'https://example.com/nazar.jpg', comment: 'Назар Коваль, КН-21', revision: status, status }]));
+  const press = label => act(async () => [...tree.root.findAllByType('Button'), ...tree.root.findAllByType('IconButton')]
+    .find(node => (node.props.tooltip || node.props.label) === label).props.onPress());
+  const rows = () => tree.root.findAllByType(env.Row);
+  const member = () => rows().find(row => row.props.label === 'Назар');
+  await show('pending');
+  assert.deepEqual([member().props.value, member().props.desc], ['ABCD-2222', '«Назар Коваль, КН-21»']);
+  assert.equal(member().props.leading.props.photoURL, 'https://example.com/nazar.jpg');
+  assert.equal(tree.root.findByType('ReportPhoto').props.photoURL, 'https://example.com/nazar.jpg');
+  assert.equal(rows()[0].props.disabled, true);
+  await act(async () => rows()[1].props.onPress());
+  assert.equal(operations[0].requireApproval, false);
+  assert.equal(operations[0].requireSignIn, true);
+  assert.equal(rows()[1].props.accessibilityState.checked, false);
+  await press('Відхилити запит');
+  await press('Схвалити');
+  await show('active');
+  assert.equal(member().props.desc, '«Назар Коваль, КН-21»');
+  await press('Відписати');
+  await press('Заблокувати');
+  assert.equal(operations.length, 3);
+  confirmed = true;
+  await press('Відписати');
+  await press('Заблокувати');
+  await show('blocked');
+  await act(async () => tree.root.findByType('Tabs').props.onTabPress('blocked'));
+  await press('Розблокувати');
+  assert.deepEqual(operations.map(op => op.action), ['policy', 'decline', 'approve', 'remove', 'block', 'unblock']);
+  assert.deepEqual(operations[4], { code, scheduleId: 'group', action: 'block', memberId: 'reader', revision: 'active' });
+});
+
+test('owners see people sorted into tabs and can approve every request at once', async t => {
+  const code = 'LIVE' + '6'.repeat(28);
+  let tree;
+  const env = membersHarness(code);
+  await act(async () => { tree = create(React.createElement(env.Members, {
+    uid: 'owner', scheduleId: 'group', code, requireApproval: true, themeColors: {}, lang: 'uk',
+  })); });
+  t.after(async () => act(async () => tree.unmount()));
+  const person = (uid, status) => ({ uid, publicId: uid.toUpperCase(), revision: uid, status });
+  await act(async () => env.deliver([person('a', 'pending'), person('b', 'pending'), person('c', 'active'),
+    person('d', 'declined'), person('e', 'blocked')]));
+  const tabs = () => tree.root.findByType('Tabs');
+  const labels = () => tree.root.findAllByType(env.Row).map(row => row.props.label).filter(label => /^[A-E]$/.test(label));
+  assert.deepEqual(tabs().props.tabs.map(tab => [tab.id, tab.count]), [['pending', 2], ['active', 1], ['blocked', 1]]);
+  assert.equal(tabs().props.activeTab, 'pending');
+  assert.deepEqual(labels(), ['A', 'B', 'D']);
+  await act(async () => tabs().props.onTabPress('blocked'));
+  assert.deepEqual(labels(), ['E']);
+  await act(async () => tabs().props.onTabPress('pending'));
+  const approveAll = tree.root.findAllByType('Group').map(group => group.props.headerRight).find(Boolean);
+  assert.equal(approveAll.props.label, 'Схвалити всі');
+  await act(async () => approveAll.props.onPress());
+  assert.deepEqual(env.operations.map(op => [op.action, op.memberId, op.revision]), [['approve', 'a', 'a'], ['approve', 'b', 'b']]);
+  // Once the last blocked account is gone its tab disappears and the list falls back to a remaining one.
+  await act(async () => tabs().props.onTabPress('blocked'));
+  await act(async () => env.deliver([person('c', 'active')]));
+  assert.equal(tree.root.findAllByType('Tabs').length, 1);
+  assert.deepEqual(tabs().props.tabs.map(tab => tab.id), ['pending', 'active']);
+  assert.equal(tabs().props.activeTab, 'active');
+  assert.deepEqual(labels(), ['C']);
 });

@@ -1,11 +1,5 @@
 import SwiftUI
 
-extension WidgetSchedule.Lesson {
-    var startLabel: String { String(format: "%02d:%02d", start / 60, start % 60) }
-    var endLabel: String { String(format: "%02d:%02d", end / 60, end % 60) }
-    var timeRange: String { startLabel + "–" + endLabel }
-}
-
 private struct LinearRGB {
     let red, green, blue: Double
 
@@ -50,7 +44,7 @@ extension ScheduledClass {
 
     func wash(in scheme: ColorScheme) -> LinearGradient {
         let color = LinearRGB(hex: paintStops[0].color).color()
-        return LinearGradient(colors: [color.opacity(scheme == .dark ? 0.14 : 0.08), .clear],
+        return LinearGradient(colors: [color.opacity(scheme == .dark ? 0.10 : 0.08), .clear],
                               startPoint: .topLeading, endPoint: .bottom)
     }
 
@@ -74,7 +68,10 @@ struct LessonFill: View {
     private let radians: CGFloat
 
     init(_ item: ScheduledClass) {
-        let source = item.paintStops
+        self.init(source: item.paintStops, radial: item.gradient?.radial == true, angle: item.gradient?.angle ?? 0)
+    }
+
+    init(source: [WidgetSchedule.LessonGradient.Stop], radial: Bool, angle: Double) {
         let colors = source.map { LinearRGB(hex: $0.color) }
         // Reserve dark ink for uniformly light backgrounds, including pastels.
         let lightBackground = colors.allSatisfy { $0.luminance >= 0.30 }
@@ -83,8 +80,8 @@ struct LessonFill: View {
             Gradient.Stop(color: lightBackground ? rgb.color() : rgb.behindWhiteText,
                           location: CGFloat(stop.position))
         }
-        radial = item.gradient?.radial == true
-        radians = CGFloat(item.gradient?.angle ?? 0) * .pi / 180
+        self.radial = radial
+        radians = CGFloat(angle) * .pi / 180
     }
 
     var body: some View {

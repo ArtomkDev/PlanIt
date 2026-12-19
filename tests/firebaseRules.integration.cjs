@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict');
+const { createHash } = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test, before, beforeEach, after } = require('node:test');
@@ -15,6 +16,12 @@ const context = (uid = 'owner', verified = true, authAge = 0) => environment.aut
 const scheduleRef = db => doc(db, 'users/owner/schedules/schedule');
 const schedule = (version = 1) => ({ name: 'Private timetable', version, lastModified: Date.now(), subjects: [], schedule: [] });
 
+const grantUpload = (location, size, until = Date.now() + 60000) => environment.withSecurityRulesDisabled(admin =>
+  setDoc(doc(admin.firestore(), 'account_security/owner'), {
+    minAuthTime: 0,
+    uploads: { [createHash('sha256').update(location).digest('hex').toUpperCase()]: { size, until } },
+  }, { merge: true }));
+
 before(async () => {
   assert.ok(process.env.FIRESTORE_EMULATOR_HOST && process.env.FIREBASE_STORAGE_EMULATOR_HOST, 'Run npm run test:rules to start isolated emulators.');
   environment = await initializeTestEnvironment({
@@ -25,6 +32,74 @@ before(async () => {
 });
 beforeEach(async () => { await environment.clearFirestore(); await environment.clearStorage(); });
 after(async () => { await environment?.cleanup(); });
+
+test('recognition quotas, account rights and ID mappings are server-only for guests and signed-in users', async () => {
+  const paths = ['_internalTaskAssistant/settings', '_internalTaskAssistant/budget',
+    '_internalTaskAssistant/usage-2026-12-16', '_internalAdministration/billingCursor', '_internalRecognition/settings', '_internalRecognition/budget', '_internalRecognition/receipt',
+    '_internalAccounts/owner', '_internalPublicIds/ABCD-2345', '_internalAdministration/owner', '_internalAvatars/owner'];
+  await environment.withSecurityRulesDisabled(async admin => {
+    for (const location of paths) await setDoc(doc(admin.firestore(), location), { enabled: true });
+  });
+  for (const client of [context(), context('other'), context('owner', false), environment.unauthenticatedContext()]) {
+    const db = client.firestore();
+    for (const name of ['_internalTaskAssistant', '_internalRecognition', '_internalAccounts', '_internalPublicIds', '_internalAdministration',
+      '_internalAvatars', 'account_profiles']) {
+      await assertFails(getDocs(collection(db, name)));
+    }
+    for (const location of paths) {
+      const record = doc(db, location);
+      await assertFails(getDoc(record));
+      await assertFails(setDoc(record, { enabled: false, count: 0 }));
+      await assertFails(deleteDoc(record));
+    }
+    await assertFails(setDoc(doc(db, '_internalRecognition/new'), { completed: true }));
+    await assertFails(setDoc(doc(db, '_internalAccounts/new'), { entitlements: { unlimitedRecognition: true } }));
+    await assertFails(setDoc(doc(db, '_internalPublicIds/AAAA-2222'), { uid: 'owner' }));
+    await assertFails(setDoc(doc(db, '_internalAdministration/new'), { uid: 'owner', stage: 'active' }));
+    await assertFails(setDoc(doc(db, '_internalAdministration/owner/keys/new'), { enabled: true }));
+  }
+});
+
+test('only the server can establish an owner binding or change the session cutoff', async () => {
+  const db = context().firestore();
+  const binding = doc(db, '_internalAdministration/owner');
+  const security = doc(db, 'account_security/owner');
+  await assertFails(setDoc(binding, { uid: 'owner', stage: 'active' }));
+  await assertFails(setDoc(security, { minAuthTime: 0 }));
+  await environment.withSecurityRulesDisabled(async admin => {
+    await setDoc(doc(admin.firestore(), binding.path), { uid: 'owner', stage: 'active' });
+    await setDoc(doc(admin.firestore(), security.path), { minAuthTime: 1 });
+  });
+  await assertFails(updateDoc(binding, { key: { id: 'replacement' } }));
+  await assertFails(updateDoc(security, { minAuthTime: 0 }));
+  await assertFails(updateDoc(security, { accessRevision: 1, premiumUntil: 'lifetime' }));
+  await assertFails(deleteDoc(security));
+  await assertFails(getDoc(doc(context('other').firestore(), security.path)));
+});
+
+test('a cloud restriction blocks new content and uploads but preserves export and user-initiated deletion', async () => {
+  const user = context();
+  const db = user.firestore();
+  const security = 'account_security/owner';
+  const file = ref(user.storage(), 'users/owner/attachments/file/restriction.pdf');
+  const upload = () => uploadBytes(file, Uint8Array.of(1), { contentType: 'application/pdf' });
+  const restrict = restrictedUntil => environment.withSecurityRulesDisabled(admin =>
+    setDoc(doc(admin.firestore(), security), { minAuthTime: 0, restrictedUntil }, { merge: true }));
+  await grantUpload(file.fullPath, 1);
+  await setDoc(scheduleRef(db), schedule());
+  await restrict(Date.now() + 60000);
+  await assertFails(updateDoc(doc(db, security), { restrictedUntil: 0 }));
+  await assertFails(updateDoc(scheduleRef(db), { version: 2 }));
+  await assertFails(setDoc(doc(db, 'users/owner/schedules/new'), schedule()));
+  await assertFails(upload());
+  await assertSucceeds(getDoc(scheduleRef(db)));
+  await restrict(Date.now() - 1000);
+  await assertSucceeds(updateDoc(scheduleRef(db), { version: 2 }));
+  await assertSucceeds(upload());
+  await restrict(Date.now() + 60000);
+  await assertSucceeds(getBytes(file));
+  await assertSucceeds(setDoc(doc(db, 'deleted_accounts/owner'), { requestedAt: serverTimestamp(), serverManaged: true }));
+});
 
 test('only the verified owner can read and write private schedules', async () => {
   const owner = context().firestore();
@@ -60,9 +135,24 @@ test('widget push metadata stays private and cannot revive a revoked installatio
     lastIpAddress: '192.0.2.1', lastIpUpdatedAt: now, lastLoginNotificationAt: now,
   };
   await assertSucceeds(setDoc(doc(db, location), registration));
+  const scheduleSync = { scheduleId: 'schedule', version: 1, settingsVersion: 3, lessons: true, live: false, summary: true };
+  await assertSucceeds(updateDoc(doc(db, location), { scheduleSync }));
+  await assertSucceeds(updateDoc(doc(db, location), { scheduleSync: { ...scheduleSync, tasks: true } }));
+  await assertSucceeds(updateDoc(doc(db, location), { scheduleSync: {
+    ...scheduleSync, versions: { schedule: 1, another: 3 }, allSchedules: false,
+  } }));
+  for (const invalid of [{ scheduleId: 'other/path' }, { version: -1 }, { versions: {} }, { allSchedules: true },
+    { versions: [], allSchedules: true }, { summary: 'true' }, { tasks: 'true' }, { extra: 'data' }]) {
+    await assertFails(updateDoc(doc(db, location), { scheduleSync: { ...scheduleSync, ...invalid } }));
+  }
+  await assertSucceeds(updateDoc(doc(db, location), { scheduleSync: null }));
+  const pending = doc(db, 'users/owner/_internalScheduleSync/pending');
+  await assertFails(setDoc(pending, { changes: [] }));
+  await assertFails(getDoc(pending));
   const other = context('other').firestore();
   await assertFails(getDoc(doc(other, location)));
   await assertFails(updateDoc(doc(other, location), { widgetPushToken: 'stolen' }));
+  await assertFails(updateDoc(doc(other, location), { scheduleSync }));
   await assertFails(updateDoc(doc(db, location), { widgetPushToken: 'x'.repeat(4097) }));
   await assertFails(updateDoc(doc(db, location), { lastSyncTime: now }));
   await assertSucceeds(updateDoc(doc(db, location), { lastSyncTime: serverTimestamp() }));
@@ -86,6 +176,7 @@ test('file metadata and deferred deletion intent commit together and reject stal
   const owner = context();
   const settings = doc(owner.firestore(), 'users/owner/global/settings');
   const storagePath = 'users/owner/attachments/file/generation/document.pdf';
+  await grantUpload(storagePath, 1);
   await assertSucceeds(uploadBytes(ref(owner.storage(), storagePath), new Uint8Array([1]), { contentType: 'application/pdf' }));
   await setDoc(settings, { version: 1, lastModified: 1, fileLibrary: [{ id: 'file', storagePath }] });
   await assertSucceeds(updateDoc(settings, {
@@ -128,7 +219,8 @@ test('account deletion blocks new writes while allowing the owner to complete cl
   const owner = context();
   const db = owner.firestore();
   await setDoc(scheduleRef(db), schedule());
-  const file = ref(owner.storage(), 'users/owner/attachments/file/document.pdf');
+  const file = ref(owner.storage(), 'users/owner/attachments/file/deletion.pdf');
+  await grantUpload(file.fullPath, 3);
   await uploadBytes(file, new Uint8Array([1, 2, 3]), { contentType: 'application/pdf' });
   await assertSucceeds(setDoc(doc(db, 'deleted_accounts/owner'), { requestedAt: serverTimestamp() }));
   await assertFails(setDoc(scheduleRef(db), schedule(2)));
@@ -147,8 +239,9 @@ test('a stale authentication session cannot start irreversible account deletion'
 test('the account session cutoff applies to Firestore and Storage without blocking a fresh sign-in', async () => {
   const previous = context('owner', true, 600);
   const fresh = context();
-  const location = 'users/owner/attachments/file/document.pdf';
+  const location = 'users/owner/attachments/file/cutoff.pdf';
   await setDoc(scheduleRef(fresh.firestore()), schedule());
+  await grantUpload(location, 1);
   await uploadBytes(ref(fresh.storage(), location), Uint8Array.of(1), { contentType: 'application/pdf' });
   await environment.withSecurityRulesDisabled(async admin => {
     await setDoc(doc(admin.firestore(), 'account_security/owner'), { minAuthTime: Math.floor(Date.now() / 1000) - 60 });
@@ -170,8 +263,9 @@ test('the account session cutoff applies to Firestore and Storage without blocki
 test('restored sessions need the original sign-in time for private data and cannot authorize deletion', async () => {
   const now = Math.floor(Date.now() / 1000);
   const owner = context();
-  const location = 'users/owner/attachments/file/document.pdf';
+  const location = 'users/owner/attachments/file/restore.pdf';
   await setDoc(scheduleRef(owner.firestore()), schedule());
+  await grantUpload(location, 1);
   await uploadBytes(ref(owner.storage(), location), Uint8Array.of(1), {
     contentType: 'application/pdf', cacheControl: 'private, no-store',
   });
@@ -210,8 +304,9 @@ test('active schedules are kept until a trusted deletion retention clock has ela
 test('server-managed deletion closes account access while the worker cleans up', async () => {
   const owner = context();
   const db = owner.firestore();
-  const file = ref(owner.storage(), 'users/owner/attachments/file/document.pdf');
+  const file = ref(owner.storage(), 'users/owner/attachments/file/server-managed.pdf');
   await setDoc(scheduleRef(db), schedule());
+  await grantUpload(file.fullPath, 1);
   await uploadBytes(file, Uint8Array.of(1), { contentType: 'application/pdf' });
   const marker = doc(db, 'deleted_accounts/owner');
   await assertSucceeds(setDoc(marker, { requestedAt: serverTimestamp(), serverManaged: true }));
@@ -243,9 +338,31 @@ test('a deletion receipt is accepted atomically and stays readable after sign-ou
   await assertFails(updateDoc(receipt, { accepted: false }));
 });
 
+test('each attachment upload needs an unexpired grant for exactly that path and size', async () => {
+  const owner = context().storage();
+  const location = 'users/owner/attachments/file/revision/Лекція 1.pdf';
+  const upload = (path = location, size = 2) => uploadBytes(ref(owner, path), new Uint8Array(size), { contentType: 'application/pdf' });
+  await assertFails(upload());
+  await grantUpload(location, 2, Date.now() - 1000);
+  await assertFails(upload());
+  await grantUpload(location, 2);
+  await assertFails(upload(location + '.pdf'));
+  await assertFails(upload(location, 3));
+  await assertFails(upload(location, 1));
+  await assertSucceeds(upload());
+  await assertFails(upload());
+  await grantUpload(location, 2, Date.now() - 1000);
+  await assertSucceeds(getBytes(ref(owner, location)));
+  await assertSucceeds(deleteObject(ref(owner, location)));
+});
+
 test('attachment bytes are private and unsupported uploads are rejected', async () => {
   const owner = context().storage();
   const location = 'users/owner/attachments/file/document.pdf';
+  await grantUpload(location, 3);
+  await grantUpload('users/owner/attachments/file/program.exe', 1);
+  await grantUpload('users/owner/attachments/file/page.html', 1);
+  await grantUpload('users/owner/attachments/file/empty.pdf', 0);
   await assertSucceeds(uploadBytes(ref(owner, location), new Uint8Array([1, 2, 3]), { contentType: 'application/pdf' }));
   await assertSucceeds(getBytes(ref(owner, location)));
   for (const other of [context('other').storage(), environment.unauthenticatedContext().storage()]) {
@@ -322,6 +439,14 @@ test('new shares require a long code and an atomic public projection without own
   exposedOwnerBatch.set(doc(owner, publicPath), { ...publicShare, ownerId: privateShare.ownerId });
   await assertFails(exposedOwnerBatch.commit());
 
+  await environment.withSecurityRulesDisabled(admin =>
+    setDoc(doc(admin.firestore(), 'account_security/owner'), { minAuthTime: 0, restrictedUntil: Date.now() + 60000 }));
+  const restricted = writeBatch(owner);
+  restricted.set(doc(owner, privatePath), { ...privateShare, publicProjection: true });
+  restricted.set(doc(owner, publicPath), publicShare);
+  await assertFails(restricted.commit());
+  await environment.withSecurityRulesDisabled(admin => deleteDoc(doc(admin.firestore(), 'account_security/owner')));
+
   const batch = writeBatch(owner);
   batch.set(doc(owner, privatePath), { ...privateShare, publicProjection: true });
   batch.set(doc(owner, publicPath), publicShare);
@@ -332,4 +457,591 @@ test('new shares require a long code and an atomic public projection without own
   await assertSucceeds(deleteDoc(doc(owner, privatePath)));
   await assertFails(getDoc(doc(anonymous, publicPath)));
   await assertFails(setDoc(doc(owner, privatePath), { ...privateShare, publicProjection: true }));
+});
+
+test('a share can show the name and photo its owner chose, and nothing else about the owner', async () => {
+  const owner = context().firestore();
+  const anonymous = environment.unauthenticatedContext().firestore();
+  const code = 'A'.repeat(26);
+  const author = { name: 'Olena', photoURL: 'https://firebasestorage.googleapis.com/v0/b/demo/o/a.jpg?alt=media&token=t' };
+  const publicShare = {
+    id: code, scheduleName: 'Public schedule',
+    scheduleData: { name: 'Public schedule', repeat: 1, duration: 45, start_time: '08:00', subjects: [], schedule: [] },
+    expiresAt: Timestamp.fromMillis(Date.now() + 86400000), isActive: true,
+  };
+  const privateShare = { ...publicShare, ownerId: 'owner', ownerName: 'Olena', createdAt: Date.now(), publicProjection: true };
+  const write = (privateData, publicData) => {
+    const batch = writeBatch(owner);
+    batch.set(doc(owner, `shared_schedules/${code}`), privateData);
+    batch.set(doc(owner, `public_shared_schedules/${code}`), publicData);
+    return batch.commit();
+  };
+  // Before moderation publishes the photo, the owner cannot attach it.
+  await assertFails(write({ ...privateShare, author }, { ...publicShare, author }));
+  await environment.withSecurityRulesDisabled(admin =>
+    setDoc(doc(admin.firestore(), 'account_profiles/owner'), { photoURL: author.photoURL }));
+  assert.equal((await assertSucceeds(getDoc(doc(owner, 'account_profiles/owner')))).data().photoURL, author.photoURL);
+  await assertFails(getDoc(doc(context('other').firestore(), 'account_profiles/owner')));
+  await assertFails(setDoc(doc(owner, 'account_profiles/owner'), { photoURL: 'https://example.com/a.jpg' }));
+  for (const invalid of [{ name: '' }, { name: 'Olena', photoURL: 'https://example.com/a.jpg' }, { name: 'Olena', uid: 'owner' }]) {
+    await assertFails(write({ ...privateShare, author: invalid }, { ...publicShare, author: invalid }));
+  }
+  await assertFails(write({ ...privateShare, author }, { ...publicShare, author: { ...author, name: 'Someone else' } }));
+  await assertFails(write(privateShare, { ...publicShare, author }));
+  await assertSucceeds(write({ ...privateShare, author }, { ...publicShare, author }));
+  assert.deepEqual((await assertSucceeds(getDoc(doc(anonymous, `public_shared_schedules/${code}`)))).data().author, author);
+});
+
+const serverRequire = require('node:module').createRequire(path.resolve(__dirname, '../functions/package.json'));
+
+test('only one concurrent Free plan is granted and its receipt survives reinstall and conflicting settings writes', async t => {
+  const { initializeApp, deleteApp } = serverRequire('firebase-admin/app');
+  const { getFirestore } = serverRequire('firebase-admin/firestore');
+  const { claimWeeklyPlan } = await import('../functions/src/premium.js');
+  const { getOrCreateAccountAccess } = await import('../functions/src/accountAccess.js');
+  const app = initializeApp({ projectId: 'demo-planit-release' }, 'plan-test');
+  t.after(() => deleteApp(app));
+  const db = getFirestore(app);
+  const uid = 'owner';
+  const claim = id => claimWeeklyPlan(db, uid, id);
+  const ids = ['device-one', 'device-two'];
+  const grants = await Promise.all(ids.map(claim));
+  assert.equal(grants.filter(result => result.claimed).length, 1);
+  const winner = ids[grants.findIndex(result => result.claimed)];
+  assert.deepEqual(await claim(winner), { claimed: true });
+  const first = context().firestore();
+  await setDoc(doc(first, 'users/owner/global/settings'), { version: 1, lastModified: 1, weeklyPlan: { usedFreePlan: false } });
+  await assertFails(updateDoc(doc(first, '_internalAccounts/owner'), { freePlanId: deleteField() }));
+  assert.deepEqual(await claim('another'), { claimed: false });
+  assert.equal((await getOrCreateAccountAccess(db, uid)).freePlanId, winner);
+  assert.deepEqual(await claimWeeklyPlan(db, 'other', 'another'), { claimed: true });
+});
+
+test('two devices share study data and a fresh sign-in retains it after a refund', async t => {
+  const { initializeApp, deleteApp } = serverRequire('firebase-admin/app');
+  const { getFirestore } = serverRequire('firebase-admin/firestore');
+  const { getOrCreateAccountAccess, accountRef } = await import('../functions/src/accountAccess.js');
+  const { prepareBilling, syncSubscription } = await import('../functions/src/premium.js');
+  const app = initializeApp({ projectId: 'demo-planit-release' }, 'refund-test');
+  t.after(() => deleteApp(app));
+  const db = getFirestore(app);
+  const access = () => getOrCreateAccountAccess(db, 'owner');
+  const { publicId } = await access();
+  const billingId = await prepareBilling(db, 'owner');
+  const now = Date.now();
+  const expires = now + 86400000;
+  const sync = refunded => syncSubscription(db, accountRef(db, 'owner'), billingId, {
+    allowSandbox: true, apiKey: 'emulated', nativeProducts: { app_store: ['monthly'] },
+    fetcher: async () => Response.json({
+      request_date_ms: now + Number(refunded),
+      subscriber: {
+        entitlements: { premium: { product_identifier: 'monthly', expires_date: new Date(expires).toISOString() } },
+        subscriptions: { monthly: { store: 'app_store', is_sandbox: true, refunded_at: refunded ? new Date().toISOString() : null } },
+      },
+    }),
+  });
+  assert.equal(await sync(false), true);
+  assert.equal((await access()).premiumUntil, expires);
+  const first = context().firestore();
+  const second = context().firestore();
+  const revision = async () => (await getDoc(doc(first, 'account_security/owner'))).data().accessRevision;
+  assert.equal(await revision(), 1);
+  await assertFails(updateDoc(doc(first, '_internalAccounts/owner'), { 'entitlements.manualPremiumUntil': 'lifetime' }));
+  const settings = 'users/owner/global/settings';
+  const block = { key: JSON.stringify(['schedule', 'task']), start: now, end: now + 1800000, pinned: true };
+  const global = {
+    version: 1, lastModified: now, widgetStyle: 'ocean', appearance: { lesson: 'framed', task: 'plain' },
+    weeklyPlan: { usedFreePlan: true, blocks: [block], copies: [{ usedFreePlan: true, blocks: [block] }] },
+    focus: { history: [{ id: 'focus', taskId: 'task', start: now - 60000, end: now, duration: 60000 }] },
+  };
+  const task = { id: 'task', text: 'Example', priority: 'high', estimatedMinutes: 30, reminderMinutes: [15, 60],
+    tags: ['project'], subtasks: [{ id: 'part', title: 'Outline', completed: true }] };
+  await setDoc(doc(first, settings), global);
+  await setDoc(scheduleRef(first), { ...schedule(), tasks: [task] });
+  assert.deepEqual((await getDoc(doc(second, settings))).data(), global);
+  await updateDoc(doc(second, settings), { version: 2, 'weeklyPlan.blocks': [{ ...block, done: true }] });
+  await assertFails(updateDoc(doc(first, settings), { version: 2, weeklyPlan: null }));
+  assert.equal(await sync(true), false);
+  assert.equal(await revision(), 2);
+  const restored = await access();
+  assert.equal(restored.publicId, publicId);
+  assert.equal(restored.premiumEnded, true);
+  assert.equal(restored.premiumUntil, undefined);
+  const fresh = context().firestore();
+  assert.deepEqual((await getDoc(doc(fresh, settings))).data(), {
+    ...global, version: 2, weeklyPlan: { ...global.weeklyPlan, blocks: [{ ...block, done: true }] },
+  });
+  assert.deepEqual((await getDoc(scheduleRef(fresh))).data().tasks, [task]);
+  await assertFails(getDoc(doc(context('other').firestore(), settings)));
+  await assertFails(getDoc(scheduleRef(context('other').firestore())));
+});
+
+test('simultaneous device reservations cannot overbook storage and expiry preserves objects', async t => {
+  const { initializeApp, deleteApp } = serverRequire('firebase-admin/app');
+  const { getFirestore } = serverRequire('firebase-admin/firestore');
+  const { getStorage } = serverRequire('firebase-admin/storage');
+  const { updateAttachmentGrant } = await import('../functions/src/attachmentQuota.js');
+  const first = context('quota-owner').storage();
+  const second = context('quota-owner').storage();
+  const app = initializeApp({ projectId: 'demo-planit-release', storageBucket: ref(first).bucket }, 'grant-test');
+  t.after(() => deleteApp(app));
+  const db = getFirestore(app);
+  const bucket = getStorage(app).bucket();
+  const MiB = 1024 * 1024;
+  const identity = { uid: 'quota-owner', email_verified: true, auth_time: Math.floor(Date.now() / 1000) };
+  const path = id => 'users/quota-owner/attachments/' + id + '/rev/notes.pdf';
+  const reserve = (id, size) => updateAttachmentGrant(db, bucket, identity, { action: 'reserve', size, path: path(id) });
+  const reservations = await Promise.all([reserve('one', 11 * MiB), reserve('two', 11 * MiB)]);
+  const index = reservations.findIndex(result => result.ok);
+  assert.notEqual(index, -1);
+  assert.equal(reservations[1 - index].error, 'storage_limit_reached');
+  const ids = ['one', 'two'];
+  const upload = (client, id) => uploadBytes(ref(client, path(id)), new Uint8Array(11 * MiB), { contentType: 'application/pdf' });
+  const account = db.doc('_internalAccounts/quota-owner');
+  await account.set({ entitlements: { subscriptionUntil: Date.now() + 60000 } });
+  assert.equal((await reserve(ids[1 - index], 11 * MiB)).ok, true);
+  await Promise.all([upload(first, 'one'), upload(second, 'two')]);
+  const listing = async () => {
+    const [files] = await bucket.getFiles({ prefix: 'users/quota-owner/attachments/', fields: 'items(name,size),nextPageToken', autoPaginate: false });
+    return files.map(item => [item.name, Number(item.size)]).sort();
+  };
+  assert.deepEqual(await listing(), ids.map(id => [path(id), 11 * MiB]));
+  await account.update({ 'entitlements.subscriptionUntil': Date.now() - 1 });
+  assert.equal((await reserve('after', 1)).error, 'storage_limit_reached');
+  assert.deepEqual((await db.doc('account_security/quota-owner').get()).data().uploads, {});
+  assert.equal((await getMetadata(ref(second, path('one')))).size, 11 * MiB);
+  assert.equal((await getMetadata(ref(first, path('two')))).size, 11 * MiB);
+  await deleteObject(ref(second, path('one')));
+  assert.deepEqual(await listing(), [[path('two'), 11 * MiB]]);
+  assert.deepEqual(await reserve('after', 9 * MiB), { ok: true });
+});
+
+test('owner metrics separate successful drafts, failed requests, reports and provider charges', async t => {
+  const { initializeApp, deleteApp } = serverRequire('firebase-admin/app');
+  const { getFirestore } = serverRequire('firebase-admin/firestore');
+  const { premiumMetrics, recordAssistantUsage } = await import('../functions/src/premiumMetrics.js');
+  const app = initializeApp({ projectId: 'demo-planit-release' }, 'metrics-test');
+  t.after(() => deleteApp(app));
+  const db = getFirestore(app);
+  const now = Date.now();
+  const day = new Date(now).toISOString().slice(0, 10);
+  const collection = db.collection('_internalTaskAssistant');
+  await db.doc('_internalAccounts/paid').set({
+    firstPurchaseAt: now - 86400000, entitlements: { subscriptionUsed: true, subscriptionUntil: now + 5000 },
+  });
+  await db.doc('_internalAdministration/billingCursor').set({
+    after: 'private-billing-id', checkedAt: now - 60000, failures: 2, checked: 19,
+  });
+  await db.doc('_internalAccounts/trial').set({ entitlements: { trialUntil: now + 5000 }, billingFailureAt: now });
+  await collection.doc('usage-' + day).set({ billedMicros: 900 });
+  await collection.doc('reported').set({ reportedAt: now, reason: 'unsafe', tier: 'free', taskCount: 1, private: 'hidden' });
+  await db.runTransaction(async tx => {
+    recordAssistantUsage(tx, collection, { now, tier: 'free', demo: true, success: true,
+      taskCount: 2, usage: { estimatedMicros: 0 } });
+    recordAssistantUsage(tx, collection, { now, tier: 'premium', demo: false, success: false, taskCount: 0, usage: null });
+  });
+  const metrics = await premiumMetrics(db, now);
+  for (const key of ['active', 'trials', 'started', 'conversions', 'recent', 'failures', 'billedDays', 'billedRequests']) {
+    assert.equal(metrics[key], 1, key);
+  }
+  assert.equal(metrics.billedMicros, 900);
+  assert.deepEqual(metrics.reconciliation, { checkedAt: now - 60000, failures: 2, checked: 19 });
+  await db.doc('_internalAccounts/paid').update({ firstPurchaseAt: now - 30 * 86400000 });
+  const older = await premiumMetrics(db, now);
+  assert.equal(older.recent, 0);
+  assert.equal(older.conversions, 1);
+  assert.equal(metrics.maxTasks, 5);
+  assert.equal(metrics.unmatchedCharges, false);
+  assert.equal(metrics.totals.estimatedMicros, 0);
+  assert.equal(metrics.totals.successes, 1);
+  assert.equal(metrics.totals.unknown, 1);
+  assert.equal(metrics.totals.tasks, 2);
+  assert.equal(metrics.reports[0].reason, 'unsafe');
+  assert.equal(JSON.stringify(metrics).includes('hidden'), false);
+  const previous = collection.doc('usage-' + new Date(now - 86400000).toISOString().slice(0, 10));
+  await previous.set({ billedMicros: 0, demo: 1 });
+  assert.equal((await premiumMetrics(db, now)).unmatchedCharges, false);
+  await previous.update({ billedMicros: 350 });
+  const inconsistent = await premiumMetrics(db, now);
+  assert.equal(inconsistent.unmatchedCharges, true);
+  assert.equal(inconsistent.billedMicros, 1250);
+  assert.equal(inconsistent.billedRequests, 1);
+});
+
+test('only one concurrent Paddle checkout is reserved and no client can read or clear the reservation', async t => {
+  const { initializeApp, deleteApp } = serverRequire('firebase-admin/app');
+  const { getFirestore } = serverRequire('firebase-admin/firestore');
+  const { getOrCreateAccountAccess } = await import('../functions/src/accountAccess.js');
+  const { closeCheckout, prepareBilling, reserveCheckout } = await import('../functions/src/premium.js');
+  const app = initializeApp({ projectId: 'demo-planit-release' }, 'web-billing-test');
+  t.after(() => deleteApp(app));
+  const db = getFirestore(app);
+  const uid = 'owner';
+  await getOrCreateAccountAccess(db, uid);
+  const billingId = await prepareBilling(db, uid);
+  const results = await Promise.all([reserveCheckout(db, uid, billingId), reserveCheckout(db, uid, billingId)]);
+  assert.equal(results.filter(result => result.pending === true).length, 1);
+  const checkout = results.find(result => result.checkoutId);
+  assert.equal(checkout.billingId, billingId);
+  const ref = doc(context().firestore(), '_internalAccounts/owner');
+  await assertFails(getDoc(ref));
+  await assertFails(updateDoc(ref, { webCheckoutId: null, webCheckoutUntil: 0 }));
+  await closeCheckout(db, uid, checkout.checkoutId);
+  assert.ok((await reserveCheckout(db, uid, billingId)).checkoutId);
+});
+
+test('live codes grant filtered reads only, fan out versions and revoke without copying schedules', async t => {
+  const { initializeApp, deleteApp } = serverRequire('firebase-admin/app');
+  const { getFirestore } = serverRequire('firebase-admin/firestore');
+  const { liveOperation, updateLiveSchedule, notifyLiveFollowers, resolveLiveReference } =
+    await import('../functions/src/liveSchedules.js');
+  const { scheduleChannels } = await import('../functions/src/scheduleSync.js');
+  const app = initializeApp({ projectId: 'demo-planit-release' });
+  t.after(() => deleteApp(app));
+  const db = getFirestore(app);
+  const owner = context().firestore();
+  const other = context('other').firestore();
+  const guest = environment.unauthenticatedContext().firestore();
+  const source = db.doc('users/owner/schedules/schedule');
+  const publish = allowTasks => liveOperation(db, 'owner', { action: 'publish', scheduleId: 'schedule', allowTasks });
+  const stop = code => liveOperation(db, 'owner', { action: 'stop', scheduleId: 'schedule', code });
+  const follow = (code, includeTasks) => liveOperation(db, 'other', { action: 'follow', code, includeTasks });
+  const read = (code, includeTasks) => liveOperation(db, 'other', { action: 'read', code, includeTasks });
+  const notify = async code => notifyLiveFollowers.run({ params: { code },
+    data: { before: { exists: true }, after: await db.doc('live_updates/' + code).get() } });
+  await setDoc(scheduleRef(owner), {
+    ...schedule(), repeat: 1, duration: 45, start_time: '08:00',
+    subjects: [{ id: 'math', name: 'Math', note: 'SECRET' }], schedule: [{ week1: ['math'] }],
+    teachers: [{ id: 'a', name: 'Taylor', phone: 'SECRET' }],
+    tasks: [{ id: 'one', text: 'Page 14', attachments: ['SECRET'], reminderMinutes: [15],
+      lessonRef: { scheduleId: 'schedule', date: '2027-01-04' } },
+    { id: 'two', text: 'SECRET', isDeleted: true }, { id: 'three', text: 'SECRET', template: true }],
+    links: [{ id: 'link', url: 'https://example.com/SECRET' }],
+  });
+  const first = await publish(false);
+  assert.deepEqual(await publish(true), first);
+  assert.match(first.code, /^LIVE[A-F0-9]{28}$/);
+  assert.equal(await liveOperation(db, null, { action: 'read', code: first.code }), null);
+  assert.equal(await liveOperation(db, null, { action: 'follow', code: first.code }), null);
+  assert.equal((await read(first.code, true)).scheduleData, undefined);
+  assert.equal((await follow(first.code, true)).includeTasks, false);
+  assert.equal((await read(first.code, true)).scheduleData.tasks, undefined);
+  assert.equal(await liveOperation(db, 'other', { action: 'stop', scheduleId: 'schedule', code: first.code }), null);
+  assert.equal(await liveOperation(db, 'owner', { action: 'follow', code: first.code }), null);
+  const preview = () => liveOperation(db, null, { action: 'preview', code: first.code, includeTasks: true });
+  assert.equal(await preview(), null);
+  const policy = requireApproval => liveOperation(db, 'owner', {
+    action: 'policy', scheduleId: 'schedule', code: first.code, requireSignIn: false, requireApproval,
+  });
+  await policy(false);
+  await assertSucceeds(getDoc(doc(guest, 'live_updates/' + first.code)));
+  const visible = await preview();
+  assert.equal(visible.scheduleData.name, 'Private timetable');
+  assert.equal(visible.scheduleData.tasks, undefined);
+  assert.equal(JSON.stringify(visible).includes('SECRET'), false);
+  assert.equal((await policy(true)).requireSignIn, true);
+  assert.equal(await preview(), null);
+  await assertFails(getDoc(doc(guest, 'live_updates/' + first.code)));
+  await stop(first.code);
+  await notify(first.code);
+  assert.equal(await read(first.code, true), null);
+  assert.equal(await follow(first.code, true), null);
+
+  const { code } = await publish(true);
+  assert.notEqual(code, first.code);
+  const signal = 'live_updates/' + code;
+  await assertFails(getDoc(doc(guest, signal)));
+  await assertFails(getDoc(doc(context('other', false).firestore(), signal)));
+  assert.deepEqual((await getDoc(doc(other, signal))).data(), { version: 1 });
+  await assertFails(getDocs(collection(guest, 'live_updates')));
+  await assertFails(setDoc(doc(other, signal), { version: 9 }));
+  await assertFails(getDoc(doc(other, '_liveCodes/' + code)));
+  await assertFails(getDoc(doc(other, 'users/owner/liveShares/schedule')));
+  await assertFails(getDoc(scheduleRef(other)));
+  await assertFails(updateDoc(scheduleRef(other), { version: 2, name: 'Changed' }));
+  const classes = await follow(code, false);
+  assert.equal((await resolveLiveReference(db, 'other', classes)).tasks, undefined);
+  const pointer = await follow(code, true);
+  assert.equal(pointer.id, classes.id);
+  assert.deepEqual(await follow(code, true), pointer);
+  const path = 'users/other/schedules/' + pointer.id;
+  const ref = doc(other, path);
+  const stored = (await getDoc(ref)).data();
+  assert.deepEqual(Object.keys(stored).sort(), ['allowTasks', 'includeTasks', 'lastModified', 'liveCode', 'sourceVersion', 'version']);
+  await assertFails(updateDoc(ref, { version: stored.version + 1, includeTasks: false }));
+  await assertFails(setDoc(ref, schedule(stored.version + 1)));
+  await assertFails(setDoc(doc(other, 'users/other/schedules/fake'), stored));
+  const displayed = await resolveLiveReference(db, 'other', pointer);
+  assert.deepEqual(displayed.tasks.map(item => item.text), ['Page 14']);
+  assert.equal(displayed.tasks[0].lessonRef.scheduleId, pointer.id);
+  assert.equal(displayed.tasks[0].reminderMinutes, undefined);
+  assert.ok(!JSON.stringify(displayed).includes('SECRET'));
+  const write = async patch => {
+    const before = await source.get();
+    await source.update(patch);
+    const after = await source.get();
+    await updateLiveSchedule.run({ params: { userId: 'owner', scheduleId: 'schedule' },
+      time: new Date().toISOString(), data: { before, after } });
+    await notify(code);
+  };
+  await write({ version: 2, name: 'New timetable' });
+  await notify(code);
+  const updated = (await getDoc(ref)).data();
+  assert.equal(updated.version, stored.version + 1);
+  assert.ok(scheduleChannels(stored, updated).includes('widget'));
+  assert.equal((await resolveLiveReference(db, 'other', { id: pointer.id, ...updated })).name, 'New timetable');
+  const mine = { id: 'mine', text: 'Mine' };
+  await assertFails(updateDoc(ref, { version: updated.version + 1, tasks: [mine], includeTasks: false }));
+  const progress = [{ id: 'one', completedAt: 1 }];
+  await assertSucceeds(updateDoc(ref, { version: updated.version + 1, tasks: [mine], completedOwnerTasks: progress }));
+  const withOwn = (await getDoc(ref)).data();
+  const shown = (await resolveLiveReference(db, 'other', { id: pointer.id, ...withOwn })).tasks;
+  assert.deepEqual(shown.map(item => [item.text, item.completed === true]), [['Page 14', true], ['Mine', false]]);
+  assert.equal((await source.get()).data().tasks[0].completed, undefined, 'the owner never sees the follower’s progress');
+  const kept = await follow(code, false);
+  assert.deepEqual([kept.tasks, kept.completedOwnerTasks], [[mine], progress], 'the server keeps the follower’s fields');
+  await liveOperation(db, 'other', { action: 'unfollow', code });
+  assert.equal((await getDoc(ref)).data().isDeleted, true);
+  assert.equal((await follow(code, false)).id, pointer.id);
+  await write({ version: 3, isDeleted: true });
+  assert.equal(await read(code, true), null);
+  assert.equal((await getDoc(ref)).data().isDeleted, true);
+  assert.equal((await getDoc(doc(other, signal))).exists(), false);
+});
+
+test('live requests, owner decisions and schedule-specific blocks protect content, copies and widgets', async t => {
+  const { initializeApp, deleteApp } = serverRequire('firebase-admin/app');
+  const { getFirestore } = serverRequire('firebase-admin/firestore');
+  const { liveOperation, resolveLiveReference, notifyLiveFollowers, updateLiveSchedule } = await import('../functions/src/liveSchedules.js');
+  const app = initializeApp({ projectId: 'demo-planit-release' });
+  t.after(() => deleteApp(app));
+  const db = getFirestore(app);
+  const owner = context().firestore();
+  const other = context('other').firestore();
+  await setDoc(scheduleRef(owner), { ...schedule(), tasks: [{ id: 'a', text: 'Private task' }] });
+  const publish = requireApproval => liveOperation(db, 'owner', {
+    action: 'publish', scheduleId: 'schedule', allowTasks: true, requireApproval,
+  });
+  let { code } = await publish(true);
+  const photoURL = 'https://firebasestorage.googleapis.com/v0/b/demo/o/avatars%2Fother%2Fa.jpg?alt=media&token=t';
+  await db.doc('account_profiles/other').set({ photoURL });
+  const request = comment => liveOperation(db, 'other', { code, action: 'follow', includeTasks: true, uid: 'owner', comment }, { name: 'Reader' });
+  const read = () => liveOperation(db, 'other', { code, action: 'read', includeTasks: true, ownerId: 'owner' });
+  const path = 'users/owner/liveShares/schedule/liveMembers';
+  const member = async () => (await getDoc(doc(owner, path, 'other'))).data();
+  const decide = async (action, uid = 'owner', revision) => liveOperation(db, uid, {
+    code, action, memberId: 'other', revision: revision || (await member()).revision,
+  });
+  const hidden = async status => {
+    const info = await read();
+    assert.equal(info.access, status);
+    assert.equal(info.scheduleData, undefined);
+    assert.equal(info.scheduleName, undefined);
+    assert.equal(JSON.stringify(info).includes('Private'), false);
+  };
+  await hidden('request');
+  assert.equal(await request('x'.repeat(301)), null);
+  assert.equal(await request({ group: 'A' }), null);
+  assert.equal(await member(), undefined);
+  const comment = 'Олена Коваль\nКН-21';
+  assert.deepEqual(await request('  ' + comment + '  '), { access: 'pending' });
+  const pending = await member();
+  assert.equal(pending.comment, comment);
+  assert.equal((await read()).comment, undefined);
+  assert.equal(pending.displayName, 'Reader');
+  assert.equal(pending.photoURL, photoURL);
+  assert.ok(pending.publicId);
+  assert.equal(pending.status, 'pending');
+  assert.equal(pending.email, undefined);
+  await request('Duplicate');
+  assert.deepEqual(await member(), pending);
+  const inbox = collection(owner, 'users/owner/notifications');
+  const notifications = await getDocs(inbox);
+  assert.equal(notifications.size, 1);
+  const notification = notifications.docs[0];
+  assert.equal(notification.id, pending.notificationId);
+  assert.equal(notification.data().type, 'schedule_access');
+  assert.equal(notification.data().publicId, pending.publicId);
+  assert.equal(notification.data().displayName, 'Reader');
+  assert.equal(notification.data().photoURL, photoURL);
+  assert.equal(notification.data().comment, comment);
+  assert.equal(notification.data().scheduleName, 'Private timetable');
+  assert.equal(notification.data().code, code);
+  await assertFails(getDoc(doc(other, notification.ref.path)));
+  await assertFails(setDoc(doc(owner, 'users/owner/notifications/fake'), notification.data()));
+  await assertFails(updateDoc(notification.ref, { displayName: 'Forged' }));
+  await assertSucceeds(updateDoc(notification.ref, { readAt: serverTimestamp() }));
+  await hidden('pending');
+  assert.equal((await getDocs(collection(other, 'users/other/schedules'))).empty, true);
+  await assertFails(getDocs(collection(other, path)));
+  await assertFails(getDoc(doc(context('owner', false).firestore(), path, 'other')));
+  await assertFails(updateDoc(doc(other, path, 'other'), { status: 'active' }));
+  await assertFails(deleteDoc(doc(owner, path, 'other')));
+  const replies = async () => (await getDocs(collection(other, 'users/other/notifications'))).docs;
+  assert.equal(await decide('approve', 'stranger'), null);
+  assert.equal((await replies()).length, 0);
+  await decide('decline');
+  const [rejected] = await replies();
+  assert.equal(rejected.data().type, 'schedule_access');
+  assert.equal(rejected.data().decision, 'declined');
+  assert.equal(rejected.data().code, code);
+  assert.equal(rejected.data().scheduleName, undefined);
+  assert.equal(rejected.data().comment, undefined);
+  await assertFails(getDoc(doc(owner, rejected.ref.path)));
+  await assertSucceeds(updateDoc(rejected.ref, { readAt: serverTimestamp() }));
+  assert.equal((await member()).comment, undefined);
+  assert.equal((await getDocs(inbox)).empty, true);
+  await hidden('declined');
+  await request('  \n ');
+  assert.equal((await member()).comment, undefined);
+  assert.equal((await getDocs(inbox)).docs[0].data().comment, undefined);
+  assert.equal(await decide('approve', 'owner', pending.revision), null);
+  assert.equal((await replies()).length, 1);
+  await decide('approve');
+  const approved = (await replies()).find(item => item.data().decision === 'approved').data();
+  assert.equal(approved.scheduleName, 'Private timetable');
+  assert.equal(approved.code, code);
+  assert.equal(approved.readAt, null);
+  assert.equal((await read()).scheduleData.tasks[0].text, 'Private task');
+  const pointer = await request();
+  assert.equal((await resolveLiveReference(db, 'other', pointer)).name, 'Private timetable');
+  assert.equal(await resolveLiveReference(db, 'stranger', pointer), null);
+  await decide('remove');
+  assert.equal((await replies()).length, 2);
+  await hidden('request');
+  assert.equal((await getDoc(doc(other, 'users/other/schedules', pointer.id))).data().isDeleted, true);
+  assert.equal(await resolveLiveReference(db, 'other', pointer), null);
+  await request();
+  await decide('approve');
+  await decide('block');
+  await hidden('blocked');
+  assert.equal(await request(), null);
+  assert.equal(await liveOperation(db, 'other', { code, action: 'unfollow' }), null);
+  assert.equal(await resolveLiveReference(db, 'other', pointer), null);
+  const oldCode = code;
+  await liveOperation(db, 'owner', { code, action: 'stop', scheduleId: 'schedule' });
+  code = (await publish(false)).code;
+  await notifyLiveFollowers.run({ params: { code: oldCode }, data: { before: { exists: true }, after: { exists: false } } });
+  await hidden('blocked');
+  assert.equal(await request(), null);
+  await decide('unblock');
+  await hidden('open');
+  assert.equal((await request()).liveCode, code);
+  await liveOperation(db, 'owner', { code, action: 'policy', requireApproval: true, scheduleId: 'schedule' });
+  await hidden('request');
+  await notifyLiveFollowers.run({ params: { code }, data: {
+    before: { exists: true }, after: await db.doc('live_updates/' + code).get(),
+  } });
+  assert.equal(await member(), undefined);
+  await request();
+  await decide('approve');
+  assert.equal((await read()).access, 'active');
+  await liveOperation(db, 'other', { code, action: 'unfollow' });
+  assert.equal(await member(), undefined);
+  await hidden('request');
+  await request();
+  await decide('approve');
+  const reset = await request();
+  const pathToPointer = 'users/other/schedules/' + reset.id;
+  const before = await db.doc(pathToPointer).get();
+  await assertSucceeds(updateDoc(doc(other, pathToPointer), { version: reset.version + 1,
+    isDeleted: true, deletedAt: Date.now(), lastModified: Date.now(), deletionCommittedAt: serverTimestamp() }));
+  const after = await db.doc(pathToPointer).get();
+  await updateLiveSchedule.run({ params: { userId: 'other', scheduleId: reset.id }, data: { before, after } });
+  assert.equal(await member(), undefined);
+  await hidden('request');
+});
+
+test('restricted copies expose only access settings until the owner approves this account', async t => {
+  const { initializeApp, deleteApp } = serverRequire('firebase-admin/app');
+  const { getFirestore } = serverRequire('firebase-admin/firestore');
+  const { liveOperation, removeCopyMembers } = await import('../functions/src/liveSchedules.js');
+  const app = initializeApp({ projectId: 'demo-planit-release' });
+  t.after(() => deleteApp(app));
+  const db = getFirestore(app);
+  const owner = context().firestore();
+  const guest = environment.unauthenticatedContext().firestore();
+  const reader = context('other').firestore();
+  const code = 'P'.repeat(26);
+  const path = 'shared_schedules/' + code;
+  const visible = 'public_shared_schedules/' + code;
+  const info = { id: code, isActive: true, expiresAt: Timestamp.fromMillis(Date.now() + 3600000),
+    requireApproval: true, requireSignIn: true };
+  const share = { ...info, publicProjection: true, ownerId: 'owner', ownerName: 'Owner', createdAt: Date.now(),
+    scheduleData: { name: 'Private timetable', repeat: 1, duration: 45, start_time: '08:00', subjects: [], schedule: [] },
+    scheduleName: 'Private timetable' };
+  const create = projection => {
+    const batch = writeBatch(owner);
+    batch.set(doc(owner, path), share);
+    batch.set(doc(owner, visible), projection);
+    return batch.commit();
+  };
+  await assertFails(create({ ...info, scheduleData: share.scheduleData }));
+  await assertSucceeds(create(info));
+  assert.deepEqual((await getDoc(doc(guest, visible))).data(), info);
+  for (const client of [guest, reader]) {
+    await assertFails(getDoc(doc(client, path)));
+    await assertFails(getDocs(collection(client, 'users/owner/codeShares/' + code + '/liveMembers')));
+    await assertFails(setDoc(doc(client, 'users/owner/codeShares/' + code + '/liveMembers/other'), { status: 'active' }));
+  }
+  const run = (uid, action, options) => liveOperation(db, uid, { action, code, ...options }, { name: 'Reader' });
+  const read = () => run('other', 'read');
+  const notifications = collection(owner, 'users/owner/notifications');
+  assert.equal(await run(null, 'preview'), null);
+  assert.equal(await run(null, 'read'), null);
+  assert.equal((await read()).access, 'request');
+  assert.equal((await read()).scheduleName, undefined);
+  assert.equal((await read()).scheduleData, undefined);
+  assert.equal(await run('other', 'policy', { requireSignIn: false, requireApproval: false }), null);
+  const comment = 'A'.repeat(300);
+  await Promise.all([run('other', 'request', { comment }), run('other', 'request', { comment })]);
+  assert.equal((await read()).access, 'pending');
+  assert.equal((await read()).comment, undefined);
+  assert.equal((await read()).scheduleData, undefined);
+  assert.equal((await getDocs(notifications)).size, 1);
+  const member = async () => (await getDoc(doc(owner, 'users/owner/codeShares/' + code + '/liveMembers/other'))).data();
+  const decision = async () => ({ memberId: 'other', revision: (await member()).revision });
+  const first = await decision();
+  const replies = async () => (await getDocs(collection(reader, 'users/other/notifications'))).docs.map(item => item.data());
+  assert.equal((await member()).comment, comment);
+  assert.equal((await getDocs(notifications)).docs[0].data().comment, comment);
+  assert.equal(await run('stranger', 'approve', first), null);
+  await run('owner', 'decline', first);
+  assert.equal((await replies())[0].decision, 'declined');
+  assert.equal((await replies())[0].scheduleName, undefined);
+  assert.equal((await read()).access, 'declined');
+  await run('other', 'request', { comment: 'New group' });
+  assert.equal((await member()).comment, 'New group');
+  assert.equal(await run('owner', 'approve', first), null);
+  await run('owner', 'approve', await decision());
+  const responses = await replies();
+  assert.equal(responses.length, 2);
+  const approved = responses.find(item => item.decision === 'approved');
+  assert.equal(approved.code, code);
+  assert.equal(approved.scheduleName, share.scheduleName);
+  assert.equal(approved.expiresAt.toMillis(), info.expiresAt.toMillis());
+  assert.equal(approved.comment, undefined);
+  assert.equal((await member()).comment, undefined);
+  assert.equal((await read()).scheduleData.name, 'Private timetable');
+  assert.equal((await run('stranger', 'read')).scheduleData, undefined);
+  assert.equal((await getDocs(notifications)).empty, true);
+  assert.equal((await getDocs(collection(reader, 'users/other/schedules'))).empty, true);
+  await run('owner', 'remove', await decision());
+  assert.equal((await read()).scheduleData, undefined);
+  await run('owner', 'policy', { requireSignIn: true, requireApproval: false });
+  assert.equal((await read()).scheduleName, 'Private timetable');
+  assert.equal((await getDoc(doc(guest, visible))).data().scheduleData, undefined);
+  await run('owner', 'policy', { requireSignIn: false, requireApproval: false });
+  assert.equal((await getDoc(doc(guest, visible))).data().scheduleName, 'Private timetable');
+  await run('owner', 'policy', { requireSignIn: false, requireApproval: true });
+  assert.equal((await getDoc(doc(guest, visible))).data().scheduleData, undefined);
+  await run('other', 'request');
+  const original = await db.doc(path).get();
+  await db.doc(path).update({ expiresAt: new Date(0) });
+  assert.equal(await read(), null);
+  assert.equal(await run('owner', 'approve', await decision()), null);
+  await db.doc(path).delete();
+  await removeCopyMembers.run({ data: original });
+  assert.equal(await member(), undefined);
+  assert.equal((await getDocs(notifications)).empty, true);
 });

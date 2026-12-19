@@ -63,7 +63,7 @@ const SHAPES = [
   { id: 'ribbon', radii: makeRadii((angle) => 0.74 + wave(angle, 2, 0.4, 1.18) * 0.22 + Math.sin(angle * 4) * 0.016), rotation: 30, sx: 1.12, sy: 0.9 },
 ];
 
-const PALETTES = [
+export const PALETTES = [
   ['#38BDF8', '#2DD4BF', '#FB7185'],
   ['#8B5CF6', '#EC4899', '#FDE047'],
   ['#A7F3D0', '#22D3EE', '#3B82F6'],

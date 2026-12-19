@@ -1,9 +1,9 @@
+import { getClassPicture } from "../config/classPictures";
+import { taskDetails } from "./taskDetails";
 import { generateId } from "./idGenerator";
 import { buildTaskLessonOptions, createLessonRefFromOccurrence, createLessonRefResolver, createTaskDateRef, getLocalISODate, getTaskAutoLinkMode, normalizeLessonRef } from './taskLessonLinking';
-import {
-  normalizeScheduleReminder,
-  normalizeSubjectReminder,
-} from "./reminderSettings";
+import { normalizeReminder } from "./reminderSettings";
+import { MAX_ONE_TIME_DAYS } from "./oneTimeClasses";
 import {
   MAX_SCHEDULE_WEEKS,
   MAX_LESSON_SLOTS,
@@ -324,7 +324,7 @@ const sanitizeSubject = (subject, options) => {
   pushIfDefined(result, "room", cleanOptionalString(subject.room, LIMITS.room));
   pushIfDefined(result, "building", cleanOptionalString(subject.building, LIMITS.building));
   pushIfDefined(result, "icon", cleanOptionalString(subject.icon, LIMITS.icon));
-  pushIfDefined(result, "reminder", normalizeSubjectReminder(subject.reminder));
+  pushIfDefined(result, "reminder", normalizeReminder(subject.reminder));
 
   if (options.shareTeachers !== false) {
     pushIfDefined(result, "teacher", cleanId(subject.teacher));
@@ -342,6 +342,7 @@ const sanitizeSubject = (subject, options) => {
 
   if (options.shareGradients !== false) {
     pushIfDefined(result, "color", cleanColor(subject.color));
+    pushIfDefined(result, "picture", getClassPicture(subject.picture, true)?.id);
     pushIfDefined(result, "typeColor", cleanOptionalString(subject.typeColor, 16));
     pushIfDefined(result, "colorGradient", cleanId(subject.colorGradient));
   }
@@ -543,7 +544,6 @@ const sanitizeScheduleCore = (input, options = {}, metadata) => {
     repeat: normalizeScheduleRepeat(input.repeat),
     ...timing,
     starting_week: cleanIsoDate(input.starting_week),
-    reminder: normalizeScheduleReminder(input.reminder),
     subjects: Array.isArray(input.subjects)
       ? input.subjects.slice(0, LIMITS.subjects).map((item) => sanitizeSubject(item, options)).filter(Boolean)
       : [],
@@ -559,6 +559,7 @@ const sanitizeScheduleCore = (input, options = {}, metadata) => {
     schedule: scheduleGrid,
   };
 
+  pushIfDefined(schedule, "reminder", normalizeReminder(input.reminder));
   pushIfDefined(schedule, "color", options.shareGradients === false ? undefined : cleanColor(input.color));
   pushIfDefined(schedule, "icon", cleanOptionalString(input.icon, LIMITS.icon));
 
@@ -624,8 +625,13 @@ export const sanitizeImportedSchedule = (input, now = Date.now()) => {
   };
   if (input.planitBackupVersion === 1) {
     imported.taskAutoLinkMode = getTaskAutoLinkMode(input);
-    imported.tasks = sanitizeBackupTasks(input.tasks, imported, now, input)
-      .map(task => ({ ...task, id: generateId() }));
+    const tasks = sanitizeBackupTasks(input.tasks, imported, now, input);
+    const newIds = tasks.map(() => generateId());
+    const byOriginalId = new Map(tasks.map((task, index) => [task.id, newIds[index]]));
+    imported.tasks = tasks.map(({ nextTaskId, ...task }, index) => ({
+      ...task, id: newIds[index],
+      ...(byOriginalId.has(nextTaskId) && nextTaskId !== task.id ? { nextTaskId: byOriginalId.get(nextTaskId) } : {}),
+    }));
   }
   return imported;
 };
@@ -684,6 +690,12 @@ const sanitizeBackupTasks = (tasks, schedule, now, source) => {
     return [{
       id: cleanId(task.id) || generateId(), text, subjectId,
       completed: task.completed === true,
+      ...taskDetails(task),
+      ...(task.completed && Number.isSafeInteger(task.completedAt) && task.completedAt > 0 && task.completedAt <= now
+        ? { completedAt: task.completedAt } : {}),
+      ...(task.completed && Number.isSafeInteger(task.completedDeadline) && task.completedDeadline > 0
+        ? { completedDeadline: task.completedDeadline } : {}),
+      ...(cleanId(task.nextTaskId) ? { nextTaskId: cleanId(task.nextTaskId) } : {}),
       createdAt: clampNumber(task.createdAt, 0, now, now),
       updatedAt: clampNumber(task.updatedAt, 0, now, now),
       links: (cleanIdArray(task.links, 20) || []).filter(id => linkIds.has(id)),
@@ -699,3 +711,45 @@ export const createScheduleBackup = (input, now = Date.now()) => {
   const schedule = { ...sanitizeScheduleCore(source), id: source.id, taskAutoLinkMode: getTaskAutoLinkMode(source) };
   return { ...schedule, planitBackupVersion: 1, tasks: sanitizeBackupTasks(source.tasks, schedule, now, source) };
 };
+
+// One-time days keep empty places, which hold the positions of the other classes that day.
+const sanitizeDateLessons = (entries, schedule, options) => {
+  if (!Array.isArray(entries)) return undefined;
+  const subjectIds = new Set(schedule.subjects.map((item) => item.id));
+  const teacherIds = new Set(schedule.teachers.map((item) => item.id));
+  return entries.slice(-MAX_ONE_TIME_DAYS).flatMap((entry) => {
+    if (!isPlainObject(entry) || !Array.isArray(entry.lessons) || cleanIsoDate(entry.date) !== entry.date) return [];
+    const lessons = entry.lessons.slice(0, LIMITS.lessonsPerWeek).map((lesson) => {
+      const next = lesson ? sanitizeLesson(lesson, options) : null;
+      if (!next) return null;
+      if (next.subjectId && !subjectIds.has(next.subjectId)) {
+        delete next.subjectId;
+        next.subjectDeleted = true;
+      }
+      if (next.teachers) next.teachers = next.teachers.filter((teacherId) => teacherIds.has(teacherId));
+      if (next.teacher && !teacherIds.has(next.teacher)) delete next.teacher;
+      return next;
+    });
+    return [{ date: entry.date, lessons }];
+  });
+};
+
+// The live endpoint returns only this projection. Never send the source document to a follower.
+export function projectLiveSchedule(source, id, includeTasks) {
+  const options = { shareLinks: false, shareNotes: false };
+  const schedule = {
+    ...sanitizeSharedSchedule(source, options),
+    id,
+  };
+  pushIfDefined(schedule, "dateLessons", sanitizeDateLessons(source.dateLessons, schedule, options));
+  delete schedule.reminder;
+  for (const subject of schedule.subjects) delete subject.reminder;
+  if (includeTasks) {
+    const tasks = (source.tasks || []).filter(task => !task?.template);
+    schedule.tasks = sanitizeBackupTasks(tasks, schedule, Date.now(), source).map(task => {
+      const { reminderMinutes, actualMinutes, ...shared } = task;
+      return shared;
+    });
+  }
+  return schedule;
+}

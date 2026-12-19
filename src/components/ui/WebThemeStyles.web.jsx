@@ -1,11 +1,13 @@
 import React, { useEffect } from 'react';
 import './WebTimePicker.css';
+import useWebAppIcon from '../../hooks/useWebAppIcon';
 import useAppTheme from '../../hooks/useAppTheme';
 import { useScheduleData } from '../../context/ScheduleProvider';
 import { cssEasing, cssTransition, WEEK_RESHAPE_MS } from '../../config/motion';
 
 export default function WebThemeStyles() {
   const { colorScheme, colors } = useAppTheme();
+  const iconUri = useWebAppIcon(colorScheme);
   const { lang } = useScheduleData();
 
   // Screen readers pick their voice and the browser its hyphenation from the page language.
@@ -22,6 +24,10 @@ export default function WebThemeStyles() {
       --planit-scrollbar-thumb-hover: ${colors.textColor2};
       --planit-hover: ${colors.hoverColor};
       --planit-focus-ring: ${colors.textColor};
+    }
+    [data-planit-app-icon] {
+      background-image: url("${iconUri}");
+      background-size: cover;
     }
     @media (hover: hover) and (pointer: fine) {
       [data-planit-hover="row"]:hover {

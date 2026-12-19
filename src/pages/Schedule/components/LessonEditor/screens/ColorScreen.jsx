@@ -1,5 +1,7 @@
 import React, { useState } from "react";
 import { View, Text, StyleSheet } from "react-native";
+import { getClassPicture } from "../../../../../config/classPictures";
+import PictureGrid from "../ui/PictureGrid";
 import ColorGrid from "../ui/ColorGrid";
 import GradientGrid from "../ui/GradientGrid";
 import TabSwitcher from "../../../../../components/ui/TabSwitcher";
@@ -7,6 +9,7 @@ import { useScheduleData } from "../../../../../context/ScheduleProvider";
 import { t } from "../../../../../utils/i18n";
 
 export default function LessonEditorSubjectColorScreen({
+  split,
   themeColors,
   currentSubject,
   gradients,
@@ -15,30 +18,33 @@ export default function LessonEditorSubjectColorScreen({
   onEditGradient,
   onAddGradient,
 }) {
-  const { lang} = useScheduleData();
+  const { lang } = useScheduleData();
 
+  const savedPicture = getClassPicture(currentSubject?.picture, true);
   const [activeTab, setActiveTab] = useState(
-    currentSubject?.typeColor === "gradient" ? "gradient" : "color"
+    savedPicture ? "picture" : currentSubject?.typeColor === "gradient" ? "gradient" : "color"
   );
 
   const handleSelectColor = (colorKey) => {
-    onSelect({ color: colorKey, typeColor: "color" });
+    onSelect({ color: colorKey, typeColor: "color", ...(currentSubject?.picture && { picture: null }) });
   };
 
   const handleSelectGradient = (gradientId) => {
-    onSelect({ colorGradient: gradientId, typeColor: "gradient" });
+    onSelect({ colorGradient: gradientId, typeColor: "gradient", ...(currentSubject?.picture && { picture: null }) });
   };
 
   const tabs = [
     { id: "color", label: t('schedule.lesson_editor.color_tab', lang) },
     { id: "gradient", label: t('schedule.lesson_editor.gradient_tab', lang) },
+    { id: "picture", label: t('schedule.lesson_editor.picture_tab', lang) },
   ];
 
   return (
     <View style={styles.container}>
-      <View style={styles.switcherWrapper}>
-        <Text style={[styles.hint, { color: themeColors.textColor2 }]}>{t("schedule.lesson_editor.appearance_hint", lang)}</Text>
+      <View style={[styles.switcherWrapper, split && styles.compactWrapper]}>
+        <Text style={[styles.hint, split && styles.compactHint, { color: themeColors.textColor2 }]}>{t("schedule.lesson_editor.appearance_hint", lang)}</Text>
         <TabSwitcher
+          size={split ? "toolbar" : "default"}
           tabs={tabs}
           activeTab={activeTab}
           onTabPress={setActiveTab}
@@ -48,11 +54,13 @@ export default function LessonEditorSubjectColorScreen({
       </View>
 
       <View style={styles.content}>
-        {activeTab === "color" ? (
+        {activeTab === "picture" ? (
+          <PictureGrid {...{ split, themeColors, currentSubject, onSelect }} />
+        ) : activeTab === "color" ? (
           <ColorGrid
             themeColors={themeColors}
             color={currentSubject?.color}
-            isColorSelected={currentSubject?.typeColor !== "gradient"}
+            isColorSelected={!savedPicture && currentSubject?.typeColor !== "gradient"}
             onSelect={handleSelectColor}
             onOpenColorPicker={(color) => onOpenColorPicker(color, handleSelectColor)}
           />
@@ -60,7 +68,7 @@ export default function LessonEditorSubjectColorScreen({
           <GradientGrid
             themeColors={themeColors}
             gradients={gradients}
-            selected={currentSubject?.typeColor === "gradient" ? currentSubject?.colorGradient : null}
+            selected={!savedPicture && currentSubject?.typeColor === "gradient" ? currentSubject?.colorGradient : null}
             onSelect={handleSelectGradient} 
             onEdit={onEditGradient}
             onAddGradient={onAddGradient}
@@ -77,6 +85,8 @@ const styles = StyleSheet.create({
     marginHorizontal: 16,
     marginTop: 20,
   },
+  compactWrapper: { marginTop: 8, marginBottom: 8 },
+  compactHint: { marginBottom: 8 },
   content: { flex: 1, paddingHorizontal: 12 },
   hint: { fontSize: 14, lineHeight: 21, marginBottom: 16 },
 });

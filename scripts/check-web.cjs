@@ -56,8 +56,12 @@ async function checkExport(origin) {
   const secrets = Object.entries(process.env).filter(([key, value]) =>
     !key.startsWith('EXPO_PUBLIC_') && /SECRET|PASSWORD|PRIVATE_KEY|TOKEN|KEYSTORE/i.test(key) && value.length >= 8,
   );
+  const associations = require('./app-associations.cjs')(FIREBASE_PRODUCTION_PROJECT_ID);
+  for (const [file, expected] of Object.entries(associations)) {
+    assert.deepEqual(readJson('dist/' + file), expected);
+  }
   for (const file of Object.keys(release.files)) {
-    assert.ok(!/(^|\/)\.|\.map$|\.(pem|key|jks|keystore)$/i.test(file), `Unexpected private or debug file: ${file}`);
+    assert.ok(Object.hasOwn(associations, file) || !/(^|\/)\.|\.map$|\.(pem|key|jks|keystore)$/i.test(file), `Unexpected private or debug file: ${file}`);
     const bytes = fs.readFileSync(path.join(output, file));
     assert.equal(digest(bytes), release.files[file], `Stale build file: ${file}`);
     const text = bytes.toString('utf8');
@@ -76,13 +80,13 @@ async function checkExport(origin) {
       assert.equal(response.status, status, `${pathname}: HTTP status`);
       return response;
     };
-    const appRoutes = ['/', '/index.html', '/auth', '/password-reset', '/password-reset/', '/settings/about', '/share/DEPLOYTEST123'];
+    const appRoutes = ['/', '/index.html', '/auth', '/password-reset', '/password-reset/', '/settings/about', '/settings/admin', '/share/DEPLOYTEST123'];
     const responses = await Promise.all(appRoutes.map(async route => [route, await get(route)]));
     const expectedCsp = policy.split(';').map(value => value.trim());
     const headerErrors = [];
     for (const [route, response] of responses) {
       const cache = response.headers.get('cache-control');
-      const expectedCache = /^\/(auth|password-reset|share)(\/|$)/.test(route) ? 'no-store' : 'no-cache';
+      const expectedCache = /^\/(auth|password-reset|settings\/admin|share)(\/|$)/.test(route) ? 'no-store' : 'no-cache';
       if (!(cache ?? '').split(',').some(value => value.trim() === expectedCache)) {
         headerErrors.push(`${route}: cache-control expected ${expectedCache}, received ${cache ?? '(missing)'}`);
       }
@@ -111,6 +115,7 @@ async function checkExport(origin) {
     }
     for (const file of Object.keys(release.files)) {
       const response = await get('/' + file);
+      if (Object.hasOwn(associations, file)) assert.match(response.headers.get('content-type'), /application\/json/);
       if (file.endsWith('.js')) assert.match(response.headers.get('content-type'), /javascript/);
       if (file.startsWith('assets/') || file.startsWith('_expo/static/')) {
         assert.match(response.headers.get('cache-control'), /immutable/);

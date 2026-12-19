@@ -642,3 +642,27 @@ test('saveLocalSchedule avoids redundant JSON.parse churn for verified writes', 
   await storage.saveLocalSchedule(makeData('second', 2), 'perf-user');
   assert.equal(parseSpy.mock.callCount(), 0);
 });
+
+test('recognition history is bounded, serialized, account-scoped and cleared with local data', async () => {
+  const memory = makeStorage();
+  const storage = loadStorageModule(memory);
+  const draft = { lessons: [{ subject: 'Physics', weeks: [1] }], slots: [] };
+  const save = id => storage.saveRecognitionResult('user', { requestId: String(id), draft, files: ['private'] });
+  await Promise.all(Array.from({ length: 13 }, (_, id) => save(id)));
+  await save(12);
+  const entries = await storage.getRecognitionHistory('user');
+  assert.equal(entries.length, 10);
+  assert.equal(entries[0].requestId, '12');
+  assert.equal(entries.at(-1).requestId, '3');
+  assert.equal(entries[0].files, undefined);
+  assert.deepEqual(await storage.getRecognitionHistory('someone-else'), []);
+  const partial = { ...draft, lessons: [{ subject: null, weeks: [] }] };
+  await storage.saveRecognitionResult(null, { requestId: 'guest', draft: partial });
+  assert.deepEqual((await storage.getRecognitionHistory(null))[0].draft, partial);
+  await storage.clearLocalSchedule('user', { throwOnError: true, preventWrites: true });
+  assert.deepEqual(await storage.getRecognitionHistory('user'), []);
+  await assert.rejects(save(14), { code: 'local-storage/account-deleted' });
+  assert.equal((await storage.getRecognitionHistory(null)).length, 1);
+  await storage.clearLocalSchedule();
+  assert.deepEqual(await storage.getRecognitionHistory(null), []);
+});

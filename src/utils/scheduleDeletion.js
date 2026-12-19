@@ -96,6 +96,12 @@ export const removeScheduleEntity = (schedule, collection, id) => {
     });
   }
 
+  if (Array.isArray(schedule.dateLessons)) {
+    next.dateLessons = schedule.dateLessons.map((entry) => (Array.isArray(entry?.lessons) ? {
+      ...entry, lessons: entry.lessons.map((lesson) => removeEntityReferencesFromLesson(lesson, collection, id)),
+    } : entry));
+  }
+
   if (Array.isArray(schedule.subjects)) {
     next.subjects = next.subjects.map((subject) => (
       removeEntityReferencesFromSubject(subject, collection, id)

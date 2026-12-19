@@ -17,12 +17,14 @@ function load(relative, mocks = {}) {
   mod.filename = filename;
   mod.paths = Module._nodeModulePaths(path.dirname(filename));
   const original = mod.require.bind(mod);
+  const modules = new Map();
   mod.require = name => {
     if (name in mocks) return mocks[name];
     if (!name.startsWith('.')) return original(name);
     const target = path.resolve(path.dirname(filename), name);
     const resolved = [target, target + '.js', target + '.jsx'].find(file => fs.existsSync(file) && fs.statSync(file).isFile());
-    return load(path.relative(root, resolved), mocks);
+    if (!modules.has(resolved)) modules.set(resolved, load(path.relative(root, resolved), mocks));
+    return modules.get(resolved);
   };
   if (!compiled.has(filename)) compiled.set(filename, babel.transformFileSync(filename).code);
   mod._compile(compiled.get(filename), filename);
@@ -38,9 +40,9 @@ const schedule = {
   links: [{ id: 'docs', name: 'Docs', url: 'https://example.com' }],
 };
 
-async function mount(t, { presentation = 'panel', task = { id: 't1', text: 'Read chapter', subjectId: 'math' }, platform = 'web', usesDialogs = false, subjects, leaveDecisions = [], ...props } = {}) {
+async function mount(t, { isPremium = false, presentation = 'panel', task = { id: 't1', text: 'Read chapter', subjectId: 'math' }, platform = 'web', usesDialogs = false, subjects, sourceSchedule = schedule, leaveDecisions = [], notificationPreferences, ...props } = {}) {
   const haptics = [];
-  const source = subjects ? { ...schedule, subjects } : schedule;
+  const source = subjects ? { ...sourceSchedule, subjects } : sourceSchedule;
   const calls = { saved: [], deleted: [], closed: [], confirms: [], choices: [], navigation: [] };
   class Value {
     constructor(value) { this.value = value; }
@@ -60,6 +62,17 @@ async function mount(t, { presentation = 'panel', task = { id: 't1', text: 'Read
     'phosphor-react-native': new Proxy({}, { get: (_target, name) => name === '__esModule' ? false : name }),
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ bottom: 20 }) },
     '@react-navigation/native': { useNavigation: () => ({ dispatch: action => calls.navigation.push(action) }), usePreventRemove() {} },
+    '../../Settings/AccountAccessContext': { useAccountAccess: () => ({ isPremium }) },
+    '../../../components/ui/AppSwitch': 'Switch',
+    '../../../components/ui/TabSwitcher': 'Tabs',
+    './FocusPanel': 'FocusPanel',
+    '../../../services/notificationService': {
+      getNotificationPermission: async () => ({ status: 'undetermined' }),
+      requestNotificationPermission: async () => {
+        calls.permissionRequested = true;
+        return { status: 'denied' };
+      },
+    },
     'expo-crypto': { randomUUID: () => 'generated' },
     '../../../components/ui/AppTextInput': 'Input',
     '../../../components/CalendarSheet/CalendarSheet': 'Calendar',
@@ -75,13 +88,14 @@ async function mount(t, { presentation = 'panel', task = { id: 't1', text: 'Read
       SheetScrollView: host('Scroll'),
     },
     '../../../components/ui/GradientBackground': host('Gradient'),
+    '../../../components/ClassPicture': { ClassPictureBackground: 'PictureBackground' },
     '../../../components/ui/IconButton': host('IconButton'),
     '../../../components/ui/SidePanel': host('SidePanel'),
     '../../../components/ui/SettingsKit/SettingsActionRow': 'ActionRow',
     '../../../components/ui/SettingsKit/SettingsGroup': host('Group'),
     '../../../components/ui/SettingsKit/SettingsRow': 'Row',
     '../../../context/ScheduleProvider': {
-      useScheduleData: () => ({ global: { theme: ['light', 'blue'], fileLibrary: [] }, schedule: source, schedules: [source], lang: 'en', user: null }),
+      useScheduleData: () => ({ premiumAppearance: isPremium, global: { theme: ['light', 'blue'], fileLibrary: [], notificationPreferences }, schedule: source, schedules: [source], lang: 'en', user: null }),
       useScheduleActions: () => ({ setGlobalDraft() {} }),
     },
     '../../../context/AppDialogContext': { useAppDialog: () => ({ confirm: async options => { calls.confirms.push(options); return true; }, choose: async options => { calls.choices.push(options); return leaveDecisions.shift() ?? null; }, alert() {} }) },
@@ -91,7 +105,6 @@ async function mount(t, { presentation = 'panel', task = { id: 't1', text: 'Read
     '../../../hooks/useReducedMotionPreference': () => false,
     '../../../services/attachmentService': {
       deleteLocalAttachmentCaches: async () => {},
-      MAX_ACCOUNT_ATTACHMENT_STORAGE_BYTES: 1,
       normalizeAttachmentDraftList: value => (Array.isArray(value) ? value : []),
       normalizeAttachmentLibrary: value => (Array.isArray(value) ? value : []),
       resolveAttachmentList: value => value,
@@ -119,6 +132,63 @@ async function mount(t, { presentation = 'panel', task = { id: 't1', text: 'Read
 
 const tr = (key, params) => i18n.t(key, 'en', params);
 const flat = style => Object.assign({}, ...[].concat(style).flat(Infinity).filter(Boolean));
+
+test('the linked class panel uses the subject picture with readable labels and respects Orbit', async t => {
+  for (const [picture, isPremium, allowed] of [['hideAndSeek', false, true], ['jellyfish', false, false], ['jellyfish', true, true]]) {
+    const { tree } = await mount(t, {
+      platform: 'ios', presentation: 'sheet', isPremium,
+      sourceSchedule: { ...schedule, schedule: [{}, {}, { week1: ['math'] }] },
+      subjects: [{ id: 'math', name: 'Math', color: '#ffffff', picture }],
+      task: { id: 't1', text: 'Read', lessonRef: { scheduleId: 's1', date: '2026-12-30',
+        subjectId: 'math', lessonIndex: 0, start: '08:30', end: '09:50' } },
+    });
+    const panel = tree.root.findByType('Gradient');
+    const backgrounds = panel.findAllByType('PictureBackground');
+    assert.equal(backgrounds.length, allowed ? 1 : 0);
+    if (allowed) {
+      assert.equal(backgrounds[0].props.picture.id, picture);
+      assert.equal(flat(panel.findByProps({ children: 'Math' }).props.style).color, '#ffffff');
+      assert.equal(panel.findAllByType('AppButton').length, 3);
+    }
+  }
+});
+
+test('an existing date-only task can adopt a suggested class without losing its links', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 11, 16, 7, 29).getTime() });
+  const { createCollegeTestSchedule } = load('src/config/development/collegeSchedule.js', {
+    'expo-crypto': { randomUUID: require('node:crypto').randomUUID },
+  });
+  const sourceSchedule = createCollegeTestSchedule();
+  const [database, theory] = sourceSchedule.subjects;
+  const task = {
+    id: 'old', text: 'БД: лабораторна робота 6', links: theory.links,
+    lessonRef: { date: '2026-12-16', scheduleId: sourceSchedule.id },
+  };
+  const suggestion = ui => ui.tree.root.findAllByType('Row').find(row => row.props.label === tr('tasks.editor.link_suggested_class'));
+  const ui = await mount(t, { sourceSchedule, task });
+  const action = suggestion(ui);
+  assert.match(action.props.value, /Бази даних.*практична.*22.*10:00/);
+  await act(async () => action.props.onPress());
+  assert.equal(ui.calls.saved.length, 0);
+  assert.equal(task.lessonRef.date, '2026-12-16');
+  assert.equal(suggestion(ui), undefined);
+  const save = React.Children.toArray(ui.panel().props.footer.props.children).find(element => element.props.label === tr('common.save'));
+  await act(async () => save.props.onPress());
+  const saved = ui.calls.saved[0].task;
+  assert.equal(saved.id, task.id);
+  assert.equal(saved.text, task.text);
+  assert.equal(saved.subjectId, database.id);
+  assert.equal(saved.lessonRef.date, '2026-12-22');
+  assert.equal(saved.lessonRef.lessonIndex, 1);
+  assert.equal(saved.lessonRef.start, '10:00');
+  assert.deepEqual(saved.links, [...theory.links, ...database.links]);
+  const reopened = await mount(t, { sourceSchedule, task: saved, presentation: 'sheet', platform: 'ios' });
+  assert.equal(suggestion(reopened), undefined);
+  const labels = reopened.tree.root.findAllByType('Text').map(node => node.props.children);
+  assert.ok(labels.includes(tr('tasks.editor.linked_lesson_ready')));
+  assert.ok(labels.includes(database.name));
+  assert.ok(labels.some(value => typeof value === 'string' && value.includes('10:00')));
+});
 
 test('the panel renders on the shared side panel with the screen title, a close button and the save footer', async t => {
   const ui = await mount(t, {
@@ -362,6 +432,14 @@ test('CalendarSheet stays unmounted until the date picker is opened', async t =>
   assert.equal(ui.tree.root.findAllByType('Calendar').length, 0);
 });
 
+test('a linked class in the task editor follows the selected clock', () => {
+  const { formatLessonRefLabel } = load('src/utils/taskLessonLinking.js');
+  const { getTimeFormat } = load('src/utils/timeFormat.js');
+  const ref = { scheduleId: 's1', weekKey: 'week1', start: '12:00', end: '13:25' };
+  assert.equal(formatLessonRefLabel(ref, 'en', getTimeFormat(false)), 'week1 · 12:00 PM – 1:25 PM');
+  assert.equal(formatLessonRefLabel(ref, 'en', getTimeFormat(true)), 'week1 · 12:00 – 13:25');
+});
+
 test('resolveOccurrenceFromLessonRef skips date-only refs and next-occurrence helpers return exact filtered matches', () => {
   const linking = load('src/utils/taskLessonLinking.js');
   const multiWeek = {
@@ -502,4 +580,114 @@ test('above the native tab bar the minimized bar becomes its bottom accessory', 
   await act(async () => tree.unmount());
   assert.deepEqual(options.at(-1), { bottomAccessory: undefined });
   await act(async () => accessory.unmount());
+});
+
+test('native tabs keep one accessory and crossfade only its controls, even across a lazy AI mount', async t => {
+  const fades = [];
+  const Animated = {
+    View: 'Layer', Value: class { setValue(value) { this.value = value; } },
+    subtract: (a, b) => ({ a, b }),
+    timing(value, options) {
+      const fade = { options, start(done) { this.done = done; }, stop() { this.stopped = true; } };
+      fades.push(fade);
+      return fade;
+    },
+  };
+  const options = {};
+  const navigation = { setOptions: next => Object.assign(options, next) };
+  const { default: Bar, AccessoryMotionContext, pendingTabAccessory } = load('src/components/ui/NativeTabBarAccessory.jsx', {
+    'react-native': { Animated, View: 'Host', StyleSheet: { create: styles => styles } },
+    '@react-navigation/native': { useNavigation: () => navigation },
+  });
+  const register = async name => {
+    let tree;
+    await act(async () => { tree = create(React.createElement(Bar, {}, React.createElement(name))); });
+    t.after(() => act(async () => tree.unmount()));
+    return options.bottomAccessory;
+  };
+  const task = await register('Task');
+  const lesson = await register('Lesson');
+  let bar;
+  const select = (render, animate = true) => act(async () => {
+    const node = React.createElement(AccessoryMotionContext.Provider, { value: animate }, render());
+    if (bar) bar.update(node);
+    else bar = create(node);
+  });
+  await select(task);
+  t.after(() => act(async () => bar.unmount()));
+  const shell = bar.root.findByType('Host');
+  await select(pendingTabAccessory);
+  assert.equal(shell.findByType('Task').parent.props.pointerEvents, 'none');
+  assert.equal(fades.length, 0);
+  const ai = await register('Composer');
+  await select(ai);
+  assert.equal(shell.findByType('Task').parent.props.accessibilityElementsHidden, true);
+  assert.equal(shell.findByType('Composer').parent.props.pointerEvents, 'auto');
+  assert.equal(fades[0].options.useNativeDriver, true);
+  await select(lesson);
+  assert.equal(fades[0].stopped, true);
+  await act(async () => fades[0].done({ finished: true }));
+  assert.equal(shell.findByType('Composer').parent.props.pointerEvents, 'none');
+  assert.equal(shell.findByType('Lesson').parent.props.pointerEvents, 'auto');
+  await act(async () => fades[1].done({ finished: true }));
+  assert.equal(shell.findAllByType('Layer').length, 1);
+  await select(task, false);
+  assert.equal(shell.findByType('Task').parent.props.pointerEvents, 'auto');
+  assert.equal(fades.length, 2);
+});
+
+test('the Premium editor saves checklist state, priority, tags and reminder offsets without mutating the source', async t => {
+  const original = { id: 'task', text: 'Read', priority: 'normal', subtasks: [{ id: 'sub', title: 'Book', completed: false }] };
+  const { tree, calls, panel } = await mount(t, { isPremium: true, task: original });
+  const input = key => tree.root.findAllByType('Input').find(item => item.props.accessibilityLabel === tr(key));
+  const check = tree.root.findAllByType('IconButton').find(item => item.props.accessibilityLabel === 'Mark “Book” as done');
+  await act(async () => check.props.onPress());
+  await act(async () => tree.root.findAllByType('Tabs')[0].props.onTabPress('high'));
+  await act(async () => input('study.tags').props.onChangeText('bio, weekly, bio'));
+  await act(async () => input('study.estimate').props.onChangeText('65'));
+  const offset = tree.root.findAllByType('Row').find(row => row.props.accessibilityRole === 'checkbox');
+  await act(async () => offset.props.onPress());
+  await act(async () => tree.root.findAllByType('Row').find(row => row.props.label === tr('study.focus')).props.onPress());
+  assert.equal(tree.root.findByType('FocusPanel').props.task.id, 'task');
+  const save = React.Children.toArray(panel().props.footer.props.children).find(element => element.props.label === tr('common.save'));
+  await act(async () => save.props.onPress());
+  const saved = calls.saved[0].task;
+  assert.equal(saved.subtasks[0].completed, true);
+  assert.equal(original.subtasks[0].completed, false);
+  assert.equal(saved.priority, 'high');
+  assert.deepEqual(saved.tags, ['bio', 'weekly']);
+  assert.equal(saved.estimatedMinutes, 65);
+  assert.deepEqual(saved.reminderMinutes, [15]);
+});
+
+test('the Free editor keeps existing Premium fields when basic text changes', async t => {
+  const task = { id: 'task', text: 'Original', repeatDays: 7, subtasks: [{ id: 'sub', title: 'Book', completed: false }] };
+  const { tree, calls, panel } = await mount(t, { task });
+  assert.equal(tree.root.findAllByType('Row').some(row => row.props.label === tr('study.details')), false);
+  await act(async () => tree.root.findByType('Input').props.onChangeText('Updated'));
+  const save = React.Children.toArray(panel().props.footer.props.children).find(element => element.props.label === tr('common.save'));
+  await act(async () => save.props.onPress());
+  assert.equal(calls.saved[0].task.text, 'Updated');
+  assert.equal(calls.saved[0].task.repeatDays, 7);
+  assert.deepEqual(calls.saved[0].task.subtasks, task.subtasks);
+});
+
+test('task reminders request permission only for future offsets in an enabled schedule', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 11, 16, 12).getTime() });
+  for (const scenario of ['denied', 'disabled', 'passed']) {
+    const task = {
+      id: 'task', text: 'Read', lessonRef: { scheduleId: 's1', date: '2026-12-16',
+        start: scenario === 'passed' ? '12:10' : '13:00' },
+      subtasks: [{ id: 'sub', title: 'Book', completed: false }],
+    };
+    const { tree, calls } = await mount(t, { platform: 'ios', isPremium: true, task,
+      notificationPreferences: { pushByType: { task_reminder: scenario !== 'disabled' } } });
+    const offset = tree.root.findAllByType('Row').find(row => row.props.accessibilityRole === 'checkbox');
+    await act(async () => offset.props.onPress());
+    assert.equal(!!calls.permissionRequested, scenario === 'denied');
+    const key = scenario === 'passed' ? 'study.reminder_passed'
+      : scenario === 'disabled' ? 'study.reminders_off' : 'settings.notifications.permission_denied';
+    const labels = tree.root.findAllByType('Row').map(row => row.props.label);
+    assert.ok(labels.includes(tr(key)), `${scenario} – ${labels.join(', ')}`);
+  }
 });

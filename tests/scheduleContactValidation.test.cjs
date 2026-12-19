@@ -56,6 +56,21 @@ test('schedule formats keep custom subject colors and discard legacy gradient na
   }
 });
 
+test('class backgrounds round-trip as preset IDs and respect the sharing settings', () => {
+  const input = { ...baseSchedule, id: 'source', subjects: [
+    { id: 'math', name: 'Math', picture: 'peaks-polar' },
+    { id: 'music', name: 'Music', picture: 'forest-rose' },
+    { id: 'art', name: 'Art', picture: 'paperBoat' },
+    { id: 'science', name: 'Science', picture: 'vinyl' },
+    { id: 'other', name: 'Other', picture: 'https://example.org/image.png' },
+  ] };
+  for (const result of [sanitizeSharedSchedule(input), sanitizeImportedSchedule(createScheduleBackup(input))]) {
+    assert.deepEqual(result.subjects.map(subject => subject.picture), [undefined, undefined, 'paperBoat', 'vinyl', undefined]);
+  }
+  const plain = sanitizeSharedSchedule(input, { shareGradients: false });
+  assert.ok(plain.subjects.every(subject => !Object.hasOwn(subject, 'picture')));
+});
+
 test('sharing, backups, imports and exports preserve calendar cycle dates', () => {
   const originalTimeZone = process.env.TZ;
   try {

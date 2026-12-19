@@ -38,8 +38,8 @@ export function BottomSheetPresentationProvider({ children }) {
     sheetsRef.current[sheetsRef.current.length - 1]?.id === id
   ), []);
 
-  const value = useMemo(() => ({ registerSheet, unregisterSheet, isTopSheet, hasPresentedSheets: sheets.length > 0, usesDialogs }), [
-    registerSheet, unregisterSheet, isTopSheet, sheets.length, usesDialogs,
+  const value = useMemo(() => ({ registerSheet, unregisterSheet, isTopSheet, insets, hasPresentedSheets: sheets.length > 0, usesDialogs }), [
+    registerSheet, unregisterSheet, isTopSheet, insets, sheets.length, usesDialogs,
   ]);
 
   const effectiveStageHeight = stageHeight > 0 ? stageHeight : windowHeight;
@@ -91,6 +91,10 @@ export function BottomSheetPresentationProvider({ children }) {
       </View>
     </BottomSheetPresentationContext.Provider>
   );
+}
+
+export function usePresentationInsets() {
+  return useContext(BottomSheetPresentationContext)?.insets;
 }
 
 export function useBottomSheetPresentation() {

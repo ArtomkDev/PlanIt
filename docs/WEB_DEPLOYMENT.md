@@ -26,6 +26,14 @@ uses the separate `planitflow-dev` project; see [FIREBASE_ENVIRONMENTS.md](FIREB
 
 ## Application releases
 
+For web subscriptions, follow the [Paddle and RevenueCat setup](../functions/README.md#web-subscriptions-with-paddle-and-revenuecat).
+The public web SDK key must match the target environment. Keep the web sales
+flag off until the domain, seller details, legal pages, price, cancellation
+and refunds have been verified. The web app allows the Paddle.js v2 script
+from its specific CDN path. Verify this policy in checkout after SDK upgrades.
+For a seller move or a change of business, follow the
+[billing continuity checks](PREMIUM_QA.md#можливий-переїзд-продавця).
+
 Open the release menu with `npm.cmd run build` in an interactive terminal.
 Use ↑ and ↓ to move, Enter to select, and Esc to go back or exit.
 It includes Android APK and AAB builds with current, patch, minor, and major

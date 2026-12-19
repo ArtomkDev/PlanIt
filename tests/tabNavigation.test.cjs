@@ -15,7 +15,46 @@ const code = babel.transformFileSync(filename, {
   plugins: ['@babel/plugin-transform-modules-commonjs', '@babel/plugin-transform-react-jsx'],
 }).code;
 
-async function mountBar(t, platform = 'android', style = 'classic') {
+function loadNavigationMetrics(platform) {
+  const filename = path.resolve(__dirname, '../src/navigation/navigationMetrics.js');
+  const loaded = new Module(filename, module);
+  loaded.filename = filename;
+  loaded.require = name => ({
+    'expo-constants': { __esModule: true, default: {}, ExecutionEnvironment: { StoreClient: 'storeClient' } },
+    'react-native': { Platform: { OS: platform, Version: '26.1' } },
+  })[name];
+  loaded._compile(babel.transformFileSync(filename, {
+    configFile: false, babelrc: false, plugins: ['@babel/plugin-transform-modules-commonjs'],
+  }).code, filename);
+  return loaded.exports;
+}
+
+function loadTabSceneTransition() {
+  const filename = path.resolve(__dirname, '../src/navigation/tabSceneTransition.js');
+  const loaded = new Module(filename, module);
+  loaded.filename = filename;
+  loaded.require = name => ({
+    'react-native': { Easing: { bezier: (...points) => ({ bezier: points }) } },
+    '../config/motion': require('../src/config/motion.js'),
+  })[name];
+  loaded._compile(babel.transformFileSync(filename, {
+    configFile: false, babelrc: false, plugins: ['@babel/plugin-transform-modules-commonjs'],
+  }).code, filename);
+  return loaded.exports;
+}
+
+const tabSceneTransition = loadTabSceneTransition();
+const transitionOf = options => {
+  if (options.animation === 'none') return 'none';
+  if (options.sceneStyleInterpolator === tabSceneTransition.BOTTOM_BAR_TAB_TRANSITION.sceneStyleInterpolator) return 'bottom bar';
+  if (options.sceneStyleInterpolator === tabSceneTransition.SIDEBAR_TAB_TRANSITION.sceneStyleInterpolator) return 'sidebar';
+  if (options.sceneStyleInterpolator === tabSceneTransition.BOTTOM_BAR_PHOTO_TAB_TRANSITION.sceneStyleInterpolator) return 'bottom bar over photo';
+  if (options.sceneStyleInterpolator === tabSceneTransition.SIDEBAR_PHOTO_TAB_TRANSITION.sceneStyleInterpolator) return 'sidebar over photo';
+  return options.animation;
+};
+
+async function mountBar(t, platform = 'android', style = 'classic', { width = 375, labels = true, assistant = false } = {}) {
+  const keyboard = {};
   const timers = new Map(), idle = new Map(), animations = [], calls = [];
   let sequence = 0, reduced = false, prevented = false;
   const schedule = (map, callback, delay) => { const id = ++sequence; map.set(id, { callback, delay }); return id; };
@@ -29,6 +68,7 @@ async function mountBar(t, platform = 'android', style = 'classic') {
     routes: [
       { name: 'ScheduleTab', key: 'schedule' },
       { name: 'TasksTab', key: 'tasks', params: { filter: 'study' } },
+      ...(assistant ? [{ name: 'AssistantTab', key: 'ai' }] : []),
       { name: 'SettingsTab', key: 'settings' },
     ],
   };
@@ -56,24 +96,20 @@ async function mountBar(t, platform = 'android', style = 'classic') {
         timing: (value, config) => ({ start() { animations.push(config); value.setValue(config.toValue); }, stop() {} }),
       },
       Easing: { out: fn => fn, cubic: value => value ** 3 },
-      Keyboard: { isVisible: () => false, addListener: () => ({ remove() {} }) },
+      Keyboard: { isVisible: () => false, addListener: (name, fn) => { keyboard[name] = fn; return { remove() {} }; } },
+      useWindowDimensions: () => ({ width }),
       Platform: { OS: platform, select: values => values[platform] ?? values.default }, Pressable: 'Pressable', View: 'View', Text: 'Text',
       StyleSheet: { create: value => value },
     },
-    '../context/ScheduleProvider': { useScheduleData: () => ({ global: { theme: ['dark', 'cyan'] } }) },
+    '../context/ScheduleProvider': { useScheduleData: () => ({ global: { theme: ['dark', 'cyan'], navigationLabels: labels, navigationStyle: style } }) },
+    'phosphor-react-native': { Plus: 'Plus' },
+    '../components/ui/IconButton': 'IconButton',
+    '../config/uiTokens': require('../src/config/uiTokens'),
     '../config/themes': { __esModule: true, default: { getColors: () => colors } },
     '../components/ui/AppBlur': 'Blur',
     '../components/ui/AppGlass': 'AppGlass',
     '../components/ui/MenuItem': { formatBadge },
-    './navigationMetrics': {
-      LIQUID_GLASS_NAVIGATION_STYLE: 'liquidGlass',
-      resolveNavigationStyle: () => style,
-      NAVIGATION_METRICS: {
-        classic: { heightWithLabels: 64, heightIconsOnly: 52, iconSize: 24, indicator: { width: 30, height: 3, radius: 2 } },
-        floating: { placement: 'floating', heightWithLabels: 58, heightIconsOnly: 52, bottomGap: 10, radius: 29, iconSize: 22,
-          indicator: { width: '82%', heightWithLabels: 42, heightIconsOnly: 38 } },
-      },
-    },
+    './navigationMetrics': loadNavigationMetrics(platform),
     '../utils/haptics': { triggerHaptic: event => calls.push(['haptic', event]) },
     '../hooks/useReducedMotionPreference': { __esModule: true, default: () => reduced },
   };
@@ -83,7 +119,8 @@ async function mountBar(t, platform = 'android', style = 'classic') {
   loaded._compile(code, filename);
   const Bar = loaded.exports.default;
   const descriptors = Object.fromEntries(state.routes.map(route => [route.key, { options: { tabBarLabel: route.name } }]));
-  const element = () => React.createElement(Bar, { state, descriptors, navigation, insets: { bottom: 20 } });
+  const element = () => React.createElement(Bar, { state, descriptors, navigation, insets: { bottom: 20, left: 0, right: 0 },
+    createLabel: 'Add', onCreate: () => calls.push(['create']) });
   let tree;
   await act(async () => { tree = create(element()); });
   t.after(async () => {
@@ -100,7 +137,7 @@ async function mountBar(t, platform = 'android', style = 'classic') {
     await act(async () => entry.callback({ timeRemaining: () => 50 }));
   };
   return {
-    tree, calls, animations, timers, idle,
+    tree, calls, animations, timers, idle, keyboard,
     button: index => tree.root.findAllByType('Pressable')[index],
     runTimer: () => run(timers), runIdle: () => run(idle),
     prevent: value => { prevented = value; },
@@ -290,6 +327,7 @@ async function mountSchedule(t, initialData = {}, initialIntent, {
     '../../context/ScheduleDateContext': { useScheduleDate: () => scheduleDate },
     '../../context/AppDialogContext': { useAppDialog: () => ({ confirm: async options => { confirmations.push(options); return false; } }) },
     '../../hooks/useLessonDeletion': { __esModule: true, default: () => async (...args) => { deletions.push(args); return true; } },
+    '../../utils/oneTimeClasses': { hasOneTimeDay: () => false, restoreRegularDay: schedule => schedule },
     '../../hooks/useTaskActions': { __esModule: true, default: () => ({}) },
     './components/Header': { __esModule: true, default: props => { headerRenders++; return React.createElement('Header', props); } },
     './components/WeekStrip': 'Weeks', './components/DayPager': React.forwardRef((props, ref) => {
@@ -298,9 +336,9 @@ async function mountSchedule(t, initialData = {}, initialIntent, {
     }), './components/DaySchedule': 'Day',
     './components/LessonViewer': 'Viewer', '../../components/ui/AppBlur': 'Blur',
     '../../components/ui/EdgeGradientScrim': { __esModule: true, default: 'EdgeGradientScrim', HEADER_FADE_EXTENT: 48 },
-    '../../components/ui/FloatingActionButton': 'FloatingActionButton',
-    '../../navigation/navigationMetrics': { usesFloatingBottomNavigation: () => false, getFloatingActionGap: () => 16, usesNativeCreateButton: () => false },
+    '../../navigation/navigationMetrics': { usesFloatingBottomNavigation: () => false, getFloatingActionGap: () => 16, usesNativeTabBar: () => false },
     '../../components/CalendarSheet/CalendarSheet': { __esModule: true, default: () => { calendarRenders++; return React.createElement('Calendar'); } },
+    '../../context/TimeFormatContext': require('../src/context/TimeFormatContext.js'),
     '../../context/DayScheduleProvider': { DayScheduleProvider: 'DayProvider' },
     '../../context/NotificationDrawerContext': { useNotificationDrawer: () => ({ drawerProgress: shared }) },
     '../../context/ScheduleProvider': {
@@ -340,6 +378,7 @@ async function mountSchedule(t, initialData = {}, initialIntent, {
       resolveOccurrenceFromLessonRef: (schedule, ref) => schedule.occurrences?.[ref.lessonIndex],
       createLessonRefForDate: () => null,
     }, '../../utils/haptics': { triggerHaptic() {} }, '../../utils/i18n': { t: key => key },
+    '../../utils/studyBackground': { resolveStudyBackground: () => null },
     '../../config/layoutMetrics': { ...layoutMetrics, getScheduleHeaderHeight: () => 100 },
     './dayNavigation': { normalizeCalendarDate: date => new Date(date), getCalendarDayNumber: () => 1, getCalendarDayKey: date => date.toDateString() },
   };
@@ -382,7 +421,7 @@ async function mountSchedule(t, initialData = {}, initialIntent, {
   };
 }
 
-test('a create request from the native tab bar opens a new class once and clears itself', async t => {
+test('a create request from the bottom bar opens a new class once and clears itself', async t => {
   const screen = await mountSchedule(t);
   assert.equal(screen.tree.root.findAllByType('Editor').length, 0);
   await screen.routeParams({ createRequest: 1 });
@@ -668,7 +707,8 @@ test('the week keyboard and context menu reach every class action', async t => {
   await act(async () => items.find(item => item.key === 'delete').onPress());
   assert.equal(screen.deletions.length, 1);
   assert.equal(screen.deletions[0][0], lesson);
-  assert.deepEqual(screen.deletions[0].slice(1), [2, 1], 'Wednesday of week 1');
+  assert.deepEqual(screen.deletions[0].slice(1, 3), [2, 1], 'Wednesday of week 1');
+  assert.equal(screen.deletions[0][3].getDay(), 3, 'the date lets a one-time day remove only its own class');
   assert.equal(panel().props.visible, false, 'a deleted class closes its details');
   await act(async () => panel().props.onPanelExited());
   assert.equal(panel(), undefined);
@@ -740,9 +780,10 @@ test('lesson navigation safely ignores removed schedules and missing lesson slot
   assert.equal(screen.selections.length, 0);
 });
 
-async function mountNavigator(t, platform = 'android', { placement = 'bottom' } = {}) {
+async function mountNavigator(t, platform = 'android', { placement = 'bottom', assistant = true } = {}) {
+  const choose = t.mock.fn(async () => null);
   const filename = path.resolve(__dirname, '../src/navigation/TabNavigator.jsx');
-  const data = { global: { theme: ['dark', 'cyan'] }, lang: 'uk', isLoading: false };
+  const data = { global: { theme: ['dark', 'cyan'], navigationStyle: 'classic' }, lang: 'uk', isLoading: false };
   const environment = {
     insets: { top: 24, bottom: 20, left: 0, right: 0 },
     colors: { backgroundColor: '#111', backgroundColorTabNavigator: '#222' },
@@ -751,19 +792,26 @@ async function mountNavigator(t, platform = 'android', { placement = 'bottom' } 
     reduceMotion: false,
   };
   const tabBarHeights = [];
-  const visibilityChanges = [];
+  const popoverVisibilityChanges = [];
   const animations = [];
   let inboxImports = 0, inboxMounts = 0;
   const Inbox = props => {
     const [identity] = React.useState(() => ++inboxMounts);
     return React.createElement('Inbox', { ...props, identity });
   };
-  const onNotificationsVisibilityChange = value => visibilityChanges.push(value);
+  const onNotificationsPopoverVisibilityChange = value => popoverVisibilityChanges.push(value);
   const mocks = {
     react: React,
     '@react-navigation/bottom-tabs': { createBottomTabNavigator: () => ({ Navigator: 'Tabs', Screen: 'Tab' }) },
     '@react-navigation/bottom-tabs/unstable': { createNativeBottomTabNavigator: () => ({ Navigator: 'NativeTabs', Screen: 'NativeTab' }) },
     '@react-navigation/native-stack': { createNativeStackNavigator: () => ({ Navigator: 'Stack', Screen: 'StackScreen' }) },
+    '@react-navigation/native': {
+      ThemeProvider: ({ value, children }) => React.createElement('NavigationTheme', { value }, children),
+      useTheme: () => ({ dark: true, colors: { background: '#111', card: '#222' } }),
+    },
+    '../utils/studyBackground': require('../src/utils/studyBackground.js'),
+    '../components/StudyBackground': { StudyBackdrop: 'StudyBackdrop' },
+    '../context/StudyBackgroundContext': require('../src/context/StudyBackgroundContext.js'),
     'react-native': {
       View: 'View', TouchableOpacity: 'Button', Platform: { OS: platform },
       StyleSheet: { create: value => value }, PanResponder: { create: handlers => ({ panHandlers: { onMoveShouldSetResponder: handlers.onMoveShouldSetPanResponder } }) },
@@ -777,12 +825,13 @@ async function mountNavigator(t, platform = 'android', { placement = 'bottom' } 
       useAnimatedStyle: callback => callback(), interpolate: () => 0,
       Easing: { bezier: () => value => value },
       cancelAnimation() {},
-      withTiming: (value, options, complete) => {
-        animations.push({ value, complete });
+      withTiming: value => {
+        animations.push(value);
         return value;
       },
-      runOnJS: callback => callback,
     },
+    '../config/scheduleRecognition': { taskAssistantEnabled: assistant },
+    '../context/AppDialogContext': { useAppDialog: () => ({ choose }) },
     '../config/themes': { __esModule: true, default: { getColors: () => environment.colors } },
     '../context/ScheduleProvider': {
       useScheduleData: () => data, useScheduleLayout: () => ({ tabBarHeight: 80, setTabBarHeight: height => tabBarHeights.push(height) }),
@@ -794,16 +843,24 @@ async function mountNavigator(t, platform = 'android', { placement = 'bottom' } 
     },
     '../context/ScheduleDateContext': { ScheduleDateProvider: ({ children }) => children },
     '../components/ui/MorphingLoader': 'Loader', './PlanItTabBar': 'Bar', './PlanItSidebar': 'Sidebar',
+    '../components/ui/NativeTabBarAccessory': {
+      AccessoryMotionContext: React.createContext(true), pendingTabAccessory: () => 'pending',
+    },
     '../components/ui/MenuItem': { formatBadge },
     '../components/ui/Popover': 'Popover',
     '../hooks/useNavigationPlacement': { __esModule: true, default: () => environment.placement },
     '../hooks/useWindowClass': { __esModule: true, default: () => ({ supportsWideLayout: environment.placement !== 'bottom', windowClass: environment.windowClass }) },
-    './navigationMetrics': { usesNativeTabBar: () => environment.navigationStyle === 'liquid-glass', usesNativeCreateButton: () => environment.nativeCreateButton === true },
+    './navigationMetrics': loadNavigationMetrics(platform),
+    './tabSceneTransition': tabSceneTransition,
     '../config/layoutMetrics': layoutMetrics,
     '../utils/i18n': { t: key => key }, '../utils/haptics': { triggerHaptic() {} },
     '../utils/displayCornerRadius': { getDisplayCornerRadius: () => null },
     '../services/appIconService': { supportsAppIcons: false },
     '../pages/Schedule/Schedule': 'Schedule',
+    '../pages/Assistant/Assistant': { default: 'Assistant' },
+    '../services/assistantDictation': { watchAssistantTab: (index, callback) => {
+      environment.watch?.(index, callback);
+    } },
     '../pages/Settings/SettingsLayer': { default: 'SettingsLayer' },
     '../hooks/useGuestSignIn': () => async () => {},
     '../layouts/SettingsPresentationContext': require('../src/layouts/SettingsPresentationContext.js'),
@@ -821,25 +878,29 @@ async function mountNavigator(t, platform = 'android', { placement = 'bottom' } 
     configFile: false, babelrc: false,
     plugins: ['@babel/plugin-transform-modules-commonjs', '@babel/plugin-transform-react-jsx'],
   }).code, filename);
-  const element = () => React.createElement(loaded.exports.default, { screenProps: {}, onNotificationsVisibilityChange });
+  const element = () => React.createElement(loaded.exports.default, { screenProps: { assistantPending: environment.assistantPending }, onNotificationsPopoverVisibilityChange });
   let tabs;
   await act(async () => { tabs = create(element()); });
   t.after(async () => act(async () => tabs.unmount()));
   return {
-    tabs,
-    visibilityChanges,
+    tabs, choose, data,
+    popoverVisibilityChanges,
     animations,
     tabBarHeights,
     inboxCounts: () => ({ imports: inboxImports, mounts: inboxMounts }),
     async update(next) {
       Object.assign(environment, next);
+      data.accentPreview = environment.accentPreview;
+      data.global.navigationStyle = environment.navigationStyle;
+      data.global.navigationLabels = environment.labels;
+      data.global.navigationAnimations = environment.navigationAnimations;
       await act(async () => tabs.update(element()));
     },
   };
 }
 
 test('widget and schedule entry defer the inbox until first use and retain it across drawer closes', async t => {
-  const { tabs, inboxCounts, animations } = await mountNavigator(t);
+  const { tabs, inboxCounts } = await mountNavigator(t);
   const drawer = () => tabs.root.findByType('Drawer').props.value;
   const responders = () => tabs.root.findAllByType('View').filter(view => view.props.onMoveShouldSetResponder);
   assert.deepEqual(inboxCounts(), { imports: 0, mounts: 0 });
@@ -853,7 +914,6 @@ test('widget and schedule entry defer the inbox until first use and retain it ac
   await act(async () => drawer().closeNotifications());
   assert.equal(tabs.root.findByType('Inbox').props.identity, identity, 'closing animation retains its content');
   assert.equal(responders().length, 0, 'hidden content must not intercept schedule gestures');
-  await act(async () => animations.at(-1).complete(true));
   await act(async () => drawer().openNotifications());
   assert.equal(tabs.root.findByType('Inbox').props.identity, identity, 'reopening preserves scroll and expanded notification state');
   assert.equal(inboxCounts().mounts, 1);
@@ -876,24 +936,15 @@ test('focusing Settings closes the notification drawer and its sidebar popover',
   assert.equal(tabs.root.findByType('Popover').props.visible, false);
 });
 
-test('notification drawer hides banners until its closing animation finishes, including interrupted closes', async t => {
-  const { tabs, visibilityChanges, animations } = await mountNavigator(t);
+test('notification drawer animates without sending a popover event that would hide the banner', async t => {
+  const { tabs, popoverVisibilityChanges, animations } = await mountNavigator(t);
   const drawer = () => tabs.root.findByType('Drawer').props.value;
   await act(async () => drawer().openNotifications());
-  assert.deepEqual(visibilityChanges, [true]);
-  await act(async () => animations.at(-1).complete(true));
-  assert.deepEqual(visibilityChanges, [true]);
   await act(async () => drawer().closeNotifications());
-  const closing = animations.at(-1);
-  assert.deepEqual(visibilityChanges, [true]);
   await act(async () => drawer().openNotifications());
-  await act(async () => closing.complete(false));
-  assert.deepEqual(visibilityChanges, [true, true]);
   await act(async () => drawer().closeNotifications());
-  await act(async () => animations.at(-1).complete(true));
-  assert.deepEqual(visibilityChanges, [true, true, false]);
-  await act(async () => tabs.unmount());
-  assert.equal(visibilityChanges.at(-1), false);
+  assert.deepEqual(animations, [1, 0, 1, 0]);
+  assert.deepEqual(popoverVisibilityChanges, []);
 });
 
 // Tab options depend on the navigation state (the settings dialog hides the tabs it does not sit on).
@@ -907,39 +958,191 @@ test('the iOS fallback for native tabs keeps a floating bar when glass is disabl
   const surface = tree.root.findByType('AppGlass');
   const style = Object.assign({}, ...surface.props.style);
   assert.equal(surface.props.borderRadius, 29);
-  assert.equal(style.marginBottom, 30);
+  const root = Object.assign({}, ...surface.parent.props.style);
+  assert.equal(root.paddingBottom, 30);
+  assert.equal(root.flexDirection, 'row');
+  const plus = tree.root.findByType('IconButton');
+  assert.ok(plus.parent === surface.parent);
+  assert.equal(plus.props.size, style.height);
+  assert.equal(plus.props.variant, 'glass');
   assert.equal(style.height, 58);
 });
 
-test('native iOS create button asks the current tab to create and falls back to the schedule', async t => {
-  const { tabs, update } = await mountNavigator(t, 'ios');
-  await update({ navigationStyle: 'liquid-glass' });
-  const createTab = () => tabs.root.findAllByType('NativeTab').find(tab => tab.props.name === 'CreateTab');
-  assert.equal(createTab(), undefined);
+test('four tabs fit beside the create button with hidden labels and hide together for the keyboard', async t => {
+  const { tree, keyboard, calls } = await mountBar(t, 'android', 'floating', { width: 320, labels: false, assistant: true });
+  const plus = () => tree.root.findByType('IconButton');
+  const buttons = tree.root.findAllByType('Pressable');
+  assert.equal(buttons.length, 4);
+  assert.equal(tree.root.findAllByType('Text').length, 0);
+  assert.equal(buttons[2].props.accessibilityLabel, 'AssistantTab');
+  assert.equal(buttons[2].props.delayLongPress, 350);
+  assert.equal(plus().props.size, 52);
+  assert.equal(plus().props.accessibilityLabel, 'Add');
+  const root = Object.assign({}, ...plus().parent.props.style);
+  const padding = loadNavigationMetrics('android').NAVIGATION_METRICS.floating.rowPaddingHorizontal;
+  const available = 320 - root.paddingLeft - root.paddingRight - root.gap - plus().props.size - padding * 2;
+  assert.ok(available >= 4 * 44);
+  for (const tab of buttons) assert.equal(tab.props.style.minWidth, 0);
+  plus().props.onPress();
+  assert.deepEqual(calls, [['create']]);
+  await act(async () => keyboard.keyboardDidShow());
+  assert.equal(tree.toJSON(), null);
+  await act(async () => keyboard.keyboardDidHide());
+  assert.equal(plus().props.size, 52);
+});
 
-  await update({ nativeCreateButton: true });
+test('the attached bar embeds the action after the tabs and above the system inset', async t => {
+  const { tree } = await mountBar(t);
+  const plus = tree.root.findByType('IconButton');
+  assert.equal(plus.parent.findAllByType('Pressable').length, 3);
+  assert.equal(plus.props.size, 44);
+  const clipStyle = Object.assign({}, ...plus.parent.parent.props.style.flat().filter(Boolean));
+  assert.equal(clipStyle.paddingBottom, 20);
+});
+
+test('native iOS keeps the detached create button with AI and routes each action without selecting it', async t => {
+  const { tabs, update, choose } = await mountNavigator(t, 'ios');
+  await update({ navigationStyle: 'liquidGlass' });
+  const createTab = () => tabs.root.findAllByType('NativeTab').find(tab => tab.props.name === 'CreateTab');
+  assert.deepEqual(tabs.root.findAllByType('NativeTab').map(node => node.props.name),
+    ['ScheduleTab', 'TasksTab', 'AssistantTab', 'SettingsTab', 'CreateTab']);
   assert.equal(createTab().props.options.tabBarSystemItem, 'search');
   assert.equal(createTab().props.options.tabBarRole, 'prominent');
   assert.equal(createTab().props.options.tabBarSelectionEnabled, false);
   assert.deepEqual(createTab().props.options.tabBarIcon({ focused: false }), { type: 'sfSymbol', name: 'plus' });
 
-  const press = (current) => {
+  const press = async (current) => {
     const calls = [];
-    const routes = [{ name: 'ScheduleTab' }, { name: 'TasksTab' }, { name: 'SettingsTab' }];
-    createTab().props.listeners({ navigation: {
+    const routes = tabs.root.findAllByType('NativeTab').map(tab => tab.props);
+    await createTab().props.listeners({ navigation: {
       getState: () => ({ routes, index: routes.findIndex(route => route.name === current) }),
       navigate: (name, params) => calls.push([name, typeof params.createRequest]),
     } }).tabPress();
     return calls;
   };
-  assert.deepEqual(press('ScheduleTab'), [['ScheduleTab', 'number']]);
-  assert.deepEqual(press('TasksTab'), [['TasksTab', 'number']]);
-  assert.deepEqual(press('SettingsTab'), [['ScheduleTab', 'number']]);
+  assert.deepEqual(await press('ScheduleTab'), [['ScheduleTab', 'number']]);
+  assert.deepEqual(await press('TasksTab'), [['TasksTab', 'number']]);
+  assert.equal(choose.mock.callCount(), 0);
+  assert.deepEqual(await press('SettingsTab'), [], 'cancelling the choice cannot open an editor');
+  choose.mock.mockImplementation(async ({ options }) => options[1].value);
+  assert.deepEqual(await press('AssistantTab'), [['TasksTab', 'number']]);
+  await update({ accentPreview: 'red' });
+  assert.deepEqual(await press('SettingsTab'), []);
+  assert.equal(choose.mock.callCount(), 2);
+});
+
+test('custom bars offer the same creation flow, including the active screen’s accessible label', async t => {
+  const { tabs, choose, update } = await mountNavigator(t, 'android');
+  const routes = tabs.root.findAllByType('Tab').map(tab => tab.props);
+  const navigate = t.mock.fn();
+  const bar = index => {
+    const state = { routes, index };
+    return tabs.root.findByType('Tabs').props.tabBar({ state, navigation: { navigate, getState: () => state } }).props;
+  };
+  assert.equal(bar(0).createLabel, 'schedule.lesson_editor.new_lesson');
+  assert.equal(bar(1).createLabel, 'tasks.add_task');
+  assert.equal(bar(2).createLabel, 'common.add');
+  await bar(0).onCreate();
+  await bar(1).onCreate();
+  assert.equal(choose.mock.callCount(), 0);
+  choose.mock.mockImplementation(async ({ options }) => options[0].value);
+  await bar(3).onCreate();
+  assert.deepEqual(navigate.mock.calls.map(({ arguments: [name, params] }) => [name, typeof params.createRequest]),
+    [['ScheduleTab', 'number'], ['TasksTab', 'number'], ['ScheduleTab', 'number']]);
+  await update({ accentPreview: 'red' });
+  assert.equal(bar(3).onCreate, undefined);
+});
+
+test('native AI lets iOS select the tab once and keeps the schedule chosen on entry', async t => {
+  const { tabs, update } = await mountNavigator(t, 'ios');
+  await update({ navigationStyle: 'liquidGlass', assistantPending: { studio: 105 }, activeScheduleId: 'school', selectedIds: ['club'] });
+  const ai = () => tabs.root.findAllByType('NativeTab').find(tab => tab.props.name === 'AssistantTab').props;
+  assert.deepEqual(ai().options.tabBarIcon({ focused: true }), { type: 'sfSymbol', name: 'sparkles' });
+  assert.equal(ai().options.tabBarBadge, '99+');
+  assert.equal(ai().options.tabBarSelectionEnabled, true);
+  assert.equal(ai().options.bottomAccessory(), 'pending', 'the glass is reserved before the lazy AI screen mounts');
+  assert.equal(tabs.root.findByProps({ name: 'SettingsTab' }).props.options.bottomAccessory, undefined);
+  const route = { name: 'AssistantTab', params: { scheduleId: 'widget' } };
+  const navigation = { isFocused: () => false, navigate: t.mock.fn() };
+  const listeners = () => ai().listeners({ navigation, route });
+  const press = () => act(async () => listeners().tabPress({ data: { origin: 'native' } }));
+  const entry = (current = route) => ai().children({ navigation, route: current }).props.tabParams;
+  const focus = name => tabs.root.findByType('NativeTabs').props.screenListeners({ route: { name } }).focus();
+  await press();
+  focus('AssistantTab');
+  assert.deepEqual(entry(), { scheduleId: 'studio' });
+  await update({ assistantPending: {} });
+  navigation.isFocused = () => true;
+  await press();
+  assert.equal(entry().scheduleId, 'studio', 'a repeated tap keeps the open chat');
+  assert.equal(entry({ ...route, params: { scheduleId: 'office' } }), null, 'a new link overrides the tap while AI is open');
+
+  await act(async () => listeners().blur());
+  assert.equal(entry(), null, 'a link can supply its own schedule after leaving AI');
+  navigation.isFocused = () => false;
+  focus('TasksTab');
+  await press();
+  assert.equal(entry().scheduleId, 'club');
+  await act(async () => listeners().blur());
+  focus('ScheduleTab');
+  await press();
+  assert.deepEqual(entry(), { scheduleId: undefined }, 'a regular tap ignores stale widget params');
+  await act(async () => listeners().blur());
+  route.params = undefined;
+  await press();
+  assert.equal(entry(), null, 'a plain tap on the current schedule needs no override');
+  await update({ labels: false, assistantPending: {}, accentPreview: 'red' });
+  assert.equal(ai().options.tabBarBadge, undefined);
+  assert.equal(ai().options.tabBarSelectionEnabled, false);
+  assert.ok(tabs.root.findAllByType('NativeTab').every(tab => tab.props.options.tabBarLabel === ''));
+  await press();
+  assert.equal(entry(), null);
+  assert.equal(navigation.navigate.mock.callCount(), 0);
+});
+
+test('holding the native glass AI tab targets the open chat and never a stale widget schedule', async t => {
+  const { tabs, update } = await mountNavigator(t, 'ios');
+  const watch = t.mock.fn();
+  await update({ watch, navigationStyle: 'liquidGlass', assistantPending: { studio: 1 } });
+  const route = { key: 'ai', name: 'AssistantTab', params: { scheduleId: 'widget' } };
+  const navigation = { navigate: t.mock.fn(), isFocused: () => false };
+  const listeners = () => tabs.root.findByProps({ name: 'AssistantTab' }).props.listeners({ navigation, route });
+  const emit = event => {
+    assert.deepEqual(event, { type: 'tabLongPress', target: 'ai' });
+    listeners().tabLongPress();
+  };
+  const { layout } = tabs.root.findByType('NativeTabs').props;
+  let wrapper;
+  await act(async () => {
+    wrapper = create(layout({ navigation: { emit }, state: { routes: [{}, {}, route, {}] }, children: 'tabs' }));
+  });
+  t.after(() => act(async () => wrapper.unmount()));
+  const [index, hold] = watch.mock.calls[0].arguments;
+  assert.equal(index, 2);
+  hold();
+  assert.equal(navigation.navigate.mock.calls[0].arguments[1].scheduleId, undefined);
+  await act(async () => listeners().tabPress());
+  navigation.isFocused = () => true;
+  hold();
+  const [name, params] = navigation.navigate.mock.calls[1].arguments;
+  assert.equal(name, 'AssistantTab');
+  assert.equal(params.scheduleId, 'studio');
+  assert.equal(typeof params.voiceRequest, 'number');
+  await update({ accentPreview: 'red' });
+  hold();
+  assert.equal(navigation.navigate.mock.callCount(), 2);
+});
+
+test('without AI the native bar retains three destinations and the create action', async t => {
+  const { tabs, update } = await mountNavigator(t, 'ios', { assistant: false });
+  await update({ navigationStyle: 'liquidGlass' });
+  assert.deepEqual(tabs.root.findAllByType('NativeTab').map(node => node.props.name),
+    ['ScheduleTab', 'TasksTab', 'SettingsTab', 'CreateTab']);
 });
 
 test('native iOS prepares pending tasks in the background only once saved filters are ready', async t => {
   const { tabs, update } = await mountNavigator(t, 'ios');
-  await update({ navigationStyle: 'liquid-glass' });
+  await update({ navigationStyle: 'liquidGlass' });
   const taskTab = () => tabs.root.findAllByType('NativeTab').find(tab => tab.props.name === 'TasksTab');
   assert.equal(taskTab().props.options.lazy, true);
   await update({ isPreferencesLoaded: true });
@@ -951,17 +1154,29 @@ test('native iOS prepares pending tasks in the background only once saved filter
   assert.equal(taskTab().props.options.tabBarBadgeStyle, undefined);
 });
 
+test('web registers the app icon picker without native launcher support', async t => {
+  for (const placement of ['bottom', 'sidebar']) {
+    const { tabs } = await mountNavigator(t, 'web', { placement });
+    const Settings = tabs.root.findByProps({ name: 'SettingsTab' }).props.component;
+    let settings;
+    await act(async () => { settings = create(React.createElement(Settings)); });
+    t.after(async () => act(async () => settings.unmount()));
+    assert.equal(typeof settings.root.findByProps({ name: 'AppIcon' }).props.getComponent, 'function');
+  }
+});
+
 test('hidden tabs detach without freezing while settings screens stay live under pushed pages', async t => {
   const { tabs } = await mountNavigator(t);
   const navigator = tabs.root.findByType('Tabs');
   assert.equal(navigator.props.detachInactiveScreens, true);
   assert.equal(tabOptions(navigator).freezeOnBlur, false);
-  assert.equal(tabOptions(navigator).animation, 'none');
+  assert.equal(transitionOf(tabOptions(navigator)), 'bottom bar');
   const Settings = tabs.root.findAllByType('Tab').find(tab => tab.props.name === 'SettingsTab').props.component;
   let settings;
   await act(async () => { settings = create(React.createElement(Settings)); });
   t.after(async () => act(async () => settings.unmount()));
   assert.equal(settings.root.findByType('Stack').props.screenOptions.freezeOnBlur, false);
+  assert.equal(settings.root.findAllByProps({ name: 'AppIcon' }).length, 0, 'unsupported Android clients hide the launcher picker');
 });
 
 test('Android keeps system navigation covered outside the transformed shell as insets and themes change', async t => {
@@ -988,17 +1203,7 @@ test('Android keeps system navigation covered outside the transformed shell as i
 });
 
 test('large-screen devices get a rail from the medium class and a sidebar from large; phones keep the bottom bar', () => {
-  const filename = path.resolve(__dirname, '../src/navigation/navigationMetrics.js');
-  const loaded = new Module(filename, module);
-  loaded.filename = filename;
-  loaded.require = name => ({
-    'expo-constants': { __esModule: true, default: {}, ExecutionEnvironment: {} },
-    'react-native': { Platform: { OS: 'web' } },
-  })[name];
-  loaded._compile(babel.transformFileSync(filename, {
-    configFile: false, babelrc: false, plugins: ['@babel/plugin-transform-modules-commonjs'],
-  }).code, filename);
-  const { getNavigationPlacement } = loaded.exports;
+  const { getNavigationPlacement } = loadNavigationMetrics('web');
   const classes = ['compact', 'medium', 'expanded', 'large', 'xlarge'];
   assert.deepEqual(classes.map(windowClass => getNavigationPlacement(windowClass, true)), ['bottom', 'rail', 'rail', 'sidebar', 'sidebar']);
   assert.equal(getNavigationPlacement('large', true, 'collapsed'), 'rail');
@@ -1006,6 +1211,13 @@ test('large-screen devices get a rail from the medium class and a sidebar from l
   assert.equal(getNavigationPlacement('compact', true, 'expanded'), 'bottom');
   assert.equal(getNavigationPlacement('large', false, 'expanded'), 'bottom', 'a phone turned sideways keeps its bottom bar');
   assert.deepEqual(classes.map(windowClass => getNavigationPlacement(windowClass, false)), classes.map(() => 'bottom'));
+});
+
+test('browser Back can return from a planning tool to Tasks even with the bottom bar', async t => {
+  const web = await mountNavigator(t, 'web', { placement: 'bottom' });
+  const android = await mountNavigator(t, 'android', { placement: 'bottom' });
+  assert.equal(web.tabs.root.findByType('Tabs').props.backBehavior, 'history');
+  assert.equal(android.tabs.root.findByType('Tabs').props.backBehavior, 'firstRoute');
 });
 
 test('wide windows open settings as a dialog over the tab it was opened from', async t => {
@@ -1031,40 +1243,114 @@ test('wide windows open settings as a dialog over the tab it was opened from', a
   assert.equal(background().props.inert, false, 'full-screen settings stay interactive');
 });
 
-test('wide windows fade between tabs, except around the settings dialog that keeps a tab visible behind it', async t => {
+test('tabs transition along their bar, except around the settings dialog that keeps a tab visible behind it', async t => {
   const { tabs, update } = await mountNavigator(t, 'web', { placement: 'sidebar' });
   const navigator = () => tabs.root.findByType('Tabs');
   const routes = [{ key: 's', name: 'ScheduleTab' }, { key: 't', name: 'TasksTab' }, { key: 'x', name: 'SettingsTab' }];
   const stateAt = index => ({ index, routes, history: [] });
-  const animation = (index, name = 'ScheduleTab') => navigator().props.screenOptions({ route: { name }, navigation: { getState: () => stateAt(index) } }).animation;
+  const animation = (index, name = 'ScheduleTab') => transitionOf(navigator().props.screenOptions({ route: { name }, navigation: { getState: () => stateAt(index) } }));
   const focus = name => navigator().props.screenListeners({ route: { name } }).focus();
-  assert.equal(animation(0), 'fade');
-  assert.equal(animation(1, 'TasksTab'), 'fade');
+  assert.equal(animation(0), 'sidebar');
+  assert.equal(animation(1, 'TasksTab'), 'sidebar');
   assert.equal(animation(2, 'ScheduleTab'), 'none', 'the tab behind the open dialog is never faded out');
   assert.equal(animation(2, 'SettingsTab'), 'none');
   focus('SettingsTab');
   assert.equal(animation(0), 'none', 'closing the dialog returns to that tab without a fade from blank');
   focus('ScheduleTab');
-  assert.equal(animation(1, 'TasksTab'), 'fade');
+  assert.equal(animation(1, 'TasksTab'), 'sidebar');
   await update({ reduceMotion: true });
   assert.equal(animation(1, 'TasksTab'), 'none');
   await update({ reduceMotion: false, placement: 'bottom', windowClass: 'compact' });
-  assert.equal(animation(1, 'TasksTab'), 'none', 'phones keep instant tab switches');
+  assert.equal(animation(1, 'TasksTab'), 'bottom bar', 'phones move between tabs too');
+  await update({ navigationAnimations: false });
+  assert.equal(animation(1, 'TasksTab'), 'none', 'turning navigation animations off switches tabs at once');
 });
 
-test('without a settings dialog, switching to and from the full-screen settings fades too', async t => {
+test('the tab transition covers the leaving tab before it fades and moves along the bar', () => {
+  const interpolations = transition => {
+    const configs = [];
+    const progress = { interpolate: config => { configs.push(config); return config; } };
+    const { sceneStyle } = transition.sceneStyleInterpolator({ current: { progress } });
+    return { sceneStyle, at: (config, value) => {
+      const { inputRange, outputRange } = config;
+      const index = inputRange.findIndex((input, position) => value <= inputRange[position + 1] || position === inputRange.length - 2);
+      const ratio = (value - inputRange[index]) / (inputRange[index + 1] - inputRange[index]);
+      return outputRange[index] + ratio * (outputRange[index + 1] - outputRange[index]);
+    } };
+  };
+  const { sceneStyle, at } = interpolations(tabSceneTransition.BOTTOM_BAR_TAB_TRANSITION);
+  // Progress runs from ±1 to 0 for the entering tab and from 0 to ∓1 for the leaving one; the entering tab is drawn on top.
+  for (const step of [0, 0.25, 0.5, 0.75, 1]) {
+    const entering = at(sceneStyle.opacity, 1 - step);
+    const leaving = at(sceneStyle.opacity, -step);
+    assert.ok(entering === 1 || leaving === 1, `the background never shows through at ${step}`);
+  }
+  assert.equal(at(sceneStyle.opacity, 1), 0);
+  assert.equal(at(sceneStyle.opacity, 0), 1);
+  assert.ok(Object.hasOwn(sceneStyle.transform[0], 'translateX'));
+  assert.ok(Object.hasOwn(interpolations(tabSceneTransition.SIDEBAR_TAB_TRANSITION).sceneStyle.transform[0], 'translateY'));
+  assert.equal(tabSceneTransition.BOTTOM_BAR_TAB_TRANSITION.transitionSpec.animation, 'timing');
+});
+
+test('one background photo stays behind the tabs while only their interface switches', async t => {
+  const { tabs, data, update } = await mountNavigator(t, 'web', { placement: 'sidebar' });
+  const navigator = () => tabs.root.findByType('Tabs');
+  const routes = [{ key: 's', name: 'ScheduleTab' }, { key: 't', name: 'TasksTab' }, { key: 'x', name: 'SettingsTab' }];
+  const animation = (index, name) => transitionOf(navigator().props.screenOptions({ route: { name }, navigation: { getState: () => ({ index, routes, history: [] }) } }));
+  const focus = name => act(async () => navigator().props.screenListeners({ route: { name } }).focus());
+  const backdrop = () => tabs.root.findAllByType('StudyBackdrop')[0]?.props.screen;
+  const sceneBackground = () => tabs.root.findByType('NavigationTheme').props.value.colors.background;
+  assert.equal(backdrop(), undefined);
+  assert.equal(sceneBackground(), '#111', 'without a photo the tabs keep their own background');
+  assert.equal(animation(1, 'TasksTab'), 'sidebar');
+
+  data.global.appearance = { background: 1, screenBackgrounds: { tasks: { source: 'none' } } };
+  await update({});
+  assert.equal(backdrop(), 'schedule');
+  assert.equal(sceneBackground(), 'transparent', 'tabs let the shared photo through');
+  assert.equal(animation(1, 'TasksTab'), 'sidebar over photo');
+  const layer = tabs.root.findByType('StudyBackdrop');
+  await focus('TasksTab');
+  assert.equal(backdrop(), 'tasks');
+  assert.equal(tabs.root.findByType('StudyBackdrop'), layer, 'switching tabs keeps the same photo layer');
+  await focus('SettingsTab');
+  assert.equal(backdrop(), 'tasks', 'the settings dialog leaves the photo of the tab behind it');
+  await focus('ScheduleTab');
+  assert.equal(backdrop(), 'schedule');
+});
+
+test('over a photo the leaving tab fades out before the next one fades in', () => {
+  const at = ({ inputRange, outputRange }, value) => {
+    const index = inputRange.findIndex((input, position) => value <= inputRange[position + 1] || position === inputRange.length - 2);
+    const ratio = (value - inputRange[index]) / (inputRange[index + 1] - inputRange[index]);
+    return outputRange[index] + ratio * (outputRange[index + 1] - outputRange[index]);
+  };
+  const progress = { interpolate: config => config };
+  const { sceneStyle } = tabSceneTransition.BOTTOM_BAR_PHOTO_TAB_TRANSITION.sceneStyleInterpolator({ current: { progress } });
+  for (const step of [0, 0.25, 0.5, 0.75, 1]) {
+    const entering = at(sceneStyle.opacity, 1 - step);
+    const leaving = at(sceneStyle.opacity, -step);
+    assert.ok(entering === 0 || leaving === 0, `the two interfaces never overlap at ${step}`);
+  }
+  assert.equal(at(sceneStyle.opacity, 0), 1);
+  assert.equal(at(sceneStyle.opacity, 1), 0);
+  assert.ok(Object.hasOwn(sceneStyle.transform[0], 'translateX'));
+  assert.ok(Object.hasOwn(tabSceneTransition.SIDEBAR_PHOTO_TAB_TRANSITION.sceneStyleInterpolator({ current: { progress } }).sceneStyle.transform[0], 'translateY'));
+});
+
+test('without a settings dialog, switching to and from the full-screen settings transitions too', async t => {
   const { tabs, update } = await mountNavigator(t, 'web', { placement: 'rail' });
   await update({ windowClass: 'medium' });
   const navigator = tabs.root.findByType('Tabs');
   const routes = [{ key: 's', name: 'ScheduleTab' }, { key: 'x', name: 'SettingsTab' }];
-  const animation = (index, name) => navigator.props.screenOptions({ route: { name }, navigation: { getState: () => ({ index, routes, history: [] }) } }).animation;
+  const animation = (index, name) => navigator.props.screenOptions({ route: { name }, navigation: { getState: () => ({ index, routes, history: [] }) } });
   navigator.props.screenListeners({ route: { name: 'SettingsTab' } }).focus();
-  assert.equal(animation(1, 'SettingsTab'), 'fade');
-  assert.equal(animation(0, 'ScheduleTab'), 'fade');
+  assert.equal(transitionOf(animation(1, 'SettingsTab')), 'sidebar');
+  assert.equal(transitionOf(animation(0, 'ScheduleTab')), 'sidebar');
 });
 
 test('side navigation replaces the bottom bar and opens notifications beside it instead of moving the app', async t => {
-  const { tabs, update, tabBarHeights, visibilityChanges, inboxCounts } = await mountNavigator(t, 'web', { placement: 'sidebar' });
+  const { tabs, update, tabBarHeights, popoverVisibilityChanges, inboxCounts } = await mountNavigator(t, 'web', { placement: 'sidebar' });
   const navigator = () => tabs.root.findByType('Tabs');
   const tabBar = () => navigator().props.tabBar({ state: { routes: [], index: 0 }, descriptors: {}, navigation: {} });
   assert.equal(tabOptions(navigator()).tabBarPosition, 'left');
@@ -1079,13 +1365,13 @@ test('side navigation replaces the bottom bar and opens notifications beside it 
   assert.equal(popover.props.anchorRef, tabBar().props.notificationsAnchorRef);
   assert.equal(popover.findByType('Inbox').props.compact, true);
   assert.equal(tabs.root.findByType('Drawer').props.value.isNotificationsOpen, false, 'the drawer that moves the app stays closed');
-  assert.deepEqual(visibilityChanges, [true]);
+  assert.deepEqual(popoverVisibilityChanges, [true]);
 
   await update({ placement: 'bottom' });
   assert.equal(tabOptions(navigator()).tabBarPosition, 'bottom');
   assert.equal(tabBar().type, 'Bar');
   assert.equal(tabs.root.findAllByType('Popover').length, 0);
-  assert.deepEqual(visibilityChanges, [true, false], 'a popover left open closes when the layout changes');
+  assert.deepEqual(popoverVisibilityChanges, [true, false], 'a popover left open closes when the layout changes');
 });
 
 for (const platform of ['ios', 'web']) {
@@ -1094,3 +1380,40 @@ for (const platform of ['ios', 'web']) {
     assert.equal(tabs.root.findAllByProps({ testID: 'system-navigation-background' }).length, 0);
   });
 }
+
+test('the AI tab opens dictation only on a long press and targets the current schedule on entry', async t => {
+  const { tabs } = await mountNavigator(t);
+  const tab = tabs.root.findAllByType('Tab').find(node => node.props.name === 'AssistantTab').props;
+  const calls = [];
+  const route = { params: { scheduleId: 'widget' } };
+  const navigation = { isFocused: () => false, navigate: (...args) => calls.push(args) };
+  const listeners = tab.listeners({ route, navigation });
+  assert.deepEqual(calls, []);
+  listeners.tabLongPress();
+  assert.equal(calls[0][0], 'AssistantTab');
+  assert.equal(typeof calls[0][1].voiceRequest, 'number');
+  assert.equal(calls[0][1].scheduleId, undefined);
+  navigation.isFocused = () => true;
+  listeners.tabLongPress();
+  assert.equal(calls[1][1].scheduleId, 'widget');
+});
+
+test('AI opens the result from its badge and respects the task filter for both tap and dictation', async t => {
+  const { tabs, update } = await mountNavigator(t);
+  await update({ assistantPending: { studio: 2 }, activeScheduleId: 'school', selectedIds: ['evening', 'studio'] });
+  const tab = tabs.root.findAllByType('Tab').find(node => node.props.name === 'AssistantTab').props;
+  assert.equal(tab.options.tabBarBadge, 2);
+  const navigation = { isFocused: () => false, navigate: t.mock.fn() };
+  const actions = tab.listeners({ route: {}, navigation });
+  const event = { preventDefault: t.mock.fn() };
+  actions.tabPress(event);
+  assert.equal(event.preventDefault.mock.callCount(), 1);
+  assert.deepEqual(navigation.navigate.mock.calls[0].arguments, ['AssistantTab', { scheduleId: 'studio', voiceRequest: undefined }]);
+  actions.tabLongPress();
+  assert.equal(navigation.navigate.mock.calls[1].arguments[1].scheduleId, undefined);
+  tabs.root.findByType('Tabs').props.screenListeners({ route: { name: 'TasksTab' } }).focus();
+  actions.tabPress(event);
+  actions.tabLongPress();
+  assert.equal(navigation.navigate.mock.calls[2].arguments[1].scheduleId, 'evening');
+  assert.equal(navigation.navigate.mock.calls[3].arguments[1].scheduleId, 'evening');
+});

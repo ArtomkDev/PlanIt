@@ -29,7 +29,7 @@ function load(relative, mocks) {
 const THEME = { borderColor: '#2D2D33', scrimColor: 'rgba(0,0,0,0.5)' };
 
 function runtime({
-  reduceMotion = false, platform = 'web', isPad = false, width = 390, height = 844, screen, insets = { top: 24, bottom: 16 }, manualAnimations = false, openingSheet = false, sheetMotion,
+  banner = false, reduceMotion = false, platform = 'web', isPad = false, width = 390, height = 844, screen, insets = { top: 24, bottom: 16 }, manualAnimations = false, openingSheet = false, sheetMotion,
 } = {}) {
   const modals = new Map();
   const nodes = new Map();
@@ -146,6 +146,7 @@ function runtime({
     'react-native-gesture-handler': {
       Gesture: { Pan: () => pan },
       GestureDetector: ({ gesture, children }) => React.createElement('GestureDetector', { gesture }, children),
+      GestureHandlerRootView: 'View',
     },
     './AppBlur': { BlurSurface: 'BlurSurface' },
     'react-native-reanimated': reanimated,
@@ -160,6 +161,7 @@ function runtime({
   const presence = load('src/hooks/usePresence.js', { 'react-native': native });
   const sheetModule = load('src/components/ui/BottomSheet.jsx', {
     ...mocks,
+    'react-native-safe-area-context': { useSafeAreaInsets: () => banner ? { ...insets, top: 0 } : insets },
     '../../context/BottomSheetPresentationContext': provider,
     '../../context/ScheduleProvider': { useScheduleTheme: () => ({ lang: 'uk' }) },
     '../../utils/i18n': load('src/utils/i18n.js', {}),
@@ -169,6 +171,7 @@ function runtime({
     './EdgeGradientScrim': { __esModule: true, default: 'EdgeGradientScrim', HEADER_FADE_EXTENT: 48 },
     './DialogCard': load('src/components/ui/DialogCard.jsx', { 'react-native': native }),
     './Popover': load('src/components/ui/Popover.jsx', {
+      '../../context/BottomSheetPresentationContext': provider,
       react: React, 'react-native': native, '../../hooks/usePresence': presence,
       'react-native-safe-area-context': { SafeAreaInsetsContext: React.createContext(insets) },
       '../../hooks/useReducedMotionPreference': () => reduceMotion,
@@ -1050,6 +1053,16 @@ test('scaled background clears the status bar on every iOS and Android device an
       await app.cleanup();
     }
   }
+});
+
+test('a banner can consume the screen inset without shifting full-window sheets into the status bar', async t => {
+  const app = runtime({ platform: 'ios', banner: true, height: 852, insets: { top: 59, bottom: 34 } });
+  t.after(() => app.cleanup());
+  await app.render([{ testID: 'editor', visible: true, snapPoints: [440, 832] }]);
+  const modal = app.modals.get('editor');
+  assert.equal(modal.props.topInset, 71);
+  assert.deepEqual(modal.props.snapPoints, [440, 781]);
+  assert.equal(modal.props.enableOverDrag, false);
 });
 
 test('growing snapPoints retries snapToIndex on the next frame if Gorhom detents have not updated yet', async (t) => {

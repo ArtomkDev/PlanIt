@@ -40,6 +40,8 @@ function environment(platform = 'android') {
         return { remove: () => listeners.delete(callback) };
       } },
     },
+    '../../pages/Settings/AccountAccessContext': { useAccountAccess: () => ({ isPremium: state.premium }) },
+    '../../services/appIconService': { cancelPendingPremiumIcon: () => { state.cancelled = true; } },
     '../context/ScheduleProvider': provider, '../../context/ScheduleProvider': provider,
     '@react-native-community/datetimepicker': 'NativePicker',
   };
@@ -70,6 +72,19 @@ test('native appearance follows light/dark/OLED, resumes correctly and releases 
   env.state.data.user = null;
   await component.update();
   assert.equal(env.applied.at(-1), 'unspecified');
+});
+
+test('Android keeps the queued icon on expiry and releases it on account change', async t => {
+  const env = environment();
+  env.state.premium = true;
+  const component = await mount(t, 'src/components/ui/NativeThemeStyles.jsx', env);
+  assert.equal(env.state.cancelled, undefined);
+  env.state.premium = false;
+  await component.update();
+  assert.equal(env.state.cancelled, undefined);
+  env.state.data.user = { uid: 'another' };
+  await component.update();
+  assert.equal(env.state.cancelled, true);
 });
 
 test('guest sessions use their chosen theme and system mode clears the native override', async t => {
@@ -150,6 +165,25 @@ test('Android pickers retain behavior and localized labels with safe native desi
   assert.equal(picker.positiveButton.label, 'Готово');
   assert.equal(picker.positiveButton.textColor, themes.accentColors.cyan);
   assert.equal(picker.negativeButton.textColor, themes.dark.textColor2);
+});
+
+test('time pickers follow the selected clock and leave date-only pickers alone', async t => {
+  for (const platform of ['android', 'ios']) {
+    const env = environment(platform);
+    let is24Hour = false;
+    env.mocks['../../context/TimeFormatContext'] = { useTimeFormat: () => ({ is24Hour }) };
+    const component = await mount(t, 'src/components/ui/AppDateTimePicker.jsx', env, { mode: 'time' });
+    const picker = () => component.root().findByType('NativePicker').props;
+    if (platform === 'android') assert.equal(picker().is24Hour, false);
+    else assert.equal(picker().locale, 'en-US');
+    is24Hour = true;
+    await component.update();
+    if (platform === 'android') assert.equal(picker().is24Hour, true);
+    else assert.equal(picker().locale, 'en-GB');
+    await component.update({ mode: 'date' });
+    assert.equal(picker().is24Hour, undefined);
+    assert.equal(picker().locale, undefined);
+  }
 });
 
 test('iOS pickers use app theme instead of a conflicting system preference', async t => {

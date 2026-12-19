@@ -1,0 +1,2104 @@
+const assert = require('node:assert/strict');
+const Module = require('node:module');
+const path = require('node:path');
+const test = require('node:test');
+const babel = require('@babel/core');
+const React = require('react');
+const { act, create } = require('react-test-renderer');
+const tinycolor = require('tinycolor2');
+
+global.IS_REACT_ACT_ENVIRONMENT = true;
+
+function load(source, mocks) {
+  const filename = path.resolve(__dirname, '../src', source);
+  const mod = new Module(filename, module);
+  mod.filename = filename;
+  mod.require = name => Object.hasOwn(mocks, name) ? mocks[name] : require(name);
+  mod._compile(babel.transformFileSync(filename).code, filename);
+  return mod.exports;
+}
+
+test('the owner can model AI spend without changing quotas or treating missing charges as free use', async t => {
+  const Metrics = load('pages/Settings/components/Administration/PremiumMetrics.jsx', {
+    'react-native': { Text: 'Text', View: 'View' },
+    '../../../../components/ui/AppTextInput': 'Input',
+    '../../../../components/ui/SettingsKit/SettingsGroup': 'Group',
+    '../../../../components/ui/SettingsKit/SettingsRow': 'Row',
+    '../../../../utils/i18n': { getLocale: () => 'uk-UA' },
+  }).default;
+  const initial = {
+    limits: { premium: 25, free: 3 }, maxTasks: 5, dailyLimitMicros: 1000000, spentMicros: 0,
+    reports: [], totals: { live: 11, demo: 8, estimatedMicros: 9100 },
+    billedDays: 0, billedRequests: 0, billedMicros: 0,
+  };
+  const render = data => React.createElement(Metrics, {
+    data, button: () => null, copy: key => key, themeColors: {}, lang: 'uk',
+  });
+  let tree;
+  await act(async () => { tree = create(render(initial)); });
+  t.after(() => act(async () => tree.unmount()));
+  const value = key => tree.root.findAllByType('Row').find(row => row.props.label === 'metric_' + key)?.props.desc;
+  const notices = () => tree.root.findAllByProps({ accessibilityRole: 'alert' }).map(node => node.props.children);
+  const edit = amount => act(async () => tree.root.findByProps({ accessibilityLabel: 'projection_budget' }).props.onChangeText(amount));
+  assert.equal(value('max_requests'), '750');
+  assert.equal(value('max_tasks'), '3750');
+  assert.equal(value('ceiling'), '$0.002653');
+  assert.equal(value('monthly'), undefined);
+  const sample = { ...initial, billedDays: 2, billedRequests: 10, billedMicros: 20000, recent: 7,
+    reconciliation: { checkedAt: Date.now(), checked: 19, failures: 2 } };
+  await act(async () => tree.update(render(sample)));
+  assert.equal(value('recent'), '7');
+  assert.equal(value('last_check'), new Date(sample.reconciliation.checkedAt).toLocaleString('uk-UA'));
+  assert.equal(value('check_errors'), '2 / 19');
+  assert.equal(value('sample'), '10 / 11');
+  assert.equal(value('monthly'), '$1.500000');
+  assert.equal(value('remaining'), '$0.490000');
+  await edit('1,25');
+  assert.deepEqual(notices(), ['projection_over']);
+  assert.equal(value('remaining'), undefined);
+  await edit('-2');
+  assert.deepEqual(notices(), ['projection_invalid']);
+  assert.equal(value('ceiling'), undefined);
+  await edit('1.50');
+  assert.equal(value('remaining'), '$0.000000');
+  assert.deepEqual(initial.limits, { premium: 25, free: 3 });
+  await act(async () => tree.update(render({ ...sample, limits: { free: 3, premium: 10 }, maxTasks: 3 })));
+  assert.equal(value('max_requests'), '300');
+  assert.equal(value('max_tasks'), '900');
+  assert.equal(value('monthly'), '$0.600000');
+  for (const mismatch of [{ unmatchedCharges: true }, { billedMicros: -1 }]) {
+    await act(async () => tree.update(render({ ...sample, ...mismatch })));
+    assert.deepEqual(notices(), ['projection_mismatch']);
+    assert.equal(value('monthly'), undefined);
+  }
+});
+
+test('planning tools restore Tasks on Back and leave ordinary Premium navigation alone', async t => {
+  const Tool = load('pages/Settings/components/Premium/PremiumTool.jsx', {
+    '@react-navigation/native': { CommonActions: { goBack: () => ({ type: 'GO_BACK' }) } },
+    '../../../../context/ScheduleProvider': { useScheduleData: () => ({ lang: 'uk' }) },
+    '../../../../hooks/useAppTheme': () => ({ colors: {} }),
+    '../../AccountAccessContext': { useAccountAccess: () => ({ isPremium: true }) },
+    './TaskAssistant': { default: 'Assistant' },
+    './WeeklyPlanner': { default: 'Planner' },
+  }).default;
+  const calls = [];
+  const handlers = {};
+  const addListener = (event, handler) => {
+    handlers[event] = handler;
+    return () => { delete handlers[event]; };
+  };
+  const state = { key: 'tabs', routes: [{ name: 'TasksTab', key: 'tasks' }], history: [{ key: 'tasks' }, { key: 'settings' }] };
+  const stack = { index: 1, routes: [{ key: 'settings' }, { key: 'assistant' }] };
+  const navigation = {
+    addListener, isFocused: () => true, getState: () => stack,
+    getParent: () => ({ addListener, getState: () => state,
+      dispatch: action => calls.push(action), navigate: name => calls.push(name) }),
+    replace: (name, params) => calls.push(['replace', name, params]),
+    goBack: () => calls.push('back'),
+    pop: () => calls.push('pop'), navigate: name => calls.push(['push', name]), popTo: name => calls.push(['popTo', name]),
+  };
+  const render = route => React.createElement(Tool, { route, navigation });
+  let tree;
+  await act(async () => {
+    tree = create(render({ name: 'TaskAssistant', key: 'assistant', params: { fromTasks: true, scheduleId: 'studio' } }));
+  });
+  t.after(() => act(async () => tree.unmount()));
+  const assistant = tree.root.findByType('Assistant').props;
+  assert.equal(assistant.scheduleId, 'studio');
+  assistant.onPlanWeek('studio');
+  assert.deepEqual(calls.pop(), ['replace', 'WeeklyPlanner', { fromTasks: true, scheduleIds: ['studio'] }]);
+  assistant.onShowTasks();
+  assert.equal(calls.pop(), 'back');
+  assistant.onShowPremium();
+  handlers.beforeRemove({ data: { action: { type: 'REPLACE' } } });
+  assert.deepEqual(calls, [['push', 'Premium']]);
+  handlers.beforeRemove({ data: { action: { type: 'GO_BACK' } } });
+  assert.deepEqual(calls.pop(), { type: 'GO_BACK', target: 'tabs' });
+  state.history[0] = { key: 'schedule' };
+  handlers.beforeRemove({ data: { action: { type: 'POP' } } });
+  assert.equal(calls.pop(), 'TasksTab');
+  handlers.blur();
+  assert.equal(calls.pop(), 'pop');
+  await act(async () => tree.update(render({ name: 'WeeklyPlanner', key: 'planner',
+    params: { fromTasks: true, scheduleIds: ['studio', 'evening'] } })));
+  assert.deepEqual(tree.root.findByType('Planner').props.scheduleIds, ['studio', 'evening']);
+  await act(async () => tree.update(render({ name: 'WeeklyPlanner', key: 'planner' })));
+  assert.deepEqual(handlers, {});
+  assert.equal(tree.root.findByType('Planner').props.scheduleIds, undefined);
+  tree.root.findByType('Planner').props.onShowPremium();
+  assert.deepEqual(calls.pop(), ['popTo', 'Premium']);
+});
+
+function accountStorage(cache) {
+  const storage = {
+    '@react-native-async-storage/async-storage': {
+      setItem: async (key, value) => cache.set(key, value),
+      getItem: async key => cache.get(key) ?? null, removeItem: async key => cache.delete(key),
+    },
+  };
+  return { ...storage, '../../services/aiAgeStorage': load('services/aiAgeStorage.js', storage) };
+}
+
+test('Premium is isolated by account and an offline lease never overrides a revoked session', async t => {
+  const cache = new Map();
+  let uid = 'first';
+  const isOnline = true;
+  let change = { uid, revision: 1 };
+  let role = 'lifetime';
+  let access;
+  let active;
+  const context = load('pages/Settings/AccountAccessContext.jsx', {
+    'react-native': { Platform: { OS: 'android' }, AppState: { addEventListener: (_, fn) => {
+      active = fn;
+      return { remove() {} };
+    } } },
+    ...accountStorage(cache),
+    '../../context/ScheduleProvider': { useScheduleData: () => ({ user: uid && { uid } }), useScheduleSync: () => ({ isOnline: true }) },
+    '../../services/accountAccessService': { requestAccountAccess: async () => {
+      if (role instanceof Error) throw role;
+      return { publicId: 'ABCD-2345', premiumUntil: role, accessRevision: change.revision };
+    } },
+  });
+  function Probe() {
+    access = context.useAccountAccess();
+    return null;
+  }
+  const render = () => React.createElement(context.AccountAccessProvider, { uid, isOnline, change }, React.createElement(Probe));
+  let tree;
+  await act(async () => { tree = create(render()); });
+  t.after(() => act(async () => tree.unmount()));
+  assert.equal(access.isPremium, true);
+  const key = 'planit_premium_until:first';
+  assert.ok(JSON.parse(cache.get(key)).until <= Date.now() + 86400000);
+  role = undefined;
+  change = { uid, revision: 2 };
+  await act(async () => tree.update(render()));
+  assert.equal(access.isPremium, false);
+  assert.equal(cache.has(key), false);
+  role = 'lifetime';
+  change = { uid, revision: 3 };
+  await act(async () => tree.update(render()));
+  assert.equal(access.isPremium, true);
+  role = new Error('offline');
+  await act(async () => active('active'));
+  assert.equal(access.failed, true);
+  assert.equal(access.isPremium, true);
+  assert.equal(access.account, undefined);
+  uid = 'second';
+  await act(async () => tree.update(render()));
+  assert.equal(access.isPremium, false);
+  uid = 'first';
+  role = Object.assign(new Error('invalid_firebase_token'), { status: 401 });
+  await act(async () => tree.update(render()));
+  assert.equal(access.isPremium, false);
+  assert.equal(cache.has(key), false);
+  role = Date.now() - 1;
+  await act(async () => access.retry());
+  assert.equal(access.isPremium, false);
+  role = Date.now() + 10000;
+  await act(async () => access.retry());
+  assert.equal(access.isPremium, true);
+  assert.equal(JSON.parse(cache.get(key)).until, role);
+  uid = null;
+  await act(async () => tree.update(render()));
+  assert.equal(access.isPremium, false);
+  await act(async () => access.age.setConfirmed(true));
+  assert.equal(access.adult, true);
+  assert.ok(![...cache.keys()].some(key => key.startsWith('planit_ai_adult')));
+  uid = 'second';
+  await act(async () => tree.update(render()));
+  assert.equal(access.adult, false);
+  uid = null;
+  await act(async () => tree.update(render()));
+  assert.equal(access.adult, false);
+});
+
+async function mountAccountAccess(t, service, cache = new Map(), platform = 'android', sessionStart = 'login') {
+  let isOnline = true;
+  const uid = 'first';
+  let change = null;
+  let changeState;
+  let access;
+  const context = load('pages/Settings/AccountAccessContext.jsx', {
+    'react-native': { Platform: { OS: platform }, AppState: { addEventListener: (_, fn) => {
+      changeState = fn;
+      return { remove() {} };
+    } } },
+    ...accountStorage(cache),
+    '../../context/ScheduleProvider': { useScheduleData: () => ({ user: { uid: 'first' } }), useScheduleSync: () => ({ isOnline }) },
+    '../../services/accountAccessService': service,
+  });
+  function Probe() {
+    access = context.useAccountAccess();
+    return null;
+  }
+  let tree;
+  const render = () => React.createElement(context.AccountAccessProvider, { uid, isOnline, change, sessionStart }, React.createElement(Probe));
+  await act(async () => { tree = create(render()); });
+  t.after(() => act(async () => tree.unmount()));
+  return {
+    get access() { return access; },
+    get cached() { return JSON.parse(cache.get('planit_premium_until:first') ?? 'null')?.until ?? null; }, changeState,
+    async signal(revision) {
+      change = { uid, revision };
+      await act(async () => tree.update(render()));
+    },
+    async setOnline(value) {
+      isOnline = value;
+      await act(async () => tree.update(render()));
+    },
+  };
+}
+
+test('an offline lease requires the same sign-in and a bounded verification window', async t => {
+  const now = Date.now();
+  const key = 'planit_premium_until:first';
+  const value = { uid: 'first', sessionStart: 'login', verifiedAt: now, until: now + 60000, revision: 4 };
+  const service = { requestAccountAccess: async () => { throw new Error('offline'); } };
+  const cache = new Map([[key, JSON.stringify(value)]]);
+  const original = await mountAccountAccess(t, service, cache);
+  assert.equal(original.access.isPremium, true);
+  assert.equal((await mountAccountAccess(t, service, cache, 'android', 'new login')).access.isPremium, false);
+  for (const invalid of [now + 60000, { ...value, uid: 'another' }, { ...value, until: now + 86400001 },
+    { ...value, verifiedAt: now + 30000 }]) {
+    cache.set(key, JSON.stringify(invalid));
+    const reopened = await mountAccountAccess(t, service, cache);
+    assert.equal(reopened.access.isPremium, false);
+  }
+});
+
+test('a late access signal refreshes an older free response once even if the server is still behind', async t => {
+  const requestAccountAccess = t.mock.fn(async () => ({ accessRevision: 1 }));
+  const view = await mountAccountAccess(t, { requestAccountAccess });
+  await view.signal(2);
+  await view.signal(2);
+  assert.equal(requestAccountAccess.mock.callCount(), 2);
+  assert.equal(view.access.isPremium, false);
+});
+
+test('18+ requires a fresh declaration and keeps dated changes per account independently of sending consent', async t => {
+  const now = Date.now();
+  t.mock.timers.enable({ apis: ['Date'], now });
+  const service = { requestAccountAccess: async () => ({}) };
+  const key = 'planit_ai_adult_v1:first';
+  const cache = new Map([[key, '1'], ['planit_ai_adult_v1:other', '1']]);
+  const view = await mountAccountAccess(t, service, cache);
+  assert.equal(view.access.adult, false);
+  assert.deepEqual(view.access.age.history, []);
+  await act(async () => Promise.all([view.access.age.setConfirmed(true), view.access.age.setConfirmed(true)]));
+  const reopened = await mountAccountAccess(t, service, cache);
+  assert.equal(reopened.access.adult, true);
+  t.mock.timers.tick(60000);
+  await act(async () => reopened.access.age.setConfirmed(false));
+  const revoked = await mountAccountAccess(t, service, cache);
+  assert.equal(revoked.access.adult, false);
+  assert.deepEqual(revoked.access.age.history, [{ confirmed: false, at: now + 60000 }, { confirmed: true, at: now }]);
+  t.mock.timers.tick(60000);
+  await act(async () => revoked.access.age.setConfirmed(true));
+  assert.deepEqual(JSON.parse(cache.get(key)), [
+    { confirmed: true, at: now + 120000 }, { confirmed: false, at: now + 60000 }, { confirmed: true, at: now },
+  ]);
+  assert.equal(cache.get('planit_ai_adult_v1:other'), '1');
+});
+
+test('a failed 18+ write leaves the saved decision and history intact and allows a retry', async t => {
+  const key = 'planit_ai_adult_v1:first';
+  const cache = new Map([[key, '[{"confirmed":true,"at":"invalid"}]']]);
+  const view = await mountAccountAccess(t, { requestAccountAccess: async () => ({}) }, cache);
+  assert.equal(view.access.adult, false);
+  for (const confirmed of [true, false]) {
+    const previous = cache.get(key);
+    cache.set = () => { throw new Error('storage full'); };
+    await act(async () => view.access.age.setConfirmed(confirmed));
+    assert.equal(view.access.adult, !confirmed);
+    assert.equal(view.access.age.error, true);
+    assert.equal(cache.get(key), previous);
+    delete cache.set;
+    await act(async () => view.access.age.setConfirmed(confirmed));
+    assert.equal(view.access.adult, confirmed);
+    assert.ok(!view.access.age.error);
+  }
+});
+
+test('a failed history read blocks access until retry and web withdrawals reach other tabs', async t => {
+  const previous = global.window;
+  const events = new EventTarget();
+  global.window = events;
+  t.after(() => { if (previous === undefined) delete global.window; else global.window = previous; });
+  const key = 'planit_ai_adult_v1:first';
+  const confirmation = { confirmed: true, at: 60000 };
+  const cache = new Map([[key, JSON.stringify([confirmation])]]);
+  cache.get = name => {
+    if (name === key) throw new Error('unavailable');
+    return Map.prototype.get.call(cache, name);
+  };
+  const view = await mountAccountAccess(t, { requestAccountAccess: async () => ({}) }, cache, 'web');
+  assert.equal(view.access.adult, false);
+  delete cache.get;
+  await act(async () => view.access.age.retry());
+  assert.equal(view.access.adult, true);
+  cache.set(key, JSON.stringify([{ confirmed: false, at: 120000 }, confirmation]));
+  const change = key => act(async () => { events.dispatchEvent(Object.assign(new Event('storage'), { key })); });
+  await change('planit_ai_adult_v1:other');
+  assert.equal(view.access.adult, true);
+  await change(key);
+  assert.equal(view.access.adult, false);
+  assert.equal(view.access.age.history.length, 2);
+  cache.delete(key);
+  await change(null);
+  assert.deepEqual(view.access.age.history, []);
+});
+
+test('offline access expires locally and reconnecting immediately verifies the current subscription', async t => {
+  const now = Date.now();
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now });
+  const requestAccountAccess = t.mock.fn(async () => ({ premiumUntil: Date.now() + 60000 }));
+  const view = await mountAccountAccess(t, { requestAccountAccess });
+  await view.setOnline(false);
+  assert.equal(view.access.account, undefined);
+  assert.equal(view.access.offlineUntil, now + 60000);
+  assert.equal(view.access.isPremium, true);
+  await act(async () => t.mock.timers.tick(60001));
+  assert.equal(view.access.offlineExpired, true);
+  assert.equal(view.access.isPremium, false);
+  assert.equal(view.access.offlineUntil, null);
+  assert.equal(requestAccountAccess.mock.callCount(), 1);
+  await view.setOnline(true);
+  assert.equal(requestAccountAccess.mock.callCount(), 2);
+  assert.equal(view.access.isPremium, true);
+  assert.equal(view.access.failed, undefined);
+  assert.equal(view.access.offlineExpired, false);
+});
+
+test('an expiring lease cannot signal a confirmed downgrade while the next check is in flight', async t => {
+  const now = Date.now();
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now });
+  let resolveCheck;
+  const view = await mountAccountAccess(t, { requestAccountAccess: () => Date.now() === now
+    ? Promise.resolve({ premiumUntil: now + 5000 })
+    : new Promise(resolve => { resolveCheck = resolve; }) });
+  await act(async () => t.mock.timers.tick(5001));
+  assert.equal(view.access.isPremium, false);
+  assert.equal(view.access.checkingAccess, true);
+  assert.equal(view.access.account, undefined);
+  await act(async () => resolveCheck({ premiumEnded: true }));
+  assert.equal(view.access.checkingAccess, false);
+  assert.equal(view.access.account.premiumEnded, true);
+});
+
+test('slow authentication preserves a valid offline lease but resume drops an elapsed one before refresh', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() });
+  const until = Date.now() + 60_000;
+  const user = { uid: 'first', getIdToken: async () => 'token' };
+  const service = load('services/accountAccessService.js', {
+    'react-native': { Platform: { OS: 'web' } },
+    '../config/firebase': { app: { options: { projectId: 'planitflow-dev' } }, auth: { currentUser: user } },
+    '../config/firebaseProjects.cjs': require('../src/config/firebaseProjects.cjs'),
+  });
+  const fetch = t.mock.method(global, 'fetch', async () =>
+    Response.json({ publicId: 'ABCD-2345', premiumUntil: until }));
+  const view = await mountAccountAccess(t, service);
+  assert.equal(view.access.isPremium, true);
+
+  let finishToken;
+  user.getIdToken = () => new Promise(resolve => { finishToken = resolve; });
+  await act(async () => view.access.retry());
+  await act(async () => t.mock.timers.tick(15_000));
+  assert.equal(view.access.failed, true);
+  assert.equal(view.access.isPremium, true);
+  assert.equal(view.cached, until);
+  await act(async () => finishToken('late'));
+  assert.equal(fetch.mock.callCount(), 1);
+
+  await act(async () => view.changeState('background'));
+  t.mock.timers.setTime(until + 1);
+  await act(async () => view.changeState('active'));
+  assert.equal(view.access.isPremium, false);
+  await act(async () => finishToken('refreshed'));
+  assert.equal(view.access.isPremium, false);
+  assert.equal(fetch.mock.callCount(), 2);
+});
+
+test('HTTP access denial with a non-JSON response clears an offline lease', async t => {
+  const user = { uid: 'first', getIdToken: async () => 'token' };
+  const service = load('services/accountAccessService.js', {
+    'react-native': { Platform: { OS: 'web' } },
+    '../config/firebase': { app: { options: { projectId: 'planitflow-dev' } }, auth: { currentUser: user } },
+    '../config/firebaseProjects.cjs': require('../src/config/firebaseProjects.cjs'),
+  });
+  let response = Response.json({ publicId: 'ABCD-2345', premiumUntil: 'lifetime' });
+  t.mock.method(global, 'fetch', async () => response);
+  const view = await mountAccountAccess(t, service);
+  assert.equal(view.access.isPremium, true);
+  assert.ok(view.cached);
+  response = new Response('Unauthorized', { status: 401 });
+  await act(async () => view.access.retry());
+  assert.equal(view.access.failed, true);
+  assert.equal(view.access.isPremium, false);
+  assert.equal(view.cached, null);
+});
+
+test('a test subscription ending refreshes membership while the lifetime grant stays active', async t => {
+  const now = Date.now();
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now });
+  const lifetime = { premiumSandbox: true, premiumUntil: 'lifetime', manualPremiumUntil: 'lifetime' };
+  const subscribed = { ...lifetime, subscriptionStore: 'planit_dev', subscriptionUntil: now + 3000 };
+  const requestAccountAccess = t.mock.fn(async () => Date.now() < subscribed.subscriptionUntil ? subscribed : lifetime);
+  const view = await mountAccountAccess(t, { requestAccountAccess });
+  assert.equal(view.access.account, subscribed);
+  await act(async () => t.mock.timers.tick(3000));
+  assert.equal(requestAccountAccess.mock.callCount(), 2);
+  assert.equal(view.access.account, lifetime);
+  assert.equal(view.access.isPremium, true);
+});
+
+test('membership stays pending through an overlapping account refresh and waits for a fresh read', async t => {
+  const initial = { premiumSandbox: true };
+  let request = async () => initial;
+  const view = await mountAccountAccess(t, { requestAccountAccess: () => request() });
+  let finishOld;
+  request = () => new Promise(resolve => { finishOld = resolve; });
+  await act(async () => view.access.retry());
+  let finishNew;
+  request = () => new Promise(resolve => { finishNew = resolve; });
+  await act(async () => view.access.refreshMembership());
+  assert.equal(view.access.checkingAccess, true);
+  await act(async () => finishOld({ ...initial }));
+  assert.equal(view.access.account, initial);
+  assert.equal(view.access.checkingAccess, true);
+  const until = Date.now() + 60000;
+  await act(async () => finishNew({ ...initial, premiumUntil: until }));
+  assert.equal(view.access.checkingAccess, false);
+  assert.equal(view.access.isPremium, true);
+});
+
+test('confirmed Dev expiry discards the simulated lease before refresh and keeps only verified manual access', async t => {
+  const now = Date.now();
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now });
+  const monthly = { premiumSandbox: true, subscriptionStore: 'planit_dev', premiumUntil: now + 86_400_000 };
+  let request = async () => monthly;
+  const view = await mountAccountAccess(t, { requestAccountAccess: () => request() });
+  assert.equal(view.access.isPremium, true);
+  let oldResponse;
+  request = () => new Promise(resolve => { oldResponse = resolve; });
+  await act(async () => view.access.retry());
+  let fail;
+  request = () => new Promise((_, reject) => { fail = reject; });
+  await act(async () => view.access.refreshMembership(true));
+  assert.equal(view.access.isPremium, false);
+  assert.equal(view.access.checkingAccess, true);
+  assert.equal(view.cached, null);
+  await act(async () => oldResponse(monthly));
+  await act(async () => fail(new Error('offline')));
+  assert.equal(view.access.failed, true);
+  assert.equal(view.access.isPremium, false);
+  assert.equal(view.access.checkingAccess, false);
+
+  for (const manual of [now + 60_000, 'lifetime']) {
+    request = async () => ({ ...monthly, manualPremiumUntil: manual });
+    await act(async () => view.access.retry());
+    request = async () => { throw new Error('offline'); };
+    await act(async () => view.access.refreshMembership(true));
+    assert.equal(view.access.failed, true);
+    assert.equal(view.access.isPremium, true);
+    assert.equal(view.cached, manual === 'lifetime' ? now + 86_400_000 : manual);
+  }
+  request = async () => { throw Object.assign(new Error('denied'), { status: 403 }); };
+  await act(async () => view.access.retry());
+  assert.equal(view.access.isPremium, false);
+  assert.equal(view.cached, null);
+});
+
+test('ads stay off during verification and in Premium, even after the free SDK initialized', async t => {
+  let status = { loading: true };
+  let canShow;
+  let initializations = 0;
+  const ads = load('context/AdsContext.native.jsx', {
+    '../pages/Settings/AccountAccessContext': { useAccountAccess: () => status },
+    '../utils/adInit/adInit': { initAds: async () => {
+      initializations++;
+      return { canRequestAds: true, initialized: true };
+    } },
+  });
+  function Probe() {
+    canShow = ads.useAds().canShowAds;
+    return null;
+  }
+  const render = () => React.createElement(ads.AdsProvider, null, React.createElement(Probe));
+  let tree;
+  await act(async () => { tree = create(render()); });
+  t.after(() => act(async () => tree.unmount()));
+  status = { isPremium: true };
+  await act(async () => tree.update(render()));
+  assert.equal(initializations, 0);
+  assert.equal(canShow, false);
+  status = { isPremium: false };
+  await act(async () => tree.update(render()));
+  assert.equal(canShow, true);
+  status = { isPremium: true };
+  await act(async () => tree.update(render()));
+  assert.equal(canShow, false);
+  assert.equal(initializations, 1);
+});
+
+test('the Dev simulator cannot submit store actions or run against another project', async t => {
+  const saved = process.env.EXPO_PUBLIC_PREMIUM_SANDBOX;
+  t.after(() => {
+    if (saved === undefined) delete process.env.EXPO_PUBLIC_PREMIUM_SANDBOX;
+    else process.env.EXPO_PUBLIC_PREMIUM_SANDBOX = saved;
+  });
+  const user = { uid: 'test', getIdToken: async () => 'fixture' };
+  const service = projectId => load('services/accountAccessService.js', {
+    'react-native': { Platform: { OS: 'web' } },
+    '../config/firebase': { app: { options: { projectId } }, auth: { currentUser: user } },
+    '../config/firebaseProjects.cjs': require('../src/config/firebaseProjects.cjs'),
+  });
+  const calls = [];
+  t.mock.method(global, 'fetch', async (url, options) => {
+    assert.equal(url, 'https://europe-west1-planitflow-dev.cloudfunctions.net/premiumAccess');
+    calls.push(JSON.parse(options.body));
+    return Response.json({ ok: true });
+  });
+  process.env.EXPO_PUBLIC_PREMIUM_SANDBOX = 'true';
+  const dev = service('planitflow-dev');
+  assert.equal(dev.premiumSandboxEnabled, true);
+  await dev.requestPremiumAccess('test', 'trial');
+  await dev.requestPremiumAccess('test', 'claimPlan', 'test-id');
+  await dev.requestPremiumAccess('test', 'devBuy');
+  for (const action of ['prepare', 'sync']) {
+    await assert.rejects(dev.requestPremiumAccess('test', action), /store_unavailable/);
+  }
+  await assert.rejects(service('planit-hub').requestPremiumAccess('test', 'devBuy'), /store_unavailable/);
+  process.env.EXPO_PUBLIC_PREMIUM_SANDBOX = 'false';
+  await assert.rejects(service('planitflow-dev').requestPremiumAccess('test', 'devReset'), /store_unavailable/);
+  assert.deepEqual(calls, [{ action: 'trial' }, { action: 'claimPlan', id: 'test-id' }, { action: 'devBuy' }]);
+});
+
+test('native offers require the monthly package, the right account and server confirmation', async t => {
+  const saved = process.env.EXPO_PUBLIC_REVENUECAT_IOS_KEY;
+  process.env.EXPO_PUBLIC_REVENUECAT_IOS_KEY = 'appl_publictestkey';
+  t.after(() => {
+    if (saved === undefined) delete process.env.EXPO_PUBLIC_REVENUECAT_IOS_KEY;
+    else process.env.EXPO_PUBLIC_REVENUECAT_IOS_KEY = saved;
+  });
+  const auth = { currentUser: { uid: 'first' } };
+  const item = { product: { priceString: '₴79', price: 79, currencyCode: 'UAH', identifier: 'monthly', productCategory: 'SUBSCRIPTION',
+    productType: 'AUTO_RENEWABLE_SUBSCRIPTION', subscriptionPeriod: 'P1Y' } };
+  let customer;
+  let error;
+  let purchases = 0;
+  let restores = 0;
+  let active = false;
+  const sdk = {
+    PURCHASES_ERROR_CODE: { PURCHASE_CANCELLED_ERROR: 'cancel', PAYMENT_PENDING_ERROR: 'pending' },
+    DEVICE_IDENTIFIER_COLLECTION_MODE: { MANUAL_ONLY: 'manual' },
+    isConfigured: async () => !!customer,
+    configure: options => {
+      assert.equal(options.deviceIdentifierCollectionMode, 'manual');
+      assert.equal(options.apiKey, 'appl_publictestkey');
+      customer = options.appUserID;
+    },
+    logIn: async id => { customer = id; },
+    getAppUserID: async () => customer,
+    getOfferings: async () => ({ current: { monthly: item } }),
+    restorePurchases: async () => { restores++; },
+    purchasePackage: async pkg => {
+      assert.equal(pkg, item);
+      if (error) throw { code: error };
+      purchases++;
+    },
+  };
+  const mocks = {
+    'react-native': { Platform: { OS: 'ios' }, NativeModules: { RNPurchases: {} } },
+    expo: { isRunningInExpoGo: () => false, requireOptionalNativeModule: () => null },
+    '../config/firebase': { auth },
+    './accountAccessService': { platformStore: 'app_store', requestPremiumAccess: async (uid, action, id) => {
+      const billingId = 'private-' + uid;
+      if (action === 'prepare') return { billingId, storeProducts: { app_store: 'monthly' } };
+      if (action === 'checkoutNative') {
+        assert.equal(id, 'app_store');
+        return { billingId, productId: 'monthly', checkoutId: 'reservation' };
+      }
+      if (action === 'closeNative') assert.equal(id, 'reservation');
+      return { active };
+    } },
+    'react-native-purchases': { default: sdk },
+  };
+  const store = load('services/premiumStore.native.js', mocks);
+  assert.equal(store.storeAvailable, true);
+  const simulation = load('services/premiumStore.native.js', {
+    ...mocks, './accountAccessService': { premiumSandboxEnabled: true },
+  });
+  assert.equal(simulation.storeAvailable, false);
+  await assert.rejects(simulation.monthlyOffer('first'), /store_unavailable/);
+  await assert.rejects(store.monthlyOffer('first'), /store_unavailable/);
+  item.product.subscriptionPeriod = 'P1M';
+  item.product.introPrice = { price: 0 };
+  await assert.rejects(store.monthlyOffer('first'), /store_unavailable/);
+  item.product.introPrice = null;
+  item.product.installmentsInfo = { commitmentPaymentsCount: 12 };
+  await assert.rejects(store.monthlyOffer('first'), /store_unavailable/);
+  item.product.installmentsInfo = null;
+  const offer = await store.monthlyOffer('first');
+  assert.equal(offer.price, '₴79');
+  assert.equal(customer, 'private-first');
+  item.product.priceString = '₴89';
+  await assert.rejects(store.completePurchase('first', offer), /offer_changed/);
+  item.product.priceString = '₴79';
+  item.product.currencyCode = 'USD';
+  await assert.rejects(store.completePurchase('first', offer), /offer_changed/);
+  item.product.currencyCode = 'UAH';
+  error = 'cancel';
+  assert.equal(await store.completePurchase('first', offer), 'cancelled');
+  error = 'pending';
+  assert.equal(await store.completePurchase('first', offer), 'pending');
+  error = null;
+  assert.equal(await store.completePurchase('first', offer), 'pending');
+  assert.equal(await store.completePurchase('first', null), 'not_found');
+  active = true;
+  assert.equal(await store.completePurchase('first', null), 'active');
+  assert.equal(restores, 2);
+  auth.currentUser = { uid: 'second' };
+  await assert.rejects(store.completePurchase('first', offer), /account_changed/);
+  await assert.rejects(store.completePurchase('second', offer), /account_changed/);
+  assert.equal(customer, 'private-second');
+  assert.equal(purchases, 1);
+  const second = await store.monthlyOffer('second');
+  active = false;
+  const firstPress = store.completePurchase('second', second);
+  const repeatedPress = store.completePurchase('second', second);
+  await assert.rejects(store.completePurchase('first', offer), /store_busy/);
+  assert.deepEqual(await Promise.all([firstPress, repeatedPress]), ['pending', 'pending']);
+  assert.equal(purchases, 2);
+  assert.equal(await store.completePurchase('second', null), 'not_found');
+  active = 'false';
+  assert.equal(await store.completePurchase('second', null), 'pending');
+  delete mocks['react-native'].NativeModules.RNPurchases;
+  assert.equal(load('services/premiumStore.native.js', mocks).storeAvailable, false);
+  const web = load('services/premiumStore.web.js', {
+    '../config/firebase': { auth }, './accountAccessService': { premiumSandboxEnabled: true },
+  });
+  assert.equal(web.storeAvailable, false);
+});
+
+async function mountPremiumScreen(t, access, services = {}, platform = 'android', user = { uid: 'owner' }) {
+  const calls = [];
+  const navigation = { navigate: (...args) => calls.push(args), getParent: () => navigation };
+  const retry = () => calls.push('refresh');
+  const shared = {
+    'react-native': {
+      View: 'View', Text: 'Text', ScrollView: 'Scroll', Pressable: 'Pressable',
+      Platform: { OS: platform }, StyleSheet: { create: value => value },
+      Linking: { openURL: async url => calls.push(url) },
+      AppState: { addEventListener: () => ({ remove() {} }) },
+    },
+    'phosphor-react-native': { ArrowRight: 'Arrow', LockSimple: 'Lock', Check: 'Check' },
+    'expo-linear-gradient': { LinearGradient: 'Gradient' },
+    '../../../../config/uiTokens': { TYPE: {}, RADIUS: {}, SPACE: { md: 12, xxl: 32 } },
+    '../../../../utils/i18n': { getLocale: () => 'uk-UA', t: (key, _, params) => params?.price || key },
+  };
+  const svg = { __esModule: true, default: 'Svg', G: 'G', Circle: 'Circle', Ellipse: 'Ellipse', Rect: 'Rect', Path: 'Path' };
+  const illustrations = load('pages/Settings/components/Premium/OrbitIllustrations.jsx', { 'react-native-svg': svg });
+  const previews = load('pages/Settings/components/Premium/OrbitPreviews.jsx', {
+    ...shared,
+    './OrbitIllustrations': illustrations,
+    '../../../../components/ClassPicture': { __esModule: true, default: 'ClassPicture', ClassPictureBackground: 'PictureBackground' },
+    '../../../../components/ui/SelectionButton': 'Selection',
+    '../../../../config/classPictures': load('config/classPictures.js', {}),
+    '../../../../config/themes': load('config/themes.js', {}),
+  });
+  const showcase = load('pages/Settings/components/Premium/OrbitShowcase.jsx', {
+    ...shared,
+    './OrbitPreviews': previews,
+    './OrbitIllustrations': illustrations,
+    '../../../../components/ui/BrandIcons': load('components/ui/BrandIcons.jsx', { 'react-native-svg': svg }),
+  });
+  const Screen = load('pages/Settings/components/Premium/PremiumScreen.jsx', {
+    ...shared,
+    './OrbitIllustrations': illustrations,
+    './OrbitShowcase': showcase,
+    '../../../../hooks/useReducedMotionPreference': () => true,
+    '../../../../components/ui/AppButton': 'Button',
+    '../../../../components/ui/MorphingLoader': 'Loader',
+    '../../../../components/ui/SettingsKit/SettingsGroup': 'Group',
+    '../../../../components/ui/SettingsKit/SettingsRow': 'Row',
+    '../../../../context/ScheduleProvider': { useScheduleData: () => ({
+      user, schedule: { id: 'current' }, lang: 'uk',
+    }) },
+    '../../../../hooks/useAppTheme': () => ({ colors: {} }),
+    '../../../../hooks/useGuestSignIn': () => () => calls.push('signIn'),
+    '../../../../layouts/SettingsScreenLayout': 'Layout',
+    '../../../../services/accountAccessService': {
+      ...load('services/accountAccessService.js', {
+        'react-native': shared['react-native'],
+        '../config/firebase': { app: { options: { projectId: 'planit-hub' } } },
+        '../config/firebaseProjects.cjs': require('../src/config/firebaseProjects.cjs'),
+      }),
+      requestPremiumAccess: async (...args) => calls.push(args), ...services },
+    '../../../../services/premiumStore': {
+      storeAvailable: true, appleTest: services.appleTest,
+      monthlyOffer: async () => ({ price: '₴79' }),
+      completePurchase: async (uid, offer) => { calls.push([uid, offer]); return 'pending'; },
+    },
+    '../../../../services/taskAssistantService': { taskAssistantEnabled: true },
+    '../../AccountAccessContext': { useAccountAccess: () => {
+      const current = access();
+      const [checkingAccount, setCheckingAccount] = React.useState(null);
+      return {
+        ...current, checkingAccess: !!current.account && current.account === checkingAccount,
+        retry,
+        refreshMembership: React.useCallback(expired => {
+          setCheckingAccount(current.account);
+          calls.push(expired ? 'expire and refresh' : 'refresh');
+        }, [current.account]),
+      };
+    } },
+    '../../../../services/appIconService': { supportsAppIcons: true },
+    './PremiumDetails': { AiLimits: 'AiLimits', PremiumDetails: 'Details', PremiumUsage: 'Usage', PremiumDemo: 'Demo' },
+  }).default;
+  let tree;
+  const render = () => React.createElement(Screen, { navigation });
+  await act(async () => { tree = create(render()); });
+  t.after(() => act(async () => tree.unmount()));
+  const resize = width => act(async () => {
+    tree.root.findByType('Layout').findByType('View').props.onLayout({ nativeEvent: { layout: { width } } });
+  });
+  await resize(358);
+  const buttons = () => tree.root.findAllByType('Button').map(button => button.props);
+  const button = label => buttons().find(props => props.label === label);
+  return { calls, tree, render, buttons, button, resize };
+}
+
+test('only an enabled TestFlight module can verify a sandbox payment without touching production access', async () => {
+  const auth = { currentUser: { uid: 'owner' } };
+  let finish;
+  const native = {
+    enabled: false, monthlyPrice: async () => '₴79',
+    testPurchase: price => new Promise(resolve => { assert.equal(price, '₴79'); finish = resolve; }),
+  };
+  const loadStore = () => load('services/premiumStore.native.js', {
+    'react-native': { Platform: { OS: 'ios' }, NativeModules: {} },
+    expo: { isRunningInExpoGo: () => false, requireOptionalNativeModule: name => {
+      assert.equal(name, 'PlanItStoreTest');
+      return native;
+    } },
+    '../config/firebase': { auth },
+    './accountAccessService': { requestPremiumAccess: () => assert.fail('Production access changed') },
+  });
+  assert.equal(loadStore().appleTest, null);
+  native.enabled = true;
+  const { appleTest, storeAvailable } = loadStore();
+  assert.equal(storeAvailable, false);
+  assert.equal(await appleTest.price('owner'), '₴79');
+  await assert.rejects(appleTest.price('other'), /account_changed/);
+  const first = appleTest.purchase('owner', '₴79');
+  await assert.rejects(appleTest.purchase('owner', '₴79'), /store_unavailable/);
+  auth.currentUser = null;
+  finish('verified');
+  await assert.rejects(first, /account_changed/);
+  auth.currentUser = { uid: 'owner' };
+  const next = appleTest.purchase('owner', '₴79');
+  finish('verified');
+  assert.equal(await next, 'verified');
+});
+
+test('TestFlight shows the Apple price, confirms the test separately and hides it on Android', async t => {
+  const access = () => ({ account: { billingAvailable: false } });
+  const appleTest = { price: async () => '₴79', purchase: async (uid, price) => {
+    assert.equal(uid, 'owner');
+    assert.equal(price, '₴79');
+    return 'verified';
+  } };
+  const { tree, calls, button } = await mountPremiumScreen(t, access, { appleTest }, 'ios');
+  await act(async () => button('₴79').onPress());
+  assert.ok(tree.root.findByProps({ children: 'premium.apple_test_verified' }));
+  assert.deepEqual(calls, []);
+  assert.equal((await mountPremiumScreen(t, access, { appleTest })).button('₴79'), undefined);
+});
+
+test('TestFlight distinguishes an absent product from a failed price lookup and retries without purchasing', async t => {
+  let lookups = 0;
+  const appleTest = {
+    price: async () => {
+      if (++lookups === 1) return null;
+      if (lookups === 2) throw new Error('store_offline');
+      return '₴79';
+    },
+    purchase: t.mock.fn(async () => 'unavailable'),
+  };
+  const { tree, button } = await mountPremiumScreen(t, () => ({ account: { billingAvailable: false } }), { appleTest }, 'ios');
+  for (const status of ['no_offer', 'price_error']) {
+    assert.ok(tree.root.findByProps({ children: 'premium.apple_test_' + status }));
+    assert.equal(button('₴79'), undefined);
+    await act(async () => button('common.retry').onPress());
+  }
+  assert.equal(appleTest.purchase.mock.callCount(), 0);
+  await act(async () => button('₴79').onPress());
+  assert.ok(tree.root.findByProps({ children: 'premium.apple_test_unavailable' }));
+  assert.equal(appleTest.purchase.mock.callCount(), 1);
+});
+
+test('Orbit offers sign-in to guests and stacks the three benefits on phones and keeps the chosen theme when resized', async t => {
+  const { tree, buttons, calls, resize } = await mountPremiumScreen(t, () => ({}), {}, 'web', null);
+  assert.deepEqual(buttons().map(item => item.label), ['premium.sign_in', 'premium.back_to_offer']);
+  tree.root.findByType('Layout').props.scrollRef.current = { scrollTo: options => calls.push(options) };
+  buttons()[1].onPress();
+  assert.deepEqual(calls.splice(0), [{ y: 0, animated: false }]);
+  buttons()[0].onPress();
+  assert.deepEqual(calls.splice(0), ['signIn']);
+  const icons = tree.root.findByProps({ label: 'premium.exclusive_app_icons' });
+  assert.equal(icons.props.desc, 'premium.app_icon_packs');
+  icons.props.onPress();
+  assert.deepEqual(calls.splice(0), [['AppIcon']]);
+  assert.equal(tree.root.findByType('Layout').props.wideContent, true);
+  const cards = () => tree.root.findByProps({ label: 'weekly_planner.title' }).parent;
+  const checkBenefits = direction => {
+    assert.equal(Object.assign({}, ...cards().props.style).flexDirection, direction);
+    assert.deepEqual(cards().children.map(card => card.props.label), ['weekly_planner.title', 'premium.themes', 'study.focus']);
+    for (const card of cards().children) assert.equal(card.findAllByType('Svg').length, 1);
+    assert.equal(tree.root.findAllByType('Scroll').length, 0);
+    assert.equal(cards().children[1].findAllByType('Selection').length, 5);
+    assert.equal(tree.root.findByProps({ label: 'study.focus' }).props.onPress, undefined);
+  };
+  assert.equal(tree.root.findByProps({ accessibilityLabel: 'premium.title' }).findAllByType('Path').length, 3);
+  checkBenefits('column');
+  await resize(780);
+  checkBenefits('row');
+  const swatch = () => tree.root.findByProps({ accessibilityLabel: 'premium.sakura' });
+  const { premiumThemes } = load('config/themes.js', {});
+  const checkPalette = id => {
+    const { accent, surface } = premiumThemes[id];
+    const preview = cards().children[1];
+    assert.ok(preview.findAllByType('Rect').some(rect => rect.props.fill === accent));
+    assert.ok(preview.findAllByType('View').some(view =>
+      [view.props.style].flat().some(style => style?.backgroundColor === surface.backgroundColor3)));
+  };
+  assert.equal(swatch().props.accessibilityState.checked, false);
+  checkPalette('midnight');
+  await act(async () => swatch().props.onPress());
+  assert.equal(swatch().props.accessibilityState.checked, true);
+  checkPalette('sakura');
+  assert.deepEqual(calls, []);
+  tree.root.findByProps({ label: 'premium.themes' }).props.onPress();
+  assert.deepEqual(calls.splice(0), [['Theme', { preset: 'sakura' }]]);
+  await resize(358);
+  assert.equal(swatch().props.accessibilityState.checked, true);
+  checkPalette('sakura');
+  checkBenefits('column');
+  tree.root.findByProps({ label: 'weekly_planner.title' }).props.onPress();
+  assert.deepEqual(calls, [['WeeklyPlanner']]);
+});
+
+test('guests can preview the Orbit picture pack without leaving the page or losing their choice on resize', async t => {
+  const { tree, resize, calls } = await mountPremiumScreen(t, () => ({}), {}, 'web', null);
+  const { CLASS_PICTURE_PACKS } = load('config/classPictures.js', {});
+  const { pictures } = CLASS_PICTURE_PACKS.find(pack => pack.id === 'glass');
+  const options = () => tree.root.findByProps({ accessibilityLabel: 'schedule.lesson_editor.picture_packs.glass' })
+    .findAllByType('Selection');
+  const checkPicture = id => {
+    assert.equal(tree.root.findByType('PictureBackground').props.picture.id, id);
+    assert.deepEqual(options().map(item => item.props.accessibilityState.checked), pictures.map(item => item.id === id));
+  };
+  assert.deepEqual(options().map(item => item.props.accessibilityLabel),
+    pictures.map(item => 'schedule.lesson_editor.pictures.' + item.id));
+  checkPicture(pictures[0].id);
+  for (const [index, picture] of pictures.entries()) {
+    await act(async () => options()[index].props.onPress());
+    checkPicture(picture.id);
+  }
+  await resize(780);
+  checkPicture(pictures.at(-1).id);
+  assert.deepEqual(calls, []);
+});
+
+test('the Premium screen keeps offers and restore behind store availability and respects the verified plan', async t => {
+  let access = { account: {}, isPremium: false };
+  const { calls, tree, render, buttons, button } = await mountPremiumScreen(t, () => access);
+  assert.equal(buttons().length, 0);
+  access.account = { trialAvailable: true, billingAvailable: true, storeProducts: { play_store: 'planit:monthly' } };
+  await act(async () => tree.update(render()));
+  assert.ok(button('₴79'));
+  assert.equal(tree.root.findByType('Details').props.price, '₴79');
+  assert.ok(button('premium.restore'));
+  await act(async () => button('premium.try').onPress());
+  assert.deepEqual(calls, [['owner', 'trial'], 'refresh']);
+  assert.equal(button('₴79'), undefined);
+  const until = Date.now() + 30000;
+  access = { account: { trialUntil: until, premiumUntil: until, billingAvailable: true }, isPremium: true };
+  await act(async () => tree.update(render()));
+  assert.equal(button('₴79'), undefined);
+  assert.equal(tree.root.findByType('Details').props.price, null);
+  assert.equal(button('premium.try'), undefined);
+  assert.equal(tree.root.findByType('Usage').props.isPremium, true);
+  tree.root.findByProps({ label: 'premium.themes' }).props.onPress();
+  assert.deepEqual(calls.at(-1), ['Theme', { preset: 'midnight' }]);
+  access = { account: { billingAvailable: true, storeProducts: { play_store: 'planit:monthly' } }, isPremium: false };
+  await act(async () => tree.update(render()));
+  await act(async () => button('₴79').onPress());
+  assert.equal(button('₴79'), undefined);
+  assert.equal(button('premium.restore'), undefined);
+  assert.equal(calls.at(-1), 'refresh');
+  access = { account: { subscriptionStore: 'play_store', subscriptionUntil: until, renewing: false }, isPremium: true };
+  await act(async () => tree.update(render()));
+  await act(async () => button('premium.manage_google').onPress());
+  assert.equal(calls.at(-1), 'https://play.google.com/store/account/subscriptions');
+  assert.equal(button('premium.restore'), undefined);
+});
+
+function loadPremiumDetails({ focused = () => true, online = () => true, requestTaskAssistant,
+  getRecognitionQuota, taskAssistantEnabled = true, cloudRecognitionEnabled = true } = {}) {
+  const i18n = load('utils/i18n.js', { '../locales/uk.js': load('locales/uk.js', {}), '../locales/en.js': load('locales/en.js', {}) });
+  return load('pages/Settings/components/Premium/PremiumDetails.jsx', {
+    'react-native': { View: 'View', Text: 'Text', Platform: { OS: 'android' }, StyleSheet: { create: value => value } },
+    '@react-navigation/native': { useIsFocused: focused },
+    'phosphor-react-native': {},
+    '../../../../../functions/src/scheduleRecognition/contract.cjs': require('../functions/src/scheduleRecognition/contract.cjs'),
+    '../../../../components/schedule/recognition/RecognitionQuota': 'RecognitionQuota',
+    '../../../../hooks/useRecognitionQuota': load('hooks/useRecognitionQuota.js', {
+      '../services/scheduleRecognitionService': { getRecognitionQuota },
+      '../utils/storage': { getRecognitionHistory: () => assert.fail('Usage meters must not load history') },
+    }),
+    '../../../../components/ui/SelectionButton': 'Selection',
+    '../../../../components/ui/SettingsKit/SettingsGroup': 'Group',
+    '../../../../components/ui/SettingsKit/SettingsRow': 'Row',
+    '../../../../config/uiTokens': { TYPE: {}, RADIUS: {}, SPACE: {} },
+    '../../../../config/attachmentQuota': { getAccountStorageLimit: () => 20 },
+    '../../../../config/appIcons.cjs': require('../src/config/appIcons.cjs'),
+    '../../../../services/appIconService': { supportsAppIcons: true },
+    '../../../../config/classPictures': load('config/classPictures.js', {}),
+    '../../../../config/scheduleRecognition': { cloudRecognitionEnabled },
+    '../../../../context/ScheduleProvider': { useScheduleSync: () => ({ isOnline: online() }) },
+    '../../../../context/TimeFormatContext': { useTimeFormat: () => ({ dateTime: value => String(value) }) },
+    '../../../../services/attachmentService': { formatFileSize: String, getAttachmentLibraryUsage: () => 16 },
+    '../../../../services/taskAssistantService': {
+      ...require('../functions/src/taskAssistantContract.cjs'), taskAssistantEnabled, requestTaskAssistant,
+    },
+    '../../../../utils/i18n': i18n,
+    '../../../../utils/scheduleDisplay': {},
+  });
+}
+
+test('Orbit shows the two AI allowances before expanding the comparison and respects server overrides', async t => {
+  const { AiLimits, PremiumDetails } = loadPremiumDetails();
+  const render = limits => React.createElement(AiLimits, { lang: 'uk', colors: {}, limits });
+  let tree;
+  await act(async () => { tree = create(render()); });
+  t.after(() => act(async () => tree.unmount()));
+  const rows = () => tree.root.findAllByProps({ accessible: true }).map(row => row.props.accessibilityLabel);
+  assert.deepEqual(rows(), [
+    'Готові відповіді ШІ-помічника, Free, 3 / 7 днів, Orbit, 25 / 24 год',
+    'Змін за запит, Free, 5, Orbit, 5',
+    'Спроби розпізнавання розкладу, Free, 10 / 24 год, Orbit, 20 / 24 год',
+  ]);
+  const limits = { free: 4, premium: 30 };
+  await act(async () => tree.update(render(limits)));
+  const adjusted = rows();
+  assert.match(adjusted[0], /Free, 4 .*Orbit, 30 /);
+  await act(async () => tree.update(React.createElement(PremiumDetails, { lang: 'uk', colors: {}, limits })));
+  await act(async () => tree.root.findAllByType('Row')[0].props.onPress());
+  assert.ok(adjusted.every(label => rows().includes(label)));
+  assert.ok(rows().includes('Іконки застосунку, Free, 32, Orbit, 48'));
+  for (const [taskAssistantEnabled, cloudRecognitionEnabled, count] of [[true, false, 2], [false, true, 1], [false, false, 0]]) {
+    const component = loadPremiumDetails({ taskAssistantEnabled, cloudRecognitionEnabled }).AiLimits;
+    await act(async () => tree.update(React.createElement(component, { lang: 'en', colors: {} })));
+    assert.equal(rows().length, count);
+  }
+});
+
+test('the Premium usage meters refresh on reset, focus and reconnect without sending a task or file', async t => {
+  const now = Date.now();
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now });
+  let isOnline = true;
+  let focused = true;
+  const limits = { free: 4, premium: 30 };
+  const onLimits = t.mock.fn();
+  const requestTaskAssistant = t.mock.fn(async (uid, signal, command) => {
+    assert.equal(uid, 'first');
+    assert.equal(command, undefined);
+    assert.equal(signal.aborted, false);
+    return { quota: Date.now() < now + 2000
+      ? { used: 4, limit: 4, resetAt: now + 2000, limits }
+      : { used: 0, limit: 4, resetAt: null, limits } };
+  });
+  const getRecognitionQuota = t.mock.fn(async guest => {
+    assert.equal(guest, false);
+    return { used: 15, limit: 15, resetAt: now + 60000 };
+  });
+  const { PremiumUsage } = loadPremiumDetails({
+    focused: () => focused, online: () => isOnline, requestTaskAssistant, getRecognitionQuota,
+  });
+  const render = () => React.createElement(PremiumUsage, { uid: 'first', colors: {}, lang: 'uk', onLimits });
+  let tree;
+  await act(async () => { tree = create(render()); });
+  t.after(() => act(async () => tree.unmount()));
+  const texts = () => tree.root.findAllByType('Text').map(node => node.props.children);
+  assert.ok(texts().includes('4 / 4'));
+  assert.ok(texts().includes('У сховищі закінчується місце.'));
+  const warning = 'Безкоштовні запити закінчилися. Для Orbit діє окремий добовий ліміт.';
+  assert.ok(texts().includes(warning));
+  assert.ok(texts().includes('Ліміт поновиться ' + (now + 2000)));
+  const recognition = () => tree.root.findByProps({ accessibilityRole: 'progressbar', accessibilityLabel: 'Розпізнавання ШІ · Акаунт' });
+  assert.deepEqual(recognition().props.accessibilityValue, { min: 0, max: 15, now: 15, text: '15 / 15' });
+  assert.ok(texts().includes('Ліміт поновиться ' + (now + 60000)));
+  const exhausted = 'Спроби закінчилися. Текст можна прочитати на пристрої.';
+  assert.ok(texts().includes(exhausted));
+  assert.deepEqual(onLimits.mock.calls[0].arguments, [limits]);
+  await act(async () => t.mock.timers.tick(2500));
+  assert.ok(texts().includes('0 / 4'));
+  assert.ok(!texts().includes(warning));
+  assert.ok(texts().includes(exhausted));
+  assert.equal(getRecognitionQuota.mock.callCount(), 1);
+  isOnline = false;
+  await act(async () => tree.update(render()));
+  assert.deepEqual(tree.root.findAllByType('Row').map(row => row.props.desc), ['Немає з’єднання з інтернетом', 'Немає з’єднання з інтернетом']);
+  isOnline = true;
+  await act(async () => tree.update(render()));
+  focused = false;
+  await act(async () => tree.update(render()));
+  assert.equal(requestTaskAssistant.mock.callCount(), 3);
+  focused = true;
+  await act(async () => tree.update(render()));
+  assert.equal(requestTaskAssistant.mock.callCount(), 4);
+  assert.equal(getRecognitionQuota.mock.callCount(), 3);
+});
+
+test('recognition meters use server counts and keep separate device limits and special access states', async t => {
+  const resetAt = Date.now() + 60000;
+  let quota = { used: 1, limit: 20, resetAt };
+  const { PremiumUsage } = loadPremiumDetails({ taskAssistantEnabled: false, getRecognitionQuota: async () => quota });
+  const render = uid => React.createElement(PremiumUsage, { uid, isPremium: true, colors: {}, lang: 'en' });
+  let tree;
+  await act(async () => { tree = create(render('orbit')); });
+  t.after(() => act(async () => tree.unmount()));
+  const meter = label => tree.root.findByProps({ accessibilityRole: 'progressbar', accessibilityLabel: 'AI recognition · ' + label });
+  assert.deepEqual(meter('Account').props.accessibilityValue, { min: 0, max: 20, now: 1, text: '1 / 20' });
+  assert.equal(meter('Account').children[0].props.style[1].width, '5%');
+  quota = { used: 0, limit: 10, resetAt: null, device: { used: 10, limit: 10, resetAt } };
+  await act(async () => tree.update(render('shared')));
+  assert.equal(meter('Account').props.accessibilityValue.now, 0);
+  assert.equal(meter('Device').props.accessibilityValue.text, '10 / 10');
+  assert.ok(tree.root.findByProps({ children: 'No attempts left. You can still read text on this device.' }));
+  assert.ok(tree.root.findByProps({ children: 'The 24-hour window starts with your first attempt.' }));
+  for (const state of [{ limit: null }, { limit: 10, restrictedUntil: resetAt }]) {
+    quota = { used: 1, resetAt, ...state };
+    await act(async () => tree.update(render(String(state.limit))));
+    assert.equal(tree.root.findByType('RecognitionQuota').props.cloud.quota, quota);
+    assert.equal(tree.root.findAllByProps({ accessibilityRole: 'progressbar' }).length, 1);
+  }
+});
+
+test('the Premium page offers a local demo on Free and opens the study tools after activation', async t => {
+  let access = { account: {}, isPremium: false };
+  const { tree, render, calls } = await mountPremiumScreen(t, () => access);
+  assert.equal(tree.root.findAllByType('Demo').length, 1);
+  const rows = () => ['focus', 'report', 'bulk'].map(key => tree.root.findByProps({ label: 'study.' + key }));
+  assert.equal(rows().length, 3);
+  assert.ok(rows().every(row => !row.props.onPress));
+  for (const key of ['premium.themes', 'premium.card_widget_styles', 'premium.extra_icons',
+    'premium.exclusive_app_icons', 'premium.compare_advanced', 'premium.storage']) {
+    tree.root.findByProps({ label: key }).props.onPress();
+  }
+  assert.deepEqual(calls.splice(0), [
+    ['Theme', { preset: 'midnight' }], ['Theme', { panel: 'cards' }],
+    ['ScheduleEditorScreen', { scheduleId: 'current' }], ['AppIcon'], ['TasksTab'], ['FileLibrary'],
+  ]);
+  access = { account: { premiumUntil: 'lifetime' }, isPremium: true };
+  await act(async () => tree.update(render()));
+  assert.equal(tree.root.findAllByType('Demo').length, 0);
+  for (const row of rows()) row.props.onPress();
+  assert.deepEqual(calls, ['focus', 'report', 'bulk'].map(study => ['TasksTab', { study }]));
+});
+
+test('the Premium page distinguishes an offline deadline from a verified downgrade', async t => {
+  let access = { isPremium: true, failed: true, offlineUntil: Date.now() + 10000 };
+  const { tree, render, button } = await mountPremiumScreen(t, () => access);
+  const hasText = key => tree.root.findAllByType('Text').some(node => node.props.children === 'premium.' + key);
+  assert.ok(hasText('offline_until'));
+  assert.equal(hasText('access_error'), false);
+  access = { isPremium: false, failed: true, offlineExpired: true };
+  await act(async () => tree.update(render()));
+  assert.ok(hasText('offline_expired'));
+  assert.equal(hasText('ended'), false);
+  assert.ok(button('common.retry'));
+  access = { isPremium: false, account: { billingAvailable: true, trialAvailable: true, storeProducts: { play_store: 'planit:monthly' } }, purchasePending: true };
+  await act(async () => tree.update(render()));
+  assert.ok(hasText('pending'));
+  assert.equal(button('premium.try'), undefined);
+  assert.equal(button('₴79'), undefined);
+  assert.equal(button('premium.restore'), undefined);
+});
+
+test('a server flag alone cannot enable the Dev store', async t => {
+  const { buttons } = await mountPremiumScreen(t, () => ({ account: { premiumSandbox: true, billingAvailable: true } }),
+    { premiumSandboxEnabled: false });
+  assert.deepEqual(buttons(), []);
+});
+
+test('Dev tests use the verified account and never offer a real purchase or store link', async t => {
+  const requests = [];
+  let account = { billingAvailable: true };
+  const { calls, tree, render, buttons, button } = await mountPremiumScreen(t, () => ({
+    account, isPremium: !!account.premiumUntil,
+  }), {
+    premiumSandboxEnabled: true,
+    requestPremiumAccess: async (uid, action) => {
+      requests.push([uid, action]);
+      return action === 'devRestore' ? { active: !!account.subscriptionUntil } : { ok: true };
+    },
+  });
+  const until = Date.now() + 60000;
+  const update = async values => {
+    account = { billingAvailable: true, premiumSandbox: true, ...values };
+    await act(async () => tree.update(render()));
+    assert.equal(button('₴79'), undefined);
+    assert.equal(button('premium.restore'), undefined);
+    assert.equal(button('premium.manage_google'), undefined);
+    assert.equal(button('premium.manage_apple'), undefined);
+  };
+  const press = async (label, action) => {
+    const control = button('premium.' + label);
+    assert.equal(control.disabled, false);
+    await act(async () => control.onPress());
+    assert.deepEqual(requests.pop(), ['owner', action]);
+    assert.equal(calls.pop(), ['devExpire', 'devReset', 'devRefund'].includes(action) ? 'expire and refresh' : 'refresh');
+  };
+  const hasText = key => tree.root.findAllByType('Text').some(node => node.props.children === 'premium.' + key);
+  assert.deepEqual(buttons(), []);
+  await update({ trialAvailable: true });
+  assert.equal(button('premium.dev_buy'), undefined);
+  const panel = () => tree.root.findByProps({ label: 'premium.dev_title' });
+  assert.equal(panel().props.accessibilityState.expanded, false);
+  await act(async () => panel().props.onPress());
+  assert.equal(panel().props.accessibilityState.expanded, true);
+  assert.ok(hasText('dev_hint'));
+  await press('dev_pending', 'devPending');
+  await update({ devPendingUntil: until });
+  assert.ok(hasText('pending'));
+  assert.ok(button('premium.dev_approve'));
+  await press('dev_decline', 'devDecline');
+  await update({ trialAvailable: true });
+  await press('try', 'trial');
+  await update({ premiumUntil: until, trialUntil: until });
+  assert.ok(button('premium.dev_expire'));
+  await press('dev_buy', 'devBuy');
+  const active = { subscriptionStore: 'planit_dev', premiumUntil: until, subscriptionUntil: until, renewing: true };
+  await update(active);
+  assert.ok(hasText('dev_renewing'));
+  assert.equal(button('premium.dev_buy'), undefined);
+  await press('dev_grace', 'devGrace');
+  await update({ ...active, graceUntil: until, billingIssue: true, renewing: false });
+  assert.ok(hasText('dev_grace_until'));
+  assert.ok(!hasText('payment_issue'));
+  assert.equal(button('premium.dev_grace'), undefined);
+  await press('dev_renew', 'devRenew');
+  await update(active);
+  await press('dev_refund', 'devRefund');
+  await update({ premiumEnded: true });
+  assert.ok(hasText('ended'));
+  assert.equal(button('premium.dev_refund'), undefined);
+  await update(active);
+  await press('dev_cancel', 'devCancel');
+  await update({ ...active, renewing: false });
+  assert.ok(hasText('dev_until'));
+  assert.equal(button('premium.dev_cancel'), undefined);
+  await press('dev_renew', 'devRenew');
+  await update(active);
+  await press('dev_restore', 'devRestore');
+  assert.ok(hasText('dev_restored'));
+  await update(active);
+  await press('dev_expire', 'devExpire');
+  await update({});
+  await press('dev_restore', 'devRestore');
+  assert.ok(hasText('dev_missing'));
+  await update({});
+  await press('dev_reset', 'devReset');
+  await update({ trialAvailable: true });
+  assert.ok(button('premium.try'));
+  await update({ premiumUntil: 'lifetime', manualPremiumUntil: 'lifetime' });
+  assert.ok(hasText('dev_manual'));
+  assert.equal(button('premium.dev_buy'), undefined);
+  await update({ ...active, manualPremiumUntil: 'lifetime' });
+  assert.equal(button('premium.dev_renew'), undefined);
+  await update({ ...active, premiumUntil: 'lifetime', manualPremiumUntil: 'lifetime' });
+  assert.ok(hasText('lifetime'));
+  assert.ok(hasText('dev_renewing'));
+  await update({ trialAvailable: true, restrictedUntil: until });
+  assert.deepEqual(buttons(), []);
+  await update({ subscriptionStore: 'play_store', subscriptionUntil: until, premiumUntil: until });
+  assert.deepEqual(buttons(), []);
+  await update({ subscriptionStore: 'play_store', subscriptionUntil: until, premiumUntil: until, premiumSandbox: false });
+  assert.deepEqual(buttons(), []);
+  assert.deepEqual(calls, []);
+  assert.deepEqual(requests, []);
+});
+
+test('an uncertain Dev renewal waits for verified access before another attempt', async t => {
+  const initial = {
+    premiumSandbox: true, subscriptionStore: 'planit_dev', renewing: true,
+    premiumUntil: Date.now() + 60000, subscriptionUntil: Date.now() + 60000,
+  };
+  let access = { account: initial, isPremium: true };
+  const requestPremiumAccess = t.mock.fn(async () => { throw new Error('request_aborted'); });
+  const { calls, tree, render, button } = await mountPremiumScreen(t, () => access, {
+    premiumSandboxEnabled: true, requestPremiumAccess,
+  });
+  const label = 'premium.dev_renew';
+  const expand = () => act(async () => tree.root.findByProps({ label: 'premium.dev_title' }).props.onPress());
+  await expand();
+  const hasText = key => tree.root.findAllByType('Text').some(node => node.props.children === 'premium.' + key);
+  await act(async () => button(label).onPress());
+  assert.equal(requestPremiumAccess.mock.callCount(), 1);
+  assert.deepEqual(calls, ['refresh']);
+  assert.equal(button(label).disabled, true);
+  assert.ok(hasText('checking_access'));
+  assert.ok(hasText('dev_error'));
+
+  access = { failed: true, isPremium: true };
+  await act(async () => tree.update(render()));
+  assert.equal(button(label), undefined);
+  assert.ok(hasText('access_error'));
+  const extended = initial.subscriptionUntil + 31 * 86400000;
+  access = { account: { ...initial, subscriptionUntil: extended, premiumUntil: extended }, isPremium: true };
+  await act(async () => tree.update(render()));
+  await expand();
+  assert.equal(button(label).disabled, false);
+  assert.equal(hasText('checking_access'), false);
+});
+
+test('pending purchases are retried without another store charge and stop on a verified renewal', async t => {
+  const now = Date.now();
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now });
+  let active = false;
+  const sync = t.mock.fn(async (uid, action) => {
+    assert.equal(uid, 'first');
+    assert.equal(action, 'sync');
+    return { active };
+  });
+  const view = await mountAccountAccess(t, {
+    requestPremiumAccess: sync,
+    requestAccountAccess: async () => ({ billingAvailable: true,
+      ...(active && { subscriptionUntil: now + 86400000, premiumUntil: now + 86400000 }) }),
+  });
+  await act(async () => view.access.markPurchasePending());
+  assert.equal(view.access.purchasePending, true);
+  await act(async () => t.mock.timers.tick(10000));
+  assert.equal(sync.mock.callCount(), 1);
+  assert.equal(view.access.isPremium, false);
+  active = true;
+  await act(async () => t.mock.timers.tick(20000));
+  assert.equal(view.access.isPremium, true);
+  assert.equal(view.access.purchasePending, false);
+  await act(async () => t.mock.timers.tick(60000));
+  assert.equal(sync.mock.callCount(), 2);
+});
+
+test('a pending store check survives an offline restart, resumes after reconnect and expires without network', async t => {
+  const now = Date.now();
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now });
+  const key = 'planit_purchase_pending:first';
+  const cache = new Map([[key, String(now + 60000)]]);
+  let offline = true;
+  const sync = t.mock.fn(async () => ({ active: false }));
+  const view = await mountAccountAccess(t, {
+    requestPremiumAccess: sync,
+    requestAccountAccess: async () => {
+      if (offline) throw new Error('offline');
+      return { billingAvailable: true };
+    },
+  }, cache);
+  assert.equal(view.access.purchasePending, true);
+  await view.setOnline(false);
+  await act(async () => t.mock.timers.tick(15000));
+  assert.equal(sync.mock.callCount(), 0);
+  offline = false;
+  await view.setOnline(true);
+  await act(async () => t.mock.timers.tick(10000));
+  assert.deepEqual(sync.mock.calls.map(call => call.arguments), [['first', 'sync']]);
+  await view.setOnline(false);
+  await act(async () => t.mock.timers.tick(35000));
+  assert.equal(cache.has(key), false);
+  assert.equal(view.access.purchasePending, false);
+  await view.setOnline(true);
+  await act(async () => t.mock.timers.tick(60000));
+  assert.equal(sync.mock.callCount(), 1);
+  assert.equal(view.access.isPremium, false);
+});
+
+test('trial and payment alerts respect the active entitlement, account and grace period', async t => {
+  const until = Date.now() + 86400000;
+  let account = { trialUntil: until, premiumUntil: 'lifetime' };
+  const view = await mountAccountAccess(t, { requestAccountAccess: async () => account });
+  assert.equal(view.access.notice, null);
+  account = { trialUntil: until, premiumUntil: until };
+  await act(async () => view.access.retry());
+  assert.equal(view.access.notice, 'trial_warning');
+  const store = new Map();
+  const alerts = [];
+  const dialog = { alert: value => alerts.push(value) };
+  const Notice = load('pages/Settings/components/Premium/PremiumNotice.jsx', {
+    '@react-native-async-storage/async-storage': {
+      setItem: async (key, value) => store.set(key, value), getItem: async key => store.get(key),
+    },
+    '../../../../context/AppDialogContext': { useAppDialog: () => dialog },
+    '../../AccountAccessContext': { useAccountAccess: () => view.access },
+    '../../../../utils/i18n': { t: (key, lang, params) => params?.date || key, getLocale: () => 'uk-UA' },
+  }).default;
+  const render = uid => React.createElement(Notice, { key: uid, uid, lang: 'uk' });
+  let tree;
+  await act(async () => { tree = create(render('first')); });
+  t.after(() => act(async () => tree.unmount()));
+  assert.equal(alerts[0].message, 'premium.trial_warning');
+  await act(async () => tree.update(render('second')));
+  await act(async () => tree.update(render('first')));
+  assert.equal(alerts.length, 2);
+  account = { billingIssue: true, graceUntil: until, subscriptionUntil: until, premiumUntil: until };
+  await act(async () => view.access.retry());
+  await act(async () => tree.update(render('first')));
+  assert.equal(alerts[2].message, new Date(until).toLocaleDateString('uk-UA'));
+  await act(async () => tree.update(render('first')));
+  assert.equal(alerts.length, 3);
+});
+
+test('background photos stay on the device and only generated cache files are deleted', async () => {
+  const store = new Map();
+  const removed = [];
+  const source = 'file:///photos/image.png';
+  const result = { uri: 'file:///cache/smaller.jpeg', base64: 'test' };
+  const service = load('services/studyBackground.js', {
+    '@react-native-async-storage/async-storage': { setItem: async (k, v) => store.set(k, v),
+      getItem: async k => store.get(k), removeItem: async k => store.delete(k),
+      multiRemove: async keys => keys.forEach(k => store.delete(k)) },
+    'expo-file-system/legacy': { cacheDirectory: 'file:///cache/', deleteAsync: async uri => removed.push(uri) },
+    'expo-image-picker': { launchImageLibraryAsync: async () => ({ assets: [{ uri: source, width: 500, height: 1800 }] }) },
+    'expo-image-manipulator': { SaveFormat: { JPEG: 'jpeg' }, manipulateAsync: async (input, actions) => {
+      assert.equal(input, source);
+      assert.deepEqual(actions, [{ resize: { height: 1280 } }]);
+      return result;
+    } },
+    '../utils/studyBackground': load('utils/studyBackground.js', {}),
+  });
+  await service.saveStudyBackground('one', 'all', await service.pickStudyBackground());
+  assert.equal(store.get('planit_background:one'), 'data:image/jpeg;base64,test');
+  assert.equal(await service.readStudyBackground('one', 'all'), 'data:image/jpeg;base64,test');
+  assert.equal(await service.readStudyBackground('two', 'all'), null);
+  await service.saveStudyBackground('one', 'tasks', 'data:image/jpeg;base64,tasks');
+  assert.equal(store.get('planit_background:one:tasks'), 'data:image/jpeg;base64,tasks');
+  assert.equal(service.peekStudyBackground('one', 'tasks'), 'data:image/jpeg;base64,tasks');
+  assert.equal(service.peekStudyBackground('one', 'settings'), undefined);
+  await service.saveStudyBackground('one', 'all', null);
+  assert.equal(await service.readStudyBackground('one', 'all'), null);
+  await service.clearStudyBackgrounds('one');
+  assert.equal(store.has('planit_background:one:tasks'), false);
+  assert.equal(await service.readStudyBackground('one', 'tasks'), null);
+  result.uri = source;
+  result.base64 = 'a'.repeat(1500001);
+  await assert.rejects(service.pickStudyBackground(), /invalid_background/);
+  assert.deepEqual(removed, ['file:///cache/smaller.jpeg']);
+});
+
+test('the tab photo layer keeps one photo across tabs and fades between different ones', async t => {
+  const photos = { all: 'data:image/jpeg;base64,all', tasks: 'data:image/jpeg;base64,tasks' };
+  const animations = [];
+  class Value { constructor(value) { this.value = value; } }
+  const state = { appearance: { background: 1 } };
+  const { StudyBackdrop } = load('components/StudyBackground.jsx', {
+    'react-native': {
+      View: 'View', Platform: { OS: 'ios' }, StyleSheet: { absoluteFill: {} },
+      Animated: {
+        Value, View: 'AnimatedView', multiply: (fade, look) => ({ fade, look }),
+        timing: (value, config) => ({ start: done => animations.push({ value, config, done }) }),
+      },
+    },
+    'expo-image': { Image: 'Image' },
+    '../config/motion': load('config/motion.js', {}),
+    '../context/ScheduleProvider': { useScheduleData: () => ({ user: { uid: 'me' }, global: { appearance: state.appearance } }) },
+    '../hooks/useReducedMotionPreference': { __esModule: true, default: () => false },
+    '../services/studyBackground': { peekStudyBackground: (uid, slot) => photos[slot], readStudyBackground: async () => null },
+    '../utils/studyBackground': load('utils/studyBackground.js', {}),
+  });
+  let tree;
+  const show = screen => act(async () => {
+    const element = React.createElement(StudyBackdrop, { screen });
+    if (tree) tree.update(element); else tree = create(element);
+  });
+  const finish = () => act(async () => animations.splice(0).forEach(({ value, config, done }) => {
+    value.value = config.toValue;
+    done?.({ finished: true });
+  }));
+  const layers = () => tree.root.findAllByType('AnimatedView').map(node => ({
+    uri: node.findByType('Image').props.source.uri, fade: node.props.style[1].opacity.fade.value,
+    look: node.props.style[1].opacity.look.value, node,
+  }));
+  await show('schedule');
+  t.after(() => act(async () => tree.unmount()));
+  await finish();
+  assert.deepEqual(layers().map(({ uri, fade, look }) => [uri, fade, look]), [[photos.all, 1, 0.14]], 'the first photo is there at once');
+  const first = layers()[0].node;
+
+  await show('tasks');
+  await finish();
+  assert.equal(layers().length, 1);
+  assert.equal(layers()[0].node, first, 'a tab with the same photo keeps it instead of drawing it again');
+
+  state.appearance = { ...state.appearance, screenBackgrounds: { tasks: { source: 'shared', opacity: 0.5 } } };
+  await show('tasks');
+  assert.equal(layers()[0].node, first);
+  await finish();
+  assert.equal(layers()[0].look, 0.5, 'another visibility of the same photo eases in place');
+
+  state.appearance = { ...state.appearance, screenBackgrounds: { tasks: { source: 'own', background: 2 } } };
+  await show('tasks');
+  assert.deepEqual(animations.filter(({ value, config }) => value.value !== config.toValue).map(({ config }) => config.toValue).sort(), [0, 1]);
+  assert.deepEqual(layers().map(({ uri }) => uri), [photos.all, photos.tasks], 'the old photo fades out under the new one');
+  assert.equal(layers()[1].fade, 0);
+  await finish();
+  assert.deepEqual(layers().map(({ uri, fade }) => [uri, fade]), [[photos.tasks, 1]]);
+
+  state.appearance = { ...state.appearance, screenBackgrounds: { tasks: { source: 'none' } } };
+  await show('tasks');
+  await finish();
+  assert.equal(layers().length, 0, 'a tab without a photo fades the photo out');
+});
+
+test('web checkout uses a localized Paddle monthly offer and only server verification can grant access', async t => {
+  const { Purchases, ErrorCode } = await import('@revenuecat/purchases-js');
+  const saved = process.env.EXPO_PUBLIC_REVENUECAT_WEB_KEY;
+  t.after(() => {
+    if (saved === undefined) delete process.env.EXPO_PUBLIC_REVENUECAT_WEB_KEY;
+    else process.env.EXPO_PUBLIC_REVENUECAT_WEB_KEY = saved;
+  });
+  const auth = { currentUser: { uid: 'alice' } };
+  const priceId = 'pri_01hv8y5ehszzq0yv20ttx3166y';
+  const product = { identifier: priceId, normalPeriodDuration: 'P1M', defaultSubscriptionOption: {},
+    currentPrice: { amountMicros: 300000000, currency: 'JPY', formattedPrice: '￥300' } };
+  const item = { product };
+  let account;
+  let errorCode;
+  let payments = 0;
+  let active = false;
+  let taken = false;
+  let offline = false;
+  const sdk = {
+    getAppUserId: () => account,
+    changeUser: async id => { account = id; },
+    getOfferings: async () => ({ current: { monthly: item } }),
+    purchase: async options => {
+      assert.equal(options.rcPackage, item);
+      assert.equal(options.selectedLocale, 'uk');
+      assert.equal(options.customerEmail, undefined);
+      payments++;
+      if (errorCode != null) throw { errorCode };
+      return { customerInfo: { entitlements: { active: { premium: {} } } } };
+    },
+  };
+  t.mock.method(Purchases, 'isConfigured', () => Boolean(account));
+  t.mock.method(Purchases, 'getSharedInstance', () => sdk);
+  t.mock.method(Purchases, 'configure', options => {
+    assert.deepEqual(options.flags, { autoCollectUTMAsMetadata: false, collectAnalyticsEvents: false });
+    account = options.appUserId;
+    return sdk;
+  });
+  const calls = [];
+  const requestPremiumAccess = async (uid, action, id) => {
+    calls.push([uid, action, id]);
+    if (action === 'prepareWeb') return { billingId: 'account-' + uid, priceId };
+    if (action === 'sync' && offline) throw new Error('offline');
+    if (action === 'sync') return { active };
+    if (action === 'closeWeb') return { ok: true };
+    assert.equal(action, 'checkoutWeb');
+    assert.equal(id, priceId);
+    return taken ? { pending: true } : { billingId: 'account-' + uid, checkoutId: 'flow' };
+  };
+  const loadStore = () => load('services/premiumStore.web.js', {
+    '../config/firebase': { auth }, './accountAccessService': { requestPremiumAccess },
+  });
+  for (const key of ['', 'goog_wrong', 'pdl_live_apikey_secret']) {
+    process.env.EXPO_PUBLIC_REVENUECAT_WEB_KEY = key;
+    assert.equal(loadStore().storeAvailable, false);
+  }
+  process.env.EXPO_PUBLIC_REVENUECAT_WEB_KEY = 'pdl_publictestkey';
+  const store = loadStore();
+  assert.equal(store.storeAvailable, true);
+  const offer = await store.monthlyOffer('alice');
+  assert.equal(offer.price, new Intl.NumberFormat(undefined, {
+    style: 'currency', currency: 'JPY', currencyDisplay: 'code',
+  }).format(300));
+  assert.equal(offer.billingId, 'account-alice');
+  product.normalPeriodDuration = 'P1Y';
+  await assert.rejects(store.monthlyOffer('alice'), /store_unavailable/);
+  product.normalPeriodDuration = 'P1M';
+  product.identifier = 'different';
+  await assert.rejects(store.monthlyOffer('alice'), /store_unavailable/);
+  product.identifier = priceId;
+  product.defaultSubscriptionOption.trial = {};
+  await assert.rejects(store.monthlyOffer('alice'), /store_unavailable/);
+  product.defaultSubscriptionOption.trial = null;
+  const pay = () => store.completePurchase('alice', offer, 'uk');
+  product.currentPrice.amountMicros = 400000000;
+  await assert.rejects(pay(), /offer_changed/);
+  product.currentPrice.amountMicros = 300000000;
+  taken = true;
+  assert.equal(await pay(), 'checkout_open');
+  assert.equal(payments, 0);
+  taken = false;
+  errorCode = ErrorCode.UserCancelledError;
+  assert.equal(await pay(), 'cancelled');
+  assert.deepEqual(calls.at(-1), ['alice', 'closeWeb', 'flow']);
+  errorCode = ErrorCode.PurchaseNotAllowedError;
+  assert.equal(await pay(), 'web_declined');
+  errorCode = ErrorCode.PaymentPendingError;
+  assert.equal(await pay(), 'pending');
+  assert.equal(calls.at(-1)[1], 'sync');
+  errorCode = null;
+  assert.deepEqual(await Promise.all([pay(), pay()]), ['pending', 'pending']);
+  assert.equal(payments, 4);
+  assert.equal(await store.completePurchase('alice', null), 'not_found');
+  active = true;
+  assert.equal(await store.completePurchase('alice', null), 'active');
+  assert.equal(payments, 4);
+  // Paddle may have completed the payment when the SDK times out waiting for confirmation.
+  for (const code of [ErrorCode.UnknownError, ErrorCode.NetworkError, ErrorCode.StoreProblemError]) {
+    errorCode = code;
+    const start = calls.length;
+    assert.equal(await pay(), 'active');
+    assert.deepEqual(calls.slice(start).map(([, action]) => action), ['prepareWeb', 'checkoutWeb', 'sync']);
+  }
+  active = false;
+  errorCode = ErrorCode.UnknownError;
+  assert.equal(await pay(), 'checkout_open');
+  assert.equal(calls.at(-1)[1], 'sync');
+  offline = true;
+  assert.equal(await pay(), 'checkout_open');
+  await assert.rejects(store.completePurchase('alice', null), /offline/);
+  assert.equal(payments, 9);
+  auth.currentUser = { uid: 'bob' };
+  await assert.rejects(pay(), /account_changed/);
+  await assert.rejects(store.completePurchase('bob', offer, 'uk'), /offer_changed/);
+  assert.equal(payments, 9);
+  assert.equal(account, 'account-bob');
+});
+
+test('web restore, paid management and portal return never start a second checkout', async t => {
+  const previous = global.window;
+  const events = new EventTarget();
+  global.window = events;
+  t.after(() => { if (previous === undefined) delete global.window; else global.window = previous; });
+  const actions = [];
+  let access = { account: { billingAvailable: true } };
+  const { button, tree, render, calls } = await mountPremiumScreen(t, () => access, {
+    manageWebSubscription: async uid => actions.push(['portal', uid]),
+    requestPremiumAccess: async (uid, action) => { actions.push([action, uid]); return { active: true }; },
+  }, 'web');
+  assert.equal(button('₴79'), undefined);
+  assert.equal(button('premium.restore'), undefined);
+  access = { account: { webBillingAvailable: true, webPriceId: 'new' } };
+  await act(async () => tree.update(render()));
+  assert.ok(button('₴79'));
+  assert.ok(button('premium.web_check'));
+  access = { ...access, purchasePending: true };
+  await act(async () => tree.update(render()));
+  assert.equal(button('₴79'), undefined);
+  const until = Date.now() + 86400000;
+  access = { isPremium: true, account: { webBillingAvailable: true, subscriptionStore: 'paddle',
+    subscriptionUntil: until, premiumUntil: until, renewing: true } };
+  await act(async () => tree.update(render()));
+  await act(async () => button('premium.web_cancel').onPress());
+  assert.deepEqual(actions, [['sync', 'owner'], ['portal', 'owner']]);
+  await act(async () => events.dispatchEvent(new Event('pageshow')));
+  assert.deepEqual(actions.at(-1), ['sync', 'owner']);
+  assert.equal(calls.at(-1), 'refresh');
+  access.account.renewing = false;
+  await act(async () => tree.update(render()));
+  assert.ok(button('premium.web_manage'));
+  assert.equal(button('premium.web_cancel'), undefined);
+  assert.equal(button('₴79'), undefined);
+  access = { account: { webBillingAvailable: true } };
+  await act(async () => tree.update(render()));
+  assert.ok(button('premium.web_check'));
+  assert.equal(button('₴79'), undefined);
+});
+
+test('Orbit checks every store but only opens management on the original platform', async t => {
+  const previous = global.window;
+  global.window = new EventTarget();
+  t.after(() => { if (previous === undefined) delete global.window; else global.window = previous; });
+  const stores = [
+    ['ios', 'app_store', 'manage_apple', 'apple_elsewhere'],
+    ['android', 'play_store', 'manage_google', 'google_elsewhere'],
+    ['web', 'paddle', 'web_manage', 'web_elsewhere'],
+  ];
+  const expires = Date.now() + 60000;
+  for (const [platform] of stores) {
+    for (const [origin, subscriptionStore, manage, hint] of stores) {
+      const account = { billingAvailable: true, webBillingAvailable: true, billingLinked: true,
+        storeProducts: { play_store: 'monthly:standard', app_store: 'monthly' }, webPriceId: 'monthly',
+        subscriptionStore, subscriptionUntil: expires, premiumUntil: expires, renewing: false };
+      let access = { account, isPremium: true };
+      const sync = t.mock.fn(async () => ({ active: !!access.isPremium }));
+      const { tree, button, render } = await mountPremiumScreen(t, () => access, { requestPremiumAccess: sync }, platform);
+      assert.deepEqual(sync.mock.calls[0].arguments, ['owner', 'sync']);
+      for (const status of [{}, { billingIssue: true }, { autoResumeAt: expires }]) {
+        if (Object.keys(status).length) {
+          access = { isPremium: false, account: { ...account, subscriptionUntil: undefined, premiumUntil: undefined, ...status } };
+          await act(async () => tree.update(render()));
+        }
+        assert.equal(button('₴79'), undefined);
+        assert.equal(tree.root.findByType('Details').props.price, null);
+        assert.equal(button('premium.restore'), undefined);
+        for (const [, , action] of stores) {
+          assert.equal(!!button('premium.' + action), platform === origin && manage === action);
+        }
+        if (platform !== origin) {
+          assert.equal(button('premium.web_check'), undefined);
+          assert.ok(tree.root.findAllByType('Text').some(node => node.props.children === 'premium.' + hint));
+        }
+      }
+    }
+  }
+});
+
+test('a linked account must pass receipt verification before seeing another offer', async t => {
+  const account = { billingLinked: true, billingAvailable: true, storeProducts: { app_store: 'monthly' } };
+  let offline = true;
+  const { button } = await mountPremiumScreen(t, () => ({ account }), {
+    requestPremiumAccess: async () => {
+      if (offline) throw new Error('offline');
+      return { active: false };
+    },
+  }, 'ios');
+  assert.equal(button('₴79'), undefined);
+  assert.equal(button('premium.restore'), undefined);
+  offline = false;
+  await act(async () => button('common.retry').onPress());
+  assert.ok(button('₴79'));
+});
+
+test('a lapsed store term is checked on a different platform before confirming Free', async t => {
+  let renewed = false;
+  const view = await mountAccountAccess(t, {
+    requestAccountAccess: async () => renewed
+      ? { billingAvailable: true, premiumUntil: Date.now() + 60000, subscriptionStore: 'app_store' }
+      : { billingAvailable: true, recheckSubscription: true },
+    requestPremiumAccess: async (uid, action) => {
+      assert.deepEqual([uid, action], ['first', 'sync']);
+      renewed = true;
+      return { active: true };
+    },
+  }, new Map(), 'web');
+  assert.equal(view.access.isPremium, true);
+  assert.equal(view.access.account.subscriptionStore, 'app_store');
+});
+
+test('web verification resumes from a server reservation alone and clears when the payment window closes', async t => {
+  const now = Date.now();
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now });
+  let open = true;
+  const sync = t.mock.fn(async () => ({ active: false }));
+  const view = await mountAccountAccess(t, {
+    requestPremiumAccess: sync,
+    requestAccountAccess: async () => ({ webBillingAvailable: true, ...(open && { webCheckoutUntil: now + 900000 }) }),
+  }, new Map(), 'web');
+  assert.equal(view.access.purchasePending, true);
+  open = false;
+  await act(async () => t.mock.timers.tick(10000));
+  assert.equal(view.access.purchasePending, false);
+  assert.equal(sync.mock.callCount(), 1);
+  assert.equal(view.access.isPremium, false);
+  await act(async () => t.mock.timers.tick(60000));
+  assert.equal(sync.mock.callCount(), 1);
+});
+
+test('web management sends no client-selected customer and rejects a stale identity or foreign URL', async t => {
+  const auth = { currentUser: { uid: 'owner', getIdToken: async () => 'test' } };
+  const access = load('services/accountAccessService.js', {
+    'react-native': { Platform: { OS: 'web' } },
+    '../config/firebase': { app: { options: { projectId: 'planit-hub' } }, auth },
+    '../config/firebaseProjects.cjs': require('../src/config/firebaseProjects.cjs'),
+  });
+  const previous = global.window;
+  const assigned = [];
+  global.window = { location: { assign: url => assigned.push(url) } };
+  t.after(() => { if (previous === undefined) delete global.window; else global.window = previous; });
+  let target = 'https://customer-portal.paddle.com.example.org/';
+  t.mock.method(global, 'fetch', async (_, request) => {
+    assert.deepEqual(JSON.parse(request.body), { action: 'manageWeb' });
+    return Response.json({ url: target });
+  });
+  await assert.rejects(access.manageWebSubscription('owner'), /portal_unavailable/);
+  target = 'https://sandbox-customer-portal.paddle.com/cpl_example';
+  await assert.rejects(access.manageWebSubscription('owner'), /portal_unavailable/);
+  target = 'https://customer-portal.paddle.com/cpl_example';
+  await access.manageWebSubscription('owner');
+  auth.currentUser = null;
+  await assert.rejects(access.manageWebSubscription('owner'), /account_changed/);
+  assert.deepEqual(assigned, [target]);
+});
+
+test('Google Play chooses the configured recurring base plan, protects checkout and keeps restore available', async t => {
+  const saved = process.env.EXPO_PUBLIC_REVENUECAT_ANDROID_KEY;
+  t.after(() => {
+    if (saved === undefined) delete process.env.EXPO_PUBLIC_REVENUECAT_ANDROID_KEY;
+    else process.env.EXPO_PUBLIC_REVENUECAT_ANDROID_KEY = saved;
+  });
+  const auth = { currentUser: { uid: 'owner' } };
+  const storeProducts = { play_store: 'planit_premium:monthly' };
+  const plan = { id: 'monthly', productId: 'planit_premium', storeProductId: storeProducts.play_store,
+    billingPeriod: { iso8601: 'P1M' }, isBasePlan: true, isPrepaid: false,
+    fullPricePhase: { price: { amountMicros: 79000000, formatted: '79,00 грн' } } };
+  const trial = { ...plan, id: 'monthly:trial', isBasePlan: false, freePhase: {} };
+  const product = { productCategory: 'SUBSCRIPTION', subscriptionPeriod: 'P1M', priceString: '₴79', price: 79,
+    identifier: storeProducts.play_store, subscriptionOptions: [trial, plan], defaultOption: trial };
+  let reservation = { billingId: 'private', checkoutId: 'operation', productId: product.identifier };
+  let active = false;
+  let error;
+  let switchAccounts = false;
+  const calls = [];
+  const sdk = {
+    PURCHASES_ERROR_CODE: require('@revenuecat/purchases-typescript-internal').PURCHASES_ERROR_CODE,
+    isConfigured: async () => true,
+    getAppUserID: async () => 'private',
+    getOfferings: async () => ({ current: { monthly: { product } } }),
+    restorePurchases: t.mock.fn(async () => {}),
+    purchaseSubscriptionOption: t.mock.fn(async option => {
+      assert.equal(option, plan);
+      if (switchAccounts) auth.currentUser = { uid: 'other' };
+      if (error) throw { code: error };
+    }),
+  };
+  const service = () => load('services/premiumStore.native.js', {
+    'react-native': { Platform: { OS: 'android' }, NativeModules: { RNPurchases: {} } },
+    expo: { isRunningInExpoGo: () => false, requireOptionalNativeModule: () => null },
+    '../config/firebase': { auth },
+    'react-native-purchases': { default: sdk },
+    './accountAccessService': { platformStore: 'play_store', requestPremiumAccess: async (uid, action, id) => {
+      calls.push([action, id]);
+      assert.equal(uid, 'owner');
+      if (action === 'prepare') return { billingId: 'private', storeProducts };
+      if (action === 'checkoutNative') {
+        assert.equal(id, 'play_store');
+        return reservation;
+      }
+      if (action === 'closeNative') assert.equal(id, 'operation');
+      else assert.equal(action, 'sync');
+      return { active };
+    } },
+  });
+  for (const key of ['', 'sk_notapublickey', 'appl_otherplatform', 'test_simulatedstore']) {
+    process.env.EXPO_PUBLIC_REVENUECAT_ANDROID_KEY = key;
+    assert.equal(service().storeAvailable, false);
+  }
+  process.env.EXPO_PUBLIC_REVENUECAT_ANDROID_KEY = 'goog_publictestkey';
+  const store = service();
+  const offer = await store.monthlyOffer('owner');
+  assert.equal(offer.price, '79,00 грн');
+  for (const invalid of [{ isPrepaid: true }, { id: 'annual' }, { installmentsInfo: {} },
+    { billingPeriod: { iso8601: 'P1Y' } }, { introPhase: {} }]) {
+    product.subscriptionOptions = [trial, { ...plan, ...invalid }];
+    await assert.rejects(store.monthlyOffer('owner'), /store_unavailable/);
+  }
+  product.subscriptionOptions = [trial, plan];
+  const buy = () => store.completePurchase('owner', offer);
+  plan.fullPricePhase.price.formatted = '89,00 грн';
+  await assert.rejects(buy(), /offer_changed/);
+  plan.fullPricePhase.price.formatted = '79,00 грн';
+  plan.fullPricePhase.price.amountMicros += 1;
+  await assert.rejects(buy(), /offer_changed/);
+  plan.fullPricePhase.price.amountMicros -= 1;
+  reservation.pending = true;
+  assert.equal(await buy(), 'checkout_open');
+  reservation.pending = false;
+  reservation.active = true;
+  assert.equal(await buy(), 'active');
+  reservation.active = false;
+  reservation.productId = 'other:monthly';
+  await assert.rejects(buy(), /offer_changed/);
+  assert.deepEqual(calls.at(-1), ['closeNative', 'operation']);
+  assert.equal(sdk.purchaseSubscriptionOption.mock.callCount(), 0);
+  reservation.productId = product.identifier;
+  error = sdk.PURCHASES_ERROR_CODE.RECEIPT_ALREADY_IN_USE_ERROR;
+  assert.equal(await buy(), 'store_account_conflict');
+  assert.deepEqual(calls.at(-1), ['closeNative', 'operation']);
+  error = sdk.PURCHASES_ERROR_CODE.NETWORK_ERROR;
+  assert.equal(await buy(), 'checkout_open');
+  assert.equal(calls.at(-1)[0], 'sync');
+  active = true;
+  error = sdk.PURCHASES_ERROR_CODE.PRODUCT_ALREADY_PURCHASED_ERROR;
+  assert.equal(await buy(), 'active');
+  error = null;
+  assert.equal(await buy(), 'active');
+  storeProducts.play_store = null;
+  await assert.rejects(buy(), /offer_changed/);
+  assert.equal(await store.completePurchase('owner', null), 'active');
+  assert.equal(sdk.restorePurchases.mock.callCount(), 1);
+  storeProducts.play_store = product.identifier;
+  switchAccounts = true;
+  await assert.rejects(buy(), /account_changed/);
+  assert.equal(calls.at(-1)[0], 'checkoutNative');
+});
+
+test('store management and checkout are scoped to the purchase platform', async () => {
+  const service = OS => load('services/accountAccessService.js', {
+    'react-native': { Platform: { OS } },
+    '../config/firebase': { auth: {}, app: { options: { projectId: 'planit-hub' } } },
+    '../config/firebaseProjects.cjs': { FIREBASE_DEVELOPMENT_PROJECT_ID: 'planitflow-dev' },
+  });
+  const { subscriptionManagementUrl } = service('android');
+  assert.equal(subscriptionManagementUrl({ subscriptionStore: 'play_store', subscriptionProductId: 'planit_premium' }),
+    'https://play.google.com/store/account/subscriptions?sku=planit_premium&package=com.artomk.planit');
+  assert.equal(service('ios').subscriptionManagementUrl({ subscriptionStore: 'app_store' }), 'https://apps.apple.com/account/subscriptions');
+  assert.equal(subscriptionManagementUrl({ subscriptionStore: 'app_store' }), undefined);
+  assert.equal(service('ios').subscriptionManagementUrl({ subscriptionStore: 'play_store' }), undefined);
+  for (const subscriptionStore of ['play_store', 'app_store']) {
+    assert.equal(service('web').subscriptionManagementUrl({ subscriptionStore }), undefined);
+    await assert.rejects(service('web').requestPremiumAccess('owner', 'checkoutNative', subscriptionStore), /store_unavailable/);
+  }
+  for (const os of ['android', 'ios']) {
+    await assert.rejects(service(os).manageWebSubscription('owner'), /store_unavailable/);
+    await assert.rejects(service(os).requestPremiumAccess('owner', 'checkoutWeb', 'price'), /store_unavailable/);
+  }
+  assert.equal(subscriptionManagementUrl({ subscriptionStore: 'paddle' }), undefined);
+});
+
+function loadThemeEditor(file, state, extraMocks = {}) {
+  const themes = load('config/themes.js', {});
+  const mocks = {
+    'react-native': { View: 'View', Text: 'Text', Image: 'Image', StyleSheet: { create: s => s, hairlineWidth: 1 }, Platform: { OS: 'ios' } },
+    'phosphor-react-native': new Proxy({}, { get: (_, key) => key }),
+    '../../../../config/themes': themes, '../../../../config/uiTokens': load('config/uiTokens.js', {}),
+    '../../../../components/ui/SettingsKit/SettingsGroup': 'Group', '../../../../components/ui/SettingsKit/SettingsRow': 'Row',
+    '../../../../components/ui/SectionLabel': 'Label', '../../../../components/ui/SelectionButton': 'Selection',
+    '../../../../components/ui/AppButton': 'Button', '../../../../components/ui/ContextMenu': 'Menu',
+    '../../../../components/ui/AdvancedColorPicker': 'Picker',
+    '../../../../components/ui/AppTextInput': 'Input', '../../../../utils/i18n': { t: key => key },
+    '../../../../utils/haptics': { triggerHaptic() {} },
+    '../../../../services/studyBackground': {
+      clearStudyBackgrounds: async () => { state.cleared = true; },
+    },
+    '../../../../context/ScheduleProvider': {
+      useScheduleData: () => ({ user: { uid: 'me' }, global: state.global }),
+      useScheduleActions: () => ({ setGlobalDraft: update => { state.global = update(state.global); } }),
+    },
+    './ThemeTile': {
+      TILE_GAP: 10, useTileGrid: () => ({ tileStyle: null }),
+      ThemeTile: React.forwardRef((props, ref) => React.createElement('Tile', { ...props, menuRef: ref })),
+      AddTile: props => React.createElement('AddTile', props),
+    },
+    './BackgroundPhotoEditor': 'PhotoEditor',
+    ...extraMocks,
+  };
+  mocks['./AppearanceChoice'] = load('pages/Settings/components/preferences/AppearanceChoice.jsx', mocks);
+  const component = load('pages/Settings/components/preferences/' + file, mocks).default;
+  return { themes: themes.default, themeModule: themes, component };
+}
+
+test('the Orbit studio edits colors, text, corners, outlines and cards on screen only with Premium', async t => {
+  const state = { global: { theme: ['light', 'blue'] } };
+  const { themes, component } = loadThemeEditor('AppearanceEditor.jsx', state);
+  const guarded = [];
+  const render = canEdit => React.createElement(component, {
+    lang: 'uk', mode: state.global.theme[0], canEdit, colors: themes.getColors(...state.global.theme),
+    guard: action => { guarded.push(true); action(); }, onShowPremium() {},
+  });
+  let tree;
+  await act(async () => { tree = create(render(false)); });
+  t.after(() => act(async () => tree.unmount()));
+  const rerender = canEdit => act(async () => tree.update(render(canEdit)));
+  const row = label => tree.root.findAllByType('Row').find(node => node.props.label === 'premium.' + label);
+  const choose = label => act(async () => tree.root.findAllByType('Selection')
+    .find(node => node.props.accessibilityLabel.endsWith(label)).props.onPress());
+  assert.ok(row('studio'), 'without Orbit the studio is a single way to get it');
+  assert.equal(row('color_button'), undefined);
+  assert.equal(tree.root.findAllByType('Selection').length, 0);
+
+  await rerender(true);
+  assert.equal(row('color_text').props.value, themes.light.textColor.toUpperCase());
+  await act(async () => row('color_button').props.onPress());
+  await act(async () => tree.root.findByType('Picker').props.onSave('#ffd200'));
+  assert.deepEqual(state.global.theme, ['light', {
+    background: '#F2F4F7', surface: '#FFFFFF', accent: themes.accentColors.blue, button: '#ffd200', radius: 12,
+  }], 'a change applies at once and keeps the accent and background on screen');
+  await rerender(true);
+  await act(async () => row('color_text').props.onPress());
+  await act(async () => tree.root.findByType('Picker').props.onSave('#fde68a'));
+  const colors = themes.getColors(...state.global.theme);
+  assert.equal(state.global.theme[1].text, '#fde68a');
+  assert.ok(tinycolor.readability(colors.textColor, colors.backgroundColor) >= 7, 'a pale text color is darkened until it reads well');
+  assert.ok(tinycolor.readability(colors.textColor2, colors.backgroundColor2) >= 4.5);
+
+  await rerender(true);
+  await choose('premium.radius, premium.radius_20');
+  await rerender(true);
+  await choose('premium.button_radius, premium.radius_999');
+  await rerender(true);
+  await choose('premium.borders, premium.borders_strong');
+  assert.deepEqual([state.global.theme[1].radius, state.global.theme[1].buttonRadius, state.global.theme[1].borders], [20, 999, 'strong']);
+  const strong = themes.getColors(...state.global.theme);
+  assert.equal(strong.buttonRadius, 999);
+  assert.ok(tinycolor.readability(strong.borderColor, strong.backgroundColor2) > tinycolor.readability(colors.borderColor, colors.backgroundColor2));
+  await rerender(true);
+  await choose('premium.class_style, premium.card_framed');
+  assert.equal(state.global.appearance.lesson, 'framed');
+  await rerender(true);
+  assert.equal(tree.root.findByType('PhotoEditor').props.guard.name, 'guard', 'background photos wait for an unsaved accent too');
+
+  await rerender(true);
+  await act(async () => row('reset_colors').props.onPress());
+  assert.deepEqual(state.global.theme, ['light', themes.accentColors.blue]);
+  await rerender(true);
+  assert.equal(row('reset_colors'), undefined);
+  assert.equal(guarded.length, 9, 'every change waits for an unsaved accent');
+
+  state.global = { ...state.global, appearance: { ...state.global.appearance, background: 1,
+    screenBackgrounds: { tasks: { source: 'own', background: 2 } } } };
+  await rerender(false);
+  assert.equal(tree.root.findAllByType('PhotoEditor').length, 0);
+  assert.deepEqual(tree.root.findAllByType('Row').map(node => node.props.label),
+    ['premium.studio', 'premium.reset_style', 'premium.no_photos'], 'after Orbit ends a saved card style and the photos can still be removed');
+  await act(async () => row('no_photos').props.onPress());
+  assert.equal(state.cleared, true);
+  assert.equal(state.global.appearance.background, null);
+  assert.equal(state.global.appearance.screenBackgrounds, null);
+  assert.equal(state.global.appearance.lesson, 'framed');
+});
+
+test('a background photo can be shared by every screen or chosen per screen with its own visibility and saturation', async t => {
+  const backgrounds = load('utils/studyBackground.js', {});
+  const shared = 'data:image/jpeg;base64,all';
+  const tasksPhoto = 'data:image/jpeg;base64,tasks';
+  const photos = { all: shared };
+  const state = { global: { theme: ['light', 'blue'], appearance: { background: 1, photoLevel: 'high', lesson: 'plain' } } };
+  const { themes, component } = loadThemeEditor('BackgroundPhotoEditor.jsx', state, {
+    '../../../../components/StudyBackground': { StudyBackgroundImage: 'Photo' },
+    '../../../../components/ui/AppSlider': 'Slider', '../../../../components/ui/AppSwitch': 'Switch',
+    '../../../../services/studyBackground': {
+      pickStudyBackground: async () => tasksPhoto,
+      readStudyBackground: async (uid, slot) => photos[slot] ?? null,
+      saveStudyBackground: async (uid, slot, uri) => { photos[slot] = uri; },
+    },
+    '../../../../utils/studyBackground': backgrounds,
+  });
+  const guarded = [];
+  const render = () => React.createElement(component, {
+    lang: 'uk', colors: themes.getColors(...state.global.theme), guard: action => { guarded.push(true); return action(); },
+  });
+  let tree;
+  await act(async () => { tree = create(render()); });
+  t.after(() => act(async () => tree.unmount()));
+  const rerender = () => act(async () => tree.update(render()));
+  const press = async node => { await act(async () => node.props.onPress()); await rerender(); };
+  const selection = label => tree.root.findAllByType('Selection').find(node => node.props.accessibilityLabel.startsWith(label));
+  const row = label => tree.root.findAllByType('Row').find(node => node.props.label === 'premium.' + label);
+  const slider = label => tree.root.findAllByType('Slider').find(node => node.props.accessibilityLabel === 'premium.' + label);
+  const photo = () => tree.root.findAllByType('Photo')[0]?.props;
+  const own = () => state.global.appearance.screenBackgrounds?.tasks;
+
+  assert.deepEqual(tree.root.findAllByType('Selection').map(node => node.props.accessibilityLabel),
+    ['premium.photo_all', 'common.schedule', 'common.tasks', 'task_assistant.tab', 'common.settings']);
+  assert.deepEqual(photo(), { uri: shared, opacity: 0.26, saturation: 1 }, 'the old preset sets where the slider starts');
+  assert.equal(row('photo_change').props.label, 'premium.photo_change');
+  assert.equal(slider('photo_visibility').props.value, 26);
+
+  await act(async () => slider('photo_visibility').props.onValueChange(50));
+  assert.equal(photo().opacity, 0.5, 'the preview follows the slider while it moves');
+  assert.equal(state.global.appearance.backgroundStyle, undefined, 'the setting is saved once the slider is released');
+  await act(async () => slider('photo_visibility').props.onSlidingComplete(50));
+  await rerender();
+  await act(async () => slider('photo_saturation').props.onSlidingComplete(0));
+  await rerender();
+  assert.deepEqual(state.global.appearance.backgroundStyle, { opacity: 0.5, saturation: 0 });
+  assert.deepEqual(backgrounds.resolveStudyBackground(state.global.appearance, 'assistant'),
+    { slot: 'all', opacity: 0.5, saturation: 0 }, 'a screen without its own settings follows the shared ones');
+
+  await press(selection('common.tasks'));
+  assert.deepEqual(photo(), { uri: shared, opacity: 0.5, saturation: 0 });
+  assert.equal(tree.root.findAllByType('Slider').length, 0);
+  await press(row('photo_separate'));
+  assert.deepEqual(own(), { source: 'shared', background: null, opacity: 0.5, saturation: 0 });
+  assert.equal(selection('common.tasks').props.accessibilityLabel, 'common.tasks, premium.photo_separate');
+  await act(async () => slider('photo_visibility').props.onSlidingComplete(80));
+  await rerender();
+  assert.equal(own().opacity, 0.8);
+  assert.deepEqual(state.global.appearance.backgroundStyle, { opacity: 0.5, saturation: 0 }, 'a screen keeps its changes to itself');
+
+  await press(selection('premium.photo_source, premium.photo_source_own'));
+  assert.equal(photos.tasks, tasksPhoto);
+  assert.equal(own().source, 'own');
+  assert.equal(typeof own().background, 'number');
+  assert.deepEqual(photo(), { uri: tasksPhoto, opacity: 0.8, saturation: 0 });
+  assert.deepEqual(backgrounds.resolveStudyBackground(state.global.appearance, 'tasks'),
+    { slot: 'tasks', opacity: 0.8, saturation: 0 });
+
+  await press(selection('premium.photo_source, premium.photo_source_none'));
+  assert.equal(photos.tasks, null, 'a screen photo is removed once the screen stops using it');
+  assert.equal(photo(), undefined);
+  assert.equal(tree.root.findAllByType('Slider').length, 0);
+  assert.equal(backgrounds.resolveStudyBackground(state.global.appearance, 'tasks'), null);
+  assert.deepEqual(backgrounds.resolveStudyBackground(state.global.appearance, 'schedule')?.slot, 'all');
+
+  await press(row('photo_separate'));
+  assert.deepEqual(state.global.appearance.screenBackgrounds, {});
+  await press(selection('premium.photo_all'));
+  await press(row('no_photo'));
+  assert.equal(photos.all, null);
+  assert.equal(state.global.appearance.background, null);
+  assert.equal(backgrounds.resolveStudyBackground(state.global.appearance, 'tasks'), null);
+  assert.equal(state.global.appearance.lesson, 'plain');
+  assert.equal(guarded.length, 9, 'every change waits for an unsaved accent');
+});
+
+test('saved Orbit themes are tiles that apply, update, rename and delete a whole design', async t => {
+  const palette = { background: '#101010', surface: '#202020', accent: '#ff0000', button: '#00ff00', radius: 20, borders: 'soft' };
+  const state = { global: { theme: ['dark', 'blue'], appearance: { presets: [
+    { name: 'Night', mode: 'dark', palette, lesson: 'plain', task: 'default', widget: 'ocean' },
+    { name: 'Old', mode: 'light', accent: '#123456', tint: '#abcdef', lesson: 'default', task: 'default', widget: 'default' },
+  ] } } };
+  const { themes, component } = loadThemeEditor('ThemePresets.jsx', state);
+  const guarded = [];
+  const render = () => React.createElement(component, {
+    lang: 'uk', mode: state.global.theme[0], colors: themes.getColors(...state.global.theme),
+    guard: action => { guarded.push(true); action(); },
+  });
+  let tree;
+  await act(async () => { tree = create(render()); });
+  t.after(() => act(async () => tree.unmount()));
+  const rerender = () => act(async () => tree.update(render()));
+  const tile = name => tree.root.findAllByType('Tile').find(node => node.props.label === name);
+  const menu = async (name, key) => {
+    await act(async () => tile(name).props.onMenu());
+    await act(async () => tree.root.findByType('Menu').props.items.find(item => item.key === key).onPress());
+    await rerender();
+  };
+  assert.deepEqual(tree.root.findAllByType('Tile').map(node => node.props.label), ['Night', 'Old'], 'a preset saved before palettes still shows');
+  assert.equal(tile('Night').props.selected, false);
+  await act(async () => tile('Night').props.onPress());
+  assert.deepEqual(state.global.theme, ['dark', palette]);
+  assert.equal(state.global.widgetStyle, 'ocean');
+  assert.equal(state.global.appearance.lesson, 'plain');
+  await rerender();
+  assert.equal(tile('Night').props.selected, true);
+
+  await act(async () => tree.root.findByType('AddTile').props.onPress());
+  await act(async () => tree.root.findByType('Input').props.onChangeText(' Night '));
+  const save = () => tree.root.findAll(node => node.props.label === 'common.save')[0];
+  assert.equal(save().props.disabled, true, 'a second theme cannot take a name in use');
+  await act(async () => tree.root.findByType('Input').props.onChangeText('Copy'));
+  await act(async () => save().props.onPress());
+  assert.deepEqual(state.global.appearance.presets[0], { name: 'Copy', mode: 'dark', palette, lesson: 'plain', task: 'default', widget: 'ocean' });
+  await rerender();
+  assert.equal(tree.root.findAllByType('Input').length, 0);
+
+  state.global = { ...state.global, theme: ['light', 'linen'] };
+  await rerender();
+  await menu('Night', 'update');
+  const night = state.global.appearance.presets.find(item => item.name === 'Night');
+  assert.equal(night.mode, 'light');
+  assert.equal(night.palette.accent, themes.getColors('light', 'linen').accentColor);
+  await menu('Night', 'rename');
+  await act(async () => tree.root.findByType('Input').props.onChangeText('Linen copy'));
+  await act(async () => save().props.onPress());
+  await rerender();
+  await menu('Old', 'delete');
+  assert.deepEqual(state.global.appearance.presets.map(item => item.name), ['Copy', 'Linen copy']);
+  assert.equal(guarded.length, 1, 'only applying a theme changes what is on screen');
+});

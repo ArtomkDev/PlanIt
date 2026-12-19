@@ -5,6 +5,7 @@ import { useIsFocused, useNavigation, useRoute } from '@react-navigation/native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useScheduleData, useScheduleLayout } from '../context/ScheduleProvider';
 import useAppTheme from '../hooks/useAppTheme';
+import useScrollEdgeBlur from '../hooks/useScrollEdgeBlur';
 import SettingsHeader from '../components/ui/SettingsHeader';
 import EdgeGradientScrim from '../components/ui/EdgeGradientScrim';
 import DialogCard, { getDialogMotionStyle } from '../components/ui/DialogCard';
@@ -14,13 +15,14 @@ import { DURATION, EXIT_DURATION } from '../config/motion';
 import { SURFACE } from '../config/uiTokens';
 import { getSettingsColumnStyle, getSettingsHeaderHeight, getTabBarHeight } from '../config/layoutMetrics';
 import { getSettingsRouteTitleKey, SETTINGS_PARENT_SECTIONS, useSettingsPresentation } from './SettingsPresentationContext';
+import { resolveStudyBackground } from '../utils/studyBackground';
 import useReducedMotionPreference from '../hooks/useReducedMotionPreference';
 import usePresence from '../hooks/usePresence';
 import useSettingsScreenEnter from '../hooks/useSettingsScreenEnter';
 
 const DIALOG_PADDING = 16;
 
-export default function SettingsScreenLayout({ children, contentContainerStyle, title: titleOverride, wideContent = false, panes = false, rightButton, showBackButton, parentTitle }) {
+export default function SettingsScreenLayout({ children, contentContainerStyle, title: titleOverride, wideContent = false, panes = false, rightButton, showBackButton, parentTitle, scrollRef, listProps }) {
   const { lang, global: globalSettings } = useScheduleData();
   const { tabBarHeight } = useScheduleLayout();
   const route = useRoute();
@@ -35,7 +37,7 @@ export default function SettingsScreenLayout({ children, contentContainerStyle, 
   const enterStyle = useSettingsScreenEnter();
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
-  const { embedded } = useSettingsPresentation();
+  const { embedded, contentMaxWidth } = useSettingsPresentation();
   
   const { colors: themeColors, colorScheme } = useAppTheme();
 
@@ -46,28 +48,41 @@ export default function SettingsScreenLayout({ children, contentContainerStyle, 
   const parentTitleKey = parentSection === 'SharedSchedulesManager'
     ? 'settings.menu.shared_schedules.title'
     : getSettingsRouteTitleKey(parentSection, embedded);
-  const parentName = parentTitle || (parentTitleKey && t(parentTitleKey, lang));
+  const parentName = parentSection === 'Premium' && route.params?.fromTasks === true
+    ? t('common.tasks', lang)
+    : route.params?.fromSchedule ? t('common.schedule', lang)
+    : parentTitle || (parentTitleKey && t(parentTitleKey, lang));
   // A screen that carries its parent's title, such as a share open beside the list, needs no way back to it.
   const parent = parentName === title ? undefined : parentName;
   const closeForm = () => navigation.popTo('AccountSettings');
 
   const scrollY = useRef(new Animated.Value(0)).current;
+  const bottomGap = 16;
+  const edges = useScrollEdgeBlur({ scrollY, bottomGap, enabled: !embedded && !panes && globalSettings?.blur !== false });
   const headerHeight = getSettingsHeaderHeight(insets.top);
   
   const safeTabBarHeight = getTabBarHeight(tabBarHeight, insets.bottom);
-  const bottomPadding = safeTabBarHeight + 16;
+  const bottomPadding = safeTabBarHeight + bottomGap;
 
   const column = getSettingsColumnStyle(embedded && wideContent, width);
+  if (wideContent && contentMaxWidth) column.maxWidth = contentMaxWidth;
+  const Scroll = listProps ? Animated.FlatList : Animated.ScrollView;
+  const background = resolveStudyBackground(globalSettings?.appearance, 'settings');
+  const Background = background ? require('../components/StudyBackground').default : null;
   const content = (
     <Animated.View style={[styles.container, accountForm && styles.dialogContent, { backgroundColor: themeColors.backgroundColor, paddingLeft: insets.left, paddingRight: insets.right }, !accountForm && enterStyle]}>
       <StatusBar style={colorScheme === 'dark' ? 'light' : 'dark'} />
+      {Background && <Background {...background} />}
       <KeyboardAvoidingView style={[styles.container, accountForm && styles.dialogContent]} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         {(embedded || Platform.OS !== 'ios') && (
           <SettingsHeader title={title} scrollY={scrollY} embedded={embedded} parentTitle={parent}
             contentMaxWidth={accountForm ? undefined : column.maxWidth}
             rightButton={rightButton} showBackButton={showBackButton} onBack={accountForm ? closeForm : undefined} />
         )}
-        {panes ? <View style={[styles.container, column]}>{children}</View> : <Animated.ScrollView
+        {panes ? <View style={[styles.container, column]}>{children}</View> : <Scroll
+          {...(listProps ? { ...listProps, ListHeaderComponent: children } : { children })}
+          {...edges?.scrollProps}
+          ref={scrollRef}
           style={Platform.OS === 'web' && !embedded && {
             '--planit-scrollbar-top': `${headerHeight}px`,
             '--planit-scrollbar-bottom': `${safeTabBarHeight}px`,
@@ -87,9 +102,7 @@ export default function SettingsScreenLayout({ children, contentContainerStyle, 
             { useNativeDriver: Platform.OS !== 'web' }
           )}
           scrollEventThrottle={16}
-        >
-          {children}
-        </Animated.ScrollView>}
+        />}
         {!embedded && Platform.OS === 'ios' && (
           <SettingsHeader title={title} scrollY={scrollY} embedded={embedded} parentTitle={parent}
             contentMaxWidth={accountForm ? undefined : column.maxWidth}
@@ -101,6 +114,8 @@ export default function SettingsScreenLayout({ children, contentContainerStyle, 
             color={themeColors.backgroundColor}
             height={safeTabBarHeight + 18}
             intensity="subtle"
+            blurOpacity={edges?.bottom}
+            navigation={{ settings: globalSettings, bottomInset: insets.bottom }}
           />
         )}
       </KeyboardAvoidingView>

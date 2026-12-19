@@ -21,7 +21,7 @@ const WIDE_DAY_MAX_WIDTH = 880;
 export const SETTINGS_CONTENT_MAX_WIDTH = 1120;
 // Ultra-wide monitors give lists and tables more room; forms keep the reading width at any size.
 const ULTRA_WIDE_WINDOW = 2200;
-const ULTRA_WIDE_SETTINGS_CONTENT_MAX_WIDTH = 1440;
+export const ULTRA_WIDE_SETTINGS_CONTENT_MAX_WIDTH = 1440;
 // A settings page is one column centred in the space beside the menu, so very wide windows stay balanced:
 // forms and text keep the reading width, lists and tables get the wide one.
 export const getSettingsColumnStyle = (wide = false, windowWidth = 0) => ({

@@ -1,0 +1,168 @@
+import { randomInt } from 'node:crypto';
+
+const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+export const accountRef = (db, uid) => db.doc('_internalAccounts/' + uid);
+const publicIdRef = (db, id) => db.doc('_internalPublicIds/' + id);
+export const ownerRef = db => db.doc('_internalAdministration/owner');
+export const publicIdPattern = /^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/;
+
+function generatePublicId() {
+  const block = () => Array.from({ length: 4 }, () => ALPHABET[randomInt(ALPHABET.length)]).join('');
+  return block() + '-' + block();
+}
+
+// The client can observe this revision, but only the authenticated endpoint returns access.
+export function notifyAccessChange(tx, security, state) {
+  tx.set(security, { minAuthTime: state?.minAuthTime ?? 0, accessRevision: (state?.accessRevision ?? 0) + 1 }, { merge: true });
+}
+
+export function premiumUntil(entitlements, now) {
+  const until = entitlements?.manualPremiumUntil;
+  return until === 'lifetime' || (Number.isSafeInteger(until) && until > now) ? until : 0;
+}
+
+const future = (value, now) => Number.isSafeInteger(value) && value > now ? value : 0;
+
+export const premiumSandboxEnabled = () => process.env.GCLOUD_PROJECT === 'planitflow-dev'
+  && process.env.PLANIT_PREMIUM_SANDBOX === 'true' && process.env.PLANIT_BILLING_ENABLED !== 'true'
+  && process.env.PLANIT_WEB_BILLING_ENABLED !== 'true';
+
+// Administration manages only the manual grant. Revoking it must not cancel a paid term.
+export function activePremiumUntil(entitlements, now = Date.now()) {
+  const manual = premiumUntil(entitlements, now);
+  return manual === 'lifetime' ? manual : Math.max(manual,
+    future(entitlements?.trialUntil, now), future(entitlements?.subscriptionUntil, now),
+    premiumSandboxEnabled() ? future(entitlements?.devSubscriptionUntil, now) : 0);
+}
+
+export function recognitionBonus(entitlements, now) {
+  if (!(entitlements.recognitionBonusUntil > now)) return 0;
+  const count = entitlements.recognitionBonusCount ?? 5;
+  return Number.isInteger(count) && count >= 1 && count <= 10 ? count : 0;
+}
+
+export function getOrCreateAccountAccess(db, uid, generate = generatePublicId) {
+  const account = accountRef(db, uid);
+  return db.runTransaction(async tx => {
+    const [profile, deletion] = await Promise.all([tx.get(account), tx.get(db.doc('deleted_accounts/' + uid))]);
+    if (deletion.exists) throw new Error('account_deleted');
+    const existing = profile.data();
+    const rights = existing?.entitlements;
+    const now = Date.now();
+    const until = activePremiumUntil(rights, now);
+    const access = until ? { premiumUntil: until } : {};
+    if (existing?.billingId) {
+      access.billingLinked = true;
+      if (!until && rights?.subscriptionUntil <= now && rights.subscriptionUntil > (existing.billingCheckedAt || 0)) {
+        access.recheckSubscription = true;
+      }
+    }
+    if (existing?.freePlanId) access.freePlanId = existing.freePlanId;
+    if (future(existing?.webCheckoutUntil, now) && !future(rights?.subscriptionUntil, now)) {
+      access.webCheckoutUntil = existing.webCheckoutUntil;
+    }
+    const sandbox = premiumSandboxEnabled();
+    if (sandbox) {
+      access.premiumSandbox = true;
+      if (future(rights?.devPendingUntil, now) && !future(rights?.subscriptionUntil, now)) {
+        access.devPendingUntil = rights.devPendingUntil;
+      }
+      const manual = premiumUntil(rights, now);
+      if (manual) access.manualPremiumUntil = manual;
+    }
+    if (future(rights?.trialUntil, now)) access.trialUntil = rights.trialUntil;
+    if (future(rights?.autoResumeAt, now)) {
+      access.autoResumeAt = rights.autoResumeAt;
+      access.subscriptionStore = rights.subscriptionStore;
+    }
+    if (!until && !access.autoResumeAt && !access.webCheckoutUntil && !rights?.trialUntil
+      && !rights?.subscriptionUsed && !rights?.billingIssue && !(sandbox && rights?.devSubscriptionUntil)
+      && process.env.PLANIT_PREMIUM_TRIAL_ENABLED === 'true') {
+      access.trialAvailable = true;
+    }
+    if (!until && (rights?.trialUntil || rights?.subscriptionUsed || rights?.manualPremiumUntil ||
+      (sandbox && rights?.devSubscriptionUntil))) access.premiumEnded = true;
+    if (rights?.billingIssue && rights.subscriptionStore) {
+      access.billingIssue = true;
+      access.subscriptionStore = rights.subscriptionStore;
+      if (future(rights.graceUntil, now)) access.graceUntil = rights.graceUntil;
+    }
+    if (future(rights?.subscriptionUntil, now)) {
+      access.subscriptionUntil = rights.subscriptionUntil;
+      access.subscriptionStore = rights.subscriptionStore;
+      access.renewing = rights.renewing === true;
+    } else if (sandbox && future(rights?.devSubscriptionUntil, now)) {
+      access.subscriptionUntil = rights.devSubscriptionUntil;
+      access.subscriptionStore = 'planit_dev';
+      access.renewing = rights.devRenewing === true;
+      if (rights.devBillingIssue === true) {
+        access.billingIssue = true;
+        access.graceUntil = rights.devSubscriptionUntil;
+      }
+    }
+    if (access.subscriptionStore === 'play_store' && rights?.subscriptionProductId) {
+      access.subscriptionProductId = rights.subscriptionProductId;
+    }
+    if (existing?.publicId) return { publicId: existing.publicId, ...access };
+
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const publicId = generate();
+      const index = publicIdRef(db, publicId);
+      if ((await tx.get(index)).exists) continue;
+      tx.create(index, { uid });
+      tx.set(account, { publicId }, { merge: true });
+      return { publicId, ...access };
+    }
+    throw new Error('public_id_unavailable');
+  });
+}
+
+export function retirePublicId(db, uid) {
+  const account = accountRef(db, uid);
+  return db.runTransaction(async tx => {
+    const [profile, owner] = await Promise.all([tx.get(account), tx.get(ownerRef(db))]);
+    const publicId = profile.data()?.publicId;
+    if (publicId) {
+      const index = publicIdRef(db, publicId);
+      const assignedUid = (await tx.get(index)).data()?.uid;
+      if (assignedUid && assignedUid !== uid) throw new Error('public_id_mismatch');
+      // Reserve the old code permanently without keeping a link to the deleted account.
+      tx.set(index, { retired: true });
+    }
+    if (owner.data()?.uid === uid) tx.delete(ownerRef(db));
+    if (profile.exists) tx.delete(account);
+  });
+}
+
+export async function readEntitlements(db, tx, uid) {
+  if (!uid) return {};
+  return (await tx.get(accountRef(db, uid))).data()?.entitlements ?? {};
+}
+
+export async function resolveAccount(db, tx, publicId) {
+  if (typeof publicId !== 'string' || !publicIdPattern.test(publicId)) throw new Error('invalid_arguments');
+  const uid = (await tx.get(publicIdRef(db, publicId))).data()?.uid;
+  if (!uid) throw new Error('unknown_public_id');
+  const ref = accountRef(db, uid);
+  const [profile, deletion] = await Promise.all([tx.get(ref), tx.get(db.doc('deleted_accounts/' + uid))]);
+  if (profile.data()?.publicId !== publicId || deletion.exists) throw new Error('inactive_account');
+  const { entitlements = {}, accessHistory = [] } = profile.data();
+  return { uid, ref, entitlements, accessHistory };
+}
+
+export function setUnlimited(tx, account, unlimited) {
+  tx.update(account.ref, { 'entitlements.unlimitedRecognition': unlimited });
+}
+
+// Only trusted administration code can resolve an ID or change access.
+export function manageRecognitionAccess(db, publicId, action) {
+  if (typeof publicId !== 'string' || !publicIdPattern.test(publicId)
+    || !['status', 'grant', 'revoke'].includes(action)) throw new Error('invalid_arguments');
+  return db.runTransaction(async tx => {
+    const account = await resolveAccount(db, tx, publicId);
+    if (action === 'status') return account.entitlements.unlimitedRecognition === true;
+    const unlimited = action === 'grant';
+    setUnlimited(tx, account, unlimited);
+    return unlimited;
+  });
+}

@@ -1,5 +1,5 @@
 import React, { useId } from 'react';
-import Svg, { Circle, Defs, LinearGradient, Path, Stop } from 'react-native-svg';
+import Svg, { Circle, Defs, G, LinearGradient, Path, Stop } from 'react-native-svg';
 
 // Official brand marks. Brand guidelines forbid recoloring them, so every icon except
 // Apple (black or white only) ignores the `color` its caller passes.
@@ -72,3 +72,41 @@ export const FacebookIcon = ({ size = 20 }) => (
     />
   </Svg>
 );
+
+function OrbitSymbol({ fill }) {
+  return <G transform="translate(60 53) rotate(-27)">
+    <Path fill={fill} fillRule="evenodd" d="M-39 0A39 39 0 1 1 39 0Q0 10 -39 0Z
+      M4 -29Q-1 -17 7 -8Q-6 -12 -16 -2Q-11 -14 -20 -23Q-7 -19 4 -29Z
+      M-30 25Q0 33 30 25A39 39 0 0 1 -30 25Z" />
+    <Path fill={fill} d="M-43 -11C-90 3 -35 23 0 23S90 3 43 -11C69 4 24 11 0 11S-69 4 -43 -11Z" />
+  </G>;
+}
+
+export function OrbitIcon({ size = 22 }) {
+  const gradientId = `orbitBrandGradient-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
+  return <Svg width={size} height={size} viewBox="0 -7 120 120">
+    <Defs>
+      <LinearGradient id={gradientId} x1="-36" y1="-28" x2="36" y2="28" gradientUnits="userSpaceOnUse">
+        <Stop offset="0" stopColor="#9555FA" />
+        <Stop offset="0.5" stopColor="#655FFF" />
+        <Stop offset="1" stopColor="#339CFF" />
+      </LinearGradient>
+    </Defs>
+    <OrbitSymbol fill={`url(#${gradientId})`} />
+  </Svg>;
+}
+
+export function OrbitWordmark({ width }) {
+  return <Svg width={width} height={width / 4} viewBox="0 0 440 110">
+    <OrbitSymbol fill="#FFFFFF" />
+    <G transform="matrix(1 0 -0.23 1 24 3)">
+      <Path fill="#FFFFFF" fillRule="evenodd" d="M151 16C173 16 186 29 186 50S173 84 151 84S116 71 116 50S129 16 151 16Z
+        M151 35C143 35 139 40 139 50S143 65 151 65S163 60 163 50S159 35 151 35Z
+        M191 18H225Q253 18 253 41Q253 55 240 61L254 82H228L214 60V82H191Z
+        M214 35V49H222Q230 49 230 42T222 35Z
+        M258 18H295Q318 18 318 35Q318 46 307 49Q321 51 321 64Q321 82 296 82H258Z
+        M280 33V44H290Q296 44 296 38.5T290 33ZM280 56V67H292Q298 67 298 61.5T292 56Z
+        M326 18H349V82H326Z M354 18H415L409 37H394V82H371V37H354Z" />
+    </G>
+  </Svg>;
+}

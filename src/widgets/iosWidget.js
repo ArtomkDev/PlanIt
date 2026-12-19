@@ -61,7 +61,7 @@ function cycleFor(schedule, lang) {
   return cycle;
 }
 
-export function publishWidgetSchedule(schedule, lang, schedules = [], userId = null) {
+export function publishWidgetSchedule(schedule, lang, schedules = [], userId = null, is24Hour = true, presentation) {
   if (!requireOptionalNativeModule('ExtensionStorage')) return;
 
   const { ExtensionStorage } = require('@bacons/apple-targets');
@@ -74,7 +74,7 @@ export function publishWidgetSchedule(schedule, lang, schedules = [], userId = n
     native.clearAccess();
   }
   const display = item => {
-    const cycle = cycleFor(item, lang);
+    const cycle = { ...cycleFor(item, lang), is24Hour, widgetStyle: presentation?.style, assistant: presentation?.assistant };
     return scope && !isSyncEntityDirty(item) && Number(item.version) > 0
       ? { ...cycle, cloudVersion: Number(item.version) } : cycle;
   };
@@ -84,10 +84,28 @@ export function publishWidgetSchedule(schedule, lang, schedules = [], userId = n
     const alternatives = schedules
       .filter(other => other?.id && !other.isDeleted && other.id !== schedule.id)
       .map(display);
-    snapshot = JSON.stringify({ ...display(schedule), alternatives, cloudScope: scope });
+    snapshot = JSON.stringify({ ...display(schedule), alternatives, cloudScope: scope, study: presentation?.study });
   }
   if (storage.get(SNAPSHOT_KEY) === snapshot) return;
   if (snapshot) storage.set(SNAPSHOT_KEY, snapshot);
   else storage.remove(SNAPSHOT_KEY);
   ExtensionStorage.reloadWidget();
+}
+
+// Share only the display projection with WidgetKit. Never replace the app's local edit snapshot.
+export function publishCloudCycle(schedule, userId, lang) {
+  if (!native || !projectId || !requireOptionalNativeModule('ExtensionStorage')) return;
+  const { ExtensionStorage } = require('@bacons/apple-targets');
+  const storage = new ExtensionStorage(APP_GROUP);
+  const root = JSON.parse(storage.get(SNAPSHOT_KEY) || 'null');
+  const scope = native.accountScope(projectId, userId);
+  if (root?.cloudScope !== scope || !root.cloudVersion || root.scheduleId !== schedule.id
+    || root.cloudVersion >= schedule.version) return;
+  const key = `widget.remote.${scope}.${root.locale}.${schedule.id}`;
+  const remote = JSON.parse(storage.get(key) || 'null');
+  if (remote?.version >= schedule.version) return;
+  const cycle = cycleFor(schedule, lang);
+  if (root.locale !== cycle.locale) return;
+  storage.set(key, { version: schedule.version, cycle });
+  ExtensionStorage.reloadWidget('PlanItAgenda');
 }

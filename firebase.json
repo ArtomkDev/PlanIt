@@ -9,7 +9,8 @@
   "functions": {
     "source": "functions",
     "runtime": "nodejs22",
-    "predeploy": ["npm run config:sync", "npm run widgets:sync", "npm --prefix functions run check"]
+    "ignore": ["node_modules", ".git", ".env*", "test", "README.md"],
+    "predeploy": ["npm run config:sync", "npm run widgets:sync", "npm run live:sync", "npm --prefix functions run check"]
   },
   "emulators": {
     "firestore": { "host": "127.0.0.1", "port": 8180 },
@@ -20,6 +21,7 @@
   "hosting": {
     "target": "app",
     "public": "dist",
+    "appAssociation": "NONE",
     "ignore": [
       "firebase.json",
       "**/.*"
@@ -37,11 +39,19 @@
       },
       {
         "regex": "^/((index\\.html|auth|password-reset|legal/[A-Za-z-]+|share/[A-Za-z0-9]{5,32}|tasks|welcome|settings(/[A-Za-z0-9_-]+)*|MainLayout(/[A-Za-z0-9_-]+)*)/?)?$",
-        "headers": [{ "key": "Content-Security-Policy", "value": "frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'; script-src 'self' 'sha256-E1efdRVTTnfmIEGPDQUKG+zmm4GrKw/iBhWaA3wQmgo=' https://apis.google.com https://www.google.com/recaptcha/ https://www.gstatic.com/recaptcha/ https://www.googletagmanager.com/gtag/js; upgrade-insecure-requests" }]
+        "headers": [{ "key": "Content-Security-Policy", "value": "frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'; script-src 'self' 'sha256-E1efdRVTTnfmIEGPDQUKG+zmm4GrKw/iBhWaA3wQmgo=' https://apis.google.com https://www.google.com/recaptcha/ https://www.gstatic.com/recaptcha/ https://www.googletagmanager.com/gtag/js https://cdn.paddle.com/paddle/v2/paddle.js; upgrade-insecure-requests" }]
       },
       {
-        "regex": "^/(auth|password-reset|share/[A-Za-z0-9]{5,32})/?$",
+        "regex": "^/(auth|password-reset|settings/admin|share/[A-Za-z0-9]{5,32})/?$",
         "headers": [{ "key": "Cache-Control", "value": "no-store" }]
+      },
+      {
+        "source": "/.well-known/**",
+        "headers": [{ "key": "Content-Type", "value": "application/json" }]
+      },
+      {
+        "source": "/recognition-worker.js",
+        "headers": [{ "key": "Content-Security-Policy", "value": "default-src 'none'; worker-src blob:; script-src 'wasm-unsafe-eval' blob:; connect-src blob:" }]
       },
       {
         "source": "/_expo/static/**",

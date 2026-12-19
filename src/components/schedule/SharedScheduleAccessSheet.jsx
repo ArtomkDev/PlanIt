@@ -7,14 +7,15 @@ import TermsCheckbox from '../privacy/TermsCheckbox';
 import { getFittedSheetSnapPoints, getSafeBottomPadding, SHEET_HANDLE_HEIGHT } from '../../config/layoutMetrics';
 import { t } from '../../utils/i18n';
 
-export default function SharedScheduleAccessSheet({ visible, onClose, onContinue, needsAcceptance, busy, errorText, colors, lang, onOpenDocument }) {
+export default function SharedScheduleAccessSheet({ following, restrictedCopy, visible, onClose, onContinue, needsAcceptance, busy, errorText, colors, lang, onOpenDocument }) {
   const [accepted, setAccepted] = useState(false);
   const { height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   useEffect(() => { if (!visible) setAccepted(false); }, [visible]);
   const disabled = busy || (needsAcceptance && !accepted);
+  const title = t(restrictedCopy ? 'settings.layer.sign_in' : following ? 'share.follow' : 'share.save_copy', lang);
   const choices = [
-    ['guest', 'auth.welcome.guest_btn'], ['signin', 'auth.signin.submit'], ['signup', 'auth.signup.title'],
+    ...(!following && !restrictedCopy ? [['guest', 'auth.welcome.guest_btn']] : []), ['signin', 'auth.signin.submit'], ['signup', 'auth.signup.title'],
   ];
   const scrollBottomPadding = getSafeBottomPadding(insets.bottom, 24, 16);
   const sizing = getFittedSheetSnapPoints({
@@ -28,10 +29,10 @@ export default function SharedScheduleAccessSheet({ visible, onClose, onContinue
   return <BottomSheet visible={visible} onClose={busy ? undefined : onClose} onRequestClose={busy ? () => {} : undefined}
     snapPoints={sizing.snapPoints} initialSnapIndex={sizing.initialSnapIndex} maxWidth={520}
     closeOnBackdropPress={!busy} enablePanDownToClose={!busy} backgroundColor={colors.backgroundColor}
-    accessibilityLabel={t('share.save_copy', lang)} closeAccessibilityLabel={t('common.close', lang)}>
+    accessibilityLabel={title} closeAccessibilityLabel={t('common.close', lang)}>
     <SheetScrollView contentContainerStyle={[styles.content, { paddingBottom: scrollBottomPadding }]}>
-      <Text accessibilityRole="header" style={[styles.title, { color: colors.textColor }]}>{t('share.save_copy', lang)}</Text>
-      <Text style={[styles.description, { color: colors.textColor2 }]}>{t('share.session_required', lang)}</Text>
+      <Text accessibilityRole="header" style={[styles.title, { color: colors.textColor }]}>{title}</Text>
+      <Text style={[styles.description, { color: colors.textColor2 }]}>{t(restrictedCopy ? 'share.view_sign_in' : following ? 'share.follow_session' : 'share.session_required', lang)}</Text>
       {needsAcceptance && <TermsCheckbox disabled={busy} acceptedTerms={accepted} onToggle={() => { if (!busy) setAccepted(value => !value); }}
         colors={colors} lang={lang} onOpenDocument={onOpenDocument} />}
       {!!errorText && <Text accessibilityRole="alert" style={[styles.description, { color: colors.dangerColor }]}>{errorText}</Text>}

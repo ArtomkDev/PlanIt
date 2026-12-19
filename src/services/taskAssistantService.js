@@ -1,0 +1,180 @@
+import { randomUUID } from 'expo-crypto';
+import {
+  CLASS_PICTURE_HINTS, CLASS_SCOPES, CLASS_TIME, isClassChange, TASK_ASSISTANT_CONSENT, MAX_COMMAND_LENGTH, MAX_SUBJECTS,
+  MAX_SUBJECT_LENGTH, MAX_TASK_LENGTH, MAX_TASKS, COMMAND_LIMITS, containsContact, parseDemoLines,
+} from '../../functions/src/taskAssistantContract.cjs';
+import { icons, tones } from '../../functions/src/scheduleRecognition/contract.cjs';
+import { app, auth } from '../config/firebase';
+import { recognitionDebug, recognitionDevProject, taskAssistantEnabled } from '../config/scheduleRecognition';
+import { getAccountRequestHeaders, premiumSandboxEnabled } from './accountAccessService';
+import { describeFiles, MAX_ASSISTANT_FILES, validMessageFiles } from '../utils/assistantFiles';
+import { formatLocalDateKey, normalizeScheduleDate } from '../utils/scheduleTime';
+
+export { taskAssistantEnabled, MAX_COMMAND_LENGTH, MAX_TASKS, COMMAND_LIMITS, premiumSandboxEnabled, parseDemoLines };
+
+const validLimit = n => Number.isInteger(n) && n >= 1 && n <= 100;
+
+function validQuota(quota) {
+  return Number.isInteger(quota?.used) && quota.used >= 0 && quota.used <= quota.limit
+    && validLimit(quota.limit)
+    && (!quota.limits || (validLimit(quota.limits.free) && validLimit(quota.limits.premium)))
+    && (quota.resetAt === null || (Number.isSafeInteger(quota.resetAt) && quota.resetAt <= 8.64e15));
+}
+
+const validRefs = (refs, known, required) => Array.isArray(refs) && refs.length <= known.size && (!required || refs.length > 0)
+  && refs.every(ref => known.has(ref)) && new Set(refs).size === refs.length;
+
+function validateDraft(item, today, demo, known) {
+  const validLabel = value => typeof value === 'string' && value.trim() && !containsContact(value);
+  const validName = value => validLabel(value) && value.length <= MAX_SUBJECT_LENGTH;
+  if (item?.operation === 'styleClasses') {
+    const { styles } = item;
+    if (!Array.isArray(styles) || !styles.length || styles.length > MAX_SUBJECTS || styles.some(style => !validName(style?.subject)
+      || !icons.includes(style.icon) || !tones.includes(style.tone)
+      || (style.picture !== null && !Object.hasOwn(CLASS_PICTURE_HINTS, style.picture)))) throw new Error('unavailable');
+    return { operation: item.operation, text: '', styles: styles.map(({ subject, icon, tone, picture }) => ({ subject: subject.trim(), icon, tone, picture })) };
+  }
+  if (typeof item?.text !== 'string' || !item.text.trim() || item.text.length > MAX_TASK_LENGTH
+    || containsContact(item.text) || (item.date !== null && (typeof item.date !== 'string'
+      || item.date !== formatLocalDateKey(normalizeScheduleDate(item.date))))) {
+    throw new Error('unavailable');
+  }
+  const draft = { text: item.text.trim(), date: item.date ?? today, dateIsDefault: item.date === null || demo };
+  for (const field of ['subjectName', 'subjectMention']) {
+    const value = item[field];
+    if (value === undefined) continue;
+    if (value !== null && (typeof value !== 'string' || !value.trim() || value.length > 80 || containsContact(value))) {
+      throw new Error('unavailable');
+    }
+    draft[field] = value?.trim() ?? null;
+  }
+  if (!item.operation) return draft;
+  const { operation, target, estimatedMinutes, priority, difficulty, subtasks } = item;
+  if (operation === 'attachToClass' || operation === 'importSchedule') {
+    if (!validName(item.text) || !validRefs(item.files, known, true)) throw new Error('unavailable');
+    return { operation, text: item.text.trim(), files: item.files };
+  }
+  if (operation === 'renameClass') {
+    if (!validName(target) || !validName(item.text)) throw new Error('unavailable');
+    return { operation, target: target.trim(), text: item.text.trim() };
+  }
+  if (isClassChange(item)) {
+    const { start, end, previousStart, room } = item;
+    if (![start, end, previousStart].every(value => value === null || (typeof value === 'string' && CLASS_TIME.test(value)))
+      || (room !== null && (!validLabel(room) || room.length > 80))) throw new Error('unavailable');
+    if (operation === 'moveClass' && item.fromDate !== null && (typeof item.fromDate !== 'string'
+      || item.fromDate !== formatLocalDateKey(normalizeScheduleDate(item.fromDate)))) throw new Error('unavailable');
+    if (item.scope !== undefined && !CLASS_SCOPES.includes(item.scope)) throw new Error('unavailable');
+    return { operation, text: draft.subjectName || draft.text, date: item.date, start, end, previousStart, room,
+      scope: item.scope ?? 'once',
+      ...(draft.subjectMention && { subjectMention: draft.subjectMention }),
+      ...(operation === 'moveClass' && { fromDate: item.fromDate }) };
+  }
+  if (!['create', 'move', 'edit'].includes(operation)
+    || (operation === 'create' ? target !== null : !validLabel(target) || target.length > MAX_TASK_LENGTH)
+    || !Number.isInteger(estimatedMinutes) || estimatedMinutes < 5 || estimatedMinutes > 240
+    || !['high', 'normal', 'low'].includes(priority) || !['hard', 'normal', 'easy'].includes(difficulty)
+    || !Array.isArray(subtasks) || subtasks.length > 4 || subtasks.some(step => !validLabel(step) || step.length > 100)) {
+    throw new Error('unavailable');
+  }
+  if (item.files !== undefined && !validRefs(item.files, known)) throw new Error('unavailable');
+  return { ...draft, operation, target, estimatedMinutes, priority, difficulty, subtasks,
+    ...(item.files?.length && { files: item.files }) };
+}
+
+function readSummaries(files, known) {
+  if (files === undefined) return [];
+  if (!Array.isArray(files) || files.length > MAX_ASSISTANT_FILES) throw new Error('unavailable');
+  const seen = new Set();
+  return files.filter(item => known.has(item?.ref) && !seen.has(item.ref) && typeof item.summary === 'string'
+    && item.summary.trim() && item.summary.length <= 160 && !containsContact(item.summary) && seen.add(item.ref))
+    .map(({ ref, summary }) => ({ ref, summary: summary.trim() }));
+}
+
+async function submit(uid, signal, body, forceRefresh = false) {
+  if (!taskAssistantEnabled) throw new Error('unavailable');
+  const user = auth.currentUser;
+  if (!user || user.uid !== uid || !user.emailVerified) throw new Error('verification');
+  let headers;
+  try {
+    headers = await getAccountRequestHeaders(user, signal, { appCheck: true, forceRefresh });
+  } catch (error) {
+    if (recognitionDebug && error.message === 'app_check') throw new Error('dev_app_check');
+    throw new Error('verification');
+  }
+  if (signal.aborted || auth.currentUser !== user) throw new Error('verification');
+  const response = await fetch('https://europe-west1-' + app.options.projectId + '.cloudfunctions.net/taskAssistant', {
+    method: 'POST', headers, signal, body: JSON.stringify(body),
+  });
+  const data = await response.json();
+  if (signal.aborted || auth.currentUser !== user) throw new Error('verification');
+  // Verification fails before the server reserves quota or sends the request to OpenAI.
+  if (!forceRefresh && recognitionDevProject && response.status === 403 && data.error === 'verification') {
+    return submit(uid, signal, body, true);
+  }
+  if (!response.ok) {
+    const error = new Error(data.error === 'too_many_requests' ? 'busy' : data.error || 'unavailable');
+    error.status = response.status;
+    if (validQuota(data.quota)) error.quota = data.quota;
+    throw error;
+  }
+  return data;
+}
+
+export async function reportTaskDraft(uid, signal, requestId, reason) {
+  const result = await submit(uid, signal, { action: 'report', requestId, reason });
+  if (!result.reported) throw new Error('unavailable');
+}
+
+export async function requestTaskAssistant(uid, signal, command) {
+  const body = { action: 'quota' };
+  if (command) {
+    const { adult, consent, text, mode, messages, today, requestId, subjects, files } = command;
+    const content = messages ?? [text];
+    const attached = index => files?.some(file => file.message === index);
+    if (premiumSandboxEnabled && !mode) throw new Error('unavailable');
+    if (adult !== true || consent !== true || !content.length || content.length > MAX_TASKS
+      || content.join('\n').length > MAX_COMMAND_LENGTH
+      || content.some((value, index) => typeof value !== 'string' || (!value.trim() && !attached(index)) || containsContact(value))
+      || (files && (!messages || mode === 'demo' || !validMessageFiles(files, messages)))
+      || (subjects && (!messages || !Array.isArray(subjects) || subjects.length > MAX_SUBJECTS
+        || subjects.some(name => typeof name !== 'string' || !name.trim() || name.length > MAX_SUBJECT_LENGTH)))) {
+      throw new Error('rejected');
+    }
+    Object.assign(body, {
+      action: 'draft', today: today ?? formatLocalDateKey(), requestId: requestId ?? randomUUID(), adult,
+      ...(messages ? { messages } : { text: text.trim() }), consent: TASK_ASSISTANT_CONSENT, details: true, classes: true,
+      ...(mode && { mode }), ...(messages && command.appLanguage && { appLanguage: command.appLanguage }),
+      ...(subjects && mode !== 'demo' && { subjects }), ...(files && { files: describeFiles(files) }),
+    });
+  }
+  const response = await submitCompatible(uid, signal, body);
+  const { quota, tasks, sandbox } = response;
+  if (!validQuota(quota)) throw new Error('unavailable');
+  if (!command) {
+    if (premiumSandboxEnabled && sandbox !== true) throw new Error('unavailable');
+    return { quota, ...(recognitionDevProject && sandbox === true && { sandbox: true }) };
+  }
+  const known = new Set(body.files?.map(file => file.ref));
+  const summaries = readSummaries(response.files, known);
+  if (!Array.isArray(tasks) || (!tasks.length && !summaries.length) || tasks.length > MAX_TASKS) throw new Error('unavailable');
+  return {
+    quota, requestId: body.requestId, tasks: tasks.map(task => validateDraft(task, body.today, body.mode === 'demo', known)),
+    ...(body.files && { files: summaries }),
+  };
+}
+
+async function submitCompatible(uid, signal, body) {
+  try {
+    return await submit(uid, signal, body);
+  } catch (error) {
+    // Strict older endpoints reject unknown fields before reserving quota.
+    // Files need the current endpoint: a message may consist of a file alone.
+    if (error.status !== 400 || error.message !== 'invalid' || !body.messages || body.files || signal.aborted) throw error;
+    if (body.subjects) return submitCompatible(uid, signal, { ...body, subjects: undefined });
+    if (body.appLanguage) return submitCompatible(uid, signal, { ...body, appLanguage: undefined });
+    if (body.mode !== 'demo') throw error;
+    const { action, today, requestId, adult, consent, mode, messages } = body;
+    return submit(uid, signal, { action, today, requestId, adult, consent, mode, text: messages.join('\n') });
+  }
+}

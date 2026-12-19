@@ -51,6 +51,8 @@ PlanIt is an Expo/React Native application targeting Android, iOS, and React Nat
 
 ## Verification
 
+- For PlanIt iOS Dev Client builds on Codemagic, follow [the iOS Dev runbook](docs/IOS_DEV_CODEMAGIC.md). Start with `npm run ios:dev`. Use the reviewed Dev branch and commit, keep local changes separate, and check for an existing build before starting one. `build:ios-dev` uses EAS.
+
 - For local Android development and widget work, build and install a development client with `npm.cmd run build:dev -- -Install -DeviceSerial <serial>` and run Metro with `npm.cmd run dev-start`. Keep Fast Refresh available; do not replace the development client with a release, preview, or standalone APK unless the user explicitly requests that build type.
 - Before installing an APK as a development build, verify the actual APK is debuggable and includes Expo Dev Launcher. A filename containing `Dev` is insufficient. JavaScript changes use Metro/Fast Refresh; native dependencies, widgets, and Expo plugin changes require rebuilding the dev APK. A standalone verification build must not become the delivered build for a development task.
 - Use the narrowest relevant existing `test:*` script. Run `npm.cmd run legal:check` for legal generation changes and `npm.cmd --prefix functions run check` plus `npm.cmd --prefix functions test` for Functions changes. The root package has no repository-wide lint or typecheck script; do not claim otherwise.

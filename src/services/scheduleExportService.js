@@ -1,3 +1,4 @@
+import { getTimeFormat } from "../utils/timeFormat";
 import { Platform, Share } from "react-native";
 import * as FileSystem from "expo-file-system/legacy";
 import * as Sharing from "expo-sharing";
@@ -17,6 +18,7 @@ export const createScheduleWordDocument = async (document) => {
   const { Document, Paragraph, TextRun, Table, TableRow, TableCell, WidthType, HeadingLevel, Packer,
     ExternalHyperlink, Footer, PageNumber, TableLayoutType, BorderStyle, ImageRun, TabStopType } = await import("docx");
   const { settings } = document;
+  const clock = getTimeFormat(settings.is24Hour);
   const brand = settings.showBranding ? getDocumentBranding(settings.color) : null;
   const { horizontal, top, bottom } = settings.margins;
   const accent = settings.color ? "176B78" : "303030";
@@ -42,7 +44,7 @@ export const createScheduleWordDocument = async (document) => {
     ...(header || time ? { shading: { fill: header ? settings.color ? "EAF3F5" : "EEEEEE" : settings.color ? "F5F7F9" : "F5F5F5" } } : {}),
   });
   const timeCell = (start, end, rowSpan = 1) => cell([
-    paragraph(start, {}, { bold: true, size: 20 }), paragraph(end, {}, { color: "637184", size: 20 }),
+    paragraph(clock.time(start), {}, { bold: true, size: 20 }), paragraph(clock.time(end), {}, { color: "637184", size: 20 }),
   ], false, true, rowSpan);
   const contentWidth = Math.round((settings.width - horizontal * 2) * 20);
   const border = { style: BorderStyle.SINGLE, size: 4, color: settings.color ? "D9E1E8" : "DDDDDD" };
@@ -210,3 +212,28 @@ export const exportSchedule = async (schedule, format, lang, options = {}) => {
   await shareScheduleFile(content, fileName, mimeType, format === 'docx' ? 'org.openxmlformats.wordprocessingml.document'
     : format === 'xlsx' ? 'org.openxmlformats.spreadsheetml.sheet' : 'public.comma-separated-values-text', binaryFormat);
 };
+
+export const exportPlanCalendar = async (content) => {
+  const name = 'PlanIt.ics';
+  if (Platform.OS === 'web') {
+    downloadWebFile(content, name, 'text/calendar;charset=utf-8');
+    return;
+  }
+  await shareScheduleFile(content, name, 'text/calendar', 'com.apple.ical.ics');
+};
+
+export async function openPlanEvent(title, start, end) {
+  if (Platform.OS === 'android') {
+    const { startActivityAsync } = require('expo-intent-launcher');
+    await startActivityAsync('android.intent.action.INSERT', {
+      data: 'content://com.android.calendar/events',
+      extra: { title, beginTime: start, endTime: end },
+    });
+    return true;
+  }
+  if (Platform.OS === 'ios') {
+    const module = require('expo').requireOptionalNativeModule('PlanItWidget');
+    return await module?.openCalendarEvent?.(title, start, end) === true;
+  }
+  return false;
+}

@@ -26,6 +26,7 @@ import {
   ArrowsOutCardinal,
   CalendarDots
 } from "phosphor-react-native";
+import { useTimeFormat } from "../../../context/TimeFormatContext";
 import { useScheduleData } from "../../../context/ScheduleProvider";
 import { useOptionalDaySchedule } from "../../../context/DayScheduleProvider";
 import useLessonDeletion from "../../../hooks/useLessonDeletion";
@@ -33,6 +34,8 @@ import themes from "../../../config/themes";
 import { getSafeBottomPadding, getSheetUsableHeight, SHEET_HANDLE_HEIGHT } from "../../../config/layoutMetrics";
 import CloseButton from "../../../components/ui/CloseButton";
 import GradientBackground from "../../../components/ui/GradientBackground";
+import { getClassPicture } from "../../../config/classPictures";
+import { ClassPictureBackground } from "../../../components/ClassPicture";
 import { getIconComponent } from "../../../config/subjectIcons";
 import {
   getContactIconComponent,
@@ -105,7 +108,8 @@ function LessonViewerContent({
   onAddTask,
   onGoToLesson,
 }) {
-  const { schedule, global, lang } = useScheduleData();
+  const clock = useTimeFormat();
+  const { schedule, global, lang, premiumAppearance } = useScheduleData();
   const daySchedule = useOptionalDaySchedule();
   const insets = useSafeAreaInsets();
   const { openImagePreview } = useAttachmentImagePreview();
@@ -146,7 +150,7 @@ function LessonViewerContent({
   const location = formatLessonLocation(displayBuilding, displayRoom, lang);
   const slotNumber = getLessonSlotNumber(instanceData, lesson.timeInfo, buildScheduleSlots(viewerSchedule?.start_time || "08:30", Number(viewerSchedule?.duration) || 45, viewerSchedule?.breaks || [], viewerSchedule?.slotDurations));
   const time = [slotNumber ? t('schedule.lesson_editor.slot_number', lang, { number: slotNumber }) : null,
-    [lesson.timeInfo?.start, lesson.timeInfo?.end].filter(Boolean).join(" – "),
+    clock.range(lesson.timeInfo?.start, lesson.timeInfo?.end),
   ].filter(Boolean).join(' · ');
 
   const hasLocalTeachers = instanceData.teachers !== undefined;
@@ -174,7 +178,8 @@ function LessonViewerContent({
     || fullSubject.color
     || themeColors.accentColor;
 
-  const headerForeground = getReadableForeground(headerGradient || headerColor);
+  const picture = getClassPicture(fullSubject.picture, premiumAppearance);
+  const headerForeground = picture ? '#ffffff' : getReadableForeground(headerGradient || headerColor);
   const actionForeground = getReadableForeground(themeColors.accentColor);
   const headerControlColor = colorWithAlpha(headerForeground, 0.14);
   const hasPrimaryAction = !!(onAddTask || onGoToLesson);
@@ -267,7 +272,7 @@ function LessonViewerContent({
   };
 
   const handleDelete = async () => {
-    if (await deleteLesson(lesson, getDayIndex(currentDate), calculateCurrentWeek(currentDate))) onClose();
+    if (await deleteLesson(lesson, getDayIndex(currentDate), calculateCurrentWeek(currentDate), currentDate)) onClose();
   };
 
   const handleClose = () => {
@@ -368,6 +373,7 @@ function LessonViewerContent({
     <Container
       {...containerProps}
       headerBackground={(
+        picture ? <ClassPictureBackground picture={picture} /> :
         <GradientBackground
           gradient={headerGradient}
           fallbackColor={headerColor}

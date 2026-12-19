@@ -135,7 +135,7 @@ const loadNotificationService = ({ isExpoGo = true } = {}) => {
     ['expo-constants', { __esModule: true, default: {} }],
     ['expo', { isRunningInExpoGo: () => isExpoGo }],
     ['firebase/firestore', {}],
-    ['../config/firebase', { db: {} }],
+    ['../config/firebase', { db: {}, auth: { currentUser: { uid: 'current', emailVerified: true } } }],
     ['../utils/i18n', { t: (key) => key }],
     ['../utils/scheduleTime', { buildLessonOccurrences: () => [] }],
     ['../utils/reminderSettings', {
@@ -143,14 +143,17 @@ const loadNotificationService = ({ isExpoGo = true } = {}) => {
       normalizeSubjectReminder: () => null,
     }],
     ['../config/notificationTypes', {
-      NOTIFICATION_TYPES: { LESSON_REMINDER: 'lesson_reminder', DAILY_SUMMARY: 'daily_summary', ACCOUNT_LOGIN: 'account_login' },
+      NOTIFICATION_TYPES: { LESSON_REMINDER: 'lesson_reminder', DAILY_SUMMARY: 'daily_summary', ACCOUNT_LOGIN: 'account_login', SCHEDULE_ACCESS: 'schedule_access' },
       NOTIFICATION_TYPE_CONFIG: {},
       LOCAL_NOTIFICATION_TYPES: ['lesson_reminder', 'daily_summary'],
       DAILY_SUMMARY_DAYS: { TODAY: 'today', TOMORROW: 'tomorrow' },
     }],
-    ['../utils/notificationPreferences', { isNotificationTypeEnabled: () => true, getDailySummarySettings: () => ({ time: '20:00', day: 'tomorrow' }) }],
+    ['../utils/notificationPreferences', {
+      isNotificationTypeEnabled: () => true, getDailySummarySettings: () => ({ time: '20:00', day: 'tomorrow' }),
+      getHybridSettings: () => ({ enabled: false }), getNotificationSchedules: schedule => [schedule],
+    }],
     ['../utils/scheduleDisplay', {}],
-    ['../widgets/widgetLinking', {}],
+    ['./lessonReminder', {}],
   ]);
 
   const originalRequire = testModule.require.bind(testModule);
@@ -186,6 +189,7 @@ const loadNavigationMetrics = ({ isExpoGo = true, osVersion = '26.0' } = {}) => 
   testModule.paths = Module._nodeModulePaths(path.dirname(navigationMetricsPath));
 
   const mocks = new Map([
+    ['../config/scheduleRecognition', { taskAssistantEnabled: false }],
     ['react-native', { Platform: { OS: 'ios', Version: osVersion } }],
     ['expo-constants', {
       __esModule: true,
@@ -235,12 +239,23 @@ test('widget invalidations stay silent while ordinary notifications retain their
   const { notificationHandlers } = loadNotificationService({ isExpoGo: false });
   const handle = notificationHandlers[0].handleNotification;
   const silent = await handle({ request: { content: { data: { type: 'widget_schedule_changed' } } } });
+  assert.deepEqual(await handle({ request: { content: { data: { type: 'schedule_sync' } } } }), silent);
   assert.equal(silent.shouldShowBanner, false);
   assert.equal(silent.shouldShowList, false);
   assert.equal(silent.shouldPlaySound, false);
-  const visible = await handle({ request: { content: { data: { type: 'account_login' } } } });
+  for (const data of [
+    { type: 'account_login_sync', userId: 'current' },
+    { type: 'schedule_access_sync', userId: 'current' },
+    { type: 'schedule_access', userId: 'previous' },
+    { type: 'account_login', userId: 'previous' },
+    { type: 'account_login' },
+  ]) {
+    assert.deepEqual(await handle({ request: { content: { data } } }), silent);
+  }
+  const visible = await handle({ request: { content: { data: { type: 'account_login', userId: 'current' } } } });
   assert.equal(visible.shouldShowBanner, true);
   assert.equal(visible.shouldPlaySound, true);
+  assert.deepEqual(await handle({ request: { content: { data: { type: 'lesson_reminder' } } } }), visible);
 });
 test('falls back from Liquid Glass navigation in Expo Go', () => {
   const metrics = loadNavigationMetrics({ isExpoGo: true, osVersion: '26.0' });
@@ -400,7 +415,8 @@ test('matches Tasks colors exactly and only swaps colors on the main interface',
   const blurSource = fs.readFileSync(appBlurPath, 'utf8');
   const notificationPanelSource = fs.readFileSync(notificationPanelPath, 'utf8');
 
-  assert.match(tasksSource, /styles\.container,\s*\{\s*backgroundColor:\s*themeColors\.backgroundColor\s*\}/);
+  assert.match(tasksSource, /styles\.container,\s*!photo && \{\s*backgroundColor:\s*themeColors\.backgroundColor\s*\}/,
+    'Tasks keeps the main background unless the shared background photo shows through');
   assert.match(tasksSource, /backgroundColor:\s*themeColors\.backgroundColor2/);
   assert.match(scheduleSource, /\[themeColors\.backgroundColor,\s*themeColors\.backgroundColor2\]/);
   assert.match(headerSource, /\[themeColors\.backgroundColor2,\s*themeColors\.backgroundColor\]/);

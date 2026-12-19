@@ -1,0 +1,218 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="Breeze-Light-1" gradientUnits="userSpaceOnUse" x1="120" y1="52" x2="760" y2="1024">
+      <stop offset="0" stop-color="#defdff"/>
+      <stop offset="0.38" stop-color="#91dfff"/>
+      <stop offset="0.72" stop-color="#1789ff"/>
+      <stop offset="1" stop-color="#1258dd"/>
+    </linearGradient>
+    <radialGradient id="Breeze-Light-2" gradientUnits="userSpaceOnUse" cx="915" cy="185" r="720">
+      <stop offset="0" stop-color="#b0caff" stop-opacity="0.87"/>
+      <stop offset="0.5" stop-color="#b0caff" stop-opacity="0.47850000000000004"/>
+      <stop offset="1" stop-color="#b0caff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="Breeze-Light-3" gradientUnits="userSpaceOnUse" cx="135" cy="414" r="553">
+      <stop offset="0" stop-color="#5efffc" stop-opacity="0.87"/>
+      <stop offset="0.5" stop-color="#5efffc" stop-opacity="0.47850000000000004"/>
+      <stop offset="1" stop-color="#5efffc" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="Breeze-Light-4" gradientUnits="userSpaceOnUse" x1="60" y1="609" x2="857" y2="361">
+      <stop offset="0" stop-color="#5efffc" stop-opacity="0.84"/>
+      <stop offset="0.31" stop-color="#1789ff" stop-opacity="0.72"/>
+      <stop offset="0.57" stop-color="#1258dd" stop-opacity="0.8"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0.83"/>
+    </linearGradient>
+    <radialGradient id="Breeze-Light-5" gradientUnits="userSpaceOnUse" cx="872" cy="405" r="486">
+      <stop offset="0" stop-color="#b0caff" stop-opacity="0.7"/>
+      <stop offset="0.5" stop-color="#b0caff" stop-opacity="0.385"/>
+      <stop offset="1" stop-color="#b0caff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="Breeze-Light-6" gradientUnits="userSpaceOnUse" x1="215" y1="367" x2="520" y2="978">
+      <stop offset="0" stop-color="#002780" stop-opacity="0.44"/>
+      <stop offset="0.41" stop-color="#1789ff" stop-opacity="0.91"/>
+      <stop offset="0.8" stop-color="#1258dd"/>
+      <stop offset="1" stop-color="#1789ff"/>
+    </linearGradient>
+    <radialGradient id="Breeze-Light-7" gradientUnits="userSpaceOnUse" cx="858" cy="774" r="581">
+      <stop offset="0" stop-color="#5efffc" stop-opacity="0.94"/>
+      <stop offset="0.5" stop-color="#5efffc" stop-opacity="0.517"/>
+      <stop offset="1" stop-color="#5efffc" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="Breeze-Light-8" gradientUnits="userSpaceOnUse" cx="51" cy="995" r="543">
+      <stop offset="0" stop-color="#b0caff" stop-opacity="0.88"/>
+      <stop offset="0.5" stop-color="#b0caff" stop-opacity="0.48400000000000004"/>
+      <stop offset="1" stop-color="#b0caff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="Breeze-Light-9" gradientUnits="userSpaceOnUse" cx="923" cy="98" r="545">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.62"/>
+      <stop offset="0.5" stop-color="#ffffff" stop-opacity="0.341"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="Breeze-Light-11" gradientUnits="userSpaceOnUse" cx="522" cy="579" r="341">
+      <stop offset="0" stop-color="#002780" stop-opacity="0.85"/>
+      <stop offset="0.51" stop-color="#002780" stop-opacity="0.63"/>
+      <stop offset="0.68" stop-color="#002780" stop-opacity="0.2"/>
+      <stop offset="0.86" stop-color="#002780" stop-opacity="0.061"/>
+      <stop offset="1" stop-color="#002780" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="Breeze-Light-12" gradientUnits="userSpaceOnUse" cx="466" cy="782" r="210">
+      <stop offset="0" stop-color="#5efffc" stop-opacity="0.47"/>
+      <stop offset="0.5" stop-color="#5efffc" stop-opacity="0.2585"/>
+      <stop offset="1" stop-color="#5efffc" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="Breeze-Light-13" gradientUnits="userSpaceOnUse" x1="-346" y1="0" x2="346" y2="0">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.87"/>
+      <stop offset="0.105" stop-color="#5efffc" stop-opacity="0.8"/>
+      <stop offset="0.23" stop-color="#002780" stop-opacity="0.6"/>
+      <stop offset="0.7" stop-color="#002780" stop-opacity="0.43"/>
+      <stop offset="0.87" stop-color="#ffffff" stop-opacity="0.74"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0.71"/>
+    </linearGradient>
+    <linearGradient id="Breeze-Light-14" gradientUnits="userSpaceOnUse" x1="-346" y1="0" x2="346" y2="0">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.95"/>
+      <stop offset="0.18" stop-color="#ffffff" stop-opacity="0"/>
+      <stop offset="0.69" stop-color="#ffffff" stop-opacity="0"/>
+      <stop offset="0.93" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0.69"/>
+    </linearGradient>
+    <radialGradient id="Breeze-Light-15" gradientUnits="userSpaceOnUse" cx="426" cy="344" r="398">
+      <stop offset="0" stop-color="#91dfff"/>
+      <stop offset="0.41" stop-color="#1789ff"/>
+      <stop offset="0.7" stop-color="#1258dd"/>
+      <stop offset="0.919" stop-color="#1258dd"/>
+      <stop offset="1" stop-color="#5efffc"/>
+    </radialGradient>
+    <radialGradient id="Breeze-Light-16" gradientUnits="userSpaceOnUse" cx="663" cy="345" r="252">
+      <stop offset="0" stop-color="#b0caff" stop-opacity="0.69"/>
+      <stop offset="0.5" stop-color="#b0caff" stop-opacity="0.3795"/>
+      <stop offset="1" stop-color="#b0caff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="Breeze-Light-17" gradientUnits="userSpaceOnUse" cx="312" cy="520" r="212">
+      <stop offset="0" stop-color="#5efffc" stop-opacity="0.72"/>
+      <stop offset="0.5" stop-color="#5efffc" stop-opacity="0.396"/>
+      <stop offset="1" stop-color="#5efffc" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="Breeze-Light-18" gradientUnits="userSpaceOnUse" cx="511" cy="490" r="221">
+      <stop offset="0" stop-color="#002780" stop-opacity="0.62"/>
+      <stop offset="0.5" stop-color="#002780" stop-opacity="0.341"/>
+      <stop offset="1" stop-color="#002780" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="Breeze-Light-19" gradientUnits="userSpaceOnUse" x1="346" y1="520" x2="642" y2="681">
+      <stop offset="0" stop-color="#002780" stop-opacity="0.14"/>
+      <stop offset="0.47" stop-color="#1258dd" stop-opacity="0.92"/>
+      <stop offset="0.83" stop-color="#1258dd" stop-opacity="0.74"/>
+      <stop offset="1" stop-color="#5efffc" stop-opacity="0.81"/>
+    </linearGradient>
+    <linearGradient id="Breeze-Light-20" gradientUnits="userSpaceOnUse" x1="353" y1="596" x2="674" y2="661">
+      <stop offset="0" stop-color="#5efffc" stop-opacity="0.57"/>
+      <stop offset="0.44" stop-color="#1258dd" stop-opacity="0.54"/>
+      <stop offset="0.79" stop-color="#5efffc" stop-opacity="0.81"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0.87"/>
+    </linearGradient>
+    <radialGradient id="Breeze-Light-21" gradientUnits="userSpaceOnUse" cx="512" cy="510" r="225">
+      <stop offset="0" stop-color="#002780" stop-opacity="0"/>
+      <stop offset="0.74" stop-color="#002780" stop-opacity="0"/>
+      <stop offset="0.87" stop-color="#002780" stop-opacity="0.29"/>
+      <stop offset="0.945" stop-color="#002780" stop-opacity="0.11"/>
+      <stop offset="0.99" stop-color="#ffffff" stop-opacity="0.53"/>
+      <stop offset="1" stop-color="#ffffff"/>
+    </radialGradient>
+    <linearGradient id="Breeze-Light-22" gradientUnits="userSpaceOnUse" x1="446" y1="289" x2="487" y2="423">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.79"/>
+      <stop offset="0.41" stop-color="#ffffff" stop-opacity="0.34"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="Breeze-Light-23" gradientUnits="userSpaceOnUse" x1="324" y1="380" x2="415" y2="463">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.85"/>
+      <stop offset="0.49" stop-color="#ffffff" stop-opacity="0.32"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="Breeze-Light-24" gradientUnits="userSpaceOnUse" x1="504" y1="340" x2="581" y2="533">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="0.56" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0.9"/>
+    </linearGradient>
+    <linearGradient id="Breeze-Light-25" gradientUnits="userSpaceOnUse" x1="-346" y1="0" x2="346" y2="0">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.95"/>
+      <stop offset="0.08" stop-color="#ffffff" stop-opacity="0.74"/>
+      <stop offset="0.17" stop-color="#5efffc" stop-opacity="0.61"/>
+      <stop offset="0.356" stop-color="#ffffff" stop-opacity="0.84"/>
+      <stop offset="0.51" stop-color="#ffffff" stop-opacity="0.6"/>
+      <stop offset="0.74" stop-color="#ffffff" stop-opacity="0.51"/>
+      <stop offset="0.93" stop-color="#b0caff" stop-opacity="0.5"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0.8"/>
+    </linearGradient>
+    <linearGradient id="Breeze-Light-26" gradientUnits="userSpaceOnUse" x1="0" y1="57" x2="0" y2="125">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0"/>
+      <stop offset="0.21" stop-color="#ffffff" stop-opacity="0.21"/>
+      <stop offset="0.67" stop-color="#5efffc" stop-opacity="0.24"/>
+      <stop offset="0.9" stop-color="#1258dd" stop-opacity="0.22"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0.8"/>
+    </linearGradient>
+    <linearGradient id="Breeze-Light-27" gradientUnits="userSpaceOnUse" x1="-332" y1="0" x2="346" y2="0">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.96"/>
+      <stop offset="0.285" stop-color="#5efffc" stop-opacity="0.67"/>
+      <stop offset="0.6" stop-color="#ffffff" stop-opacity="0.96"/>
+      <stop offset="0.9" stop-color="#ffffff" stop-opacity="0.96"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0.65"/>
+    </linearGradient>
+    <linearGradient id="Breeze-Light-28" gradientUnits="userSpaceOnUse" x1="-332" y1="0" x2="346" y2="0">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.86"/>
+      <stop offset="0.285" stop-color="#ffffff" stop-opacity="0.42"/>
+      <stop offset="0.55" stop-color="#ffffff" stop-opacity="0.91"/>
+      <stop offset="0.93" stop-color="#ffffff" stop-opacity="0.64"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0.23"/>
+    </linearGradient>
+  </defs>
+  <g id="Breeze-Light">
+    <g id="Wallpaper">
+      <path d="M0 0H1024V1024H0Z" fill="url(#Breeze-Light-1)"/>
+      <path d="M0 0H1024V1024H0Z" fill="url(#Breeze-Light-2)"/>
+      <path d="M0 0H1024V1024H0Z" fill="url(#Breeze-Light-3)"/>
+      <path d="M0 561C420 927 664 158 1024 354V1024H0Z" fill="url(#Breeze-Light-4)"/>
+      <path d="M0 561C420 927 664 158 1024 354V1024H0Z" fill="url(#Breeze-Light-5)"/>
+      <path d="M0 717C445 726 599 276 1024 615V1024H0Z" fill="url(#Breeze-Light-6)"/>
+      <path d="M0 717C445 726 599 276 1024 615V1024H0Z" fill="url(#Breeze-Light-7)"/>
+      <path d="M0 0H1024V1024H0Z" fill="url(#Breeze-Light-8)"/>
+      <path d="M0 0H1024V1024H0Z" fill="url(#Breeze-Light-9)"/>
+    </g>
+    <g id="Ambient">
+      <path d="M0 0H1024V1024H0Z" fill="url(#Breeze-Light-11)"/>
+      <path d="M0 0H1024V1024H0Z" fill="url(#Breeze-Light-12)"/>
+    </g>
+    <g id="Orbit-far" transform="translate(512 512) rotate(-27)">
+      <path d="M-346 0A346 125 0 0 1 346 0H286A286 67 0 0 0 -286 0Z" fill="url(#Breeze-Light-13)"/>
+      <path d="M-346 0A346 125 0 0 1 346 0H338A338 116 0 0 0 -338 0Z" fill="url(#Breeze-Light-14)"/>
+      <path d="M-294 0A294 73 0 0 1 294 0H286A286 67 0 0 0 -286 0Z" fill="#ffffff" opacity="0.41"/>
+    </g>
+    <g id="Planet">
+      <circle cx="512" cy="512" r="224" fill="url(#Breeze-Light-15)"/>
+      <circle cx="512" cy="512" r="224" fill="url(#Breeze-Light-16)"/>
+      <circle cx="512" cy="512" r="224" fill="url(#Breeze-Light-17)"/>
+      <circle cx="512" cy="512" r="224" fill="url(#Breeze-Light-18)"/>
+      <path d="M288 512C334 641 582 435 730 461A224 224 0 0 1 288 512Z" fill="url(#Breeze-Light-19)"/>
+      <path d="M302 591C452 721 562 505 735 530A224 224 0 0 1 302 591Z" fill="url(#Breeze-Light-20)"/>
+      <circle cx="512" cy="512" r="224" fill="url(#Breeze-Light-21)"/>
+      <path d="M308 424C335 349 414 292 505 292C583 292 645 330 680 378C608 328 514 339 451 381Q372 438 308 424Z" fill="url(#Breeze-Light-22)"/>
+      <path d="M301 485C305 377 402 291 508 297C406 307 336 393 323 458Q317 497 301 485Z" fill="url(#Breeze-Light-23)"/>
+      <path d="M319 620C397 752 602 762 699 596Q619 743 500 727Q383 718 319 620Z" fill="#ffffff" opacity="0.84"/>
+      <path d="M667 369C711 419 732 491 711 541C735 492 721 415 667 369Z" fill="#ffffff" opacity="0.8"/>
+      <path d="M315 430C341 353 427 297 501 294C432 302 356 357 315 430Z" fill="#ffffff" opacity="0.89"/>
+      <path d="M350 616C452 609 633 519 725 447L735 491C650 569 479 659 378 665Z" fill="#002780" opacity="0.28"/>
+      <path d="M344 612C478 604 672 492 723 443L730 462C630 546 489 626 362 640Z" fill="#002780" opacity="0.24"/>
+    </g>
+    <g id="PlanIt-check">
+      <path d="M397 436A38 38 0 0 1 452 384L511 447L614 346A38 38 0 0 1 668 400L537 528Q510 554 482 527Z" fill="#002780" opacity="0.15" transform="translate(1 18)"/>
+      <path d="M397 436A38 38 0 0 1 452 384L511 447L614 346A38 38 0 0 1 668 400L537 528Q510 554 482 527Z" fill="#002780" opacity="0.23" transform="translate(0 9)"/>
+      <path d="M397 436A38 38 0 0 1 452 384L511 447L614 346A38 38 0 0 1 668 400L537 528Q510 554 482 527Z" fill="url(#Breeze-Light-24)"/>
+    </g>
+    <g id="Orbit-glass" transform="translate(512 512) rotate(-27)">
+      <path d="M-346 0A346 125 0 0 0 346 0H286A286 67 0 0 1 -286 0Z" fill="url(#Breeze-Light-25)"/>
+      <path d="M-346 0A346 125 0 0 0 346 0H286A286 67 0 0 1 -286 0Z" fill="url(#Breeze-Light-26)"/>
+      <path d="M-346 0A346 125 0 0 0 346 0H337A337 117 0 0 1 -337 0Z" fill="url(#Breeze-Light-27)"/>
+      <path d="M-295 0A295 76 0 0 0 295 0H286A286 67 0 0 1 -286 0Z" fill="url(#Breeze-Light-28)"/>
+      <path d="M-335 0C-336 57 -162 92 -43 98C-168 106 -344 68 -335 0Z" fill="#ffffff" opacity="0.86"/>
+      <path d="M61 110Q313 77 329 11Q325 83 61 110Z" fill="#ffffff" opacity="0.92"/>
+    </g>
+  </g>
+</svg>

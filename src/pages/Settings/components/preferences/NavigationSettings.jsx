@@ -1,8 +1,8 @@
 import React from 'react';
-import { Platform, Pressable, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, TouchableOpacity, useWindowDimensions, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { CalendarDots, CaretRight, Check, CheckSquare, GearSix, WarningCircle } from 'phosphor-react-native';
+import { CalendarDots, CaretRight, Check, CheckSquare, GearSix, Plus, Sparkle, WarningCircle } from 'phosphor-react-native';
 import SettingsScreenLayout from '../../../../layouts/SettingsScreenLayout';
 import AppGlass from '../../../../components/ui/AppGlass';
 import AppSwitch from '../../../../components/ui/AppSwitch';
@@ -11,6 +11,7 @@ import { useScheduleActions, useScheduleData, useScheduleLayout } from '../../..
 import { useSettingsPresentation } from '../../../../layouts/SettingsPresentationContext';
 import SettingsGroup from '../../../../components/ui/SettingsKit/SettingsGroup';
 import SettingsRow from '../../../../components/ui/SettingsKit/SettingsRow';
+import { taskAssistantEnabled } from '../../../../config/scheduleRecognition';
 import themes from '../../../../config/themes';
 import { t } from '../../../../utils/i18n';
 import {
@@ -42,7 +43,7 @@ const hexToRgba = (color, opacity) => {
   return `rgba(${r}, ${g}, ${b}, ${opacity})`;
 };
 
-function NavigationPreview({ variant, showLabels, themeColors, mode, lang }) {
+function NavigationPreview({ variant, showLabels, compact, themeColors, mode, lang }) {
   const isDark = mode === 'dark' || mode === 'oled';
   const metrics = NAVIGATION_METRICS[variant] || NAVIGATION_METRICS.classic;
   const scale = 0.84;
@@ -54,8 +55,19 @@ function NavigationPreview({ variant, showLabels, themeColors, mode, lang }) {
     : Math.round((showLabels ? metrics.heightWithLabels : metrics.heightIconsOnly) * scale);
   const previewRadius = isLiquidGlass ? 25 : isFloating ? 20 : 0;
 
-  const activeIconColor = Platform.OS === 'ios' ? themeColors.accentTextColor : themeColors.accentColor;
-  const activeLabelColor = themeColors.accentTextColor;
+  const glassButton = isLiquidGlass || (isFloating && Platform.OS === 'ios');
+  const buttonSize = isAttached ? 34 : previewBarHeight;
+  const button = (
+    <View style={[styles.previewButton, {
+      width: buttonSize, height: buttonSize, borderRadius: buttonSize / 2,
+      backgroundColor: glassButton ? 'transparent' : themeColors.accentColor,
+    }]}>
+      {glassButton && <AppGlass variant="chrome" borderRadius={buttonSize / 2} elevated
+        themeColors={themeColors} mode={mode} style={StyleSheet.absoluteFill} />}
+      <Plus size={isAttached ? 18 : 22} color={glassButton ? themeColors.accentTextColor : themeColors.textOnAccent} weight="bold" />
+    </View>
+  );
+  const activeColor = themeColors.accentTextColor;
   const inactiveColor = isLiquidGlass
     ? (isDark ? 'rgba(255,255,255,0.78)' : 'rgba(15,23,42,0.72)')
     : themeColors.textColor2;
@@ -67,7 +79,14 @@ function NavigationPreview({ variant, showLabels, themeColors, mode, lang }) {
     ? ['#6D28D9', '#A855F7']
     : ['#8B5CF6', '#EC4899'];
 
-  const renderTabItems = () => (
+  const label = (key, color = inactiveColor) => showLabels && (
+    <Text numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1}
+      style={[styles.previewLabel, { color, fontSize: compact && !isAttached ? 7 : 8.5 }]}>
+      {t(key, lang)}
+    </Text>
+  );
+
+  const tabItems = (
     <>
       <View style={styles.previewItem}>
         {variant === 'classic' && (
@@ -103,12 +122,8 @@ function NavigationPreview({ variant, showLabels, themeColors, mode, lang }) {
           />
         )}
         <View style={styles.previewItemStack}>
-          <CalendarDots size={16} color={activeIconColor} weight="fill" />
-          {showLabels && (
-            <Text numberOfLines={1} style={[styles.previewLabel, { color: activeLabelColor }]}>
-              {t('common.schedule', lang)}
-            </Text>
-          )}
+          <CalendarDots size={16} color={activeColor} weight="fill" />
+          {label('common.schedule', activeColor)}
           {variant === 'dot' && (
             <View style={[styles.dotIndicator, { backgroundColor: themeColors.accentColor }]} />
           )}
@@ -125,24 +140,26 @@ function NavigationPreview({ variant, showLabels, themeColors, mode, lang }) {
               </View>
             )}
           </View>
-          {showLabels && (
-            <Text numberOfLines={1} style={[styles.previewLabel, { color: inactiveColor }]}>
-              {t('common.tasks', lang)}
-            </Text>
-          )}
+          {label('common.tasks')}
         </View>
       </View>
+
+      {taskAssistantEnabled && (
+        <View style={styles.previewItem}>
+          <View style={styles.previewItemStack}>
+            <Sparkle size={16} color={inactiveColor} />
+            {label('task_assistant.tab')}
+          </View>
+        </View>
+      )}
 
       <View style={styles.previewItem}>
         <View style={styles.previewItemStack}>
           <GearSix size={16} color={inactiveColor} />
-          {showLabels && (
-            <Text numberOfLines={1} style={[styles.previewLabel, { color: inactiveColor }]}>
-              {t('common.settings', lang)}
-            </Text>
-          )}
+          {label(taskAssistantEnabled ? 'settings.navigation_screen.settings_tab' : 'common.settings')}
         </View>
       </View>
+      {isAttached && button}
     </>
   );
 
@@ -171,63 +188,25 @@ function NavigationPreview({ variant, showLabels, themeColors, mode, lang }) {
         </LinearGradient>
       </View>
 
-      {isLiquidGlass ? (
-        <View
-          style={[
-            styles.previewBarShadow,
-            styles.previewLiquidShadow,
-            {
-              height: previewBarHeight,
-              left: 12,
-              right: 12,
-              bottom: 8,
-            },
-          ]}
-        >
-          <AppGlass
-            variant="chrome"
-            glassStyle="regular"
-            borderRadius={previewRadius}
-            elevated
-            themeColors={themeColors}
-            mode={mode}
-            style={[styles.previewBar, styles.previewLiquidBar]}
-          >
-            {renderTabItems()}
+      <View style={[styles.previewRow, !isAttached && styles.previewDetached, { height: previewBarHeight }]}>
+        {isLiquidGlass ? (
+          <AppGlass variant="chrome" glassStyle="regular" borderRadius={previewRadius}
+            elevated themeColors={themeColors} mode={mode} style={[styles.previewBar, styles.previewLiquidBar]}>
+            {tabItems}
           </AppGlass>
-        </View>
-      ) : (
-        <View
-          style={[
-            styles.previewBarShadow,
-            isFloating && styles.previewFloatingShadow,
-            {
-              height: previewBarHeight,
-              left: isFloating ? 14 : 0,
-              right: isFloating ? 14 : 0,
-              bottom: isFloating ? 8 : 0,
-              borderRadius: previewRadius,
-              backgroundColor: themeColors.backgroundColor2,
-            },
-          ]}
-        >
-          <View
-            style={[
-              styles.previewBar,
-              {
-                borderRadius: previewRadius,
-                backgroundColor: isFloating
-                  ? hexToRgba(themeColors.backgroundColor2, isDark ? 0.94 : 0.96)
-                  : themeColors.backgroundColor2,
-                borderColor: themeColors.borderColor,
-              },
-              isAttached ? styles.previewAttachedBar : styles.previewFloatingBar,
-            ]}
-          >
-            {renderTabItems()}
+        ) : (
+          <View style={[styles.previewBar, isAttached ? styles.previewAttachedBar : styles.previewFloatingBar, {
+            borderRadius: previewRadius,
+            backgroundColor: isFloating
+              ? hexToRgba(themeColors.backgroundColor2, isDark ? 0.94 : 0.96)
+              : themeColors.backgroundColor2,
+            borderColor: themeColors.borderColor,
+          }]}>
+            {tabItems}
           </View>
-        </View>
-      )}
+        )}
+        {!isAttached && button}
+      </View>
     </View>
   );
 }
@@ -267,6 +246,7 @@ function BottomBarPreferences() {
   const { setGlobalDraft } = useScheduleActions();
   const [mode, accent] = global?.theme || ['light', 'blue'];
   const themeColors = themes.getColors(mode, accent);
+  const { width } = useWindowDimensions();
   const availableNavigationStyles = getAvailableNavigationStyleKeys();
   const selectedStyle = resolveNavigationStyle(global?.navigationStyle);
   const showLabels = global?.navigationLabels ?? true;
@@ -347,6 +327,7 @@ function BottomBarPreferences() {
 
                 <NavigationPreview
                   variant={variant}
+                  compact={width < 370}
                   showLabels={showLabels}
                   themeColors={themeColors}
                   mode={mode}
@@ -552,31 +533,19 @@ const styles = StyleSheet.create({
     height: 4.5,
     borderRadius: 3,
   },
-  previewBarShadow: {
+  previewRow: {
     position: 'absolute',
+    flexDirection: 'row',
+    left: 0, right: 0, bottom: 0,
+    gap: 6,
   },
-  previewFloatingShadow: {
-    ...Platform.select({
-      web: { boxShadow: '0 8px 20px rgba(0,0,0,0.16)' },
-      default: {
-        shadowColor: '#000',
-        shadowOpacity: 0.16,
-        shadowRadius: 10,
-        shadowOffset: { width: 0, height: 5 },
-        elevation: 8,
-      },
-    }),
+  previewDetached: {
+    left: 6, right: 6, bottom: 8,
   },
-  previewLiquidShadow: {
-    ...Platform.select({
-      web: { boxShadow: '0 10px 24px rgba(0,0,0,0.22)' },
-      default: {
-        shadowColor: '#000',
-        shadowOpacity: 0.24,
-        shadowRadius: 14,
-        shadowOffset: { width: 0, height: 6 },
-      },
-    }),
+  previewButton: {
+    alignSelf: 'center',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   previewBar: {
     flex: 1,
@@ -601,6 +570,7 @@ const styles = StyleSheet.create({
     position: 'relative',
   },
   previewItemStack: {
+    width: '100%',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 2,
@@ -615,7 +585,7 @@ const styles = StyleSheet.create({
   },
   floatingActivePill: {
     position: 'absolute',
-    width: '84%',
+    width: '100%',
     borderRadius: 16,
     borderWidth: StyleSheet.hairlineWidth,
   },
@@ -650,10 +620,9 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
   previewLabel: {
-    fontSize: 8.5,
-    fontWeight: '700',
+    fontWeight: '600',
     letterSpacing: 0,
-    maxWidth: 85,
+    maxWidth: '100%',
   },
   behaviorTitle: {
     marginTop: 20,

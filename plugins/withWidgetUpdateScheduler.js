@@ -2,6 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const {
   AndroidConfig,
+  XML,
   withAppBuildGradle,
   withBaseMod,
   withFinalizedMod,
@@ -197,6 +198,15 @@ public final class WidgetUpdateScheduler {
         long triggerAtMillis = Math.max(requestedAtMillis, System.currentTimeMillis() + 1_000L);
         alarmManager.cancel(pendingIntent);
 
+        scheduleBoundary(alarmManager, pendingIntent, triggerAtMillis);
+
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putLong(KEY_PREFIX + widgetName, triggerAtMillis)
+            .apply();
+    }
+
+    static void scheduleBoundary(AlarmManager alarmManager, PendingIntent pendingIntent, long triggerAtMillis) {
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
                 && (Build.VERSION.SDK_INT < Build.VERSION_CODES.S
@@ -226,11 +236,6 @@ public final class WidgetUpdateScheduler {
                 alarmManager.set(AlarmManager.RTC_WAKEUP, triggerAtMillis, pendingIntent);
             }
         }
-
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit()
-            .putLong(KEY_PREFIX + widgetName, triggerAtMillis)
-            .apply();
     }
 
     public static synchronized void cancel(Context context, String widgetName) {
@@ -384,6 +389,17 @@ const withWidgetUpdateScheduler = (config) => {
       if (!receiver) {
         throw new Error('Unable to find ScheduleWidget receiver in AndroidManifest.xml');
       }
+      const focusReceiver = `${packageName}.widget.FocusReceiver`;
+      if (!application.receiver.some((entry) => entry.$?.['android:name'] === focusReceiver)) {
+        application.receiver.push({ $: { 'android:name': focusReceiver, 'android:exported': 'false' } });
+      }
+      const liveReceiver = `${packageName}.widget.LiveClassReceiver`;
+      if (!application.receiver.some((entry) => entry.$?.['android:name'] === liveReceiver)) {
+        application.receiver.push({
+          $: { 'android:name': liveReceiver, 'android:exported': 'false' },
+          'intent-filter': [{ action: SYSTEM_REFRESH_ACTIONS.map((name) => ({ $: { 'android:name': name } })) }],
+        });
+      }
       receiver['intent-filter'] = receiver['intent-filter'] || [{ action: [] }];
       const intentFilter = receiver['intent-filter'][0];
       intentFilter.action = intentFilter.action || [];
@@ -435,13 +451,19 @@ const withWidgetUpdateScheduler = (config) => {
     fs.writeFileSync(path.join(sourceDir, 'WidgetUpdateSchedulerModule.java'), moduleSource(packageName));
     fs.writeFileSync(path.join(sourceDir, 'WidgetUpdateSchedulerPackage.java'), packageSource(packageName));
     const widgetSourceDir = path.join(__dirname, 'android-widget');
-    for (const file of ['ScheduleWidgetModule.java', 'ScheduleWidgetRenderer.java', 'ScheduleWidgetListService.java', 'ScheduleWidgetSyncWorker.java']) {
+    for (const file of ['FocusReceiver.java', 'LiveClassReceiver.java', 'ScheduleWidgetModule.java', 'ScheduleWidgetRenderer.java', 'ScheduleWidgetListService.java', 'ScheduleWidgetSyncWorker.java']) {
       const source = fs.readFileSync(path.join(widgetSourceDir, file), 'utf8')
         .replaceAll('__PACKAGE__', packageName);
       fs.writeFileSync(path.join(sourceDir, file), source);
     }
     const resourceDir = path.join(projectRoot, 'app', 'src', 'main', 'res');
     fs.cpSync(path.join(widgetSourceDir, 'res'), resourceDir, { recursive: true });
+    // Expo's locales mod writes the language-specific resources. Supply the required Android fallback.
+    const widgetStrings = require('../src/locales/native/en.json').android;
+    await XML.writeXMLAsync({
+      path: path.join(resourceDir, 'values', 'planit_widget_strings.xml'),
+      xml: { resources: { string: Object.entries(widgetStrings).map(([name, value]) => ({ $: { name }, _: value })) } },
+    });
 
     const debugDir = path.join(projectRoot, 'app', 'src', 'debug');
     const debugSourceDir = path.join(debugDir, 'java', ...packageName.split('.'), 'widget');
@@ -472,10 +494,11 @@ const withWidgetUpdateScheduler = (config) => {
     if (!/android:initialLayout="[^"]+"/.test(providerXml)) {
       throw new Error('Schedule widget provider is missing its initial layout');
     }
-    fs.writeFileSync(providerXmlPath, providerXml.replace(
-      /android:initialLayout="[^"]+"/,
-      'android:initialLayout="@layout/planit_schedule_widget"',
-    ));
+    const localizedProvider = providerXml
+      .replace(/\s+android:description="[^"]+"/, '')
+      .replace(/android:initialLayout="[^"]+"/,
+        'android:initialLayout="@layout/planit_schedule_widget"\n    android:description="@string/planit_widget_description"');
+    fs.writeFileSync(providerXmlPath, localizedProvider);
 
     const providerPath = path.join(sourceDir, 'ScheduleWidget.java');
     if (!fs.existsSync(providerPath)) {

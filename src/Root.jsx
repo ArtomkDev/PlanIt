@@ -1,6 +1,6 @@
 import 'react-native-gesture-handler';
 import React, { useEffect, useMemo, useState, useRef } from "react";
-import { StyleSheet, View } from 'react-native';
+import { Platform, View } from 'react-native';
 import { NavigationContainer, DarkTheme, DefaultTheme, getStateFromPath } from "@react-navigation/native";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { onIdTokenChanged, signOut } from "firebase/auth";
@@ -20,13 +20,15 @@ import { AttachmentImagePreviewProvider } from "./context/AttachmentImagePreview
 import { registerDevice, listenForDeviceRemoval } from "./utils/deviceService";
 import { consumeManualLogin, setManualLogin } from "./utils/authFlags";
 import useAppLanguage from './hooks/useAppLanguage';
+import { AccountAccessProvider } from './pages/Settings/AccountAccessContext';
 import { AdsProvider } from './context/AdsContext';
 import CookieConsentBanner from './components/privacy/CookieConsentBanner';
 import WebThemeStyles from './components/ui/WebThemeStyles';
 import NativeThemeStyles from './components/ui/NativeThemeStyles';
 import useAppTheme from './hooks/useAppTheme';
+import useNetworkStatus from './hooks/useNetworkStatus';
 import useSystemThemeColors from './hooks/useSystemThemeColors';
-import MorphingLoader from './components/ui/MorphingLoader';
+import StartupScreen from './components/ui/StartupScreen';
 import { t } from './utils/i18n';
 import { createPasswordResetNavigationUrl } from './auth/accountEmailService';
 import { resolveWebAuthRedirectOnce } from './auth/authServices';
@@ -81,6 +83,7 @@ const APP_TITLE = 'PlanIt';
 const SECTION_TITLE_KEYS = {
   ScheduleTab: 'common.schedule',
   TasksTab: 'common.tasks',
+  AssistantTab: 'task_assistant.title',
   SettingsTab: 'common.settings',
   SettingsOverview: 'common.settings',
   ScheduleEditorScreen: 'settings.layer.current_schedule',
@@ -95,18 +98,6 @@ export const getDocumentTitle = (routeName, lang) => {
   return key ? `${t(key, lang)} · ${APP_TITLE}` : APP_TITLE;
 };
 
-function StartupScreen({ colors, lang, style }) {
-  return (
-    <View
-      accessibilityRole="progressbar"
-      accessibilityLabel={t('schedule.loading', lang)}
-      style={[{ flex: 1, backgroundColor: colors.backgroundColor, alignItems: 'center', justifyContent: 'center' }, style]}
-    >
-      <MorphingLoader size={80} />
-    </View>
-  );
-}
-
 // Reads the provider language and theme so a choice made in the app, including on the shared schedule
 // preview before sign-in, also applies to the banner.
 function AppCookieConsentBanner() {
@@ -115,11 +106,9 @@ function AppCookieConsentBanner() {
   return isLangLoading ? null : <CookieConsentBanner lang={lang} isDark={colorScheme === 'dark'} />;
 }
 
-const ThemedNavigationContainer = React.forwardRef(function ThemedNavigationContainer({ hasInitialLayout, ...props }, ref) {
+const ThemedNavigationContainer = React.forwardRef(function ThemedNavigationContainer(props, ref) {
   const { colorScheme, colors } = useAppTheme();
   const { isDevicePrefsReady, isLangLoading, lang } = useScheduleData();
-  const [navigationReady, setNavigationReady] = useState(false);
-  const [hasFirstFrame, setHasFirstFrame] = useState(false);
   const canRenderNavigation = isDevicePrefsReady && !isLangLoading;
   // Built inside ScheduleProvider so language switches update browser tab titles immediately.
   const documentTitle = useMemo(() => ({
@@ -131,42 +120,32 @@ const ThemedNavigationContainer = React.forwardRef(function ThemedNavigationCont
       background: colors.backgroundColor, card: colors.backgroundColor2,
       text: colors.textColor, border: colors.borderColor, notification: colors.accentColor } };
   }, [colorScheme, colors]);
-  useEffect(() => {
-    if (!canRenderNavigation || !navigationReady || !hasInitialLayout || hasFirstFrame) return;
-    const frame = requestAnimationFrame(() => {
-      setHasFirstFrame(true);
-      SplashScreen.hideAsync().catch(() => {});
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [canRenderNavigation, navigationReady, hasInitialLayout, hasFirstFrame]);
 
+  if (!canRenderNavigation) return null;
   return (
     <View style={{ flex: 1, backgroundColor: colors.backgroundColor }}>
-      {canRenderNavigation && (
-        <NavigationContainer {...props} ref={ref} theme={navigationTheme} documentTitle={documentTitle} onReady={() => {
-          setNavigationReady(true);
-          props.onReady?.();
-        }} />
-      )}
-      {(!canRenderNavigation || !hasFirstFrame) && (
-        <StartupScreen colors={colors} lang={lang} style={StyleSheet.absoluteFill} />
-      )}
+      <NavigationContainer {...props} ref={ref} theme={navigationTheme} documentTitle={documentTitle} />
     </View>
   );
 });
 
 export default function RootApp() {
   const [user, setUser] = useState(null);
+  const [accessChange, setAccessChange] = useState(null);
+  const isOnline = useNetworkStatus();
   const [guest, setGuest] = useState(false);
   // A guest who opened sign-in from the app can go back to the same guest session until an account signs in.
   const [guestExited, setGuestExited] = useState(false);
   const [pendingShareSchedule, setPendingShareSchedule] = useState(null);
   const [authResolved, setAuthResolved] = useState(false);
-  const [hasInitialLayout, setHasInitialLayout] = useState(false);
+  const [navigationReady, setNavigationReady] = useState(false);
+  const [initialRoute, setInitialRoute] = useState(null);
+  const [mainReady, setMainReady] = useState(false);
+  const [startupVisible, setStartupVisible] = useState(true);
   const { lang, isLangLoading } = useAppLanguage();
   const langRef = useRef(lang);
   langRef.current = lang;
-  const { colors: systemColors } = useSystemThemeColors();
+  const { colors: systemColors, isDark } = useSystemThemeColors();
 
   const navigationRef = useRef();
   const routeNameRef = useRef();
@@ -181,6 +160,10 @@ export default function RootApp() {
   const [initialNavigation, setInitialNavigation] = useState(null);
   useEffect(() => {
     if (!authResolved) return;
+    setNavigationReady(false);
+    setInitialRoute(null);
+    setMainReady(false);
+    setStartupVisible(true);
     let active = true;
     (async () => {
       const [url, intent] = await Promise.all([
@@ -216,12 +199,15 @@ export default function RootApp() {
       const isCurrentSession = () => active && generation === sessionGeneration;
       deviceListenerUnsubscribe();
       deviceListenerUnsubscribe = () => {};
-      const signedOut = !firebaseUser && signedInUid !== null;
-      if (signedOut) {
+      const leftAccount = signedInUid !== null && (!firebaseUser?.emailVerified || signedInUid !== firebaseUser.uid);
+      const signedOut = !firebaseUser && leftAccount;
+      if (leftAccount) {
         signedInUid = null;
-        clearAllLocalNotifications().catch(console.error);
-        clearSharedScheduleImport().catch(console.error);
+        clearAllLocalNotifications({ unregisterPush: !firebaseUser?.emailVerified }).catch(console.error);
         clearWidgetScheduleData().catch(console.error);
+      }
+      if (signedOut) {
+        clearSharedScheduleImport().catch(console.error);
         clearRestoreCredential().catch(console.error);
       }
       await pendingCleanup;
@@ -236,7 +222,12 @@ export default function RootApp() {
 
       const attachDeviceListener = async () => {
         if (!isCurrentSession()) return;
-        const unsubscribe = await listenForDeviceRemoval(firebaseUser.uid, handleSignOut);
+        const unsubscribe = await listenForDeviceRemoval(firebaseUser.uid, handleSignOut, (revision, restrictedUntil) => {
+          if (!isCurrentSession()) return;
+          const uid = firebaseUser.uid;
+          setAccessChange(previous => previous?.uid === uid && previous.revision === revision
+            && previous.restrictedUntil === restrictedUntil ? previous : { uid, revision, restrictedUntil });
+        });
         if (!isCurrentSession()) return unsubscribe();
         deviceListenerUnsubscribe = unsubscribe;
       };
@@ -252,10 +243,6 @@ export default function RootApp() {
           if (!isCurrentSession()) return;
           await claimEntryLegalAcceptance(firebaseUser.uid).catch(console.error);
           if (!isCurrentSession()) return;
-          if (signedInUid && signedInUid !== firebaseUser.uid) {
-            clearAllLocalNotifications().catch(console.error);
-            clearWidgetScheduleData().catch(console.error);
-          }
           signedInUid = firebaseUser.uid;
           startupResolved = true;
           const shouldCreateLoginNotification = consumeManualLogin();
@@ -348,9 +335,8 @@ export default function RootApp() {
 
   const appIsReady = authResolved && !isLangLoading && initialNavigation?.scope === sessionScope;
 
-  if (!appIsReady) {
-    return <StartupScreen colors={systemColors} lang={lang} />;
-  }
+  const showStartup = !appIsReady || startupVisible;
+  const hasFirstFrame = appIsReady && navigationReady && initialRoute !== null;
 
   const handleExitGuest = (intent) => {
     if (intent?.shareSchedule?.id) setPendingShareSchedule(intent.shareSchedule);
@@ -363,28 +349,25 @@ export default function RootApp() {
     setGuest(true);
   };
 
-  return (
-    <GestureHandlerRootView style={{ flex: 1, backgroundColor: systemColors.backgroundColor }}>
+  const content = appIsReady && (
       <SafeAreaProvider>
         {/* Base of the status bar stack: system-themed screens follow the device theme, and
             screens with an app theme mount their own StatusBar on top of this one. */}
         <StatusBar style="auto" />
         <AttachmentImagePreviewProvider key={user?.uid || (guest ? 'guest' : 'signed-out')}>
-          <AdsProvider>
-            <ScheduleProvider
-              guest={guest}
-              user={user}
-            >
+          <AccountAccessProvider uid={user?.uid} sessionStart={user?.metadata?.lastSignInTime}
+            isOnline={isOnline} change={accessChange}>
+            <ScheduleProvider guest={guest} user={user} isOnline={isOnline}>
               <WebThemeStyles />
               <NativeThemeStyles />
               <AppDialogProvider>
               <BottomSheetPresentationProvider>
                 <ThemedNavigationContainer
                 ref={navigationRef}
-                hasInitialLayout={hasInitialLayout}
                 linking={navigationLinking}
                 initialState={initialNavigation.initialState}
                 onReady={() => {
+                  setNavigationReady(true);
                   launchUrlHandledRef.current = true;
                   if (navigationRef.current) {
                     routeNameRef.current = navigationRef.current.getCurrentRoute()?.name;
@@ -401,9 +384,11 @@ export default function RootApp() {
                 }}
                 >
                   <Stack.Navigator
-                    screenOptions={{ headerShown: false, animation: hasInitialLayout ? 'fade' : 'none', animationDuration: 500 }}
-                    screenLayout={({ children }) => (
-                      <View style={{ flex: 1 }} onLayout={() => setHasInitialLayout(true)}>{children}</View>
+                    screenOptions={{ headerShown: false, animation: startupVisible ? 'none' : 'fade', animationDuration: 500 }}
+                    screenLayout={({ children, route, navigation }) => (
+                      <View style={{ flex: 1 }} onLayout={() => {
+                        if (startupVisible && navigation.isFocused()) setInitialRoute(route.name);
+                      }}>{children}</View>
                     )}
                   >
                   {user || guest ? (
@@ -411,13 +396,16 @@ export default function RootApp() {
                       {(props) => {
                         const MainLayout = require('./layouts/MainLayout').default;
                         return (
-                          <MainLayout
-                            {...props}
-                            guest={guest}
-                            onExitGuest={handleExitGuest}
-                            pendingShareSchedule={pendingShareSchedule}
-                            onClosePendingShare={() => setPendingShareSchedule(null)}
-                          />
+                          <AdsProvider>
+                            <MainLayout
+                              {...props}
+                              guest={guest}
+                              onStartupReady={startupVisible ? setMainReady : undefined}
+                              onExitGuest={handleExitGuest}
+                              pendingShareSchedule={pendingShareSchedule}
+                              onClosePendingShare={() => setPendingShareSchedule(null)}
+                            />
+                          </AdsProvider>
                         );
                       }}
                     </Stack.Screen>
@@ -443,7 +431,7 @@ export default function RootApp() {
                   <Stack.Screen name="SharedSchedule">
                     {(props) => {
                       const SharedScheduleScreen = require('./pages/Schedule/SharedScheduleScreen').default;
-                      return <SharedScheduleScreen {...props} fallbackRoute={user || guest ? 'MainLayout' : 'Auth'} onGuestLogin={() => setGuest(true)} />;
+                      return <SharedScheduleScreen {...props} onExitGuest={handleExitGuest} fallbackRoute={user || guest ? 'MainLayout' : 'Auth'} onGuestLogin={() => setGuest(true)} />;
                     }}
                   </Stack.Screen>
                   </Stack.Navigator>
@@ -452,9 +440,27 @@ export default function RootApp() {
               </AppDialogProvider>
               <AppCookieConsentBanner />
             </ScheduleProvider>
-          </AdsProvider>
+          </AccountAccessProvider>
         </AttachmentImagePreviewProvider>
       </SafeAreaProvider>
+  );
+
+  return (
+    <GestureHandlerRootView style={{ flex: 1, backgroundColor: systemColors.backgroundColor }}>
+      <View style={{ flex: 1 }} accessibilityElementsHidden={showStartup}
+        importantForAccessibility={showStartup ? 'no-hide-descendants' : 'auto'}
+        inert={Platform.OS === 'web' ? showStartup : undefined}>
+        {content}
+      </View>
+      {showStartup && (
+        <StartupScreen
+          lang={lang}
+          dark={isDark}
+          hasFirstFrame={hasFirstFrame}
+          ready={hasFirstFrame && (initialRoute !== 'MainLayout' || mainReady)}
+          onVisibilityChange={setStartupVisible}
+        />
+      )}
     </GestureHandlerRootView>
   );
 }

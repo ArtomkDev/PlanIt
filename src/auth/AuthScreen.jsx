@@ -33,6 +33,7 @@ import useWindowClass from '../hooks/useWindowClass';
 import { useScheduleData } from '../context/ScheduleProvider';
 import SignedOutHeader, { SIGNED_OUT_HEADER_HEIGHT } from '../components/ui/SignedOutHeader';
 import useReducedMotionPreference from '../hooks/useReducedMotionPreference';
+import useScrollEdgeBlur from '../hooks/useScrollEdgeBlur';
 import { t } from '../utils/i18n';
 import MorphingLoader from '../components/ui/MorphingLoader';
 import TermsCheckbox from '../components/privacy/TermsCheckbox';
@@ -377,13 +378,13 @@ const AuthMorphingLoader = ({ compact }) => {
   );
 };
 
-const PendingImportNotice = ({ colors, lang, onBack, onSkip, disabled }) => (
+const PendingImportNotice = ({ following, colors, lang, onBack, onSkip, disabled }) => (
   <View style={[styles.importNotice, { backgroundColor: colors.accentColorLight, borderColor: colors.accentColor + '33' }]}>
     <View style={[styles.importNoticeIcon, { backgroundColor: colors.accentColor }]}>
       <DownloadSimple size={16} weight="bold" color={colors.textOnAccent} />
     </View>
     <View style={styles.importNoticeBody}>
-      <Text style={[styles.importNoticeText, { color: colors.textColor }]}>{t('share.auth_continue_hint', lang)}</Text>
+      <Text style={[styles.importNoticeText, { color: colors.textColor }]}>{t(following ? 'share.follow_session' : 'share.auth_continue_hint', lang)}</Text>
       <View style={styles.importNoticeActions}>
         <TouchableOpacity
           accessibilityRole="button"
@@ -405,7 +406,7 @@ const PendingImportNotice = ({ colors, lang, onBack, onSkip, disabled }) => (
           style={styles.importNoticeAction}
         >
           <X size={16} weight="bold" color={colors.dangerColor} style={styles.importNoticeActionIcon} />
-          <Text style={[styles.importNoticeActionText, { color: colors.dangerColor }]}>{t('share.skip_copy', lang)}</Text>
+          <Text style={[styles.importNoticeActionText, { color: colors.dangerColor }]}>{t(following ? 'common.skip' : 'share.skip_copy', lang)}</Text>
         </TouchableOpacity>
       </View>
     </View>
@@ -423,7 +424,6 @@ const FormErrorBox = ({ message, colors, style }) => (
 );
 
 const WelcomeContent = ({ onNavigate, colors, lang, onGuestLogin, acceptedTerms, onToggleTerms, onTermsMissing, termsRef, termsError, isDark, formError, onOpenLegalDocument, busy, notice, wide }) => {
-  const prioritizeGuest = Platform.OS === 'ios' && !!onGuestLogin;
   const checkTerms = (action) => {
     if (!acceptedTerms) {
       onTermsMissing();
@@ -431,20 +431,6 @@ const WelcomeContent = ({ onNavigate, colors, lang, onGuestLogin, acceptedTerms,
     }
     action();
   };
-
-  const guestAction = onGuestLogin ? (
-    <AppButton
-      label={t('auth.welcome.guest_btn', lang)}
-      accessibilityLabel={t('auth.welcome.guest_btn', lang)}
-      variant={prioritizeGuest ? 'primary' : 'ghost'}
-      themeColors={colors}
-      size={prioritizeGuest ? 'lg' : undefined}
-      fullWidth
-      disabled={busy}
-      style={[!prioritizeGuest && styles.guestAction, !acceptedTerms && styles.dimmed]}
-      onPress={() => checkTerms(onGuestLogin)}
-    />
-  ) : null;
 
   return (
     <View style={[styles.contentBlock, wide && styles.wideWelcome]}>
@@ -461,22 +447,20 @@ const WelcomeContent = ({ onNavigate, colors, lang, onGuestLogin, acceptedTerms,
           <TermsCheckbox ref={termsRef} disabled={busy} acceptedTerms={acceptedTerms} onToggle={onToggleTerms} error={termsError} colors={colors} lang={lang} onOpenDocument={onOpenLegalDocument} />
         </View>
         {/* Dimmed rather than disabled: pressing before the terms are ticked still reports the missing agreement. */}
-        {prioritizeGuest && guestAction}
         <AppButton
           label={t('auth.signin.submit', lang)}
           accessibilityLabel={t('auth.signin.submit', lang)}
-          variant={prioritizeGuest ? 'secondary' : undefined}
           themeColors={colors}
           size="lg"
           fullWidth
           disabled={busy}
-          style={[prioritizeGuest && styles.secondaryAction, !acceptedTerms && styles.dimmed]}
+          style={!acceptedTerms && styles.dimmed}
           onPress={() => checkTerms(() => onNavigate('signin'))}
         />
         <AppButton
           label={t('auth.signup.title', lang)}
           accessibilityLabel={t('auth.signup.title', lang)}
-          variant={prioritizeGuest ? 'ghost' : 'secondary'}
+          variant="secondary"
           themeColors={colors}
           size="lg"
           fullWidth
@@ -484,7 +468,16 @@ const WelcomeContent = ({ onNavigate, colors, lang, onGuestLogin, acceptedTerms,
           style={[styles.secondaryAction, !acceptedTerms && styles.dimmed]}
           onPress={() => checkTerms(() => onNavigate('signup'))}
         />
-        {!prioritizeGuest && guestAction}
+        <AppButton
+          label={t('auth.welcome.guest_btn', lang)}
+          accessibilityLabel={t('auth.welcome.guest_btn', lang)}
+          variant="ghost"
+          themeColors={colors}
+          fullWidth
+          disabled={busy}
+          style={[styles.guestAction, !acceptedTerms && styles.dimmed]}
+          onPress={() => checkTerms(onGuestLogin)}
+        />
       </View>
     </View>
   );
@@ -494,7 +487,9 @@ const AuthScreen = ({ onGuestLogin, onReturnToGuest, navigation, route }) => {
   const insets = useSafeAreaInsets();
   const reduceMotion = useReducedMotionPreference();
   const { width: vw, height: vh, windowClass, supportsWideLayout } = useWindowClass();
-  const { lang, isLangLoading } = useScheduleData();
+  const { lang, isLangLoading, global: globalSettings } = useScheduleData();
+  const edges = useScrollEdgeBlur({ enabled: globalSettings?.blur !== false });
+  const Scroll = Platform.OS === 'ios' ? Animated.ScrollView : ScrollView;
   const { colors, colorScheme } = useAppTheme();
   const isDark = colorScheme === 'dark';
   
@@ -559,7 +554,8 @@ const AuthScreen = ({ onGuestLogin, onReturnToGuest, navigation, route }) => {
     setEntryBusy(true);
     try {
       if (!await beforeAuth('guest')) return;
-      if (pendingImport) await prepareSharedScheduleImport(pendingImport.code, { stage: 'ready', scope: 'guest' });
+      if (pendingImport?.follow) await clearSharedScheduleImport(pendingImport.copyId);
+      else if (pendingImport) await prepareSharedScheduleImport(pendingImport.code, { stage: 'ready', scope: 'guest' });
       (onReturnToGuest || onGuestLogin)?.();
     } catch { setFormError('common.action_failed'); }
     finally { entryBusyRef.current = false; setEntryBusy(false); }
@@ -926,7 +922,7 @@ const AuthScreen = ({ onGuestLogin, onReturnToGuest, navigation, route }) => {
   const currentConfigs = getIconConfig(vw, vh)[currentView] || getIconConfig(vw, vh).welcome;
   const statusBar = <StatusBar style={isDark ? 'light' : 'dark'} />;
   const importNotice = pendingImport ? (
-    <PendingImportNotice colors={colors} lang={lang} onBack={cancelImport} onSkip={skipImport} disabled={isLoading || entryBusy} />
+    <PendingImportNotice following={pendingImport.follow} colors={colors} lang={lang} onBack={cancelImport} onSkip={skipImport} disabled={isLoading || entryBusy} />
   ) : null;
 
   const renderFormElements = () => {
@@ -1161,7 +1157,8 @@ const AuthScreen = ({ onGuestLogin, onReturnToGuest, navigation, route }) => {
           ))}
         </View>
 
-        <ScrollView
+        <Scroll
+          {...edges?.scrollProps}
           showsVerticalScrollIndicator={false} 
           contentContainerStyle={[
             styles.scrollContent, 
@@ -1202,12 +1199,13 @@ const AuthScreen = ({ onGuestLogin, onReturnToGuest, navigation, route }) => {
               </View>
             )}
           </View>
-        </ScrollView>
+        </Scroll>
 
         {/* The form scrolls under the header and past the bottom edge, so both edges fade out instead of cutting it off. */}
         <EdgeGradientScrim edge="bottom" color={edgeColors.bottom} height={insets.bottom + 24} intensity="subtle" iosOnly={false} />
         <View style={styles.header} pointerEvents="box-none">
-          <EdgeGradientScrim edge="top" color={edgeColors.top} height={insets.top + SIGNED_OUT_HEADER_HEIGHT + HEADER_FADE_EXTENT} intensity="header" iosOnly={false} />
+          <EdgeGradientScrim edge="top" color={edgeColors.top} height={insets.top + SIGNED_OUT_HEADER_HEIGHT + HEADER_FADE_EXTENT}
+            intensity="header" blurOpacity={edges?.top} iosOnly={false} />
           <SignedOutHeader style={{ marginTop: insets.top }}>
             {currentView !== 'welcome' ? <PlanItWordmark fontSize={24} color={colors.textColor} isDark={isDark} /> : onReturnToGuest && (
               <AppButton variant="glass" icon={ArrowLeft} label={t('auth.welcome.back_to_guest', lang)}

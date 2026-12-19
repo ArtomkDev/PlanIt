@@ -1,17 +1,22 @@
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
+const { production } = require('../eas.json').build;
+
+// The local EAS preflight must use the same Firebase project as the store archive.
+const storeEnv = { __EXPO_CONFIG_MODE: 'production', GOOGLE_SERVICE_INFO_PLIST: './GoogleService-Info.plist' };
 
 const builds = {
-  // EAS CLI evaluates app.config.js locally before uploading. Without the
-  // production config mode, Expo treats that run as development and the
-  // development-only Firebase guard rejects planit-hub.
+  production: {
+    args: '--profile production',
+    env: { ...storeEnv, ...production.ios.env, EXPO_PUBLIC_FORCE_TEST_ADS: production.env.EXPO_PUBLIC_FORCE_TEST_ADS },
+  },
   testflight: {
     args: '--profile testflight --auto-submit',
-    env: { __EXPO_CONFIG_MODE: 'production', GOOGLE_SERVICE_INFO_PLIST: './GoogleService-Info.plist' },
+    env: { ...storeEnv, EXPO_PUBLIC_FORCE_TEST_ADS: 'true' },
   },
   development: {
     args: '--profile ios-development',
-    env: { GOOGLE_SERVICE_INFO_PLIST: './GoogleService-Info.dev.plist' },
+    env: { GOOGLE_SERVICE_INFO_PLIST: './GoogleService-Info.dev.plist', EXPO_PUBLIC_FORCE_TEST_ADS: 'true' },
   },
 };
 

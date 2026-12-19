@@ -6,7 +6,7 @@ import { getLessonColors } from '../utils/scheduleColors';
 import { formatLessonLocation } from '../utils/scheduleDisplay';
 import {
   normalizeScheduleRepeat, calculateScheduleWeek, getScheduleDayIndex,
-  buildLessonTimes, buildScheduleSlots, getLessonSlotNumber, buildDayTimeline,
+  buildLessonTimes, buildScheduleSlots, getLessonSlotNumber, buildDayTimeline, getScheduleDayLessons,
 } from '../utils/scheduleTime';
 
 const DEFAULT_WIDGET_COLOR = '#0A84FF';
@@ -22,6 +22,20 @@ const resolveWidgetHexColor = (rawColor, fallback = DEFAULT_WIDGET_COLOR) => {
   const mapped = themes.accentColors?.[color] || color;
   const parsed = tinycolor(mapped);
   return parsed.isValid() ? parsed.toHexString().toUpperCase() : fallback;
+};
+
+export const getWidgetLessonPaint = (scheduleData, lessonData, subjectId, subjectObj) => {
+  const lessonGradient = typeof lessonData.gradient === 'string' || typeof lessonData.gradient === 'number'
+    ? scheduleData.gradients?.find(gradient => gradient.id === lessonData.gradient)
+    : lessonData.gradient;
+  const { subjectColor, activeGrad } = getLessonColors(
+    { subjectId }, scheduleData, resolveWidgetHexColor(subjectObj.color),
+  );
+  const override = resolveWidgetHexColor(lessonData.color, null);
+  const gradientColor = getGradientColor(lessonGradient);
+  const gradient = gradientColor ? lessonGradient : activeGrad;
+  const color = override || resolveWidgetHexColor(gradientColor || subjectColor);
+  return { color, gradient: override ? null : gradient };
 };
 
 const parseTime = (value, fallback) => {
@@ -53,15 +67,11 @@ export function parseRealSchedule(
     const dayIndex = getScheduleDayIndex(targetDate);
     const currentWeekNum = calculateScheduleWeek(scheduleData, targetDate);
     const totalWeeks = normalizeScheduleRepeat(scheduleData.repeat);
-
-    const weekKey = `week${currentWeekNum}`;
-    const dayObj = scheduleData.schedule[dayIndex] || {};
-    const rawLessons = Array.isArray(dayObj[weekKey]) ? dayObj[weekKey] : [];
+    const rawLessons = getScheduleDayLessons(scheduleData, targetDate);
     if (!rawLessons.length) return { items: [], currentWeekNum, totalWeeks, nextTransitionAt: null };
 
     const subjects = scheduleData.subjects || [];
     const teachersList = scheduleData.teachers || [];
-    const gradients = scheduleData.gradients || [];
     const breaks = scheduleData.breaks || [];
     const parsedDuration = Number(scheduleData.duration);
     const duration = Number.isFinite(parsedDuration) && parsedDuration > 0
@@ -134,16 +144,7 @@ export function parseRealSchedule(
       const { lessonData, subjectId } = tInfo;
       const subjectObj = subjects.find(s => s.id === subjectId) || {};
 
-      const lessonGradient = typeof lessonData.gradient === 'string' || typeof lessonData.gradient === 'number'
-        ? gradients.find(gradient => gradient.id === lessonData.gradient)
-        : lessonData.gradient;
-      const { subjectColor, activeGrad } = getLessonColors(
-        { subjectId }, scheduleData, resolveWidgetHexColor(subjectObj.color),
-      );
-      const override = resolveWidgetHexColor(lessonData.color, null);
-      const gradientColor = getGradientColor(lessonGradient);
-      const gradient = gradientColor ? lessonGradient : activeGrad;
-      const color = override || resolveWidgetHexColor(gradientColor || subjectColor);
+      const { color, gradient } = getWidgetLessonPaint(scheduleData, lessonData, subjectId, subjectObj);
 
       let teacherName = lessonData.teacherName || '';
       if (!teacherName) {
@@ -190,7 +191,7 @@ export function parseRealSchedule(
         location,
         details: detailsArray.join(' • ') || t('widget.no_details', lang),
         color,
-        ...(includeGradients && !override && gradient ? { gradient } : {}),
+        ...(includeGradients && gradient ? { gradient } : {}),
         startTime: formatTime(tInfo.actualStart),
         endTime: formatTime(tInfo.actualEnd),
         isCurrent: isCurrentLesson,

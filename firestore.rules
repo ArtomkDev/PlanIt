@@ -24,6 +24,11 @@ service cloud.firestore {
           && request.auth.token.get('restoreAuthTime', request.auth.token.auth_time) >= get(security).data.minAuthTime));
     }
 
+    function cloudChangesAllowed(userId) {
+      let security = /databases/$(database)/documents/account_security/$(userId);
+      return !exists(security) || get(security).data.get('restrictedUntil', 0) <= request.time.toMillis();
+    }
+
     function recentlyAuthenticated() {
       return signedIn()
         && request.auth.token.firebase.sign_in_provider != 'custom'
@@ -120,6 +125,19 @@ service cloud.firestore {
         || (data.status == "active" && next == request.time);
     }
 
+    function validScheduleSync(sync) {
+      return sync == null || (sync is map
+        && sync.keys().hasOnly(["scheduleId", "version", "settingsVersion", "lessons", "live", "summary", "tasks", "versions", "allSchedules"])
+        && (!hasField(sync, "tasks") || sync.tasks is bool)
+        && ((!hasField(sync, "versions") && !hasField(sync, "allSchedules"))
+          || (sync.allSchedules is bool && sync.versions is map))
+        && sync.scheduleId is string && sync.scheduleId.size() > 0 && sync.scheduleId.size() <= 128
+        && !sync.scheduleId.matches(".*[/].*")
+        && sync.version is int && sync.version >= 0
+        && sync.settingsVersion is int && sync.settingsVersion >= 0
+        && sync.lessons is bool && sync.live is bool && sync.summary is bool);
+    }
+
     function validDeviceDocument(data) {
       return data.keys().hasAll(["status"])
         && data.keys().hasOnly([
@@ -138,6 +156,7 @@ service cloud.firestore {
           "expoPushToken",
           "widgetPushToken",
           "widgetScheduleId",
+          "scheduleSync",
           "pushPermissionStatus",
           "pushTokenPlatform",
           "language",
@@ -155,6 +174,7 @@ service cloud.firestore {
         && optionalNullableStringWithMax(data, "expoPushToken", 256)
         && optionalNullableStringWithMax(data, "widgetPushToken", 4096)
         && optionalNullableStringWithMax(data, "widgetScheduleId", 128)
+        && validScheduleSync(data.get("scheduleSync", null))
         && optionalNullableStringWithMax(data, "pushPermissionStatus", 80)
         && optionalNullableStringWithMax(data, "pushTokenPlatform", 40)
         && (!hasField(data, "language") || data.language in ["uk", "en"])
@@ -311,6 +331,7 @@ service cloud.firestore {
         && optionalListWithMax(data, "links", 500)
         && optionalListWithMax(data, "gradients", 250)
         && optionalListWithMax(data, "tasks", 2000)
+        && optionalListWithMax(data, "completedOwnerTasks", 2000)
         && optionalListWithMax(data, "schedule", 14)
         && (!hasField(data, "isDeleted") || data.isDeleted is bool)
         && (!hasField(data, "deletedAt") || data.deletedAt is number);
@@ -376,6 +397,21 @@ service cloud.firestore {
         && data.isActive is bool;
     }
 
+    // The owner's optional name and photo, written only when they chose to show them to recipients.
+    // Only the photo the server published after moderation can be attached.
+    function validShareAuthor(author, ownerId) {
+      let profile = /databases/$(database)/documents/account_profiles/$(ownerId);
+      return author is map
+        && author.keys().hasAll(['name'])
+        && author.keys().hasOnly(['name', 'photoURL'])
+        && author.name is string
+        && author.name.size() > 0
+        && author.name.size() <= 120
+        && (!('photoURL' in author)
+          || (author.photoURL is string && author.photoURL.size() > 0
+            && exists(profile) && get(profile).data.photoURL == author.photoURL));
+    }
+
     function validSharedScheduleDoc(data, shareCode) {
       return validSharedScheduleBase(data, shareCode)
         && data.keys().hasAll(["scheduleData"])
@@ -388,8 +424,15 @@ service cloud.firestore {
           "createdAt",
           "expiresAt",
           "isActive",
-          "publicProjection"
+          "publicProjection",
+          "requireSignIn",
+          "requireApproval",
+          "author"
         ])
+        && (!('author' in data) || validShareAuthor(data.author, data.ownerId))
+        && data.get('requireSignIn', false) is bool
+        && data.get('requireApproval', false) is bool
+        && (!data.get('requireApproval', false) || data.get('requireSignIn', false))
         && data.get('publicProjection', false) == true
         && data.scheduleData is map
         && validScheduleData(data.scheduleData);
@@ -401,6 +444,7 @@ service cloud.firestore {
         && shareCode.size() >= 26
         && isOwnerAndVerified(request.resource.data.ownerId)
         && !deletionRequested(request.auth.uid)
+        && cloudChangesAllowed(request.auth.uid)
         && validSharedScheduleDoc(request.resource.data, shareCode)
         && request.resource.data.ownerId == request.auth.uid
         && !exists(projection)
@@ -424,18 +468,47 @@ service cloud.firestore {
         && !deletionRequested(userId);
     }
 
+    // Only Functions can change membership or grant a subscription.
+    match /live_updates/{code} {
+      allow get: if code.matches('^LIVE[A-F0-9]{28}$')
+        && (verifiedSignedIn() || resource.data.get('publicPreview', false) == true);
+    }
+
+    match /users/{userId}/codeShares/{code}/liveMembers/{memberId} {
+      allow read: if isOwnerAndVerified(userId);
+    }
+
+    match /users/{userId}/liveShares/{scheduleId}/liveMembers/{memberId} {
+      allow read: if isOwnerAndVerified(userId);
+    }
+
+    match /users/{userId}/liveShares/{scheduleId} {
+      allow read: if isOwnerAndVerified(userId);
+    }
+
     match /users/{userId}/schedules/{scheduleId} {
       allow read: if isOwnerAndVerified(userId)
         || canDeleteOwnAccountData(userId);
       allow delete: if canDeleteOwnAccountData(userId)
         || (isOwnerAndVerified(userId) && scheduleRetentionElapsed());
       allow create: if isOwnerAndVerified(userId)
+        && cloudChangesAllowed(userId)
         && !deletionRequested(userId)
+        && !hasField(request.resource.data, "liveCode")
         && validScheduleDeletionClock({})
         && validScheduleDocument(request.resource.data);
       allow update: if isOwnerAndVerified(userId)
+        && cloudChangesAllowed(userId)
         && !deletionRequested(userId)
         && validScheduleDocument(request.resource.data)
+        && ((!hasField(resource.data, "liveCode") && !hasField(request.resource.data, "liveCode"))
+          || (hasField(resource.data, "liveCode") && request.resource.data.isDeleted == true
+            && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['version', 'lastModified', 'isDeleted', 'deletedAt', 'deletionCommittedAt']))
+          // A follower keeps their own tasks and progress on the subscription; Functions write the rest.
+          || (hasField(resource.data, "liveCode") && resource.data.get('isDeleted', false) != true
+            && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['version', 'lastModified', 'tasks', 'links', 'completedOwnerTasks'])))
         && validScheduleDeletionClock(resource.data)
         && (isMonotonicVersionUpdate() || initializesLegacyTombstoneVersion());
     }
@@ -445,9 +518,11 @@ service cloud.firestore {
         || canDeleteOwnAccountData(userId);
       allow delete: if canDeleteOwnAccountData(userId);
       allow create: if isOwnerAndVerified(userId)
+        && cloudChangesAllowed(userId)
         && !deletionRequested(userId)
         && validGlobalDocument(request.resource.data);
       allow update: if isOwnerAndVerified(userId)
+        && cloudChangesAllowed(userId)
         && !deletionRequested(userId)
         && validGlobalDocument(request.resource.data)
         && (
@@ -505,7 +580,7 @@ service cloud.firestore {
         && request.resource.data.expiresAt <= request.time + duration.value(91, "d");
       allow update: if isOwnerAndVerified(userId)
         && !deletionRequested(userId)
-        && validNotificationDocument(request.resource.data)
+        && (resource.data.type == "schedule_access" || validNotificationDocument(request.resource.data))
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["readAt"])
         && request.resource.data.readAt is timestamp
         && request.resource.data.readAt <= request.time + duration.value(5, "m");
@@ -574,13 +649,27 @@ service cloud.firestore {
         let data = request.resource.data;
         return owner.get('publicProjection', false) == true
           && ownsShare(owner)
-          && data == {
+          && cloudChangesAllowed(owner.ownerId)
+          && (owner.get('requireSignIn', false) ? data == {
+            'id': owner.id,
+            'expiresAt': owner.expiresAt,
+            'isActive': owner.isActive,
+            'requireSignIn': true,
+            'requireApproval': owner.requireApproval
+          } : data == {
             'id': owner.id,
             'scheduleName': owner.scheduleName,
             'scheduleData': owner.scheduleData,
             'expiresAt': owner.expiresAt,
             'isActive': owner.isActive
-          };
+          } || ('author' in owner && data == {
+            'id': owner.id,
+            'scheduleName': owner.scheduleName,
+            'scheduleData': owner.scheduleData,
+            'expiresAt': owner.expiresAt,
+            'isActive': owner.isActive,
+            'author': owner.author
+          }));
       }
 
       allow get: if isShareCode(shareCode)
@@ -593,6 +682,11 @@ service cloud.firestore {
     }
 
     match /account_security/{userId} {
+      allow get: if verifiedSignedIn() && request.auth.uid == userId;
+    }
+
+    // Written only by Cloud Functions after moderation.
+    match /account_profiles/{userId} {
       allow get: if verifiedSignedIn() && request.auth.uid == userId;
     }
 

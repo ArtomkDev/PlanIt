@@ -1,8 +1,8 @@
 import React, { forwardRef, useEffect, useMemo, useRef, useState } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withDelay, withTiming } from 'react-native-reanimated';
-import { Bell, CaretUpDown, SidebarSimple, SignIn, UserCircle } from 'phosphor-react-native';
-import { useScheduleData, useScheduleLayout } from '../context/ScheduleProvider';
+import { Bell, CaretUpDown, SidebarSimple, SignIn } from 'phosphor-react-native';
+import { useScheduleActions, useScheduleData, useScheduleLayout } from '../context/ScheduleProvider';
 import { useBottomSheetPresentation } from '../context/BottomSheetPresentationContext';
 import { useKeyBindings, useShortcutHandlers } from '../context/KeyBindingsContext';
 import { useScheduleDate } from '../context/ScheduleDateContext';
@@ -11,6 +11,7 @@ import { RAIL_WIDTH, SIDEBAR_WIDTH } from '../config/layoutMetrics';
 import { CURVES, motionDuration } from '../config/motion';
 import { CONTROL_HEIGHT, RADIUS, SPACE } from '../config/uiTokens';
 import ScheduleIcon from '../components/ScheduleIcon';
+import { CurrentAccountIcon } from '../components/ui/AccountAvatar';
 import { KeyCaps } from '../components/ui/HoverTip';
 import IconButton from '../components/ui/IconButton';
 import MenuItem from '../components/ui/MenuItem';
@@ -44,11 +45,11 @@ const TOOLTIP_HEIGHT = 26;
 // tablets, which have the least headroom, switch at once until the animation is measured there.
 const WIDTH_ANIMATION_PLATFORM = Platform.OS === 'web' || !!Platform.isPad;
 const itemStackHeight = (count) => count * ITEM_HEIGHT + (count - 1) * ITEM_GAP;
-// Everything around the calendar at its tallest: brand row, schedule chip, two tabs, and the
+// Everything around the calendar at its tallest: brand row, schedule chip, tabs, and the
 // notifications, account and settings items below. A window shorter than this plus the month
 // view keeps only the shown week, so those items stay on screen.
-const SIDEBAR_CHROME_HEIGHT = PADDING_TOP + PADDING_BOTTOM + ITEM_HEIGHT + SCHEDULE_CHIP_HEIGHT
-  + itemStackHeight(2) + itemStackHeight(3) + 4 * SECTION_GAP;
+const sidebarChromeHeight = (tabs) => PADDING_TOP + PADDING_BOTTOM + ITEM_HEIGHT + SCHEDULE_CHIP_HEIGHT
+  + itemStackHeight(tabs) + itemStackHeight(3) + 4 * SECTION_GAP;
 
 // Rail buttons name themselves in a tooltip; it fades in after a short wait and shifts 4 px toward the canvas.
 function RailTooltip({ visible, text, shortcut, themeColors, reduceMotion }) {
@@ -114,6 +115,7 @@ export default function PlanItSidebar({
   covered = false,
 }) {
   const { user, guest, global: globalSettings, schedule, schedules, lang } = useScheduleData();
+  const { setGlobalDraft } = useScheduleActions();
   const { setSidebarPreference } = useScheduleLayout();
   const { hasPresentedSheets } = useBottomSheetPresentation();
   const keyBindings = useKeyBindings();
@@ -139,6 +141,7 @@ export default function PlanItSidebar({
   const [importVisible, setImportVisible] = useState(false);
   const scheduleChipRef = useRef(null);
   const focusedRouteName = state.routes[state.index]?.name;
+  const assistantScheduleId = focusedRouteName === 'AssistantTab' && state.routes[state.index]?.params?.scheduleId;
   const scheduleFocused = focusedRouteName === 'ScheduleTab';
   const settingsRef = useRef(null);
   const wasHidden = useRef(false);
@@ -161,7 +164,7 @@ export default function PlanItSidebar({
     const event = navigation.emit({ type: 'tabPress', target: route.key, canPreventDefault: true });
     if (!focused && !event.defaultPrevented) {
       if (route.name === SECONDARY_ROUTE) navigation.navigate(route.name, { screen: 'SettingsOverview', pop: true });
-      else navigation.navigate(route.name, route.params);
+      else navigation.navigate(route.name, route.name === 'AssistantTab' ? {} : route.params);
     }
   };
 
@@ -244,6 +247,8 @@ export default function PlanItSidebar({
         badge={options.tabBarBadge}
         focused={route.key === focusedKey}
         onPress={() => openRoute(route)}
+        delayLongPress={350}
+        onLongPress={route.name === 'AssistantTab' ? () => navigation.emit({ type: 'tabLongPress', target: route.key }) : undefined}
         renderIcon={({ color, size, selected }) => options.tabBarIcon?.({ color, size, focused: selected }) ?? null}
       />
     );
@@ -254,7 +259,7 @@ export default function PlanItSidebar({
   const showCalendar = layoutExpanded && scheduleFocused && !!scheduleDate?.visibleDate;
   const topInset = Math.max(insets?.top || 0, 0);
   const bottomInset = Math.max(insets?.bottom || 0, 0);
-  const lowWindow = height < topInset + bottomInset + SIDEBAR_CHROME_HEIGHT + getMonthCalendarHeight(coarsePointer);
+  const lowWindow = height < topInset + bottomInset + sidebarChromeHeight(primaryRoutes.length) + getMonthCalendarHeight(coarsePointer);
 
   return (
     <Animated.View
@@ -277,6 +282,9 @@ export default function PlanItSidebar({
       <Animated.View style={brandStyle}>
         {layoutExpanded && (
           <View style={styles.brandRow}>
+            {Platform.OS === 'web' && (
+              <View aria-hidden dataSet={{ planitAppIcon: true }} style={styles.appIcon} />
+            )}
             <PlanItWordmark
               fontSize={26}
               color={themeColors.textColor}
@@ -374,7 +382,7 @@ export default function PlanItSidebar({
             accessibilityRole="button"
             label={t('settings.menu.account_settings.title', lang)}
             onPress={() => navigation.navigate(SECONDARY_ROUTE, { screen: 'AccountSettings', initial: false })}
-            renderIcon={({ color, size }) => <UserCircle size={size} color={color} />}
+            renderIcon={({ size }) => <CurrentAccountIcon size={size} />}
           />
         )}
         {!!onSignIn && (
@@ -393,6 +401,10 @@ export default function PlanItSidebar({
       <SchedulePickerSheet
         visible={schedulePickerVisible}
         anchorRef={scheduleChipRef}
+        onSelectSchedule={assistantScheduleId ? id => {
+          setGlobalDraft(previous => ({ ...previous, currentScheduleId: id }));
+          navigation.navigate('AssistantTab', { scheduleId: undefined, voiceRequest: undefined });
+        } : undefined}
         onClose={() => setSchedulePickerVisible(false)}
         onEditSchedule={(scheduleId = schedule?.id) => scheduleId && openSettingsScreen('ScheduleEditorScreen', { scheduleId })}
         onAddSchedule={() => openSettingsScreen('ScheduleEditorScreen', { isNew: true })}
@@ -415,6 +427,12 @@ const styles = StyleSheet.create({
   brandRow: {
     flexDirection: 'row',
     alignItems: 'center',
+  },
+  appIcon: {
+    width: 32,
+    height: 32,
+    marginLeft: 6,
+    borderRadius: RADIUS.small,
   },
   wordmark: {
     flex: 1,

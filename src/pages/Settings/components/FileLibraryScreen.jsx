@@ -32,16 +32,21 @@ import SettingsGroup from "../../../components/ui/SettingsKit/SettingsGroup";
 import StagedAttachmentImage from "../../../components/attachments/StagedAttachmentImage";
 import TabSwitcher from "../../../components/ui/TabSwitcher";
 import AppButton from "../../../components/ui/AppButton";
+import SelectionButton from "../../../components/ui/SelectionButton";
 import IconButton from "../../../components/ui/IconButton";
 import { useScheduleActions, useScheduleData, useScheduleSync } from "../../../context/ScheduleProvider";
 import { useAttachmentImagePreview } from "../../../context/AttachmentImagePreviewContext";
 import { useAppDialog } from "../../../context/AppDialogContext";
 import themes from "../../../config/themes";
+import { getAccountStorageLimit } from "../../../config/attachmentQuota";
+import { useAccountAccess } from "../AccountAccessContext";
 import {
   cacheAttachmentFromLocalUri,
   buildAttachmentPickResultFromWebFiles,
+  checkAttachmentStorage,
   deleteCloudAttachmentObject,
-  deleteLocalAttachmentCache,
+  deleteLocalAttachmentCaches,
+  findCloudDuplicates,
   deleteStoredAttachments,
   ensureLocalAttachment,
   formatAttachmentError,
@@ -52,7 +57,6 @@ import {
   getAttachmentOpenHint,
   getAttachmentRevision,
   isImageAttachment,
-  MAX_ACCOUNT_ATTACHMENT_STORAGE_BYTES,
   normalizeAttachmentDisplayNameForMimeType,
   normalizeAttachmentDraftList,
   normalizeAttachmentLibrary,
@@ -67,12 +71,10 @@ import {
   upsertAttachmentLibraryFiles,
 } from "../../../services/attachmentService";
 import { getLocale, t, formatText as interpolate } from "../../../utils/i18n";
+import { getScheduleAttachmentLists } from "../../../utils/scheduleAttachments";
 import { getScheduleDisplayName } from "../../../utils/scheduleDisplay";
 import { triggerHaptic } from "../../../utils/haptics";
-
-const getFileIcon = (file) => (
-  String(file?.mimeType || "").startsWith("image/") ? ImageIcon : File
-);
+import { getAttachmentIcon } from "../../../components/attachments/attachmentIcon";
 
 const queueCloudDeletion = (pending = [], file) => {
   if (!file?.storagePath) return pending;
@@ -86,9 +88,27 @@ const getAttachmentPreviewUri = (file) => (
   file?.localUri || file?.uri || (!file?.storagePath && (file?.downloadURL || file?.url)) || ""
 );
 
-const getAttachmentFileRefId = (attachment = {}) => (
-  attachment.fileId || attachment.libraryId || attachment.id || null
-);
+const createFileIdResolver = files => {
+  const byPath = new Map(files.filter(file => file.storagePath).map(file => [file.storagePath, file.id]));
+  // Older inline attachments can have a different ID from the library record.
+  return attachment => attachment.fileId || attachment.libraryId || byPath.get(attachment.storagePath) || attachment.id;
+};
+
+const getFileUsage = (schedules, resolveId, lang) => {
+  const usage = new Map();
+  for (const schedule of schedules) {
+    const name = getScheduleDisplayName(schedule, lang);
+    for (const attachments of getScheduleAttachmentLists(schedule)) {
+      for (const attachment of normalizeAttachmentDraftList(attachments)) {
+        const fileId = resolveId(attachment);
+        if (!fileId) continue;
+        if (!usage.has(fileId)) usage.set(fileId, new Set());
+        usage.get(fileId).add(name);
+      }
+    }
+  }
+  return usage;
+};
 
 const makeFileLibraryAttachmentError = (code, params = {}) => {
   const error = new Error(code);
@@ -97,11 +117,9 @@ const makeFileLibraryAttachmentError = (code, params = {}) => {
   return error;
 };
 
-const withoutFileReferences = (attachments, fileId) => {
+const withoutFileReferences = (attachments, isRemoved) => {
   const cleanList = normalizeAttachmentDraftList(attachments);
-  const nextList = cleanList.filter((attachment) => (
-    String(getAttachmentFileRefId(attachment)) !== String(fileId)
-  ));
+  const nextList = cleanList.filter(attachment => !isRemoved(attachment));
 
   return {
     changed: nextList.length !== cleanList.length,
@@ -119,14 +137,14 @@ const withAttachmentList = (item, attachments) => {
   return nextItem;
 };
 
-const removeFileReferencesFromSchedule = (schedule, fileId, now) => {
+const removeFileReferencesFromSchedule = (schedule, isRemoved, now) => {
   if (!schedule || typeof schedule !== "object") return schedule;
 
   let changed = false;
 
   const nextSubjects = Array.isArray(schedule.subjects)
     ? schedule.subjects.map((subject) => {
-      const result = withoutFileReferences(subject?.attachments, fileId);
+      const result = withoutFileReferences(subject?.attachments, isRemoved);
       if (!result.changed) return subject;
       changed = true;
       return withAttachmentList(subject, result.attachments);
@@ -135,7 +153,7 @@ const removeFileReferencesFromSchedule = (schedule, fileId, now) => {
 
   const nextTasks = Array.isArray(schedule.tasks)
     ? schedule.tasks.map((task) => {
-      const result = withoutFileReferences(task?.attachments, fileId);
+      const result = withoutFileReferences(task?.attachments, isRemoved);
       if (!result.changed) return task;
       changed = true;
       return withAttachmentList(task, result.attachments);
@@ -155,7 +173,7 @@ const removeFileReferencesFromSchedule = (schedule, fileId, now) => {
         }
 
         const nextLessons = lessons.map((lesson) => {
-          const result = withoutFileReferences(lesson?.attachments, fileId);
+          const result = withoutFileReferences(lesson?.attachments, isRemoved);
           if (!result.changed) return lesson;
           dayChanged = true;
           changed = true;
@@ -181,8 +199,10 @@ const removeFileReferencesFromSchedule = (schedule, fileId, now) => {
   };
 };
 
-export default function FileLibraryScreen() {
-  const { global, lang, user, schedules } = useScheduleData();
+export default function FileLibraryScreen({ navigation }) {
+  const { global, lang, user, schedules, deletedSchedules } = useScheduleData();
+  const { isPremium } = useAccountAccess();
+  const storageLimitBytes = getAccountStorageLimit(isPremium);
   const { split } = useSettingsPresentation();
   const { isCompact } = useWindowClass();
   const dialog = useAppDialog();
@@ -199,6 +219,10 @@ export default function FileLibraryScreen() {
   const { isOnline } = useScheduleSync();
   const [preferredStorageMode, setStorageMode] = useState("cloud");
   const storageMode = user?.uid && isOnline ? preferredStorageMode : "local";
+  const [cleanup, setCleanup] = useState(null);
+  const [duplicates, setDuplicates] = useState([]);
+  const [checked, setChecked] = useState(new Map());
+  const [scanning, setScanning] = useState(false);
   const [search, setSearch] = useState("");
   const [visibleLimit, setVisibleLimit] = useState(30);
   const [selectedFileId, setSelectedFileId] = useState(null);
@@ -215,10 +239,13 @@ export default function FileLibraryScreen() {
 
   const files = useMemo(
     () => normalizeAttachmentLibrary(global?.fileLibrary),
-    [global?.fileLibrary]
+    [global?.fileLibrary, user?.uid]
   );
   const latestFilesRef = useRef(files);
-  latestFilesRef.current = files;
+  useEffect(() => {
+    latestFilesRef.current = files;
+    return () => { latestFilesRef.current = null; };
+  }, [files]);
   const normalizedSearch = search.trim().toLocaleLowerCase();
   const visibleCacheTargets = useMemo(() => {
     const photos = activeFileTab === "photos";
@@ -238,34 +265,61 @@ export default function FileLibraryScreen() {
   ), [files, fileCacheState]);
   const photoFiles = useMemo(() => filesWithPreviewUris.filter(isImageAttachment), [filesWithPreviewUris]);
   const otherFiles = useMemo(() => filesWithPreviewUris.filter((file) => !isImageAttachment(file)), [filesWithPreviewUris]);
-  const visibleFiles = (activeFileTab === "photos" ? photoFiles : otherFiles)
+  const matches = (activeFileTab === "photos" ? photoFiles : otherFiles)
     .filter((file) => file.name.toLocaleLowerCase().includes(normalizedSearch));
+  const fileUsage = useMemo(() => split || cleanup
+    ? getFileUsage([...(schedules || []), ...(deletedSchedules || [])], createFileIdResolver(files), lang)
+    : new Map(), [lang, schedules, deletedSchedules, files, split, cleanup]);
+
+  const duplicateGroup = useMemo(() => {
+    const groups = new Map();
+    duplicates.forEach((ids, index) => ids.forEach(id => groups.set(id, index + 1)));
+    return groups;
+  }, [duplicates]);
+  const visibleFiles = cleanup ? files.filter(file => file.storagePath && (
+    cleanup === "largest" || (cleanup === "unused" && !fileUsage.has(file.id)) ||
+    (cleanup === "duplicates" && duplicateGroup.has(file.id))
+  ) && file.name.toLocaleLowerCase().includes(normalizedSearch)).sort((a, b) =>
+    cleanup === "duplicates" ? duplicateGroup.get(a.id) - duplicateGroup.get(b.id) : b.size - a.size
+  ) : matches;
   const selectedFile = visibleFiles.find(file => file.id === selectedFileId) || visibleFiles[0];
-  const fileUsage = useMemo(() => {
-    const byFile = new Map();
-    if (!split) return byFile;
-    for (const schedule of schedules || []) {
-      const name = getScheduleDisplayName(schedule, lang);
-      const lessons = (schedule.schedule || []).flatMap(day => Object.values(day || {}).flat());
-      for (const item of [...(schedule.subjects || []), ...(schedule.tasks || []), ...lessons]) {
-        for (const attachment of normalizeAttachmentDraftList(item?.attachments)) {
-          const fileId = getAttachmentFileRefId(attachment);
-          if (!fileId) continue;
-          if (!byFile.has(fileId)) byFile.set(fileId, new Set());
-          byFile.get(fileId).add(name);
-        }
-      }
+  // A link added on another device must not turn an unused-file selection into a linked one.
+  const isChecked = file => checked.has(file.id) && (checked.get(file.id) || !fileUsage.has(file.id));
+  const selection = cleanup ? visibleFiles.filter(isChecked) : [];
+  const retainedCopies = useMemo(() => new Set(duplicates.map(ids =>
+    ids.find(id => fileUsage.has(id)) ?? ids[0]
+  )), [duplicates, fileUsage]);
+  const extraCopies = cleanup === "duplicates" && visibleFiles.filter(file =>
+    !retainedCopies.has(file.id) && !fileUsage.has(file.id));
+
+  useEffect(() => {
+    setCleanup(null);
+    setChecked(new Map());
+    setDuplicates([]);
+  }, [user?.uid, global?.fileLibrary]);
+  const chooseFilter = async filter => {
+    setCleanup(filter);
+    setChecked(new Map());
+    setError("");
+    setVisibleLimit(30);
+    if (filter !== "duplicates") return;
+    setDuplicates([]);
+    setScanning(true);
+    try {
+      const groups = await findCloudDuplicates(files, user.uid);
+      if (latestFilesRef.current === files) setDuplicates(groups);
+    } catch {
+      setFileError(t("settings.files.scan_error", lang));
+    } finally {
+      setScanning(false);
     }
-    return byFile;
-  }, [lang, schedules, split]);
+  };
   const localUsage = files.filter((file) => file.storageMode === "local")
     .reduce((total, file) => total + file.size, 0);
   const cloudUsage = useMemo(() => getAttachmentLibraryUsage(files), [files]);
   const cloudFilesCount = files.filter((file) => file.storageMode !== "local").length;
   const localFilesCount = files.filter((file) => file.storageMode === "local").length;
-  const usageRatio = MAX_ACCOUNT_ATTACHMENT_STORAGE_BYTES > 0
-    ? Math.min(1, cloudUsage / MAX_ACCOUNT_ATTACHMENT_STORAGE_BYTES)
-    : 0;
+  const usageRatio = Math.min(1, cloudUsage / storageLimitBytes);
   const usagePercent = Math.round(usageRatio * 100);
   const fileTabs = useMemo(() => ([
     {
@@ -370,30 +424,42 @@ export default function FileLibraryScreen() {
     }, { persistLocally: true });
   }, [setData]);
 
-  const setLibraryAndRemoveReferences = useCallback((file) => {
-    const fileId = file.id;
+  const setLibraryAndRemoveReferences = useCallback((targets) => {
+    const byId = new Map(targets.map(file => [file.id, file]));
     const now = Date.now();
     return setData((prev) => {
-      if (!prev) return prev;
-      const nextFiles = normalizeAttachmentLibrary(prev.global?.fileLibrary)
-        .filter((file) => String(file.id) !== String(fileId));
+      if (!prev || latestFilesRef.current !== files) throw makeFileLibraryAttachmentError("library_changed");
+      const current = normalizeAttachmentLibrary(prev.global?.fileLibrary);
+      const removed = current.filter(file => {
+        const selected = byId.get(file.id);
+        return selected && file.storagePath === selected.storagePath && file.name === selected.name
+          && file.size === selected.size && getAttachmentRevision(file) === getAttachmentRevision(selected);
+      });
+      if (removed.length !== targets.length) throw makeFileLibraryAttachmentError("library_changed");
+      const resolveId = createFileIdResolver(current);
+      if (cleanup) {
+        const currentUsage = getFileUsage(prev.schedules || [], resolveId, lang);
+        if (removed.some(file => currentUsage.has(file.id) && !fileUsage.has(file.id))) {
+          throw makeFileLibraryAttachmentError("library_changed");
+        }
+      }
+      const nextFiles = current.filter(file => !byId.has(file.id));
+      const isRemoved = attachment => byId.has(resolveId(attachment));
 
       return {
         ...prev,
         global: {
           ...(prev.global || {}),
           fileLibrary: nextFiles,
-          ...(file.storagePath ? {
-            attachmentDeletionQueue: queueCloudDeletion(prev.global?.attachmentDeletionQueue, file),
-          } : {}),
+          attachmentDeletionQueue: removed.reduce(queueCloudDeletion, prev.global?.attachmentDeletionQueue || []),
           lastModified: now,
         },
         schedules: Array.isArray(prev.schedules)
-          ? prev.schedules.map((schedule) => removeFileReferencesFromSchedule(schedule, fileId, now))
+          ? prev.schedules.map((schedule) => removeFileReferencesFromSchedule(schedule, isRemoved, now))
           : prev.schedules,
       };
     }, { persistLocally: true });
-  }, [setData]);
+  }, [setData, files, cleanup, fileUsage, lang]);
 
   const setFileError = useCallback((nextError) => {
     triggerHaptic("error");
@@ -450,28 +516,18 @@ export default function FileLibraryScreen() {
     }
 
     if (storageMode === "cloud") {
-      const currentCloudUsage = getAttachmentLibraryUsage(latestFilesRef.current);
-      const nonImageBytes = pickedFiles.reduce((total, file) => (
-        isImageAttachment(file) ? total : total + (Number(file?.size) || 0)
-      ), 0);
-      if (
-        currentCloudUsage >= MAX_ACCOUNT_ATTACHMENT_STORAGE_BYTES
-        || (nonImageBytes > 0 && currentCloudUsage + nonImageBytes > MAX_ACCOUNT_ATTACHMENT_STORAGE_BYTES)
-      ) {
-        throw makeFileLibraryAttachmentError("storage_limit_reached");
-      }
+      const limitError = checkAttachmentStorage(latestFilesRef.current, pickedFiles, storageLimitBytes, true);
+      if (limitError) throw limitError;
     }
 
     const uploadedFiles = await storeAttachmentDrafts(pickedFiles, {
       userId: user?.uid,
       storageMode,
     });
-    const addedCloudUsage = getAttachmentLibraryUsage(uploadedFiles);
-    const nextCloudUsage = getAttachmentLibraryUsage(latestFilesRef.current) + addedCloudUsage;
-
-    if (addedCloudUsage > 0 && nextCloudUsage > MAX_ACCOUNT_ATTACHMENT_STORAGE_BYTES) {
+    const limitError = checkAttachmentStorage(latestFilesRef.current, uploadedFiles, storageLimitBytes);
+    if (limitError) {
       await deleteStoredAttachments(uploadedFiles);
-      throw makeFileLibraryAttachmentError("storage_limit_reached");
+      throw limitError;
     }
 
     await setLibraryFiles((currentFiles) => upsertAttachmentLibraryFiles(currentFiles, uploadedFiles));
@@ -712,14 +768,8 @@ export default function FileLibraryScreen() {
     setBusyFileId(file.id);
     setError("");
     try {
-      const currentCloudUsageBeforeUpload = getAttachmentLibraryUsage(latestFilesRef.current);
-      const fileSize = Number(file.size) || 0;
-      if (
-        currentCloudUsageBeforeUpload >= MAX_ACCOUNT_ATTACHMENT_STORAGE_BYTES
-        || (!isImageAttachment(file) && fileSize > 0 && currentCloudUsageBeforeUpload + fileSize > MAX_ACCOUNT_ATTACHMENT_STORAGE_BYTES)
-      ) {
-        throw makeFileLibraryAttachmentError("storage_limit_reached");
-      }
+      const limitError = checkAttachmentStorage(latestFilesRef.current, [file], storageLimitBytes, true);
+      if (limitError) throw limitError;
 
       const prepared = await ensureLocalAttachment(file);
       const uploadSource = { ...file };
@@ -741,11 +791,10 @@ export default function FileLibraryScreen() {
         status: "pending",
       };
       const uploaded = await uploadAttachmentDraft(draft, { userId: user.uid });
-      const nextCloudUsage = getAttachmentLibraryUsage(latestFilesRef.current) + (Number(uploaded.size) || 0);
-
-      if (nextCloudUsage > MAX_ACCOUNT_ATTACHMENT_STORAGE_BYTES) {
+      const finalError = checkAttachmentStorage(latestFilesRef.current, [uploaded], storageLimitBytes);
+      if (finalError) {
         await deleteCloudAttachmentObject(uploaded);
-        throw makeFileLibraryAttachmentError("storage_limit_reached");
+        throw finalError;
       }
 
       const cloudFile = {
@@ -766,14 +815,13 @@ export default function FileLibraryScreen() {
     }
   };
 
-  const deleteFile = async (file) => {
-    if (!file?.id) return;
-
-    setBusyFileId(file.id);
+  const deleteFiles = async targets => {
+    if (!targets.length || busyFileId) return;
+    setBusyFileId(targets[0].id);
     setError("");
     try {
-      await setLibraryAndRemoveReferences(file);
-      await deleteLocalAttachmentCache(file);
+      await setLibraryAndRemoveReferences(targets);
+      await deleteLocalAttachmentCaches(targets);
       triggerHaptic("success");
     } catch (deleteError) {
       setFileError(formatAttachmentError(deleteError, lang));
@@ -791,7 +839,17 @@ export default function FileLibraryScreen() {
       confirmLabel: t("common.delete", lang),
       destructive: true,
     });
-    if (confirmed) deleteFile(file);
+    if (confirmed) deleteFiles([file]);
+  };
+
+  const confirmCleanup = async () => {
+    const confirmed = await dialog.confirm({
+      title: t("settings.files.bulk_title", lang, { count: selection.length }),
+      message: t("settings.files.bulk_warning", lang),
+      confirmLabel: t("common.delete", lang),
+      destructive: true,
+    });
+    if (confirmed) await deleteFiles(selection);
   };
 
   const renderIconButton = ({ icon: Icon, color, onPress, disabled, label, danger }) => (
@@ -817,7 +875,7 @@ export default function FileLibraryScreen() {
   };
 
   const renderFileRow = (file) => {
-    const Icon = getFileIcon(file);
+    const Icon = getAttachmentIcon(file?.mimeType);
     const isBusy = !!busyFileId || !!addingSource;
     const isRenaming = renamingFileId === file.id;
     const modeLabel = getFileLocationLabel(file);
@@ -1166,7 +1224,7 @@ export default function FileLibraryScreen() {
               <Text style={[styles.storageValue, { color: themeColors.textColor }]}>
                 {showCloudUsage ? interpolate(t("settings.files.storage_used", lang), {
                   used: formatFileSize(cloudUsage, lang) || formatFileSize(0, lang, true),
-                  limit: formatFileSize(MAX_ACCOUNT_ATTACHMENT_STORAGE_BYTES, lang),
+                  limit: formatFileSize(storageLimitBytes, lang),
                 }) : t("settings.files.local_usage", lang, { used: formatFileSize(localUsage, lang) || formatFileSize(0, lang, true) })}
               </Text>
               <Text style={[styles.storageMeta, { color: themeColors.textColor2 }]}>
@@ -1180,8 +1238,8 @@ export default function FileLibraryScreen() {
               style={[
                 styles.storagePercent,
                 {
-                  color: usageRatio >= 0.92 ? themeColors.dangerColor : themeColors.accentTextColor,
-                  backgroundColor: usageRatio >= 0.92 ? themeColors.dangerSoft : themeColors.accentColor + "14",
+                  color: usageRatio >= 0.9 ? themeColors.dangerColor : themeColors.accentTextColor,
+                  backgroundColor: usageRatio >= 0.9 ? themeColors.dangerSoft : themeColors.accentColor + "14",
                 },
               ]}
               numberOfLines={1}
@@ -1196,10 +1254,23 @@ export default function FileLibraryScreen() {
                 styles.usageFill,
                 {
                   width: `${Math.round(usageRatio * 100)}%`,
-                  backgroundColor: usageRatio >= 0.92 ? themeColors.dangerFill : themeColors.accentColor,
+                  backgroundColor: usageRatio >= 0.9 ? themeColors.dangerFill : themeColors.accentColor,
                 },
               ]}
             />
+          </View>}
+          {showCloudUsage && usageRatio >= 0.8 && <>
+            <Text accessibilityRole="alert" style={{ color: usageRatio >= 0.9 ? themeColors.dangerColor : themeColors.textColor }}>
+              {t(usageRatio >= 1 ? "premium.storage_full" : "premium.storage_warning", lang)}
+            </Text>
+            {!isPremium && <AppButton label={t("premium.storage", lang)} themeColors={themeColors} variant="tinted"
+              onPress={() => navigation.navigate("Premium")} />}
+          </>}
+          {!!user?.uid && cloudFilesCount > 0 && <View style={styles.filters}>
+            {["largest", "unused", "duplicates"].map(key => <AppButton key={key}
+              themeColors={themeColors} variant={cleanup === key ? "tinted" : "secondary"}
+              disabled={scanning || !!busyFileId || (key === "duplicates" && !isOnline)}
+              label={t("settings.files." + key, lang)} onPress={() => chooseFilter(cleanup === key ? null : key)} />)}
           </View>}
         </View>
       </SettingsGroup>
@@ -1211,7 +1282,8 @@ export default function FileLibraryScreen() {
         themeColors={themeColors}
       />}
       <Text style={[styles.emptyText, { color: themeColors.textColor2 }]}>
-        {t(user?.uid && !isOnline ? "attachments.offline_hint" : storageMode === "local" ? "attachments.local_hint" : "attachments.cloud_hint", lang)}
+        {t(user?.uid && !isOnline ? "attachments.offline_hint" : storageMode === "local" ? "attachments.local_hint"
+          : cloudUsage >= storageLimitBytes ? "attachments.cloud_full_hint" : "attachments.cloud_hint", lang)}
       </Text>
 
       {isWebLayout ? (
@@ -1291,7 +1363,7 @@ export default function FileLibraryScreen() {
           <TabSwitcher
             tabs={fileTabs}
             activeTab={activeFileTab}
-            onTabPress={setActiveFileTab}
+            onTabPress={value => { setActiveFileTab(value); chooseFilter(null); }}
             themeColors={themeColors}
             containerBorderColor={themeColors.borderColor}
             activeTabBackgroundColor={themeColors.accentColor}
@@ -1315,11 +1387,49 @@ export default function FileLibraryScreen() {
 
       <SettingsGroup
         themeColors={themeColors}
-        title={activeFileTab === "photos"
+        title={cleanup ? t("settings.files." + cleanup, lang) : activeFileTab === "photos"
           ? t("settings.files.photos_tab", lang)
           : t("settings.files.other_files_tab", lang)}
       >
-        {visibleFiles.length === 0 ? (
+        {cleanup ? <View style={styles.storagePanel}>
+          {scanning || visibleFiles.length === 0 ? <Text style={{ color: themeColors.textColor2 }}>
+            {t(scanning ? "settings.files.scanning" : "settings.files.no_matches", lang)}
+          </Text> : <>
+            <View style={styles.filters}>
+              <AppButton variant="secondary" themeColors={themeColors} disabled={!!busyFileId}
+                label={t("common.close", lang)} onPress={() => chooseFilter(null)} />
+              {cleanup === "unused" && <AppButton variant="secondary" themeColors={themeColors}
+                label={t("settings.files.select_unused", lang)} disabled={!!busyFileId}
+                onPress={() => setChecked(new Map(visibleFiles.map(file => [file.id, false])))} />}
+              {cleanup === "duplicates" && <AppButton variant="secondary" themeColors={themeColors}
+                label={t("settings.files.select_copies", lang)} disabled={!!busyFileId || !extraCopies.length}
+                onPress={() => setChecked(new Map(extraCopies.map(file => [file.id, false])))} />}
+              <AppButton variant="dangerSoft" themeColors={themeColors} disabled={!selection.length || !!busyFileId}
+                label={t("settings.files.bulk_remove", lang, { size: formatFileSize(getAttachmentLibraryUsage(selection), lang, true) })}
+                onPress={confirmCleanup} />
+            </View>
+            {visibleFiles.slice(0, visibleLimit).map(file => {
+              const on = isChecked(file);
+              const info = [cleanup === "duplicates" && "#" + duplicateGroup.get(file.id),
+                formatFileSize(file.size, lang), ...(fileUsage.get(file.id) || [])].filter(Boolean).join(" · ");
+              return <SelectionButton key={file.id} accessibilityRole="checkbox" accessibilityState={{ checked: on }}
+                accessibilityLabel={[file.name, info].join(", ")}
+                disabled={!!busyFileId} style={[styles.cleanupRow, { backgroundColor: on ? themeColors.accentSoft : themeColors.backgroundColor }]}
+                onPress={() => setChecked(previous => {
+                  const next = new Map(previous);
+                  if (on) next.delete(file.id);
+                  else next.set(file.id, fileUsage.has(file.id));
+                  return next;
+                })}>
+                <View style={{ flex: 1 }}>
+                  <Text style={{ color: themeColors.textColor }}>{file.name}</Text>
+                  <Text style={{ color: themeColors.textColor2 }}>{info}</Text>
+                </View>
+                {on && <Check size={20} color={themeColors.accentTextColor} />}
+              </SelectionButton>;
+            })}
+          </>}
+        </View> : visibleFiles.length === 0 ? (
           renderEmptyState()
         ) : split ? (
           <View style={styles.fileSplit}>
@@ -1381,6 +1491,8 @@ export default function FileLibraryScreen() {
 }
 
 const styles = StyleSheet.create({
+  filters: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  cleanupRow: { flexDirection: "row", alignItems: "center", padding: 12, gap: 8, borderRadius: 12 },
   fileSplit: { flexDirection: 'row', alignItems: 'flex-start', padding: 12, gap: 12 },
   fileTable: { flex: 2, minWidth: 0 },
   tableRow: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 6, minHeight: 42, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: 'transparent' },

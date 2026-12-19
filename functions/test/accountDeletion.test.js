@@ -21,6 +21,10 @@ const setup = (receiptId) => {
       update: async (patch) => { Object.assign(state, patch); },
     }),
     recursiveDelete: async ({ path }) => { calls.push(path); },
+    collectionGroup: (path) => {
+      assert.equal(path, 'liveMembers');
+      return db.collection(path);
+    },
     collection: (path) => ({
       where: (_, operator, value) => ({
         limit: () => ({
@@ -34,6 +38,14 @@ const setup = (receiptId) => {
     }),
   };
   const context = vm.createContext({
+    retirePublicId: async (database, id) => {
+      assert.equal(database, db);
+      calls.push('retire:' + id);
+    },
+    deleteAccountAvatar: async (database, id) => {
+      assert.equal(database, db);
+      calls.push('avatar:' + id);
+    },
     getFirestore: () => db,
     getAuth: () => ({
       revokeRefreshTokens: async (userId) => calls.push(`revoke:${userId}`),
@@ -66,7 +78,9 @@ test('managed account deletion is retryable and preserves Auth until cloud data 
   setStorageUnavailable(false);
   await run();
   assert.ok(calls.includes(`users/${uid}/attachments/`));
+  assert.ok(calls.includes('avatar:' + uid));
   assert.ok(calls.includes(`users/${uid}`));
+  assert.ok(calls.includes('retire:' + uid));
   assert.ok(calls.lastIndexOf(`delete:${uid}`) > calls.lastIndexOf(`users/${uid}/attachments/`));
   assert.equal(state.completedAt, 'completed');
   const completedCalls = calls.length;
@@ -75,9 +89,9 @@ test('managed account deletion is retryable and preserves Auth until cloud data 
 });
 
 test('markers from older app versions retain their client cleanup workflow', async () => {
-  const { run, calls } = setup();
+  const { run, calls, uid } = setup();
   await run(false);
-  assert.deepEqual(calls, []);
+  assert.deepEqual(calls, ['avatar:' + uid, 'retire:' + uid]);
 });
 
 test('the receipt remains available for local cleanup after Auth and data are gone', async () => {

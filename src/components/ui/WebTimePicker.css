@@ -97,7 +97,26 @@
   font-size: 12px;
   font-weight: 600;
 }
+.planit-time-entry:has(select) {
+  flex-basis: 176px;
+}
+.planit-time-period {
+  min-height: var(--time-control-height);
+  padding: 0 6px;
+  border: 1px solid var(--time-border);
+  border-radius: var(--time-radius);
+  background: var(--time-control);
+  color: var(--time-text);
+  font: 600 15px system-ui, sans-serif;
+  cursor: pointer;
+}
+.planit-time-entry-control:has(select) .planit-time-input {
+  min-width: 0;
+  padding-inline: 4px;
+}
 .planit-time-entry-control {
+  display: flex;
+  gap: 6px;
   position: relative;
 }
 .planit-time-entry-control svg {
@@ -239,6 +258,9 @@
   .planit-time-header {
     gap: 12px;
     padding: 12px 12px 10px;
+  }
+  .planit-time-header:has(select) {
+    flex-wrap: wrap;
   }
   .planit-time-heading h2 {
     font-size: 18px;

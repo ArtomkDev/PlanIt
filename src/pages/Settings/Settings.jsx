@@ -6,6 +6,8 @@ import Constants from 'expo-constants';
 import { useScheduleData, useScheduleLayout } from '../../context/ScheduleProvider';
 import SettingsHeader from '../../components/ui/SettingsHeader';
 import EdgeGradientScrim from '../../components/ui/EdgeGradientScrim';
+import useScrollEdgeBlur from '../../hooks/useScrollEdgeBlur';
+import useSettingsScreenEnter from '../../hooks/useSettingsScreenEnter';
 import { t } from '../../utils/i18n';
 import MorphingLoader from '../../components/ui/MorphingLoader';
 import SettingsGroup from '../../components/ui/SettingsKit/SettingsGroup';
@@ -13,6 +15,7 @@ import SettingsRow from '../../components/ui/SettingsKit/SettingsRow';
 import { getSettingsHeaderHeight, getTabBarHeight, READING_MAX_WIDTH } from '../../config/layoutMetrics';
 import { useSettingsPresentation } from '../../layouts/SettingsPresentationContext';
 import { usesFloatingBottomNavigation } from '../../navigation/navigationMetrics';
+import { resolveStudyBackground } from '../../utils/studyBackground';
 import useSettingsSections from './useSettingsSections';
 
 export default function Settings(props) {
@@ -37,9 +40,12 @@ function CompactSettings({ guest, onExitGuest }) {
   const insets = useSafeAreaInsets();
   const headerHeight = getSettingsHeaderHeight(insets.top);
   const safeTabBarHeight = getTabBarHeight(tabBarHeight, insets.bottom);
-  const bottomPadding = safeTabBarHeight + 32;
+  const bottomGap = 32;
+  const bottomPadding = safeTabBarHeight + bottomGap;
 
   const scrollY = useRef(new Animated.Value(0)).current;
+  const edges = useScrollEdgeBlur({ scrollY, bottomGap, enabled: globalSettings?.blur !== false });
+  const enterStyle = useSettingsScreenEnter();
 
   const appVersion = Constants.expoConfig?.version;
   const buildNumber = Constants.nativeBuildVersion;
@@ -62,6 +68,8 @@ function CompactSettings({ guest, onExitGuest }) {
   infoParts.push(platformLabel);
 
   const infoString = infoParts.join(' • ');
+  // The tab navigator draws the photo behind the see-through overview.
+  const photo = !!resolveStudyBackground(globalSettings?.appearance, 'settings');
 
   const [activeSectionIndex, setActiveSectionIndex] = useState(0);
   const sectionPositions = useRef([]);
@@ -84,8 +92,8 @@ function CompactSettings({ guest, onExitGuest }) {
   }, [headerHeight, sections.length]);
 
   return (
-    <View style={{ flex: 1, backgroundColor: themeColors.backgroundColor, paddingLeft: insets.left, paddingRight: insets.right }}>
-      <View style={{ flex: 1 }}>
+    <View style={{ flex: 1, backgroundColor: photo ? undefined : themeColors.backgroundColor, paddingLeft: insets.left, paddingRight: insets.right }}>
+      <Animated.View style={[{ flex: 1 }, enterStyle]}>
       {isLoggingOut && (
         <View style={[StyleSheet.absoluteFill, styles.loadingOverlay]}>
           <MorphingLoader size={60} />
@@ -106,6 +114,7 @@ function CompactSettings({ guest, onExitGuest }) {
       )}
 
       <Animated.ScrollView
+        {...edges?.scrollProps}
         style={[{ flex: 1 }, Platform.OS === 'web' && {
           '--planit-scrollbar-top': `${headerHeight}px`,
           '--planit-scrollbar-bottom': `${safeTabBarHeight}px`,
@@ -139,6 +148,7 @@ function CompactSettings({ guest, onExitGuest }) {
                 <SettingsRow
                   key={`item-${sectionIndex}-${itemIndex}`}
                   icon={item.icon}
+                  iconBgColor={item.iconBgColor}
                   label={item.label}
                   desc={item.desc}
                   value={item.meta}
@@ -184,9 +194,11 @@ function CompactSettings({ guest, onExitGuest }) {
           color={themeColors.backgroundColor}
           height={safeTabBarHeight + 18}
           intensity="subtle"
+          blurOpacity={edges?.bottom}
+          navigation={{ settings: globalSettings, bottomInset: insets.bottom }}
         />
       )}
-      </View>
+      </Animated.View>
     </View>
   );
 }

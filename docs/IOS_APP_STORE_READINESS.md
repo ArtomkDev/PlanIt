@@ -1,6 +1,6 @@
 # PlanIt iOS · TestFlight і App Store
 
-Перший реліз для iPhone використовує Firebase Analytics і Crashlytics. AdMob та IDFA вимкнені. iOS, Android і Web беруть версію з `package.json` (`0.2.9` у поточному checkout). Номери збірок iOS і Android ведуться окремо. Поточні залежності — Expo `58.1.2`, React Native `0.88.2`, React `19.3.0`. TestFlight використовує Firebase `planit-hub`, EAS `production` і канал `ios-testflight`.
+Версія для iPhone використовує Firebase Analytics, Crashlytics і один неперсоналізований банер AdMob для безоплатного тарифу. PlanIt не запитує IDFA. iOS, Android і Web беруть версію з `package.json`. Номери збірок iOS і Android ведуться окремо. Поточні залежності — Expo `58.1.2`, React Native `0.88.2`, React `19.3.0`. TestFlight використовує Firebase `planit-hub`, EAS `production` і канал `ios-testflight`.
 
 ## Етап 1. Результат аудиту
 
@@ -10,7 +10,7 @@
 | Екран входу й налаштування | Повноширинна системна кнопка Apple та Google однакової висоти на iOS. Є явна згода перед прив’язкою Apple або Google до акаунта, до якого вже прив’язано Apple. Firebase дозволяє відв’язування за наявності іншого способу входу. |
 | Видалення | iOS передає свіжий authorization code до `revokeAppleAuthorization`. Web відкликає свіжий access token через Firebase Auth. Далі `completeAccountDeletion` прибирає хмарні дані. Коли Apple недоступний на пристрої, Android може підтвердити видалення прив’язаним паролем або Google і показує крок ручного відкликання в Apple Account. Якщо іншого способу входу немає, використовується Web або пристрій із доступним входом через Apple. |
 | Google | Спільний нативний виклик конфігурує Google один раз. Перевірка Play Services виконується на Android. iOS SDK бере client ID із `GoogleService-Info.plist`, а Expo додає `REVERSED_CLIENT_ID` до URL schemes. Локальна інтроспекція підтвердила це для обох проєктів. Expo 58 SceneDelegate передає URL Expo AppDelegate subscribers, включно з Google. |
-| iOS CNG | Swift-патч уже покриває шаблон Expo 58, де React Native стартує в SceneDelegate. У застосунку є privacy manifest із Required Reason APIs React Native, а CocoaPods агрегує причини залежностей. Зберігаються статичні frameworks, `withoutAdIdSupport: true`, `ITSAppUsesNonExemptEncryption: false`, відсутні AdMob і фоновий `fetch`. |
+| iOS CNG | Swift-патч уже покриває шаблон Expo 58, де React Native стартує в SceneDelegate. У застосунку є privacy manifest із Required Reason APIs React Native, а CocoaPods агрегує причини залежностей. Зберігаються статичні frameworks, `withoutAdIdSupport: true`, `ITSAppUsesNonExemptEncryption: false`, увімкнено AdMob без запиту ATT, фоновий `fetch` вимкнено. |
 | Дозволи та UI | Описи камери й фототеки є англійською та українською. Доступ до мікрофона для цього сценарію не запитується. Згадка віджета в налаштуваннях мови обмежена Android. Банер із Google Play у перегляді поширеного розкладу показується в Android-браузері. |
 | Universal Links | На `app.planitflow.com` і в CDN Apple доступний AASA із записом для `com.artomk.planit`. Відкриття `/share/*` із Notes або Messages треба підтвердити на iPhone. Safari має показати вебперегляд, коли застосунок не встановлено. |
 | APNs | Нагадування про заняття й щоденне зведення локальні. Сповіщення про вхід з іншого пристрою використовують Expo Push і потребують APNs-ключа. Додайте його до TestFlight для перевірки цієї функції. |
@@ -25,7 +25,7 @@
 2. У **Keys** створіть ключ Sign in with Apple для цього primary App ID. Збережіть Key ID і скачайте `.p8` у захищену папку поза репозиторієм.
 3. Для Web створіть Services ID, наприклад `com.artomk.planit.web.dev`, та прив’яжіть його до primary App ID. Домен — `planitflow-dev.firebaseapp.com`. Return URL — `https://planitflow-dev.firebaseapp.com/__/auth/handler`. Нативний код має audience `com.artomk.planit`, а браузерний OAuth — Services ID.
 4. У **Services → Sign in with Apple for Email Communication** зареєструйте фактичних відправників, з яких треба писати на `@privaterelay.appleid.com`. Для стандартних Firebase-шаблонів це `noreply@planitflow-dev.firebaseapp.com`. Брендовані листи PlanIt використовують окремий `DEV_SMTP_USER`. Перевірте його фактичний envelope sender, SPF/DKIM і доставлення на relay. Для першого входу через Apple користувач не має вручну підтверджувати вже верифіковану Apple адресу.
-5. У App Store Connect уже створено запис **PlanIt: Timetable & Planner** для iOS з bundle ID `com.artomk.planit`, SKU `planit-ios` і основною мовою English (U.S.). Версія чернетки має збігатися з `package.json` (`0.2.9` для поточного checkout). У **TestFlight → Internal Testing** створіть групу й додайте тестувальників з App Store Connect. [Запис PlanIt в App Store Connect](https://appstoreconnect.apple.com/apps/6844766017/distribution) · [Версія застосунку в App Store Connect](https://developer.apple.com/help/glossary/version-number/)
+5. У App Store Connect уже створено запис **PlanIt: Timetable & Planner** для iOS з bundle ID `com.artomk.planit`, SKU `planit-ios` і основною мовою English (U.S.). Версія чернетки має збігатися з `package.json`. У **TestFlight → Internal Testing** створіть групу й додайте тестувальників з App Store Connect. [Запис PlanIt в App Store Connect](https://appstoreconnect.apple.com/apps/6844766017/distribution) · [Версія застосунку в App Store Connect](https://developer.apple.com/help/glossary/version-number/)
 6. Для віддалених сповіщень у терміналі запустіть `npx.cmd --yes eas-cli@latest credentials --platform ios`, виберіть `testflight` → **Push Notifications**. Дайте EAS створити ключ або використайте вже дозволений APNs-ключ для цього застосунку. Ключ Sign in with Apple і APNs-ключ мають різне призначення. [Web OAuth](https://developer.apple.com/help/account/capabilities/configure-sign-in-with-apple-for-the-web) · [Private Email Relay](https://developer.apple.com/help/account/capabilities/configure-private-email-relay-service) · [EAS credentials](https://docs.expo.dev/app-signing/app-credentials/)
 
 ### 2. Firebase Console і термінал Windows
@@ -67,13 +67,15 @@ Remove-Item Env:EXPO_NO_DOTENV
 
 ### 3. Збірка і завантаження в TestFlight
 
+Для тестування на iPhone через Codemagic скористайтеся [інструкцією для iOS Dev Client](IOS_DEV_CODEMAGIC.md).
+
 У середовищі EAS `production` мають бути публічні Firebase/Google змінні `planit-hub` і файловий секрет `GOOGLE_SERVICE_INFO_PLIST` з production plist. Локальний `GoogleService-Info.plist` теж має належати `planit-hub`: `app.config.js` звіряє його з EAS.
 
-Запустіть `npm.cmd run build`, виберіть **iOS для TestFlight · основна база** і версію. Скрипт `scripts/build-ios-testflight.cjs` запускає EAS у production-режимі конфігу, збирає профіль `testflight` і сам подає збірку в TestFlight (`--auto-submit`). Номер збірки EAS збільшує сам (`appVersionSource: remote`, `autoIncrement`). Відповідайте на запитання EAS лише про вхід в Apple та нові сертифікати чи ключі.
+Запустіть `npm.cmd run build`, виберіть **iOS для TestFlight · основна база** і версію. Скрипт `scripts/build-ios.cjs testflight` запускає EAS у production-режимі конфігу, збирає профіль `testflight` і сам подає збірку в TestFlight (`--auto-submit`). Номер збірки EAS збільшує сам (`appVersionSource: remote`, `autoIncrement`). Відповідайте на запитання EAS лише про вхід в Apple та нові сертифікати чи ключі.
 
 Для розробки на iPhone виберіть у тому самому меню **Зібрати iOS Dev Client · дев база**: профіль `ios-development`, Firebase `planitflow-dev`, установлення за посиланням EAS на зареєстрований iPhone. Перебудова потрібна лише після змін нативних залежностей, плагінів або `app.config.js`. Код JavaScript застосунок бере з Metro: **Запустити Metro для Dev Client**, iPhone і комп’ютер в одній мережі.
 
-- У квитку EAS перевірте macOS/Xcode та SDK, `pod install`, наявність GoogleSignIn, RNFBAnalytics і RNFBCrashlytics та відсутність RNGoogleMobileAds, Google Mobile Ads і FirebaseAnalytics IdentitySupport. У збірці має бути `GoogleService-Info.plist` із `PROJECT_ID=planit-hub`.
+- У квитку EAS перевірте macOS/Xcode та SDK, `pod install`, наявність GoogleSignIn, RNFBAnalytics і RNFBCrashlytics, RNGoogleMobileAds, Google-Mobile-Ads-SDK та GoogleUserMessagingPlatform і відсутність FirebaseAnalytics IdentitySupport. У збірці має бути `GoogleService-Info.plist` із `PROJECT_ID=planit-hub`.
 - Якщо є доступ до IPA, перевірте `PrivacyInfo.xcprivacy` у app bundle і ресурси сторонніх SDK, включно зі статично лінкованими SDK. Перевірте `CFBundleShortVersionString`, номер збірки, Google URL scheme, Apple і Associated Domains entitlements. Результат обробки App Store Connect підтвердить статус `ITMS-91053` / `ITMS-91061`.
 - Після обробки в App Store Connect додайте збірку до внутрішньої групи, заповніть What to Test і встановіть її через TestFlight.
 
@@ -101,33 +103,48 @@ Remove-Item Env:EXPO_NO_DOTENV
 
 Перед оновленням Universal Links звірте AASA на домені й у CDN Apple з префіксом підписаного App ID. У відповіді мають бути `application/json`, запис для PlanIt і маршрут поширення. Окремо перевірте Firebase Auth links для `/__/auth/links` на їхньому Firebase-хості. [AASA на домені](https://app.planitflow.com/.well-known/apple-app-site-association) · [AASA у CDN Apple](https://app-site-association.cdn-apple.com/a/v1/app.planitflow.com) · [Діагностика Universal Links](https://developer.apple.com/documentation/technotes/tn3155-debugging-universal-links)
 
+### Банер AdMob для iPhone
+
+1. В AdMob відкрийте наявний iOS-застосунок [PlanIt](https://apps.apple.com/app/id6844766017) (`com.artomk.planit`). Звірте ID видавця у [файлі app-ads.txt](https://planitflow.com/app-ads.txt). В App Store Connect вкажіть `https://planitflow.com` у **Marketing URL**, перевірте в AdMob підтвердження застосунку і статус перевірки. [Пояснення Google](https://support.google.com/admob/answer/9675354)
+2. Використовуйте наявний блок `planit-ios-top-banner` з автоматичним оновленням Google. Перевірте обмеження категорій, рейтинг G та відповідність аудиторії. Не вмикайте персоналізацію чи збір даних для відстеження. У **Privacy & messaging** для iOS опубліковано форму `planit-ios-eu` для ЄЕЗ, Великої Британії та Швейцарії. Для всіх запитів iOS застосунок вмикає [обмежену обробку даних Google](https://developers.google.com/admob/ios/privacy/us-states) через `gad_rdp=true`. Перевірте сигнал `rdp` у тестовому запиті та окремо оцініть вимоги штатів США щодо повідомлень. Перевірте мови, посилання на політику, відмову й повторне відкриття форми. Не додавайте повідомлення IDFA. Звірте правила для неповнолітніх у регіонах розповсюдження. Рейтинг G обмежує зміст реклами, UMP не визначає вік. [UMP](https://developers.google.com/admob/ios/privacy) · [Вікові обмеження](https://developers.google.com/admob/ios/targeting)
+3. Dev, симулятор, Preview та TestFlight використовують демонстраційні ID Google. Не випускайте тестову збірку в App Store. Для магазину звірте в `eas.json` → `build.production.ios.env` обидва публічні значення `EXPO_PUBLIC_ADMOB_IOS_APP_ID` (із `~`) і `EXPO_PUBLIC_ADMOB_IOS_BANNER_ID` (із `/`). Підвищте версію в `package.json` і запустіть `npm run build:ios-store`. Профіль `production` використовує `EXPO_PUBLIC_FORCE_TEST_ADS=false` і не надсилає збірку до магазину автоматично. Не надсилайте ці зміни через OTA на версію без SDK. У фінальному Info.plist перевірте `GADApplicationIdentifier`, `GADDelayAppMeasurementInit=true`, `SKAdNetworkItems` та відсутність `NSUserTrackingUsageDescription`. Перед перевіркою робочої конфігурації зареєструйте тестовий пристрій в AdMob і переконайтеся, що оголошення тестове. Не натискайте робочу рекламу. [Тестові оголошення](https://developers.google.com/admob/ios/test-ads)
+4. На iPhone перевірте перший запуск, відмову, зміну вибору в налаштуваннях, повернення з фону, відсутність мережі, клавіатуру, модальні вікна та Orbit. На екранах розкладу й завдань має бути не більше одного банера поза зоною камери та кнопок. У налаштуваннях перевірте скаргу на рекламу з поштовим застосунком і без нього. Віджети й сповіщення не містять реклами. [Apple §2.5.18](https://developer.apple.com/app-store/review/guidelines/) · [Розміщення банера](https://support.google.com/admob/answer/6275345)
+
 ### App Privacy
 
-Обрати **Yes, we collect data** і **No tracking** для всіх рядків. Нижче матриця на основі коду та SDK. Перед публікацією звірте її зі звітом Xcode Privacy Report з фінального архіву та перевірте для iOS-потоку GA4 зв’язки з рекламними продуктами. Firebase Analytics і Crashlytics працюють в iOS без AdMob. [Apple App Privacy](https://developer.apple.com/app-store/app-privacy-details/) · [Розкриття Firebase для iOS](https://firebase.google.com/docs/ios/app-store-data-collection)
+Виберіть **Yes, we collect data**. Відповідь **No tracking** підтвердьте за фактичним використанням даних усіма SDK та рекламними партнерами. Нижче матриця на основі коду та SDK. Перед публікацією звірте її зі звітом Xcode Privacy Report з фінального архіву та перевірте для iOS-потоку GA4 зв’язки з рекламними продуктами. Перевірте цілі й зв’язок даних із користувачем для [Google Mobile Ads](https://developers.google.com/admob/ios/privacy/data-disclosure). [Apple App Privacy](https://developer.apple.com/app-store/app-privacy-details/) · [Розкриття Firebase для iOS](https://firebase.google.com/docs/ios/app-store-data-collection)
 
 | Тип в App Store Connect | Linked to user | Purpose | Джерело |
 | --- | --- | --- | --- |
 | Name | Yes | App Functionality | Ім’я профілю, імена викладачів у хмарному розкладі |
 | Email Address | Yes | App Functionality | Firebase Auth, Apple relay, введені контактні дані |
 | Phone Number | Yes | App Functionality | Номери, які користувач може додати до контактів викладача |
-| Other User Content | Yes | App Functionality | Розклади, завдання, нотатки, посилання, документи й записи поширення |
+| Other User Content | Yes | App Functionality | Розклади, завдання, плани, інтервали фокусування, текст запитів ШІ, нотатки, посилання, документи й записи поширення |
+| Purchase History | Yes | App Functionality | Для збірок із покупками через RevenueCat, зокрема підтвердження, поновлення, повернення коштів та пільговий період |
 | Photos or Videos | Yes | App Functionality | Хмарні вкладення, зокрема фотографії |
 | Customer Support | Yes | App Functionality | Листи до підтримки |
 | User ID | Yes | App Functionality | Firebase UID, керування акаунтом і сеансами, ID у Crashlytics |
-| Device ID | Yes | App Functionality, Analytics | Записи пристроїв, push, Firebase installation/app-instance IDs, діагностика |
-| Coarse Location | Yes | Analytics | Регіон за IP у Google Analytics |
-| Product Interaction | Yes | Analytics, App Functionality | Перегляди екранів, події використання, breadcrumbs для Crashlytics |
+| Device ID | Yes | App Functionality, Analytics, Third-Party Advertising | AdMob і записи пристроїв, push, Firebase installation/app-instance IDs, діагностика |
+| Coarse Location | Yes | Analytics, Third-Party Advertising | Регіон за IP у Google Analytics та AdMob |
+| Advertising Data | Перевірити | Third-Party Advertising, Analytics | Покази й взаємодії з банером AdMob |
+| Product Interaction | Yes | Analytics, App Functionality, Third-Party Advertising | Події AdMob, перегляди екранів, події використання, breadcrumbs для Crashlytics |
 | Other Usage Data | Yes | Analytics | Сеанси, тривалість використання й автоматичні події Firebase Analytics |
-| Crash Data | Yes | App Functionality | Firebase Crashlytics, пов’язаний із Firebase UID після входу |
-| Performance Data | Yes | App Functionality, Analytics | Діагностичні метрики Crashlytics і події SDK |
+| Crash Data | Yes | App Functionality | Збої AdMob і Firebase Crashlytics, пов’язаний із Firebase UID після входу |
+| Performance Data | Yes | App Functionality, Analytics | Діагностичні метрики Crashlytics і події SDK AdMob |
 | Other Diagnostic Data | Yes | App Functionality | Тип пристрою/ОС, стан застосунку і технічні помилки |
 | Other Data Types | Yes | App Functionality | IP-адреса й історія входів для безпеки акаунта |
 
-Для Device ID та Usage Data вказано **Yes** з урахуванням зв’язку з ідентифікатором інсталяції та використання breadcrumbs у звітах із Firebase UID. Не обирайте Precise Location, Advertising Data, Third-Party Advertising або Purchases. Контакти викладачів вводять у розкладі. Доступ до системної адресної книги відсутній.
+Для Device ID та Usage Data вказано **Yes** з урахуванням зв’язку з ідентифікатором інсталяції та використання breadcrumbs у звітах із Firebase UID. Не обирайте Precise Location, Advertising Data, Third-Party Advertising. Для збірки з Premium перевірте також випадковий ID RevenueCat в User ID та історію покупок у Purchases. Окремо перевірте SDK і фінальну конфігурацію за [App Privacy Details](https://developer.apple.com/app-store/app-privacy-details/). Контакти викладачів вводять у розкладі. Доступ до системної адресної книги відсутній.
+
+### Звірка Premium з Google Play
+
+Для [Data safety](https://support.google.com/googleplay/android-developer/answer/10787469) звірте ідентифікатори акаунта й пристрою, історію покупок, файли, фото, події календаря, вміст користувача, взаємодії із застосунком, діагностику та дані рекламних SDK із фактичною Android-збіркою. Перевірте цілі, зв’язок з акаунтом, обов’язковість, передавання третім сторонам та видалення. Окремо перевірте Google Play Billing, RevenueCat, Firebase, AdMob і OpenAI. Врахуйте право користувача відмовитися від запиту ШІ.
+
+Фотографія фону, чернетки, історія запитів та скорочення зберігаються на пристрої. Помічник читає фото й документи локально й передає на перевірку та обробку погоджений текст і дату. Це окремий сценарій від розпізнавання розкладу. Системне диктування може звертатися до зовнішньої служби. Звірте поведінку на фізичному пристрої. Експорт плану ініціює користувач. PlanIt не читає календар пристрою. Перевірте показ завдань і таймерів на заблокованому екрані.
 
 ### Метадані App Store Connect
 
-- **Age Rating.** Заповніть анкету за функціями: відсутні реклама в iOS, чат, соціальна стрічка, покупки, азартні ігри й вбудований необмежений браузер. **User-Generated Content: Yes**, оскільки розклад, створений користувачем, може відкрити будь-хто з посиланням. Для App Review опишіть поширення без каталогу, строк дії та можливість автора вимкнути посилання. До подання звірте доступні механізми повідомлення про вміст із §1.2. Умови дозволяють створення акаунта з 13 років. Використайте **Override to Higher Age Rating** для 13+, якщо система видає нижчий рейтинг. **Made for Kids: No**. [Анкета рейтингу](https://developer.apple.com/help/app-store-connect/reference/app-information/age-ratings-values-and-definitions) · [Guideline 1.2](https://developer.apple.com/app-store/review/guidelines/#user-generated-content)
+- **Age Rating.** Укажіть **Advertising: Yes** і звірте решту відповідей з функціями фінальної збірки. **User-Generated Content: Yes**, оскільки розклад, створений користувачем, може відкрити будь-хто з посиланням. Для App Review опишіть поширення без каталогу, строк дії та можливість автора вимкнути посилання. До подання звірте доступні механізми повідомлення про вміст із §1.2. Умови дозволяють створення акаунта з 13 років. Використайте **Override to Higher Age Rating** для 13+, якщо система видає нижчий рейтинг. **Made for Kids: No**. [Анкета рейтингу](https://developer.apple.com/help/app-store-connect/reference/app-information/age-ratings-values-and-definitions) · [Guideline 1.2](https://developer.apple.com/app-store/review/guidelines/#user-generated-content)
 - **Privacy Policy URL.** EN `https://planitflow.com/en/wiki/privacy`, UK `https://planitflow.com/uk/wiki/privacy`. **Support URL.** `https://planitflow.com`. **Privacy Choices URL.** `https://planitflow.com/delete`. Перевірте контакти підтримки та опубліковані редакції перед поданням.
 - **Screenshots.** 1–10 реальних знімків роботи на iPhone, PNG або JPEG без альфа-каналу. Для основного набору підійде **iPhone with Dynamic Island (large display)**, наприклад `1320 × 2868`. Якщо цього набору немає, Apple вимагає **iPhone with Face ID (large display)**, наприклад `1284 × 2778`. За потреби додайте середній Dynamic Island `1206 × 2622` або `1179 × 2556`. Вимога щодо знімків iPhone Duo діятиме з квітня 2027 для застосунків на iOS 27.1 SDK або новішому. [Таблиця розмірів Apple](https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications/)
 - **Export Compliance.** Білд уже оголошує `ITSAppUsesNonExemptEncryption=false`. Якщо App Store Connect все одно запитує декларацію, звірте відповідь з фактичними SDK фінального архіву і країнами розповсюдження. [Apple Export Compliance](https://developer.apple.com/help/app-store-connect/manage-app-information/overview-of-export-compliance/)
@@ -184,7 +201,7 @@ Sign in with Apple and Google are available on the sign-in screen. Reviewers can
 
 To delete an account, open Settings → Account Settings → Delete Account. Verify with the linked sign-in method and confirm permanent deletion. If Apple is linked, the iOS app asks for Apple verification and revokes the Sign in with Apple authorization before cloud deletion starts. Please use the separate disposable account below for deletion testing.
 
-The iOS app contains no ads and does not track users across other companies’ apps or websites. It does not request IDFA. Firebase Analytics measures usage, and Crashlytics reports errors and crashes.
+The free iPhone app requests one non-personalized AdMob banner on Schedule and Tasks after Google UMP permits requests. Orbit removes the banner. Settings → Report an inappropriate ad explains ad selection and opens an email draft. Settings → Advertising privacy reopens the Google form where required. The app does not request IDFA. Firebase Analytics measures usage, and Crashlytics reports errors and crashes.
 
 Demo account: [VERIFIED_TEST_EMAIL] / [DEMO_PASSWORD]
 Disposable deletion account: [VERIFIED_DELETION_EMAIL] / [DELETION_PASSWORD]

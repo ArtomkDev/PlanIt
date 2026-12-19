@@ -9,11 +9,15 @@ export default {
       screens: {
         ScheduleTab: {
           path: '',
-          stringify: { lessonViewIntent: omitFromUrl },
+          stringify: { lessonViewIntent: omitFromUrl, createRequest: omitFromUrl },
         },
         TasksTab: {
           path: 'tasks',
-          stringify: { createTaskIntent: omitFromUrl },
+          stringify: { createTaskIntent: omitFromUrl, createRequest: omitFromUrl },
+        },
+        AssistantTab: {
+          path: 'assistant',
+          stringify: { voiceRequest: omitFromUrl, scheduleId: omitFromUrl },
         },
         SettingsTab: {
           path: 'settings',
@@ -35,6 +39,16 @@ export default {
             NotificationsScreen: 'notifications',
             FileLibrary: 'files',
             AccountSettings: 'account',
+            Premium: 'premium',
+            WeeklyPlanner: {
+              path: 'premium/planner',
+              stringify: { fromTasks: omitFromUrl, scheduleIds: omitFromUrl },
+            },
+            TaskAssistant: {
+              path: 'premium/assistant',
+              stringify: { fromSchedule: omitFromUrl, fromTasks: omitFromUrl, scheduleId: omitFromUrl },
+            },
+            Administration: 'admin',
             DeleteAccount: 'account/delete',
             ChangeName: 'account/name',
             ChangeEmail: 'account/email',

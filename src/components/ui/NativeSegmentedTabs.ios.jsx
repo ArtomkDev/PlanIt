@@ -1,33 +1,19 @@
-import React from "react";
+import React, { useState } from "react";
 import { StyleSheet, View } from "react-native";
 import tinycolor from "tinycolor2";
 import { isIOSLiquidGlassRuntimeSupported } from "../../utils/iosGlass";
+import loadSwiftUI from "../../utils/swiftUI";
 
-let swiftUI;
-
-// The system segmented control carries the same Liquid Glass lens as the tab bar.
-// Builds made before @expo/ui was added have no ExpoUI module and keep the drawn switcher.
-const loadSwiftUI = () => {
-  if (swiftUI !== undefined) return swiftUI;
-  swiftUI = null;
-  try {
-    const { requireOptionalNativeModule } = require("expo");
-    if (isIOSLiquidGlassRuntimeSupported() && requireOptionalNativeModule("ExpoUI")) {
-      swiftUI = { ...require("@expo/ui/swift-ui"), modifiers: require("@expo/ui/swift-ui/modifiers") };
-    }
-  } catch {
-    swiftUI = null;
-  }
-  return swiftUI;
-};
-
-export const isNativeSegmentedTabsAvailable = () => Boolean(loadSwiftUI());
+export const isNativeSegmentedTabsAvailable = () => isIOSLiquidGlassRuntimeSupported() && Boolean(loadSwiftUI());
 
 export default function NativeSegmentedTabs({ tabs, activeTab, onTabPress, themeColors, size, style }) {
   const { Host, Picker, Text, modifiers } = loadSwiftUI();
   const { pickerStyle, tag, controlSize, accessibilityLabel } = modifiers;
   const toolbar = size === "toolbar";
   const selected = tabs.find(tab => tab.id === activeTab);
+  // The host takes its height from SwiftUI only when the content size changes, and a re-mounted
+  // host can lose it; it then lays out at zero height and the control draws over what follows.
+  const [contentHeight, setContentHeight] = useState(0);
 
   // Segments hold text only, so a count follows its label.
   // SwiftUI tracks the drag across segments where the JS responder system cannot see it,
@@ -40,6 +26,9 @@ export default function NativeSegmentedTabs({ tabs, activeTab, onTabPress, theme
     >
       <Host
         matchContents={{ vertical: true }}
+        ignoreSafeArea="all"
+        onLayoutContent={({ nativeEvent }) => setContentHeight(nativeEvent.height)}
+        style={contentHeight > 0 && { minHeight: contentHeight }}
         colorScheme={tinycolor(themeColors.backgroundColor).isDark() ? "dark" : "light"}
       >
         <Picker

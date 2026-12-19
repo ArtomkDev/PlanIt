@@ -8,6 +8,7 @@ const plugin = require('../plugins/babelPhosphorImports');
 
 test('every application icon resolves through the library public subpaths with its original export and alias', () => {
   const root = path.resolve(__dirname, '../src');
+  const iconExports = new Map();
   let icons = 0;
   for (const relative of fs.readdirSync(root, { recursive: true }).filter(file => /\.jsx?$/.test(file))) {
     const source = fs.readFileSync(path.join(root, relative), 'utf8');
@@ -20,7 +21,20 @@ test('every application icon resolves through the library public subpaths with i
     assert.deepEqual(names(imports(transformed)), names(imports(original)), relative);
     for (const declaration of imports(transformed)) {
       assert.notEqual(declaration.source.value, 'phosphor-react-native', relative);
-      assert.doesNotThrow(() => require.resolve(declaration.source.value));
+      const filename = require.resolve(declaration.source.value);
+      if (!iconExports.has(filename)) {
+        const ast = babel.parseSync(fs.readFileSync(filename, 'utf8'), {
+          ...options, parserOpts: { plugins: ['jsx', 'typescript'] },
+        });
+        const names = ast.program.body.filter(node => node.type === 'ExportNamedDeclaration').flatMap(node => [
+          ...node.specifiers.map(specifier => specifier.exported.name),
+          ...(node.declaration?.declarations ?? []).map(item => item.id.name),
+        ]);
+        iconExports.set(filename, new Set(names));
+      }
+      for (const specifier of declaration.specifiers) {
+        assert.ok(iconExports.get(filename).has(specifier.imported.name), `${relative}: missing ${specifier.imported.name} in ${filename}`);
+      }
       icons++;
     }
   }
@@ -53,7 +67,7 @@ test('loading navigation defers secondary screens and every lazy route resolves 
   const loaded = new Module(filename, module);
   loaded.filename = filename;
   loaded.require = name => {
-    assert.ok(!name.includes('/pages/Settings/') && !name.includes('/pages/Tasks/'), `eager screen: ${name}`);
+    assert.ok(!name.includes('/pages/Settings/') && !name.includes('/pages/Tasks/') && !name.includes('/pages/Assistant/'), `eager screen: ${name}`);
     if (name === 'react') return require('react');
     if (name === 'react-native') return { Platform: { OS: 'android' }, StyleSheet: { create: value => value } };
     if (name === '@react-navigation/bottom-tabs') return { createBottomTabNavigator: () => ({}) };
@@ -63,17 +77,18 @@ test('loading navigation defers secondary screens and every lazy route resolves 
   };
   loaded._compile(transformed, filename);
   assert.equal(typeof loaded.exports.default, 'function');
-  let routes = 0;
+  const routes = [];
   babel.traverse(babel.parseSync(source, options), {
     JSXAttribute(attribute) {
       if (attribute.node.name.name !== 'getComponent') return;
-      routes++;
       const request = attribute.node.value.expression.body.object.arguments[0].value;
+      routes.push(request);
       const target = require.resolve(path.resolve(path.dirname(filename), `${request}.jsx`));
       assert.ok(babel.parseSync(fs.readFileSync(target, 'utf8'), options).program.body.some(node => node.type === 'ExportDefaultDeclaration'), target);
     },
   });
-  assert.equal(routes, 23);
+  assert.equal(routes.length, 28);
+  assert.ok(routes.includes('../pages/Assistant/Assistant'));
 });
 
 for (const [file, deferred] of [

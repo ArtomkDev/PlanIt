@@ -7,6 +7,8 @@ export default {
     Tabs: {
       path: '',
       screens: {
+        TasksTab: 'tasks',
+        AssistantTab: { path: 'assistant', alias: ['settings/assistant'] },
         ScheduleTab: {
           path: 'widget/lesson',
           parse: { lessonViewIntent: parseWidgetLessonIntent },
@@ -18,6 +20,7 @@ export default {
           screens: {
             SettingsOverview: '',
             DeviceManagement: 'devices',
+            SharedScheduleDetails: 'shared/:code',
           },
         },
       },

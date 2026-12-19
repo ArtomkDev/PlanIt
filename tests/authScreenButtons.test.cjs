@@ -55,7 +55,7 @@ function mountAuth(t, { onGuestLogin = () => {}, signIn = async () => ({ user: {
       StyleSheet: { create: value => value, absoluteFill: {}, hairlineWidth: 1 }, Platform: { OS: os, select: options => options[os] ?? options.default },
       LayoutAnimation: { configureNext() { state.layoutAnimations++; }, Types: { easeInEaseOut: 'e' }, Properties: { opacity: 'o' }, Presets: { easeInEaseOut: {} } },
       UIManager: {}, Easing: { inOut: value => value, out: value => value, sin: 1, quad: 1, exp: 1 },
-      Animated: { Value: AnimatedValue, View: 'AnimatedView', timing: animation, spring: animation, parallel: animation, sequence: animation, loop: animation },
+      Animated: { Value: AnimatedValue, View: 'AnimatedView', ScrollView: 'Scroll', timing: animation, spring: animation, parallel: animation, sequence: animation, loop: animation },
       BackHandler: { addEventListener: () => ({ remove() {} }) },
       AccessibilityInfo: { announceForAccessibility: message => state.announcements.push(message) },
       PanResponder: { create: handlers => {
@@ -81,6 +81,7 @@ function mountAuth(t, { onGuestLogin = () => {}, signIn = async () => ({ user: {
     '../context/ScheduleProvider': { useScheduleData: () => ({ lang: state.lang, isLangLoading: false }) },
     '../components/ui/SignedOutHeader': Object.assign(props => React.createElement('Header', null, props.children), { SIGNED_OUT_HEADER_HEIGHT: 64 }),
     '../components/ui/EdgeGradientScrim': { __esModule: true, default: 'EdgeScrim', HEADER_FADE_EXTENT: 48 },
+    '../hooks/useScrollEdgeBlur': () => null,
     '../hooks/useReducedMotionPreference': () => reduceMotion,
     '../utils/i18n': { t: translate },
     '../components/ui/MorphingLoader': 'Loader',
@@ -153,15 +154,15 @@ test('switching language updates visible terms and validation errors immediately
   assert.equal(ui.tree.root.findByType('Terms').props.error, 'uk:auth.errors.accept_terms');
 });
 
-test('iOS puts guest entry first and announces the localized terms error', async t => {
+test('iOS puts sign in first and guest entry last, and announces the localized terms error', async t => {
   const { tree, state } = await mountAuth(t, { os: 'ios', translate: (key, lang) => `${lang}:${key}` });
   const buttons = tree.root.findAllByType('AppButton');
   assert.deepEqual(buttons.map(({ props }) => [props.accessibilityLabel, props.variant]), [
-    ['uk:auth.welcome.guest_btn', 'primary'],
-    ['uk:auth.signin.submit', 'secondary'],
-    ['uk:auth.signup.title', 'ghost'],
+    ['uk:auth.signin.submit', undefined],
+    ['uk:auth.signup.title', 'secondary'],
+    ['uk:auth.welcome.guest_btn', 'ghost'],
   ]);
-  const [guest] = buttons;
+  const guest = buttons.at(-1);
   await act(async () => guest.props.onPress());
   assert.deepEqual(state.announcements, ['uk:auth.errors.accept_terms']);
   assert.equal(tree.root.findByType('Terms').props.error, state.announcements[0]);

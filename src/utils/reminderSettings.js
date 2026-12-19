@@ -1,10 +1,8 @@
 export const REMINDER_PRESET_MINUTES = [5, 10, 15, 30, 60];
 export const REMINDER_MINUTES_MIN = 0;
 export const REMINDER_MINUTES_MAX = 1440;
-export const DEFAULT_REMINDER_MINUTES = 30;
+export const DEFAULT_REMINDER_MINUTES = 5;
 export const CUSTOM_REMINDER_FALLBACK_MINUTES = 45;
-
-export const DEFAULT_SCHEDULE_REMINDER = Object.freeze({ enabled: false });
 
 export const clampReminderMinutes = (value, fallback = DEFAULT_REMINDER_MINUTES) => {
   if (
@@ -47,28 +45,25 @@ export const normalizeReminder = (value, options = {}) => {
   return undefined;
 };
 
-export const normalizeScheduleReminder = (value) => (
-  normalizeReminder(value) || { ...DEFAULT_SCHEDULE_REMINDER }
+export const getDefaultReminder = (preferences) => ({
+  enabled: true,
+  minutesBefore: clampReminderMinutes(preferences?.defaultReminderMinutes),
+});
+
+// A missing schedule reminder means Auto. Resolve it only for display or delivery.
+export const normalizeScheduleReminder = (value, preferences) => (
+  normalizeReminder(value) || getDefaultReminder(preferences)
 );
 
 export const normalizeSubjectReminder = (value) => normalizeReminder(value);
 
-export const resolveEffectiveReminder = (scheduleReminder, subjectReminder) => (
-  normalizeSubjectReminder(subjectReminder) || normalizeScheduleReminder(scheduleReminder)
+export const resolveEffectiveReminder = (scheduleReminder, subjectReminder, preferences) => (
+  normalizeSubjectReminder(subjectReminder) || normalizeScheduleReminder(scheduleReminder, preferences)
 );
 
 export const getReminderSelectionId = (reminder, inheritId = "default") => {
   const normalized = normalizeSubjectReminder(reminder);
   if (!normalized) return inheritId;
-  if (!normalized.enabled) return "off";
-  if (REMINDER_PRESET_MINUTES.includes(normalized.minutesBefore)) {
-    return String(normalized.minutesBefore);
-  }
-  return "custom";
-};
-
-export const getScheduleReminderSelectionId = (reminder) => {
-  const normalized = normalizeScheduleReminder(reminder);
   if (!normalized.enabled) return "off";
   if (REMINDER_PRESET_MINUTES.includes(normalized.minutesBefore)) {
     return String(normalized.minutesBefore);

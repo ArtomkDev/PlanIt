@@ -1,5 +1,7 @@
 import { isIP } from 'node:net';
 
+export const MAX_FIREBASE_REAUTH_AGE_SECONDS = 5 * 60;
+
 export const hasValidSessionTime = (identity, minAuthTime = 0) => {
   const { auth_time: authTime, restoreAuthTime } = identity;
   if (!Number.isInteger(authTime) || authTime < minAuthTime) return false;

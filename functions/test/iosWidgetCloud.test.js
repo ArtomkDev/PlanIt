@@ -3,6 +3,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
+import { validLiveRegistration } from '../src/liveClassPush.js';
 import { guardAccountRequest, hasValidSessionTime } from '../src/httpUtils.js';
 
 const source = readFileSync(new URL('../src/iosWidgetCloud.js', import.meta.url), 'utf8');
@@ -32,10 +33,13 @@ function harness() {
     getAll: (...refs) => Promise.all(refs.map(ref => ref.get())),
     runTransaction: async operation => operation({
       getAll: db.getAll,
+      update: (ref, patch) => docs.set(ref.path, { ...docs.get(ref.path), ...patch }),
       set: (ref, value, { merge }) => docs.set(ref.path, { ...(merge ? docs.get(ref.path) : {}), ...value }),
     }),
   };
+  const jobs = [];
   const context = vm.createContext({
+    livePush: { validLiveRegistration, enqueueLiveCheck: (...args) => jobs.push(args) },
     Buffer, timingSafeEqual, createHash, guardAccountRequest, hasValidSessionTime,
     getFirestore: () => db, Timestamp: { fromMillis: stamp },
     getAuth: () => ({
@@ -50,6 +54,7 @@ function harness() {
     projection: { buildWidgetCycle: (schedule, lang) => ({ scheduleId: schedule.id, name: schedule.name, lang }) },
   });
   vm.runInContext(source.replace(/^import .*;\r?\n/gm, '').replace(/^export /gm, '')
+    .replace("await import('./liveClassPush.js')", 'livePush')
     .replace("await import('../lib/widgetCycle.mjs')", 'projection') + '\nglobalThis.handle = iosWidgetCloud;', context);
 
   async function request(options = {}, credential = token) {
@@ -67,7 +72,7 @@ function harness() {
   }
   const register = (credential = 'firebase-login', overrides = {}) =>
     request({ action: 'register', keyHash, ...overrides }, credential);
-  return { docs, user, device, register, request };
+  return { docs, user, device, register, request, jobs };
 }
 
 test('registration uses verified Firebase identity and a server-only digest tied to one device login', async () => {
@@ -128,4 +133,23 @@ test('old keys cannot read after a later login, expiry, revocation or account de
     invalidate(h);
     assert.equal((await h.request()).code, 403);
   }
+});
+
+test('ActivityKit registrations require the current session, validate tokens and enqueue no personal data', async () => {
+  const h = harness();
+  const live = { enabled: true, startToken: 'ab'.repeat(32), sandbox: false, inputToken: true, lang: 'uk',
+    is24Hour: true, zone: 'Europe/Kyiv', scheduleId: 'college' };
+  const send = patch => h.request({ action: 'live', live: { ...live, ...patch } });
+  assert.equal((await send()).code, 401);
+  await h.register();
+  for (const invalid of [{ zone: 'invalid' }, { startToken: 'x' }, { content: 'untrusted' },
+    { current: { token: 'invalid' } }, { scheduleId: 'bad/path' }]) assert.equal((await send(invalid)).code, 400);
+  assert.equal((await send()).code, 200);
+  assert.deepEqual(h.docs.get(sessionPath).live, live);
+  assert.deepEqual(h.jobs, [['alex', deviceId]]);
+  assert.equal((await h.request({ action: 'live', live: { enabled: false } })).code, 200);
+  assert.equal(h.docs.get(sessionPath).live.startToken, undefined);
+  h.device.status = 'revoked';
+  assert.equal((await send()).code, 403);
+  assert.equal(h.jobs.length, 1);
 });
