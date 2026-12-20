@@ -76,6 +76,20 @@ const APP_ICON_PACKS = [
     ],
   },
   {
+    id: 'microworlds',
+    premium: true,
+    icons: [
+      { id: 'carpathians', nativeName: 'Carpathians', hasBackgroundImage: true, hasDistinctDark: true, previewColor: '#18B697' },
+      { id: 'dunes', nativeName: 'Dunes', hasBackgroundImage: true, hasDistinctDark: true, previewColor: '#F78438' },
+      { id: 'tide', nativeName: 'Tide', hasBackgroundImage: true, hasDistinctDark: true, previewColor: '#1E9BEE' },
+      { id: 'fuji', nativeName: 'Fuji', hasBackgroundImage: true, hasDistinctDark: true, previewColor: '#EE578D' },
+      { id: 'lights', nativeName: 'Lights', hasBackgroundImage: true, hasDistinctDark: true, previewColor: '#4ACAD5' },
+      { id: 'metropolis', nativeName: 'Metropolis', hasBackgroundImage: true, hasDistinctDark: true, previewColor: '#B65AEA' },
+      { id: 'flight', nativeName: 'Flight', hasBackgroundImage: true, hasDistinctDark: true, previewColor: '#FFAC46' },
+      { id: 'jungle', nativeName: 'Jungle', hasBackgroundImage: true, hasDistinctDark: true, previewColor: '#79BF38' },
+    ],
+  },
+  {
     id: 'winter',
     theme: 'winter',
     icons: [

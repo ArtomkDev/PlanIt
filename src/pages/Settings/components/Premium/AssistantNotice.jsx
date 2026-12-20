@@ -18,6 +18,7 @@ function Delivery({ uid, schedule, schedules, lang, enabled, onPending }) {
     return () => listener.remove();
   }, [pending, enabled]);
   const count = (session?.drafts ? 1 + session.reviews.length : 0)
+    + (session?.chats?.reduce((total, chat) => total + (chat.drafts ? 1 + chat.reviews.length : 0), 0) || 0)
     + (session?.queue.filter(item => item.error && !item.retryAt).length || 0);
   useEffect(() => {
     if (!count) return;

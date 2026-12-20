@@ -7,6 +7,128 @@ const babel = require('@babel/core');
 const { getStateFromPath, getPathFromState } = require('@react-navigation/core');
 const hosting = require('../firebase.json').hosting;
 const { WEBSITE_URL, WEB_APP_URL } = require('../src/config/website.cjs');
+const { checkReleaseBilling, checkDeployedBilling, checkWebAI } = require('../scripts/check-web.cjs');
+const paymentPage = require('../scripts/payment-page.cjs');
+
+test('the payment page only initializes Paddle for a single transaction from a payment link', async () => {
+  const token = 'live_' + 'a'.repeat(27);
+  for (const invalid of [undefined, 'test_' + 'b'.repeat(27), 'pdl_live_apikey_invalid', token + '"']) {
+    assert.throws(() => paymentPage(invalid), /public Paddle Live/);
+  }
+  const html = paymentPage(token);
+  assert.ok(html.includes('data-token="' + token + '"'));
+  assert.ok(html.includes('href="/settings/orbit"'));
+  assert.ok(!html.includes('{{'));
+  const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
+  const hash = createHash('sha256').update(script).digest('base64');
+  const headers = hosting.headers.find(rule => rule.regex && new RegExp(rule.regex).test('/pay.html')).headers;
+  for (const path of ['/pay', '/pay/']) {
+    assert.equal(hosting.rewrites.find(rule => new RegExp(rule.regex).test(path))?.destination, '/pay.html');
+    assert.equal(hosting.headers.find(rule => rule.regex && new RegExp(rule.regex).test(path)).headers, headers);
+  }
+  assert.equal(hosting.rewrites.some(rule => new RegExp(rule.regex).test('/payment')), false);
+  assert.ok(headers.some(h => h.key === 'Cache-Control' && h.value === 'no-store'));
+  assert.ok(headers.some(h => h.key === 'Content-Security-Policy'
+    && h.value.includes(`script-src 'sha256-${hash}' https://cdn.paddle.com/paddle/v2/paddle.js;`)));
+  const valid = '_ptxn=txn_' + 'a'.repeat(26);
+  for (const search of ['', '?_ptxn=wrong', '?' + valid + '&' + valid, '?' + valid]) {
+    const message = { dataset: { uk: 'uk' } };
+    const main = { dataset: { token }, querySelector: () => message, querySelectorAll: () => [message] };
+    const scripts = [];
+    const document = {
+      documentElement: {}, querySelector: () => main, createElement: () => ({}),
+      getElementById: id => ({ textContent: id }), head: { append: item => scripts.push(item) },
+    };
+    const calls = [];
+    const window = { Paddle: { Initialize: options => calls.push(options) } };
+    vm.runInNewContext(script, { document, navigator: { language: 'uk-UA' }, location: { search }, URLSearchParams, window });
+    assert.equal(document.documentElement.lang, 'uk');
+    if (search !== '?' + valid) {
+      assert.equal(message.textContent, 'uk');
+      assert.equal(scripts.length, 0);
+      continue;
+    }
+    assert.equal(scripts.length, 1);
+    assert.equal(scripts[0].src, 'https://cdn.paddle.com/paddle/v2/paddle.js');
+    assert.equal(message.textContent, 'loading');
+    await scripts[0].onload();
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].token, token);
+    calls[0].eventCallback({ name: 'checkout.error' });
+    assert.equal(message.textContent, 'error');
+    calls[0].eventCallback({ name: 'checkout.closed' });
+    assert.equal(message.hidden, true);
+  }
+});
+
+test('web release checks both Orbit AI features and keeps development App Check separate', () => {
+  const env = { EXPO_PUBLIC_SCHEDULE_RECOGNITION: 'web', EXPO_PUBLIC_TASK_ASSISTANT: 'web' };
+  const validate = changes => checkWebAI({ ...env, ...changes }, 'dev-key');
+  validate({ EXPO_PUBLIC_RECOGNITION_RECAPTCHA_KEY: 'live-key' });
+  validate({ EXPO_PUBLIC_SCHEDULE_RECOGNITION: 'local', EXPO_PUBLIC_TASK_ASSISTANT: 'false' });
+  assert.throws(() => validate({ EXPO_PUBLIC_TASK_ASSISTANT: undefined }), /EXPO_PUBLIC_TASK_ASSISTANT/);
+  assert.throws(() => validate({ EXPO_PUBLIC_SCHEDULE_RECOGNITION: '' }), /EXPO_PUBLIC_SCHEDULE_RECOGNITION/);
+  assert.throws(() => validate({ EXPO_PUBLIC_TASK_ASSISTANT: 'false' }), /App Check/);
+  assert.throws(() => validate({ EXPO_PUBLIC_SCHEDULE_RECOGNITION: 'local' }), /App Check/);
+  assert.throws(() => validate({ EXPO_PUBLIC_RECOGNITION_RECAPTCHA_KEY: ' dev-key ' }), /different App Check/);
+});
+
+test('web release rejects the Orbit simulator, development SDK key and non-public credentials', () => {
+  const developmentKey = 'pdl_development123';
+  const release = { EXPO_PUBLIC_REVENUECAT_WEB_KEY: 'pdl_production123' };
+  checkReleaseBilling(release, developmentKey);
+  assert.throws(() => checkReleaseBilling({ ...release, EXPO_PUBLIC_PREMIUM_SANDBOX: 'true' }), /simulator/);
+  for (const key of [developmentKey, 'pdl_sb_development123', 'pdl_live_apikey_invalid', 'sk_private']) {
+    assert.throws(() => checkReleaseBilling({ EXPO_PUBLIC_REVENUECAT_WEB_KEY: key }, developmentKey), /RevenueCat/);
+  }
+});
+
+test('web publication requires matching live prices, trial, verification and webhook in production', async () => {
+  const key = 'pdl_production123';
+  const services = ['getAccountPublicId', 'premiumAccess', 'premiumWebhook', 'reconcilePremium', 'finishRefundedOrbit'].map(id => ({
+    id, region: 'europe-west1', project: 'planit-hub',
+    environmentVariables: {
+      PLANIT_WEB_BILLING_ENABLED: 'true', PLANIT_PREMIUM_TRIAL_ENABLED: 'true', PLANIT_TRIAL_WEB_ONLY: 'true',
+      PLANIT_PADDLE_PRICE_IDS: 'pri_01hv8y5ehszzq0yv20ttx3166y', PLANIT_ORBIT_REFUND_NOTIFICATIONS: 'true',
+      PLANIT_ORBIT_AUTO_REFUNDS: 'true', PLANIT_ORBIT_CANCEL_REFUNDED: 'true',
+    },
+    secretEnvironmentVariables: id === 'finishRefundedOrbit' ? [
+      { key: 'PADDLE_PORTAL_KEY' }, { key: 'PADDLE_REFUND_KEY' }, { key: 'PADDLE_CANCEL_KEY' },
+    ] : id === 'getAccountPublicId' ? [] : [
+      { key: 'REVENUECAT_API_KEY' }, ...(id === 'premiumWebhook' ? [{ key: 'REVENUECAT_WEBHOOK' }] : []),
+      ...(['premiumAccess', 'reconcilePremium'].includes(id) ? [{ key: 'PADDLE_PORTAL_KEY' }] : []),
+      ...(id === 'reconcilePremium' ? [{ key: 'SMTP_APP_PASSWORD' }, { key: 'PADDLE_REFUND_KEY' }] : []),
+    ],
+  }));
+  await checkDeployedBilling(services, key);
+  await assert.rejects(checkDeployedBilling(services), /EXPO_PUBLIC_REVENUECAT_WEB_KEY/);
+  await assert.rejects(checkDeployedBilling(services.slice(0, 3), key), /reconcilePremium/);
+  for (const [index, patch, message] of [
+    [0, { project: 'planitflow-dev' }, /getAccountPublicId/],
+    [4, { secretEnvironmentVariables: services[4].secretEnvironmentVariables.slice(0, -1) }, /cancellation key/],
+    [2, { environmentVariables: { PLANIT_ORBIT_CANCEL_REFUNDED: 'false' } }, /refund cancellation/],
+    [2, { secretEnvironmentVariables: [...services[2].secretEnvironmentVariables, { key: 'PADDLE_CANCEL_KEY' }] }, /cancellation key/],
+    [1, { secretEnvironmentVariables: [] }, /API key/],
+    [1, { secretEnvironmentVariables: [{ key: 'REVENUECAT_API_KEY' }] }, /Paddle portal key/],
+    [1, { environmentVariables: { PLANIT_ORBIT_AUTO_REFUNDS: 'false' } }, /automatic Orbit refunds/],
+    [1, { secretEnvironmentVariables: services[3].secretEnvironmentVariables }, /refund key/],
+    [3, { secretEnvironmentVariables: services[3].secretEnvironmentVariables.slice(0, -1) }, /refund key/],
+    [3, { environmentVariables: { PLANIT_ORBIT_REFUND_NOTIFICATIONS: 'false' } }, /refund notifications/],
+    [3, { secretEnvironmentVariables: [{ key: 'REVENUECAT_API_KEY' }, { key: 'PADDLE_PORTAL_KEY' }] }, /refund notifications/],
+    [2, { secretEnvironmentVariables: [{ key: 'REVENUECAT_API_KEY' }] }, /webhook secret/],
+    [0, { environmentVariables: { PLANIT_PREMIUM_TRIAL_ENABLED: 'false' } }, /trials/],
+    [1, { environmentVariables: { PLANIT_WEB_BILLING_ENABLED: 'false' } }, /sales/],
+    [0, { environmentVariables: { PLANIT_TRIAL_WEB_ONLY: 'false' } }, /web-only/],
+    [1, { environmentVariables: { PLANIT_BILLING_ENABLED: 'true' } }, /web-only/],
+    [2, { environmentVariables: { PLANIT_PREMIUM_SANDBOX: 'true' } }, /live Paddle/],
+    [3, { environmentVariables: { PLANIT_PADDLE_PRICE_IDS: 'pri_01hv8y5ehszzq0yv20ttx3166z' } }, /same current/],
+  ]) {
+    const changed = structuredClone(services);
+    if (patch.environmentVariables) Object.assign(changed[index].environmentVariables, patch.environmentVariables);
+    else Object.assign(changed[index], patch);
+    await assert.rejects(checkDeployedBilling(changed, key), message);
+  }
+});
 
 const compiled = babel.transformFileSync(require.resolve('../src/navigation/mainLayoutLinking.web.js'), {
   plugins: ['@babel/plugin-transform-modules-commonjs'],
@@ -39,6 +161,9 @@ test('application URLs use short public paths and restore the requested screen',
     '/settings/files': ['SettingsTab', 'FileLibrary'],
     '/settings/general': ['SettingsTab', 'General'],
     '/settings/keyboard': ['SettingsTab', 'KeyboardShortcuts'],
+    '/settings/orbit': ['SettingsTab', 'Premium'],
+    '/settings/orbit/planner': ['SettingsTab', 'WeeklyPlanner'],
+    '/settings/orbit/assistant': ['SettingsTab', 'TaskAssistant'],
     '/settings/schedule/web-test': ['SettingsTab', 'ScheduleEditorScreen'],
     '/settings/legal/privacy': ['SettingsTab', 'LegalDocument'],
   };
@@ -46,6 +171,15 @@ test('application URLs use short public paths and restore the requested screen',
     const state = getStateFromPath(path, navigationConfig);
     assert.deepEqual(focusedRoutes(state).map(route => route.name), ['MainLayout', 'Tabs', ...screens], path);
     assert.equal(getPathFromState(state, navigationConfig), path);
+  }
+  for (const suffix of ['', '/planner', '/assistant']) {
+    const legacy = getStateFromPath('/settings/premium' + suffix, navigationConfig);
+    assert.equal(getPathFromState(legacy, navigationConfig), '/settings/orbit' + suffix);
+  }
+  for (const path of ['/orbit', '/premium', '/settings/premium']) {
+    const rule = hosting.redirects.find(item => new RegExp(item.regex).test(path));
+    assert.equal(rule.destination, '/settings/orbit');
+    assert.equal(rule.type, 302);
   }
   const editor = focusedRoutes(getStateFromPath('/settings/schedule/web-test', navigationConfig)).at(-1);
   assert.equal(editor.params.scheduleId, 'web-test');
@@ -162,17 +296,35 @@ test('Hosting restricts app scripts and prevents caching account and sharing lin
   }
 });
 
-test('native app links use the same application origin as public web shares', () => {
-  const code = babel.transformFileSync(require.resolve('../app.config.js'), {
-    plugins: ['@babel/plugin-transform-modules-commonjs'],
-  }).code;
-  const Module = require('node:module');
+function appConfig(env = process.env) {
   const filename = require.resolve('../app.config.js');
-  const mod = new Module(filename, module);
-  mod.filename = filename;
-  mod.paths = Module._nodeModulePaths(require('node:path').dirname(filename));
-  mod._compile(code, filename);
-  const config = mod.exports.default.expo;
+  const { code } = babel.transformFileSync(filename, {
+    configFile: false, babelrc: false, plugins: ['@babel/plugin-transform-modules-commonjs'],
+  });
+  const load = vm.compileFunction(code, ['exports', 'require', '__dirname', 'process'], { filename });
+  const result = {};
+  load(result, require('node:module').createRequire(filename), require('node:path').dirname(filename), { env });
+  return result.default.expo;
+}
+
+test('web development requires matching Dev Firebase, Auth and Storage', () => {
+  const dev = {
+    NODE_ENV: 'development', PLANIT_BUILD_PLATFORM: 'web',
+    EXPO_PUBLIC_FIREBASE_PROJECT_ID: 'planitflow-dev',
+    EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN: 'planitflow-dev.firebaseapp.com',
+    EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET: 'planitflow-dev.firebasestorage.app',
+  };
+  assert.doesNotThrow(() => appConfig(dev));
+  for (const [key, value] of [
+    ['PROJECT_ID', 'planit-hub'], ['PROJECT_ID', 'other'],
+    ['AUTH_DOMAIN', new URL(WEB_APP_URL).host], ['STORAGE_BUCKET', 'planit-hub.firebasestorage.app'],
+  ]) {
+    assert.throws(() => appConfig({ ...dev, ['EXPO_PUBLIC_FIREBASE_' + key]: value }), /Firebase project/);
+  }
+});
+
+test('native app links use the same application origin as public web shares', () => {
+  const config = appConfig();
   const shareFilter = config.android.intentFilters.find(filter => filter.data.some(item => item.pathPrefix === '/share'));
   const host = new URL(WEB_APP_URL).hostname;
   assert.deepEqual(shareFilter.data, [{ scheme: 'https', host, pathPrefix: '/share' }]);

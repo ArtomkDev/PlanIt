@@ -160,6 +160,7 @@ private struct AgendaView: View {
             HStack(spacing: 4) {
                 dayButton(-1, from: day, id: id)
                 Text(entry.dayLabel)
+                    .invalidatableContent()
                     .font(.subheadline.weight(.semibold))
                     .frame(width: labelWidth)
                     .layoutPriority(1)

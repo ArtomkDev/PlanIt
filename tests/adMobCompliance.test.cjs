@@ -204,6 +204,7 @@ const loadAdService = ({
   consentError = null,
   fallbackConsentInfo = null,
   isExpoGo = false,
+  missingModule = null,
 } = {}) => {
   const calls = [];
   let adsModuleLoads = 0;
@@ -258,6 +259,7 @@ const loadAdService = ({
     if (request === 'react-native') return {
       Platform: { OS: platform },
       Settings: { set: values => calls.push(['setSettings', values]) },
+      TurboModuleRegistry: { get: name => name === missingModule ? null : {} },
     };
     if (request === 'expo') return expoModule;
     if (request === 'react-native-google-mobile-ads') {
@@ -515,7 +517,7 @@ test('iPhone guests can report an ad even when Google does not require a privacy
       } },
     }),
     'phosphor-react-native': () => ({}),
-    '../../components/ui/BrandIcons': () => ({}),
+    './components/Premium/OrbitMotion': () => 'OrbitMenuIcon',
     '../../components/ui/AccountAvatar': () => ({ CurrentAccountIcon: 'CurrentAccountIcon' }),
     '../../components/ui/AppSwitch': () => 'AppSwitch',
     '../../context/TimeFormatContext': () => ({ useTimeFormat: () => ({ time: value => value }) }),
@@ -826,6 +828,21 @@ test('does not evaluate the unavailable Mobile Ads native module in Expo Go', as
   assert.equal(state.canRequestAds, false);
   assert.equal(state.initialized, false);
 });
+
+for (const platform of ['ios', 'android']) {
+  for (const missingModule of ['RNGoogleMobileAdsModule', 'RNGoogleMobileAdsConsentModule']) {
+    test(`skips the ads SDK when the ${platform} binary lacks ${missingModule}`, async () => {
+      const { calls, getAdsModuleLoads, service } = loadAdService({
+        platform, missingModule, consentInfo: { canRequestAds: true, privacyOptionsRequirementStatus: 'REQUIRED' },
+      });
+      const disabled = { canRequestAds: false, initialized: false, privacyOptionsRequired: false };
+      assert.deepEqual(await service.initAds(), disabled);
+      assert.deepEqual(await service.showAdPrivacyOptions(), disabled);
+      assert.equal(getAdsModuleLoads(), 0);
+      assert.deepEqual(calls, []);
+    });
+  }
+}
 
 test('uses a valid previous-session UMP decision after a refresh error', async () => {
   const { calls, service } = loadAdService({

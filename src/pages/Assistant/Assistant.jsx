@@ -76,6 +76,7 @@ function ChatLayout({ title, scope, scopeSummary, children, composer, menu, mete
   const compact = height > 0 && height < 360;
   const hideHeader = height > 0 && height < 190 && !!composer;
   const gap = compact ? SPACE.xs : ios ? SPACE.sm : SPACE.md;
+  const headerTop = insets.top + gap;
   const headerSpace = hideHeader ? 0 : header.height + gap;
   const top = insets.top + headerSpace;
   const headerGlass = !hideHeader && header.width
@@ -116,6 +117,7 @@ function ChatLayout({ title, scope, scopeSummary, children, composer, menu, mete
       </Backdrop>
       {top > 0 && <EdgeGradientScrim edge="top" color={colors.backgroundColor} iosOnly={false}
         headerGlass={ios && global?.blur !== false && global?.liquidGlass !== false ? headerGlass : null}
+        headerTop={hideHeader ? undefined : headerTop}
         height={top} barHeight={top} intensity="header" blurOpacity={edges?.top} style={ios && styles.iosEdge} />}
       {ios && bottom > 0 && <EdgeGradientScrim edge="bottom" color={colors.backgroundColor}
         navigation={{
@@ -126,7 +128,7 @@ function ChatLayout({ title, scope, scopeSummary, children, composer, menu, mete
           } : { accessory: true, height: accessoryHeight }),
         }}
         height={bottom} barHeight={bottom} intensity="subtle" blurOpacity={edges?.bottom} style={styles.iosEdge} />}
-      {!hideHeader && <View style={[getSettingsColumnStyle(), styles.bar, !ios && styles.inset, styles.header, { top: insets.top + gap }]}
+      {!hideHeader && <View style={[getSettingsColumnStyle(), styles.bar, !ios && styles.inset, styles.header, { top: headerTop }]}
         onLayout={event => setHeader(event.nativeEvent.layout)}>
         <ChatMaterial {...material} />
         <View style={styles.headerRow}>

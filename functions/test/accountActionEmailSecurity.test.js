@@ -4,7 +4,8 @@ import fs from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
 import * as accountEmailConfig from '../src/accountEmailConfig.js';
-import { accountRef, getOrCreateAccountAccess, ownerRef } from '../src/accountAccess.js';
+import { accountRef, deliverOrbitWelcome, getOrCreateAccountAccess, ownerRef } from '../src/accountAccess.js';
+import * as refunds from '../src/orbitRefunds.js';
 import * as premium from '../src/premium.js';
 import { handleOwnerAccess, isOwnerSignIn, ownerStage } from '../src/ownerAccess.js';
 import ownerApps from '../src/ownerApps.cjs';
@@ -94,7 +95,7 @@ const loadHandlers = ({
     createHash,
     getClientIp,
     guardAccountRequest,
-    ...premium, syncSubscription, accountRef, getOrCreateAccountAccess, ownerRef, isOwnerSignIn, ownerStage,
+    ...premium, ...refunds, syncSubscription, accountRef, deliverOrbitWelcome, getOrCreateAccountAccess, ownerRef, isOwnerSignIn, ownerStage,
     handleOwnerAccess: (request, response, options) => handleOwnerAccess(request, response, {
       ...options, apps: ownerApps['planit-hub'],
       verifyApp: async token => ({ appId: ownerApps['planit-hub'].web, alreadyConsumed: token !== 'fresh' }),
@@ -123,7 +124,14 @@ const loadHandlers = ({
             .map(([ref, record]) => ({ ref, data: () => ({ [reference.field]: record[reference.field] }) })),
         } : { exists: limits.has(reference.key || reference), data: () => limits.get(reference.key || reference) },
         create: (reference, value) => limits.set(reference.key, value),
-        update: (reference, value) => Object.assign(limits.get(reference.key), value),
+        update: (reference, value) => {
+          const record = limits.get(reference.key);
+          for (const [field, entry] of Object.entries(value)) {
+            const [key, subkey] = field.split('.');
+            if (subkey) (record[key] ??= {})[subkey] = entry;
+            else record[key] = entry;
+          }
+        },
         set: (reference, value) => limits.set(reference.key || reference, value),
       }),
     }),
@@ -131,6 +139,7 @@ const loadHandlers = ({
     defineString: () => ({ value: () => '' }),
     onRequest: (_options, handler) => handler,
     onSchedule: (_options, handler) => handler,
+    onDocumentUpdated: (_options, handler) => handler,
     createRemoteJWKSet: () => ({}),
     nodemailer: {
       createTransport: () => ({
@@ -145,7 +154,7 @@ const loadHandlers = ({
     .replace(/^import[\s\S]*?from ['"][^'"]+['"];\r?\n/gm, '')
     .replace(/^export \{.*\} from .*;$/gm, '')
     .replace(/^export /gm, '');
-  vm.runInContext(executable + '\nglobalThis.handlers = { liveSchedules, sendAddPasswordEmail, sendPasswordResetEmail, sendAccountVerificationEmail, sendEmailChangeEmail, revokeAccountSessions, getAccountPublicId, manageAccountAccess, premiumAccess };', context);
+  vm.runInContext(executable + '\nglobalThis.handlers = { liveSchedules, sendAddPasswordEmail, sendPasswordResetEmail, sendAccountVerificationEmail, sendEmailChangeEmail, revokeAccountSessions, getAccountPublicId, manageAccountAccess, premiumAccess, premiumWebhook };', context);
 
   const invoke = async (name, {
     body = name === 'revokeAccountSessions' ? undefined : { email: defaultUser.email, locale: 'uk' },
@@ -160,6 +169,7 @@ const loadHandlers = ({
       status: (status) => { result.status = status; return response; },
       json: (body) => { result.body = JSON.parse(JSON.stringify(body)); },
       send: () => {},
+      end: () => {},
     };
     await context.handlers[name]({
       method, body, ip, rawBody: Buffer.from(JSON.stringify(body) ?? ''),
@@ -171,6 +181,17 @@ const loadHandlers = ({
 
   return { invoke, mail, generatedLinks, lookups, limits, revoked, tokenChecks, serverTime: now, advanceTime: (ms) => { now += ms; } };
 };
+
+test('RevenueCat delivery tests require authorization and never reconcile a receipt before launch', async () => {
+  const { invoke, limits } = loadHandlers({ billingEnv: { PLANIT_REVENUECAT_WEBHOOK_TEST: 'true' } });
+  const body = { event: { type: 'TEST', app_user_id: 'abcdabcd-1234-1234-1234-abcdabcdabcd' } };
+  const authorization = 'Bearer abcdefghijklmnop';
+  assert.equal((await loadHandlers().invoke('premiumWebhook', { body, authorization })).status, 503);
+  assert.equal((await invoke('premiumWebhook', { body })).status, 403);
+  assert.equal((await invoke('premiumWebhook', { body, authorization })).status, 200);
+  assert.equal((await invoke('premiumWebhook', { authorization, body: { event: { type: 'INITIAL_PURCHASE' } } })).status, 503);
+  assert.equal(limits.size, 0);
+});
 
 test('live schedule reads, follows and moderation use only verified, unrevoked token identities', async () => {
   const claims = { email_verified: true, name: 'Reader', picture: 'https://example.com/reader.jpg' };
@@ -653,6 +674,37 @@ test('account settings only expose the enrollment state to the mapped owner and 
   assert.deepEqual(await read(), expected);
 });
 
+test('a web-only trial can only be started in the production web channel and stays on the account', async t => {
+  const previous = process.env.PLANIT_PREMIUM_TRIAL_ENABLED;
+  process.env.PLANIT_PREMIUM_TRIAL_ENABLED = 'true';
+  t.after(() => {
+    if (previous === undefined) delete process.env.PLANIT_PREMIUM_TRIAL_ENABLED;
+    else process.env.PLANIT_PREMIUM_TRIAL_ENABLED = previous;
+  });
+  const billingEnv = { PLANIT_PREMIUM_TRIAL_ENABLED: 'true', PLANIT_TRIAL_WEB_ONLY: 'true' };
+  const { invoke } = loadHandlers({ billingEnv, tokenClaims: { email_verified: true } });
+  const auth = { authorization: 'Bearer valid-token' };
+  const trial = headers => invoke('premiumAccess', { ...auth, headers, body: { action: 'trial' } });
+  const account = headers => invoke('getAccountPublicId', { ...auth, headers, body: {} });
+  for (const headers of [{}, { origin: 'https://planitflow-dev.firebaseapp.com' }]) {
+    assert.equal((await account(headers)).body.trialAvailable, undefined);
+    assert.equal((await trial(headers)).status, 409);
+  }
+  const web = { origin: 'https://app.planitflow.com' };
+  assert.equal((await account(web)).body.trialAvailable, true);
+  assert.equal((await trial(web)).status, 200);
+  assert.equal((await trial(web)).status, 409);
+  assert.ok((await account({})).body.trialUntil > Date.now());
+  const id = (await account({})).body.orbitWelcomeId;
+  const reserve = { action: 'reserveOrbitWelcome', id };
+  assert.equal((await invoke('premiumAccess', { body: reserve })).status, 401);
+  assert.equal((await invoke('premiumAccess', { ...auth, body: { ...reserve, uid: 'other' } })).status, 400);
+  const { receipt } = (await invoke('premiumAccess', { ...auth, body: reserve })).body;
+  assert.ok(receipt);
+  assert.equal((await invoke('premiumAccess', { ...auth, body: { action: 'confirmOrbitWelcome', id: receipt } })).status, 200);
+  assert.equal((await account({})).body.orbitWelcomeId, undefined);
+});
+
 test('web-only billing authenticates the owner and refuses client identities, prices, and mobile checkout', async () => {
   const price = 'pri_01hv8y5ehszzq0yv20ttx3166y';
   const billingEnv = { PLANIT_WEB_BILLING_ENABLED: 'true', PLANIT_PADDLE_PRICE_IDS: price };
@@ -723,5 +775,24 @@ test('a disabled mobile store never creates a subscription or accepts another st
     assert.equal((await call({ action: 'prepare' })).body.storeProducts.app_store, enabled ? 'monthly' : null);
     assert.equal((await call({ action: 'checkoutNative', id: 'play_store' })).status, 503);
     if (!enabled) assert.equal((await call({ action: 'checkoutNative', id: 'app_store' })).status, 503);
+  }
+});
+
+test('refund routes require a verified session, PlanIt web origin, live billing and a closed request schema', async () => {
+  const billingEnv = { PLANIT_PADDLE_PRICE_IDS: 'pri_' + 'b'.repeat(26) };
+  const auth = { authorization: 'Bearer valid-token', headers: { origin: 'https://app.planitflow.com' } };
+  const { invoke } = loadHandlers({ billingEnv, tokenClaims: { email_verified: true } });
+  const call = body => invoke('premiumAccess', { ...auth, body });
+  const preview = { action: 'refundPreview' };
+  const submit = { action: 'requestRefund', id: 'txn_' + 'a'.repeat(26), reason: 'expectations', renewal: 'off' };
+  assert.equal((await invoke('premiumAccess', { body: preview })).status, 401);
+  assert.equal((await invoke('premiumAccess', { authorization: auth.authorization, body: preview })).status, 503);
+  assert.equal((await loadHandlers({ billingEnv }).invoke('premiumAccess', { ...auth, body: submit })).status, 403);
+  assert.equal((await loadHandlers({ tokenClaims: { email_verified: true } }).invoke('premiumAccess', { ...auth, body: preview })).status, 503);
+  assert.equal((await call(preview)).status, 409);
+  assert.equal((await call(submit)).status, 409);
+  for (const body of [{ ...preview, uid: 'other' }, { ...submit, id: '../other' }, { ...submit, reason: '__proto__' },
+    { ...submit, reason: 'other', cost: 1 }, { action: 'cancelWeb' }, { action: 'cancelWeb', id: 'sub_unknown' }]) {
+    assert.equal((await call(body)).status, 400);
   }
 });

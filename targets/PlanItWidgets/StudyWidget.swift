@@ -29,7 +29,7 @@ private struct StudyEntry: TimelineEntry {
     let date: Date
     let block: WidgetSchedule.StudyBlock?
     var style: String?
-    var enabled = false
+    var emptyMessage: LocalizedStringKey?
     var locale = Locale.current
 }
 
@@ -41,26 +41,31 @@ private struct StudyProvider: TimelineProvider {
                                                   start: start * 1000, end: (start + 1800) * 1000))
     }
 
-    private func entries() -> [StudyEntry] {
+    private func entries(snapshot: Bool = false) -> [StudyEntry] {
         let now = Date()
         guard let root = WidgetSchedule.read(), WidgetCloud.cached(root, scope: root.cloudScope) != nil else {
             return [StudyEntry(date: now, block: nil)]
         }
-        let blocks = (root.study ?? []).filter { $0.endsAt > now }.prefix(24)
-        let dates = Set([now] + blocks.flatMap { [$0.startsAt, $0.endsAt] }.filter { $0 > now })
-        return dates.sorted().map { date in
-            StudyEntry(date: date, block: blocks.first { $0.endsAt > date }, style: root.widgetStyle,
-                       enabled: root.study != nil, locale: Locale(identifier: root.locale))
+        let empty: LocalizedStringKey = root.study == nil ? "weekly_planner.widget_empty" : "weekly_planner.nothing_to_export"
+        let locale = Locale(identifier: root.locale)
+        return root.studyTransitions(from: now, snapshot: snapshot).map {
+            StudyEntry(date: $0.date, block: $0.block, style: root.widgetStyle, emptyMessage: empty, locale: locale)
         }
     }
 
     func getSnapshot(in context: Context, completion: @escaping (StudyEntry) -> Void) {
-        completion(context.isPreview ? placeholder(in: context) : entries()[0])
+        completion(context.isPreview ? placeholder(in: context) : entries(snapshot: true)[0])
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<StudyEntry>) -> Void) {
         let values = entries()
-        completion(Timeline(entries: values, policy: values.count > 1 ? .atEnd : .never))
+        let policy: TimelineReloadPolicy
+        if values[0].emptyMessage == nil {
+            policy = .after(values[0].date.addingTimeInterval(21600))
+        } else {
+            policy = values.count > 1 ? .atEnd : .never
+        }
+        completion(Timeline(entries: values, policy: policy))
     }
 }
 
@@ -75,14 +80,14 @@ struct StudyWidget: Widget {
                     Text(block.startsAt, format: .dateTime.weekday().hour().minute())
                         .font(.subheadline).monospacedDigit()
                 } else {
-                    Text(LocalizedStringKey(entry.enabled ? "weekly_planner.nothing_to_export" : "weekly_planner.widget_empty"))
+                    Text(entry.emptyMessage ?? "widget.open_app")
                         .font(.subheadline)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             .environment(\.locale, entry.locale)
             .privacySensitive()
-            .widgetURL(URL(string: "planit://tasks"))
+            .widgetURL(URL(string: "planit://settings/premium/planner"))
             if #available(iOS 17.0, *) {
                 content.containerBackground(for: .widget) { WidgetSurface(style: entry.style) }
             } else {

@@ -148,6 +148,7 @@ function CompactSettings({ guest, onExitGuest }) {
                 <SettingsRow
                   key={`item-${sectionIndex}-${itemIndex}`}
                   icon={item.icon}
+                  iconColor={item.iconColor}
                   iconBgColor={item.iconBgColor}
                   label={item.label}
                   desc={item.desc}

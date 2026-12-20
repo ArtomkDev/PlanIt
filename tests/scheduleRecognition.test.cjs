@@ -940,6 +940,25 @@ test('a repeated selection reuses only a matching in-memory result, and a fresh 
   assert.equal(sent, 2);
 });
 
+test('web-only release flags enable both Orbit AI cards only on web with App Check', t => {
+  const previous = global.__DEV__;
+  global.__DEV__ = false;
+  t.after(() => { global.__DEV__ = previous; });
+  for (const [platform, key, enabled] of [['web', 'site', true], ['web', ' ', false], ['ios', 'site', false], ['android', 'site', false]]) {
+    const config = load('config/scheduleRecognition.js', {
+      'react-native': { Platform: { OS: platform } },
+      'expo/virtual/env': { env: {
+        EXPO_PUBLIC_FIREBASE_PROJECT_ID: 'planit-hub', EXPO_PUBLIC_RECOGNITION_RECAPTCHA_KEY: key,
+        EXPO_PUBLIC_SCHEDULE_RECOGNITION: 'web', EXPO_PUBLIC_TASK_ASSISTANT: 'web',
+      } },
+    });
+    assert.equal(config.taskAssistantEnabled, enabled);
+    assert.equal(config.cloudRecognitionEnabled, enabled);
+    assert.equal(config.showScheduleRecognition, enabled);
+    assert.equal(config.recognitionDebug, false);
+  }
+});
+
 test('local Dev enables AI without extra flags and honors explicit opt-outs', t => {
   const previous = global.__DEV__;
   global.__DEV__ = true;

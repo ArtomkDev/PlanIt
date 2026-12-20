@@ -1,7 +1,8 @@
 import React, { useId } from 'react';
 import Svg, { Circle, Defs, G, LinearGradient, Path, Stop } from 'react-native-svg';
+import tinycolor from 'tinycolor2';
 
-// Official brand marks. Brand guidelines forbid recoloring them, so every icon except
+// Third-party brand marks. Brand guidelines forbid recoloring them, so every icon except
 // Apple (black or white only) ignores the `color` its caller passes.
 // Glyph paths come from simple-icons (CC0); the trademarks belong to their owners.
 
@@ -82,14 +83,16 @@ function OrbitSymbol({ fill }) {
   </G>;
 }
 
-export function OrbitIcon({ size = 22 }) {
+export function OrbitIcon({ size = 22, color }) {
   const gradientId = `orbitBrandGradient-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
+  const highlight = color ? tinycolor.mix(tinycolor(color).spin(-10), '#fff', 8).toHexString() : '#9555FA';
+  const shade = color ? tinycolor.mix(tinycolor(color).spin(10), '#000', 4).toHexString() : '#339CFF';
   return <Svg width={size} height={size} viewBox="0 -7 120 120">
     <Defs>
       <LinearGradient id={gradientId} x1="-36" y1="-28" x2="36" y2="28" gradientUnits="userSpaceOnUse">
-        <Stop offset="0" stopColor="#9555FA" />
-        <Stop offset="0.5" stopColor="#655FFF" />
-        <Stop offset="1" stopColor="#339CFF" />
+        <Stop offset="0" stopColor={highlight} />
+        <Stop offset="0.5" stopColor={color || '#655FFF'} />
+        <Stop offset="1" stopColor={shade} />
       </LinearGradient>
     </Defs>
     <OrbitSymbol fill={`url(#${gradientId})`} />

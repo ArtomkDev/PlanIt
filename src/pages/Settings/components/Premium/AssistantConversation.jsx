@@ -1,13 +1,14 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
-import { ArrowClockwise, CalendarBlank, CalendarCheck, Check, CheckSquare, Copy, WarningCircle } from 'phosphor-react-native';
+import { ArrowClockwise, CalendarBlank, CalendarCheck, ChatCircle, Check, CheckSquare, Copy, Plus, WarningCircle } from 'phosphor-react-native';
 import AppButton from '../../../../components/ui/AppButton';
 import IconButton from '../../../../components/ui/IconButton';
+import SettingsGroup from '../../../../components/ui/SettingsKit/SettingsGroup';
 import SettingsRow from '../../../../components/ui/SettingsKit/SettingsRow';
 import { RADIUS, SPACE, TYPE } from '../../../../config/uiTokens';
 import { useTimeFormat } from '../../../../context/TimeFormatContext';
-import { loadAssistantPage } from '../../../../services/taskAssistantStorage';
+import { chatTitle, loadAssistantPage } from '../../../../services/taskAssistantStorage';
 import { getLocale, t } from '../../../../utils/i18n';
 import { normalizeScheduleDate } from '../../../../utils/scheduleTime';
 import { isClassChange } from '../../../../utils/assistantClasses';
@@ -109,9 +110,55 @@ function SavedChanges({ result, themeColors, lang, onShowClass, onPlanWeek, onSh
   </View>;
 }
 
+export function AssistantHistory({ uid, scheduleId, session, lang, themeColors, onOpen }) {
+  const clock = useTimeFormat();
+  const [loading, setLoading] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const active = useRef(false);
+  useEffect(() => {
+    active.current = true;
+    return () => { active.current = false; };
+  }, []);
+  const copy = key => t('task_assistant.' + key, lang);
+  const open = async chat => {
+    if (!chat.storedTurns) return onOpen(chat);
+    setFailed(false);
+    setLoading(true);
+    try {
+      const turns = await loadAssistantPage(uid, scheduleId, 'closed', chat.chatId);
+      if (active.current) onOpen({ ...chat, turns, storedTurns: false });
+    } catch {
+      setFailed(true);
+      setLoading(false);
+    }
+  };
+  const chats = [session, ...session.chats].filter(chat => chatTitle(chat) || chat.turns.length || chat.archive)
+    .sort((a, b) => b.updatedAt - a.updatedAt);
+  return <View style={styles.details}>
+    <AppButton themeColors={themeColors} icon={Plus} label={copy('new_chat')} disabled={loading} onPress={() => onOpen()} />
+    <Text style={[TYPE.caption, { color: themeColors.textColor2 }]}>{copy('history_hint')}</Text>
+    {failed && <Text accessibilityRole="alert" style={[TYPE.caption, { color: themeColors.dangerColor }]}>
+      {copy('chat_failed')}
+    </Text>}
+    {!chats.length && <Text style={[TYPE.body, { color: themeColors.textColor }]}>{copy('no_chats')}</Text>}
+    {!!chats.length && <SettingsGroup themeColors={themeColors}>{chats.map(chat => {
+      const current = chat.chatId === session.chatId;
+      const queued = session.queue.find(item => (item.chatId ?? 'legacy') === chat.chatId);
+      const status = chat.drafts ? 'review_changes' : queued ? queued.error || 'queued'
+        : chat.text || chat.transcript || chat.stylePrompt || chat.attached.length ? 'chat_draft' : null;
+      const desc = [chat.updatedAt && clock.dateTime(chat.updatedAt, getLocale(lang)), status && copy(status)]
+        .filter(Boolean).join(' · ');
+      const label = chatTitle(chat)?.slice(0, 100) || copy('history');
+      return <SettingsRow key={chat.chatId} themeColors={themeColors} label={label} desc={desc}
+        icon={current ? Check : ChatCircle} accessibilityState={{ selected: current }}
+        accessibilityLabel={[label, desc].filter(Boolean).join(', ')} disabled={loading} onPress={() => open(chat)} />;
+    })}</SettingsGroup>}
+  </View>;
+}
+
 export default function AssistantConversation({
   uid, scheduleId, session, sending, reviewPosition, undoButton, lang, themeColors, scheduleNames, onRepeat, repeatLabel, validate,
-  agentState, visible, onShowClass, onShowTasks, onPlanWeek, onRetry, onReview, children,
+  agentState, visible, onShowClass, onShowTasks, onPlanWeek, onRetry, onReview, onReopen, children,
 }) {
   const [pages, setPages] = useState([]);
   const older = pages.at(-1)?.page === session.archive ? pages : [];
@@ -120,7 +167,7 @@ export default function AssistantConversation({
   const loadMore = async () => {
     setLoading('loading');
     try {
-      const turns = await loadAssistantPage(uid, scheduleId, next);
+      const turns = await loadAssistantPage(uid, scheduleId, next, session.chatId);
       setPages([{ page: next, turns }, ...older]);
       setLoading(null);
     } catch {
@@ -158,6 +205,9 @@ export default function AssistantConversation({
             ? visible && <AssistantMark size={32} themeColors={themeColors} state={markState} />
             : !!error && <WarningCircle size={19} weight="fill" color={themeColors.dangerColor} />}
           <View style={[styles.flex, styles.answer]}>
+            {!!turn.sourceId && <Text style={[TYPE.caption, { color: themeColors.textColor2 }]}>
+              {t(turn.files?.length ? 'task_assistant.chat_copy_no_files' : 'task_assistant.chat_copy', lang)}
+            </Text>}
             {turn.results?.map((result, index) => <View key={index}>
               <SavedChanges {...{ result, lang, themeColors, onShowClass, onShowTasks, onPlanWeek }} />
               {undoButton && result.firstCreatedId === session.batch[0].id && undoButton}
@@ -170,6 +220,9 @@ export default function AssistantConversation({
                 label={t('common.retry', lang)} onPress={() => onRetry(item.id)} />}
             {waiting && <AppButton themeColors={themeColors} variant="tinted" style={styles.toggle}
               label={t('task_assistant.review_changes', lang)} onPress={() => onReview(turn.id)} />}
+            {!!turn.reply && !active && !waiting && <AppButton themeColors={themeColors} variant="tinted" icon={Copy}
+              style={styles.toggle} label={t('task_assistant.reopen_reply', lang)} disabled={!onReopen}
+              onPress={() => onReopen(turn)} />}
             {active && <Text accessibilityLiveRegion="polite" style={[TYPE.body, { color: themeColors.textColor }]}>
               {t('task_assistant.ready', lang)}
             </Text>}

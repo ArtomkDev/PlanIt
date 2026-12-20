@@ -8,9 +8,11 @@ export const recognitionDevProject = process.env.EXPO_PUBLIC_FIREBASE_PROJECT_ID
 const localDev = typeof __DEV__ !== 'undefined' && __DEV__ && recognitionDevProject
   && (Platform.OS !== 'web' || ['localhost', '127.0.0.1', '[::1]'].includes(globalThis.location?.hostname));
 const canVerify = Platform.OS !== 'web' || !!recognitionSiteKey || localDev;
-const assistant = process.env.EXPO_PUBLIC_TASK_ASSISTANT;
-export const cloudRecognitionEnabled = canVerify && (flag === 'true' || (localDev && !flag));
-export const taskAssistantEnabled = canVerify && (assistant === 'true' || (localDev && !assistant));
+const cloudEnabled = mode => canVerify && (
+  mode === 'true' || (mode === 'web' && Platform.OS === 'web') || (localDev && !mode)
+);
+export const cloudRecognitionEnabled = cloudEnabled(flag);
+export const taskAssistantEnabled = cloudEnabled(process.env.EXPO_PUBLIC_TASK_ASSISTANT);
 export const recognitionDebug = localDev && (cloudRecognitionEnabled || taskAssistantEnabled);
 export const localRecognitionEnabled = development || cloudRecognitionEnabled || flag === 'local';
 export const showScheduleRecognition = cloudRecognitionEnabled || localRecognitionEnabled;

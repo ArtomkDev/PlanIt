@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <meta name="referrer" content="no-referrer">
+  <title>PlanIt Orbit</title>
+  <link rel="icon" href="/favicon.ico">
+  <style>
+    :root { color-scheme: light dark; font: 1rem/1.5 system-ui, sans-serif; }
+    body { margin: 0; min-height: 100svh; display: grid; place-items: center; background: #f2f4f7; color: #202332; }
+    main { max-width: 24rem; padding: 2rem; text-align: center; }
+    img { border-radius: 22%; }
+    h1 { font-size: 1.5rem; margin: .75rem 0; }
+    a { display: inline-block; margin-top: .5rem; padding: .75rem 1.25rem; border-radius: 1rem; background: #5145ce; color: white; font-weight: 600; text-decoration: none; }
+    a:focus-visible { outline: 3px solid #8179eb; outline-offset: 4px; }
+    @media (prefers-color-scheme: dark) { body { background: #121214; color: #f2f4f7; } }
+  </style>
+</head>
+<body>
+  <main data-token="{{token}}">
+    <img src="/apple-touch-icon.png" width="64" height="64" alt="">
+    <h1>PlanIt Orbit</h1>
+    <p role="status" data-uk="{{uk.web_payment_link}}">{{en.web_payment_link}}</p>
+    <a href="/settings/orbit" data-uk="{{uk.web_payment_return}}">{{en.web_payment_return}}</a>
+    <span hidden id="loading" data-uk="{{uk.web_payment_loading}}">{{en.web_payment_loading}}</span>
+    <span hidden id="error" data-uk="{{uk.web_error}}">{{en.web_error}}</span>
+  </main>
+  <script>
+    const main = document.querySelector('main');
+    if (navigator.language.toLowerCase().startsWith('uk')) {
+      document.documentElement.lang = 'uk';
+      for (const element of main.querySelectorAll('[data-uk]')) element.textContent = element.dataset.uk;
+    }
+    const message = main.querySelector('p');
+    const transactions = new URLSearchParams(location.search).getAll('_ptxn');
+    if (transactions.length === 1 && /^txn_[a-z0-9]{26}$/.test(transactions[0])) {
+      message.textContent = document.getElementById('loading').textContent;
+      const failed = () => { message.textContent = document.getElementById('error').textContent; };
+      const script = document.createElement('script');
+      script.src = 'https://cdn.paddle.com/paddle/v2/paddle.js';
+      script.onerror = failed;
+      script.onload = async () => {
+        try {
+          // Paddle.js opens the existing transaction from _ptxn on initialization.
+          await window.Paddle.Initialize({
+            token: main.dataset.token,
+            eventCallback(event) {
+              if (event.name === 'checkout.error') failed();
+              if (event.name === 'checkout.closed') message.hidden = true;
+            },
+          });
+        } catch {
+          failed();
+        }
+      };
+      document.head.append(script);
+    }
+  </script>
+</body>
+</html>

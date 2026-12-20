@@ -2,6 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { AndroidConfig, IOSConfig, withAndroidManifest, withFinalizedMod, withXcodeProject } = require('@expo/config-plugins');
 const withLibraryAlternateAppIcons = require('expo-alternate-app-icons/app.plugin').default;
+const { APP_ICONS } = require('../src/config/appIcons.cjs');
 
 const ALTERNATE_ICON_NAMES = 'ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES';
 const ALIAS_PREFIX = '.MainActivity';
@@ -15,15 +16,24 @@ const isLauncherFilter = filter => (
 // disabled, so the aliases only need the launcher entry; duplicates would offer PlanIt twice for one link.
 const withLauncherOnlyAliases = config => withAndroidManifest(config, (config) => {
   const application = AndroidConfig.Manifest.getMainApplicationOrThrow(config.modResults);
+  const launchers = new Set();
   for (const alias of application['activity-alias'] || []) {
     if (!alias.$['android:name']?.startsWith(ALIAS_PREFIX)) continue;
     alias['intent-filter'] = (alias['intent-filter'] || []).filter(isLauncherFilter);
     const icon = alias.$['android:icon'];
+    if (alias['intent-filter'].length && alias.$['android:targetActivity'] === '.MainActivity'
+      && alias.$['android:exported'] === 'true' && (icon || alias.$['android:name'] === '.MainActivityDefault')) {
+      launchers.add(alias.$['android:name']);
+    }
     if (icon?.startsWith('@mipmap/ic_launcher_')) {
       AndroidConfig.Manifest.addMetaDataItemToMainApplication(
         alias, 'planit.notificationIcon', icon.replace('ic_launcher_', 'ic_launcher_monochrome_'), 'resource',
       );
     }
+  }
+  for (const { nativeName } of APP_ICONS) {
+    const name = ALIAS_PREFIX + (nativeName ?? 'Default');
+    if (!launchers.has(name)) throw new Error(`Missing Android launcher alias ${name}`);
   }
   // Expo resolves its own events to the first matching receiver (its default has priority -1).
   const name = '.PlanItNotifications';
@@ -58,8 +68,15 @@ const withAppTargetIconNames = config => withXcodeProject(config, (config) => {
       appConfigurations.add(key);
     }
   }
+  if (!appConfigurations.size) throw new Error('Missing iOS app target for alternate icons');
   for (const [key, configuration] of Object.entries(project.pbxXCBuildConfigurationSection())) {
     if (appConfigurations.has(key)) {
+      const names = new Set(configuration.buildSettings[ALTERNATE_ICON_NAMES]);
+      for (const { nativeName } of APP_ICONS) {
+        if (nativeName && !names.has(nativeName)) {
+          throw new Error(`Missing iOS alternate icon ${nativeName} in ${configuration.name}`);
+        }
+      }
       configuration.buildSettings.ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = 'YES';
     } else {
       delete configuration?.buildSettings?.[ALTERNATE_ICON_NAMES];

@@ -128,8 +128,10 @@ export default function DeleteAccountScreen() {
     try {
       if (paddle) await manageWebSubscription(user.uid);
       else await Linking.openURL(subscriptionUrl);
-    } catch {
-      if (mountedRef.current) setErrorMsg(t(paddle ? 'premium.portal_error' : 'premium.store_error', lang));
+    } catch (error) {
+      const message = error.message === 'portal_blocked' ? 'premium.portal_blocked'
+        : paddle ? 'premium.portal_error' : 'premium.store_error';
+      if (mountedRef.current) setErrorMsg(t(message, lang));
     } finally {
       if (mountedRef.current) setOpeningPortal(false);
     }

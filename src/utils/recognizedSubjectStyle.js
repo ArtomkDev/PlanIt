@@ -9,6 +9,12 @@ const palettes = {
 };
 
 const subjects = [
+  [/баз[аи] даних|^бд$|databases?|\bsql\b/i, 'data', 'teal'],
+  [/мереж|network/i, 'network', 'blue'],
+  [/штучн.*інтелект|машинн.*навчан|^ші$|artificial intelligence|machine learning|^ai$/i, 'ai', 'violet'],
+  [/операційн.*систем|operating systems?/i, 'terminal', 'indigo'],
+  [/інформат|програмув|computer science|programming|coding/i, 'code', 'indigo'],
+  [/статист|statistics/i, 'graph', 'green'],
   [/науков|дослідж|research/i, 'micro', 'indigo'],
   [/вимірю|метролог|measurement|instrumentation/i, 'energy', 'blue'],
   [/підприємниц|стартап|startup|entrepreneur/i, 'idea', 'amber'],
@@ -16,7 +22,7 @@ const subjects = [
   [/автоматиз|автоматик|automation|computer[- ]aided/i, 'cpu', 'violet'],
   [/оптиміз|optimi[sz]ation/i, 'calc', 'teal'],
   [/геометр|geometry/i, 'angle', 'red'],
-  [/математ|алгебр|math|algebra|calculus|статист|statistics/i, 'math', 'red'],
+  [/математ|алгебр|math|algebra|calculus/i, 'math', 'red'],
   [/фізичн.*культур|фізкульт|фізичн.*вихован|спорт|physical education|sports|^pe$/i, 'gym', 'amber'],
   [/фізик|physics|астроном|astronomy/i, 'physics', 'indigo'],
   [/хім|chemistry/i, 'chemistry', 'teal'],
@@ -25,7 +31,7 @@ const subjects = [
   [/історі|history/i, 'history', 'amber'],
   [/літератур|читання|literature|reading/i, 'open_book', 'violet'],
   [/мов[аи]|англ|україн|німецьк|француз|english|language|german|french|spanish/i, 'lang', 'pink'],
-  [/інформат|програмув|computer|programming|coding|технологі/i, 'code', 'indigo'],
+  [/computer|технологі/i, 'code', 'indigo'],
   [/музик|music/i, 'music', 'pink'],
   [/мистец|малюван|образотвор|дизайн|\bart\b|design/i, 'art', 'violet'],
   [/економ|фінанс|economics|finance/i, 'money', 'green'],

@@ -566,13 +566,16 @@ test('the Dev simulator cannot submit store actions or run against another proje
   await dev.requestPremiumAccess('test', 'trial');
   await dev.requestPremiumAccess('test', 'claimPlan', 'test-id');
   await dev.requestPremiumAccess('test', 'devBuy');
+  await dev.requestPremiumAccess('test', 'reserveOrbitWelcome', 'welcome-id');
+  await dev.requestPremiumAccess('test', 'confirmOrbitWelcome', 'receipt');
   for (const action of ['prepare', 'sync']) {
     await assert.rejects(dev.requestPremiumAccess('test', action), /store_unavailable/);
   }
   await assert.rejects(service('planit-hub').requestPremiumAccess('test', 'devBuy'), /store_unavailable/);
   process.env.EXPO_PUBLIC_PREMIUM_SANDBOX = 'false';
   await assert.rejects(service('planitflow-dev').requestPremiumAccess('test', 'devReset'), /store_unavailable/);
-  assert.deepEqual(calls, [{ action: 'trial' }, { action: 'claimPlan', id: 'test-id' }, { action: 'devBuy' }]);
+  assert.deepEqual(calls, [{ action: 'trial' }, { action: 'claimPlan', id: 'test-id' }, { action: 'devBuy' },
+    { action: 'reserveOrbitWelcome', id: 'welcome-id' }, { action: 'confirmOrbitWelcome', id: 'receipt' }]);
 });
 
 test('native offers require the monthly package, the right account and server confirmation', async t => {
@@ -682,53 +685,91 @@ test('native offers require the monthly package, the right account and server co
   assert.equal(web.storeAvailable, false);
 });
 
-async function mountPremiumScreen(t, access, services = {}, platform = 'android', user = { uid: 'owner' }) {
+async function mountPremiumScreen(t, access, services = {}, platform = 'android', user = { uid: 'owner' }, flags = {}) {
   const calls = [];
   const navigation = { navigate: (...args) => calls.push(args), getParent: () => navigation };
   const retry = () => calls.push('refresh');
+  const reanimated = {
+    createAnimatedComponent: Component => ({ animatedProps, children }) =>
+      React.createElement(Component, animatedProps(), children),
+    useAnimatedProps: fn => fn,
+    useAnimatedRef: () => React.useRef(null),
+    useSharedValue: value => React.useRef({ value }).current,
+    useScrollOffset: () => flags.offset ?? { value: 0 },
+    useAnimatedReaction: (prepare, react) => { flags.updateFlight?.(prepare, react); },
+    withTiming: (to, options) => ({ to, ...options }),
+    withRepeat: (animation, repeat) => ({ ...animation, repeat }),
+    cancelAnimation: () => {},
+    Easing: { linear: x => x },
+  };
   const shared = {
+    'react-native-reanimated': reanimated,
+    '@react-navigation/native': { useIsFocused: () => true },
     'react-native': {
-      View: 'View', Text: 'Text', ScrollView: 'Scroll', Pressable: 'Pressable',
+      View: 'View', Text: 'Text', Image: 'Image', Pressable: 'Pressable',
+      Animated: {
+        View: 'Marker', ScrollView: 'Scroll', Value: class { setValue() {} interpolate() { return this; } },
+        event: (_, { listener }) => listener,
+      },
+      useWindowDimensions: () => ({ width: 390, height: 844 }),
       Platform: { OS: platform }, StyleSheet: { create: value => value },
       Linking: { openURL: async url => calls.push(url) },
-      AppState: { addEventListener: () => ({ remove() {} }) },
+      AppState: { currentState: 'active', addEventListener: () => ({ remove() {} }) },
     },
     'phosphor-react-native': { ArrowRight: 'Arrow', LockSimple: 'Lock', Check: 'Check' },
     'expo-linear-gradient': { LinearGradient: 'Gradient' },
-    '../../../../config/uiTokens': { TYPE: {}, RADIUS: {}, SPACE: { md: 12, xxl: 32 } },
-    '../../../../utils/i18n': { getLocale: () => 'uk-UA', t: (key, _, params) => params?.price || key },
+    '../../../../config/uiTokens': { TYPE: {}, RADIUS: {}, SPACE: { sm: 8, md: 12, lg: 16, xxl: 32 } },
+    '../../../../utils/i18n': flags.i18n ?? { getLocale: () => 'uk-UA', t: (key, _, params) => params?.price || key },
   };
-  const svg = { __esModule: true, default: 'Svg', G: 'G', Circle: 'Circle', Ellipse: 'Ellipse', Rect: 'Rect', Path: 'Path' };
-  const illustrations = load('pages/Settings/components/Premium/OrbitIllustrations.jsx', { 'react-native-svg': svg });
+  const svg = { __esModule: true, default: 'Svg', G: 'G', Circle: 'Circle', Ellipse: 'Ellipse', Rect: 'Rect',
+    Path: 'Path', Defs: 'Defs', LinearGradient: 'SvgGradient', Stop: 'Stop' };
+  const artwork = { ...shared, 'react-native-svg': svg };
+  artwork['./OrbitVectorMotion'] = load('pages/Settings/components/Premium/OrbitVectorMotion.jsx', artwork);
+  const illustrations = load('pages/Settings/components/Premium/OrbitIllustrations.jsx', artwork);
   const previews = load('pages/Settings/components/Premium/OrbitPreviews.jsx', {
     ...shared,
+    'react-native-svg': svg,
+    './OrbitBackdrops': load('pages/Settings/components/Premium/OrbitBackdrops.jsx', { 'react-native-svg': svg, './OrbitIllustrations': illustrations }),
     './OrbitIllustrations': illustrations,
     '../../../../components/ClassPicture': { __esModule: true, default: 'ClassPicture', ClassPictureBackground: 'PictureBackground' },
     '../../../../components/ui/SelectionButton': 'Selection',
+    '../../../../config/appIconPreviews': { getPreviewSource: id => id },
     '../../../../config/classPictures': load('config/classPictures.js', {}),
     '../../../../config/themes': load('config/themes.js', {}),
   });
   const showcase = load('pages/Settings/components/Premium/OrbitShowcase.jsx', {
     ...shared,
     './OrbitPreviews': previews,
+    '../../../../components/ui/PaginationDots': load('components/ui/PaginationDots.jsx', {
+      ...shared, '../../config/uiTokens': load('config/uiTokens.js', {}),
+    }),
+    '../../../../config/scheduleRecognition': { cloudRecognitionEnabled: flags.scans ?? true },
+    '../../../../services/appIconService': { supportsAppIcons: flags.icons ?? true },
+    '../../../../services/taskAssistantService': { taskAssistantEnabled: flags.assistant ?? true },
+    '../../../../components/modals/ImportScheduleModal': { default: 'ImportModal' },
     './OrbitIllustrations': illustrations,
     '../../../../components/ui/BrandIcons': load('components/ui/BrandIcons.jsx', { 'react-native-svg': svg }),
   });
   const Screen = load('pages/Settings/components/Premium/PremiumScreen.jsx', {
+    './OrbitRefundSheet': 'RefundSheet',
     ...shared,
     './OrbitIllustrations': illustrations,
     './OrbitShowcase': showcase,
-    '../../../../hooks/useReducedMotionPreference': () => true,
+    '../../../../hooks/useReducedMotionPreference': () => flags.reduceMotion ?? true,
     '../../../../components/ui/AppButton': 'Button',
     '../../../../components/ui/MorphingLoader': 'Loader',
     '../../../../components/ui/SettingsKit/SettingsGroup': 'Group',
     '../../../../components/ui/SettingsKit/SettingsRow': 'Row',
     '../../../../context/ScheduleProvider': { useScheduleData: () => ({
-      user, schedule: { id: 'current' }, lang: 'uk',
+      user, schedule: { id: 'current' }, lang: flags.lang ?? 'uk',
     }) },
     '../../../../hooks/useAppTheme': () => ({ colors: {} }),
     '../../../../hooks/useGuestSignIn': () => () => calls.push('signIn'),
-    '../../../../layouts/SettingsScreenLayout': 'Layout',
+    'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 47 }) },
+    '../../../../config/layoutMetrics': load('config/layoutMetrics.js', {}),
+    '../../../../layouts/SettingsPresentationContext': { useSettingsPresentation: () => ({ embedded: !!flags.embedded }) },
+    '../../../../layouts/SettingsScreenLayout': ({ coverHeader, children, ...props }) =>
+      React.createElement('Layout', props, coverHeader?.title, children),
     '../../../../services/accountAccessService': {
       ...load('services/accountAccessService.js', {
         'react-native': shared['react-native'],
@@ -738,10 +779,9 @@ async function mountPremiumScreen(t, access, services = {}, platform = 'android'
       requestPremiumAccess: async (...args) => calls.push(args), ...services },
     '../../../../services/premiumStore': {
       storeAvailable: true, appleTest: services.appleTest,
-      monthlyOffer: async () => ({ price: '₴79' }),
+      monthlyOffer: flags.monthlyOffer ?? (async () => ({ price: '₴79' })),
       completePurchase: async (uid, offer) => { calls.push([uid, offer]); return 'pending'; },
     },
-    '../../../../services/taskAssistantService': { taskAssistantEnabled: true },
     '../../AccountAccessContext': { useAccountAccess: () => {
       const current = access();
       const [checkingAccount, setCheckingAccount] = React.useState(null);
@@ -754,20 +794,26 @@ async function mountPremiumScreen(t, access, services = {}, platform = 'android'
         }, [current.account]),
       };
     } },
-    '../../../../services/appIconService': { supportsAppIcons: true },
-    './PremiumDetails': { AiLimits: 'AiLimits', PremiumDetails: 'Details', PremiumUsage: 'Usage', PremiumDemo: 'Demo' },
+    './PremiumDetails': { PlanComparison: 'Comparison', PremiumDetails: 'Details', PremiumUsage: 'Usage', PremiumDemo: 'Demo' },
   }).default;
   let tree;
   const render = () => React.createElement(Screen, { navigation });
-  await act(async () => { tree = create(render()); });
+  await act(async () => {
+    tree = create(render(), {
+      createNodeMock: node => {
+        if (node.type === 'Scroll') return { scrollTo: options => flags.onScrollTo?.(options) };
+        return node.props.onLayout && flags.paneWidth ? { offsetWidth: flags.paneWidth } : null;
+      },
+    });
+  });
   t.after(() => act(async () => tree.unmount()));
   const resize = width => act(async () => {
-    tree.root.findByType('Layout').findByType('View').props.onLayout({ nativeEvent: { layout: { width } } });
+    tree.root.findByType('Layout').find(node => node.type === 'View' && !!node.props.onLayout).props.onLayout({ nativeEvent: { layout: { width } } });
   });
-  await resize(358);
+  if (!flags.paneWidth) await resize(358);
   const buttons = () => tree.root.findAllByType('Button').map(button => button.props);
   const button = label => buttons().find(props => props.label === label);
-  return { calls, tree, render, buttons, button, resize };
+  return { calls, tree, render, buttons, button, resize, illustrations };
 }
 
 test('only an enabled TestFlight module can verify a sandbox payment without touching production access', async () => {
@@ -839,8 +885,11 @@ test('TestFlight distinguishes an absent product from a failed price lookup and 
   assert.equal(appleTest.purchase.mock.callCount(), 1);
 });
 
-test('Orbit offers sign-in to guests and stacks the three benefits on phones and keeps the chosen theme when resized', async t => {
-  const { tree, buttons, calls, resize } = await mountPremiumScreen(t, () => ({}), {}, 'web', null);
+test('Orbit offers guest sign-in, groups benefits in mobile carousels and retains the theme on resize', async t => {
+  const scrolls = [];
+  const { tree, buttons, calls, resize, illustrations } = await mountPremiumScreen(t, () => ({}), {}, 'web', null,
+    { onScrollTo: options => scrolls.push(options) });
+  assert.ok(tree.root.findByProps({ children: 'premium.web_only' }));
   assert.deepEqual(buttons().map(item => item.label), ['premium.sign_in', 'premium.back_to_offer']);
   tree.root.findByType('Layout').props.scrollRef.current = { scrollTo: options => calls.push(options) };
   buttons()[1].onPress();
@@ -848,50 +897,226 @@ test('Orbit offers sign-in to guests and stacks the three benefits on phones and
   buttons()[0].onPress();
   assert.deepEqual(calls.splice(0), ['signIn']);
   const icons = tree.root.findByProps({ label: 'premium.exclusive_app_icons' });
-  assert.equal(icons.props.desc, 'premium.app_icon_packs');
+  assert.equal(icons.props.desc, 'premium.web_app_icon_packs');
   icons.props.onPress();
   assert.deepEqual(calls.splice(0), [['AppIcon']]);
   assert.equal(tree.root.findByType('Layout').props.wideContent, true);
-  const cards = () => tree.root.findByProps({ label: 'weekly_planner.title' }).parent;
-  const checkBenefits = direction => {
-    assert.equal(Object.assign({}, ...cards().props.style).flexDirection, direction);
-    assert.deepEqual(cards().children.map(card => card.props.label), ['weekly_planner.title', 'premium.themes', 'study.focus']);
-    for (const card of cards().children) assert.equal(card.findAllByType('Svg').length, 1);
-    assert.equal(tree.root.findAllByType('Scroll').length, 0);
-    assert.equal(cards().children[1].findAllByType('Selection').length, 5);
-    assert.equal(tree.root.findByProps({ label: 'study.focus' }).props.onPress, undefined);
+  const card = label => tree.root.findByProps({ label });
+  const groups = [
+    ['weekly_planner.title', 'study.focus', 'study.report'],
+    ['premium.storage', 'premium.assistant_title', 'premium.scan_title'],
+    ['premium.exclusive_app_icons', 'premium.themes', 'premium.compare_pictures'],
+  ];
+  const checkBenefits = mobile => {
+    const rows = tree.root.findAllByType('Scroll');
+    assert.equal(rows.length, mobile ? 3 : 0);
+    for (const [i, labels] of groups.entries()) {
+      const row = card(labels[0]).parent.parent;
+      if (mobile) {
+        assert.equal(row, rows[i]);
+        assert.equal(row.props.horizontal, true);
+        const cardWidth = Math.round(358 * 0.89);
+        const content = Object.assign({}, ...row.props.contentContainerStyle);
+        assert.equal(row.props.snapToInterval, cardWidth + 12);
+        assert.equal(row.props.style.marginHorizontal, -16);
+        assert.equal(row.props.style.scrollPaddingLeft, 16);
+        assert.equal(content.paddingLeft, 16);
+        const viewport = 358 + 2 * 16;
+        const track = content.paddingLeft + cardWidth * labels.length + content.gap * (labels.length - 1) + content.paddingRight;
+        assert.equal(track - viewport, row.props.snapToInterval * (labels.length - 1));
+      } else {
+        assert.equal(row.props.style.flexDirection, 'row');
+      }
+      assert.deepEqual(row.children.map(item => item.children[0].props.label), labels);
+      const layers = { 'premium.themes': 2, 'premium.compare_pictures': 3 };
+      for (const label of labels) assert.equal(card(label).findAllByType('Svg').length, layers[label] ?? 1);
+    }
+    assert.equal(card('premium.themes').findAllByType('Selection').length, 5);
+    assert.equal(card('study.focus').props.onPress, undefined);
+    assert.deepEqual(card('premium.exclusive_app_icons').findAllByType('Image').map(item => item.props.source),
+      ['jade', 'fuji', 'prism']);
   };
   assert.equal(tree.root.findByProps({ accessibilityLabel: 'premium.title' }).findAllByType('Path').length, 3);
-  checkBenefits('column');
+  checkBenefits(true);
+  const sky = () => tree.root.findByType(illustrations.OrbitSky).findByType('SvgGradient').parent.parent;
+  assert.equal(sky().props.preserveAspectRatio, 'none');
+  const hero = () => sky().parent.parent.parent;
+  const compact = hero().parent.props.style;
+  assert.equal(compact.marginHorizontal, -16);
+  assert.equal(compact.backgroundColor, undefined);
+  const extension = () => tree.root.findAllByType('View').map(node => Object.assign({}, ...[node.props.style].flat()))
+    .find(style => style.bottom === '100%');
+  assert.deepEqual(extension(), {
+    position: 'absolute', bottom: '100%', left: 0, right: 0, height: 844,
+    backgroundColor: sky().findAllByType('Stop')[0].props.stopColor,
+  });
+  assert.equal(sky().findAllByType('Path').length, 3);
+  const heroStyle = Object.assign({}, ...hero().props.style);
+  assert.equal(heroStyle.paddingTop, 107);
+  assert.equal(heroStyle.width, '100%');
+  assert.equal(heroStyle.borderRadius, undefined);
+  assert.equal(heroStyle.backgroundColor, undefined);
+  const row = tree.root.findAllByType('Scroll')[0];
+  await act(async () => row.props.onScroll({ nativeEvent: { contentOffset: { x: row.props.snapToInterval } } }));
+  const dots = () => tree.root.findAllByType('Pressable').filter(node => node.props.accessibilityState?.selected != null);
+  assert.deepEqual(dots().map(node => node.props.accessibilityLabel), groups.flat());
+  assert.equal(dots()[1].props.accessibilityState.selected, true);
+  await act(async () => dots()[2].props.onPress());
+  assert.equal(dots()[2].props.accessibilityState.selected, true);
+  assert.deepEqual(scrolls.at(-1), { x: row.props.snapToInterval * 2, animated: false });
   await resize(780);
-  checkBenefits('row');
-  const swatch = () => tree.root.findByProps({ accessibilityLabel: 'premium.sakura' });
+  assert.equal(dots().length, 0);
+  assert.equal(hero().props.style.paddingTop, undefined);
+  assert.equal(extension(), undefined);
+  checkBenefits(false);
+  const swatch = (id = 'sakura') => tree.root.findByProps({ accessibilityLabel: 'premium.' + id });
   const { premiumThemes } = load('config/themes.js', {});
   const checkPalette = id => {
     const { accent, surface } = premiumThemes[id];
-    const preview = cards().children[1];
-    assert.ok(preview.findAllByType('Rect').some(rect => rect.props.fill === accent));
+    const preview = card('premium.themes');
+    assert.ok(preview.findAllByType('Path').some(path => path.props.fill === accent));
     assert.ok(preview.findAllByType('View').some(view =>
-      [view.props.style].flat().some(style => style?.backgroundColor === surface.backgroundColor3)));
+      [view.props.style].flat().some(style => style?.backgroundColor === surface.backgroundColor2)));
   };
   assert.equal(swatch().props.accessibilityState.checked, false);
   checkPalette('midnight');
-  await act(async () => swatch().props.onPress());
-  assert.equal(swatch().props.accessibilityState.checked, true);
-  checkPalette('sakura');
+  const backgrounds = new Set();
+  const scenes = new Set();
+  for (const id of ['midnight', 'pine', 'lagoon', 'linen', 'sakura']) {
+    await act(async () => swatch(id).props.onPress());
+    assert.equal(swatch(id).props.accessibilityState.checked, true);
+    checkPalette(id);
+    const preview = card('premium.themes');
+    backgrounds.add(preview.findByType('Gradient').props.colors.join());
+    scenes.add(preview.findByProps({ preserveAspectRatio: 'none' }).children[0].type);
+  }
+  assert.equal(backgrounds.size, 5);
+  assert.equal(scenes.size, 5);
   assert.deepEqual(calls, []);
   tree.root.findByProps({ label: 'premium.themes' }).props.onPress();
   assert.deepEqual(calls.splice(0), [['Theme', { preset: 'sakura' }]]);
   await resize(358);
   assert.equal(swatch().props.accessibilityState.checked, true);
+  assert.equal(dots()[2].props.accessibilityState.selected, true);
   checkPalette('sakura');
-  checkBenefits('column');
+  checkBenefits(true);
   tree.root.findByProps({ label: 'weekly_planner.title' }).props.onPress();
   assert.deepEqual(calls, [['WeeklyPlanner']]);
 });
 
+test('Orbit links to the assistant and opens the schedule scanner directly', async t => {
+  const { tree, calls } = await mountPremiumScreen(t, () => ({ isPremium: true }));
+  tree.root.findByProps({ label: 'premium.assistant_title' }).props.onPress();
+  assert.deepEqual(calls, [['AssistantTab']]);
+  await act(async () => tree.root.findByProps({ label: 'premium.scan_title' }).props.onPress());
+  const modal = tree.root.findByType('ImportModal');
+  assert.equal(modal.props.visible, true);
+  assert.equal(modal.props.initialRecognition, true);
+  await act(async () => modal.props.onClose());
+  assert.equal(tree.root.findAllByType('ImportModal').length, 0);
+});
+
+test('Orbit hides unavailable previews and shows a single file card without pagination', async t => {
+  const { tree } = await mountPremiumScreen(t, () => ({}), {}, 'ios', null,
+    { icons: false, assistant: false, scans: false, embedded: true });
+  for (const label of ['premium.exclusive_app_icons', 'premium.assistant_title', 'premium.scan_title']) {
+    assert.equal(tree.root.findAllByProps({ label }).length, 0);
+  }
+  assert.equal(tree.root.findAllByType('Scroll').length, 2);
+  assert.equal(tree.root.findAllByType('Marker').length, 2);
+  assert.ok(tree.root.findByProps({ label: 'premium.storage' }));
+  assert.ok(tree.root.findByType('Details'));
+  assert.ok(tree.root.findByProps({ accessibilityLabel: 'premium.title' }));
+});
+
+test('both Orbit posters show one planet, the reaching paw and the star, with the satellites on their orbit', async t => {
+  const { tree, resize, illustrations } = await mountPremiumScreen(t, () => ({}), {}, 'web', null);
+  function checkPoster() {
+    const flight = tree.root.findByType(illustrations.OrbitFlight);
+    const stage = flight.findByType('Svg').findByProps({ transform: 'translate(360 0) scale(-1 1)' });
+    assert.equal(stage.findByType(illustrations.Plum).props.mirrored, true);
+    assert.equal(stage.findAllByType(illustrations.OrbitPlanet).length, 1);
+    assert.equal(flight.findAllByType(illustrations.OpenPaw).length, 1);
+    assert.equal(flight.findAllByType(illustrations.Star).length, 1);
+    const orbit = flight.find(node => node.type === 'G'
+      && node.children.some(child => child.type === 'Ellipse') && node.children.some(child => child.type === 'Circle'));
+    const { rx, ry } = orbit.findByType('Ellipse').props;
+    const markers = orbit.findAllByType('Circle');
+    assert.equal(markers.length, 2);
+    for (const { props: { cx = 0, cy = 0 } } of markers) {
+      assert.ok(Math.abs((cx / rx) ** 2 + (cy / ry) ** 2 - 1) < 1e-6);
+    }
+  }
+  checkPoster();
+  const compactOffer = tree.root.findByProps({ children: 'premium.pitch' }).parent;
+  await resize(780);
+  checkPoster();
+  const widePoster = tree.root.findByType(illustrations.OrbitFlight).parent;
+  assert.ok(widePoster !== compactOffer, 'The wide poster must mount its own web layout observer');
+});
+
+test('Orbit flight loops smoothly, pauses below the poster and respects reduced motion', async t => {
+  const offset = { value: 0 };
+  let update;
+  let playing = null;
+  const flags = {
+    offset, reduceMotion: false,
+    updateFlight(prepare, react) {
+      update = () => {
+        const visible = prepare();
+        react(visible, playing);
+        playing = visible;
+      };
+    },
+  };
+  const { tree, render, resize, illustrations } = await mountPremiumScreen(t, () => ({}), {}, 'ios', null, flags);
+  const flight = () => tree.root.findByType(illustrations.OrbitFlight);
+  const eyes = () => flight().findByType(illustrations.PlumPupils).parent.props;
+  const { progress } = flight().props;
+  const measure = () => flight().parent.props.onLayout({ nativeEvent: { layout: { y: 100, height: 200 } } });
+  const frame = async phase => {
+    progress.value = phase;
+    await act(async () => tree.update(render()));
+    return flight().findAllByType('G').map(group => group.props)
+      .filter(props => Array.isArray(props.transform))
+      .map(({ transform, opacity = 1 }) => [...transform, opacity].map(value => Math.abs(value) < 1e-6 ? 0 : Number(value.toFixed(6))));
+  };
+  for (const width of [358, 780]) {
+    await resize(width);
+    measure();
+    const start = await frame(0);
+    const forward = eyes().transform;
+    assert.equal(eyes().opacity, 1);
+    await frame(.09);
+    assert.equal(eyes().opacity, 0);
+    const middle = await frame(.17);
+    assert.equal(eyes().opacity, 1);
+    assert.ok(eyes().transform[5] < forward[5], 'Plum looks up as the meteor passes');
+    assert.ok(start.length >= 5 && start.flat().every(Number.isFinite));
+    assert.notDeepEqual(start, middle);
+    assert.ok(middle.some(row => row[6] > .99 && row[4] === 59));
+    assert.deepEqual(await frame(1), start);
+  }
+  progress.value = 0;
+  update();
+  assert.equal(progress.value.repeat, -1);
+  assert.equal(progress.value.to, 1);
+  progress.value = .35;
+  offset.value = 301;
+  update();
+  assert.equal(playing, false);
+  assert.equal(progress.value, .35);
+  offset.value = 0;
+  update();
+  assert.equal(progress.value.to, 1.35);
+  flags.reduceMotion = true;
+  await act(async () => tree.update(render()));
+  update();
+  assert.equal(progress.value, 0);
+});
+
 test('guests can preview the Orbit picture pack without leaving the page or losing their choice on resize', async t => {
-  const { tree, resize, calls } = await mountPremiumScreen(t, () => ({}), {}, 'web', null);
+  const { tree, resize, calls, illustrations } = await mountPremiumScreen(t, () => ({}), {}, 'web', null);
   const { CLASS_PICTURE_PACKS } = load('config/classPictures.js', {});
   const { pictures } = CLASS_PICTURE_PACKS.find(pack => pack.id === 'glass');
   const options = () => tree.root.findByProps({ accessibilityLabel: 'schedule.lesson_editor.picture_packs.glass' })
@@ -903,10 +1128,22 @@ test('guests can preview the Orbit picture pack without leaving the page or losi
   assert.deepEqual(options().map(item => item.props.accessibilityLabel),
     pictures.map(item => 'schedule.lesson_editor.pictures.' + item.id));
   checkPicture(pictures[0].id);
+  const backgrounds = new Set();
+  const scenes = new Set();
   for (const [index, picture] of pictures.entries()) {
     await act(async () => options()[index].props.onPress());
     checkPicture(picture.id);
+    const preview = tree.root.findByProps({ label: 'premium.compare_pictures' });
+    backgrounds.add(preview.findByType('Gradient').props.colors.join());
+    scenes.add(preview.findByProps({ preserveAspectRatio: 'none' }).children[0].type);
+    assert.equal(preview.findAllByType(illustrations.OrbitPlanet).length, picture.id === 'flyingSaucer' ? 1 : 0);
+    const sample = preview.findByType('PictureBackground').parent.parent;
+    const paws = sample.findByType('Svg').parent.parent.props.style;
+    assert.equal(paws.position, 'absolute');
+    assert.equal(paws.top + paws.height / 2, 0);
   }
+  assert.equal(backgrounds.size, pictures.length);
+  assert.equal(scenes.size, pictures.length);
   await resize(780);
   checkPicture(pictures.at(-1).id);
   assert.deepEqual(calls, []);
@@ -919,7 +1156,7 @@ test('the Premium screen keeps offers and restore behind store availability and 
   access.account = { trialAvailable: true, billingAvailable: true, storeProducts: { play_store: 'planit:monthly' } };
   await act(async () => tree.update(render()));
   assert.ok(button('₴79'));
-  assert.equal(tree.root.findByType('Details').props.price, '₴79');
+  assert.equal(tree.root.findByType('Comparison').props.price, '₴79');
   assert.ok(button('premium.restore'));
   await act(async () => button('premium.try').onPress());
   assert.deepEqual(calls, [['owner', 'trial'], 'refresh']);
@@ -928,7 +1165,7 @@ test('the Premium screen keeps offers and restore behind store availability and 
   access = { account: { trialUntil: until, premiumUntil: until, billingAvailable: true }, isPremium: true };
   await act(async () => tree.update(render()));
   assert.equal(button('₴79'), undefined);
-  assert.equal(tree.root.findByType('Details').props.price, null);
+  assert.equal(tree.root.findByType('Comparison').props.price, null);
   assert.equal(button('premium.try'), undefined);
   assert.equal(tree.root.findByType('Usage').props.isPremium, true);
   tree.root.findByProps({ label: 'premium.themes' }).props.onPress();
@@ -947,12 +1184,12 @@ test('the Premium screen keeps offers and restore behind store availability and 
 });
 
 function loadPremiumDetails({ focused = () => true, online = () => true, requestTaskAssistant,
-  getRecognitionQuota, taskAssistantEnabled = true, cloudRecognitionEnabled = true } = {}) {
+  getRecognitionQuota, platform = 'android', taskAssistantEnabled = true, cloudRecognitionEnabled = true } = {}) {
   const i18n = load('utils/i18n.js', { '../locales/uk.js': load('locales/uk.js', {}), '../locales/en.js': load('locales/en.js', {}) });
   return load('pages/Settings/components/Premium/PremiumDetails.jsx', {
-    'react-native': { View: 'View', Text: 'Text', Platform: { OS: 'android' }, StyleSheet: { create: value => value } },
+    'react-native': { View: 'View', Text: 'Text', Platform: { OS: platform }, StyleSheet: { create: value => value } },
     '@react-navigation/native': { useIsFocused: focused },
-    'phosphor-react-native': {},
+    'phosphor-react-native': { CheckCircleIcon: 'Checked', CircleIcon: 'Empty' },
     '../../../../../functions/src/scheduleRecognition/contract.cjs': require('../functions/src/scheduleRecognition/contract.cjs'),
     '../../../../components/schedule/recognition/RecognitionQuota': 'RecognitionQuota',
     '../../../../hooks/useRecognitionQuota': load('hooks/useRecognitionQuota.js', {
@@ -963,30 +1200,37 @@ function loadPremiumDetails({ focused = () => true, online = () => true, request
     '../../../../components/ui/SettingsKit/SettingsGroup': 'Group',
     '../../../../components/ui/SettingsKit/SettingsRow': 'Row',
     '../../../../config/uiTokens': { TYPE: {}, RADIUS: {}, SPACE: {} },
-    '../../../../config/attachmentQuota': { getAccountStorageLimit: () => 20 },
+    '../../../../config/attachmentQuota': { getAccountStorageLimit: require('../functions/src/attachmentLimits.cjs').getAttachmentStorageLimit },
     '../../../../config/appIcons.cjs': require('../src/config/appIcons.cjs'),
     '../../../../services/appIconService': { supportsAppIcons: true },
     '../../../../config/classPictures': load('config/classPictures.js', {}),
     '../../../../config/scheduleRecognition': { cloudRecognitionEnabled },
     '../../../../context/ScheduleProvider': { useScheduleSync: () => ({ isOnline: online() }) },
     '../../../../context/TimeFormatContext': { useTimeFormat: () => ({ dateTime: value => String(value) }) },
-    '../../../../services/attachmentService': { formatFileSize: String, getAttachmentLibraryUsage: () => 16 },
+    '../../../../services/attachmentService': {
+      ...require('../functions/src/attachmentLimits.cjs'),
+      formatFileSize: (size, lang) => size / 1024 ** 2 + (lang === 'uk' ? ' МБ' : ' MB'),
+      getAttachmentLibraryUsage: () => 16 * 1024 ** 2,
+    },
     '../../../../services/taskAssistantService': {
       ...require('../functions/src/taskAssistantContract.cjs'), taskAssistantEnabled, requestTaskAssistant,
     },
     '../../../../utils/i18n': i18n,
-    '../../../../utils/scheduleDisplay': {},
+    '../../../../utils/scheduleDisplay': load('utils/scheduleDisplay.js', { './i18n': i18n }),
   });
 }
 
 test('Orbit shows the two AI allowances before expanding the comparison and respects server overrides', async t => {
-  const { AiLimits, PremiumDetails } = loadPremiumDetails();
-  const render = limits => React.createElement(AiLimits, { lang: 'uk', colors: {}, limits });
+  const { PlanComparison } = loadPremiumDetails();
+  const render = limits => React.createElement(PlanComparison, { lang: 'uk', colors: {}, limits });
   let tree;
   await act(async () => { tree = create(render()); });
   t.after(() => act(async () => tree.unmount()));
   const rows = () => tree.root.findAllByProps({ accessible: true }).map(row => row.props.accessibilityLabel);
   assert.deepEqual(rows(), [
+    'Плани на тиждень, Free, 1 загалом, Orbit, Без ліміту',
+    'Хмарне сховище, Free, 20 МБ, Orbit, 500 МБ',
+    'Розмір файлу, Free, 20 МБ, Orbit, 20 МБ',
     'Готові відповіді ШІ-помічника, Free, 3 / 7 днів, Orbit, 25 / 24 год',
     'Змін за запит, Free, 5, Orbit, 5',
     'Спроби розпізнавання розкладу, Free, 10 / 24 год, Orbit, 20 / 24 год',
@@ -994,16 +1238,67 @@ test('Orbit shows the two AI allowances before expanding the comparison and resp
   const limits = { free: 4, premium: 30 };
   await act(async () => tree.update(render(limits)));
   const adjusted = rows();
-  assert.match(adjusted[0], /Free, 4 .*Orbit, 30 /);
-  await act(async () => tree.update(React.createElement(PremiumDetails, { lang: 'uk', colors: {}, limits })));
+  assert.match(adjusted[3], /Free, 4 .*Orbit, 30 /);
   await act(async () => tree.root.findAllByType('Row')[0].props.onPress());
   assert.ok(adjusted.every(label => rows().includes(label)));
-  assert.ok(rows().includes('Іконки застосунку, Free, 32, Orbit, 48'));
-  for (const [taskAssistantEnabled, cloudRecognitionEnabled, count] of [[true, false, 2], [false, true, 1], [false, false, 0]]) {
-    const component = loadPremiumDetails({ taskAssistantEnabled, cloudRecognitionEnabled }).AiLimits;
+  assert.ok(rows().includes('Іконки застосунку, Free, 32, Orbit, 56'));
+  assert.ok(rows().includes('Змін за запит, Free, 5, Orbit, 5'));
+  assert.ok(rows().includes('Розмір файлу, Free, 20 МБ, Orbit, 20 МБ'));
+  assert.ok(rows().includes('Віджети, Free, Так, Orbit, Так'));
+  await act(async () => tree.root.findByType('Row').props.onPress());
+  assert.deepEqual(rows(), adjusted);
+  for (const [taskAssistantEnabled, cloudRecognitionEnabled, count] of [[true, false, 5], [false, true, 4], [false, false, 3]]) {
+    const component = loadPremiumDetails({ taskAssistantEnabled, cloudRecognitionEnabled }).PlanComparison;
     await act(async () => tree.update(React.createElement(component, { lang: 'en', colors: {} })));
     assert.equal(rows().length, count);
   }
+});
+
+test('web comparison only quotes a loaded price and omits mobile features', async t => {
+  const { PlanComparison } = loadPremiumDetails({ platform: 'web' });
+  const render = price => React.createElement(PlanComparison, { lang: 'en', colors: {}, price });
+  let tree;
+  await act(async () => { tree = create(render(null)); });
+  t.after(() => act(async () => tree.unmount()));
+  await act(async () => tree.root.findByType('Row').props.onPress());
+  const labels = () => tree.root.findAllByProps({ accessible: true }).map(row => row.props.accessibilityLabel).join('\n');
+  assert.doesNotMatch(labels(), /Widgets|Class reminders|banner ads|price|monthly/i);
+  await act(async () => tree.update(render('€4.99')));
+  assert.match(labels(), /Orbit, €4.99/);
+  assert.match(labels(), /Sort by urgency, Free, No, Orbit, Yes/);
+});
+
+test('Orbit explains retained files and appearance separately from billing', async t => {
+  const { PremiumDetails } = loadPremiumDetails({ platform: 'web' });
+  let tree;
+  await act(async () => { tree = create(React.createElement(PremiumDetails, { lang: 'uk', colors: {} })); });
+  t.after(() => act(async () => tree.unmount()));
+  const open = label => act(async () => tree.root.findByProps({ label }).props.onPress());
+  await open('Що буде з файлами після завершення Orbit?');
+  assert.match(tree.root.findByType('Text').props.children, /ліміт Free — 20 МБ загалом/);
+  await open('Чи збережеться оформлення після завершення Orbit?');
+  assert.match(tree.root.findByType('Text').props.children, /тема, іконка й фонове фото залишаться/);
+  await open('Чи спишуть кошти після пробного періоду?');
+  assert.match(tree.root.findByType('Text').props.children, /Paddle спише кошти одразу/);
+});
+
+test('sample plan measures completed minutes like the weekly planner and excludes breaks', async t => {
+  const { PremiumDemo } = loadPremiumDetails();
+  let tree;
+  await act(async () => { tree = create(React.createElement(PremiumDemo, { lang: 'uk', colors: {} })); });
+  t.after(() => act(async () => tree.unmount()));
+  await act(async () => tree.root.findByType('Row').props.onPress());
+  const progress = () => tree.root.findByProps({ accessibilityRole: 'progressbar' }).props.accessibilityValue;
+  const toggle = index => act(async () => tree.root.findAllByType('Selection')[index].props.onPress());
+  assert.deepEqual(progress(), { min: 0, max: 135, now: 0, text: '0%' });
+  await toggle(0);
+  await toggle(1);
+  assert.deepEqual(progress(), { min: 0, max: 135, now: 90, text: '67%' });
+  await toggle(1);
+  assert.equal(progress().now, 60);
+  await toggle(1);
+  await toggle(2);
+  assert.equal(progress().text, '100%');
 });
 
 test('the Premium usage meters refresh on reset, focus and reconnect without sending a task or file', async t => {
@@ -1360,6 +1655,231 @@ test('trial and payment alerts respect the active entitlement, account and grace
   assert.equal(alerts.length, 3);
 });
 
+test('Plum misses the first pass, catches the planet and holds it with both paws', () => {
+  const { frames, CATCH_MS, END_MS } = load('pages/Settings/components/Premium/orbitCatchFrames.js', {});
+  const distance = ({ planet, right }, paw = right) => Math.hypot(planet[0] - paw[0], planet[1] - paw[1]);
+  for (const [i, pose] of frames.entries()) {
+    if (i) assert.ok(pose.ms > frames[i - 1].ms);
+    if (pose.ms < CATCH_MS - 100) assert.ok(distance(pose) > 55);
+    if (pose.ms >= CATCH_MS) assert.ok(distance(pose) < 50);
+    for (const arm of [pose.rightArm, pose.leftArm]) assert.ok(arm.every(Number.isFinite));
+  }
+  const hug = frames.at(-1);
+  assert.equal(hug.ms, END_MS);
+  assert.ok(distance(hug, hug.left) < 50 && hug.left[0] < hug.planet[0] && hug.planet[0] < hug.right[0]);
+});
+
+test('Star clears Plum during the jump and settles next to the ring', () => {
+  const { frames, CATCH_MS } = load('pages/Settings/components/Premium/orbitCatchFrames.js', {});
+  assert.ok(frames[0].star[0] < 0);
+  for (const { ms, body, star } of frames) {
+    assert.ok(star.every(Number.isFinite));
+    if (ms > 350) assert.ok(Math.hypot(body[0] - star[0], body[1] - star[1]) > 70);
+    if (ms === CATCH_MS) assert.ok(star[1] < body[1]);
+  }
+  const { star, planet } = frames.at(-1);
+  assert.ok(star[0] > planet[0] + 70 && star[1] < planet[1]);
+  assert.ok(star[0] + 22 * star[3] < 360);
+});
+
+test('Orbit waits for a verified grant and a foreground screen, then confirms only the displayed welcome', async t => {
+  const calls = [];
+  let change;
+  let dialogVisible = true;
+  const access = { isPremium: true, account: { premiumUntil: 'lifetime' } };
+  const shared = {
+    '../../../../context/AppDialogContext': { useAppDialog: () => ({}), useIsAppDialogVisible: () => dialogVisible },
+    '../../../../utils/i18n': { t: key => key, getLocale: () => 'uk-UA' },
+  };
+  let reduced = true;
+  const stages = [];
+  const loops = [];
+  const mocks = {
+    ...shared,
+    'react-native-worklets': { scheduleOnRN: (fn, ...args) => fn(...args) },
+    'react-native-reanimated': {
+      __esModule: true, default: { View: 'Animated', Text: 'AnimatedText' }, Easing: {},
+      createAnimatedComponent: Component => ({ animatedProps, children }) =>
+        React.createElement(Component, animatedProps(), children),
+      useAnimatedProps: fn => fn,
+      useAnimatedStyle: fn => fn(),
+      interpolate(value, times, values) {
+        const i = times.findIndex(time => time >= value);
+        if (i < 0) return values.at(-1);
+        if (i === 0) return values[0];
+        return values[i - 1] + (values[i] - values[i - 1]) * (value - times[i - 1]) / (times[i] - times[i - 1]);
+      },
+      useSharedValue: initial => React.useState(() => ({
+        current: initial,
+        get value() { return this.current; },
+        set value(next) {
+          if (typeof next === 'number') this.current = next;
+          else {
+            this.animation = next;
+            (next.repeat ? loops : stages).push(next);
+          }
+        },
+      }))[0],
+      withTiming: (to, options, finish) => ({ ...options, to, finish, stopped: false }),
+      withRepeat: (animation, repeat) => ({ ...animation, repeat }),
+      cancelAnimation: clock => { if (clock.animation) clock.animation.stopped = true; },
+    },
+    'react-native': {
+      Animated: { View: 'Animated' },
+      Platform: { OS: 'ios' }, Pressable: 'Pressable',
+      View: 'View', Text: 'Text', ScrollView: 'Scroll', Modal: 'Modal',
+      StyleSheet: {
+        create: value => value,
+        absoluteFill: { position: 'absolute', left: 0, top: 0, right: 0, bottom: 0 },
+      },
+      useWindowDimensions: () => ({ width: 390, height: 700 }),
+      AppState: { currentState: 'background', addEventListener: (_, fn) => { change = fn; return { remove() {} }; } },
+    },
+    '@react-navigation/native': { useIsFocused: () => true },
+    '../../../../components/ui/AppButton': 'Button',
+    '../../../../components/ui/DialogCard': { __esModule: true, default: 'Card', DialogScrim: 'Scrim', getDialogMotionStyle() {} },
+    '../../../../config/motion': load('config/motion.js', {}),
+    '../../../../config/uiTokens': load('config/uiTokens.js', {}),
+    '../../../../hooks/useAppTheme': () => ({ colors: {} }),
+    '../../../../hooks/usePresence': mounted => ({ mounted }),
+    '../../../../hooks/useReducedMotionPreference': () => reduced,
+    '../../../../services/accountAccessService': { requestPremiumAccess: async (...args) => {
+      calls.push(args);
+      return { receipt: 'receipt' };
+    } },
+    '../../../../utils/haptics': { triggerHaptic: event => calls.push(event) },
+    './orbitCatchFrames': load('pages/Settings/components/Premium/orbitCatchFrames.js', {}),
+    'react-native-svg': { __esModule: true, default: 'Svg', G: 'G', Defs: 'Defs', Stop: 'Stop', Circle: 'Circle',
+      Ellipse: 'Ellipse', LinearGradient: 'Gradient', RadialGradient: 'RadialGradient', Path: 'Path' },
+  };
+  mocks['./OrbitVectorMotion'] = load('pages/Settings/components/Premium/OrbitVectorMotion.jsx', mocks);
+  const art = load('pages/Settings/components/Premium/OrbitIllustrations.jsx', mocks);
+  mocks['./OrbitIllustrations'] = art;
+  const welcome = load('pages/Settings/components/Premium/OrbitWelcome.jsx', {
+    ...mocks, './OrbitCatch': load('pages/Settings/components/Premium/OrbitCatch.jsx', mocks),
+  });
+  const Notice = load('pages/Settings/components/Premium/PremiumNotice.jsx', {
+    ...shared, './OrbitWelcome': welcome, '@react-native-async-storage/async-storage': {},
+    '../../AccountAccessContext': { useAccountAccess: () => access },
+  }).default;
+  const render = canWelcome => React.createElement(Notice, { uid: 'owner', lang: 'uk', canWelcome });
+  let tree;
+  await act(async () => { tree = create(render(true)); });
+  t.after(() => act(async () => tree.unmount()));
+  assert.equal(tree.toJSON(), null);
+  access.account.orbitWelcomeId = 'grant';
+  await act(async () => tree.update(render(true)));
+  assert.deepEqual(calls, []);
+  await act(async () => change('active'));
+  assert.deepEqual(calls, []);
+  dialogVisible = false;
+  await act(async () => tree.update(render(false)));
+  assert.deepEqual(calls, []);
+  await act(async () => tree.update(render(true)));
+  assert.deepEqual(calls, [['owner', 'reserveOrbitWelcome', 'grant']]);
+  assert.equal(tree.root.findAllByType('Pressable').length, 0);
+  assert.equal(tree.root.findAllByType('Text')[1].props.children, 'premium.lifetime');
+  const scene = tree.root.findAllByType('Svg').find(svg => svg.findAllByType(art.Plum).length);
+  assert.equal(scene.findAllByType(art.Star).length, 2);
+  assert.equal(scene.findAllByType(art.Paw).length, 2);
+  const flight = scene.findByProps({ transform: art.flightTransform });
+  assert.ok(flight.findAllByType(art.Plum).every(cat => cat.props.mirrored));
+  assert.equal(flight.findAllByType(art.OrbitPlanet).length, 1);
+  assert.equal(scene.findAllByType(art.OpenPaw).length, 1);
+  assert.equal(scene.findAllByType('Animated').length, 0);
+  const poses = scene.findAllByType('G').map(group => group.props.transform).filter(Array.isArray);
+  assert.ok(poses.every(matrix => matrix.length === 6 && matrix.every(Number.isFinite)));
+  const final = mocks['./orbitCatchFrames'].frames.at(-1);
+  for (const part of ['body', 'planet', 'star', 'right', 'left']) {
+    const [x, y] = final[part];
+    assert.ok(poses.some(matrix => matrix[4] === x && matrix[5] === y), part);
+  }
+  await act(async () => tree.root.findByType('Modal').props.onShow());
+  await act(async () => tree.root.findByType('Button').props.onPress());
+  await act(async () => tree.update(render(true)));
+  assert.equal(tree.toJSON(), null);
+  assert.deepEqual(calls, [['owner', 'reserveOrbitWelcome', 'grant'], 'success', ['owner', 'confirmOrbitWelcome', 'receipt']]);
+  assert.equal(stages.length, 0);
+  assert.equal(loops.length, 0);
+
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  reduced = false;
+  access.account.orbitWelcomeId = 'second';
+  mocks['react-native'].AppState.currentState = 'active';
+  await act(async () => tree.update(render(true)));
+  await act(async () => tree.root.findByType('Modal').props.onShow());
+  const galaxy = tree.root.findByType('Card').findAllByType('View')
+    .find(view => view.findAllByType('RadialGradient').length);
+  const galaxyStyle = Object.assign({}, ...[galaxy.props.style].flat());
+  assert.equal(galaxyStyle.position, 'absolute', 'The galaxy must not push the animation below the card');
+  assert.deepEqual([galaxyStyle.left, galaxyStyle.top, galaxyStyle.right, galaxyStyle.bottom], [0, 0, 0, 0]);
+  assert.equal(stages[0].duration, mocks['./orbitCatchFrames'].END_MS);
+  assert.equal(stages[0].to, mocks['./orbitCatchFrames'].END_MS);
+  assert.equal(calls.at(-1)[1], 'confirmOrbitWelcome');
+  await act(async () => t.mock.timers.tick(279));
+  assert.equal(calls.at(-1)[1], 'confirmOrbitWelcome');
+  await act(async () => t.mock.timers.tick(1));
+  assert.equal(calls.at(-1), 'open');
+  await act(async () => t.mock.timers.tick(1720 - 280));
+  assert.equal(calls.at(-1), 'swipe');
+  await act(async () => t.mock.timers.tick(mocks['./orbitCatchFrames'].CATCH_MS - 1720 - 1));
+  assert.equal(calls.at(-1), 'swipe');
+  await act(async () => t.mock.timers.tick(1));
+  assert.equal(calls.at(-1), 'success');
+  await act(async () => tree.root.findByType('Pressable').props.onPress());
+  assert.equal(tree.root.findAllByType('Pressable').length, 0);
+  await act(async () => t.mock.timers.tick(mocks['./orbitCatchFrames'].END_MS));
+  assert.equal(stages.length, 1);
+  assert.equal(calls.filter(event => event === 'success').length, 2);
+
+  const nextWelcome = async id => {
+    access.account.orbitWelcomeId = id;
+    await act(async () => tree.update(render(true)));
+    await act(async () => tree.root.findByType('Modal').props.onShow());
+    return calls.length;
+  };
+  const skipped = await nextWelcome('skip-early');
+  await act(async () => tree.root.findByType('Pressable').props.onPress());
+  await act(async () => t.mock.timers.tick(mocks['./orbitCatchFrames'].END_MS));
+  assert.deepEqual(calls.slice(skipped), ['success']);
+  assert.equal(loops.length, 2);
+
+  const dismissed = await nextWelcome('dismiss-early');
+  await act(async () => tree.root.findByType('Modal').props.onRequestClose());
+  await act(async () => t.mock.timers.tick(mocks['./orbitCatchFrames'].END_MS));
+  assert.deepEqual(calls.slice(dismissed), []);
+
+  const background = await nextWelcome('background');
+  mocks['react-native'].AppState.currentState = 'background';
+  await act(async () => t.mock.timers.tick(mocks['./orbitCatchFrames'].END_MS));
+  assert.deepEqual(calls.slice(background), []);
+  assert.equal(tree.root.findAllByType('Pressable').length, 0);
+
+  mocks['react-native'].AppState.currentState = 'active';
+  const normal = await nextWelcome('full');
+  const intro = stages.at(-1);
+  const count = stages.length;
+  assert.ok(loops.every(loop => loop.stopped));
+  for (const stop of tree.root.findAllByType('Stop')) {
+    assert.match(String(stop.props.offset), /^(0(\.\d+)?|1)$/);
+  }
+  await act(async () => t.mock.timers.tick(intro.duration));
+  assert.equal(loops.length, 2);
+  await act(async () => intro.finish(true));
+  assert.equal(loops.length, 3);
+  assert.equal(loops.at(-1).repeat, -1);
+  assert.equal(loops.at(-1).duration, 4800);
+  await act(async () => t.mock.timers.tick(loops.at(-1).duration * 3));
+  await act(async () => change('background'));
+  assert.equal(loops.at(-1).stopped, true);
+  await act(async () => change('active'));
+  assert.equal(loops.at(-1).stopped, false);
+  await act(async () => tree.root.findByType('Button').props.onPress());
+  assert.equal(loops.at(-1).stopped, true);
+  assert.equal(stages.length, count);
+  assert.deepEqual(calls.slice(normal), ['open', 'swipe', 'success']);
+});
+
 test('background photos stay on the device and only generated cache files are deleted', async () => {
   const store = new Map();
   const removed = [];
@@ -1479,7 +1999,9 @@ test('web checkout uses a localized Paddle monthly offer and only server verific
   let active = false;
   let taken = false;
   let offline = false;
+  let invalidations = 0;
   const sdk = {
+    invalidateOfferingsCache: () => { invalidations++; },
     getAppUserId: () => account,
     changeUser: async id => { account = id; },
     getOfferings: async () => ({ current: { monthly: item } }),
@@ -1537,6 +2059,7 @@ test('web checkout uses a localized Paddle monthly offer and only server verific
   const pay = () => store.completePurchase('alice', offer, 'uk');
   product.currentPrice.amountMicros = 400000000;
   await assert.rejects(pay(), /offer_changed/);
+  assert.equal(invalidations, 1);
   product.currentPrice.amountMicros = 300000000;
   taken = true;
   assert.equal(await pay(), 'checkout_open');
@@ -1579,6 +2102,203 @@ test('web checkout uses a localized Paddle monthly offer and only server verific
   assert.equal(account, 'account-bob');
 });
 
+test('web-only enrollment explains the mobile restriction without offering a native purchase', async t => {
+  for (const platform of ['ios', 'android']) {
+    const account = { webBillingAvailable: true, webPriceId: 'monthly' };
+    const { tree, button } = await mountPremiumScreen(t, () => ({ account }), {}, platform);
+    assert.ok(tree.root.findByProps({ children: 'premium.mobile_signup_unavailable' }));
+    assert.equal(button('premium.try'), undefined);
+    assert.equal(button('₴79'), undefined);
+  }
+});
+
+test('the web trial starts without checkout or a payment method', async t => {
+  const account = { webBillingAvailable: true, webPriceId: 'monthly', trialAvailable: true };
+  const { tree, button, calls } = await mountPremiumScreen(t, () => ({ account }), {}, 'web');
+  const offer = tree.root.findAll(node => node.type === 'Text' || node.type === 'Button')
+    .map(node => node.props.label ?? node.props.children);
+  const notice = offer.indexOf('premium.web_only');
+  assert.ok(notice > 0);
+  assert.equal(offer.includes('premium.mobile_signup_unavailable'), false);
+  assert.ok(notice < offer.indexOf('premium.try') && notice < offer.indexOf('₴79'));
+  assert.ok(button('₴79'));
+  await act(async () => button('premium.try').onPress());
+  assert.deepEqual(calls, [['owner', 'trial'], 'refresh']);
+});
+
+test('Orbit measures the web pane before onLayout and keeps the offer in place while pricing loads', async t => {
+  const until = Date.now() + 7 * 86400000;
+  const account = { webBillingAvailable: true, webPriceId: 'monthly', webTrialUpgrade: true, trialUntil: until, premiumUntil: until };
+  const price = Promise.withResolvers();
+  const { tree, button, resize, calls, illustrations } = await mountPremiumScreen(t, () => ({ account, isPremium: true }), {}, 'web',
+    { uid: 'owner' }, { embedded: true, paneWidth: 918, monthlyOffer: () => price.promise });
+  const sky = () => tree.root.findByType(illustrations.OrbitSky).findByType('SvgGradient').parent.parent.props.viewBox;
+  assert.equal(sky(), '0 0 1000 320');
+  assert.equal(tree.root.findAllByType('Scroll').length, 0);
+  const buy = tree.root.findByProps({ label: 'premium.web_price_loading' });
+  assert.equal(buy.props.disabled, true);
+  assert.equal(buy.props.loading, true);
+  await act(async () => buy.props.onPress());
+  assert.deepEqual(calls, []);
+  const terms = tree.root.findByProps({ children: 'premium.web_renewal' });
+  const check = tree.root.findByProps({ label: 'premium.web_check' });
+  await act(async () => price.resolve({ price: '₴79' }));
+  assert.equal(buy.props.label, '₴79');
+  assert.equal(button('₴79').loading, false);
+  assert.equal(button('₴79').disabled, false);
+  assert.equal(tree.root.findByProps({ children: 'premium.web_renewal' }), terms);
+  assert.equal(tree.root.findByProps({ label: 'premium.web_check' }), check);
+  await resize(0);
+  assert.equal(sky(), '0 0 1000 320');
+  await resize(358);
+  assert.equal(sky(), '0 0 390 280');
+});
+
+test('a failed Orbit price request can be retried without opening checkout', async t => {
+  const account = { webBillingAvailable: true, webPriceId: 'monthly' };
+  const monthlyOffer = t.mock.fn(async () => ({ price: '₴79' }));
+  monthlyOffer.mock.mockImplementationOnce(async () => { throw new Error('offline'); });
+  const { tree, button, calls } = await mountPremiumScreen(t, () => ({ account }), {}, 'web', { uid: 'owner' }, { monthlyOffer });
+  assert.ok(tree.root.findByProps({ children: 'premium.web_price_error' }));
+  assert.equal(button('premium.web_price_loading'), undefined);
+  assert.equal(button('₴79'), undefined);
+  await act(async () => button('common.retry').onPress());
+  assert.equal(monthlyOffer.mock.callCount(), 2);
+  assert.equal(button('₴79').disabled, false);
+  assert.equal(button('common.retry'), undefined);
+  assert.deepEqual(calls, []);
+});
+
+test('web trial lets the user subscribe immediately or review both documents', async t => {
+  const until = Date.now() + 86400000;
+  const account = { webBillingAvailable: true, webPriceId: 'monthly', trialUntil: until, premiumUntil: until };
+  let access = { account, isPremium: true };
+  const { tree, render, button, calls } = await mountPremiumScreen(t, () => access, {}, 'web');
+  assert.equal(button('₴79'), undefined);
+  access = { ...access, account: { ...account, webTrialUpgrade: true } };
+  await act(async () => tree.update(render()));
+  assert.ok(button('₴79'));
+  assert.equal(button('premium.try'), undefined);
+  assert.ok(tree.root.findAllByType('Text').some(node => node.props.children === 'premium.web_upgrade'));
+  assert.ok(tree.root.findByProps({ children: 'premium.web_only' }));
+  assert.ok(tree.root.findByProps({ children: 'premium.web_trial' }));
+  assert.equal(tree.root.findAllByProps({ children: 'premium.days_left' }).length, 0);
+  const links = tree.root.findAllByType('Pressable').filter(node => node.props.accessibilityRole === 'link');
+  assert.equal(links.length, 2);
+  links.forEach(node => node.props.onPress());
+  assert.deepEqual(calls, [['LegalDocument', { documentType: 'terms' }], ['LegalDocument', { documentType: 'privacy' }]]);
+  await act(async () => button('₴79').onPress());
+  assert.deepEqual(calls.at(-2), ['owner', { price: '₴79' }]);
+  assert.equal(tree.root.findAllByType('Text').some(node => node.props.children === 'premium.activated'), false);
+  access = { ...access, purchasePending: true };
+  await act(async () => tree.update(render()));
+  assert.equal(button('₴79'), undefined);
+  assert.ok(button('premium.web_check'));
+  assert.equal(tree.root.findByType('Usage').props.isPremium, true);
+});
+
+test('web payment rows keep Paddle refund support available after expiry without initiating a payment', async t => {
+  const previous = global.window;
+  global.window = new EventTarget();
+  t.after(() => { if (previous === undefined) delete global.window; else global.window = previous; });
+  const calls = [];
+  const account = { webBillingAvailable: true, webBillingHistory: true };
+  let access = { account: { ...account, subscriptionStore: 'paddle', billingIssue: true } };
+  const { tree, button, render, calls: links } = await mountPremiumScreen(t, () => access, {
+    manageWebSubscription: async (...args) => calls.push(args),
+    requestPremiumAccess: async () => ({ active: false }),
+  }, 'web');
+  const row = key => tree.root.findAllByType('Row').find(node => node.props.label === 'premium.' + key)?.props;
+  assert.equal(row('web_update_method').desc, 'premium.web_overdue');
+  await act(async () => row('web_update_method').onPress());
+  await act(async () => row('web_methods').onPress());
+  assert.deepEqual(calls, [['owner', 'updatePaymentWeb'], ['owner', 'methodsWeb']]);
+  access = { account, purchasePending: true };
+  await act(async () => tree.update(render()));
+  assert.equal(row('web_update_method'), undefined);
+  assert.equal(row('web_methods').desc, 'premium.web_history_hint');
+  assert.equal(button('premium.web_manage_methods'), undefined);
+  access = { account };
+  await act(async () => tree.update(render()));
+  assert.equal(row('web_update_method'), undefined);
+  await act(async () => button('premium.web_manage_methods').onPress());
+  assert.deepEqual(calls.at(-1), ['owner', 'methodsWeb']);
+  assert.equal(row('web_refund').accessibilityHint, 'premium.web_refund_hint');
+  const beforeRefund = links.length;
+  await act(async () => row('web_refund').onPress());
+  assert.deepEqual(links.slice(beforeRefund), []);
+  assert.equal(tree.root.findByType('RefundSheet').props.uid, 'owner');
+  await act(async () => tree.root.findByType('RefundSheet').props.onClose());
+  assert.equal(calls.length, 3);
+  access = { account: { webBillingAvailable: true, trialUntil: Date.now() + 86400000 }, isPremium: true };
+  await act(async () => tree.update(render()));
+  assert.equal(row('web_refund'), undefined);
+});
+
+test('Orbit explains card removal after cancellation and expiry and opens only the signed-in Paddle portal', async t => {
+  const previous = global.window;
+  global.window = new EventTarget();
+  t.after(() => { if (previous === undefined) delete global.window; else global.window = previous; });
+  const i18n = load('utils/i18n.js', { '../locales/uk.js': load('locales/uk.js', {}), '../locales/en.js': load('locales/en.js', {}) });
+  const until = Date.now() + 7 * 86400000;
+  for (const lang of ['uk', 'en']) {
+    const history = { webBillingAvailable: true, webBillingHistory: true, billingLinked: true };
+    const account = { ...history, subscriptionStore: 'paddle', subscriptionUntil: until, premiumUntil: until, renewing: false };
+    let access = { isPremium: true, account };
+    const portal = t.mock.fn(async () => {});
+    const { button, tree, render, resize } = await mountPremiumScreen(t, () => access, {
+      requestPremiumAccess: async () => ({ active: access.account.subscriptionUntil > Date.now() }), manageWebSubscription: portal,
+    }, 'web', { uid: 'owner' }, { i18n, lang });
+    const copy = (key, values) => i18n.t('premium.' + key, lang, values);
+    const hasText = text => tree.root.findAllByType('Text').some(node => node.props.children === text);
+    const manage = () => button(copy('web_manage_methods'));
+    const date = new Date(until).toLocaleDateString(i18n.getLocale(lang), { year: 'numeric', month: 'long', day: 'numeric' });
+    assert.ok(hasText(copy('web_renewal_off')));
+    assert.ok(hasText(copy('web_renewal_off_info', { date })));
+    assert.ok(copy('web_renewal_off_info', { date }).includes(date));
+    assert.equal(manage().accessibilityHint, copy('web_methods_portal'));
+    assert.equal(manage().fullWidth, true);
+    await act(async () => manage().onPress());
+    await resize(930);
+    access = { account: { ...history, premiumEnded: true } };
+    await act(async () => tree.update(render()));
+    assert.equal(hasText(copy('web_renewal_off')), false);
+    assert.ok(hasText(copy('web_term_ended')));
+    assert.ok(hasText(copy('web_term_ended_info')));
+    assert.equal(manage().fullWidth, false);
+    assert.equal(hasText(copy('web_access_remains')), false);
+    const trialNotice = copy('web_trial_remains', { date });
+    assert.ok(trialNotice.includes(date));
+    assert.equal(hasText(trialNotice), false);
+    access = { isPremium: true, account: { ...history, trialUntil: until, premiumUntil: until } };
+    await act(async () => tree.update(render()));
+    assert.ok(hasText(copy('web_term_ended')));
+    assert.ok(hasText(trialNotice));
+    assert.equal(hasText(copy('web_access_remains')), false);
+    assert.ok(hasText(copy('web_term_ended_info')));
+    assert.ok(manage());
+    access = { isPremium: true, account: { ...history, trialUntil: until, premiumUntil: 'lifetime' } };
+    await act(async () => tree.update(render()));
+    assert.ok(hasText(copy('web_term_ended')));
+    assert.ok(hasText(copy('web_access_remains')));
+    assert.equal(hasText(trialNotice), false);
+    assert.equal(tree.root.findAllByProps({ label: copy('web_methods') }).length, 0);
+    await act(async () => manage().onPress());
+    assert.deepEqual(portal.mock.calls.map(call => call.arguments), [['owner', 'methodsWeb'], ['owner', 'methodsWeb']]);
+
+    for (const patch of [{ renewing: true }, { renewing: undefined }, { billingIssue: true }, { autoResumeAt: until }]) {
+      access = { isPremium: true, account: { ...account, ...patch } };
+      await act(async () => tree.update(render()));
+      assert.equal(manage(), undefined);
+    }
+    for (const patch of [{ webBillingHistory: false }, { billingIssue: true }, { autoResumeAt: until }]) {
+      access = { account: { ...history, premiumEnded: true, ...patch } };
+      await act(async () => tree.update(render()));
+      assert.equal(hasText(copy('web_term_ended')), false);
+    }
+  }
+});
+
 test('web restore, paid management and portal return never start a second checkout', async t => {
   const previous = global.window;
   const events = new EventTarget();
@@ -1603,9 +2323,15 @@ test('web restore, paid management and portal return never start a second checko
   access = { isPremium: true, account: { webBillingAvailable: true, subscriptionStore: 'paddle',
     subscriptionUntil: until, premiumUntil: until, renewing: true } };
   await act(async () => tree.update(render()));
+  assert.equal(tree.root.findAllByProps({ children: 'premium.web_only' }).length, 0);
+  assert.equal(tree.root.findAllByProps({ children: 'premium.mobile_signup_unavailable' }).length, 0);
   await act(async () => button('premium.web_cancel').onPress());
   assert.deepEqual(actions, [['sync', 'owner'], ['portal', 'owner']]);
+  await act(async () => events.dispatchEvent(new Event('focus')));
+  assert.deepEqual(actions.at(-1), ['sync', 'owner']);
+  assert.equal(actions.length, 3);
   await act(async () => events.dispatchEvent(new Event('pageshow')));
+  assert.equal(actions.length, 4);
   assert.deepEqual(actions.at(-1), ['sync', 'owner']);
   assert.equal(calls.at(-1), 'refresh');
   access.account.renewing = false;
@@ -1613,6 +2339,13 @@ test('web restore, paid management and portal return never start a second checko
   assert.ok(button('premium.web_manage'));
   assert.equal(button('premium.web_cancel'), undefined);
   assert.equal(button('₴79'), undefined);
+  const refund = tree.root.findByProps({ label: 'premium.web_refund' });
+  assert.equal(refund.props.disabled, false);
+  const beforeRefund = actions.length;
+  await act(async () => refund.props.onPress());
+  assert.equal(calls.at(-1), 'refresh');
+  assert.equal(tree.root.findByType('RefundSheet').props.uid, 'owner');
+  assert.equal(actions.length, beforeRefund);
   access = { account: { webBillingAvailable: true } };
   await act(async () => tree.update(render()));
   assert.ok(button('premium.web_check'));
@@ -1644,7 +2377,11 @@ test('Orbit checks every store but only opens management on the original platfor
           await act(async () => tree.update(render()));
         }
         assert.equal(button('₴79'), undefined);
-        assert.equal(tree.root.findByType('Details').props.price, null);
+        assert.equal(tree.root.findByType('Comparison').props.price, null);
+        assert.equal(tree.root.findAllByProps({ label: 'premium.web_refund' }).length,
+          platform === 'web' && subscriptionStore === 'paddle' ? 1 : 0);
+        assert.equal(!!button('premium.web_manage_methods'),
+          platform === 'web' && subscriptionStore === 'paddle' && !Object.keys(status).length);
         assert.equal(button('premium.restore'), undefined);
         for (const [, , action] of stores) {
           assert.equal(!!button('premium.' + action), platform === origin && manage === action);
@@ -1718,7 +2455,15 @@ test('web management sends no client-selected customer and rejects a stale ident
   });
   const previous = global.window;
   const assigned = [];
-  global.window = { location: { assign: url => assigned.push(url) } };
+  const tabs = [];
+  global.window = { open: (url, target) => {
+    assert.equal(url, 'about:blank');
+    assert.equal(target, '_blank');
+    const tab = { opener: global.window, close() { this.closed = true; },
+      location: { replace: url => assigned.push(url) } };
+    tabs.push(tab);
+    return tab;
+  } };
   t.after(() => { if (previous === undefined) delete global.window; else global.window = previous; });
   let target = 'https://customer-portal.paddle.com.example.org/';
   t.mock.method(global, 'fetch', async (_, request) => {
@@ -1726,12 +2471,26 @@ test('web management sends no client-selected customer and rejects a stale ident
     return Response.json({ url: target });
   });
   await assert.rejects(access.manageWebSubscription('owner'), /portal_unavailable/);
+  target = 'blob:https://customer-portal.paddle.com/abc';
+  await assert.rejects(access.manageWebSubscription('owner'), /portal_unavailable/);
   target = 'https://sandbox-customer-portal.paddle.com/cpl_example';
   await assert.rejects(access.manageWebSubscription('owner'), /portal_unavailable/);
   target = 'https://customer-portal.paddle.com/cpl_example';
-  await access.manageWebSubscription('owner');
+  await assert.rejects(access.manageWebSubscription('owner'), /portal_unavailable/);
+  assert.ok(tabs.every(tab => tab.closed && tab.opener === null));
+  target += '?action=view_subscription&token=fresh';
+  const pending = access.manageWebSubscription('owner');
+  const activeTab = tabs.at(-1);
+  assert.equal(activeTab.opener, null);
+  assert.equal(activeTab.closed, undefined);
+  assert.deepEqual(assigned, []);
+  await pending;
+  assert.equal(activeTab.closed, undefined);
   auth.currentUser = null;
   await assert.rejects(access.manageWebSubscription('owner'), /account_changed/);
+  assert.equal(tabs.at(-1).closed, true);
+  global.window.open = () => null;
+  await assert.rejects(access.manageWebSubscription('owner'), /portal_blocked/);
   assert.deepEqual(assigned, [target]);
 });
 
@@ -1856,6 +2615,9 @@ test('store management and checkout are scoped to the purchase platform', async 
   for (const os of ['android', 'ios']) {
     await assert.rejects(service(os).manageWebSubscription('owner'), /store_unavailable/);
     await assert.rejects(service(os).requestPremiumAccess('owner', 'checkoutWeb', 'price'), /store_unavailable/);
+    for (const action of ['methodsWeb', 'updatePaymentWeb']) {
+      await assert.rejects(service(os).manageWebSubscription('owner', action), /store_unavailable/);
+    }
   }
   assert.equal(subscriptionManagementUrl({ subscriptionStore: 'paddle' }), undefined);
 });
@@ -1891,6 +2653,31 @@ function loadThemeEditor(file, state, extraMocks = {}) {
   const component = load('pages/Settings/components/preferences/' + file, mocks).default;
   return { themes: themes.default, themeModule: themes, component };
 }
+
+test('the Orbit gradient follows the readable accent and stays visible on the settings tile', async t => {
+  const { default: themes, premiumThemes } = load('config/themes.js', {});
+  const { OrbitIcon } = load('components/ui/BrandIcons.jsx', {
+    'react-native-svg': { __esModule: true, default: 'Svg', G: 'G', Path: 'Path', Defs: 'Defs', LinearGradient: 'Gradient', Stop: 'Stop' },
+  });
+  const palettes = ['light', 'dark', 'oled'].flatMap(mode =>
+    [...Object.keys(themes.accentColors), '#ffffff', '#000000'].map(accent => themes.getColors(mode, accent)));
+  for (const [name, { mode }] of Object.entries(premiumThemes)) palettes.push(themes.getColors(mode, name));
+  let tree;
+  await act(async () => {
+    tree = create(palettes.map(({ accentTextColor }, key) => React.createElement(OrbitIcon, { key, color: accentTextColor })));
+  });
+  t.after(() => act(async () => tree.unmount()));
+  const gradients = tree.root.findAllByType('Gradient');
+  assert.equal(new Set(gradients.map(node => node.props.id)).size, palettes.length);
+  gradients.forEach((gradient, index) => {
+    const { accentColor, accentTextColor, backgroundColor2 } = palettes[index];
+    const tile = tinycolor.mix(backgroundColor2, accentColor, 0x15 / 255 * 100);
+    const stops = gradient.findAllByType('Stop').map(stop => stop.props.stopColor);
+    assert.equal(stops[1], accentTextColor);
+    assert.notEqual(stops[0], stops[2]);
+    for (const color of stops) assert.ok(tinycolor.readability(color, tile) >= 3, color + ' on ' + tile.toHexString());
+  });
+});
 
 test('the Orbit studio edits colors, text, corners, outlines and cards on screen only with Premium', async t => {
   const state = { global: { theme: ['light', 'blue'] } };
@@ -2101,4 +2888,113 @@ test('saved Orbit themes are tiles that apply, update, rename and delete a whole
   await menu('Old', 'delete');
   assert.deepEqual(state.global.appearance.presets.map(item => item.name), ['Copy', 'Linen copy']);
   assert.equal(guarded.length, 1, 'only applying a theme changes what is on screen');
+});
+
+async function refundSheet(t, { automaticUntil, blocked = false, renewing = true, failSubmit = false, failCancel = false } = {}) {
+  const previous = global.window;
+  global.window = new EventTarget();
+  t.after(() => { if (previous === undefined) delete global.window; else global.window = previous; });
+  const calls = [];
+  const payment = { automaticUntil, id: 'txn_' + 'a'.repeat(26), amount: 199, currency: 'USD', paidAt: Date.now(), renewal: renewing ? 'on' : 'off', renewalAt: Date.now() + 86400000, status: null };
+  const Sheet = load('pages/Settings/components/Premium/OrbitRefundSheet.jsx', {
+    'react-native': { View: 'View', Text: 'Text', Linking: { openURL: url => calls.push(url) },
+      StyleSheet: { create: value => value } },
+    'phosphor-react-native': { CheckCircleIcon: 'Checked', CircleIcon: 'Empty', Receipt: 'Receipt' },
+    '../../../../components/ui/AppButton': 'Button',
+    '../../../../components/ui/CloseButton': 'Close',
+    '../../../../components/ui/BottomSheet': { __esModule: true, default: 'Sheet', SheetScrollView: 'Scroll' },
+    '../../../../components/ui/SettingsKit/SettingsGroup': 'Group',
+    '../../../../components/ui/SettingsKit/SettingsRow': 'Row',
+    '../../../../config/uiTokens': { TYPE: {}, SPACE: {}, SURFACE: { dialogWidth: { md: 560 } } },
+    '../../../../utils/i18n': { getLocale: () => 'en-US', t: (key, _, values) => values?.price || values?.deadline || key },
+    '../../../../services/accountAccessService': {
+      openPaddleTab: () => {
+        calls.push('open');
+        if (blocked) throw new Error('portal_blocked');
+        return { close: () => calls.push('close') };
+      },
+      takeRefundReturn: () => false,
+      requestPremiumAccess: async (...args) => {
+        calls.push(args);
+        if (args[1] === 'refundPreview') return { payment: { ...payment }, history: [] };
+        payment.status = args[3].renewal === 'stop' ? 'waiting' : automaticUntil ? 'queued' : 'review';
+        if (failSubmit) throw new Error('timeout');
+        return { payment };
+      },
+      manageWebSubscription: async (...args) => {
+        assert.equal(typeof args[3].close, 'function');
+        calls.push(args.slice(0, 3));
+        if (failCancel) throw new Error('unavailable');
+      },
+    },
+  }).default;
+  let tree;
+  await act(async () => { tree = create(React.createElement(Sheet, { uid: 'buyer', colors: {}, lang: 'en' })); });
+  t.after(() => act(async () => tree.unmount()));
+  const find = label => tree.root.findAllByProps({ label: 'premium.refund_' + label })[0]?.props;
+  const press = label => act(async () => find(label).onPress());
+  assert.match(tree.root.findAllByType('Row')[0].props.label, /USD.*1\.99/);
+  return { calls, payment, tree, find, press };
+}
+
+test('refund form requires a reason, prevents double submission and never cancels by default', async t => {
+  const { calls, payment, find, press, tree } = await refundSheet(t);
+  assert.deepEqual(calls, [['buyer', 'refundPreview']]);
+  assert.equal(find('stop').disabled, true);
+  assert.equal(find('keep').disabled, true);
+  await press('technical');
+  const submit = find('keep').onPress;
+  await act(async () => Promise.all([submit(), submit()]));
+  assert.deepEqual(calls.slice(1), [['buyer', 'requestRefund', payment.id, { reason: 'technical', renewal: 'keep' }]]);
+  assert.equal(find('send'), undefined);
+  assert.ok(tree.root.findByProps({ desc: 'premium.refund_review' }));
+});
+
+test('combined action keeps a draft only when the Paddle redirect fails', async t => {
+  const { calls, payment, find, press, tree } = await refundSheet(t, { failCancel: true });
+  await press('accidental');
+  await press('stop');
+  assert.deepEqual(calls.slice(1), ['open', ['buyer', 'requestRefund', payment.id, { reason: 'accidental', renewal: 'stop' }], ['buyer', 'cancelWeb', payment.id]]);
+  assert.ok(tree.root.findByProps({ desc: 'premium.refund_waiting' }));
+  assert.ok(find('cancel'));
+  assert.equal(tree.root.findByProps({ accessibilityRole: 'alert' }).props.children, 'premium.refund_cancel_error');
+  assert.equal(find('send'), undefined);
+});
+
+test('timeout checks an existing request before retrying and cancelled renewals skip Paddle confirmation', async t => {
+  const { calls, find, press, tree } = await refundSheet(t, { renewing: false, failSubmit: true });
+  assert.equal(find('stop'), undefined);
+  assert.equal(find('keep'), undefined);
+  await press('other');
+  await press('send');
+  assert.equal(find('send'), undefined);
+  await press('refresh');
+  assert.ok(tree.root.findByProps({ desc: 'premium.refund_review' }));
+  assert.deepEqual(calls.map(call => call[1]), ['refundPreview', 'requestRefund', 'refundPreview']);
+});
+
+test('Orbit displays the precise server deadline and a queued request cannot be resubmitted', async t => {
+  const automaticUntil = Date.parse('2027-01-04T03:11:46.762Z');
+  const { tree, find, press } = await refundSheet(t, { automaticUntil, renewing: false });
+  assert.ok(tree.root.findAllByType('Text').some(node => /46\.762/.test(node.props.children)));
+  await press('technical');
+  await press('send');
+  assert.ok(tree.root.findByProps({ desc: 'premium.refund_queued' }));
+  assert.equal(find('send'), undefined);
+});
+
+test('blocking the Paddle tab leaves the combined refund action available without a draft', async t => {
+  const { calls, tree, press, find } = await refundSheet(t, { blocked: true });
+  await press('other');
+  await press('stop');
+  assert.deepEqual(calls, [['buyer', 'refundPreview'], 'open']);
+  assert.equal(tree.root.findByProps({ accessibilityRole: 'alert' }).props.children, 'premium.portal_blocked');
+  assert.equal(find('stop').disabled, false);
+});
+
+test('a failed draft closes the reserved tab and does not start a cancellation', async t => {
+  const { calls, press } = await refundSheet(t, { failSubmit: true });
+  await press('other');
+  await press('stop');
+  assert.deepEqual(calls.map(call => Array.isArray(call) ? call[1] : call), ['refundPreview', 'open', 'requestRefund', 'close']);
 });

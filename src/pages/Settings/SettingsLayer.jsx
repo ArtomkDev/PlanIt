@@ -228,7 +228,7 @@ function SettingsMenu({ navigation, active, screenProps, leaveGuard, onClose: cl
                 <MenuItem key={item.screen || item.label} label={item.label} themeColors={themeColors}
                   selected={selected} current={selected ? 'page' : undefined} danger={item.danger}
                   disabled={isLoggingOut} onPress={() => selectItem(item)}
-                  renderIcon={({ color, size }) => <item.icon size={size} color={color} />} />
+                  renderIcon={({ color, size }) => <item.icon size={size} color={item.iconColor ?? color} />} />
               );
             })}
           </View>

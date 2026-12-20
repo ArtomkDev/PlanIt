@@ -1,24 +1,28 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { AppState, Linking, Platform, StyleSheet, Text, View } from 'react-native';
-import { AppWindow, ArrowRight, ArrowUp, ChartBar, CheckSquare, Cloud, FileText, ListChecks, Prohibit, Shapes, ShieldCheck, SquaresFour } from 'phosphor-react-native';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { AppState, Linking, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useAnimatedRef } from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { ArrowRight, ArrowUp, CheckSquare, CreditCard, FileText, ListChecks, Prohibit, Receipt, Shapes, ShieldCheck, SquaresFour, Wallet } from 'phosphor-react-native';
 import AppButton from '../../../../components/ui/AppButton';
 import MorphingLoader from '../../../../components/ui/MorphingLoader';
 import SettingsGroup from '../../../../components/ui/SettingsKit/SettingsGroup';
 import SettingsRow from '../../../../components/ui/SettingsKit/SettingsRow';
+import { getSettingsHeaderHeight } from '../../../../config/layoutMetrics';
 import { RADIUS, SPACE, TYPE } from '../../../../config/uiTokens';
 import { useScheduleData } from '../../../../context/ScheduleProvider';
 import useAppTheme from '../../../../hooks/useAppTheme';
 import useGuestSignIn from '../../../../hooks/useGuestSignIn';
 import useReducedMotionPreference from '../../../../hooks/useReducedMotionPreference';
+import { useSettingsPresentation } from '../../../../layouts/SettingsPresentationContext';
 import SettingsScreenLayout from '../../../../layouts/SettingsScreenLayout';
-import { manageWebSubscription, platformStore, premiumSandboxEnabled, requestPremiumAccess, subscriptionManagementUrl } from '../../../../services/accountAccessService';
+import { manageWebSubscription, platformStore, premiumSandboxEnabled, requestPremiumAccess, subscriptionManagementUrl, takeRefundReturn } from '../../../../services/accountAccessService';
 import * as store from '../../../../services/premiumStore';
 import { getLocale, t } from '../../../../utils/i18n';
 import { useAccountAccess } from '../../AccountAccessContext';
-import { supportsAppIcons } from '../../../../services/appIconService';
+import OrbitRefundSheet from './OrbitRefundSheet';
 import { SleepingPlum } from './OrbitIllustrations';
-import { OrbitBenefits, OrbitHero, orbitColors } from './OrbitShowcase';
-import { AiLimits, PremiumDemo, PremiumDetails, PremiumUsage } from './PremiumDetails';
+import { OrbitBenefits, OrbitHero, OrbitLogo, orbitColors } from './OrbitShowcase';
+import { PlanComparison, PremiumDemo, PremiumDetails, PremiumUsage } from './PremiumDetails';
 
 const WIDE_LAYOUT = 660;
 
@@ -52,7 +56,7 @@ function TestSubscription({ account, monthly, button, colors, lang, restored }) 
   </View>;
 }
 
-function AppleTestPurchase({ uid, copy, hint, lang }) {
+function AppleTestPurchase({ uid, copy, hint, lang, palette }) {
   const [price, setPrice] = useState(null);
   const [status, setStatus] = useState('loading');
   const [attempt, setAttempt] = useState(0);
@@ -86,12 +90,12 @@ function AppleTestPurchase({ uid, copy, hint, lang }) {
   return <>
     <Text style={hint}>{copy('apple_test_hint')}</Text>
     {status === 'loading' && <MorphingLoader size={26} />}
-    {['ready', 'cancelled', 'processing'].includes(status) && <AppButton themeColors={orbitColors} fullWidth
+    {['ready', 'cancelled', 'processing'].includes(status) && <AppButton themeColors={palette} fullWidth
       label={copy('apple_test_buy', { price })} loading={status === 'processing'} disabled={status === 'processing'}
       onPress={purchase} />}
     {(status === 'verified' || canRetry) &&
       <Text accessibilityLiveRegion="polite" style={hint}>{copy('apple_test_' + status)}</Text>}
-    {canRetry && <AppButton themeColors={orbitColors} fullWidth
+    {canRetry && <AppButton themeColors={palette} fullWidth
       variant="tinted" label={t('common.retry', lang)} onPress={() => {
         setStatus('loading');
         setAttempt(value => value + 1);
@@ -99,11 +103,15 @@ function AppleTestPurchase({ uid, copy, hint, lang }) {
   </>;
 }
 
-function Membership({ uid, colors, lang, onPrice, width }) {
+function Membership({ uid, colors, lang, onPrice, width, headerHeight, legal, scrollRef, reduceMotion }) {
   const { account, loading, failed, checkingAccess, isPremium, retry, refreshMembership,
     offlineUntil, offlineExpired, purchasePending, markPurchasePending } = useAccountAccess();
   const wide = width >= WIDE_LAYOUT;
+  const palette = wide ? orbitColors : {
+    ...colors, buttonColor: orbitColors.buttonColor, textOnButton: orbitColors.textOnButton,
+  };
   const signIn = useGuestSignIn();
+  const [refundOpen, setRefundOpen] = useState(false);
   const [offer, setOffer] = useState(null);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(null);
@@ -127,14 +135,28 @@ function Membership({ uid, colors, lang, onPrice, width }) {
   const managementUrl = subscriptionManagementUrl(account);
   const managedHere = !!managementUrl || (web && paddle);
   const billing = subscriptionActive || account?.billingIssue || account?.autoResumeAt > now;
+  const canManageMethods = realStore && web && account?.webBillingAvailable && (paddle || account.webBillingHistory);
+  useEffect(() => {
+    if (canManageMethods && takeRefundReturn()) setRefundOpen(true);
+  }, [canManageMethods]);
+  const portalOpened = useRef(false);
+  const canUpdatePayment = canManageMethods && paddle && (subscriptionActive || account.billingIssue);
   const canSync = realStore && (account?.billingAvailable || account?.webBillingAvailable)
     && (account.billingLinked || billing);
   const verifying = canSync && verification !== 'ready';
+  const verifiedBilling = canManageMethods && !loading && !failed && !checkingAccess && !verifying
+    && !pending && !account.billingIssue && !(account.autoResumeAt > now);
+  const renewalOff = verifiedBilling && paddle && subscriptionActive && account.renewing === false;
+  // A trial or a separate grant can keep Orbit available after the paid term ends.
+  const termEnded = verifiedBilling && account.webBillingHistory && !billing && !account.subscriptionStore;
   const available = realStore && (web ? account?.webBillingAvailable === true
     : account?.billingAvailable === true && productId !== undefined && store.storeAvailable);
   const paid = (realStore || simulated) && subscriptionActive;
-  const canStart = !checkingAccess && !restricted && !isPremium && !billing && !pending && !verifying;
-  const showOffer = available && !!productId && store.storeAvailable && canStart;
+  const upgrade = web && account?.webTrialUpgrade && account.trialUntil > now;
+  const ready = !checkingAccess && !restricted && !billing && !pending && !verifying;
+  const canStart = ready && !isPremium;
+  const showOffer = available && !!productId && store.storeAvailable && ready && (!isPremium || upgrade);
+  const loadingPrice = showOffer && !offer && !error;
   const trial = account?.trialAvailable && canStart;
   const testApple = Platform.OS === 'ios' && uid && account && !failed && !loading && realStore
     && canStart && !account.billingAvailable && !!store.appleTest;
@@ -143,10 +165,14 @@ function Membership({ uid, colors, lang, onPrice, width }) {
   const subscriptionStatus = simulated ? (account.renewing ? 'dev_renewing' : 'dev_until')
     : (account?.renewing ? 'renews' : 'subscription_until');
   const subscriptionProvidesAccess = paid && account.subscriptionUntil === expires;
+  const trialProvidesAccess = account?.trialUntil > now && account.trialUntil === expires;
   const status = subscriptionProvidesAccess ? subscriptionStatus
-    : expires === 'lifetime' ? 'lifetime' : account?.trialUntil === expires ? 'trial_until' : 'until';
+    : expires === 'lifetime' ? 'lifetime' : trialProvidesAccess ? 'trial_until' : 'until';
+  const daysLeft = trialProvidesAccess ? Math.ceil((expires - now) / 86400000) : 0;
   const date = value => new Date(value).toLocaleDateString(getLocale(lang),
     { year: 'numeric', month: 'long', day: 'numeric' });
+  const trialSummary = web && isPremium && !activating && status === 'trial_until'
+    ? copy('web_trial', { date: date(expires), count: daysLeft }) : null;
 
   useEffect(() => {
     onPrice(null);
@@ -159,7 +185,7 @@ function Membership({ uid, colors, lang, onPrice, width }) {
         onPrice(value.price);
       }
     }).catch(() => {
-      if (active) setError(web ? 'web_error' : 'store_error');
+      if (active) setError(web ? 'web_price_error' : 'store_error');
     });
     return () => { active = false; };
   }, [uid, showOffer, web, productId, reload, onPrice]);
@@ -193,12 +219,24 @@ function Membership({ uid, colors, lang, onPrice, width }) {
       return () => { active = false; subscription.remove(); };
     }
     const browser = window;
+    const onFocus = () => {
+      if (!portalOpened.current) return;
+      portalOpened.current = false;
+      refresh();
+    };
     browser.addEventListener('pageshow', refresh);
-    return () => { active = false; browser.removeEventListener('pageshow', refresh); };
+    browser.addEventListener('focus', onFocus);
+    return () => {
+      active = false;
+      browser.removeEventListener('pageshow', refresh);
+      browser.removeEventListener('focus', onFocus);
+    };
   }, [uid, web, canSync, subscriptionActive, retry, refreshMembership, reload]);
 
   const act = async action => {
+    const payment = action === 'updatePaymentWeb' || action === 'methodsWeb';
     if (processing.current || checkingAccess || (action === 'manage' && !managedHere)
+      || (action === 'updatePaymentWeb' && !canUpdatePayment) || (payment && !canManageMethods)
       || (action === 'restore' && !canRestore) || (action === 'buy' && (!showOffer || !offer))
       || (action === 'trial' && !trial)) return;
     processing.current = true;
@@ -206,9 +244,11 @@ function Membership({ uid, colors, lang, onPrice, width }) {
     setError(null);
     setRestored(null);
     try {
-      if (action === 'manage') {
-        if (paddle) await manageWebSubscription(uid);
-        else await Linking.openURL(managementUrl);
+      if (payment || (action === 'manage' && paddle)) {
+        await manageWebSubscription(uid, payment ? action : 'manageWeb');
+        portalOpened.current = true;
+      } else if (action === 'manage') {
+        await Linking.openURL(managementUrl);
       } else if (action === 'trial' || sandbox) {
         const result = await requestPremiumAccess(uid, action);
         setActivating(action === 'trial' || action === 'devBuy' || (action === 'devRestore' && result.active));
@@ -216,7 +256,7 @@ function Membership({ uid, colors, lang, onPrice, width }) {
         refreshMembership(result.ok === true && ['devExpire', 'devReset', 'devRefund'].includes(action));
       } else {
         const result = await store.completePurchase(uid, action === 'buy' ? offer : null, lang);
-        setActivating(!paid && (result === 'active' || result === 'pending'));
+        setActivating(!paid && (result === 'active' || (result === 'pending' && !isPremium)));
         if (result === 'active') {
           if (!paid) markPurchasePending?.();
           refreshMembership();
@@ -225,7 +265,7 @@ function Membership({ uid, colors, lang, onPrice, width }) {
         } else {
           if (result === 'pending') markPurchasePending?.();
           retry();
-          if (result !== 'checkout_open' && !(web && pending && result === 'not_found')) {
+          if (result !== 'checkout_open' && !(web && (pending || billing) && result === 'not_found')) {
             setError(web && result === 'not_found' ? 'web_missing' : result);
           }
         }
@@ -234,9 +274,10 @@ function Membership({ uid, colors, lang, onPrice, width }) {
       if (failure.message === 'offer_changed') {
         setError('offer_changed');
         setReload(value => value + 1);
-      } else if (action === 'trial') setError('trial_error');
+      } else if (failure.message === 'portal_blocked') setError('portal_blocked');
+      else if (action === 'trial') setError('trial_error');
       else if (sandbox) setError('dev_error');
-      else if (action === 'manage' && paddle) setError('portal_error');
+      else if (payment || (action === 'manage' && paddle)) setError('portal_error');
       else setError(web ? 'web_error' : 'store_error');
       refreshMembership();
     } finally {
@@ -244,37 +285,41 @@ function Membership({ uid, colors, lang, onPrice, width }) {
       setBusy(null);
     }
   };
-  const button = (action, label, variant = 'primary', palette = orbitColors) => <AppButton label={label}
-    themeColors={palette}
+  const button = (action, label, variant = 'primary', buttonColors = palette) => <AppButton label={label}
+    themeColors={buttonColors}
     size={variant === 'primary' ? 'lg' : 'md'} icon={variant === 'primary' ? ArrowRight : undefined} iconPosition="end"
-    fullWidth variant={variant} disabled={!!busy || checkingAccess || (pending && action === 'buy')}
-    loading={busy === action} onPress={() => act(action)} />;
-  const hint = [TYPE.caption, !wide && styles.center, { color: orbitColors.textColor2 }];
+    fullWidth variant={variant} disabled={!!busy || checkingAccess || (action === 'buy' && (pending || !offer))}
+    loading={busy === action || (action === 'buy' && loadingPrice)} onPress={() => act(action)} />;
+  const hint = [TYPE.caption, !wide && styles.center, { color: palette.textColor2 }];
+  const paymentRow = (action, icon, label, desc) => <SettingsRow themeColors={colors} icon={icon}
+    label={copy(label)} desc={copy(desc)} accessibilityHint={copy(desc)} disabled={!!busy || checkingAccess}
+    accessibilityState={{ busy: busy === action }} rightContent={busy === action && <MorphingLoader size={20} />}
+    onPress={() => act(action)} />;
   const manageLabel = paddle ? (account.renewing ? 'web_cancel' : 'web_manage')
     : account?.subscriptionStore === 'app_store' ? 'manage_apple' : 'manage_google';
-  const pendingLabel = account?.webCheckoutUntil > now ? 'checkout_open' : web ? 'web_pending' : 'pending';
+  const pendingLabel = account?.webCheckoutUntil > now && error !== 'pending'
+    ? 'checkout_open' : web ? 'web_pending' : 'pending';
   const elsewhere = paddle ? 'web_elsewhere' : account?.subscriptionStore === 'app_store'
     ? 'apple_elsewhere' : account?.subscriptionStore === 'play_store' ? 'google_elsewhere' : 'other_store';
   return <>
-    <OrbitHero lang={lang} wide={wide}>
-      <Text style={[styles.headline, width >= 840 && styles.largeHeadline, !wide && styles.center, isPremium && styles.status]}>
-        {copy(isPremium ? activating ? 'activated' : 'active' : account?.premiumEnded ? 'ended' : 'headline')}
+    <OrbitHero lang={lang} wide={wide} headerHeight={headerHeight} scrollRef={scrollRef} reduceMotion={reduceMotion}>
+      <Text accessibilityRole="header" style={[styles.headline, { color: palette.textColor }, width >= 840 && styles.largeHeadline,
+        !wide && styles.center, isPremium && styles.status, trialSummary && styles.trialSummary]}>
+        {trialSummary ?? copy(isPremium ? activating ? 'activated' : 'active' : account?.premiumEnded ? 'ended' : 'headline')}
       </Text>
-      {!isPremium && !account?.premiumEnded && <Text style={[styles.pitch, !wide && styles.center]}>
+      {!isPremium && !account?.premiumEnded && <Text style={[styles.pitch, { color: palette.textColor2 }, !wide && styles.center]}>
         {copy('pitch')}
       </Text>}
-      {isPremium && (expires === 'lifetime' || expires > now) && <Text style={hint}>{copy(status, {
+      {isPremium && !trialSummary && (expires === 'lifetime' || expires > now) && <Text style={hint}>{copy(status, {
         date: typeof expires === 'number' ? date(expires) : '',
       })}</Text>}
       {isPremium && activating && <Text accessibilityLiveRegion="polite" style={hint}>{copy('activated_info')}</Text>}
       {!isPremium && account?.premiumEnded && <Text style={hint}>{copy('ended_info')}</Text>}
-      {account?.trialUntil > now && account.trialUntil === expires && <Text style={hint}>
-        {copy('days_left', { count: Math.ceil((expires - now) / 86400000) })}
-      </Text>}
+      {trialProvidesAccess && !trialSummary && <Text style={hint}>{copy('days_left', { count: daysLeft })}</Text>}
       {account?.autoResumeAt > now && <Text style={hint}>
         {copy('auto_resume', { date: date(account.autoResumeAt) })}
       </Text>}
-      {account?.billingIssue && <Text accessibilityRole="alert" style={[hint, { color: orbitColors.dangerColor }]}>
+      {account?.billingIssue && <Text accessibilityRole="alert" style={[hint, { color: palette.dangerColor }]}>
         {account.graceUntil > now ? copy(simulated ? 'dev_grace_until' : 'grace', { date: date(account.graceUntil) })
           : copy(simulated ? 'dev_payment_issue' : paddle ? 'web_payment_issue' : 'payment_issue')}
       </Text>}
@@ -284,12 +329,14 @@ function Membership({ uid, colors, lang, onPrice, width }) {
       {paid && !subscriptionProvidesAccess && <Text style={hint}>
         {copy(subscriptionStatus, { date: date(account.subscriptionUntil) })}
       </Text>}
-      {!uid && <AppButton fullWidth size="lg" icon={ArrowRight} iconPosition="end" label={copy('sign_in')} themeColors={orbitColors}
+      {web && realStore && !account?.billingAvailable && (!uid || trial || showOffer) &&
+        <Text style={hint}>{copy('web_only')}</Text>}
+      {!uid && <AppButton fullWidth size="lg" icon={ArrowRight} iconPosition="end" label={copy('sign_in')} themeColors={palette}
         onPress={() => signIn()} />}
       {loading && <MorphingLoader size={26} />}
       {verifying && verification === 'failed' && <>
         <Text accessibilityRole="alert" style={hint}>{copy('access_error')}</Text>
-        <AppButton fullWidth themeColors={orbitColors} variant="tinted" label={t('common.retry', lang)}
+        <AppButton fullWidth themeColors={palette} variant="tinted" label={t('common.retry', lang)}
           onPress={() => setReload(value => value + 1)} />
       </>}
       {(checkingAccess || (verifying && verification !== 'failed' && !billing)) && <Text accessibilityLiveRegion="polite" style={hint}>{copy('checking_access')}</Text>}
@@ -298,40 +345,86 @@ function Membership({ uid, colors, lang, onPrice, width }) {
           ? copy('offline_until', { time: new Date(offlineUntil).toLocaleString(getLocale(lang), {
             dateStyle: 'medium', timeStyle: 'short',
           }) }) : copy(offlineExpired ? 'offline_expired' : 'access_error')}</Text>
-        <AppButton fullWidth themeColors={orbitColors} variant="tinted" onPress={retry} label={t('common.retry', lang)} />
+        <AppButton fullWidth themeColors={palette} variant="tinted" onPress={retry} label={t('common.retry', lang)} />
       </>}
       {trial && <>
         {button('trial', copy('try'))}
         <Text style={hint}>{copy('no_card')}</Text>
       </>}
-      {showOffer && offer && <>
-        {button('buy', copy('buy', { price: offer.price }), trial ? 'tinted' : 'primary')}
+      {showOffer && (offer || (web && loadingPrice)) && <>
+        {upgrade && <Text style={hint}>{copy('web_upgrade')}</Text>}
+        {button('buy', offer ? copy('buy', { price: offer.price }) : copy('web_price_loading'), trial ? 'tinted' : 'primary')}
         <Text style={hint}>{copy(web ? 'web_renewal' : Platform.OS === 'ios' ? 'apple_renewal' : 'google_renewal')}</Text>
+        {web && <View style={[styles.legalLinks, !wide && styles.centerLinks]}>
+          {['terms', 'privacy'].map(type => <Pressable key={type} accessibilityRole="link" onPress={() => legal(type)}
+            style={styles.legalLink}>
+            <Text style={[TYPE.caption, styles.underline, { color: palette.accentTextColor }]}>
+              {t(type === 'terms' ? 'settings.about_screen.terms_of_use' : 'settings.about_screen.privacy_policy', lang)}
+            </Text>
+          </Pressable>)}
+        </View>}
       </>}
-      {showOffer && !offer && !error && <MorphingLoader size={26} />}
-      {testApple && <AppleTestPurchase key={uid} uid={uid} copy={copy} hint={hint} lang={lang} />}
+      {!web && loadingPrice && <MorphingLoader size={26} />}
+      {testApple && <AppleTestPurchase key={uid} uid={uid} copy={copy} hint={hint} lang={lang} palette={palette} />}
       {account && !sandbox && canStart && !trial && !showOffer && !testApple && <Text style={hint}>
-        {copy(realStore && web && account.billingAvailable && !account.webBillingAvailable ? 'web' : 'unavailable')}
+        {copy(!web && account.webBillingAvailable && !account.billingAvailable ? 'mobile_signup_unavailable' : 'unavailable')}
       </Text>}
       {realStore && billing && (managedHere
         ? button('manage', copy(manageLabel), 'tinted')
         : <Text style={hint}>{copy(elsewhere)}</Text>)}
       {canRestore && button('restore', copy(web ? 'web_check' : 'restore'), 'ghost')}
       {error && error !== 'pending' && <Text accessibilityLiveRegion="polite"
-        style={[hint, error.endsWith('_error') && { color: orbitColors.dangerColor }]}>{copy(error)}</Text>}
-      {showOffer && !offer && error && <AppButton themeColors={orbitColors} label={t('common.retry', lang)}
+        style={[hint, error.endsWith('_error') && { color: palette.dangerColor }]}>{copy(error)}</Text>}
+      {showOffer && !offer && error && <AppButton themeColors={palette} label={t('common.retry', lang)}
         variant="tinted" onPress={() => { setError(null); setReload(value => value + 1); }} />}
     </OrbitHero>
+    {canManageMethods && <View style={styles.payment}>
+      <SettingsGroup title={copy('web_billing')} themeColors={colors}>
+        {(renewalOff || termEnded) && <View style={styles.billingNotice}>
+          <View accessibilityLiveRegion="polite" style={styles.noticeText}>
+            <Text accessibilityRole="header" style={[TYPE.subtitle, { color: colors.textColor }]}>
+              {copy(renewalOff ? 'web_renewal_off' : 'web_term_ended')}
+            </Text>
+            {termEnded && isPremium && <Text style={[TYPE.body, { color: colors.textColor }]}>
+              {trialProvidesAccess ? copy('web_trial_remains', { date: date(expires) }) : copy('web_access_remains')}
+            </Text>}
+            <Text style={[TYPE.body, { color: colors.textColor2 }]}>
+              {renewalOff ? copy('web_renewal_off_info', { date: date(account.subscriptionUntil) }) : copy('web_term_ended_info')}
+            </Text>
+          </View>
+          <AppButton label={copy('web_manage_methods')} accessibilityHint={copy('web_methods_portal')}
+            themeColors={colors} variant="tinted" icon={Wallet} fullWidth={!wide}
+            disabled={!!busy || checkingAccess} loading={busy === 'methodsWeb'} onPress={() => act('methodsWeb')} />
+        </View>}
+        {canUpdatePayment && paymentRow('updatePaymentWeb', CreditCard, 'web_update_method',
+          account.billingIssue ? 'web_overdue' : 'web_update_hint')}
+        {!renewalOff && !termEnded && paymentRow('methodsWeb', Wallet, 'web_methods',
+          billing && paddle ? 'web_methods_hint' : 'web_history_hint')}
+        <SettingsRow icon={Receipt} themeColors={colors} label={copy('web_refund')} desc={copy('web_refund_hint')}
+          accessibilityHint={copy('web_refund_hint')} disabled={!!busy || checkingAccess}
+          onPress={() => setRefundOpen(true)} />
+      </SettingsGroup>
+      {refundOpen && <OrbitRefundSheet uid={uid} lang={lang} colors={colors}
+        onClose={() => setRefundOpen(false)} />}
+    </View>}
     {sandbox && <TestSubscription account={account} monthly={simulated && paid}
       button={(action, label, variant) => button(action, label, variant, colors)} colors={colors} lang={lang} restored={restored} />}
   </>;
 }
 
 export default function PremiumScreen({ navigation }) {
-  const scrollRef = useRef(null);
+  const scrollRef = useAnimatedRef();
+  const contentRef = useRef(null);
   const reduceMotion = useReducedMotionPreference();
   const [width, setWidth] = useState(0);
+  useLayoutEffect(() => {
+    // Web onLayout fires after paint. Measure the settings pane before showing the first frame.
+    if (Platform.OS === 'web' && contentRef.current?.offsetWidth) setWidth(contentRef.current.offsetWidth);
+  }, []);
   const wide = width >= WIDE_LAYOUT;
+  const { embedded } = useSettingsPresentation();
+  const insets = useSafeAreaInsets();
+  const headerHeight = !embedded && !wide ? getSettingsHeaderHeight(insets.top) : 0;
   const [price, setPrice] = useState(null);
   const [limits, setLimits] = useState(null);
   const { user, lang, global, schedule } = useScheduleData();
@@ -339,22 +432,30 @@ export default function PremiumScreen({ navigation }) {
   const { isPremium } = useAccountAccess();
   const copy = key => t(`premium.${key}`, lang);
   const legal = documentType => navigation.navigate('LegalDocument', { documentType });
-  return <SettingsScreenLayout title={copy('subscription')} scrollRef={scrollRef} wideContent contentContainerStyle={styles.content}>
-    <View onLayout={({ nativeEvent }) => setWidth(Math.floor(nativeEvent.layout.width))}>
-      <Membership key={user?.uid || 'guest'} uid={user?.uid} lang={lang} colors={colors} onPrice={setPrice} width={width} />
-      <OrbitBenefits navigation={navigation} lang={lang} colors={colors} wide={wide} isPremium={isPremium} />
-      <AiLimits lang={lang} colors={colors} limits={limits} />
+  const comparison = <PlanComparison lang={lang} colors={colors} price={price} limits={limits} />;
+  const coverHeader = headerHeight ? { title: <OrbitLogo lang={lang} />, backgroundColor: '#211D3C' } : undefined;
+  return <SettingsScreenLayout title={copy('subscription')} scrollRef={scrollRef} wideContent
+    coverHeader={coverHeader} contentContainerStyle={styles.content}>
+    <View ref={contentRef} onLayout={({ nativeEvent }) => {
+      const measured = Math.floor(nativeEvent.layout.width);
+      if (measured > 0) setWidth(measured);
+    }}>
+      <Membership key={user?.uid || 'guest'} uid={user?.uid} lang={lang} colors={colors} onPrice={setPrice}
+        width={width} headerHeight={headerHeight} legal={legal} scrollRef={scrollRef} reduceMotion={reduceMotion} />
+      {!isPremium && comparison}
+      <OrbitBenefits navigation={navigation} lang={lang} colors={colors} width={width}
+        isPremium={isPremium} reduceMotion={reduceMotion}>
+        {!isPremium && <PremiumDemo lang={lang} colors={colors} />}
+      </OrbitBenefits>
       <View style={wide && styles.columns}>
         <View style={wide && styles.column}>
           <SettingsGroup title={copy('study_tools')} themeColors={colors}>
             <SettingsRow icon={CheckSquare} label={copy('compare_advanced')} desc={copy('advanced_hint')}
               themeColors={colors} onPress={() => navigation.getParent().navigate('TasksTab')} />
-            {[['report', ChartBar], ['bulk', ListChecks]].map(([study, icon]) =>
-              <SettingsRow key={study} icon={icon} label={t('study.' + study, lang)} themeColors={colors}
-                desc={copy(study + '_hint')} value={!isPremium ? copy('compare_paid') : undefined}
-                onPress={isPremium ? () => navigation.getParent().navigate('TasksTab', { study }) : undefined} />)}
+            <SettingsRow icon={ListChecks} label={t('study.bulk', lang)} themeColors={colors}
+              desc={copy('bulk_hint')} value={!isPremium ? copy('compare_paid') : undefined}
+              onPress={isPremium ? () => navigation.getParent().navigate('TasksTab', { study: 'bulk' }) : undefined} />
           </SettingsGroup>
-          {!isPremium && <PremiumDemo lang={lang} colors={colors} />}
         </View>
         <View style={wide && styles.column}>
           <SettingsGroup title={copy('extras')} themeColors={colors}>
@@ -362,27 +463,23 @@ export default function PremiumScreen({ navigation }) {
               themeColors={colors} onPress={() => navigation.navigate('Theme', { panel: 'cards' })} />
             <SettingsRow icon={Shapes} label={copy('extra_icons')} desc={copy('icons_hint')} themeColors={colors}
               onPress={schedule?.id ? () => navigation.navigate('ScheduleEditorScreen', { scheduleId: schedule.id }) : undefined} />
-            {supportsAppIcons && <SettingsRow icon={AppWindow} label={copy('exclusive_app_icons')}
-              desc={copy('app_icon_packs')}
-              themeColors={colors} onPress={() => navigation.navigate('AppIcon')} />}
-            <SettingsRow icon={Cloud} label={copy('storage')} desc={copy('storage_limit')}
-              themeColors={colors} onPress={() => navigation.navigate('FileLibrary')} />
             {Platform.OS !== 'web' && <SettingsRow icon={Prohibit} label={copy('ads')} themeColors={colors} />}
           </SettingsGroup>
         </View>
       </View>
       {user?.uid && <PremiumUsage key={user.uid + String(isPremium)} uid={user.uid} library={global?.fileLibrary}
         isPremium={isPremium} colors={colors} lang={lang} navigation={navigation} onLimits={setLimits} />}
-      <PremiumDetails lang={lang} colors={colors} price={price} limits={limits} />
-      {(!user?.uid || price) && !isPremium && <AppButton label={copy('back_to_offer')}
+      {isPremium && <View style={styles.memberComparison}>{comparison}</View>}
+      <PremiumDetails lang={lang} colors={colors} />
+      {(!user?.uid || price) && <AppButton label={copy('back_to_offer')}
         icon={ArrowUp} iconPosition="end" fullWidth size="lg" themeColors={colors} color="#3F50D9"
         style={styles.backToOffer} onPress={() => scrollRef.current?.scrollTo({ y: 0, animated: !reduceMotion })} />}
-      <SettingsGroup themeColors={colors}>
+      {(Platform.OS !== 'web' || !price) && <SettingsGroup themeColors={colors}>
         <SettingsRow themeColors={colors} label={t('settings.about_screen.terms_of_use', lang)}
           icon={FileText} onPress={() => legal('terms')} />
         <SettingsRow themeColors={colors} label={t('settings.about_screen.privacy_policy', lang)}
           icon={ShieldCheck} onPress={() => legal('privacy')} />
-      </SettingsGroup>
+      </SettingsGroup>}
       <View style={styles.footerArt} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
         <SleepingPlum />
       </View>
@@ -392,14 +489,23 @@ export default function PremiumScreen({ navigation }) {
 
 const styles = StyleSheet.create({
   content: { paddingHorizontal: SPACE.lg },
-  headline: { color: '#FFFFFF', fontWeight: '700', fontSize: 23, lineHeight: 28, letterSpacing: -0.7 },
-  largeHeadline: { fontSize: 30, lineHeight: 36, letterSpacing: -1 },
-  pitch: { color: orbitColors.textColor2, fontSize: 16, lineHeight: 22, marginBottom: SPACE.md },
+  headline: { fontWeight: '800', fontSize: 25, lineHeight: 30, letterSpacing: -0.7 },
+  largeHeadline: { fontSize: 32, lineHeight: 38, letterSpacing: -1 },
+  pitch: { fontSize: 16, lineHeight: 22, marginBottom: SPACE.md },
   status: { ...TYPE.subtitle, color: '#B3FCE6', letterSpacing: 0, borderRadius: RADIUS.pill,
     paddingHorizontal: SPACE.md, paddingVertical: SPACE.xs, backgroundColor: '#1D383E' },
+  trialSummary: { ...TYPE.label, maxWidth: '100%', textAlign: 'center' },
   sandbox: { marginTop: SPACE.lg, borderWidth: StyleSheet.hairlineWidth, borderRadius: RADIUS.surface, overflow: 'hidden' },
   testActions: { gap: SPACE.sm, padding: SPACE.md },
   center: { textAlign: 'center' },
+  payment: { marginTop: SPACE.xl },
+  memberComparison: { marginBottom: SPACE.xl },
+  billingNotice: { padding: SPACE.lg, gap: SPACE.md },
+  noticeText: { gap: SPACE.xs },
+  legalLinks: { flexDirection: 'row', flexWrap: 'wrap', columnGap: SPACE.md },
+  centerLinks: { justifyContent: 'center' },
+  legalLink: { minHeight: 36, justifyContent: 'center' },
+  underline: { textDecorationLine: 'underline' },
   backToOffer: { maxWidth: 420, width: '100%', alignSelf: 'center', marginBottom: SPACE.xl },
   footerArt: { width: '100%', maxWidth: 264, aspectRatio: 2, alignSelf: 'center' },
   columns: { flexDirection: 'row', gap: SPACE.lg },

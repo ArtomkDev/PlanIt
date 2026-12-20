@@ -12,6 +12,7 @@ import SelectionButton from '../../../../components/ui/SelectionButton';
 import TabSwitcher from '../../../../components/ui/TabSwitcher';
 import OrbitGem, { GemSheen } from './GemstoneShowcase';
 import GlassOrbs, { GlassReflection } from './LiquidGlassShowcase';
+import Balloon, { Fireflies } from './MicroworldsShowcase';
 import OrbitIconSheet from './OrbitIconSheet';
 import { clipsNativeMotion } from './IconPackMotion';
 import PackShowcaseCard, {
@@ -152,6 +153,7 @@ const IconTile = React.memo(function IconTile({
 const ORBIT_ART = {
   gems: { Header: OrbitGem, Reflection: GemSheen },
   glass: { Header: GlassOrbs, Reflection: GlassReflection },
+  microworlds: { Header: Balloon, Reflection: Fireflies },
 };
 
 const IconPack = React.memo(function IconPack({

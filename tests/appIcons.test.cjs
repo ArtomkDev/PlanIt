@@ -163,6 +163,7 @@ function loadScreen({
     CompassTool: IconMock('CompassTool'),
     Drop: IconMock('Drop'),
     FlowerLotus: IconMock('FlowerLotus'),
+    Mountains: IconMock('Mountains'),
     Moon: IconMock('Moon'),
     Palette: IconMock('Palette'),
     Planet: IconMock('Planet'),
@@ -213,6 +214,13 @@ function loadScreen({
     './IconPackShowcase': iconPackShowcase,
   });
   const glassShowcase = load('../src/pages/Settings/components/preferences/LiquidGlassShowcase.jsx', {
+    react: React,
+    './IconPackMotion': motion,
+    'react-native': reactNativeMock,
+    'react-native-svg': svgMock,
+    './IconPackShowcase': iconPackShowcase,
+  });
+  const microworldsShowcase = load('../src/pages/Settings/components/preferences/MicroworldsShowcase.jsx', {
     react: React,
     './IconPackMotion': motion,
     'react-native': reactNativeMock,
@@ -281,6 +289,7 @@ function loadScreen({
     './IconPackShowcase': iconPackShowcase,
     './GemstoneShowcase': gemstoneShowcase,
     './LiquidGlassShowcase': glassShowcase,
+    './MicroworldsShowcase': microworldsShowcase,
     './OrbitIconSheet': orbitIconSheet,
     './WinterIconShowcase': winterShowcase,
     '../../../../layouts/SettingsScreenLayout': Layout,
@@ -670,8 +679,14 @@ test('Android prebuild binds each launcher alias to its notification mask and in
   const aliases = APP_ICONS.map(({ nativeName, id }) => ({
     $: {
       'android:name': '.MainActivity' + (nativeName || 'Default'),
+      'android:targetActivity': '.MainActivity',
+      'android:exported': 'true',
       ...(nativeName && { 'android:icon': '@mipmap/ic_launcher_' + id }),
     },
+    'intent-filter': [{
+      action: [{ $: { 'android:name': 'android.intent.action.MAIN' } }],
+      category: [{ $: { 'android:name': 'android.intent.category.LAUNCHER' } }],
+    }],
   }));
   const app = { $: { 'android:name': '.MainApplication' }, 'activity-alias': aliases };
   const input = {
@@ -689,6 +704,8 @@ test('Android prebuild binds each launcher alias to its notification mask and in
       'android:resource': '@mipmap/ic_launcher_monochrome_' + APP_ICONS[index].id,
     } }]);
   }
+  app['activity-alias'] = aliases.filter(alias => alias.$['android:name'] !== '.MainActivityFuji');
+  await assert.rejects(config.mods.android.manifest(input), /Missing Android launcher alias .MainActivityFuji/);
   assert.equal(app.receiver.length, 1);
   const [receiver] = app.receiver;
   assert.equal(receiver.$['android:name'], '.PlanItNotifications');
@@ -703,6 +720,25 @@ test('Android prebuild binds each launcher alias to its notification mask and in
   assert.match(source, /setLargeIcon\(Icon.createWithResource\(context, icon\)\)/);
 });
 
+test('iOS prebuild rejects an incomplete app target and keeps alternate icons out of extensions', async () => {
+  const config = require('../plugins/withAlternateAppIcons')({}, []);
+  const names = APP_ICONS.map(icon => icon.nativeName).filter(Boolean);
+  const key = 'ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES';
+  const app = { isa: 'XCBuildConfiguration', name: 'Release', buildSettings: { [key]: names } };
+  const widget = { ...app, buildSettings: { [key]: names } };
+  const project = {
+    pbxNativeTargetSection: () => ({ planit: { productType: 'com.apple.product-type.application', buildConfigurationList: 'configs' } }),
+    pbxXCConfigurationList: () => ({ configs: { buildConfigurations: [{ value: 'app' }] } }),
+    pbxXCBuildConfigurationSection: () => ({ app, widget }),
+  };
+  const run = () => config.mods.ios.xcodeproj({ ...config, modRequest: {}, modResults: project });
+  await run();
+  assert.equal(app.buildSettings.ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS, 'YES');
+  assert.equal(widget.buildSettings[key], undefined);
+  app.buildSettings[key] = names.filter(name => name !== 'Fuji');
+  await assert.rejects(run(), /Missing iOS alternate icon Fuji in Release/);
+});
+
 test('all packs render with themed winter block, matching previews and revert after a silent Android failure', async () => {
   const { service, change, native } = setup('android');
   const alerts = [];
@@ -712,7 +748,7 @@ test('all packs render with themed winter block, matching previews and revert af
   let tree;
   await act(async () => { tree = create(React.createElement(Screen)); });
   const tile = id => tree.root.findByProps({ testID: 'app-icon-' + id });
-  for (const packId of ['standard', 'craft', 'worlds', 'art', 'gems', 'glass']) {
+  for (const packId of ['standard', 'craft', 'worlds', 'art', 'gems', 'glass', 'microworlds']) {
     assert.ok(tree.root.findByProps({ testID: `app-icon-pack-card-${packId}` }), packId);
   }
   assert.ok(tree.root.findByProps({ testID: 'app-icon-winter-card' }));
@@ -946,7 +982,10 @@ test('the icon catalog batches previews and attaches decoration only to visible 
   assert.ok(has('pack-particles-front-standard'));
   assert.ok(!has('scenery-orbit-gems') && !has('winter-snow-back') && !has('winter-cap-santa'));
   assert.ok(!has('scenery-glass') && !has('glass-current'));
-  await show('gems', 'glass', 'winter');
+  assert.ok(!has('scenery-microworlds'));
+  await show('gems', 'glass', 'microworlds', 'winter');
+  assert.ok(has('scenery-microworlds'));
+  assert.equal(tree.root.findByProps({ testID: 'app-icon-fuji' }).findAllByType('AnimatedView').length, 1);
   assert.ok(has('scenery-glass') && has('glass-current'));
   assert.equal(tree.root.findByProps({ testID: 'app-icon-prism' }).findAllByType('AnimatedView').length, 1);
   assert.ok(!has('pack-particles-front-standard') && !has('scenery-compass-craft'));
@@ -1054,7 +1093,7 @@ test('all packs and hero card share 3 native-driver loops, animate dual-layer pa
   assert.equal(spy.parallels.length, 2);
 
   // Every non-winter pack renders dual-layer particles behind and over its icons.
-  for (const packId of ['standard', 'craft', 'worlds', 'art', 'gems', 'glass']) {
+  for (const packId of ['standard', 'craft', 'worlds', 'art', 'gems', 'glass', 'microworlds']) {
     const card = tree.root.findByProps({ testID: `app-icon-pack-card-${packId}` });
     const back = card.find(node => node.type === 'View' && node.props.testID === `pack-particles-back-${packId}`);
     const front = card.find(node => node.type === 'View' && node.props.testID === `pack-particles-front-${packId}`);
@@ -1089,6 +1128,7 @@ test('all packs and hero card share 3 native-driver loops, animate dual-layer pa
     'scenery-prism-art',
     'scenery-orbit-gems',
     'scenery-glass',
+    'scenery-microworlds',
     'glass-current',
     'winter-watermark-spin',
   ]) {
@@ -1135,6 +1175,7 @@ test('all packs and hero card share 3 native-driver loops, animate dual-layer pa
     '../src/pages/Settings/components/preferences/IconPackShowcase.jsx',
     '../src/pages/Settings/components/preferences/GemstoneShowcase.jsx',
     '../src/pages/Settings/components/preferences/LiquidGlassShowcase.jsx',
+    '../src/pages/Settings/components/preferences/MicroworldsShowcase.jsx',
     '../src/pages/Settings/components/preferences/WinterIconShowcase.jsx',
   ]) {
     const screenSource = fs.readFileSync(path.join(__dirname, relPath), 'utf8');
@@ -1167,6 +1208,8 @@ test('all packs and hero card share 3 native-driver loops, animate dual-layer pa
   assert.equal(tree.root.findByProps({ testID: 'app-icon-jade' }).findAllByType('AnimatedView').length, 0);
   assert.ok(tree.root.findByProps({ testID: 'scenery-orbit-gems' }));
   assert.ok(tree.root.findByProps({ testID: 'scenery-glass' }));
+  assert.ok(tree.root.findByProps({ testID: 'scenery-microworlds' }));
+  assert.equal(tree.root.findByProps({ testID: 'app-icon-fuji' }).findAllByType('AnimatedView').length, 0);
   assert.equal(tree.root.findByProps({ testID: 'app-icon-prism' }).findAllByType('AnimatedView').length, 0);
   assert.ok(tree.root.findByProps({ testID: 'app-icon-premium-preview' }));
   await act(async () => tree.unmount());
@@ -1218,7 +1261,7 @@ test('Orbit grids and reflections follow the available web width when resized', 
     const { data } = tree.root.findByType('Layout').props.listProps;
     assert.deepEqual(data.flat(), APP_ICON_PACKS);
     assert.deepEqual(data.map(row => row.length), width >= 1320
-      ? [2, 2, 2, 1] : width >= 1000 ? [2, 2, 1, 1, 1] : [1, 1, 1, 1, 1, 1, 1]);
+      ? [2, 2, 2, 2] : width >= 1000 ? [2, 2, 1, 1, 1, 1] : [1, 1, 1, 1, 1, 1, 1, 1]);
     const grids = tree.root.findAllByProps({ accessibilityRole: 'radiogroup' });
     assert.equal(grids.length, APP_ICON_PACKS.length);
     for (const grid of grids) {
@@ -1226,6 +1269,7 @@ test('Orbit grids and reflections follow the available web width when resized', 
     }
     // The fifth icon continues the wave on desktop and starts a new row on smaller screens.
     assert.equal(reflection('amethyst').opacity.inputRange[1], wide ? 0.06 + 4 * 0.038 : 0.06 + 0.5);
+    assert.equal(reflection('lights').transform[0].translateX.outputRange[0], 3 * Math.sin(wide ? 4 * 0.88 : 2.4));
     const phase = wide ? 4 * 0.66 : 1.2;
     assert.equal(reflection('dew').transform[0].rotate.outputRange[0], (105 * Math.sin(-phase)) + 'deg');
   }
@@ -1353,12 +1397,12 @@ test('decorations close each loop and falling particles reset position and rotat
 
 test('all icon packs have 4 or 8 icons, localized names, valid iOS variants and complete native assets', () => {
   const { isIosVariantsIcon } = require('expo-alternate-app-icons/plugin/build/utils');
-  assert.equal(APP_ICON_PACKS.length, 7);
-  assert.deepEqual(APP_ICON_PACKS.map(pack => pack.icons.length), [8, 4, 8, 4, 8, 8, 8]);
+  assert.equal(APP_ICON_PACKS.length, 8);
+  assert.deepEqual(APP_ICON_PACKS.map(pack => pack.icons.length), [8, 4, 8, 4, 8, 8, 8, 8]);
   for (const pack of APP_ICON_PACKS) {
     assert.ok(pack.icons.length === 4 || pack.icons.length === 8, `${pack.id} must have 4 or 8 icons`);
   }
-  assert.equal(APP_ICONS.length, 48);
+  assert.equal(APP_ICONS.length, 56);
   assert.equal(new Set(APP_ICONS.map(icon => icon.id)).size, APP_ICONS.length);
   assert.equal(new Set(APP_ICONS.map(icon => icon.nativeName)).size, APP_ICONS.length);
   for (const lang of ['uk', 'en']) {
@@ -1404,7 +1448,8 @@ test('all icon packs have 4 or 8 icons, localized names, valid iOS variants and 
 test('Orbit previews are free, switching requires Premium and all 32 existing icons remain free', async () => {
   const gems = ['opal', 'jade', 'garnet', 'sapphire', 'amethyst', 'citrine', 'aquamarine', 'tourmaline'];
   const glass = ['prism', 'crystal', 'breeze', 'petal', 'dew', 'honey', 'indigo', 'duet'];
-  assert.deepEqual(APP_ICONS.filter(icon => icon.premium).map(icon => icon.id), [...gems, ...glass]);
+  const microworlds = ['carpathians', 'dunes', 'tide', 'fuji', 'lights', 'metropolis', 'flight', 'jungle'];
+  assert.deepEqual(APP_ICONS.filter(icon => icon.premium).map(icon => icon.id), [...gems, ...glass, ...microworlds]);
   assert.equal(APP_ICONS.filter(icon => !icon.premium).length, 32);
   const { service, calls } = setup('ios');
   await assert.rejects(service.setAppIcon('jade'), /Unavailable/);
@@ -1415,6 +1460,7 @@ test('Orbit previews are free, switching requires Premium and all 32 existing ic
   await act(async () => { tree = create(React.createElement(Screen, { navigation })); });
   const tile = id => tree.root.findByProps({ testID: 'app-icon-' + id });
   const gemTint = testID => tree.root.findByProps({ testID }).findAllByType('Path')[0].props.fill;
+  const balloonTint = testID => tree.root.findByProps({ testID }).findAllByType('Path')[1].props.fill;
   const glassTint = testID => tree.root.findByProps({ testID }).findByType('SvgRadialGradient').findAllByType('Stop')[1].props.stopColor;
   const tints = new Map();
   await act(async () => tile('jade').props.onPress());
@@ -1437,7 +1483,7 @@ test('Orbit previews are free, switching requires Premium and all 32 existing ic
   assert.equal(sheet().props.accessibilityLabel, 'PlanIt Orbit');
   assert.equal(sheet().findByType('Button').props.label, 'Get Orbit');
   const labels = sheet().findAllByType('Text').flatMap(node => node.children);
-  assert.ok(labels.includes('Includes “Jade” and 15 more app icons'));
+  assert.ok(labels.includes('Includes “Jade” and 23 more app icons'));
   assert.ok(labels.includes('25 AI requests a day'));
   assert.ok(labels.includes('Free includes 3 requests a week.'));
   assert.ok(!labels.includes('No banner ads'));
@@ -1473,7 +1519,17 @@ test('Orbit previews are free, switching requires Premium and all 32 existing ic
     assert.equal(gemTint('scenery-orbit-gems'), tints.get('tourmaline'));
   }
   assert.equal(new Set(tints.values()).size, gems.length + glass.length);
-  assert.ok(sheet().findAllByType('Text').some(node => node.children[0] === 'Includes “Duet” and 15 more app icons'));
+  assert.ok(sheet().findAllByType('Text').some(node => node.children[0] === 'Includes “Duet” and 23 more app icons'));
+  for (const [i, id] of microworlds.entries()) {
+    await assert.rejects(service.setAppIcon(id), /Unavailable/);
+    await act(async () => sheet().props.onClose());
+    await act(async () => tile(id).props.onPress());
+    assert.equal(tile(id).props.accessibilityRole, 'button');
+    assert.equal(tile(id).props.accessibilityState.selected, true);
+    assert.deepEqual(previews(), [microworlds.at(i - 1), microworlds[(i + 1) % microworlds.length], id].map(name => name + '-dark.png'));
+    checkHeader(id, balloonTint('scenery-microworlds'));
+  }
+  assert.equal(new Set(tints.values()).size, gems.length + glass.length + microworlds.length);
   assert.equal(tile('jade').props.accessibilityState.selected, false);
   assert.deepEqual(routes, []);
   await act(async () => sheet().findByType('Button').props.onPress());
@@ -1514,7 +1570,27 @@ test('Orbit previews are free, switching requires Premium and all 32 existing ic
   assert.notEqual(glassTint('hero-glass'), dew);
   assert.equal(glassTint('hero-glass'), glassTint('scenery-glass'));
   assert.deepEqual(calls, ['Jade', 'Tourmaline', 'Dew', 'Petal']);
+  await act(async () => tile('fuji').props.onPress());
+  assert.equal(tile('fuji').props.accessibilityState.checked, true);
+  assert.equal(balloonTint('hero-microworlds'), tints.get('fuji'));
+  assert.equal(path.basename(tile('hero-preview').props.source), 'fuji.png');
+  assert.equal(calls.at(-1), 'Fuji');
   await act(async () => tree.unmount());
+});
+
+test('each Microworlds icon uses its registered name on iOS and after backgrounding on Android', async () => {
+  const ios = setup('ios', true, 'PlanItAppIcon');
+  const android = setup('android');
+  for (const { id, nativeName } of APP_ICON_PACKS.find(pack => pack.id === 'microworlds').icons) {
+    await ios.service.setAppIcon(id, true);
+    assert.equal(ios.calls.at(-1), nativeName);
+    assert.equal(ios.service.getAppIconId(), id);
+    await android.service.setAppIcon(id, true);
+    assert.notEqual(android.native.getAppIconName(), nativeName);
+    await android.change('background');
+    assert.equal(android.native.getAppIconName(), nativeName);
+    assert.equal(android.service.getAppIconId(), id);
+  }
 });
 
 test('Android cancels a pending Liquid Glass icon on sign-out before the app goes into the background', async () => {
@@ -1579,7 +1655,7 @@ test('the Orbit sheet explains the selected icon and benefits, then opens Premiu
   assert.equal(sheet.props.closeAccessibilityLabel, 'Закрити');
   const content = sheet.findByType('SheetScrollView');
   assert.deepEqual(content.findAllByType('Text').flatMap(node => node.children), [
-    'PlanIt Orbit', '«Сапфір» і ще 15 іконок за підпискою',
+    'PlanIt Orbit', '«Сапфір» і ще 23 іконки за підпискою',
     '25 запитів до ШІ на добу', 'Без підписки — 3 запити на тиждень.',
     '500 МБ у хмарі', 'У 25 разів більше місця для файлів.',
     'Плани без обмежень', 'План на тиждень врахує зміни в розкладі.',

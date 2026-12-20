@@ -5,7 +5,7 @@ import {
   verifyAuthenticationResponse, verifyRegistrationResponse,
 } from '@simplewebauthn/server';
 import { z } from 'zod';
-import { notifyAccessChange, ownerRef, premiumUntil, publicIdPattern, recognitionBonus, resolveAccount, setUnlimited } from './accountAccess.js';
+import { notifyAccessChange, ownerRef, premiumUntil, publicIdPattern, queueOrbitWelcome, recognitionBonus, resolveAccount, setUnlimited } from './accountAccess.js';
 import { assistantAccountKey, premiumMetrics } from './premiumMetrics.js';
 import {
   applyAvatarEffect, AVATAR_ACTIONS, avatarPreview, avatarStatus, changeAvatarByOwner, readAvatarState, reportedAvatars,
@@ -208,6 +208,7 @@ async function applyAction(db, tx, owner, intent, salt) {
     const change = { at: now, action };
     if (['setPremium', 'extendPremium', 'lifetime', 'removePremium'].includes(action)) {
       status.premiumUntil = nextPremiumUntil(status.premiumUntil, intent, now);
+      if (status.premiumUntil) queueOrbitWelcome(tx, target.ref, target.entitlements, now);
       if (intent.days) change.days = intent.days;
       tx.update(target.ref, { 'entitlements.manualPremiumUntil': status.premiumUntil });
       notifyAccessChange(tx, security, state);

@@ -3,7 +3,7 @@ import { Platform, Pressable, StyleSheet, Text, View, useWindowDimensions } from
 import { useIsFocused } from '@react-navigation/native';
 import {
   ArrowClockwise, ArrowsLeftRight, ArrowUpRight, CalendarBlank, CalendarPlus, CheckCircle, CheckSquare, Clock, Files, Flag, Gear,
-  PaintBrush, PencilSimple, Sparkle, Trash, X,
+  ClockCounterClockwise, Gradient, Image, PaintBrush, Palette, PencilSimple, Sparkle, Trash, X,
 } from 'phosphor-react-native';
 import CalendarSheet from '../../../../components/CalendarSheet/CalendarSheet';
 import AiAgeConfirmation from '../../../../components/privacy/AiAgeConfirmation';
@@ -27,7 +27,7 @@ import {
 } from '../../../../services/taskAssistantService';
 import { deviceVoiceLocale, hasDictation, supportsNativeAssistantHold, voiceLocales } from '../../../../services/assistantDictation';
 import {
-  assistantSubjectNames, getChangedClassRef, isClassChange, isSubjectChange, reviewClassDrafts, suggestTaskClass,
+  assistantSubjectNames, getChangedClassRef, isClassChange, isSubjectChange, needsStyleChoice, reviewClassDrafts, suggestTaskClass,
 } from '../../../../utils/assistantClasses';
 import { canImportSchedule, fileReference } from '../../../../utils/assistantFiles';
 import { triggerHaptic } from '../../../../utils/haptics';
@@ -44,13 +44,14 @@ import ClassChangeDraft from './ClassChangeDraft';
 import DraftClass from './DraftClass';
 import { DraftEstimate, DraftSwitch, DraftTarget } from './DraftOptions';
 import { AttachClassDraft, FileChips, UnsortedFile } from './FileDrafts';
-import AssistantConversation from './AssistantConversation';
+import AssistantConversation, { AssistantHistory } from './AssistantConversation';
 import AssistantInput from './AssistantInput';
 import AssistantMark from './AssistantMark';
 import useAssistantSession from './useAssistantSession';
 import {
-  closeAssistantRequest, fileDraft, moveAssistantDraft, releaseAssistantFiles, sendAssistantMessage,
+  closeAssistantRequest, fileDraft, moveAssistantDraft, releaseAssistantFiles, reopenAssistantReply, sendAssistantMessage,
 } from '../../../../services/taskAssistantQueue';
+import { switchAssistantChat } from '../../../../services/taskAssistantStorage';
 import { MAX_ATTACHMENTS_PER_ENTITY } from '../../../../../functions/src/attachmentLimits.cjs';
 import { containsContact, TASK_ASSISTANT_CONSENT } from '../../../../../functions/src/taskAssistantContract.cjs';
 
@@ -302,6 +303,14 @@ function DraftReview({
   </View>;
 }
 
+// Holds the meter's height while the balance loads, so the header does not grow when it arrives.
+function PendingMeter({ themeColors }) {
+  return <View style={styles.meter} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+    <Text style={[TYPE.caption, styles.date]}>{'\u00A0'}</Text>
+    <View style={[styles.track, { backgroundColor: themeColors.borderColor }]} />
+  </View>;
+}
+
 function RequestMeter({ quota, themeColors, lang }) {
   const { used, limit } = quota;
   const remaining = limit - used;
@@ -393,6 +402,34 @@ function DictationLanguage({ lang, themeColors, locale, disabled, onSelect }) {
   </>;
 }
 
+const styleOptions = [['colors', Palette], ['gradients', Gradient], ['pictures', Image]];
+
+function StyleQuestion({ prompt, copy, themeColors, lang, empty, disabled, onChoose, onCustom, onCancel }) {
+  return <View style={styles.stack}>
+    <Text style={[TYPE.body, styles.stylePrompt, { color: themeColors.textColor, backgroundColor: themeColors.accentSoft }]}>
+      {prompt}
+    </Text>
+    <View style={[styles.card, { backgroundColor: themeColors.backgroundColor2 }]}>
+      <View style={styles.controls}>
+        <Text accessibilityLiveRegion="polite" style={[TYPE.subtitle, styles.date, { color: themeColors.textColor }]}>
+          {copy(empty ? 'style_empty' : 'style_question')}
+        </Text>
+        <IconButton themeColors={themeColors} icon={X} accessibilityLabel={t('common.cancel', lang)} onPress={onCancel} />
+      </View>
+      {!empty && <View style={styles.destinations}>
+        {styleOptions.map(([key, icon]) => {
+          const label = copy('style_' + key);
+          return <AppButton key={key} themeColors={themeColors} style={styles.choice} variant="tinted"
+            icon={icon} label={label} disabled={disabled} onPress={() => onChoose(label)} />;
+        })}
+        <AppButton themeColors={themeColors} style={styles.choice} variant="secondary" icon={PencilSimple}
+          label={copy('style_custom')} disabled={!onCustom} onPress={onCustom} />
+      </View>}
+      {!empty && <Text style={[TYPE.caption, { color: themeColors.textColor2 }]}>{copy('style_hint')}</Text>}
+    </View>
+  </View>;
+}
+
 function AssistantForm({
   uid, schedule, schedules, lang, themeColors, isPremium, onShowPremium, onPlanWeek, onShowTasks, onShowClass,
   Layout, voiceRequest, onVoiceHandled, canHoldTab, nativeTabs, active,
@@ -409,25 +446,29 @@ function AssistantForm({
   const [importFailed, setImportFailed] = useState(null);
   const importModal = useRef(null);
   const [showSettings, setShowSettings] = useState(false);
+  const [showHistory, setShowHistory] = useState(false);
+  useEffect(() => { if (voiceRequest) setShowHistory(false); }, [voiceRequest]);
   const inputRef = useRef(null);
   const scrollRef = useRef(null);
   const reviewPosition = useRef(null);
   const latest = session?.turns.at(-1);
+  const stylePrompt = session?.stylePrompt;
   const reviewId = session?.requestId;
   const previousReview = useRef(null);
-  const latestError = session?.queue.at(-1)?.error;
+  const latestError = session?.queue.find(item => item.id === latest?.id)?.error;
   useEffect(() => {
     if (!scrollRef.current) return;
     const openReview = reviewId && previousReview.current !== reviewId;
     const frame = requestAnimationFrame(() => {
       previousReview.current = reviewId;
-      if (showSettings || choosingSchedules || !latest) scrollRef.current?.scrollTo({ y: 0, animated: false });
+      if (showHistory || showSettings || choosingSchedules || (!latest && !stylePrompt)) scrollRef.current?.scrollTo({ y: 0, animated: false });
+      else if (stylePrompt) scrollRef.current?.scrollToEnd({ animated: false });
       else if (openReview && reviewPosition.current?.id === reviewId) {
         scrollRef.current?.scrollTo({ y: reviewPosition.current.y, animated: false });
       } else scrollRef.current?.scrollToEnd({ animated: false });
     });
     return () => cancelAnimationFrame(frame);
-  }, [showSettings, choosingSchedules, latest, reviewId, latestError]);
+  }, [showHistory, showSettings, choosingSchedules, latest, reviewId, latestError, stylePrompt]);
 
   const [sandbox, setSandbox] = useState(premiumSandboxEnabled);
   const [refresh, setRefresh] = useState(0);
@@ -470,7 +511,11 @@ function AssistantForm({
   })), [schedules, schedule.id, session?.drafts, session?.aliases]);
 
   if (!session) return <Layout title={copy('title')} />;
-  const { text, drafts, aliases, requestId, batch, transcript, queue, turns } = session;
+  const { text, drafts, aliases, requestId, batch, transcript, turns } = session;
+  const queue = session.queue.filter(item => (item.chatId ?? 'legacy') === session.chatId);
+  const chatSending = queue.some(item => item.id === sending) ? sending : null;
+  const pending = session.chats.some(chat => chat.drafts)
+    || session.queue.some(item => item.error && !item.retryAt && !queue.includes(item));
   const attached = session.attached || [];
   const reviewFiles = session.files || [];
   const selectedIds = session.selectedIds || [schedule.id];
@@ -498,7 +543,10 @@ function AssistantForm({
     const lines = parseDemoLines(value);
     return lines === null ? 'demo_limit' : lines.length ? null : 'empty';
   };
-  const inputError = validate(transcript ?? text);
+  const selectedSubjects = () => assistantSubjectNames(schedules.filter(item => availableIds.includes(item.id)));
+  const emptyStyle = !!stylePrompt && !selectedSubjects().length;
+  const command = value => stylePrompt ? stylePrompt + '\n' + value.trim() : value.trim();
+  const inputError = validate(command(transcript ?? text));
   const sendLabel = copy(demo ? 'demo_send' : 'send');
   const voiceLocale = voiceLocales.includes(session.voiceLocale) ? session.voiceLocale : null;
   const quickVoice = session.voiceIntro === TASK_ASSISTANT_CONSENT && adult && !storageError;
@@ -509,15 +557,22 @@ function AssistantForm({
   const submit = (value, source = 'text') => {
     const voice = source === 'voice';
     const repeat = source === 'repeat';
+    const preset = source === 'preset';
     const files = repeat || demo ? [] : attached;
-    if (!availableIds.length || !adult || !(value.trim() || files.length) || validate(value) || storageError) return false;
+    const message = repeat ? value.trim() : command(value);
+    if (!availableIds.length || !adult || !(value.trim() || files.length) || validate(message) || storageError) return false;
+    if (emptyStyle) return false;
+    const ask = !demo && !files.length && !attached.length && needsStyleChoice(message);
     change(current => {
-      if (!repeat && (voice ? current.transcript !== transcript : current.text !== value)) return {};
+      if (current.stylePrompt !== stylePrompt || (preset && current.text)) return {};
+      if (!repeat && !preset && (voice ? current.transcript !== transcript : current.text !== value)) return {};
+      const clear = repeat ? {} : voice ? { transcript: null, voiceIntro: TASK_ASSISTANT_CONSENT } : { text: '' };
+      if (ask) return { ...clear, stylePrompt: message };
       return {
-        ...sendAssistantMessage(current, value.trim(), mode, availableIds, normalizeLanguage(lang), repeat,
-          assistantSubjectNames(schedules.filter(item => availableIds.includes(item.id))), files.length ? files : undefined),
+        ...sendAssistantMessage(current, message, mode, availableIds, normalizeLanguage(lang), repeat,
+          selectedSubjects(), files.length ? files : undefined),
         introduced: TASK_ASSISTANT_CONSENT,
-        ...(!repeat && (voice ? { transcript: null, voiceIntro: TASK_ASSISTANT_CONSENT } : { text: '' })),
+        ...clear, stylePrompt: null,
         ...(files.length && { attached: [] }),
       };
     });
@@ -607,10 +662,38 @@ function AssistantForm({
     onPress: () => { setChoosingSchedules(false); setShowSettings(!showSettings); },
   };
   const iosBar = Platform.OS === 'ios' && Layout !== SettingsChat;
-  const menu = sandbox
+  const settingsButton = sandbox
     ? <AppButton {...menuProps} variant={iosBar ? 'ghost' : 'tinted'} style={iosBar && styles.mode}
       label={copy(demo ? 'demo_mode' : 'live_mode')} />
     : <IconButton {...menuProps} />;
+  const historyLabel = copy('history');
+  const toggleHistory = () => {
+    setShowSettings(false);
+    setChoosingSchedules(false);
+    setShowHistory(!showHistory);
+  };
+  const menu = <View style={styles.chatMenu}>
+    <View>
+      <IconButton themeColors={themeColors} icon={showHistory ? X : ClockCounterClockwise}
+        accessibilityLabel={showHistory ? t('common.close', lang) : historyLabel} tooltip={historyLabel}
+        accessibilityHint={pending ? copy('chat_pending') : undefined} disabled={reading === 'reading' || !!importing || storageError}
+        accessibilityState={{ expanded: showHistory }} onPress={toggleHistory} />
+      {pending && !showHistory && <View pointerEvents="none" style={[styles.pending, { backgroundColor: themeColors.accentColor }]} />}
+    </View>
+    {!showHistory && settingsButton}
+  </View>;
+  const openChat = chat => {
+    if (chat?.chatId !== session.chatId) {
+      change(current => switchAssistantChat(current, chat));
+      setUndoFailed(false);
+      setImportFailed(null);
+      setReading(false);
+    }
+    setShowHistory(false);
+  };
+  if (showHistory) return <Layout title={historyLabel} menu={menu} scrollRef={scrollRef}>
+    <AssistantHistory {...{ uid, session, lang, themeColors }} scheduleId={schedule.id} onOpen={openChat} />
+  </Layout>;
   const notice = (storageError || !isOnline || inputError) && <>
     {storageError && <View style={styles.controls}>
       <Text accessibilityRole="alert" style={[TYPE.caption, styles.date, { color: themeColors.dangerColor }]}>
@@ -629,13 +712,13 @@ function AssistantForm({
       voiceGroups={groups.filter(group => availableIds.includes(group.entry.id))}
       onReading={setReading} onTranscript={value => change({ transcript: value })}
       onVoice={quickVoice ? value => submit(value, 'voice') : undefined}
-      files={attached} canAttach={!demo} onFiles={update => change(current => ({ attached: update(current.attached || []) }))}
-      onSend={() => submit(text)} canSend={!!availableIds.length && !!(text.trim() || (!demo && attached.length)) && adult && !reading
+      files={attached} canAttach={!demo && !stylePrompt} onFiles={update => change(current => ({ attached: update(current.attached || []) }))}
+      onSend={() => submit(text)} canSend={!emptyStyle && !!availableIds.length && !!(text.trim() || (!demo && attached.length)) && adult && !reading
         && !inputError && !storageError}
-      canSendVoice={!!availableIds.length && adult && !storageError && !!transcript?.trim() && !validate(transcript)}
+      canSendVoice={!emptyStyle && !!availableIds.length && adult && !storageError && !!transcript?.trim() && !inputError}
       onSendVoice={() => submit(transcript, 'voice')} />
   );
-  const empty = !turns.length;
+  const empty = !turns.length && !stylePrompt;
   const retry = id => change(({ queue }) => ({
     queue: queue.map(item => item.id === id ? { ...item, error: null, retryAt: null } : item),
   }));
@@ -656,7 +739,7 @@ function AssistantForm({
   };
   const undoButton = batch && !drafts && <AppButton themeColors={themeColors} variant="ghost"
     label={copy('undo', { count: batch.length })} onPress={undo} />;
-  const agentState = sending ? 'thinking'
+  const agentState = chatSending ? 'thinking'
     : reading || transcript != null || text.trim() || attached.length ? 'listening' : 'idle';
   const showConversation = !showSettings && !choosingSchedules && (!empty || !!batch || undoFailed || exhausted);
   const welcome = empty && adult && !showSettings && !choosingSchedules && !exhausted
@@ -666,7 +749,9 @@ function AssistantForm({
   const scopeSummary = availableIds.length > 1 ? copy('schedule_count', { count: availableIds.length }) : null;
   const quotaReached = quota ? exhausted : queue.some(item => item.error === 'exhausted');
   const meter = quota ? <RequestMeter {...{ quota, themeColors, lang }} />
-    : quota === null && isOnline && <Text style={[secondary, styles.meterError]}>{t('recognition.quota_failed', lang)}</Text>;
+    : !isOnline ? null
+    : quota === null ? <Text style={[secondary, styles.meterError]}>{t('recognition.quota_failed', lang)}</Text>
+    : <PendingMeter themeColors={themeColors} />;
   return <Layout title={copy('title')} scope={scope} scopeSummary={scopeSummary} welcome={welcome}
     menu={menu} meter={meter} composer={composer} scrollRef={scrollRef} conversation={showConversation && !empty}>
     {choosingSchedules && <SettingsGroup themeColors={themeColors}>
@@ -680,7 +765,7 @@ function AssistantForm({
     </SettingsGroup>}
     {showSettings && <SettingsGroup themeColors={themeColors}>
       {sandbox && <DraftSwitch themeColors={themeColors} label={copy('live')} value={live}
-        disabled={!!reading || transcript != null} onValueChange={devLive => change({ devLive, voiceIntro: null, introduced: null })}
+        disabled={!!reading || transcript != null || !!stylePrompt} onValueChange={devLive => change({ devLive, voiceIntro: null, introduced: null })}
         desc={copy('live_cost')} />}
       <SettingsRow themeColors={themeColors} icon={Sparkle} showCaret={false}
         label={quota ? copy('usage', quota) : copy('title')}
@@ -690,7 +775,8 @@ function AssistantForm({
           accessibilityLabel={t('recognition.refresh_quota', lang)} onPress={() => setRefresh(value => value + 1)} />} />
       {hasDictation() && <DictationLanguage lang={lang} themeColors={themeColors} locale={voiceLocale}
         disabled={!!reading || transcript != null} onSelect={value => change({ voiceLocale: value, voiceIntro: null })} />}
-      <SettingsRow themeColors={themeColors} label={copy('history')} desc={copy('history_hint')} showCaret={false} />
+      <SettingsRow themeColors={themeColors} label={historyLabel} desc={copy('history_hint')} onPress={toggleHistory}
+        disabled={reading === 'reading' || storageError} />
       {queue.map(item => <SettingsRow key={item.id} themeColors={themeColors} label={item.messages.join('\n')}
         showCaret={false} desc={copy(item.error || (sending === item.id ? 'sending' : 'queued'))}
         rightContent={sending !== item.id && <IconButton icon={Trash} themeColors={themeColors}
@@ -709,10 +795,12 @@ function AssistantForm({
           onPress={() => change({ aliases: aliases.filter(item => item !== alias) })} />} />)}
     </SettingsGroup>}
     <View style={showConversation ? styles.stack : styles.hidden}>
-      <AssistantConversation {...{ uid, session, sending, reviewPosition, undoButton, lang, themeColors, onShowClass, onShowTasks, onPlanWeek, agentState }}
+      <AssistantConversation key={session.chatId} sending={chatSending}
+        {...{ uid, session, reviewPosition, undoButton, lang, themeColors, onShowClass, onShowTasks, onPlanWeek, agentState }}
         visible={showConversation} scheduleId={schedule.id} scheduleNames={schedules.length > 1 ? scheduleNames : null}
         repeatLabel={copy(demo ? 'repeat_demo' : 'repeat')} validate={validate}
-        onRepeat={adult && !storageError && !reading && availableIds.length ? value => submit(value, 'repeat') : null}
+        onRepeat={adult && !storageError && !reading && !stylePrompt && availableIds.length ? value => submit(value, 'repeat') : null}
+        onReopen={!storageError && !reading ? turn => change(current => reopenAssistantReply(current, turn)) : null}
         onRetry={adult && !storageError && isOnline && !sending ? retry : null} onReview={review}>
         {unassigned.map(item => <View key={item.id} style={[styles.card, { backgroundColor: themeColors.backgroundColor2 }]}>
           <Text style={[TYPE.body, { color: themeColors.textColor }]}>
@@ -729,7 +817,8 @@ function AssistantForm({
           onClass={() => placeFile('attachToClass', file)} onDiscard={() => discardFile(file)} />)}
         {drafts && groups.map(({ entry, items, aliases: scopedAliases }) => {
           if (!items.length) return null;
-          return <DraftReview key={requestId + ':' + entry.id} {...{ uid, requestId, lang, themeColors, destinationPicker, unsorted }}
+          return <DraftReview key={requestId + ':' + entry.id} {...{ uid, lang, themeColors, destinationPicker, unsorted }}
+            requestId={turns.find(turn => turn.id === requestId)?.sourceId || requestId}
             schedule={entry} drafts={items} aliases={scopedAliases} files={reviewFiles}
             setDrafts={transform => change(current => ({ drafts: transform(current.drafts) }))}
             onDiscard={() => finish(items)}
@@ -741,6 +830,10 @@ function AssistantForm({
             }} />;
         })}
       </AssistantConversation>
+      {!!stylePrompt && <StyleQuestion prompt={stylePrompt} empty={emptyStyle} {...{ copy, themeColors, lang }}
+        disabled={!adult || storageError || !!reading || transcript != null || !!text || !availableIds.length}
+        onChoose={label => submit(label, 'preset')} onCustom={!reading ? () => inputRef.current?.focus() : null}
+        onCancel={() => change({ stylePrompt: null })} />}
       {!session.batchRequestId && undoButton}
       {undoFailed && <Text accessibilityRole="alert" style={[TYPE.body, { color: themeColors.dangerColor }]}>{copy('undo_failed')}</Text>}
       {quotaReached && <View style={[styles.quota, { backgroundColor: themeColors.backgroundColor2 }]}>
@@ -813,6 +906,7 @@ const styles = StyleSheet.create({
   elsewhere: { gap: SPACE.sm },
   controls: { flexDirection: 'row', gap: SPACE.sm, alignItems: 'center', justifyContent: 'space-between' },
   choice: { maxWidth: '100%' },
+  stylePrompt: { alignSelf: 'flex-end', maxWidth: '88%', padding: SPACE.md, borderRadius: RADIUS.surface },
   date: { flexShrink: 1, minWidth: 0 },
   draft: { ...TYPE.body, minHeight: 44, textAlignVertical: 'top' },
   fill: { flexGrow: 1, justifyContent: 'center' },
@@ -826,7 +920,9 @@ const styles = StyleSheet.create({
   example: { flexGrow: 1, flexShrink: 1, flexBasis: 260, flexDirection: 'row', alignItems: 'center',
     padding: SPACE.md, gap: SPACE.md, borderRadius: RADIUS.card, borderWidth: StyleSheet.hairlineWidth },
   exampleText: { flex: 1, minWidth: 0 },
-  mode: { paddingHorizontal: SPACE.sm, maxWidth: '42%' },
+  mode: { paddingHorizontal: SPACE.sm, flexShrink: 1 },
+  chatMenu: { flexDirection: 'row', alignItems: 'center', maxWidth: '54%' },
+  pending: { position: 'absolute', top: 4, right: 4, width: 8, height: 8, borderRadius: 4 },
   status: { flexDirection: 'row', gap: SPACE.sm, alignItems: 'flex-start' },
   meter: { flexDirection: 'row', alignItems: 'center', gap: SPACE.md, paddingHorizontal: SPACE.md, paddingBottom: SPACE.xs },
   meterError: { paddingHorizontal: SPACE.md, paddingBottom: SPACE.xs },

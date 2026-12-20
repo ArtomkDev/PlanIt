@@ -1,11 +1,11 @@
-import { useEffect, useRef } from 'react';
+import React, { useEffect, useRef } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useAppDialog } from '../../../../context/AppDialogContext';
 import { getLocale, t } from '../../../../utils/i18n';
 import { useAccountAccess } from '../../AccountAccessContext';
 
-export default function PremiumNotice({ uid, lang }) {
-  const { account, notice } = useAccountAccess();
+export default function PremiumNotice({ uid, lang, canWelcome }) {
+  const { account, notice, isPremium, checkingAccess } = useAccountAccess();
   const dialog = useAppDialog();
   const shown = useRef(null);
   const until = notice === 'trial_warning' ? account?.trialUntil : account?.graceUntil;
@@ -27,5 +27,8 @@ export default function PremiumNotice({ uid, lang }) {
     });
     return () => { current = false; };
   }, [dialog, lang, notice, uid, until]);
-  return null;
+  if (!isPremium || !account?.orbitWelcomeId) return null;
+  const OrbitWelcome = require('./OrbitWelcome').default;
+  return <OrbitWelcome key={account.orbitWelcomeId} uid={uid} account={account} lang={lang}
+    ready={canWelcome && !checkingAccess} />;
 }

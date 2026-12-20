@@ -357,9 +357,18 @@ subscription wins. A lifetime grant remains active indefinitely. The
 device can use an unexpired cached grant for at most 24 hours for local
 features. The server checks cloud permissions on each request.
 
+For the web launch set `PLANIT_TRIAL_WEB_ONLY=true` in production. This
+limits new trial offers and starts to requests from the web app origin.
+The verified account keeps access on all platforms. Origin selects the
+channel only. Identity and one-trial eligibility are checked on the server.
+
 Set `PLANIT_PREMIUM_TRIAL_ENABLED=true` for `getAccountPublicId` and
 `premiumAccess` to offer one seven-day trial per verified account.
 Starting it requires an explicit request. It never starts a paid subscription.
+On the web the buyer may separately authorize a paid month during the trial.
+Billing starts immediately. The trial keeps its original end date, including
+after a canceled checkout or refund, and never extends the paid period.
+An active manual grant or store subscription still blocks a new checkout.
 Switching off the flag stops new trials and preserves existing end dates.
 After expiry, check that saved weekly plans remain readable, the current
 palette remains applied, and new plans and palette selections respect access.
@@ -375,9 +384,28 @@ No Paddle API credential belongs in the browser or Firebase client config.
    project. Follow the [Paddle provider setup](https://www.revenuecat.com/docs/web/integrations/paddle)
    for the Web SDK. Configure the web domain and default payment link,
    turn off abandoned-cart recovery emails and grant the required API
-   permissions, including Customer portal sessions (Write). Configure
+   permissions, including Customer portal sessions (Write), Customer
+   authentication tokens (Write) and Payment methods (Read). Configure
    Paddle notifications to RevenueCat using the provider instructions.
-   The PlanIt webhook accepts RevenueCat notifications only.
+   The PlanIt webhook accepts RevenueCat notifications only. Before a price
+   is available, set `PLANIT_REVENUECAT_WEBHOOK_TEST=true` and deploy
+   `premiumWebhook` with the webhook secret. Send a test event from
+   RevenueCat. Authenticated `TEST` events return HTTP 200 without touching
+   accounts. Other events return 503 until products are configured.
+   Remove the flag when deploying the full catalog. RevenueCat requires
+   [HTTP 200 for successful deliveries](https://www.revenuecat.com/docs/integrations/webhooks).
+   Choose the [payment methods](https://developer.paddle.com/concepts/payment-methods/)
+   for recurring payments in Paddle. To offer optional saving for future
+   purchases, enable [Allow saved cards](https://developer.paddle.com/build/checkout/saved-payment-methods/)
+   in Checkout settings. This is separate from keeping a method for renewals.
+   Verify that the checkout presents the opt-in and that buyer emails work.
+   In Live, check identity verification and website approval separately.
+   Reopen Checkout settings after saving the
+   [default payment link](https://developer.paddle.com/build/transactions/default-payment-link/).
+   Paddle can save other settings while rejecting an unapproved URL.
+   RevenueCat recommends `https://pay.rev.cat` for a new integration.
+   A custom destination must initialize Paddle.js to handle `_ptxn` links
+   from receipts and payment updates.
 2. Create a fixed monthly recurring Paddle price without a trial or intro
    offer. PlanIt runs its own seven-day trial. Enable supported local
    currencies and review tax-inclusive prices in checkout. Import the
@@ -413,6 +441,87 @@ No Paddle API credential belongs in the browser or Firebase client config.
    working. An unrecognized price on an existing Paddle entitlement raises a
    verification error and preserves the last verified expiry. It cannot
    grant or extend access. Never log management URLs or their query strings.
+
+For live portal access create a separate Paddle API key with only
+`transaction.read` and `customer_portal_session.write`. Store it as
+`PADDLE_PORTAL_KEY` in the production project's Secret Manager and deploy
+`premiumAccess` and `reconcilePremium`. Before expiry create a replacement,
+add a new secret version and redeploy both functions. Check the portal actions,
+the refund preview and the scheduled worker before retiring the old key.
+
+For a current Orbit purchase, the server matches the RevenueCat receipt
+against the completed Paddle transaction, including its subscription, price
+and `custom_data.rc_user_id`. Each click creates a fresh
+[Paddle portal session](https://developer.paddle.com/build/customers/integrate-customer-portal/).
+Management opens the subscription details. Payment changes open the update
+form. The overview shows saved methods and receipts. Never cache a portal token.
+After expiry or a refund the server checks the historical RevenueCat receipt
+against the completed Paddle transaction and uses the saved public portal ID
+to validate a fresh overview link. A portal ID alone cannot open the portal.
+The web app keeps Orbit open while Paddle opens in a separate tab.
+Paddle requires replacing a method before [removing it](https://developer.paddle.com/api-reference/payment-methods/delete-customer-payment-method/)
+while it is in use. Updating a past-due subscription can collect the balance.
+
+### Orbit refund review on the web
+
+The production web form verifies the latest payment against RevenueCat and
+Paddle. Keep the portal key limited to reading transactions and creating
+customer portal sessions. The scheduled worker and the private Firestore
+trigger use `PADDLE_REFUND_KEY` for adjustments. Only `finishRefundedOrbit`
+gets `PADDLE_CANCEL_KEY` with Subscriptions Read and Write. Rotate all three
+keys before expiry. Never put them in app configuration or client logs.
+The buyer can also contact [Paddle](https://paddle.net/) directly.
+
+For new requests in production, set `PLANIT_ORBIT_AUTO_REFUNDS=true`
+and enable support notifications. PlanIt queues a full refund request for
+the last verified single Orbit charge, including monthly renewals, through
+360 hours after capture (inclusive). The first server receipt time counts
+even if the worker runs later. Late or ambiguous payments go to manual
+review. Existing reviews stay manual. Paddle makes the final decision.
+
+Set `PLANIT_ORBIT_CANCEL_REFUNDED=true` in production and deploy
+`finishRefundedOrbit` and `premiumWebhook`. A verified RevenueCat refund
+signals the private worker through the existing refund record. Scheduled
+Paddle reconciliation also triggers it when the status becomes approved.
+The worker checks the full adjustment, buyer, amount, original transaction,
+price, current term and a still-scheduled cancellation before requesting
+[immediate cancellation](https://developer.paddle.com/build/subscriptions/cancel-subscriptions/).
+An explicit choice to keep renewing, partial refunds and other terms are
+excluded. The worker never removes cards. It preserves the original request
+and records the outcome in `cancellationResult`. Retries after a lost response
+check the current subscription first. Monitor failed trigger deliveries.
+
+Before sending, the worker checks ownership, the capture time, the amount,
+the currency and existing adjustments. It records an attempt before the
+financial write. After a timeout it checks Paddle again without repeating
+the write. If the outcome is still unclear, support receives a review
+alert. Always check Paddle for prior attempts before intervening.
+
+For active renewals the combined action saves a draft for 24 hours. The
+customer confirms cancellation in Paddle. A matching cancellation on the
+original receipt releases the draft for processing when the buyer checks the
+status or when the scheduled worker runs. An explicit choice to keep the
+subscription or an already stopped renewal skips the draft. A request never
+changes the customer's access or subscription by itself.
+
+1. Deploy `premiumAccess` and `reconcilePremium` before publishing the web
+   app. Set `PLANIT_ORBIT_REFUND_NOTIFICATIONS=true` for the scheduled worker
+   to send internal alerts via the existing `SMTP_APP_PASSWORD` secret.
+   The worker processes up to 30 due documents every 30 minutes. Monitor
+   failures and the age of open requests in `_internalOrbitRefunds`.
+2. With trusted operator credentials for Firestore, run
+   `npm --prefix functions run orbit:refunds -- planit-hub list`. Payment
+   amounts use the smallest currency unit. Match the transaction ID, date,
+   amount and any prior adjustments in Paddle before acting. Check that the
+   renewal state matches the customer's choice. Treat repeat emails for one
+   transaction as the same case.
+3. To grant a refund, use the [Paddle transaction dashboard](https://developer.paddle.com/build/transactions/create-transaction-adjustments/).
+   Review the reason and amount before confirming. The worker reads the
+   decision from Paddle. If a refund is pending or has already been issued,
+   do not issue another. To decline a request still under PlanIt review,
+   run `npm --prefix functions run orbit:refunds -- planit-hub decline <txn_id> --confirm`.
+   The buyer can check the decision in Orbit. Handle unresolved cases,
+   support mail and retention under the published support policy.
 
 ### App Store and Google Play subscriptions
 
@@ -507,7 +616,7 @@ server also limits attempts to 1000 per project and 100 per network over
 usage. Check actual model availability, moderation, regional support, spend
 and capacity before promising quotas. Set `enabled: false` to pause new work.
 
-Set `EXPO_PUBLIC_TASK_ASSISTANT=true` on clients and configure
+Set `EXPO_PUBLIC_TASK_ASSISTANT=true` on clients or use `web` for web only. Configure
 `EXPO_PUBLIC_RECOGNITION_RECAPTCHA_KEY` on web. Each draft request needs a
 verified account, adult confirmation and consent. Up to five tasks can be
 reviewed per command. A successful draft consumes one of three free requests
@@ -751,7 +860,8 @@ npm --prefix functions run owner:access -- planitflow-dev ABCD-2345 disable
 
 Development builds offer local reading on Android, iOS and web by default.
 Release builds hide recognition unless `EXPO_PUBLIC_SCHEDULE_RECOGNITION`
-is set to `local` (device only) or `true` (device and cloud). Set it to
+is set to `local` (device only), `web` (device and cloud in the web app only)
+or `true` (device and cloud across platforms). Set it to
 `false` to hide both. Cloud mode on web needs a nonempty
 `EXPO_PUBLIC_RECOGNITION_RECAPTCHA_KEY`. Reload after changes.
 

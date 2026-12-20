@@ -70,6 +70,7 @@ async function verify(uid, unconfirmedStatus) {
 function buy(uid, offer, lang) {
   return withStore(uid, async (sdk, billingId, priceId, errors) => {
     if (offer.billingId !== billingId || offer.priceId !== priceId) throw new Error('offer_changed');
+    sdk.invalidateOfferingsCache();
     const current = await readOffer(uid, sdk, priceId);
     if (current.amount !== offer.amount || current.currency !== offer.currency) throw new Error('offer_changed');
     const reservation = await requestPremiumAccess(uid, 'checkoutWeb', priceId);

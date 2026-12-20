@@ -824,8 +824,11 @@ async function mountNavigator(t, platform = 'android', { placement = 'bottom', a
       __esModule: true, default: { View: 'AnimatedView' },
       useSharedValue: initial => React.useRef({ value: initial }).current,
       useAnimatedStyle: callback => callback(), interpolate: () => 0,
+      Extrapolation: { CLAMP: 'clamp' },
       Easing: { bezier: () => value => value },
       cancelAnimation() {},
+      runOnJS: callback => callback,
+      useAnimatedReaction() {},
       withTiming: value => {
         animations.push(value);
         return value;
@@ -844,9 +847,7 @@ async function mountNavigator(t, platform = 'android', { placement = 'bottom', a
     },
     '../context/ScheduleDateContext': { ScheduleDateProvider: ({ children }) => children },
     '../components/ui/MorphingLoader': 'Loader', './PlanItTabBar': 'Bar', './PlanItSidebar': 'Sidebar',
-    '../components/ui/NativeTabBarAccessory': {
-      AccessoryMotionContext: React.createContext(true), pendingTabAccessory: () => 'pending',
-    },
+    '../components/ui/NativeTabBarAccessory': { pendingTabAccessory: () => 'pending' },
     '../components/ui/MenuItem': { formatBadge },
     '../components/ui/Popover': 'Popover',
     '../hooks/useNavigationPlacement': { __esModule: true, default: () => environment.placement },
@@ -867,6 +868,7 @@ async function mountNavigator(t, platform = 'android', { placement = 'bottom', a
     '../layouts/SettingsPresentationContext': require('../src/layouts/SettingsPresentationContext.js'),
     '../pages/Schedule/components/NotificationInboxPanel': { __esModule: true, default: Inbox },
     '../hooks/useReducedMotionPreference': { __esModule: true, default: () => environment.reduceMotion },
+    '../hooks/useReduceTransparencyPreference': { __esModule: true, default: () => false },
   };
   const loaded = new Module(filename, module);
   loaded.filename = filename;
@@ -918,6 +920,22 @@ test('widget and schedule entry defer the inbox until first use and retain it ac
   await act(async () => drawer().openNotifications());
   assert.equal(tabs.root.findByType('Inbox').props.identity, identity, 'reopening preserves scroll and expanded notification state');
   assert.equal(inboxCounts().mounts, 1);
+});
+
+test('the iOS drawer keeps the glass header outside the fading and blurred list', async t => {
+  const { tabs, update } = await mountNavigator(t, 'ios');
+  const drawer = tabs.root.findByType('Drawer').props.value;
+  await act(async () => drawer.openNotifications());
+  for (const progress of [0.25, 1]) {
+    drawer.drawerProgress.value = progress;
+    await update({});
+    const layer = tabs.root.findByType('Drawer').findAllByType('AnimatedView').find(view => view.findAllByType('Inbox').length);
+    const style = Object.assign({}, ...layer.props.style);
+    assert.equal(style.opacity, undefined);
+    assert.equal(style.filter, undefined);
+    const { listMotionStyle } = layer.findByType('Inbox').props;
+    assert.equal(listMotionStyle.filter.length, progress === 1 ? 0 : 1);
+  }
 });
 
 test('focusing Settings closes the notification drawer and its sidebar popover', async t => {

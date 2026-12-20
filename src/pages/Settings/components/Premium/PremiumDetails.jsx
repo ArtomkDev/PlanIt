@@ -16,23 +16,25 @@ import { useScheduleSync } from '../../../../context/ScheduleProvider';
 import { useTimeFormat } from '../../../../context/TimeFormatContext';
 import useRecognitionQuota from '../../../../hooks/useRecognitionQuota';
 import { supportsAppIcons } from '../../../../services/appIconService';
-import { formatFileSize, getAttachmentLibraryUsage } from '../../../../services/attachmentService';
+import { formatFileSize, getAttachmentLibraryUsage, MAX_ATTACHMENT_SIZE_BYTES } from '../../../../services/attachmentService';
 import { COMMAND_LIMITS, MAX_TASKS, requestTaskAssistant, taskAssistantEnabled } from '../../../../services/taskAssistantService';
 import { getLocale, t } from '../../../../utils/i18n';
 import { formatDurationLabel } from '../../../../utils/scheduleDisplay';
 
-const aiRows = [
+const highlights = [
+  ['planning', 'first_plan', 'unlimited'],
+  ['cloud', 'small', 'large'],
+  ['per_file', 'file_size', 'file_size'],
   ...(taskAssistantEnabled ? [['assistant', 'free_ai', 'paid_ai'], ['per_request', MAX_TASKS, MAX_TASKS]] : []),
   ...(cloudRecognitionEnabled ? [['recognition', 'free_scans', 'paid_scans']] : []),
 ];
-const rows = [
-  ['schedules'], ['tasks'], ['reminders'], ['widgets'], ['sync'], ...aiRows,
+const details = [
+  ...['replan', 'advanced', 'bulk', 'urgency', 'focus', 'analytics', 'custom', 'themes',
+    ...(Platform.OS !== 'web' ? ['ads'] : [])].map(key => [key, 'no', 'yes']),
   ['pictures', CLASS_PICTURES.filter(item => !item.premium).length, CLASS_PICTURES.length],
   ...(supportsAppIcons ? [['app_icons', APP_ICONS.filter(icon => !icon.premium).length, APP_ICONS.length]] : []),
-  ['cloud', 'small', 'large'], ['per_file', 'small', 'small'], ['planning', 1, 'unlimited'],
-  ...['replan', 'advanced', 'analytics', 'focus', 'custom', 'themes',
-    ...(Platform.OS !== 'web' ? ['ads'] : [])].map(key => [key, 'no', 'yes']),
-  ['monthly', 'no_charge', 'price'],
+  ['schedules'], ['tasks'], ['sync'],
+  ...(Platform.OS !== 'web' ? [['reminders'], ['widgets']] : []),
 ];
 
 function Meter({ label, value, used, limit, colors, warning, hint, progress = false }) {
@@ -54,6 +56,7 @@ function Meter({ label, value, used, limit, colors, warning, hint, progress = fa
 }
 
 const demoBlocks = [['demo_first', 60], ['demo_second', 30], ['demo_break', 0], ['demo_third', 45]];
+const demoDuration = demoBlocks.reduce((sum, [, duration]) => sum + duration, 0);
 
 export function PremiumDemo({ lang, colors }) {
   const [open, setOpen] = useState(false);
@@ -61,26 +64,30 @@ export function PremiumDemo({ lang, colors }) {
   const copy = key => t('premium.' + key, lang);
   const minutes = demoBlocks.reduce((sum, [key, duration]) => sum + (done.includes(key) ? duration : 0), 0);
   return <SettingsGroup themeColors={colors}>
-    <SettingsRow label={copy('demo')} desc={copy('demo_hint')} themeColors={colors}
+    <SettingsRow label={copy('demo')} desc={copy('demo_hint')} accessibilityHint={copy('demo_hint')} themeColors={colors}
       accessibilityState={{ expanded: open }} showCaret={false} value={open ? '−' : '+'}
       onPress={() => setOpen(value => !value)} />
-    {open && <View style={styles.meter}>
-      <Text style={[TYPE.subtitle, { color: colors.textColor }]}>{copy('demo_command')}</Text>
-      {demoBlocks.map(([key, duration]) => {
-        if (!duration) return <Text key={key} style={[TYPE.caption, { color: colors.textColor2 }]}>{copy(key)}</Text>;
-        const checked = done.includes(key);
-        const Icon = checked ? CheckCircleIcon : CircleIcon;
-        return <SelectionButton key={key} accessibilityRole="checkbox" accessibilityState={{ checked }}
-          accessibilityLabel={copy(key)} style={[styles.preview, { backgroundColor: colors.accentSoft }]}
-          onPress={() => setDone(items => items.includes(key) ? items.filter(id => id !== key) : [...items, key])}>
-          <Icon size={20} color={colors.accentTextColor} weight={checked ? 'fill' : 'regular'} />
-          <Text style={[TYPE.caption, styles.feature, { color: colors.textColor,
-            textDecorationLine: checked ? 'line-through' : 'none' }]}>{copy(key)}</Text>
-        </SelectionButton>;
-      })}
-      <Meter progress colors={colors} label={t('study.done', lang)} used={done.length} limit={3}
-        value={done.length + ' / 3 · ' + formatDurationLabel(minutes, lang)} />
-    </View>}
+    {open && <>
+      <Meter progress colors={colors} label={t('weekly_planner.progress', lang)} used={minutes} limit={demoDuration}
+        value={Math.round(100 * minutes / demoDuration) + '%'}
+        hint={t('weekly_planner.minutes_done', lang, {
+          done: formatDurationLabel(minutes, lang), total: formatDurationLabel(demoDuration, lang),
+        })} />
+      <View style={styles.demoTasks}>
+        {demoBlocks.map(([key, duration]) => {
+          if (!duration) return <Text key={key} style={[TYPE.caption, { color: colors.textColor2 }]}>{copy(key)}</Text>;
+          const checked = done.includes(key);
+          const Icon = checked ? CheckCircleIcon : CircleIcon;
+          return <SelectionButton key={key} accessibilityRole="checkbox" accessibilityState={{ checked }}
+            accessibilityLabel={copy(key)} style={[styles.preview, { backgroundColor: colors.accentSoft }]}
+            onPress={() => setDone(items => items.includes(key) ? items.filter(id => id !== key) : [...items, key])}>
+            <Icon size={20} color={colors.accentTextColor} weight={checked ? 'fill' : 'regular'} />
+            <Text style={[TYPE.caption, styles.feature, { color: colors.textColor,
+              textDecorationLine: checked ? 'line-through' : 'none' }]}>{copy(key)}</Text>
+          </SelectionButton>;
+        })}
+      </View>
+    </>}
   </SettingsGroup>;
 }
 
@@ -146,71 +153,89 @@ export function PremiumUsage({ uid, library, lang, isPremium, colors, navigation
   </SettingsGroup>;
 }
 
-function PlanComparison({ features, lang, colors, limits, price }) {
+export function PlanComparison({ lang, colors, price, limits }) {
+  const [expanded, setExpanded] = useState(false);
   const quotas = { ...(limits ?? COMMAND_LIMITS), freeScans: RECOGNITION_LIMITS.free, paidScans: RECOGNITION_LIMITS.premium };
   const copy = key => t('premium.compare_' + key, lang, quotas);
   const value = key => {
-    if (key === 'price' && price) return price;
-    if (key === 'price' && Platform.OS === 'web') return t('premium.web_compare_price', lang);
+    if (key === 'price') return price;
+    if (key === 'small' || key === 'large') return formatFileSize(getAccountStorageLimit(key === 'large'), lang);
+    if (key === 'file_size') return formatFileSize(MAX_ATTACHMENT_SIZE_BYTES, lang);
     return typeof key === 'number' ? key : copy(key);
   };
-  return <View>
-    <View style={styles.line}>
-      <Text style={[TYPE.caption, styles.feature, { color: colors.textColor2 }]}>{copy('feature')}</Text>
-      <Text style={[TYPE.caption, styles.cell, { color: colors.textColor }]}>{copy('free')}</Text>
-      <Text style={[TYPE.caption, styles.cell, { color: colors.accentTextColor }]}>{copy('paid')}</Text>
+  const free = copy('free');
+  const paid = copy('paid');
+  const row = ([key, left = 'yes', right = 'yes']) => {
+    const label = copy(key);
+    const standard = value(left);
+    const orbit = value(right);
+    return <View key={key} accessible accessibilityLabel={[label, free, standard, paid, orbit].join(', ')}
+      style={[styles.comparisonRow, { borderColor: colors.borderColor }]}>
+      <Text style={[TYPE.label, styles.feature, styles.rowLabel, { color: colors.textColor }]}>{label}</Text>
+      <Text style={[TYPE.caption, styles.cell, { color: colors.textColor2 }]}>{standard}</Text>
+      <View style={[styles.paid, { backgroundColor: colors.accentSoft }]}>
+        <Text style={[TYPE.caption, styles.center, { color: colors.accentTextColor }]}>{orbit}</Text>
+      </View>
+    </View>;
+  };
+  return <View style={[styles.comparison, { backgroundColor: colors.backgroundColor2, borderColor: colors.borderColor }]}>
+    <View style={styles.comparisonHeader}>
+      <Text accessibilityRole="header" style={[TYPE.subtitle, styles.feature, { color: colors.textColor }]}>{copy('feature')}</Text>
+      <Text style={[TYPE.label, styles.cell, { color: colors.textColor2 }]}>{free}</Text>
+      <View style={[styles.paid, { backgroundColor: colors.accentSoft }]}>
+        <Text style={[TYPE.subtitle, styles.center, { color: colors.accentTextColor }]}>{paid}</Text>
+      </View>
     </View>
-    {features.map(([key, free = 'yes', paid = 'yes']) => <View key={key} accessible
-      accessibilityLabel={[copy(key), copy('free'), value(free), copy('paid'), value(paid)].join(', ')}
-      style={[styles.line, { borderColor: colors.borderColor, borderTopWidth: StyleSheet.hairlineWidth }]}>
-      <Text style={[TYPE.caption, styles.feature, { color: colors.textColor }]}>{copy(key)}</Text>
-      <Text style={[TYPE.caption, styles.cell, { color: colors.textColor2 }]}>{value(free)}</Text>
-      <Text style={[TYPE.caption, styles.cell, { color: colors.accentTextColor }]}>{value(paid)}</Text>
-    </View>)}
+    {highlights.map(row)}
+    {!!price && row(['monthly', 'no_charge', 'price'])}
+    {cloudRecognitionEnabled && <Text style={[TYPE.caption, styles.note, { color: colors.textColor2 }]}>
+      {t('premium.scan_limits', lang)}
+    </Text>}
+    <SettingsRow label={t(expanded ? 'premium.compare_less' : 'premium.compare', lang)} themeColors={colors}
+      accessibilityState={{ expanded }} showCaret={false} value={expanded ? '−' : '+'}
+      onPress={() => setExpanded(value => !value)} />
+    {expanded && details.map(row)}
   </View>;
 }
 
-export function AiLimits({ lang, colors, limits }) {
-  if (!aiRows.length) return null;
-  return <SettingsGroup themeColors={colors} title={t('premium.ai_limits', lang)}>
-    <PlanComparison features={aiRows} lang={lang} colors={colors} limits={limits} />
-    {cloudRecognitionEnabled && <Text style={[TYPE.caption, styles.note, { color: colors.textColor2 }]}>
-      {t('recognition.quota_attempt', lang)}
-    </Text>}
-  </SettingsGroup>;
-}
-
-export function PremiumDetails({ lang, colors, price, limits }) {
+export function PremiumDetails({ lang, colors }) {
   const [open, setOpen] = useState(null);
   const copy = key => {
-    const web = Platform.OS === 'web' && ['faq_cancel_answer', 'faq_devices_answer'].includes(key);
+    if (key === 'faq_files_answer') {
+      return t('premium.faq_files_answer', lang, { limit: formatFileSize(getAccountStorageLimit(false), lang) });
+    }
+    const web = Platform.OS === 'web' && ['faq_trial_answer', 'faq_cancel_answer', 'faq_devices_answer'].includes(key);
     return t('premium.' + (web ? 'web_' : '') + key, lang);
   };
   const question = key => <SettingsRow key={key} label={copy(key)} themeColors={colors}
     accessibilityState={{ expanded: open === key }} showCaret={false} value={open === key ? '−' : '+'}
     onPress={() => setOpen(previous => previous === key ? null : key)} />;
-  return <>
-    <SettingsGroup themeColors={colors}>
-      {question('compare')}
-      {open === 'compare' && <PlanComparison features={rows} lang={lang} colors={colors} price={price} limits={limits} />}
-    </SettingsGroup>
-    <SettingsGroup title={copy('faq')} themeColors={colors}>
-      {['faq_trial', 'faq_files', 'faq_cancel', 'faq_devices', ...(Platform.OS === 'web' ? ['faq_refund'] : [])].map(key => <View key={key}>
-        {question(key)}
-        {open === key && <Text style={[TYPE.caption, styles.answer, { color: colors.textColor }]}>{copy(key + '_answer')}</Text>}
-      </View>)}
-    </SettingsGroup>
-  </>;
+  const questions = ['faq_trial', 'faq_cancel', 'faq_devices', 'faq_files', 'faq_style'];
+  if (Platform.OS === 'web') questions.push('faq_methods', 'faq_refund');
+  return <SettingsGroup title={copy('faq')} themeColors={colors}>
+    {questions.map(key => <View key={key}>
+      {question(key)}
+      {open === key && <Text style={[TYPE.body, styles.answer, { color: colors.textColor }]}>{copy(key + '_answer')}</Text>}
+    </View>)}
+  </SettingsGroup>;
 }
 
 const styles = StyleSheet.create({
   meter: { padding: SPACE.md, gap: SPACE.sm },
+  demoTasks: { paddingHorizontal: SPACE.md, paddingBottom: SPACE.md, gap: SPACE.sm },
   line: { flexDirection: 'row', alignItems: 'center', gap: SPACE.xs, padding: SPACE.sm },
   feature: { flex: 2 },
-  cell: { flex: 1, textAlign: 'center', fontVariant: ['tabular-nums'] },
+  comparison: { marginTop: SPACE.xl, borderWidth: StyleSheet.hairlineWidth, borderRadius: RADIUS.surface, overflow: 'hidden' },
+  comparisonHeader: { flexDirection: 'row', alignItems: 'center', paddingLeft: SPACE.md, minHeight: 50 },
+  comparisonRow: { flexDirection: 'row', alignItems: 'center', paddingLeft: SPACE.md, minHeight: 44,
+    borderTopWidth: StyleSheet.hairlineWidth },
+  rowLabel: { paddingVertical: SPACE.sm, paddingRight: SPACE.xs },
+  cell: { width: '27.5%', paddingHorizontal: 2, textAlign: 'center', fontVariant: ['tabular-nums'] },
+  paid: { width: '27.5%', alignSelf: 'stretch', justifyContent: 'center', paddingVertical: SPACE.sm, paddingHorizontal: 2 },
+  center: { textAlign: 'center', fontWeight: '700', fontVariant: ['tabular-nums'] },
   track: { height: 7, borderRadius: RADIUS.pill, overflow: 'hidden' },
   fill: { height: '100%', borderRadius: RADIUS.pill },
   preview: { flexDirection: 'row', alignItems: 'center', gap: SPACE.sm, padding: SPACE.md, borderRadius: RADIUS.small },
   answer: { paddingHorizontal: SPACE.md, paddingBottom: SPACE.md },
-  note: { padding: SPACE.sm },
+  note: { padding: SPACE.md },
 });

@@ -1205,7 +1205,7 @@ const AuthScreen = ({ onGuestLogin, onReturnToGuest, navigation, route }) => {
         <EdgeGradientScrim edge="bottom" color={edgeColors.bottom} height={insets.bottom + 24} intensity="subtle" iosOnly={false} />
         <View style={styles.header} pointerEvents="box-none">
           <EdgeGradientScrim edge="top" color={edgeColors.top} height={insets.top + SIGNED_OUT_HEADER_HEIGHT + HEADER_FADE_EXTENT}
-            intensity="header" blurOpacity={edges?.top} iosOnly={false} />
+            headerTop={insets.top} intensity="header" blurOpacity={edges?.top} iosOnly={false} />
           <SignedOutHeader style={{ marginTop: insets.top }}>
             {currentView !== 'welcome' ? <PlanItWordmark fontSize={24} color={colors.textColor} isDark={isDark} /> : onReturnToGuest && (
               <AppButton variant="glass" icon={ArrowLeft} label={t('auth.welcome.back_to_guest', lang)}

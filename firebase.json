@@ -46,6 +46,13 @@
         "headers": [{ "key": "Cache-Control", "value": "no-store" }]
       },
       {
+        "regex": "^/pay(\\.html|/)?$",
+        "headers": [
+          { "key": "Cache-Control", "value": "no-store" },
+          { "key": "Content-Security-Policy", "value": "frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'none'; script-src 'sha256-d7Sz5aDC5deHUBgQr71XnmhEaA4aiap2BWpYHzYS1So=' https://cdn.paddle.com/paddle/v2/paddle.js; upgrade-insecure-requests" }
+        ]
+      },
+      {
         "source": "/.well-known/**",
         "headers": [{ "key": "Content-Type", "value": "application/json" }]
       },
@@ -62,7 +69,11 @@
         "headers": [{ "key": "Cache-Control", "value": "public,max-age=31536000,immutable" }]
       }
     ],
+    "redirects": [
+      { "regex": "^/(orbit|premium|settings/premium)/?$", "destination": "/settings/orbit", "type": 302 }
+    ],
     "rewrites": [
+      { "regex": "^/pay/?$", "destination": "/pay.html" },
       {
         "regex": "^/(auth|password-reset|legal/[A-Za-z-]+|share/[A-Za-z0-9]{5,32}|tasks|welcome|settings(/[A-Za-z0-9_-]+)*|MainLayout(/[A-Za-z0-9_-]+)*)/?$",
         "destination": "/index.html"

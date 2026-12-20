@@ -357,7 +357,8 @@ test('class names let the assistant rename and style only the listed classes', a
   const subjects = ['Математика', 'Фізика', 'Історія України'];
   const messages = ['Прикрась мій розклад', 'Перейменуй Фізику на Фізика і астрономія'];
   const command = { ...base, messages, appLanguage: 'uk', subjects };
-  const style = { source: 0, operation: 'styleClasses', subjectName: null, subjectMention: null, styles: [
+  const style = { source: 0, operation: 'styleClasses', subjectName: null, subjectMention: null,
+    mix: { color: 0, gradient: 50, picture: 50, icons: 100 }, styles: [
     { subject: 'Математика', icon: 'math', tone: 'red', picture: null },
     { subject: 'Фізика', icon: 'physics', tone: 'indigo', picture: 'rocket' },
     { subject: 'Фізика', icon: 'energy', tone: 'blue', picture: null },
@@ -370,6 +371,7 @@ test('class names let the assistant rename and style only the listed classes', a
   assert.equal(result.code, 200);
   assert.deepEqual(result.body.tasks[0].styles.map(item => item.subject), ['Математика', 'Фізика']);
   assert.equal(result.body.tasks[0].styles[1].picture, 'rocket');
+  assert.deepEqual(result.body.tasks[0].mix, style.mix);
   assert.equal(result.body.tasks[0].text, 'Математика');
   assert.equal(result.body.tasks[0].date, null);
   assert.deepEqual(result.body.tasks[1], (({ source, ...item }) => item)(rename));
@@ -386,6 +388,27 @@ test('class names let the assistant rename and style only the listed classes', a
   assert.equal((await run({ ...draft(), subjects })).code, 400);
   reply.tasks = [{ ...style, styles: [{ ...style.styles[0], picture: 'unknown' }] }, rename];
   assert.notEqual((await run({ ...command, requestId: randomUUID() })).code, 200);
+});
+
+test('explicit appearance choices override the model and custom proportions are validated', async () => {
+  for (const [answer, expected] of [
+    ['Тільки кольори', 'color'], ['Gradients only', 'gradient'], ['Тільки малюнки', 'picture'], ['тільки іконки', 'icons'],
+    ['70% кольорів і 30% градієнтів', null],
+  ]) {
+    const { run, reply } = fixture();
+    const { text, ...base } = draft();
+    const command = { ...base, subjects: ['Алгебра'], messages: ['Прикрась розклад\n' + answer] };
+    const mix = { color: 70, gradient: 30, picture: 0, icons: 0 };
+    reply.tasks = [{ source: 0, operation: 'styleClasses', mix,
+      styles: [{ subject: 'Алгебра', icon: 'radical', tone: 'red', picture: null }] }];
+    const result = await run(command);
+    assert.equal(result.code, 200);
+    assert.deepEqual(result.body.tasks[0].mix, expected ? { color: 0, gradient: 0, picture: 0, icons: 0, [expected]: 100 } : mix);
+    if (!expected) {
+      reply.tasks[0].mix.gradient = 50;
+      assert.equal((await run({ ...command, requestId: randomUUID() })).body.error, 'rejected');
+    }
+  }
 });
 
 test('attached files are described, sorted to tasks, classes or a new schedule and never steer the model', async () => {

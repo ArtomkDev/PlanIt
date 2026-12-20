@@ -397,7 +397,7 @@ export default function SharedScheduleScreen({ route, navigation, fallbackRoute,
     </Scroll>
     {SOFT_EDGES && <View pointerEvents="box-none" style={styles.overlayHeader}>
       <EdgeGradientScrim edge="top" color={colors.backgroundColor} height={insets.top + SIGNED_OUT_HEADER_HEIGHT + HEADER_FADE_EXTENT}
-        intensity="header" blurOpacity={edges?.top} />
+        headerTop={insets.top} intensity="header" blurOpacity={edges?.top} />
       {header}
     </View>}
     {!desktop && !!saveButton && (SOFT_EDGES ? (

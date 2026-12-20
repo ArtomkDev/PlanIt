@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, Animated, Platform } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useNavigation } from '@react-navigation/native';
 import { CaretLeft } from 'phosphor-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -11,13 +12,14 @@ import AppToolbar from './AppToolbar';
 import EdgeGradientScrim, { HEADER_FADE_EXTENT } from './EdgeGradientScrim';
 import useAppTheme from '../../hooks/useAppTheme';
 import { useScheduleData } from '../../context/ScheduleProvider';
+import { colorWithAlpha } from '../../utils/gradientColors';
 import { triggerHaptic } from '../../utils/haptics';
 import { t } from '../../utils/i18n';
 import useReducedMotionPreference from '../../hooks/useReducedMotionPreference';
 import { getSettingsHeaderHeight, READING_MAX_WIDTH, SETTINGS_HEADER_BODY_HEIGHT } from '../../config/layoutMetrics';
 
 export default function SettingsHeader({
-  title, subTitle, subTitleIndex, scrollY, showBackButton = true, rightButton, embedded = false, parentTitle, onBack, contentMaxWidth,
+  title, cover, subTitle, subTitleIndex, scrollY, showBackButton = true, rightButton, embedded = false, parentTitle, onBack, contentMaxWidth,
 }) {
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
@@ -33,8 +35,8 @@ export default function SettingsHeader({
   const HEADER_HEIGHT = getSettingsHeaderHeight(insets.top);
 
   const bgOpacity = scrollY ? scrollY.interpolate({
-    inputRange: [0, isIos ? 14 : 25],
-    outputRange: [0, 1],
+    inputRange: cover ? [0, HEADER_HEIGHT / 2, HEADER_HEIGHT] : [0, isIos ? 14 : 25],
+    outputRange: cover ? [0, 0.75, 1] : [0, 1],
     extrapolate: 'clamp',
   }) : 0;
 
@@ -163,17 +165,18 @@ export default function SettingsHeader({
   }
 
   const backdrop = (
-    <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { opacity: bgOpacity }]}>
+    <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { opacity: bgOpacity },
+      cover && { bottom: -HEADER_FADE_EXTENT }]}>
       {useIosEdgeHeader ? (
         <EdgeGradientScrim
           edge="top"
-          color={themeColors.backgroundColor}
+          color={cover?.backgroundColor ?? themeColors.backgroundColor}
           height={HEADER_HEIGHT + HEADER_FADE_EXTENT}
           intensity="header"
-          headerMidpoint={insets.top + CONTENT_HEIGHT / 2}
+          headerTop={insets.top}
           blurOpacity={1}
         />
-      ) : (
+      ) : !cover && (
         <>
           <AppBlur
             style={StyleSheet.absoluteFill}
@@ -183,6 +186,13 @@ export default function SettingsHeader({
           <View style={[styles.border, { backgroundColor: themeColors.textColor, opacity: 0.1 }]} />
         </>
       )}
+      {cover && <LinearGradient
+        colors={[cover.backgroundColor, colorWithAlpha(cover.backgroundColor, 0.94),
+          colorWithAlpha(cover.backgroundColor, 0.78), colorWithAlpha(cover.backgroundColor, 0.24),
+          colorWithAlpha(cover.backgroundColor, 0)]}
+        locations={[0, 0.32, 0.55, 0.8, 1]}
+        style={StyleSheet.absoluteFill}
+      />}
     </Animated.View>
   );
 
@@ -218,14 +228,15 @@ export default function SettingsHeader({
                     interactive
                     borderRadius={20}
                     themeColors={themeColors}
-                    mode={mode}
+                    mode={cover ? 'dark' : mode}
+                    solidColor={cover?.backgroundColor}
                     style={styles.iosBackCapsule}
                   >
-                    <CaretLeft size={20} color={themeColors.accentTextColor} weight="bold" />
+                    <CaretLeft size={20} color={cover ? '#FFFFFF' : themeColors.accentTextColor} weight="bold" />
                   </AppGlass>
                 </Animated.View>
               ) : (
-                <CaretLeft size={28} color={themeColors.accentColor} weight="bold" />
+                <CaretLeft size={28} color={cover ? '#FFFFFF' : themeColors.accentColor} weight="bold" />
               )}
             </TouchableOpacity>
           )}
@@ -239,10 +250,10 @@ export default function SettingsHeader({
             !subTitle && { paddingBottom: 0, paddingTop: 0 },
           ]}
         >
-          <Text accessibilityRole="header" adjustsFontSizeToFit={isIos} minimumFontScale={0.8}
+          {cover?.title ?? <Text accessibilityRole="header" adjustsFontSizeToFit={isIos} minimumFontScale={0.8}
             style={[styles.mainTitle, { color: themeColors.textColor, marginBottom: subTitle ? 2 : 0 }]} numberOfLines={1}>
             {title}
-          </Text>
+          </Text>}
 
           {!!subTitle && (
             <Animated.Text 

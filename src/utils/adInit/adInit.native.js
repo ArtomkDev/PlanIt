@@ -1,4 +1,4 @@
-import { Platform, Settings } from 'react-native';
+import { Platform, Settings, TurboModuleRegistry } from 'react-native';
 import { isRunningInExpoGo } from 'expo';
 
 import { AD_UNITS } from '../../config/ads';
@@ -16,12 +16,16 @@ let mobileAdsInitializationPromise = null;
 let googleMobileAdsModule = null;
 
 const loadGoogleMobileAds = () => {
-  if (isExpoGo) return null;
+  if (isExpoGo || !AD_UNITS.BANNER) return null;
 
   if (!googleMobileAdsModule) {
+    // The SDK calls getEnforcing during import, even in dev clients built without AdMob.
+    if (
+      !TurboModuleRegistry.get('RNGoogleMobileAdsModule') ||
+      !TurboModuleRegistry.get('RNGoogleMobileAdsConsentModule')
+    ) return null;
+
     try {
-      // Expo Go does not contain this custom native module. Keep the require
-      // behind the runtime guard so Metro never evaluates it inside Expo Go.
       googleMobileAdsModule = require('react-native-google-mobile-ads');
     } catch (error) {
       if (__DEV__) {
@@ -86,10 +90,6 @@ const getConsentFallback = async (adsModule) => {
 };
 
 export const initAds = () => {
-  if (isExpoGo || !AD_UNITS.BANNER) {
-    return Promise.resolve(EMPTY_STATE);
-  }
-
   const adsModule = loadGoogleMobileAds();
   if (!adsModule) return Promise.resolve(EMPTY_STATE);
 
@@ -121,8 +121,6 @@ export const initAds = () => {
 };
 
 export const showAdPrivacyOptions = async () => {
-  if (isExpoGo || !AD_UNITS.BANNER) return EMPTY_STATE;
-
   const adsModule = loadGoogleMobileAds();
   if (!adsModule) return EMPTY_STATE;
 

@@ -1,7 +1,7 @@
 import Foundation
 
 struct WidgetSchedule: Decodable {
-    static var defaults: UserDefaults? { UserDefaults(suiteName: "group.com.artomk.planit.widgets") }
+    static let defaults = UserDefaults(suiteName: "group.com.artomk.planit.widgets")
 
     struct Labels: Decodable {
         let now, next, tomorrow, empty: String
@@ -49,7 +49,25 @@ struct WidgetSchedule: Decodable {
 
     func selected(id: String?) -> WidgetSchedule? {
         guard let id else { return self }
-        return choices.first { $0.scheduleId == id }
+        return scheduleId == id ? self : alternatives?.first { $0.scheduleId == id }
+    }
+
+    func studyTransitions(from now: Date, snapshot: Bool = false) -> [(date: Date, block: StudyBlock?)] {
+        // Blocks arrive in start order across schedules. Keep the next block at the reload boundary.
+        let limit = snapshot ? 1 : 49
+        var entries: [(Date, StudyBlock?)] = []
+        var cursor = now
+        for block in study ?? [] where block.endsAt > cursor {
+            entries.append((cursor, block))
+            if entries.count >= limit { return entries }
+            if block.startsAt > cursor {
+                entries.append((block.startsAt, block))
+                if entries.count >= limit { return entries }
+            }
+            cursor = block.endsAt
+        }
+        entries.append((cursor, nil))
+        return entries
     }
 
     private final class Snapshot {
@@ -127,6 +145,7 @@ final class ScheduleTimeline {
     let schedule: WidgetSchedule
     let calendar: Calendar
     private let anchor: Date
+    private let encodedScheduleID: String
     private var days: [Date: [ScheduledClass]] = [:]
 
     init?(_ schedule: WidgetSchedule, timeZone: TimeZone = .current) {
@@ -135,25 +154,23 @@ final class ScheduleTimeline {
         calendar.locale = Locale(identifier: schedule.locale)
         let parts = schedule.anchor.split(separator: "-").compactMap { Int($0) }
         guard !schedule.days.isEmpty, parts.count == 3,
+              let id = try? JSONEncoder().encode(schedule.scheduleId),
               let anchor = calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2]))
         else { return nil }
         self.schedule = schedule
         self.calendar = calendar
         self.anchor = anchor
+        encodedScheduleID = String(decoding: id, as: UTF8.self)
     }
 
-    private func lessonURL(on day: Date, index: Int) -> URL? {
+    private func lessonURLPrefix(on day: Date) -> String? {
         let date = calendar.dateComponents([.year, .month, .day], from: day)
         guard let year = date.year, let month = date.month, let day = date.day else { return nil }
-        let intent: [String: Any] = [
-            "scheduleId": schedule.scheduleId,
-            "lessonIndex": index,
-            "targetDateStr": String(format: "%04d-%02d-%02d", year, month, day),
-        ]
-        guard let data = try? JSONSerialization.data(withJSONObject: intent),
-              let value = String(data: data, encoding: .utf8)?.addingPercentEncoding(withAllowedCharacters: .alphanumerics)
-        else { return nil }
-        return URL(string: "planit://widget/lesson?lessonViewIntent=" + value)
+        let target = String(format: "%04d-%02d-%02d", year, month, day)
+        // Only the integer slot varies between links for the same day.
+        let prefix = #"{"scheduleId":\#(encodedScheduleID),"targetDateStr":"\#(target)","lessonIndex":"#
+        guard let value = prefix.addingPercentEncoding(withAllowedCharacters: .alphanumerics) else { return nil }
+        return "planit://widget/lesson?lessonViewIntent=" + value
     }
 
     private func classes(on day: Date) -> [ScheduledClass] {
@@ -161,18 +178,31 @@ final class ScheduleTimeline {
         guard let offset = calendar.dateComponents([.day], from: anchor, to: day).day else { return [] }
         let count = schedule.days.count
         let lessons = schedule.days[(offset % count + count) % count]
+        guard !lessons.isEmpty else {
+            days[day] = []
+            return []
+        }
+        let prefix = lessonURLPrefix(on: day)
+        // Wall-clock minutes match elapsed minutes only on ordinary, midnight-based days.
+        let interval = calendar.dateInterval(of: .day, for: day)
+        let regular = interval?.duration == 86400 && interval?.start == day && calendar.component(.hour, from: day) == 0
+        func time(_ minutes: Int, overnight: Bool = false) -> Date? {
+            guard (0..<1440).contains(minutes) else { return nil }
+            if regular && !overnight { return day.addingTimeInterval(Double(minutes * 60)) }
+            guard let base = overnight ? interval?.end : day else { return nil }
+            return calendar.date(bySettingHour: minutes / 60, minute: minutes % 60, second: 0, of: base)
+        }
         let classes: [ScheduledClass] = lessons.compactMap { lesson in
-            let endDay = lesson.end < lesson.start ? calendar.date(byAdding: .day, value: 1, to: day) : day
-            guard let endDay,
-                  let start = calendar.date(bySettingHour: lesson.start / 60, minute: lesson.start % 60, second: 0, of: day),
-                  let end = calendar.date(bySettingHour: lesson.end / 60, minute: lesson.end % 60, second: 0, of: endDay),
+            guard let start = time(lesson.start),
+                  let end = time(lesson.end, overnight: lesson.end < lesson.start),
                   end > start else { return nil }
             let gradient = lesson.gradientIndex.flatMap { index -> WidgetSchedule.LessonGradient? in
                 guard let gradients = schedule.gradients, gradients.indices.contains(index) else { return nil }
                 return gradients[index]
             }
             return ScheduledClass(lesson: lesson, start: start, end: end,
-                                  url: lessonURL(on: day, index: lesson.index), gradient: gradient,
+                                  url: prefix.flatMap { URL(string: $0 + String(lesson.index) + "%7D") },
+                                  gradient: gradient,
                                   is24Hour: schedule.is24Hour ?? true)
         }
         days[day] = classes
@@ -215,7 +245,7 @@ final class ScheduleTimeline {
         // Keep a few live entries in case WidgetKit defers the full reload after browsing.
         if let selected, !calendar.isDate(selected, inSameDayAs: date),
            let resetAt, resetAt > date, let today = calendar.dateInterval(of: .day, for: date) {
-            return [date] + transitions(from: min(resetAt, today.end), limit: 5)
+            return [date] + transitions(from: min(resetAt, today.end), limit: 2)
         }
         return transitions(from: date, resetAt: resetAt, limit: 6)
     }

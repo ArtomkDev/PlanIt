@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { accountRef, activePremiumUntil, getOrCreateAccountAccess, premiumUntil } from '../src/accountAccess.js';
+import { accountRef, activePremiumUntil, deliverOrbitWelcome, getOrCreateAccountAccess, premiumUntil } from '../src/accountAccess.js';
 import {
   billingConfiguration, claimWeeklyPlan, closeCheckout, getWebPortal, handleBillingEvent, prepareBilling,
   reconcileSubscriptions, reserveCheckout, sandboxActions,
@@ -221,8 +221,69 @@ test('trial lasts exactly seven days, cannot be restarted, and preserves unrelat
   assert.equal(activePremiumUntil(account.entitlements, now + 7 * day - 1), now + 7 * day);
   assert.equal(activePremiumUntil(account.entitlements, now + 7 * day), 0);
   assert.deepEqual(await getOrCreateAccountAccess(db, uid), {
-    publicId: account.publicId, trialUntil: now + 7 * day, premiumUntil: now + 7 * day,
+    publicId: account.publicId, trialUntil: now + 7 * day, premiumUntil: now + 7 * day, webTrialUpgrade: true,
+    orbitWelcomeId: account.orbitWelcome.id,
   });
+});
+
+test('a welcome waits offline, reserves one foreground device and recovers a lost reservation', async t => {
+  let clock = now;
+  t.mock.method(Date, 'now', () => clock);
+  const { db, data, account } = records();
+  const read = () => getOrCreateAccountAccess(db, uid);
+  await startPremiumTrial(db, uid);
+  clock += day;
+  const id = (await read()).orbitWelcomeId;
+  assert.ok(id);
+  assert.equal((await read()).orbitWelcomeId, id);
+  const reserve = () => deliverOrbitWelcome(db, uid, 'reserveOrbitWelcome', id);
+  const confirm = receipt => deliverOrbitWelcome(db, uid, 'confirmOrbitWelcome', receipt);
+  const first = await reserve();
+  assert.ok(first.receipt);
+  assert.ok((await reserve()).retryAfterMs > 0);
+  assert.equal((await read()).receipt, undefined);
+  clock += 61000;
+  const second = await reserve();
+  assert.ok(second.receipt);
+  await confirm(first.receipt);
+  assert.equal((await read()).orbitWelcomeId, id);
+  await confirm(second.receipt);
+  assert.equal((await read()).orbitWelcomeId, undefined);
+  assert.deepEqual(await reserve(), {});
+  assert.equal(data.get('account_security/sample').accessRevision, 1);
+  assert.equal(account.entitlements.trialUntil, now + 7 * day);
+});
+
+test('expired and replaced welcomes cannot be claimed, and old paid accounts do not get a retroactive welcome', async t => {
+  sandbox(t);
+  const { db } = records();
+  const read = () => getOrCreateAccountAccess(db, uid);
+  await simulateSubscription(db, uid, 'devBuy');
+  const id = (await read()).orbitWelcomeId;
+  assert.ok(id);
+  await simulateSubscription(db, uid, 'devExpire');
+  assert.equal((await read()).orbitWelcomeId, undefined);
+  assert.deepEqual(await deliverOrbitWelcome(db, uid, 'reserveOrbitWelcome', id), {});
+  await simulateSubscription(db, uid, 'devBuy');
+  assert.notEqual((await read()).orbitWelcomeId, id);
+  assert.deepEqual(await deliverOrbitWelcome(db, uid, 'reserveOrbitWelcome', id), {});
+  assert.equal((await getOrCreateAccountAccess(records({ manualPremiumUntil: 'lifetime' }).db, uid)).orbitWelcomeId, undefined);
+});
+
+test('a store purchase creates a welcome and continuous renewals do not recreate it', async () => {
+  const { db, ref, account } = records();
+  const id = await prepareBilling(db, uid);
+  const sync = payload => syncSubscription(db, ref, id, { apiKey: 'local', allowSandbox: false,
+    nativeProducts, fetcher: async () => Response.json(payload) });
+  await sync(subscriber(now));
+  const event = account.orbitWelcome.id;
+  const { receipt } = await deliverOrbitWelcome(db, uid, 'reserveOrbitWelcome', event);
+  await deliverOrbitWelcome(db, uid, 'confirmOrbitWelcome', receipt);
+  await sync(subscriber(now + 1, { unsubscribe_detected_at: 'cancelled' }));
+  const renewal = subscriber(expires + 1000, { purchase_date: new Date(expires).toISOString() });
+  renewal.subscriber.entitlements.premium.expires_date = new Date(expires + 30 * day).toISOString();
+  await sync(renewal);
+  assert.equal(account.orbitWelcome, null);
 });
 
 test('deleted, restricted, already subscribed and gifted accounts cannot start a trial', async () => {
@@ -356,7 +417,7 @@ test('webhook authenticates before lookup and reconciles both sides of transfers
   }, { status: code => ({ end: () => code }) }, db, { apiKey: 'private', webhookSecret: 'test' });
   assert.equal(await send('Bearer nope'), 403);
   assert.equal(calls, 0);
-  assert.equal(await send('Bearer test'), 204);
+  assert.equal(await send('Bearer test'), 200);
   assert.equal(calls, 1);
 });
 
@@ -426,7 +487,7 @@ test('transfer reconciliation visits every unique billing ID across Firestore qu
   const code = await handleBillingEvent({
     get: () => 'Bearer local', body: { event: { type: 'TRANSFER', aliases: ids, transferred_to: ids.slice(30) } },
   }, { status: code => ({ end: () => code }) }, db, { apiKey: 'local', webhookSecret: 'local' });
-  assert.equal(code, 204);
+  assert.equal(code, 200);
   assert.deepEqual(queries, [ids.slice(0, 30), ids.slice(30)]);
 });
 
@@ -574,6 +635,180 @@ test('Paddle activation, cancellation, payment failure, renewal and refund apply
     ['storeActive', 'storeCancelled', 'billingIssue', 'storeActive', 'storeEnded']);
 });
 
+test('a trial permits a single web checkout, keeps the original expiry and never overrides a grant', async () => {
+  const { db, account, ref } = records();
+  const billingId = await prepareBilling(db, uid);
+  await startPremiumTrial(db, uid, now);
+  const read = () => getOrCreateAccountAccess(db, uid);
+  const reserve = store => reserveCheckout(db, uid, billingId, now + 1, store);
+  for (const store of ['app_store', 'play_store', undefined]) assert.equal(await reserve(store), false);
+  for (const grant of ['lifetime', now + day]) {
+    account.entitlements.manualPremiumUntil = grant;
+    assert.equal((await read()).webTrialUpgrade, undefined);
+    assert.equal(await reserve('paddle'), false);
+  }
+  delete account.entitlements.manualPremiumUntil;
+  const cancelled = await reserve('paddle');
+  assert.ok(cancelled.checkoutId);
+  assert.deepEqual(await reserve('paddle'), { pending: true });
+  await closeCheckout(db, uid, cancelled.checkoutId);
+  assert.equal((await read()).premiumUntil, now + 7 * day);
+  assert.ok((await reserve('paddle')).checkoutId);
+  await syncSubscription(db, ref, billingId, {
+    allowSandbox: false, paddlePrices: [price], fetcher: async () => Response.json(paddle(now + 2)),
+  });
+  const access = await read();
+  assert.equal(access.premiumUntil, expires);
+  assert.equal(access.trialUntil, now + 7 * day);
+  assert.equal(access.webTrialUpgrade, undefined);
+  assert.equal(access.webCheckoutUntil, undefined);
+  assert.equal(access.renewing, true);
+  assert.equal(await reserve('paddle'), false);
+  assert.equal(await startPremiumTrial(db, uid, expires + day), false);
+});
+
+test('Paddle payment updates use the verified subscription and a public portal ID alone cannot authenticate an expired account', async () => {
+  const { db, ref, account } = records();
+  const billingId = await prepareBilling(db, uid);
+  const portalId = 'cpl_01hv8y5ehszzq0yv20ttx3166y';
+  const publicUrl = 'https://customer-portal.paddle.com/' + portalId;
+  const sub = 'sub_01hv8y5ehszzq0yv20ttx3166y';
+  let data = paddle(now, { management_url: publicUrl + '?action=cancel_subscription&subscription_id=' + sub + '&token=private' });
+  const options = { allowSandbox: false, paddlePrices: [price], fetcher: async () => Response.json(data) };
+  const portal = action => getWebPortal(billingId, options, action, account.paddlePortalId);
+  await syncSubscription(db, ref, billingId, options);
+  assert.equal(account.paddlePortalId, portalId);
+  assert.equal(JSON.stringify(account).includes('private'), false);
+  assert.equal(await portal('updatePaymentWeb'), publicUrl + '?action=update_subscription_payment_method&subscription_id=' + sub + '&token=private');
+  assert.equal(await portal('methodsWeb'), publicUrl + '?action=overview&token=private');
+  data = paddle(now + 1, { refunded_at: 'today' });
+  await syncSubscription(db, ref, billingId, options);
+  assert.equal(await portal('methodsWeb'), null);
+  assert.equal(await portal('updatePaymentWeb'), null);
+  assert.equal(await portal('manageWeb'), null);
+  assert.equal(await getWebPortal(billingId, options, 'methodsWeb', '../bad'), null);
+  const access = await getOrCreateAccountAccess(db, uid);
+  assert.equal(access.webBillingHistory, true);
+  assert.equal(access.paddlePortalId, undefined);
+  assert.equal(access.subscriptionStore, undefined);
+});
+
+test('live Orbit opens a fresh Paddle session for each action using only the verified transaction', async () => {
+  const portal = 'https://customer-portal.paddle.com/cpl_01hv8y5ehszzq0yv20ttx3166y';
+  const sub = 'sub_01hv8y5ehszzq0yv20ttx3166y';
+  const customer = 'ctm_01hv8y5ehszzq0yv20ttx3166y';
+  const txn = 'txn_01hv8y5ehszzq0yv20ttx3166y';
+  const receipt = { management_url: portal + '?subscription_id=' + sub, store_transaction_id: txn };
+  const transaction = { id: txn, customer_id: customer, subscription_id: sub, status: 'completed',
+    custom_data: { rc_user_id: 'buyer' }, items: [{ price: { id: price } }] };
+  let sessions = 0;
+  let changeSession = () => {};
+  const link = action => portal + '?action=' + action + (action === 'overview' ? '' : '&subscription_id=' + sub) + '&token=session' + sessions;
+  const fetcher = async (url, options) => {
+    assert.equal(options.redirect, 'error');
+    if (url === 'https://api.revenuecat.com/v1/subscribers/buyer') {
+      assert.equal(options.headers.Authorization, 'Bearer rc');
+      return Response.json(paddle(now, receipt));
+    }
+    assert.equal(options.headers.Authorization, 'Bearer paddle');
+    if (url === 'https://api.paddle.com/transactions/' + txn) {
+      assert.equal(options.method, 'GET');
+      return Response.json({ data: transaction });
+    }
+    assert.equal(url, 'https://api.paddle.com/customers/' + customer + '/portal-sessions');
+    assert.equal(options.method, 'POST');
+    assert.deepEqual(JSON.parse(options.body), sessions === 1 ? {} : { subscription_ids: [sub] });
+    sessions++;
+    const session = { customer_id: customer, urls: {
+      general: { overview: link('overview') },
+      subscriptions: [{ id: sub, view_subscription: link('view_subscription'), cancel_subscription: link('cancel_subscription'),
+        update_subscription_payment_method: link('update_subscription_payment_method') }],
+    } };
+    changeSession(session);
+    return Response.json({ data: session });
+  };
+  const options = { apiKey: 'rc', allowSandbox: false, paddlePrices: [price], fetcher };
+  const open = action => getWebPortal('buyer', options, action);
+  assert.equal(await open('manageWeb'), null);
+  options.portalKey = 'paddle';
+  for (const [action, page] of [['manageWeb', 'view_subscription'], ['methodsWeb', 'overview'],
+    ['updatePaymentWeb', 'update_subscription_payment_method'], ['manageWeb', 'view_subscription']]) {
+    assert.equal(await open(action), link(page));
+  }
+  assert.equal(sessions, 4);
+  assert.equal(await open('cancelWeb'), null);
+  assert.equal(await getWebPortal('buyer', { ...options, expectedTransaction: 'txn_' + 'z'.repeat(26) }, 'cancelWeb'), null);
+  assert.equal(await getWebPortal('buyer', { ...options, expectedTransaction: txn }, 'cancelWeb'), link('cancel_subscription'));
+  assert.equal(sessions, 5);
+  for (const patch of [{ subscription_id: 'sub_' + 'b'.repeat(26) }, { customer_id: '../other' },
+    { custom_data: { rc_user_id: 'someone-else' } }, { custom_data: null },
+    { items: [{ price: { id: oldPrice } }] }, { id: 'other' }, { status: 'draft' }]) {
+    const saved = { ...transaction };
+    Object.assign(transaction, patch);
+    assert.equal(await open('manageWeb'), null);
+    Object.assign(transaction, saved);
+  }
+  assert.equal(sessions, 5);
+  for (const invalid of [
+    session => { session.customer_id = 'other'; },
+    session => { session.urls.subscriptions[0].id = 'other'; },
+    session => { session.urls.subscriptions[0].view_subscription = portal; },
+    session => { session.urls.subscriptions[0].view_subscription = link('view_subscription').replace('paddle.com', 'paddle.com.example.org'); },
+    session => { session.urls.subscriptions[0].view_subscription = link('cancel_subscription'); },
+    session => { session.urls.subscriptions[0].view_subscription = link('view_subscription').replace(sub, 'other'); },
+  ]) {
+    changeSession = invalid;
+    assert.equal(await open('manageWeb'), null);
+  }
+  receipt.refunded_at = 'today';
+  assert.equal(await open('manageWeb'), null);
+  assert.equal(sessions, 11);
+});
+
+test('expired and refunded buyers get fresh overview sessions only for their verified Orbit payment', async () => {
+  const portalId = 'cpl_' + 'p'.repeat(26);
+  const portal = 'https://customer-portal.paddle.com/' + portalId;
+  const id = 'txn_' + 'a'.repeat(26);
+  const customer = 'ctm_' + 'b'.repeat(26);
+  const receipt = { expires_date: new Date(now - 1000).toISOString(), store_transaction_id: id };
+  const transaction = { id, customer_id: customer, subscription_id: 'sub_' + 'c'.repeat(26), status: 'completed',
+    custom_data: { rc_user_id: 'buyer' }, items: [{ price: { id: price } }] };
+  let sessions = 0;
+  let destination = portal;
+  const options = { allowSandbox: false, portalKey: 'secret', paddlePrices: [price], fetcher: async (url, init) => {
+    if (url === 'https://api.revenuecat.com/v1/subscribers/buyer') {
+      const result = paddle(now, receipt);
+      result.subscriber.entitlements = {};
+      return Response.json(result);
+    }
+    assert.equal(init.headers.Authorization, 'Bearer secret');
+    if (url === 'https://api.paddle.com/transactions/' + id) return Response.json({ data: transaction });
+    assert.equal(url, 'https://api.paddle.com/customers/' + customer + '/portal-sessions');
+    assert.equal(init.method, 'POST');
+    assert.deepEqual(JSON.parse(init.body), {});
+    sessions++;
+    return Response.json({ data: { customer_id: customer, urls: {
+      general: { overview: destination + '?action=overview&token=session' + sessions },
+    } } });
+  } };
+  const open = (action = 'methodsWeb') => getWebPortal('buyer', options, action, portalId);
+  assert.equal(await open(), portal + '?action=overview&token=session1');
+  receipt.refunded_at = new Date(now).toISOString();
+  assert.equal(await open(), portal + '?action=overview&token=session2');
+  for (const action of ['manageWeb', 'updatePaymentWeb', 'cancelWeb']) assert.equal(await open(action), null);
+  transaction.custom_data.rc_user_id = 'another';
+  assert.equal(await open(), null);
+  transaction.custom_data.rc_user_id = 'buyer';
+  receipt.ownership_type = 'FAMILY_SHARED';
+  assert.equal(await open(), null);
+  delete receipt.ownership_type;
+  assert.equal(sessions, 2);
+  destination = portal.replace(portalId, 'cpl_' + 'x'.repeat(26));
+  assert.equal(await open(), null);
+  destination = portal.replace('paddle.com', 'paddle.com.example.org');
+  assert.equal(await open(), null);
+});
+
 test('management is limited to the verified Paddle receipt and environment, with no open redirects', async () => {
   const portal = (data, allowSandbox = false) => getWebPortal('private', {
     apiKey: 'test', allowSandbox, nativeProducts, paddlePrices: [price], fetcher: async () => Response.json(data),
@@ -586,7 +821,7 @@ test('management is limited to the verified Paddle receipt and environment, with
   assert.equal(await portal(data), good);
   assert.equal(await portal(paddle(now, { management_url: sandbox, is_sandbox: true }), true), sandbox);
   assert.equal(await portal(subscriber(now, { management_url: good })), null);
-  for (const url of [sandbox, 'javascript:alert(1)', 'https://customer-portal.paddle.com.example.org/', 'https://user@customer-portal.paddle.com/', 'http://customer-portal.paddle.com/']) {
+  for (const url of [sandbox, 'javascript:alert(1)', 'blob:https://customer-portal.paddle.com/abc', 'https://customer-portal.paddle.com.example.org/', 'https://user@customer-portal.paddle.com/', 'http://customer-portal.paddle.com/']) {
     assert.equal(await portal(paddle(now, { management_url: url })), null);
   }
 });
@@ -638,4 +873,22 @@ test('a missing Play base plan cannot silently revoke or extend a verified purch
   assert.equal(access.subscriptionStore, 'app_store');
   assert.equal(access.subscriptionProductId, undefined);
   assert.equal(access.renewing, false);
+});
+
+test('only a verified refunded Live receipt signals the private cancellation worker', async () => {
+  const { db, ref } = records();
+  const billingId = await prepareBilling(db, uid);
+  const id = 'txn_' + 'a'.repeat(26);
+  const calls = [];
+  const receipt = { store_transaction_id: id };
+  const options = { allowSandbox: false, paddlePrices: [price], onRefund: (...args) => calls.push(args),
+    fetcher: async () => Response.json(paddle(now, receipt)) };
+  await syncSubscription(db, ref, billingId, options);
+  assert.equal(calls.length, 0);
+  receipt.refunded_at = new Date(now).toISOString();
+  await syncSubscription(db, ref, billingId, options);
+  assert.deepEqual(calls, [[db, billingId, id]]);
+  receipt.is_sandbox = true;
+  await syncSubscription(db, ref, billingId, options);
+  assert.equal(calls.length, 1);
 });

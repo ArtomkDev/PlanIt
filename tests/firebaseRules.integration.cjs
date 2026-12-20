@@ -672,7 +672,7 @@ test('only one concurrent Paddle checkout is reserved and no client can read or 
   const { initializeApp, deleteApp } = serverRequire('firebase-admin/app');
   const { getFirestore } = serverRequire('firebase-admin/firestore');
   const { getOrCreateAccountAccess } = await import('../functions/src/accountAccess.js');
-  const { closeCheckout, prepareBilling, reserveCheckout } = await import('../functions/src/premium.js');
+  const { closeCheckout, prepareBilling, reserveCheckout, startPremiumTrial } = await import('../functions/src/premium.js');
   const app = initializeApp({ projectId: 'demo-planit-release' }, 'web-billing-test');
   t.after(() => deleteApp(app));
   const db = getFirestore(app);
@@ -687,7 +687,17 @@ test('only one concurrent Paddle checkout is reserved and no client can read or 
   await assertFails(getDoc(ref));
   await assertFails(updateDoc(ref, { webCheckoutId: null, webCheckoutUntil: 0 }));
   await closeCheckout(db, uid, checkout.checkoutId);
-  assert.ok((await reserveCheckout(db, uid, billingId)).checkoutId);
+  const retry = await reserveCheckout(db, uid, billingId);
+  assert.ok(retry.checkoutId);
+  await closeCheckout(db, uid, retry.checkoutId);
+  assert.equal(await startPremiumTrial(db, uid), true);
+  const upgrade = () => reserveCheckout(db, uid, billingId, Date.now(), 'paddle');
+  const upgrades = await Promise.all([upgrade(), upgrade()]);
+  assert.equal(upgrades.filter(result => result.pending).length, 1);
+  assert.equal(upgrades.filter(result => result.checkoutId).length, 1);
+  const access = await getOrCreateAccountAccess(db, uid);
+  assert.equal(access.premiumUntil, access.trialUntil);
+  assert.ok(access.webCheckoutUntil > Date.now());
 });
 
 test('live codes grant filtered reads only, fan out versions and revoke without copying schedules', async t => {

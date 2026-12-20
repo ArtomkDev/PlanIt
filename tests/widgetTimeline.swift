@@ -60,23 +60,24 @@ struct WidgetTimelineTest {
         let key = navigation().id
         AgendaNavigation.select(target, for: key, at: now, defaults: defaults)
         let saved = navigation()
-        precondition(saved.consumeTap(at: now))
-        precondition(navigation().consumeTap(at: now.addingTimeInterval(2)))
-        precondition(!navigation().consumeTap(at: now.addingTimeInterval(10)))
+        precondition(saved.prefersLocalTimeline(at: now))
+        precondition(navigation().prefersLocalTimeline(at: now.addingTimeInterval(2)))
+        precondition(navigation().prefersLocalTimeline(at: now.addingTimeInterval(10)))
         precondition(saved.day(at: now, calendar: calendar) == target)
         precondition(saved.day(at: now.addingTimeInterval(599), calendar: calendar) == target)
         precondition(saved.day(at: now.addingTimeInterval(600), calendar: calendar) == nil)
         for other in [navigation("other"), navigation("account", "b"), navigation(active: false), navigation(name: "Uni")] {
             precondition(other.day(at: now, calendar: calendar) == nil)
-            precondition(!other.consumeTap(at: now))
+            precondition(!other.prefersLocalTimeline(at: now))
         }
 
-        // A delayed first reload stays local. The next background request can use the network.
+        // Delayed and duplicate reloads stay local, then background updates can use the network.
         AgendaNavigation.select(target, for: key, at: now.addingTimeInterval(1), defaults: defaults)
-        precondition(navigation().consumeTap(at: now.addingTimeInterval(10)))
-        precondition(!navigation().consumeTap(at: now.addingTimeInterval(11)))
+        precondition(navigation().prefersLocalTimeline(at: now.addingTimeInterval(10)))
+        precondition(navigation().prefersLocalTimeline(at: now.addingTimeInterval(11)))
         AgendaNavigation.select(nil, for: key, at: now.addingTimeInterval(12), defaults: defaults)
-        precondition(!navigation().consumeTap(at: now.addingTimeInterval(72)))
+        precondition(navigation().prefersLocalTimeline(at: now.addingTimeInterval(71)))
+        precondition(!navigation().prefersLocalTimeline(at: now.addingTimeInterval(72)))
 
         let midnight = calendar.startOfDay(for: target)
         AgendaNavigation.select(target, for: key, at: midnight.addingTimeInterval(-10), defaults: defaults)
@@ -98,11 +99,65 @@ struct WidgetTimelineTest {
         precondition(step(-1, at: midnight) == calendar.date(byAdding: .day, value: -1, to: displayed))
     }
 
+    static func checkStudy(_ schedule: WidgetSchedule) {
+        var root = schedule
+        let now = Date(timeIntervalSince1970: 1000)
+        precondition(root.studyTransitions(from: now).first?.block == nil)
+        root.study = []
+        precondition(root.studyTransitions(from: now).count == 1)
+        root.study = (0...25).map { index in
+            let start = Double(1000 + index * 60) * 1000
+            return .init(title: String(index), start: start, end: start + 30000)
+        }
+        let before = now.addingTimeInterval(-10)
+        let entries = root.studyTransitions(from: before)
+        precondition(entries.count == 49 && entries.first?.date == before)
+        precondition(entries[0].block?.title == "0" && entries[1].date == now)
+        precondition(entries[2].date == now.addingTimeInterval(30) && entries[2].block?.title == "1")
+        precondition(entries.last?.block?.title == "24")
+        let rest = root.studyTransitions(from: entries.last!.date)
+        precondition(rest.compactMap { $0.block?.title } == ["24", "24", "25", "25"])
+        precondition(rest.last?.block == nil && rest.last?.date == root.study?.last?.endsAt)
+        let snapshot = root.studyTransitions(from: now.addingTimeInterval(12), snapshot: true)
+        precondition(snapshot.count == 1 && snapshot[0].block?.title == "0")
+        root.study = [.init(title: "A", start: 990000, end: 1030000),
+                      .init(title: "B", start: 1010000, end: 1020000),
+                      .init(title: "C", start: 1030000, end: 1050000)]
+        let overlap = root.studyTransitions(from: now)
+        precondition(overlap.compactMap { $0.block?.title } == ["A", "C"])
+        precondition(overlap[1].date == now.addingTimeInterval(30))
+    }
+
+    static func checkClockChanges(_ data: Data) throws {
+        var root = try JSONSerialization.jsonObject(with: data) as! [String: Any]
+        var lesson = (root["days"] as! [[[String: Any]]]).flatMap { $0 }.first!
+        lesson["start"] = 23 * 60
+        lesson["end"] = 30
+        var morning = lesson
+        morning["start"] = 10 * 60
+        morning["end"] = 11 * 60
+        root["days"] = [[morning, lesson]]
+        let schedule = try JSONDecoder().decode(WidgetSchedule.self, from: JSONSerialization.data(withJSONObject: root))
+        let timeline = ScheduleTimeline(schedule, timeZone: TimeZone(identifier: "Europe/Kyiv")!)!
+        for (month, day) in [(3, 29), (3, 30), (10, 25)] {
+            func local(_ hour: Int, _ minute: Int = 0) -> Date {
+                timeline.calendar.date(from: DateComponents(year: 2026, month: month, day: day, hour: hour, minute: minute))!
+            }
+            let overnight = timeline.agenda(at: local(0, 15))
+            precondition(overnight.phase == .current && overnight.classes.first?.end == local(0, 30))
+            let live = timeline.agenda(at: local(10))
+            precondition(live.phase == .current && live.classes.first?.end == local(11))
+            precondition(live.classes.last?.start == local(23))
+        }
+    }
+
     @MainActor
     static func main() throws {
         let data = FileHandle.standardInput.readDataToEndOfFile()
         try checkSnapshot(data)
+        try checkClockChanges(data)
         let schedule = try JSONDecoder().decode(WidgetSchedule.self, from: data)
+        checkStudy(schedule)
         precondition(schedule.selected(id: nil)?.scheduleId == "a+b & c")
         precondition(schedule.selected(id: "pinned")?.scheduleId == "pinned")
         precondition(schedule.selected(id: "removed") == nil)
@@ -149,8 +204,8 @@ struct WidgetTimelineTest {
                                       local(30, 11, 45), local(31, 0), local(32, 0)])
         let browsing = timeline.navigationTransitions(from: local(30, 9, 55), showing: local(31, 0),
                                                        resetAt: local(30, 10, 5))
-        precondition(browsing == [local(30, 9, 55), local(30, 10, 5), first.end, local(30, 11),
-                                  local(30, 11, 45), local(31, 0)])
+        precondition(browsing == [local(30, 9, 55), local(30, 10, 5), first.end])
+        precondition(timeline.agenda(at: browsing[2]).phase == .intermission(since: first.end))
         precondition(timeline.agenda(at: browsing[1]).phase == .current)
         let today = timeline.navigationTransitions(from: morning, showing: local(30, 0), resetAt: reset)
         precondition(today == Array(withReset.prefix(6)))

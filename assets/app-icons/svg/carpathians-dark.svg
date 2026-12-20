@@ -1,0 +1,251 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 216 216">
+  <defs>
+    <linearGradient id="paint1" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0.0000" stop-color="#101435" stop-opacity="1" />
+      <stop offset="0.5000" stop-color="#176589" stop-opacity="1" />
+      <stop offset="1.0000" stop-color="#41beae" stop-opacity="1" />
+    </linearGradient>
+    <radialGradient id="paint2" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0.0000" stop-color="#fff2b0" stop-opacity="1" />
+      <stop offset="0.5000" stop-color="#fff2b0" stop-opacity="0.45" />
+      <stop offset="1.0000" stop-color="#fff2b0" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="paint3" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0.0000" stop-color="#397c9a" stop-opacity="1" />
+      <stop offset="1.0000" stop-color="#b4eec7" stop-opacity="1" />
+    </linearGradient>
+    <linearGradient id="paint4" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0.0000" stop-color="#215878" stop-opacity="1" />
+      <stop offset="1.0000" stop-color="#9fe3bb" stop-opacity="1" />
+    </linearGradient>
+    <linearGradient id="paint5" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0.0000" stop-color="#103f5e" stop-opacity="1" />
+      <stop offset="1.0000" stop-color="#69cdaf" stop-opacity="1" />
+    </linearGradient>
+    <linearGradient id="paint6" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0.0000" stop-color="#0a3453" stop-opacity="1" />
+      <stop offset="1.0000" stop-color="#44afad" stop-opacity="1" />
+    </linearGradient>
+    <linearGradient id="paint7" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0.0000" stop-color="#06192f" stop-opacity="1" />
+      <stop offset="1.0000" stop-color="#103f5e" stop-opacity="1" />
+    </linearGradient>
+    <linearGradient id="paint8" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0.0000" stop-color="#0a3453" stop-opacity="1" />
+      <stop offset="1.0000" stop-color="#06192f" stop-opacity="1" />
+    </linearGradient>
+    <radialGradient id="paint9" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0.0000" stop-color="#faff87" stop-opacity="1" />
+      <stop offset="0.5000" stop-color="#faff87" stop-opacity="0.45" />
+      <stop offset="1.0000" stop-color="#faff87" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="paint10" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0.0000" stop-color="#faff87" stop-opacity="1" />
+      <stop offset="0.5000" stop-color="#faff87" stop-opacity="0.45" />
+      <stop offset="1.0000" stop-color="#faff87" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="paint11" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0.0000" stop-color="#faff87" stop-opacity="1" />
+      <stop offset="0.5000" stop-color="#faff87" stop-opacity="0.45" />
+      <stop offset="1.0000" stop-color="#faff87" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="paint12" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0.0000" stop-color="#faff87" stop-opacity="1" />
+      <stop offset="0.5000" stop-color="#faff87" stop-opacity="0.45" />
+      <stop offset="1.0000" stop-color="#faff87" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="paint13" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0.0000" stop-color="#faff87" stop-opacity="1" />
+      <stop offset="0.5000" stop-color="#faff87" stop-opacity="0.45" />
+      <stop offset="1.0000" stop-color="#faff87" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="paint14" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0.0000" stop-color="#faff87" stop-opacity="1" />
+      <stop offset="0.5000" stop-color="#faff87" stop-opacity="0.45" />
+      <stop offset="1.0000" stop-color="#faff87" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="paint15" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0.0000" stop-color="#faff87" stop-opacity="1" />
+      <stop offset="0.5000" stop-color="#faff87" stop-opacity="0.45" />
+      <stop offset="1.0000" stop-color="#faff87" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="paint16" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0.0000" stop-color="#faff87" stop-opacity="1" />
+      <stop offset="0.5000" stop-color="#faff87" stop-opacity="0.45" />
+      <stop offset="1.0000" stop-color="#faff87" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="paint17" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0.0000" stop-color="#12164b" stop-opacity="1" />
+      <stop offset="0.5000" stop-color="#12164b" stop-opacity="0.45" />
+      <stop offset="1.0000" stop-color="#12164b" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="paint18" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0.0000" stop-color="#12164b" stop-opacity="1" />
+      <stop offset="0.5000" stop-color="#12164b" stop-opacity="0.45" />
+      <stop offset="1.0000" stop-color="#12164b" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="paint19" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0.0000" stop-color="#ffc246" stop-opacity="1" />
+      <stop offset="0.2500" stop-color="#fff7b1" stop-opacity="1" />
+      <stop offset="0.5000" stop-color="#ffffff" stop-opacity="1" />
+      <stop offset="0.7500" stop-color="#ffe589" stop-opacity="1" />
+      <stop offset="1.0000" stop-color="#ff9a29" stop-opacity="1" />
+    </linearGradient>
+    <radialGradient id="paint20" cx="0.28" cy="0.16" r="0.89">
+      <stop offset="0.0000" stop-color="#77ffd4" stop-opacity="1" />
+      <stop offset="0.3333" stop-color="#13bdb1" stop-opacity="1" />
+      <stop offset="0.6667" stop-color="#105587" stop-opacity="1" />
+      <stop offset="1.0000" stop-color="#12164b" stop-opacity="1" />
+    </radialGradient>
+    <linearGradient id="paint21" x1="0.2" y1="0" x2="0.7" y2="1">
+      <stop offset="0.0000" stop-color="#105587" stop-opacity="1" />
+      <stop offset="0.5000" stop-color="#12164b" stop-opacity="1" />
+      <stop offset="1.0000" stop-color="#13bdb1" stop-opacity="1" />
+    </linearGradient>
+    <radialGradient id="paint22" cx="0.84" cy="1" r="0.75">
+      <stop offset="0.0000" stop-color="#75ffff" stop-opacity="1" />
+      <stop offset="0.5000" stop-color="#13bdb1" stop-opacity="0.23" />
+      <stop offset="1.0000" stop-color="#105587" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="paint23" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0.0000" stop-color="#ffffff" stop-opacity="0" />
+      <stop offset="0.5000" stop-color="#ffffff" stop-opacity="1" />
+      <stop offset="1.0000" stop-color="#ffffff" stop-opacity="0" />
+    </linearGradient>
+    <linearGradient id="paint24" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0.0000" stop-color="#75ffff" stop-opacity="0" />
+      <stop offset="1.0000" stop-color="#75ffff" stop-opacity="1" />
+    </linearGradient>
+    <linearGradient id="paint25" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0.0000" stop-color="#105587" stop-opacity="1" />
+      <stop offset="0.5000" stop-color="#13bdb1" stop-opacity="1" />
+      <stop offset="1.0000" stop-color="#12164b" stop-opacity="1" />
+    </linearGradient>
+    <linearGradient id="paint26" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0.0000" stop-color="#ffc246" stop-opacity="1" />
+      <stop offset="0.2500" stop-color="#fff7b1" stop-opacity="1" />
+      <stop offset="0.5000" stop-color="#ffffff" stop-opacity="1" />
+      <stop offset="0.7500" stop-color="#ffe589" stop-opacity="1" />
+      <stop offset="1.0000" stop-color="#ff9a29" stop-opacity="1" />
+    </linearGradient>
+  </defs>
+  <g>
+    <g>
+      <rect x="0" y="0" width="1024" height="1024" rx="0" fill="url(#paint1)" />
+      <circle cx="41" cy="57" r="1.2" fill="#fffbdf" opacity="0.84" />
+      <circle cx="74" cy="16" r="1.1" fill="#fffbdf" opacity="0.84" />
+      <circle cx="150" cy="22" r="1.6" fill="#fffbdf" opacity="0.84" />
+      <circle cx="107" cy="39" r="1.2" fill="#fffbdf" opacity="0.84" />
+      <circle cx="185" cy="52" r="1.2" fill="#fffbdf" opacity="0.84" />
+      <circle cx="65" cy="43" r="1.1" fill="#fffbdf" opacity="0.84" />
+      <circle cx="123" cy="12" r="0.7" fill="#fffbdf" opacity="0.84" />
+      <circle cx="198" cy="76" r="0.9" fill="#fffbdf" opacity="0.84" />
+      <circle cx="25" cy="79" r="0.8" fill="#fffbdf" opacity="0.84" />
+      <circle cx="92" cy="30" r="0.7" fill="#fffbdf" opacity="0.84" />
+      <circle cx="131" cy="46" r="0.9" fill="#fffbdf" opacity="0.84" />
+      <g transform="translate(87 24) scale(4.2)">
+        <path d="M0 -1 Q0.13 -0.15 0.87 0 Q0.13 0.15 0 1 Q-0.13 0.15 -0.87 0 Q-0.13 -0.15 0 -1Z" fill="#ffffff" />
+      </g>
+      <g transform="translate(131 34) scale(3.5)">
+        <path d="M0 -1 Q0.13 -0.15 0.87 0 Q0.13 0.15 0 1 Q-0.13 0.15 -0.87 0 Q-0.13 -0.15 0 -1Z" fill="#ffffff" />
+      </g>
+      <circle cx="159" cy="43" r="42" fill="url(#paint2)" opacity="0.48" />
+      <g transform="translate(159 43) scale(1.0)">
+        <path d="M5 -13 A14 14 0 1 0 14 6 A13 13 0 0 1 5 -13Z" fill="#fff2b0" />
+      </g>
+      <path d="M-1 92 L31 70 L87 112 L164 64 L220 95 V220 H-1Z" fill="url(#paint3)" />
+      <path d="M-1 81 Q38 99 84 145 Q149 94 220 73 V220 H-1Z" fill="url(#paint4)" />
+      <path d="M-1 102 Q38 102 115 170 L220 110 V220 H-1Z" fill="url(#paint5)" />
+      <path d="M-1 125 Q50 148 85 183 Q143 148 220 126 V220 H-1Z" fill="url(#paint6)" />
+      <path d="M-1 154 Q100 167 119 189 Q182 149 220 155 V220 H-1Z" fill="url(#paint7)" />
+      <g transform="translate(3 80) scale(0.97)">
+        <path d="M0 0 L9 24 L5 22 L14 40 L9 38 L18 56 L11 54 L22 73 L13 70 L26 91 L3 86 L3 100 H-3 V86 L-26 91 L-13 70 L-22 73 L-11 54 L-18 56 L-9 38 L-14 40 L-5 22 L-9 24 Z" fill="#0a3453" />
+      </g>
+      <g transform="translate(37 118) scale(0.67)">
+        <path d="M0 0 L9 24 L5 22 L14 40 L9 38 L18 56 L11 54 L22 73 L13 70 L26 91 L3 86 L3 100 H-3 V86 L-26 91 L-13 70 L-22 73 L-11 54 L-18 56 L-9 38 L-14 40 L-5 22 L-9 24 Z" fill="#0a3453" />
+      </g>
+      <g transform="translate(58 145) scale(0.47)">
+        <path d="M0 0 L9 24 L5 22 L14 40 L9 38 L18 56 L11 54 L22 73 L13 70 L26 91 L3 86 L3 100 H-3 V86 L-26 91 L-13 70 L-22 73 L-11 54 L-18 56 L-9 38 L-14 40 L-5 22 L-9 24 Z" fill="#0a3453" />
+      </g>
+      <g transform="translate(198 83) scale(0.87)">
+        <path d="M0 0 L9 24 L5 22 L14 40 L9 38 L18 56 L11 54 L22 73 L13 70 L26 91 L3 86 L3 100 H-3 V86 L-26 91 L-13 70 L-22 73 L-11 54 L-18 56 L-9 38 L-14 40 L-5 22 L-9 24 Z" fill="#0a3453" />
+      </g>
+      <g transform="translate(170 112) scale(0.7)">
+        <path d="M0 0 L9 24 L5 22 L14 40 L9 38 L18 56 L11 54 L22 73 L13 70 L26 91 L3 86 L3 100 H-3 V86 L-26 91 L-13 70 L-22 73 L-11 54 L-18 56 L-9 38 L-14 40 L-5 22 L-9 24 Z" fill="#0a3453" />
+      </g>
+      <g transform="translate(156 140) scale(0.48)">
+        <path d="M0 0 L9 24 L5 22 L14 40 L9 38 L18 56 L11 54 L22 73 L13 70 L26 91 L3 86 L3 100 H-3 V86 L-26 91 L-13 70 L-22 73 L-11 54 L-18 56 L-9 38 L-14 40 L-5 22 L-9 24 Z" fill="#0a3453" />
+      </g>
+      <g transform="translate(213 110) scale(0.9)">
+        <path d="M0 0 L9 24 L5 22 L14 40 L9 38 L18 56 L11 54 L22 73 L13 70 L26 91 L3 86 L3 100 H-3 V86 L-26 91 L-13 70 L-22 73 L-11 54 L-18 56 L-9 38 L-14 40 L-5 22 L-9 24 Z" fill="#0a3453" />
+      </g>
+      <g transform="translate(74 164) scale(0.35)">
+        <path d="M0 0 L9 24 L5 22 L14 40 L9 38 L18 56 L11 54 L22 73 L13 70 L26 91 L3 86 L3 100 H-3 V86 L-26 91 L-13 70 L-22 73 L-11 54 L-18 56 L-9 38 L-14 40 L-5 22 L-9 24 Z" fill="#0a3453" />
+      </g>
+      <g transform="translate(141 160) scale(0.35)">
+        <path d="M0 0 L9 24 L5 22 L14 40 L9 38 L18 56 L11 54 L22 73 L13 70 L26 91 L3 86 L3 100 H-3 V86 L-26 91 L-13 70 L-22 73 L-11 54 L-18 56 L-9 38 L-14 40 L-5 22 L-9 24 Z" fill="#0a3453" />
+      </g>
+      <path d="M-2 161 Q60 161 140 199 L220 162 V220 H-2Z" fill="#06192f" />
+      <path d="M219 160 Q139 171 66 217 H219Z" fill="url(#paint8)" />
+      <g transform="translate(19 91) scale(1.15)">
+        <path d="M0 0 L9 24 L5 22 L14 40 L9 38 L18 56 L11 54 L22 73 L13 70 L26 91 L3 86 L3 100 H-3 V86 L-26 91 L-13 70 L-22 73 L-11 54 L-18 56 L-9 38 L-14 40 L-5 22 L-9 24 Z" fill="#06192f" />
+      </g>
+      <g transform="translate(44 136) scale(0.68)">
+        <path d="M0 0 L9 24 L5 22 L14 40 L9 38 L18 56 L11 54 L22 73 L13 70 L26 91 L3 86 L3 100 H-3 V86 L-26 91 L-13 70 L-22 73 L-11 54 L-18 56 L-9 38 L-14 40 L-5 22 L-9 24 Z" fill="#06192f" />
+      </g>
+      <g transform="translate(182 105) scale(0.94)">
+        <path d="M0 0 L9 24 L5 22 L14 40 L9 38 L18 56 L11 54 L22 73 L13 70 L26 91 L3 86 L3 100 H-3 V86 L-26 91 L-13 70 L-22 73 L-11 54 L-18 56 L-9 38 L-14 40 L-5 22 L-9 24 Z" fill="#06192f" />
+      </g>
+      <g transform="translate(205 114) scale(0.83)">
+        <path d="M0 0 L9 24 L5 22 L14 40 L9 38 L18 56 L11 54 L22 73 L13 70 L26 91 L3 86 L3 100 H-3 V86 L-26 91 L-13 70 L-22 73 L-11 54 L-18 56 L-9 38 L-14 40 L-5 22 L-9 24 Z" fill="#06192f" />
+      </g>
+      <g transform="translate(157 157) scale(0.48)">
+        <path d="M0 0 L9 24 L5 22 L14 40 L9 38 L18 56 L11 54 L22 73 L13 70 L26 91 L3 86 L3 100 H-3 V86 L-26 91 L-13 70 L-22 73 L-11 54 L-18 56 L-9 38 L-14 40 L-5 22 L-9 24 Z" fill="#06192f" />
+      </g>
+      <circle cx="48" cy="167" r="6" fill="url(#paint9)" opacity="0.65" />
+      <circle cx="48" cy="167" r="1.5" fill="#fffab1" />
+      <circle cx="84" cy="186" r="6" fill="url(#paint10)" opacity="0.65" />
+      <circle cx="84" cy="186" r="1.7" fill="#fffab1" />
+      <circle cx="134" cy="169" r="6" fill="url(#paint11)" opacity="0.65" />
+      <circle cx="134" cy="169" r="1.7" fill="#fffab1" />
+      <circle cx="123" cy="192" r="6" fill="url(#paint12)" opacity="0.65" />
+      <circle cx="123" cy="192" r="1.1" fill="#fffab1" />
+      <circle cx="164" cy="146" r="6" fill="url(#paint13)" opacity="0.65" />
+      <circle cx="164" cy="146" r="1.3" fill="#fffab1" />
+      <circle cx="32" cy="144" r="6" fill="url(#paint14)" opacity="0.65" />
+      <circle cx="32" cy="144" r="1.6" fill="#fffab1" />
+      <circle cx="184" cy="164" r="6" fill="url(#paint15)" opacity="0.65" />
+      <circle cx="184" cy="164" r="1.4" fill="#fffab1" />
+      <circle cx="64" cy="180" r="6" fill="url(#paint16)" opacity="0.65" />
+      <circle cx="64" cy="180" r="1" fill="#fffab1" />
+      <g id="paintOrbit">
+        <circle cx="108" cy="115" r="86" fill="url(#paint17)" opacity="0.58" />
+        <circle cx="107" cy="128" r="66" fill="url(#paint18)" opacity="0.45" />
+        <g transform="translate(108 104) rotate(-27)">
+          <path d="M-72.98 0.5 A73 22 0 1 1 72.98 0.5 L60.96 0.5 A61 14 0 1 0 -60.96 0.5Z" fill="url(#paint19)" />
+        </g>
+        <circle cx="108" cy="104" r="47.5" fill="url(#paint20)" />
+        <path d="M61.5 113 C90 137 142 97 153 89 A47.5 47.5 0 0 1 61.5 113Z" fill="url(#paint21)" opacity="0.57" />
+        <path d="M71 74 A47.5 47.5 0 0 1 142 71 C116 55 94 91 65 84 Q67 79 71 74Z" fill="#ffffff" opacity="0.14" />
+        <path d="M64 122 Q109 136 155.4 100 A47.5 47.5 0 0 1 64 122Z" fill="url(#paint22)" opacity="0.95" />
+        <path d="M63 96 A46 46 0 0 1 117 59" fill="none" opacity="0.68" stroke="url(#paint23)" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" />
+        <path d="M102 150 A46 46 0 0 0 153 114" fill="none" opacity="0.68" stroke="url(#paint24)" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" />
+        <path transform="translate(0 3)" d="M90 83 L108 102 L135 76" fill="none" opacity="0.2" stroke="#12164b" stroke-width="17" stroke-linejoin="round" stroke-linecap="round" />
+        <path d="M90 83 L108 102 L135 76" fill="none" stroke="#ffffff" stroke-width="16" stroke-linejoin="round" stroke-linecap="round" />
+        <g transform="translate(108 104) rotate(-27)">
+          <path d="M-73 0 A73 22 0 0 0 73 0 L72 4 C67 32 -67 32 -72 4Z" fill="url(#paint25)" />
+        </g>
+        <g transform="translate(108 104) rotate(-27)">
+          <path d="M-73 0 A73 22 0 0 0 73 0 H61 A61 14 0 0 1 -61 0Z" fill="url(#paint26)" />
+          <path d="M-69 6 C-53 26 51 26 69 6" fill="none" opacity="0.76" stroke="#ffffff" stroke-width="1.3" stroke-linejoin="round" stroke-linecap="round" />
+        </g>
+        <g transform="translate(163 69) scale(5.4)">
+          <path d="M0 -1 Q0.13 -0.15 0.87 0 Q0.13 0.15 0 1 Q-0.13 0.15 -0.87 0 Q-0.13 -0.15 0 -1Z" fill="#ffffff" />
+        </g>
+        <g transform="translate(52 141) scale(3.2)">
+          <path d="M0 -1 Q0.13 -0.15 0.87 0 Q0.13 0.15 0 1 Q-0.13 0.15 -0.87 0 Q-0.13 -0.15 0 -1Z" fill="#ffffff" />
+        </g>
+      </g>
+    </g>
+  </g>
+</svg>

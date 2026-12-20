@@ -70,6 +70,7 @@ test('Codemagic and EAS enable AI and StoreKit testing for TestFlight on product
 test('only the ad hoc Debug workflow for the dev Firebase project is eligible', () => {
   verifyWorkflow(workflow);
   for (const [from, to] of [
+    ['CFBundleIcons.CFBundleAlternateIcons', 'CFBundleIcons'],
     ['planitflow-dev', 'planit-hub'], ['ad_hoc', 'app_store'], ['--config Debug', '--config Release'],
     ['planit_ios_dev', 'planit_ios_testflight'], ['com.artomk.planit', 'com.example.other'],
     ['    artifacts:', '    publishing: { app_store_connect: {} }\n    artifacts:'],
@@ -92,6 +93,14 @@ test('listing, checking and invalid arguments never contact Codemagic', async t 
 test('missing native app check stops the build before any authenticated request', async t => {
   const { requests } = simulate(t, { files: { 'app.config.js': '' } });
   await assert.rejects(main(['start', branch, sha]), /App Check/);
+  assert.equal(requests.length, 0);
+});
+
+test('a dev branch missing icons served by Metro stops before contacting Codemagic', async t => {
+  const catalog = 'src/config/appIcons.cjs';
+  const { requests } = simulate(t, { files: { [catalog]: read(catalog).replace("nativeName: 'Fuji'", 'nativeName: null') } });
+  await assert.rejects(main(['check', branch]), /бракує іконок PlanIt \(Fuji\)/);
+  await assert.rejects(main(['start', branch, sha]), /бракує іконок PlanIt \(Fuji\)/);
   assert.equal(requests.length, 0);
 });
 

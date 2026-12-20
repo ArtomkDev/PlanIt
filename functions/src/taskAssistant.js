@@ -70,6 +70,8 @@ const source = z.number().int().min(0).max(contract.MAX_TASKS - 1);
 const subject = z.string().trim().min(1).max(80).nullable();
 const scope = z.enum(contract.CLASS_SCOPES);
 const className = z.string().min(1).max(contract.MAX_SUBJECT_LENGTH);
+const percent = z.number().int().min(0).max(100);
+const styleMix = z.strictObject({ color: percent, gradient: percent, picture: percent, icons: percent });
 const classStyle = z.strictObject({
   subject: className, icon: z.enum(recognition.icons), tone: z.enum(recognition.tones),
   picture: z.enum(Object.keys(contract.CLASS_PICTURE_HINTS)).nullable(),
@@ -82,7 +84,8 @@ const chatFormat = (fields, subjects, files) => outputFormat(z.union([
   classChange.extend({ ...fields, scope, operation: z.literal('moveClass'), fromDate: z.iso.date().nullable() }),
   ...(subjects ? [
     item.extend({ ...fields, operation: z.literal('renameClass'), target: className, text: className }),
-    z.strictObject({ ...fields, operation: z.literal('styleClasses'), styles: z.array(classStyle).min(1).max(contract.MAX_SUBJECTS) }),
+    z.strictObject({ ...fields, operation: z.literal('styleClasses'), mix: styleMix,
+      styles: z.array(classStyle).min(1).max(contract.MAX_SUBJECTS) }),
   ] : []),
   ...(files ? [
     item.extend({ ...fields, operation: z.literal('attachToClass'), text: className, files: refs.min(1) }),
@@ -224,14 +227,37 @@ next Friday, on 24 May, only this week, once) and to regular when it should repe
 from now on, permanently). If unsure, use once.`;
 
 const pictureList = Object.entries(contract.CLASS_PICTURE_HINTS).map(([id, hint]) => id + ': ' + hint).join('\n');
+
+// A single-choice reply takes precedence over the model's interpretation of the original request.
+function stylePreference(message, mix) {
+  const answer = message?.split('\n').at(-1).trim().replace(/[.!]+$/, '');
+  if (/^(?:тільки кольори|(?:only colors?|colors? only))$/iu.test(answer)) return { color: 100, gradient: 0, picture: 0, icons: 0 };
+  if (/^(?:тільки градієнти|only gradients?|gradients? only)$/iu.test(answer)) return { color: 0, gradient: 100, picture: 0, icons: 0 };
+  if (/^(?:тільки малюнки|only pictures?|pictures? only)$/iu.test(answer)) return { color: 0, gradient: 0, picture: 100, icons: 0 };
+  if (/^(?:(?:тільки|лише) іконки|only icons?|icons? only)$/iu.test(answer)) return { color: 0, gradient: 0, picture: 0, icons: 100 };
+  return mix;
+}
+
 const subjectInstructions = ` subjects lists the class names in the selected schedules. Prefer these exact
 names for class commands. To rename a class use renameClass with its current name from subjects as target and
 the new name as text. Use edit, not renameClass, for tasks. When the user asks to decorate, style or improve
 how the schedule or particular classes look, or to choose icons, colors, gradients or pictures, return one
 styleClasses item. In styles include every class the user named, or all of subjects when none is named, copying
-each name exactly from subjects. Choose a fitting icon and a tone for each, keeping different classes easy to
-tell apart, and favor red for mathematics. Set picture only when one clearly fits the class or the user asks for
-pictures, never giving the same picture to two classes; otherwise use null and the tone becomes a gradient.
+each name exactly from subjects. Read a styling request and the preference on its next line as ONE command.
+In mix give integer percentages of subjects. The exclusive backgrounds color (solid), gradient and picture
+sum to at most 100. Leave the rest unchanged. Icons are independent and can accompany any background.
+Set unrequested fields to 0. A requested feature applies to 100% unless qualified. Split backgrounds evenly
+unless ratios are given. Respect only, without, negations and corrections. Examples in order color,gradient,picture,icons:
+"тільки іконки" 0,0,0,100. "Тільки кольори" 100,0,0,0. "Тільки градієнти" 0,100,0,0.
+"Тільки малюнки" 0,0,100,0. "іконки й градієнти" 0,100,0,100. "кольори та градієнти" 50,50,0,0.
+"70% gradients and 30% pictures plus icons" 0,70,30,100. For mixed or surprise me use 30,40,30,100.
+Choose by the full course name and local abbreviations. Distinguish related subjects: БД/SQL data,
+networks network, OS terminal, programming code, hardware cpu, machine learning ai, statistics graph,
+geometry angle, algebra radical, calculus math, languages lang, writing write, literature open_book,
+biology micro, ecology nature, physics physics, PE gym. Prefer specific icons over book or edu.
+Use distinct tones for adjacent subjects, favor red for mathematics, respect explicit colors.
+List the best picture matches first when pictures are requested. Give each a fitting picture candidate,
+varying them before repeating. Otherwise set picture to null.
 Return nothing for styling when subjects is empty. Pictures:
 ` + pictureList;
 
@@ -329,10 +355,11 @@ async function extractTasks(body, apiKey, request, recordUsage) {
   await moderate([...labels, ...(summaries ?? []).map(item => item.summary)].join('\n') || '-');
   if (!body.messages) return { tasks };
   for (const task of tasks.filter(task => task.operation === 'styleClasses')) {
+    task.mix = stylePreference(body.messages[task.source], task.mix);
     const seen = new Set();
     task.styles = task.styles.filter(style => subjects.includes(style.subject) && !seen.has(style.subject)
       && seen.add(style.subject));
-    if (!task.styles.length) throw new AssistantError('rejected', 422);
+    if (!task.styles.length || !contract.validStyleMix(task.mix)) throw new AssistantError('rejected', 422);
     // PlanIt 0.3.1 validates every item as a dated task before checking its operation.
     task.text = task.styles[0].subject;
     task.date = null;

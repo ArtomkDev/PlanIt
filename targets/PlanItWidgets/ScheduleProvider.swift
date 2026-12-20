@@ -84,7 +84,7 @@ struct ScheduleProvider: TimelineProvider {
     }
 
     private func navigation(for root: WidgetSchedule?) -> AgendaNavigation? {
-        guard allowsNavigation, let root, let local = root.selected(id: scheduleID) else { return nil }
+        guard let root, let local = root.selected(id: scheduleID) else { return nil }
         return AgendaNavigation(scope: root.cloudScope, scheduleID: local.scheduleId, followsApp: scheduleID == nil,
                                 shortName: shortName, defaults: WidgetSchedule.defaults)
     }
@@ -97,21 +97,22 @@ struct ScheduleProvider: TimelineProvider {
 
     func snapshot() -> ScheduleEntry {
         let root = WidgetSchedule.read()
-        return entry(at: Date(), timeline: loadTimeline(root), navigation: navigation(for: root))
+        return entry(at: Date(), timeline: loadTimeline(root), navigation: allowsNavigation ? navigation(for: root) : nil)
     }
 
     func timeline() async -> Timeline<ScheduleEntry> {
-        var root = allowsNavigation ? WidgetSchedule.read() : nil
-        var navigation = self.navigation(for: root)
+        var root = WidgetSchedule.read()
+        let interaction = self.navigation(for: root)
+        var navigation = allowsNavigation ? interaction : nil
         let cloud: Bool
-        // An intent reload should render immediately, even when the network is offline.
-        let localReload = navigation?.consumeTap(at: Date()) == true
+        // Matching smaller widgets can reload too. Only the large one follows the selected day.
+        let localReload = interaction?.prefersLocalTimeline(at: Date()) == true
         if localReload {
             cloud = root?.cloudScope != nil
         } else {
-            cloud = await WidgetCloud.shared.refresh(scheduleID: scheduleID)
+            cloud = await WidgetCloud.shared.refresh(root: root, scheduleID: scheduleID)
             root = WidgetSchedule.read()
-            navigation = self.navigation(for: root)
+            navigation = allowsNavigation ? self.navigation(for: root) : nil
         }
         let now = Date()
         guard let timeline = loadTimeline(root) else {
@@ -121,9 +122,9 @@ struct ScheduleProvider: TimelineProvider {
         }
         let dates: [Date]
         let delay: TimeInterval
-        if localReload, let navigation {
-            let selected = navigation.day(at: now, calendar: timeline.calendar)
-            dates = timeline.navigationTransitions(from: now, showing: selected, resetAt: navigation.resetAt)
+        if localReload {
+            let selected = navigation?.day(at: now, calendar: timeline.calendar)
+            dates = timeline.navigationTransitions(from: now, showing: selected, resetAt: navigation?.resetAt)
             delay = cloud ? 60 : 600
         } else {
             dates = timeline.transitions(from: now, resetAt: navigation?.resetAt)

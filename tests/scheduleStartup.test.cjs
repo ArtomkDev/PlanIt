@@ -158,6 +158,13 @@ test('startup mounts header and pager only after hydration, already on the chose
   state = { ...state, schedule: { ...s, name: 'Synced' } };
   await act(async () => tree.update(React.createElement(Schedule)));
   assert.equal(+tree.root.findByType('Pager').props.date, +date(29), 'sync must preserve manual navigation');
+  assert.equal(tree.root.findByType('Header').props.showsToday, false);
+  await act(async () => tree.root.findByType('Header').props.onTodayPress());
+  assert.equal(+tree.root.findByType('Pager').props.date, +date(28), 'Today returns to the next class day, not the calendar date');
+  assert.equal(tree.root.findByType('Header').props.showsToday, true);
+  await act(async () => tree.root.findByType('Pager').props.onDateChange(date(25)));
+  assert.equal(tree.root.findByType('Header').props.showsToday, false, 'today without classes left is not the home day');
+  await act(async () => tree.root.findByType('Pager').props.onDateChange(date(29)));
   await act(async () => { for (const fn of listeners) { fn('background'); fn('active'); } });
   assert.equal(+tree.root.findByType('Pager').props.date, +date(28));
   state = { ...state, global: { autoSelectLessonDay: false } };
@@ -165,6 +172,8 @@ test('startup mounts header and pager only after hydration, already on the chose
   await act(async () => tree.root.findByType('Pager').props.onDateChange(date(29)));
   await act(async () => { for (const fn of listeners) { fn('background'); fn('active'); } });
   assert.equal(+tree.root.findByType('Pager').props.date, +date(29));
+  await act(async () => tree.root.findByType('Header').props.onTodayPress());
+  assert.equal(+tree.root.findByType('Pager').props.date, +date(25), 'with auto-select off Today opens today');
   await act(async () => tree.unmount());
   seen.length = 0;
   await act(async () => { tree = create(React.createElement(Schedule)); });

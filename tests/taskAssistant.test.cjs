@@ -20,6 +20,7 @@ function load(relative, mocks) {
   mod.require = name => {
     if (Object.hasOwn(mocks, name)) return mocks[name];
     if (name === 'expo-crypto') return { randomUUID };
+    if (name === 'expo-constants') return { sessionId: 'first-launch' };
     if (name === 'expo') return { requireOptionalNativeModule: () => null };
     return name.startsWith('.') ? load(path.resolve(path.dirname(filename), name), mocks) : original(name);
   };
@@ -104,6 +105,13 @@ test('schedule styling accepts style-only replies and the 0.3.1 compatibility fi
   assert.deepEqual((await send()).tasks, expected);
   item = { ...item, text: 'Фізика', date: null };
   assert.deepEqual((await send()).tasks, expected);
+  const mix = { color: 0, gradient: 0, picture: 0, icons: 100 };
+  item = { ...item, mix };
+  assert.deepEqual((await send()).tasks, [{ ...expected[0], mix }]);
+  for (const invalid of [{ ...mix, icons: -1 }, { ...mix, color: 50, picture: 51 }, {}, null]) {
+    item = { ...item, mix: invalid };
+    await assert.rejects(send(), /unavailable/);
+  }
   for (const invalid of [[], [null], [{ ...styles[0], icon: 'unknown' }], [{ ...styles[0], tone: 'unknown' }]]) {
     item = { operation: 'styleClasses', styles: invalid };
     await assert.rejects(send(), /unavailable/);
@@ -475,7 +483,11 @@ test('the chat shows the server balance and reset, and exhausted requests stay q
 test('a delayed quota refresh cannot overwrite a newer reply, and a failed check never invents a balance', async t => {
   const pending = Promise.withResolvers();
   const chat = await renderAssistant(t, true, 'studio', { confirmed: true, loadQuota: () => pending.promise });
+  const placeholder = () => chat.tree.root.findAllByProps({ importantForAccessibility: 'no-hide-descendants' }).length;
+  assert.equal(placeholder(), 1);
+  assert.equal(chat.tree.root.findAllByProps({ accessibilityRole: 'progressbar' }).length, 0);
   await sendMessage(chat, 'Study');
+  assert.equal(placeholder(), 0);
   await act(async () => pending.resolve({ quota, sandbox: true }));
   assert.ok(chat.tree.root.findByProps({ children: 'Requests left · 2 of 3' }));
   const failed = await renderAssistant(t, true, 'studio', { loadQuota: async () => { throw Error('unavailable'); } });
@@ -1296,6 +1308,102 @@ function sessionStorage() {
   };
 }
 
+async function openChat(chat, label) {
+  await act(async () => chat.button('Chat history').onPress());
+  await act(async () => chat.button(label).onPress());
+}
+
+test('a fresh launch starts empty and a previous reply opens as an independent offline copy', async t => {
+  const storage = sessionStorage();
+  const first = await renderAssistant(t, true, 'studio', { storage, confirmed: true });
+  await sendMessage(first, 'First chat');
+  await act(async () => first.button('Add 2 tasks').onPress());
+  const firstIds = first.saved.map(entry => entry.task.id);
+  await act(async () => first.input().onChangeText('Unsent draft'));
+  await act(async () => first.tree.unmount());
+  const options = { storage, confirmed: true, isOnline: false, mocks: { 'expo-constants': { sessionId: 'second-launch' } } };
+  const chat = await renderAssistant(t, true, 'studio', options);
+  assert.equal(chat.input().value, '');
+  assert.equal(chat.tree.root.findAllByProps({ children: 'First chat' }).length, 0);
+  await sendMessage(chat, 'Second chat');
+  await chat.focus(false);
+  await chat.focus(true);
+  assert.ok(chat.tree.root.findByProps({ children: 'Second chat' }));
+  await openChat(chat, 'First chat');
+  assert.equal(chat.input().value, 'Unsent draft');
+  assert.ok(chat.button('View changes'));
+  await act(async () => chat.button('Open a copy of the changes').onPress());
+  assert.equal(chat.input().value, 'Read chapter two');
+  assert.deepEqual(chat.saved, []);
+  assert.deepEqual(chat.requests, []);
+  await act(async () => chat.input().onChangeText('Edited copy'));
+  await act(async () => chat.button('Add 2 tasks').onPress());
+  assert.equal(chat.saved[0].task.text, 'Edited copy');
+  assert.ok(chat.saved.every(entry => !firstIds.includes(entry.task.id)));
+  assert.equal(storage.current().turns[0].results[0].changes[0].text, 'Read chapter two');
+  await openChat(chat, 'Second chat');
+  assert.equal(chat.tree.root.findAllByProps({ children: 'First chat' }).length, 0);
+  assert.deepEqual(storage.current().queue.map(item => item.messages), [['Second chat']]);
+});
+
+test('new chat keeps queued requests and later reviews in their original conversations', async t => {
+  const storage = sessionStorage();
+  const chat = await renderAssistant(t, true, 'studio', { storage, confirmed: true, isOnline: false,
+    respond: async ({ requestId, messages }) => ({ requestId, quota, tasks: [{ text: messages[0], date: null }] }),
+  });
+  await sendMessage(chat, 'First');
+  await openChat(chat, 'New chat');
+  await sendMessage(chat, 'Second');
+  assert.deepEqual(storage.current().queue.map(item => item.messages), [['First'], ['Second']]);
+  await chat.online(true);
+  assert.equal(chat.input().value, 'Second');
+  assert.equal(chat.tree.root.findAllByProps({ children: 'First' }).length, 0);
+  await act(async () => chat.input().onChangeText('Edit second'));
+  await openChat(chat, 'First');
+  assert.equal(chat.input().value, 'First');
+  await act(async () => chat.button('Discard').onPress());
+  await act(async () => chat.button('Open a copy of the changes').onPress());
+  assert.equal(chat.input().value, 'First');
+  await openChat(chat, 'Second');
+  assert.equal(chat.input().value, 'Edit second');
+  assert.equal(chat.requests.filter(Boolean).length, 2);
+});
+
+test('a reply that arrives during a different chat is recoverable after another cold launch', async t => {
+  const storage = sessionStorage();
+  const response = Promise.withResolvers();
+  const chat = await renderAssistant(t, true, 'studio', { storage, confirmed: true,
+    respond: async ({ requestId }) => {
+      await response.promise;
+      return { requestId, quota, tasks: [{ text: 'Delayed draft', date: null }] };
+    },
+  });
+  await sendMessage(chat, 'Waiting for reply');
+  await openChat(chat, 'New chat');
+  await act(async () => chat.input().onChangeText('Private draft'));
+  await act(async () => response.resolve());
+  assert.equal(chat.input().value, 'Private draft');
+  assert.equal(storage.current().drafts, null);
+  assert.equal(storage.current().chats[0].drafts[0].text, 'Delayed draft');
+  await act(async () => chat.tree.unmount());
+  const next = await renderAssistant(t, true, 'studio', { storage, confirmed: true,
+    mocks: { 'expo-constants': { sessionId: 'next-launch' } } });
+  assert.equal(next.input().value, '');
+  await openChat(next, 'Waiting for reply');
+  assert.equal(next.input().value, 'Delayed draft');
+  await act(async () => next.button('Discard').onPress());
+  await openChat(next, 'Private draft');
+  assert.equal(next.input().value, 'Private draft');
+  const read = storage.getItem;
+  storage.getItem = async key => key.endsWith(':closed') ? null : read(key);
+  await openChat(next, 'Waiting for reply');
+  assert.match(next.tree.root.findByProps({ accessibilityRole: 'alert' }).props.children, /Couldn’t open/);
+  storage.getItem = read;
+  await act(async () => next.button('Waiting for reply').onPress());
+  assert.ok(next.button('Open a copy of the changes'));
+  assert.deepEqual(next.requests, [undefined]);
+});
+
 test('saved replies survive a restart, copy and repeat the original text without replacing another draft', async t => {
   const storage = sessionStorage();
   const clipboard = t.mock.fn(async () => true);
@@ -1369,6 +1477,8 @@ test('legacy prompts, including duplicates, migrate once and history pages survi
   storage.setItem = persist;
   await service.saveAssistantSession('user', 'studio', next);
   const chat = await renderAssistant(t, true, 'studio', { storage, confirmed: true });
+  assert.equal(chat.tree.root.findAllByProps({ children: 'Message 39' }).length, 0);
+  await openChat(chat, 'Message 0');
   assert.ok(chat.tree.root.findByProps({ children: 'Message 39' }));
   assert.equal(chat.tree.root.findAllByProps({ children: 'Message 0' }).length, 0);
   await act(async () => chat.button('Show earlier messages').onPress());
@@ -1667,6 +1777,10 @@ test('a reply places files on tasks and classes, suggests a schedule and leaves 
   assert.equal(storage.current().files, null);
   assert.deepEqual(storage.current().turns[0].results[0].changes.map(change => [change.operation, change.files]),
     [['attachToClass', ['manual.docx']], ['create', ['lab3.pdf']]]);
+  await act(async () => button('Open a copy of the changes').onPress());
+  assert.deepEqual(storage.current().drafts.map(item => [item.text, item.files]), [['Lab 3', undefined]]);
+  assert.ok(tree.root.findByProps({ children: 'Copy of a previous reply without attachments' }));
+  assert.equal(chat.requests.filter(Boolean).length, 1);
 });
 
 test('a file the reply could not place becomes a task named after it or material for a chosen class', async t => {
@@ -1913,7 +2027,7 @@ test('iOS streams only to the composer, scopes hints to selected schedules and r
     cancel: t.mock.fn(),
   };
   await storage.setItem('task_assistant:user:studio', JSON.stringify({
-    voiceIntro: 'task-drafts-v1', text: 'Unsent', aliases: [{ subjectId: 'math', name: 'Algebra' }],
+    launch: 'first-launch', voiceIntro: 'task-drafts-v1', text: 'Unsent', aliases: [{ subjectId: 'math', name: 'Algebra' }],
   }));
   const form = await renderAssistant(t, true, 'studio', {
     os: 'ios', studio, storage, confirmed: true, schoolSubjects: [{ name: 'Private subject' }],
@@ -2264,7 +2378,7 @@ test('two previously failed messages retry independently and retain their reques
     id: randomUUID(), version: 'task-drafts-v1', today: '2026-12-16', mode: 'demo', messages: [text],
     attempts: 6, error: 'unavailable', retryAt: null,
   }));
-  await storage.setItem('task_assistant:user:studio', JSON.stringify({ queue }));
+  await storage.setItem('task_assistant:user:studio', JSON.stringify({ launch: 'first-launch', queue }));
   const chat = await renderAssistant(t, true, 'studio', { storage, confirmed: true,
     respond: async ({ messages, requestId }) => ({ requestId, quota, tasks: [{ text: messages[0], date: null }] }),
   });
@@ -2413,7 +2527,7 @@ test('the iPhone chat keeps glass inside the safe area and shows each repeated r
     id: randomUUID(), version: 'task-drafts-v1', today: '2026-12-16', mode: 'live', messages: ['Read chapter two'],
     attempts: 1, error, retryAt: null, scheduleIds: selectedIds,
   }));
-  await storage.setItem('task_assistant:user:studio', JSON.stringify({ queue, selectedIds, devLive: true }));
+  await storage.setItem('task_assistant:user:studio', JSON.stringify({ launch: 'first-launch', queue, selectedIds, devLive: true }));
   const chat = await renderAssistant(t, true, 'studio', { storage, Layout, confirmed: true, os: 'ios',
     mocks: { expo: { requireOptionalNativeModule: () => null } } });
   const root = chat.tree.root;
@@ -2438,6 +2552,7 @@ test('the iPhone chat keeps glass inside the safe area and shows each repeated r
   assert.equal(header().style.at(-1).top, 47 + 8);
   await act(async () => header().onLayout({ nativeEvent: { layout: { x: 0, y: 55, width: 366, height: 80 } } }));
   assert.deepEqual(edge('top').headerGlass, [{ x: 12, y: 55, width: 366, height: 80, radius: 28 }]);
+  assert.equal(edge('top').headerTop, header().style.at(-1).top);
   assert.equal(scroll().scrollIndicatorInsets.top, 47 + 8 + 80);
   assert.equal(scroll().contentContainerStyle.at(-1).paddingTop, 47 + 8 + 80 + 8);
   assert.equal(edge('top').height, scroll().scrollIndicatorInsets.top);
@@ -2484,6 +2599,12 @@ test('the iPhone chat keeps glass inside the safe area and shows each repeated r
   assert.equal(edge('bottom').navigation.composer.bottom, 8);
   assert.equal(edge('bottom').navigation.composer.height, 60);
   assert.equal(edge('top').height, 47 + 8 + 80);
+  await act(async () => stage().props.onLayout({ nativeEvent: { layout: { height: 210 } } }));
+  assert.equal(edge('top').height, 47);
+  assert.equal(edge('top').headerTop, undefined);
+  assert.deepEqual(edge('top').headerGlass, []);
+  await act(async () => stage().props.onLayout({ nativeEvent: { layout: { height: 800 } } }));
+  assert.equal(edge('top').headerTop, 55);
   assert.ok(chat.button('Send to OpenAI'));
   await act(async () => { keyboard.keyboardWillHide(); chat.button('Chat settings').onPress(); });
   checkBottom(114, 174);
@@ -2566,7 +2687,7 @@ test('long press dictates once and later voice sends preserve unrelated typed te
 test('a second hold adds to an unsent dictation for review, even when quick send is enabled', async t => {
   const storage = sessionStorage();
   await storage.setItem('task_assistant:user:studio', JSON.stringify({
-    voiceIntro: 'task-drafts-v1', text: 'Typed draft', transcript: 'Earlier words',
+    launch: 'first-launch', voiceIntro: 'task-drafts-v1', text: 'Typed draft', transcript: 'Earlier words',
   }));
   const startActivityAsync = t.mock.fn(async () => ({
     resultCode: ResultCode.Success, extra: { 'android.speech.extra.RESULTS': ['More words'] },
@@ -2724,6 +2845,96 @@ test('live copies keep one-time days with known subjects only', () => {
   assert.equal(live.dateLessons[0].lessons[0], null);
   assert.equal(live.dateLessons[0].lessons[1].subjectId, 'math');
   assert.ok(!live.dateLessons.some(entry => entry.lessons.some(item => item?.subjectId === 'unknown')));
+});
+
+test('a bare styling command asks locally, then sends one command and previews the chosen background', async t => {
+  let plan;
+  const options = {
+    confirmed: true, studio, storage: sessionStorage(),
+    mocks: { '../../../../components/ClassPicture': {}, '../../../../components/ui/GradientBackground': 'GradientPreview' },
+    onAdd: (id, tasks, edits, changes) => { plan = changes; },
+    items: [{ operation: 'styleClasses', text: '', mix: { color: 100, gradient: 0, picture: 0, icons: 0 },
+      styles: studio.subjects.map(({ name }) => ({ subject: name, icon: 'book', tone: 'blue', picture: null })) }],
+  };
+  const chat = await renderAssistant(t, false, 'studio', options);
+  await act(async () => chat.input().onChangeText('Прикрась мій розклад'));
+  await act(async () => chat.button('Send to OpenAI').onPress());
+  assert.deepEqual(chat.requests, [undefined]);
+  assert.ok(chat.tree.root.findByProps({ children: 'How should I style your schedule?' }));
+  for (const label of ['Colors only', 'Gradients only', 'Pictures only', 'Custom reply']) assert.ok(chat.button(label).onPress);
+  await act(async () => chat.tree.unmount());
+  const reopened = await renderAssistant(t, false, 'studio', options);
+  await act(async () => reopened.button('Colors only').onPress());
+  assert.deepEqual(reopened.requests[1].messages, ['Прикрась мій розклад\nColors only']);
+  assert.deepEqual(reopened.requests[1].subjects, ['Фізика', 'Math']);
+  assert.equal(reopened.tree.root.findAllByProps({ children: 'Solid color' }).length, 2);
+  assert.equal(plan, undefined);
+  await act(async () => reopened.tree.root.findByProps({ accessibilityLabel: 'Math' }).props.onValueChange(false));
+  await act(async () => reopened.button('Save').onPress());
+  assert.equal(plan.next.subjects[0].typeColor, 'color');
+  assert.deepEqual(plan.next.subjects[1], studio.subjects[1]);
+});
+
+test('custom styling replies keep the request, and explicit styling skips the question', async t => {
+  const { needsStyleChoice } = load('utils/assistantClasses.js', {});
+  for (const message of ['УКРАСЬ мій розклад!', 'Прикрась, будь ласка, розклад', 'Style my schedule', 'Make my schedule look better']) {
+    assert.equal(needsStyleChoice(message), true, message);
+  }
+  for (const message of ['Прикрась розклад, тільки іконки', 'Make my schedule blue', 'Add a class', 'Don’t decorate my schedule']) {
+    assert.equal(needsStyleChoice(message), false, message);
+  }
+  const chat = await renderAssistant(t, false, 'studio', { confirmed: true, studio });
+  const send = async text => {
+    await act(async () => chat.input().onChangeText(text));
+    await act(async () => chat.button('Send to OpenAI').onPress());
+  };
+  await send('Make my schedule look better');
+  await act(async () => chat.button('Cancel').onPress());
+  assert.deepEqual(chat.requests, [undefined]);
+  await send('Прикрась розклад');
+  await act(async () => chat.button('Custom reply').onPress());
+  await send('Іконки та 70% градієнтів, 30% кольорів');
+  assert.deepEqual(chat.requests[1].messages, ['Прикрась розклад\nІконки та 70% градієнтів, 30% кольорів']);
+});
+
+test('style percentages count subjects, keep icons independent and preserve unrelated appearance fields', () => {
+  const { prepareSubjectDraft, reviewClassDrafts } = load('utils/assistantClasses.js', {});
+  const names = ['Бази даних', 'Computer Science', 'Мережі', 'Statistics', 'Physics', 'Music', 'Geometry'];
+  const subjects = names.map((name, index) => ({ id: String(index), name, icon: 'star', picture: 'fox',
+    color: 'red', typeColor: 'gradient', colorGradient: 'shared' }));
+  const schedule = { subjects, gradients: [{ id: 'shared', colors: [{ color: '#123456', position: 0 }] }] };
+  const styles = names.map(subject => ({ subject, icon: 'book', tone: 'green', picture: 'vinyl' }));
+  const review = (color, gradient, picture, icons) => reviewClassDrafts(schedule, [prepareSubjectDraft({
+    operation: 'styleClasses', text: '', styles, mix: { color, gradient, picture, icons },
+  }, schedule)]);
+  const onlyIcons = review(0, 0, 0, 100);
+  assert.deepEqual(onlyIcons.next.subjects.map(item => item.icon), ['data', 'code', 'network', 'graph', 'physics', 'music', 'angle']);
+  assert.deepEqual(onlyIcons.next.subjects.map(item => ({ ...item, icon: 'star' })), subjects);
+  assert.deepEqual(onlyIcons.next.gradients, schedule.gradients);
+  assert.equal(onlyIcons.rows[0].styles[0].preview.picture, 'fox');
+  const pictures = review(0, 0, 100, 0).next;
+  assert.equal(new Set(pictures.subjects.map(item => item.picture)).size, names.length);
+  assert.ok(pictures.subjects.every(item => item.picture && item.picture !== 'vinyl'));
+  assert.deepEqual(pictures.subjects.map(item => ({ ...item, picture: 'fox' })), subjects);
+  const backgrounds = review(30, 70, 0, 0).next;
+  assert.ok(backgrounds.subjects.every(item => item.icon === 'star' && !item.picture));
+  assert.equal(backgrounds.subjects.filter(item => item.typeColor === 'color' && !item.colorGradient).length, 2);
+  assert.equal(backgrounds.subjects.filter(item => item.typeColor === 'gradient').length, 5);
+  assert.equal(backgrounds.gradients.length, 6);
+  assert.deepEqual(backgrounds.gradients[0], schedule.gradients[0]);
+  const mixed = review(0, 70, 30, 100).next;
+  assert.equal(mixed.subjects.filter(item => item.picture).length, 2);
+  assert.equal(mixed.gradients.length, 6);
+  assert.ok(mixed.subjects.every(item => item.icon !== 'star'));
+  const full = { subjects, gradients: Array.from({ length: 100 }, (_, index) => ({ id: 'g' + index })) };
+  const draft = prepareSubjectDraft({ operation: 'styleClasses', text: '', styles,
+    mix: { color: 0, gradient: 100, picture: 0, icons: 100 } }, full);
+  const blocked = reviewClassDrafts(full, [draft]);
+  assert.equal(blocked.rows[0].hint, 'style_gradient_limit');
+  assert.equal(blocked.next, full);
+  const premium = reviewClassDrafts(full, [{ ...draft, mix: { color: 0, gradient: 0, picture: 100, icons: 0 } }],
+    { premiumAppearance: true });
+  assert.equal(premium.next.subjects[0].picture, 'vinyl');
 });
 
 test('renaming and styling classes change only the reviewed classes', () => {

@@ -72,6 +72,7 @@ import {
   resolveOccurrenceFromLessonRef,
 } from "../../utils/taskLessonLinking";
 import {
+  getAppHeaderTopInset,
   getDayColumnMaxWidth,
   getScheduleHeaderHeight,
   getTabBarHeight,
@@ -230,9 +231,20 @@ function LoadedSchedule({ route, navigation }) {
   const safeTabBarHeight = getTabBarHeight(tabBarHeight, insets.bottom);
   const dynamicBottomOffset = safeTabBarHeight + getFloatingActionGap(globalSettings);
 
-  const [currentDate, setCurrentDate] = useState(() => (
-    initialScheduleDay(schedule, globalSettings?.autoSelectLessonDay !== false, globalSettings?.weeklyPlan)
-  ));
+  const autoSelectLessonDay = globalSettings?.autoSelectLessonDay !== false;
+  const weeklyPlan = globalSettings?.weeklyPlan;
+  const [currentDate, setCurrentDate] = useState(() => initialScheduleDay(schedule, autoSelectLessonDay, weeklyPlan));
+  // Today returns to the day the schedule opens on, which moves on once that day's classes end.
+  const [homeDay, setHomeDay] = useState(currentDate);
+  useEffect(() => {
+    const update = () => {
+      const nextDay = initialScheduleDay(schedule, autoSelectLessonDay, weeklyPlan);
+      setHomeDay(previousDay => (getCalendarDayKey(previousDay) === getCalendarDayKey(nextDay) ? previousDay : nextDay));
+    };
+    update();
+    const interval = setInterval(update, 60 * 1000);
+    return () => clearInterval(interval);
+  }, [schedule, autoSelectLessonDay, weeklyPlan]);
   
   const dayPagerRef = useRef(null);
   const dayProgress = useSharedValue(getCalendarDayNumber(currentDate));
@@ -308,8 +320,8 @@ function LoadedSchedule({ route, navigation }) {
   }, [handleDateChange]);
 
   const goToToday = useCallback(() => {
-    goToDate(new Date(), true);
-  }, [goToDate]);
+    goToDate(initialScheduleDay(schedule, autoSelectLessonDay, weeklyPlan), true);
+  }, [goToDate, schedule, autoSelectLessonDay, weeklyPlan]);
 
   // The sidebar calendar mirrors the shown day and can ask for another one.
   const scheduleDate = useScheduleDate();
@@ -329,13 +341,13 @@ function LoadedSchedule({ route, navigation }) {
   useEffect(() => {
     let previousState = AppState.currentState;
     const subscription = AppState.addEventListener('change', (state) => {
-      if (state === 'active' && previousState !== 'active' && globalSettings?.autoSelectLessonDay !== false) {
-        goToDate(initialScheduleDay(schedule, true, globalSettings?.weeklyPlan), false);
+      if (state === 'active' && previousState !== 'active' && autoSelectLessonDay) {
+        goToDate(initialScheduleDay(schedule, true, weeklyPlan), false);
       }
       previousState = state;
     });
     return () => subscription.remove();
-  }, [schedule, globalSettings?.autoSelectLessonDay, globalSettings?.weeklyPlan, goToDate]);
+  }, [schedule, autoSelectLessonDay, weeklyPlan, goToDate]);
 
   const openEditorTimerRef = useRef(null);
   const [editorDate, setEditorDate] = useState(null);
@@ -867,10 +879,10 @@ function LoadedSchedule({ route, navigation }) {
       ? t("common.week", lang, { week: calculateScheduleWeek(schedule, weekGrid.weekStart) })
       : null,
   ].filter(Boolean).join(" · ") : undefined;
-  const todayWeekStart = getLastMondayDate(new Date()).getTime();
+  const homeWeekStart = getLastMondayDate(homeDay).getTime();
   const showsToday = cycleView
-    ? cycleGrids.some(({ grid }) => grid.weekStart.getTime() === todayWeekStart)
-    : weekView ? weekStartTime === todayWeekStart : getCalendarDayKey(currentDate) === getCalendarDayKey(new Date());
+    ? cycleGrids.some(({ grid }) => grid.weekStart.getTime() === homeWeekStart)
+    : weekView ? weekStartTime === homeWeekStart : getCalendarDayKey(currentDate) === getCalendarDayKey(homeDay);
   const dayTitle = sideNavigation ? (() => {
     const sameYear = currentDate.getFullYear() === new Date().getFullYear();
     const value = currentDate.toLocaleDateString(t("locale", lang), {
@@ -1205,7 +1217,8 @@ function LoadedSchedule({ route, navigation }) {
           <>
             {dayPager}
             {activeEdges && <EdgeGradientScrim edge="top" color={themeColors.backgroundColor}
-              height={headerHeight + HEADER_FADE_EXTENT} intensity="header" blurOpacity={activeEdges.top} />}
+              height={headerHeight + HEADER_FADE_EXTENT} headerTop={getAppHeaderTopInset(insets.top)}
+              intensity="header" blurOpacity={activeEdges.top} />}
             {usesFloatingBottomNavigation(globalSettings?.navigationStyle) && (
               <EdgeGradientScrim edge="bottom" color={themeColors.backgroundColor}
                 navigation={{ settings: globalSettings, bottomInset: insets.bottom }}

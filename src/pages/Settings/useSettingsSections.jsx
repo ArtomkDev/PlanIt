@@ -4,7 +4,7 @@ import {
   Table, Stack, Clock, CalendarCheck, Palette, Translate, SignIn, Cpu, SlidersHorizontal,
   AppWindow, SignOut, Trash, Info, Flag, ShareNetwork, SquaresFour, Bell, Vibrate, Files, Cookie, ShieldCheck, Keyboard,
 } from 'phosphor-react-native';
-import { OrbitIcon } from '../../components/ui/BrandIcons';
+import OrbitMenuIcon from './components/Premium/OrbitMotion';
 import { CurrentAccountIcon } from '../../components/ui/AccountAvatar';
 import { useTimeFormat } from '../../context/TimeFormatContext';
 import { useScheduleActions, useScheduleData } from '../../context/ScheduleProvider';
@@ -177,7 +177,7 @@ export default function useSettingsSections({ guest, onExitGuest, embedded = fal
     desc: t(Platform.OS === 'web' ? 'settings.menu.app_icon.web_desc' : 'settings.menu.app_icon.desc', lang) };
   const signOut = { label: t('settings.menu.logout.title', lang), action: handleSignOut, icon: SignOut,
     desc: t('settings.menu.logout.desc', lang), danger: true, leavesSettings: true };
-  const premium = { label: t('premium.title', lang), screen: 'Premium', icon: OrbitIcon,
+  const premium = { label: t('premium.title', lang), screen: 'Premium', icon: OrbitMenuIcon, iconColor: themeColors.accentTextColor,
     desc: t(notice ? 'premium.' + notice : isPremium ? 'premium.manage_features' : 'premium.menu', lang) };
   const sections = [
     {

@@ -1717,6 +1717,46 @@ function advanceOnboarding(wizard) {
   return action.props.onPress();
 }
 
+test('pagination stretches between pages, clamps overscroll and snaps with reduced motion', async t => {
+  const Dots = load('src/components/ui/PaginationDots.jsx', {
+    'react-native': { Animated: { View: 'Marker' }, View: 'View', Pressable: 'Button',
+      Platform: { OS: 'web' }, StyleSheet: { create: style => style } },
+  }).default;
+  const render = (page, reduced = false) => React.createElement(Dots, {
+    labels: ['one', 'two', 'three'], activeIndex: Math.round(page),
+    position: reduced ? null : new AnimatedValue(page), themeColors: themes.getColors('light', 'blue'),
+  });
+  let tree;
+  await act(async () => { tree = create(render(0)); });
+  t.after(() => act(async () => tree.unmount()));
+  const edges = async (page, reduced) => {
+    await act(async () => tree.update(render(page, reduced)));
+    return tree.root.findAllByType('Marker').map(node => node.props.style[1].transform[0].translateX);
+  };
+  const [pitch, right] = await edges(1);
+  assert.equal(right, pitch);
+  assert.deepEqual(await edges(-0.2), [0, 0]);
+  assert.deepEqual(await edges(0.5), [pitch / 4, 3 * pitch / 4]);
+  assert.deepEqual(await edges(2.2), [2 * pitch, 2 * pitch]);
+  assert.deepEqual(await edges(1.6, true), [2 * pitch]);
+});
+
+test('onboarding dots follow the quick path, reveal optional steps and allow going back', async t => {
+  const wizard = await mountOnboarding(t);
+  const dots = () => wizard.root().findAllByType('Button').filter(node => node.props.accessibilityState?.selected != null
+    && node.props.accessibilityRole === 'button');
+  assert.deepEqual(dots().map(node => node.props.accessibilityLabel), ['Перше налаштування', 'Створіть свій перший розклад']);
+  await act(async () => dots()[1].props.onPress());
+  assert.equal(dots()[1].props.accessibilityState.selected, true);
+  await act(async () => advanceOnboarding(wizard));
+  assert.equal(dots().length, 5);
+  assert.equal(dots()[2].props.accessibilityState.selected, true);
+  await act(async () => dots()[0].props.onPress());
+  assert.equal(dots().length, 5);
+  assert.equal(dots()[0].props.accessibilityState.selected, true);
+  assert.deepEqual(wizard.added, []);
+});
+
 test('onboarding focuses the new heading on web and announces it on Android', async t => {
   const web = await mountOnboarding(t, 'web');
   const android = await mountOnboarding(t, 'android');

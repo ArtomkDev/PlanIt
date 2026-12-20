@@ -3,7 +3,7 @@
 | Environment | Firebase project | Used by | Local config |
 | --- | --- | --- | --- |
 | Production | `planit-hub` ("PlanIt") | release APK/AAB, `build:web`, `deploy:web`, EAS `production` | `.env`, `google-services.json`, `GoogleService-Info.plist` |
-| Development | `planitflow-dev` ("PlanIt Dev") | `expo start` / `npm run dev`, `npm run build:dev` | `.env.development`, `google-services.dev.json`, `GoogleService-Info.dev.plist` |
+| Development | `planitflow-dev` ("PlanIt Dev") | `expo start` / `npm run dev`, `npm run web`, `npm run build:web:dev`, `npm run build:dev` | `.env.development`, `google-services.dev.json`, `GoogleService-Info.dev.plist` |
 
 The project IDs live in `src/config/firebaseProjects.cjs`. `planit-hub` cannot be
 renamed and stays production because every installed build is bound to it.
@@ -17,13 +17,29 @@ data, Storage bucket and budget alert, and never shares data with production.
 
 Expo loads `.env.<NODE_ENV>` before `.env`. Development commands set
 `NODE_ENV=development`, so `.env.development` overrides the production Firebase values;
-release scripts and `expo export` use `NODE_ENV=production` and read only `.env`.
+release scripts and the default `expo export` use `NODE_ENV=production`.
 `GOOGLE_SERVICES_FILE` and `GOOGLE_SERVICE_INFO_PLIST` select the native config files.
 
 `app.config.js` refuses to start a development run against `planit-hub` and refuses
 native config files that belong to a different project than
 `EXPO_PUBLIC_FIREBASE_PROJECT_ID`. `scripts/build-aab.ps1` and `scripts/check-web.cjs`
 refuse release builds that are not on `planit-hub`.
+
+## Orbit in the browser
+
+`npm run web` starts Metro. `npm run build:web:dev` exports the same Dev
+configuration to `.expo/web-dev`, outside the production Hosting directory.
+Both commands enable the simulator and clear the web checkout key. Use
+`PLANIT_PREMIUM_SANDBOX=true`, `PLANIT_PREMIUM_TRIAL_ENABLED=true` and
+both billing switches set to `false` on Dev Functions. A verified Dev
+account can start the seven-day trial and simulate payments without a card
+or RevenueCat credentials. For separate Paddle Sandbox testing use the
+[provider setup](../functions/README.md#web-subscriptions-with-paddle-and-revenuecat)
+and start Expo directly with `npx expo start --web` after switching both
+the Dev client and server out of the simulator.
+
+Production uses the same cardless trial and a separate, explicitly confirmed
+monthly purchase. See [web release checks](WEB_DEPLOYMENT.md#application-releases).
 
 All env and native config files are gitignored. Recreate the development ones with:
 

@@ -24,10 +24,12 @@ import AppBlur from '../../components/ui/AppBlur';
 import EdgeGradientScrim, { HEADER_FADE_EXTENT } from '../../components/ui/EdgeGradientScrim';
 import ScrollEdgeBackground from '../../components/ui/ScrollEdgeBackground';
 import AppButton from '../../components/ui/AppButton';
+import PaginationDots, { paginationWidth } from '../../components/ui/PaginationDots';
 import TabSwitcher from '../../components/ui/TabSwitcher';
 import IconButton from '../../components/ui/IconButton';
 import SettingsRow from '../../components/ui/SettingsKit/SettingsRow';
 import { getSafeBottomPadding } from '../../config/layoutMetrics';
+import { DURATION } from '../../config/motion';
 import { CONTROL_HEIGHT, RADIUS, SPACE, TYPE } from '../../config/uiTokens';
 import ScheduleIdentityEditor from '../../components/ScheduleIdentityEditor';
 import ScheduleCycleEditor from '../../components/ScheduleCycleEditor';
@@ -50,6 +52,8 @@ import { buildWeekGrid, getCycleWeekStart } from '../../utils/scheduleWeekGrid';
 import WeekGrid from '../Schedule/components/WeekGrid';
 
 const TOTAL_STEPS = 5;
+const QUICK_STEPS = 2;
+const EXPANSION_SHIFT = (paginationWidth(TOTAL_STEPS) - paginationWidth(QUICK_STEPS)) / 2;
 const CONTENT_MAX_WIDTH = 560;
 const CONTENT_GUTTER = 16;
 const SOFT_EDGES = Platform.OS === 'ios';
@@ -87,8 +91,23 @@ export default function OnboardingWizard({ onImportSchedule, onRecognizeSchedule
   const [isFinishing, setIsFinishing] = useState(false);
   // The quick path ends on the identity step, so the dots count the optional steps only once they are opened.
   const [optionalStepsOpened, setOptionalStepsOpened] = useState(false);
-  useEffect(() => { if (step >= 2) setOptionalStepsOpened(true); }, [step]);
-  const dotCount = optionalStepsOpened ? TOTAL_STEPS : 2;
+  const expanded = optionalStepsOpened || step >= QUICK_STEPS;
+  const dotCount = expanded ? TOTAL_STEPS : QUICK_STEPS;
+  const expansionOffset = useRef(new Animated.Value(EXPANSION_SHIFT)).current;
+  const groupShift = expanded && !wide && !reduceMotion ? expansionOffset : 0;
+  useEffect(() => {
+    if (!expanded) return;
+    setOptionalStepsOpened(true);
+    if (reduceMotion || wide) {
+      expansionOffset.setValue(0);
+      return;
+    }
+    const animation = Animated.timing(expansionOffset, {
+      toValue: 0, duration: DURATION.base, easing: Easing.out(Easing.cubic), useNativeDriver: false,
+    });
+    animation.start();
+    return () => animation.stop();
+  }, [expanded, expansionOffset, reduceMotion, wide]);
   const finishStartedRef = useRef(false);
   const mountedRef = useRef(true);
   useEffect(() => () => { mountedRef.current = false; }, []);
@@ -362,10 +381,10 @@ export default function OnboardingWizard({ onImportSchedule, onRecognizeSchedule
   const firstHeaderHeight = 148 + insets.top;
   const compactH = 64 + insets.top;
   const compactIconTop = insets.top - 12;
-  const compactDotsTop = insets.top + 25;
+  const compactDotsTop = insets.top + (64 - CONTROL_HEIGHT.md) / 2;
   const compactContentSpacerHeight = compactH + (Platform.OS === 'ios' ? 14 : 18);
   const compactInputRange = [0, 0.4, ...STEP_INDICES.slice(1)];
-  const dotsWidth = 16 + dotCount * 16;
+  const dotsWidth = paginationWidth(dotCount);
   const compactGroupStart = (width - (40 + 12 + dotsWidth)) / 2;
   const compactIconLeft = wide ? width / 2 - 40 : compactGroupStart - 20;
   const compactDotsLeft = compactGroupStart + 40 + 12;
@@ -387,7 +406,7 @@ export default function OnboardingWizard({ onImportSchedule, onRecognizeSchedule
   const iconLeft = position.interpolate({ inputRange: compactInputRange, outputRange: [width / 2 - 40, ...Array.from({ length: TOTAL_STEPS }, () => compactIconLeft)], extrapolate: 'clamp' });
   const iconScale = position.interpolate({ inputRange: STEP_INDICES, outputRange: expandFirstOutputRange(1, 0.5), extrapolate: 'clamp' });
 
-  const dotsTop = position.interpolate({ inputRange: STEP_INDICES, outputRange: expandFirstOutputRange(124 + insets.top, compactDotsTop), extrapolate: 'clamp' });
+  const dotsTop = position.interpolate({ inputRange: STEP_INDICES, outputRange: expandFirstOutputRange(firstHeaderHeight - CONTROL_HEIGHT.md, compactDotsTop), extrapolate: 'clamp' });
   const dotsLeft = position.interpolate({ inputRange: STEP_INDICES, outputRange: expandFirstOutputRange(width / 2 - dotsWidth / 2, compactDotsLeft), extrapolate: 'clamp' });
 
   const renderStepHeading = (index, style) => (
@@ -625,12 +644,9 @@ export default function OnboardingWizard({ onImportSchedule, onRecognizeSchedule
           )}
           {/* Wide windows list the steps by name, so the progress dots would repeat them. */}
           {!wide && (
-            <Animated.View style={[styles.dotsWrapper, { top: dotsTop, left: dotsLeft }]}>
-              {Array.from({ length: dotCount }).map((_, idx) => {
-                const dotWidth = position.interpolate({ inputRange: [idx - 1, idx, idx + 1], outputRange: [8, 24, 8], extrapolate: 'clamp' });
-                const dotColor = position.interpolate({ inputRange: [idx - 1, idx], outputRange: [themeColors.borderColor, themeColors.accentColor], extrapolate: 'clamp' });
-                return <Animated.View key={idx} style={[styles.dot, { width: dotWidth, backgroundColor: dotColor }]} />;
-              })}
+            <Animated.View style={[styles.dotsWrapper, { top: dotsTop, left: dotsLeft, transform: [{ translateX: groupShift }] }]}>
+              <PaginationDots themeColors={themeColors} labels={stepLabels.slice(0, dotCount).map(key => t(key, lang))}
+                activeIndex={step} position={!reduceMotion && position} disabled={isFinishing} onSelect={navigateToStep} />
             </Animated.View>
           )}
 
@@ -639,7 +655,7 @@ export default function OnboardingWizard({ onImportSchedule, onRecognizeSchedule
             colors={[themeColors.accentColor + '30', themeColors.accentColor + '05']}
             angle={90}
             fallbackColor={themeColors.accentColor + '18'}
-            style={[styles.iconCircle, { top: iconTop, left: iconLeft, transform: [{ scale: iconScale }] }]}
+            style={[styles.iconCircle, { top: iconTop, left: iconLeft, transform: [{ translateX: groupShift }, { scale: iconScale }] }]}
           >
             {ICONS.map((Icon, idx) => {
               const opacity = position.interpolate({ inputRange: [idx - 1, idx, idx + 1], outputRange: [0, 1, 0], extrapolate: 'clamp' });
@@ -748,8 +764,7 @@ const styles = StyleSheet.create({
   topUtilityStart: { flexShrink: 1 },
   signInPill: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 14, borderRadius: 22, borderWidth: 1 },
   signInPillText: { fontSize: 14, fontWeight: '700' },
-  dotsWrapper: { position: 'absolute', flexDirection: 'row', alignItems: 'center' },
-  dot: { height: 8, borderRadius: 4, marginHorizontal: 4 },
+  dotsWrapper: { position: 'absolute' },
   iconCircle: { position: 'absolute', width: 80, height: 80, borderRadius: 40, alignItems: 'center', justifyContent: 'center' },
   scrollContent: { flexGrow: 1 },
   contentContainer: { position: 'relative', paddingTop: 20, ...(Platform.OS === 'web' && { overflow: 'hidden' }) },

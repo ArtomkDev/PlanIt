@@ -188,14 +188,16 @@ test('deletion choices explicitly identify the copy that will also be deleted', 
   }
 });
 
-async function mountInbox(t, { compact = false, unread = true, loading = false, markAll = async () => {}, notifications } = {}) {
+async function mountInbox(t, { platform = 'android', compact = false, unread = true, loading = false, markAll = async () => {}, notifications } = {}) {
   const calls = { markAll: [], read: [], navigate: [], dates: [], closed: 0 };
   const items = notifications || [{
     id: 'n1', source: 'account', type: 'account_login', readAt: unread ? null : 1,
     deviceName: 'Laptop', platform: 'Web', ipAddress: '1.2.3.4', createdAt: Date.now(),
   }];
   const Component = load('src/pages/Schedule/components/NotificationInboxPanel.jsx', {
-    'react-native': { ...reactNative, Pressable: 'Pressable' },
+    'react-native': { ...reactNative, Platform: { OS: platform }, Animated: { SectionList }, Pressable: 'Pressable' },
+    'react-native-reanimated': { __esModule: true, default: { View: 'AnimatedView' } },
+    ...(platform === 'ios' && { '../../../hooks/useScrollEdgeBlur': () => ({ top: 1, bottom: 1 }) }),
     'phosphor-react-native': new Proxy({}, { get: (_, key) => key }),
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 20, bottom: 0, left: 0, right: 0 }) },
     '@react-navigation/native': { useNavigation: () => ({ navigate: (...args) => calls.navigate.push(args) }) },
@@ -218,6 +220,7 @@ async function mountInbox(t, { compact = false, unread = true, loading = false, 
     }),
     '../../../hooks/useReducedMotionPreference': () => true,
     '../../../components/ui/EdgeGradientScrim': { __esModule: true, default: 'EdgeGradientScrim', HEADER_FADE_EXTENT: 48 },
+    '../../../components/ui/AppGlass': 'Glass',
     '../../../components/ui/MorphingLoader': 'Loader',
     '../../../components/ui/TabSwitcher': 'Tabs',
     '../../../utils/i18n': { t: key => key, getLocale: () => 'uk' },
@@ -225,12 +228,37 @@ async function mountInbox(t, { compact = false, unread = true, loading = false, 
     '../../../utils/taskLessonLinking': { getLocalISODate: date => date.toISOString().slice(0, 10) },
   }).default;
   let tree;
-  await act(async () => { tree = create(React.createElement(Component, { compact, onClose: () => { calls.closed += 1; } })); });
+  const render = props => React.createElement(Component, { compact, onClose: () => { calls.closed += 1; }, ...props });
+  await act(async () => { tree = create(render()); });
   t.after(async () => act(async () => tree.unmount()));
   const title = () => tree.root.findAll(node => node.type === 'Text' && node.props.children === 'settings.menu.notifications.title')[0];
   const topBar = () => title().parent.parent;
-  return { tree, calls, title, topBar };
+  return { tree, calls, title, topBar, update: props => act(async () => tree.update(render(props))) };
 }
+
+test('iOS keeps the inbox controls on glass when the drawer moves and settles', async t => {
+  const { tree, update, calls } = await mountInbox(t, { platform: 'ios' });
+  const sort = () => tree.root.findByType('Pressable').findByType('Glass');
+  const settings = () => tree.root.findByProps({ accessibilityLabel: 'settings.notifications.settings_title' });
+  const surface = sort();
+  await update({ inMotion: true, listMotionStyle: { opacity: 0.5, filter: [{ blur: 12 }] } });
+  assert.equal(settings().props.variant, 'glass');
+  assert.equal(sort(), surface);
+  assert.equal(tree.root.findAllByType('EdgeGradientScrim').length, 0);
+  const animated = tree.root.findByType('AnimatedView');
+  assert.equal(flat(animated.props.style).opacity, 0.5);
+  assert.equal(animated.findAllByType('SectionList').length, 1);
+  assert.equal(animated.findAllByType('IconButton').length, 0);
+  assert.equal(animated.findAllByType('Glass').length, 0);
+  await update({ inMotion: false });
+  assert.equal(tree.root.findAllByType('EdgeGradientScrim').length, 2);
+  assert.equal(settings().props.variant, 'glass');
+  assert.equal(sort(), surface);
+  await act(async () => tree.root.findByType('Pressable').props.onPress());
+  assert.equal(sort().findByType('Text').props.children, 'settings.notifications.sort_oldest');
+  await act(async () => settings().props.onPress());
+  assert.equal(calls.navigate[0][1].params.screen, 'NotificationsScreen');
+});
 
 test('the compact inbox takes the shared title role and 16px side spacing, the drawer keeps its own', async t => {
   const compact = await mountInbox(t, { compact: true });

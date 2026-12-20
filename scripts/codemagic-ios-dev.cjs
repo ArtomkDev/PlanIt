@@ -3,6 +3,7 @@ const { mkdtempSync, rmSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const path = require('node:path');
 const yaml = require('js-yaml');
+const { APP_ICONS } = require('../src/config/appIcons.cjs');
 const { FIREBASE_DEVELOPMENT_PROJECT_ID } = require('../src/config/firebaseProjects.cjs');
 
 const root = path.resolve(__dirname, '..');
@@ -57,7 +58,8 @@ function prepare(branch) {
     const sha = git(['rev-parse', 'HEAD'], dir);
     if (sha !== head(branch)) throw new Error('Гілка змінилася. Повторіть підготовку.');
     const sources = ['app.config.js', 'package.json', 'package-lock.json', 'codemagic.yaml', 'react-native.config.js',
-      'plugins', 'modules', 'targets', 'assets', 'src/locales/native', 'src/config/*.cjs', 'scripts/patch-apple-targets.cjs'];
+      'plugins', 'modules', 'targets', 'assets', 'src/locales/native', 'src/config/*.cjs', 'scripts/patch-apple-targets.cjs',
+      'scripts/patch-react-native-screens.cjs'];
     const diff = git(['--work-tree=' + root, 'diff', '--name-status', '--no-ext-diff', 'HEAD', '--', ...sources], dir);
     const added = git(['--work-tree=' + root, 'ls-files', '--others', '--exclude-standard', '--', ...sources], dir);
     console.log(branch, sha, '\nОкрема копія гілки GitHub у', dir);
@@ -74,6 +76,9 @@ function verifyWorkflow(source) {
   const config = yaml.load(source, { schema: yaml.JSON_SCHEMA })?.workflows?.[workflow];
   const env = config?.environment;
   const scripts = config?.scripts?.map(step => step.script).join('\n') || '';
+  if (!scripts.includes('CFBundleIcons.CFBundleAlternateIcons')) {
+    throw new Error('У planit-ios-dev бракує перевірки іконок у підписаній збірці.');
+  }
   if (env?.vars?.EXPO_PUBLIC_FIREBASE_PROJECT_ID !== FIREBASE_DEVELOPMENT_PROJECT_ID
     || env.vars.PLANIT_BUILD_PLATFORM !== 'ios'
     || env.vars.GOOGLE_SERVICE_INFO_PLIST !== './GoogleService-Info.dev.plist'
@@ -97,9 +102,9 @@ async function check(branch, expected) {
     if (!response.ok) throw new Error('GitHub не повернув ' + name + ' (HTTP ' + response.status + ').');
     return response.text();
   }
-  const [source, manifest, lockfile, config, plugin] = await Promise.all([
+  const [source, manifest, lockfile, config, plugin, catalog] = await Promise.all([
     file('codemagic.yaml'), file('package.json'), file('package-lock.json'),
-    file('app.config.js'), file('plugins/withIosAppStoreCompliance.js'),
+    file('app.config.js'), file('plugins/withIosAppStoreCompliance.js'), file('src/config/appIcons.cjs'),
   ]);
   verifyWorkflow(source);
   const pkg = JSON.parse(manifest);
@@ -111,6 +116,15 @@ async function check(branch, expected) {
   if (!installed || !config.includes(appCheck) || !config.includes('./plugins/withIosAppStoreCompliance')
     || !plugin.includes('RNFBAppCheckModule.sharedInstance()')) {
     throw new Error('У гілці бракує Expo Dev Client або Firebase App Check. Перевірте нативні зміни.');
+  }
+  // Metro serves local JS to the client built from this remote commit. Never execute downloaded config.
+  const names = new Set(Array.from(catalog.matchAll(/\bnativeName\s*:\s*['"](\w+)['"]/g), match => match[1]));
+  const missing = APP_ICONS.map(icon => icon.nativeName).filter(name => name && !names.has(name));
+  if (missing.length) {
+    throw new Error('У гілці бракує іконок PlanIt (' + missing.join(', ') + '). Оновіть каталог і ресурси перед збіркою.');
+  }
+  if (!config.includes('./plugins/withAlternateAppIcons')) {
+    throw new Error('Підключіть withAlternateAppIcons у конфігурації Expo.');
   }
   console.log('PlanIt', pkg.version, workflow, FIREBASE_DEVELOPMENT_PROJECT_ID, 'Debug · ad hoc');
   console.log(repository + '/commit/' + sha);

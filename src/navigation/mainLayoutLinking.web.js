@@ -39,13 +39,15 @@ export default {
             NotificationsScreen: 'notifications',
             FileLibrary: 'files',
             AccountSettings: 'account',
-            Premium: 'premium',
+            Premium: { path: 'orbit', alias: ['premium'] },
             WeeklyPlanner: {
-              path: 'premium/planner',
+              path: 'orbit/planner',
+              alias: ['premium/planner'],
               stringify: { fromTasks: omitFromUrl, scheduleIds: omitFromUrl },
             },
             TaskAssistant: {
-              path: 'premium/assistant',
+              path: 'orbit/assistant',
+              alias: ['premium/assistant'],
               stringify: { fromSchedule: omitFromUrl, fromTasks: omitFromUrl, scheduleId: omitFromUrl },
             },
             Administration: 'admin',

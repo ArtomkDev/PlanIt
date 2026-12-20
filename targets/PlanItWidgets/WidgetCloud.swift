@@ -36,7 +36,7 @@ private struct WidgetAccess: Decodable {
     }
 }
 
-private struct RemoteSchedule: Decodable {
+private final class RemoteSchedule: Decodable {
     let version: Int
     let deleted: Bool?
     let cycle: WidgetSchedule?
@@ -45,9 +45,18 @@ private struct RemoteSchedule: Decodable {
         "widget.remote.\(scope).\(local.locale).\(local.scheduleId)"
     }
 
-    static func load(_ key: String) -> Self? {
-        guard let data = UserDefaults(suiteName: group)?.data(forKey: key) else { return nil }
-        return try? JSONDecoder().decode(Self.self, from: data)
+    private static let snapshots: NSCache<NSData, RemoteSchedule> = {
+        let cache = NSCache<NSData, RemoteSchedule>()
+        cache.countLimit = 2
+        return cache
+    }()
+
+    static func load(_ key: String) -> RemoteSchedule? {
+        guard let data = WidgetSchedule.defaults?.data(forKey: key) else { return nil }
+        if let cached = snapshots.object(forKey: data as NSData) { return cached }
+        guard let remote = try? JSONDecoder().decode(RemoteSchedule.self, from: data) else { return nil }
+        snapshots.setObject(remote, forKey: data as NSData)
+        return remote
     }
 }
 
@@ -57,7 +66,7 @@ actor WidgetCloud {
 
     static func cached(_ local: WidgetSchedule, scope: String?) -> WidgetSchedule? {
         guard let scope else { return local }
-        if UserDefaults(suiteName: group)?.bool(forKey: "widget.remote.revoked." + scope) == true { return nil }
+        if WidgetSchedule.defaults?.bool(forKey: "widget.remote.revoked." + scope) == true { return nil }
         // Unsent edits have no cloudVersion. They always take precedence over a server copy.
         guard let version = local.cloudVersion,
               let remote = RemoteSchedule.load(RemoteSchedule.key(scope, local)),
@@ -70,15 +79,15 @@ actor WidgetCloud {
         return cycle
     }
 
-    func refresh(scheduleID: String?) async -> Bool {
-        guard let root = WidgetSchedule.read(), let scope = root.cloudScope,
+    func refresh(root: WidgetSchedule?, scheduleID: String?) async -> Bool {
+        guard let root, let scope = root.cloudScope,
               let local = root.selected(id: scheduleID), let version = local.cloudVersion else { return false }
         let key = RemoteSchedule.key(scope, local)
         if let task = inFlight[key] {
             await task.value
             return true
         }
-        guard let defaults = UserDefaults(suiteName: group),
+        guard let defaults = WidgetSchedule.defaults,
               defaults.bool(forKey: "widget.remote.ready." + scope),
               !defaults.bool(forKey: "widget.remote.revoked." + scope),
               let access = WidgetAccess.load(scope: scope) else { return true }

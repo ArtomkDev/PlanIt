@@ -4,6 +4,7 @@ import { getAuth } from 'firebase-admin/auth';
 import { FieldValue, getFirestore, Timestamp } from 'firebase-admin/firestore';
 import { defineSecret, defineString } from 'firebase-functions/params';
 import { onRequest } from 'firebase-functions/v2/https';
+import { onDocumentUpdated } from 'firebase-functions/v2/firestore';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import nodemailer from 'nodemailer';
 import {
@@ -26,12 +27,15 @@ import {
 import { restoreCredentials as restoreCredentialsHandler } from './restoreCredentials.js';
 import { iosWidgetCloud as iosWidgetCloudHandler } from './iosWidgetCloud.js';
 import { completeAccountDeletion as accountDeletionHandler } from './accountDeletion.js';
-import { accountRef, getOrCreateAccountAccess, ownerRef } from './accountAccess.js';
+import { accountRef, deliverOrbitWelcome, getOrCreateAccountAccess, ownerRef } from './accountAccess.js';
 import {
   billingConfiguration, claimWeeklyPlan, closeCheckout, getWebPortal, handleBillingEvent, paddlePricePattern,
   prepareBilling, reconcileSubscriptions, reserveCheckout, sandboxActions, simulateSubscription, startPremiumTrial,
-  syncSubscription,
+  syncSubscription, transactionPattern,
 } from './premium.js';
+import {
+  finishOrbitCancellation, needsCancellationCheck, orbitRefund, reconcileOrbitRequests, signalOrbitRefund, validRefundRequest,
+} from './orbitRefunds.js';
 import { handleAttachmentUpload } from './attachmentQuota.js';
 import { liveOperation } from './liveSchedules.js';
 import { handleAccountAvatar } from './accountAvatars.js';
@@ -521,8 +525,20 @@ const respondWithAccountEmailError = (error, response, functionName) => {
 const { enabled: billingEnabled, access: billingAccess, paddlePrices, nativeProducts } =
   billingConfiguration(process.env, isDevelopmentProject);
 const billingKey = billingEnabled && defineSecret(isDevelopmentProject ? 'DEV_REVENUECAT_API_KEY' : 'REVENUECAT_API_KEY');
-const webhookKey = billingEnabled && defineSecret(isDevelopmentProject ? 'DEV_REVENUECAT_WEBHOOK' : 'REVENUECAT_WEBHOOK');
+const portalKey = !isDevelopmentProject && paddlePrices.length > 0 && defineSecret('PADDLE_PORTAL_KEY');
+const webhookKey = (billingEnabled || process.env.PLANIT_REVENUECAT_WEBHOOK_TEST === 'true')
+  && defineSecret(isDevelopmentProject ? 'DEV_REVENUECAT_WEBHOOK' : 'REVENUECAT_WEBHOOK');
+const refundNotifications = !!portalKey && process.env.PLANIT_ORBIT_REFUND_NOTIFICATIONS === 'true';
+const refundKey = refundNotifications && process.env.GCLOUD_PROJECT === 'planit-hub'
+  && process.env.PLANIT_ORBIT_AUTO_REFUNDS === 'true' && defineSecret('PADDLE_REFUND_KEY');
+const cancelKey = refundKey && process.env.PLANIT_ORBIT_CANCEL_REFUNDED === 'true' && defineSecret('PADDLE_CANCEL_KEY');
 const billingOptions = () => ({ apiKey: billingKey.value(), allowSandbox: isDevelopmentProject, paddlePrices, nativeProducts });
+const refundOptions = () => ({
+  ...billingOptions(), portalKey: portalKey.value(),
+  automaticRefunds: !!refundKey,
+});
+const trialChannelAllowed = request => process.env.PLANIT_TRIAL_WEB_ONLY !== 'true'
+  || request.get('Origin') === website.WEB_APP_URL;
 const operationId = /^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i;
 
 export const liveSchedules = onRequest(
@@ -549,22 +565,29 @@ export const liveSchedules = onRequest(
 
 export const premiumAccess = onRequest(
   { region: 'europe-west1', cors: isDevelopmentProject ? true : [website.WEB_APP_URL], maxInstances: 5,
-    timeoutSeconds: 30, secrets: billingEnabled ? [billingKey] : [] },
+    timeoutSeconds: 30, secrets: [billingKey, portalKey].filter(Boolean) },
   guardAccountRequest(async (request, response) => {
     try {
+      const receivedAt = Date.now();
       const { action, id } = request.body;
       const simulation = isDevelopmentProject && sandboxActions.has(action);
       const plan = action === 'claimPlan';
+      const welcome = action === 'reserveOrbitWelcome' || action === 'confirmOrbitWelcome';
       const nativeCheckout = action === 'checkoutNative';
-      const idPattern = plan || action === 'closeWeb' || action === 'closeNative' ? operationId
-        : action === 'checkoutWeb' ? paddlePricePattern : nativeCheckout ? /^(app_store|play_store)$/ : null;
-      if (idPattern ? Object.keys(request.body).length !== 2 || typeof id !== 'string' || !idPattern.test(id)
-        : Object.keys(request.body).length !== 1 || !(simulation || ['trial', 'prepare', 'prepareWeb', 'manageWeb', 'sync'].includes(action))) {
-        throw new PublicFunctionError(400, 'invalid_request');
-      }
+      const portal = ['manageWeb', 'methodsWeb', 'updatePaymentWeb', 'cancelWeb'].includes(action);
+      const refund = action === 'refundPreview' || action === 'requestRefund';
+      const idPattern = plan || welcome || action === 'closeWeb' || action === 'closeNative' ? operationId
+        : action === 'cancelWeb' ? transactionPattern : action === 'checkoutWeb' ? paddlePricePattern
+          : nativeCheckout ? /^(app_store|play_store)$/ : null;
+      const fields = Object.keys(request.body).length;
+      const valid = refund ? validRefundRequest(request.body)
+        : idPattern ? fields === 2 && typeof id === 'string' && idPattern.test(id)
+          : fields === 1 && (simulation || portal || ['trial', 'prepare', 'prepareWeb', 'sync'].includes(action));
+      if (!valid) throw new PublicFunctionError(400, 'invalid_request');
       const { identity, security } = await getVerifiedAccount(request);
       if (!identity.email_verified) throw new PublicFunctionError(403, 'verified_email_required');
       const db = getFirestore();
+      if (welcome) return response.json(await deliverOrbitWelcome(db, identity.uid, action, id));
       if (plan) {
         const result = await claimWeeklyPlan(db, identity.uid, request.body.id);
         if (!result) throw new PublicFunctionError(409, 'account_unavailable');
@@ -576,14 +599,16 @@ export const premiumAccess = onRequest(
         return response.json(result);
       }
       if (action === 'trial') {
-        if (process.env.PLANIT_PREMIUM_TRIAL_ENABLED !== 'true' || !await startPremiumTrial(db, identity.uid)) {
+        if (process.env.PLANIT_PREMIUM_TRIAL_ENABLED !== 'true' || !trialChannelAllowed(request)
+          || !await startPremiumTrial(db, identity.uid)) {
           throw new PublicFunctionError(409, 'trial_unavailable');
         }
         return response.json({ active: true });
       }
       if (!billingEnabled || (action === 'prepare' && !billingAccess.billingAvailable)
         || (nativeCheckout && (!billingAccess.storeProducts?.[id] || security?.restrictedUntil > Date.now()))
-        || (action === 'manageWeb' && !billingAccess.webBillingAvailable)
+        || ((portal || refund) && !billingAccess.webBillingAvailable)
+        || ((refund || action === 'cancelWeb') && (!portalKey || request.get('Origin') !== website.WEB_APP_URL))
         || (['prepareWeb', 'checkoutWeb'].includes(action) && (!billingAccess.webPriceId
           || security?.restrictedUntil > Date.now() || (action === 'checkoutWeb' && id !== billingAccess.webPriceId)))) {
         throw new PublicFunctionError(503, 'billing_disabled');
@@ -592,18 +617,27 @@ export const premiumAccess = onRequest(
         await closeCheckout(db, identity.uid, id);
         return response.json({ ok: true });
       }
+      if (refund) {
+        const result = await orbitRefund(db, identity.uid, request.body, refundOptions(), receivedAt);
+        if (!result) throw new PublicFunctionError(409, 'refund_unavailable');
+        return response.json(result);
+      }
+      if (portal) {
+        const account = (await accountRef(db, identity.uid).get()).data();
+        if (!account?.billingId) throw new PublicFunctionError(409, 'portal_unavailable');
+        const url = await getWebPortal(account.billingId, {
+          ...billingOptions(), portalKey: portalKey && portalKey.value(), expectedTransaction: id,
+        }, action, account.paddlePortalId);
+        if (!url) throw new PublicFunctionError(409, 'portal_unavailable');
+        return response.json({ url });
+      }
       const billingId = await prepareBilling(db, identity.uid);
       if (!billingId) throw new PublicFunctionError(409, 'account_unavailable');
       if (action === 'prepare') return response.json({ billingId, storeProducts: billingAccess.storeProducts });
       if (action === 'prepareWeb') return response.json({ billingId, priceId: billingAccess.webPriceId });
-      if (action === 'manageWeb') {
-        const url = await getWebPortal(billingId, billingOptions());
-        if (!url) throw new PublicFunctionError(409, 'portal_unavailable');
-        return response.json({ url });
-      }
       const active = await syncSubscription(db, accountRef(db, identity.uid), billingId, billingOptions());
       if ((action === 'checkoutWeb' || nativeCheckout) && !active) {
-        const reservation = await reserveCheckout(db, identity.uid, billingId);
+        const reservation = await reserveCheckout(db, identity.uid, billingId, Date.now(), nativeCheckout ? id : 'paddle');
         if (!reservation) throw new PublicFunctionError(409, 'account_unavailable');
         return response.json(nativeCheckout ? { ...reservation, productId: billingAccess.storeProducts[id] } : reservation);
       }
@@ -611,24 +645,49 @@ export const premiumAccess = onRequest(
     } catch (error) {
       respondWithAccountEmailError(error, response, 'premiumAccess');
     }
-  }, { maxBytes: 96, burst: 12 }),
+  }, { maxBytes: 128, burst: 12 }),
 );
 
 export const reconcilePremium = onSchedule({
   schedule: 'every 30 minutes', region: 'europe-west1', timeoutSeconds: 480, maxInstances: 1,
-  secrets: billingEnabled ? [billingKey] : [],
+  secrets: [billingKey, portalKey, refundKey, refundNotifications && SMTP_APP_PASSWORD].filter(Boolean),
 }, async () => {
-  if (billingEnabled) await reconcileSubscriptions(getFirestore(), billingOptions());
+  if (!billingEnabled) return;
+  const db = getFirestore();
+  await reconcileSubscriptions(db, billingOptions());
+  if (portalKey) {
+    const notify = refundNotifications && (async ({ id, reason, paidAt, attempted }) => {
+      await getSmtpTransporter(SMTP_USER).sendMail({
+        from: SMTP_USER, to: SMTP_USER, subject: 'PlanIt Orbit — запит на повернення ' + id,
+        text: [reason, 'Дата платежу (UTC) ' + new Date(paidAt).toISOString(), id,
+          attempted ? 'Результат автоматичного запиту невідомий. Перевірте коригування в Paddle перед будь-якою дією.'
+            : 'Перевірте платіж і попередні повернення в Paddle → Transactions перед рішенням.',
+          'Для повернення скористайтеся Paddle. Для відмови скористайтеся командою orbit:refunds у PlanIt.'].join('\n'),
+      });
+    });
+    await reconcileOrbitRequests(db, { ...refundOptions(), refundKey: refundKey && refundKey.value() }, notify);
+  }
+});
+
+export const finishRefundedOrbit = cancelKey && onDocumentUpdated({
+  document: '_internalOrbitRefunds/{transactionId}', region: 'europe-west1', retry: true,
+  timeoutSeconds: 45, maxInstances: 3, secrets: [portalKey, refundKey, cancelKey],
+}, async event => {
+  if (!needsCancellationCheck(event.data.before.data(), event.data.after.data())) return;
+  await finishOrbitCancellation(getFirestore(), event.params.transactionId, {
+    allowSandbox: false, paddlePrices, portalKey: portalKey.value(), refundKey: refundKey.value(), cancelKey: cancelKey.value(),
+  });
 });
 
 export const premiumWebhook = onRequest(
   { region: 'europe-west1', cors: false, maxInstances: 5, timeoutSeconds: 30,
-    secrets: billingEnabled ? [billingKey, webhookKey] : [] },
+    secrets: [billingKey, webhookKey].filter(Boolean) },
   guardAccountRequest(async (request, response) => {
-    if (!billingEnabled) return response.status(503).end();
+    if (!webhookKey) return response.status(503).end();
     try {
       return await handleBillingEvent(request, response, getFirestore(), {
-        ...billingOptions(), webhookSecret: webhookKey.value(),
+        ...(billingEnabled && billingOptions()), webhookSecret: webhookKey.value(),
+        ...(cancelKey && { onRefund: signalOrbitRefund }),
       });
     } catch {
       return response.status(503).end();
@@ -649,6 +708,7 @@ export const getAccountPublicId = onRequest(
       if (!identity.email_verified) throw new PublicFunctionError(403, 'verified_email_required');
       const db = getFirestore();
       const [account, owner] = await Promise.all([getOrCreateAccountAccess(db, identity.uid), ownerRef(db).get()]);
+      if (!trialChannelAllowed(request)) delete account.trialAvailable;
       const restrictedUntil = security?.restrictedUntil;
       const administration = isOwnerSignIn(identity) && !(restrictedUntil > Date.now())
         && ownerStage(owner.data(), identity.uid, account.publicId);

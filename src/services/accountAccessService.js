@@ -3,6 +3,7 @@ import { app, auth } from '../config/firebase';
 import { FIREBASE_DEVELOPMENT_PROJECT_ID } from '../config/firebaseProjects.cjs';
 
 export const platformStore = { ios: 'app_store', android: 'play_store', web: 'paddle' }[Platform.OS];
+const portalActions = ['manageWeb', 'methodsWeb', 'updatePaymentWeb', 'cancelWeb'];
 
 const subscriptionLinks = {
   app_store: 'https://apps.apple.com/account/subscriptions',
@@ -23,38 +24,74 @@ export function requestAccountAccess(uid, signal, operation) {
   return postAccountRequest(uid, signal, operation ? 'manageAccountAccess' : 'getAccountPublicId', operation);
 }
 
-export async function requestPremiumAccess(uid, action, id) {
-  if (['manageWeb', 'prepareWeb', 'checkoutWeb', 'closeWeb'].includes(action) && platformStore !== 'paddle') {
+export async function requestPremiumAccess(uid, action, id, refund) {
+  if ([...portalActions, 'refundPreview', 'requestRefund', 'prepareWeb', 'checkoutWeb', 'closeWeb'].includes(action) && platformStore !== 'paddle') {
     throw new Error('store_unavailable');
   }
   if ((action === 'checkoutNative' && id !== platformStore)
     || (['prepare', 'checkoutNative', 'closeNative'].includes(action) && platformStore === 'paddle')) {
     throw new Error('store_unavailable');
   }
-  const plan = action === 'claimPlan';
-  if (!plan && action !== 'trial' && action.startsWith('dev') !== premiumSandboxEnabled) {
+  const accountAction = ['claimPlan', 'reserveOrbitWelcome', 'confirmOrbitWelcome'].includes(action);
+  if (!accountAction && action !== 'trial' && action.startsWith('dev') !== premiumSandboxEnabled) {
     throw new Error('store_unavailable');
   }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 20000);
   try {
-    const withId = plan || ['checkoutWeb', 'closeWeb', 'checkoutNative', 'closeNative'].includes(action);
-    return await postAccountRequest(uid, controller.signal, 'premiumAccess', withId ? { action, id } : { action });
+    const withId = accountAction || ['cancelWeb', 'checkoutWeb', 'closeWeb', 'checkoutNative', 'closeNative'].includes(action);
+    const body = action === 'requestRefund' ? { action, id, reason: refund.reason, renewal: refund.renewal } : withId ? { action, id } : { action };
+    return await postAccountRequest(uid, controller.signal, 'premiumAccess', body);
   } finally {
     clearTimeout(timer);
   }
 }
 
-export async function manageWebSubscription(uid) {
-  const { url } = await requestPremiumAccess(uid, 'manageWeb');
-  const sandbox = app.options.projectId === FIREBASE_DEVELOPMENT_PROJECT_ID;
-  const origin = sandbox ? 'https://sandbox-customer-portal.paddle.com' : 'https://customer-portal.paddle.com';
-  const destination = new URL(url);
-  if (destination.origin !== origin || destination.username || destination.password || auth.currentUser?.uid !== uid) {
-    throw new Error('portal_unavailable');
+const refundReturnKey = 'planit_orbit_refund_return';
+
+export function takeRefundReturn() {
+  try {
+    const expires = Number(window.sessionStorage.getItem(refundReturnKey));
+    window.sessionStorage.removeItem(refundReturnKey);
+    return expires > Date.now();
+  } catch {
+    return false;
   }
-  // Open in this tab. Browsers may block a popup after the asynchronous account check.
-  window.location.assign(destination.href);
+}
+
+// Reserve the tab during the click, before authentication or the refund draft takes away user activation.
+export function openPaddleTab() {
+  if (platformStore !== 'paddle') throw new Error('store_unavailable');
+  const tab = window.open('about:blank', '_blank');
+  if (!tab || tab.closed) throw new Error('portal_blocked');
+  tab.opener = null;
+  return tab;
+}
+
+export async function manageWebSubscription(uid, action = 'manageWeb', transactionId, reservedTab) {
+  if (!portalActions.includes(action)) throw new Error('portal_unavailable');
+  const tab = reservedTab ?? openPaddleTab();
+  try {
+    const { url } = await requestPremiumAccess(uid, action, transactionId);
+    const sandbox = app.options.projectId === FIREBASE_DEVELOPMENT_PROJECT_ID;
+    const origin = sandbox ? 'https://sandbox-customer-portal.paddle.com' : 'https://customer-portal.paddle.com';
+    const destination = new URL(url);
+    if (destination.protocol !== 'https:' || destination.origin !== origin || destination.username || destination.password
+      || (!sandbox && !destination.searchParams.get('token')) || auth.currentUser?.uid !== uid || tab.closed) {
+      throw new Error('portal_unavailable');
+    }
+    tab.location.replace(destination.href);
+    if (action === 'cancelWeb') {
+      try {
+        window.sessionStorage.setItem(refundReturnKey, String(Date.now() + 30 * 60_000));
+      } catch {
+        // The server checks for cancellation even when the browser blocks session storage.
+      }
+    }
+  } catch (error) {
+    tab.close();
+    throw error;
+  }
 }
 
 // Firebase's token methods don't accept an AbortSignal. The request deadline also covers this wait.

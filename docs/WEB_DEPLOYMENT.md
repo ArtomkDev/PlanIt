@@ -34,6 +34,41 @@ from its specific CDN path. Verify this policy in checkout after SDK upgrades.
 For a seller move or a change of business, follow the
 [billing continuity checks](PREMIUM_QA.md#можливий-переїзд-продавця).
 
+Use `npm run web` or `npm run build:web:dev` for the [Dev simulator](FIREBASE_ENVIRONMENTS.md#orbit-in-the-browser).
+Keep `EXPO_PUBLIC_PREMIUM_SANDBOX=false` in production. Set
+`EXPO_PUBLIC_REVENUECAT_WEB_KEY` to the public SDK key of the RevenueCat app
+connected to Paddle Live. Use different keys for Dev and production.
+Set `EXPO_PUBLIC_PADDLE_CLIENT_TOKEN` to the public Paddle.js Live client
+token. Set Paddle's default payment link to `https://app.planitflow.com/pay`.
+Hosting serves `pay.html` at this address without redirecting. Keep the
+original file URL working for links already sent by email.
+The page opens an existing `_ptxn` with Paddle.js and returns
+buyers to `/settings/orbit`. The page cannot grant Orbit access.
+Use `/orbit` as the short link. Existing `/settings/premium` links
+continue to work, including planner and assistant links.
+After editing its inline script, update its SHA-256 in the dedicated
+`/pay` Hosting policy and run `npm run test:web`.
+Enable the seven-day trial and web checkout on production Functions.
+For the web-only launch set `PLANIT_TRIAL_WEB_ONLY=true` and
+`PLANIT_BILLING_ENABLED=false` on both account and checkout functions.
+
+For the three cards in the Orbit files and AI section, set both
+`EXPO_PUBLIC_SCHEDULE_RECOGNITION=web` and `EXPO_PUBLIC_TASK_ASSISTANT=web`
+in the production web build environment (`.env.production.local` for local exports).
+Set `EXPO_PUBLIC_RECOGNITION_RECAPTCHA_KEY` to the public reCAPTCHA Enterprise
+site key registered with the production Firebase web app for `app.planitflow.com`.
+Keep the Dev key in `.env.development`. A disabled feature hides its card.
+Use explicit `false` to turn off a feature in a release. Check both entry points
+in the exported app and verify [server readiness](../functions/README.md#optional-schedule-recognition).
+
+`npm run check:web:billing` reads the deployed Functions list using the
+active Firebase CLI account. It checks the production project, current
+Paddle price consistency, simulator and trial flags, sales switches and
+secret bindings. It does not read secret values or perform a transaction.
+Confirm the Live connection and product in the provider dashboards and run
+the [checkout checks](PREMIUM_QA.md#вебоплата-paddle) separately. A local
+export can be inspected without a checkout key. Publishing requires one.
+
 Open the release menu with `npm.cmd run build` in an interactive terminal.
 Use ↑ and ↓ to move, Enter to select, and Esc to go back or exit.
 It includes Android APK and AAB builds with current, patch, minor, and major
@@ -73,14 +108,15 @@ npm.cmd run deploy:web -- --account artomk.dev@gmail.com --non-interactive
 npm.cmd run check:web:live
 ```
 
-The deploy script reruns the focused tests, builds, verifies the mapping immediately
+The deploy script reruns the focused tests, builds, verifies the mapping and Orbit configuration immediately
 before upload, and invokes the pinned Firebase CLI with
 `--project planit-hub --only hosting:app`. It does not deploy any backend services
 or the website. The account argument is needed if the CLI's default account lacks
 project access. For an already verified build, the equivalent upload is:
 
 ```powershell
-node scripts/check-web.cjs --config
+npm.cmd run check:web
+npm.cmd run check:web:billing
 npx.cmd --yes --package=firebase-tools@15.34.1 firebase deploy --project planit-hub --only hosting:app --account artomk.dev@gmail.com --non-interactive
 ```
 

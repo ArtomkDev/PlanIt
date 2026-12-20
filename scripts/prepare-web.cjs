@@ -1,6 +1,8 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
+const { load } = require('@expo/env');
+const paymentPage = require('./payment-page.cjs');
 const { WEBSITE_URL, WEB_APP_URL } = require('../src/config/website.cjs');
 const splash = require('../src/config/splash.cjs');
 
@@ -52,6 +54,11 @@ fs.mkdirSync(path.join(output, '.well-known'), { recursive: true });
 for (const [file, value] of Object.entries(appAssociations(FIREBASE_PRODUCTION_PROJECT_ID))) {
   fs.writeFileSync(path.join(output, file), JSON.stringify(value) + '\n');
 }
+
+process.env.NODE_ENV ||= 'production';
+load(path.resolve(__dirname, '..'), { silent: true });
+const paymentToken = process.env.EXPO_PUBLIC_PADDLE_CLIENT_TOKEN;
+if (paymentToken) fs.writeFileSync(path.join(output, 'pay.html'), paymentPage(paymentToken));
 
 const files = {};
 for (const file of fs.readdirSync(output, { recursive: true }).sort()) {

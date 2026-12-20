@@ -286,7 +286,7 @@ async function mountScreenLayout(t, initial = {}) {
     '../hooks/useSettingsScreenEnter': () => ({}),
     './SettingsPresentationContext': { ...presentationModule, useSettingsPresentation: () => ({ embedded: env.embedded }) },
   }).default;
-  const element = () => React.createElement(Layout, { listProps: env.listProps }, React.createElement('Form'));
+  const element = () => React.createElement(Layout, { listProps: env.listProps, coverHeader: env.coverHeader }, React.createElement('Form'));
   let tree;
   await act(async () => { tree = create(element()); });
   t.after(async () => act(async () => tree.unmount()));
@@ -314,6 +314,28 @@ test('settings status bar follows the resolved system appearance', async t => {
   assert.equal(ui.tree.root.findByType('StatusBar').props.style, 'dark');
   await ui.update({ systemScheme: 'dark' });
   assert.equal(ui.tree.root.findByType('StatusBar').props.style, 'light');
+});
+
+test('a settings cover reaches the top edge and keeps its navigation visible', async t => {
+  const coverHeader = { title: React.createElement('Wordmark'), backgroundColor: '#211D3C' };
+  const ui = await mountScreenLayout(t, { route: 'Premium', embedded: false, coverHeader });
+  const padding = () => flat(ui.tree.root.findByType('Scroll').props.contentContainerStyle).paddingTop;
+  assert.equal(padding(), 0);
+  assert.equal(ui.tree.root.findByType('StatusBar').props.style, 'light');
+  assert.equal(ui.tree.root.findByType('Header').props.cover, coverHeader);
+  await ui.update({ coverHeader: undefined });
+  assert.equal(padding(), 80);
+  assert.equal(ui.tree.root.findByType('StatusBar').props.style, 'dark');
+  const scrollY = { interpolate: values => values };
+  const header = await mountHeader(t, { embedded: false, cover: coverHeader, scrollY });
+  const gradient = header.tree.root.findByType('HeaderGradient');
+  const backdrop = flat(gradient.parent.props.style);
+  assert.equal(backdrop.bottom, -48);
+  assert.deepEqual(backdrop.opacity.inputRange, [0, 30, 60]);
+  assert.equal(gradient.props.colors[0], coverHeader.backgroundColor);
+  assert.match(gradient.props.colors.at(-1), /, 0\)$/);
+  assert.ok(header.tree.root.findByType('Wordmark'));
+  assert.equal(header.tree.root.findByType('CaretLeft').props.color, '#FFFFFF');
 });
 
 test('an account form opens on the shared dialog surface without a second scrim', async t => {
@@ -361,6 +383,7 @@ async function mountHeader(t, props = {}, navigationOverrides = {}) {
   const navigation = { canGoBack: () => true, goBack: () => calls.push('goBack'), ...navigationOverrides };
   const native = animatedNative([]);
   const Header = load('src/components/ui/SettingsHeader.jsx', {
+    'expo-linear-gradient': { LinearGradient: 'HeaderGradient' },
     'react-native': {
       ...native,
       TouchableOpacity: 'Touchable',

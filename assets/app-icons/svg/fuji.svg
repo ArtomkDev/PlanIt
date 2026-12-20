@@ -1,0 +1,420 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 216 216">
+  <defs>
+    <linearGradient id="paint1" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0.0000" stop-color="#ffc2da" stop-opacity="1" />
+      <stop offset="0.5000" stop-color="#ffe2c2" stop-opacity="1" />
+      <stop offset="1.0000" stop-color="#fff9ea" stop-opacity="1" />
+    </linearGradient>
+    <radialGradient id="paint2" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0.0000" stop-color="#ff6077" stop-opacity="1" />
+      <stop offset="0.5000" stop-color="#ff6077" stop-opacity="0.45" />
+      <stop offset="1.0000" stop-color="#ff6077" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="paint3" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0.0000" stop-color="#f999ad" stop-opacity="1" />
+      <stop offset="1.0000" stop-color="#98407c" stop-opacity="1" />
+    </linearGradient>
+    <linearGradient id="paint4" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0.0000" stop-color="#98407c" stop-opacity="1" />
+      <stop offset="1.0000" stop-color="#f999ad" stop-opacity="1" />
+    </linearGradient>
+    <linearGradient id="paint5" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0.0000" stop-color="#f999ad" stop-opacity="1" />
+      <stop offset="0.5000" stop-color="#de6796" stop-opacity="1" />
+      <stop offset="1.0000" stop-color="#98407c" stop-opacity="1" />
+    </linearGradient>
+    <radialGradient id="paint6" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0.0000" stop-color="#5b154d" stop-opacity="1" />
+      <stop offset="0.5000" stop-color="#5b154d" stop-opacity="0.45" />
+      <stop offset="1.0000" stop-color="#5b154d" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="paint7" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0.0000" stop-color="#5b154d" stop-opacity="1" />
+      <stop offset="0.5000" stop-color="#5b154d" stop-opacity="0.45" />
+      <stop offset="1.0000" stop-color="#5b154d" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="paint8" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0.0000" stop-color="#ffae69" stop-opacity="1" />
+      <stop offset="0.2500" stop-color="#ffd5ad" stop-opacity="1" />
+      <stop offset="0.5000" stop-color="#fffbdc" stop-opacity="1" />
+      <stop offset="0.7500" stop-color="#ffd59e" stop-opacity="1" />
+      <stop offset="1.0000" stop-color="#f89274" stop-opacity="1" />
+    </linearGradient>
+    <radialGradient id="paint9" cx="0.28" cy="0.16" r="0.89">
+      <stop offset="0.0000" stop-color="#ffbeb2" stop-opacity="1" />
+      <stop offset="0.3333" stop-color="#ff5f87" stop-opacity="1" />
+      <stop offset="0.6667" stop-color="#c81965" stop-opacity="1" />
+      <stop offset="1.0000" stop-color="#5b154d" stop-opacity="1" />
+    </radialGradient>
+    <linearGradient id="paint10" x1="0.2" y1="0" x2="0.7" y2="1">
+      <stop offset="0.0000" stop-color="#c81965" stop-opacity="1" />
+      <stop offset="0.5000" stop-color="#5b154d" stop-opacity="1" />
+      <stop offset="1.0000" stop-color="#ff5f87" stop-opacity="1" />
+    </linearGradient>
+    <radialGradient id="paint11" cx="0.84" cy="1" r="0.75">
+      <stop offset="0.0000" stop-color="#ffd293" stop-opacity="1" />
+      <stop offset="0.5000" stop-color="#ff5f87" stop-opacity="0.23" />
+      <stop offset="1.0000" stop-color="#c81965" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="paint12" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0.0000" stop-color="#ffffff" stop-opacity="0" />
+      <stop offset="0.5000" stop-color="#ffffff" stop-opacity="1" />
+      <stop offset="1.0000" stop-color="#ffffff" stop-opacity="0" />
+    </linearGradient>
+    <linearGradient id="paint13" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0.0000" stop-color="#ffd293" stop-opacity="0" />
+      <stop offset="1.0000" stop-color="#ffd293" stop-opacity="1" />
+    </linearGradient>
+    <linearGradient id="paint14" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0.0000" stop-color="#c81965" stop-opacity="1" />
+      <stop offset="0.5000" stop-color="#ff5f87" stop-opacity="1" />
+      <stop offset="1.0000" stop-color="#5b154d" stop-opacity="1" />
+    </linearGradient>
+    <linearGradient id="paint15" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0.0000" stop-color="#ffae69" stop-opacity="1" />
+      <stop offset="0.2500" stop-color="#ffd5ad" stop-opacity="1" />
+      <stop offset="0.5000" stop-color="#fffbdc" stop-opacity="1" />
+      <stop offset="0.7500" stop-color="#ffd59e" stop-opacity="1" />
+      <stop offset="1.0000" stop-color="#f89274" stop-opacity="1" />
+    </linearGradient>
+  </defs>
+  <g>
+    <g>
+      <rect x="0" y="0" width="1024" height="1024" rx="0" fill="url(#paint1)" />
+      <circle cx="70" cy="41" r="78" fill="url(#paint2)" opacity="0.48" />
+      <circle cx="70" cy="41" r="26" fill="#ff6077" />
+      <path d="M-1 141 Q77 115 132 45 L154 45 Q180 91 219 106 V218 H-1Z" fill="url(#paint3)" />
+      <path d="M146 45 Q161 81 167 134 L220 136 V103 Q181 85 154 45Z" fill="#de6796" />
+      <path d="M106 74 L132 45 H154 Q164 63 177 74 L157 65 L160 76 L144 61 L137 69 L135 60Z" fill="#ffefe8" />
+      <path d="M-1 113 Q54 132 81 156 Q146 129 219 114 V219 H-1Z" fill="url(#paint4)" />
+      <path d="M-1 141 Q59 175 213 136 V221 H-1Z" fill="url(#paint5)" />
+      <path d="M76 164 H154 M61 173 H104 M117 182 H144 M93 189 H125 M101 198 H118" fill="none" opacity="0.64" stroke="#ffe0dc" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+      <path d="M-1 61 Q20 62 39 33 Q35 50 24 58 Q41 57 54 50 Q37 65 16 64 L-1 75 Z M217 124 Q185 169 163 170 Q184 151 185 129 Q188 145 184 153 L217 107Z M-1 128 Q29 177 86 192 Q64 190 47 184 L68 216 H-1Z M221 139 Q180 199 112 221 H221Z" fill="#632547" />
+      <g transform="translate(11 55) rotate(0) scale(1.18)">
+        <g transform="rotate(0)">
+          <path d="M0 1 Q-9 -3 -6 -10 Q-3 -15 0 -12 Q4 -16 6 -11 Q9 -4 0 1Z" fill="#ff589a" />
+        </g>
+        <g transform="rotate(72)">
+          <path d="M0 1 Q-9 -3 -6 -10 Q-3 -15 0 -12 Q4 -16 6 -11 Q9 -4 0 1Z" fill="#ff589a" />
+        </g>
+        <g transform="rotate(144)">
+          <path d="M0 1 Q-9 -3 -6 -10 Q-3 -15 0 -12 Q4 -16 6 -11 Q9 -4 0 1Z" fill="#ff589a" />
+        </g>
+        <g transform="rotate(216)">
+          <path d="M0 1 Q-9 -3 -6 -10 Q-3 -15 0 -12 Q4 -16 6 -11 Q9 -4 0 1Z" fill="#ff589a" />
+        </g>
+        <g transform="rotate(288)">
+          <path d="M0 1 Q-9 -3 -6 -10 Q-3 -15 0 -12 Q4 -16 6 -11 Q9 -4 0 1Z" fill="#ff589a" />
+        </g>
+        <circle cx="0" cy="0" r="3.8" fill="#ffb143" />
+      </g>
+      <g transform="translate(33 38) rotate(27) scale(0.91)">
+        <g transform="rotate(0)">
+          <path d="M0 1 Q-9 -3 -6 -10 Q-3 -15 0 -12 Q4 -16 6 -11 Q9 -4 0 1Z" fill="#ffa9c4" />
+        </g>
+        <g transform="rotate(72)">
+          <path d="M0 1 Q-9 -3 -6 -10 Q-3 -15 0 -12 Q4 -16 6 -11 Q9 -4 0 1Z" fill="#ffa9c4" />
+        </g>
+        <g transform="rotate(144)">
+          <path d="M0 1 Q-9 -3 -6 -10 Q-3 -15 0 -12 Q4 -16 6 -11 Q9 -4 0 1Z" fill="#ffa9c4" />
+        </g>
+        <g transform="rotate(216)">
+          <path d="M0 1 Q-9 -3 -6 -10 Q-3 -15 0 -12 Q4 -16 6 -11 Q9 -4 0 1Z" fill="#ffa9c4" />
+        </g>
+        <g transform="rotate(288)">
+          <path d="M0 1 Q-9 -3 -6 -10 Q-3 -15 0 -12 Q4 -16 6 -11 Q9 -4 0 1Z" fill="#ffa9c4" />
+        </g>
+        <circle cx="0" cy="0" r="3.8" fill="#ffb143" />
+      </g>
+      <g transform="translate(47 55) rotate(54) scale(0.62)">
+        <g transform="rotate(0)">
+          <path d="M0 1 Q-9 -3 -6 -10 Q-3 -15 0 -12 Q4 -16 6 -11 Q9 -4 0 1Z" fill="#fff2dd" />
+        </g>
+        <g transform="rotate(72)">
+          <path d="M0 1 Q-9 -3 -6 -10 Q-3 -15 0 -12 Q4 -16 6 -11 Q9 -4 0 1Z" fill="#fff2dd" />
+        </g>
+        <g transform="rotate(144)">
+          <path d="M0 1 Q-9 -3 -6 -10 Q-3 -15 0 -12 Q4 -16 6 -11 Q9 -4 0 1Z" fill="#fff2dd" />
+        </g>
+        <g transform="rotate(216)">
+          <path d="M0 1 Q-9 -3 -6 -10 Q-3 -15 0 -12 Q4 -16 6 -11 Q9 -4 0 1Z" fill="#fff2dd" />
+        </g>
+        <g transform="rotate(288)">
+          <path d="M0 1 Q-9 -3 -6 -10 Q-3 -15 0 -12 Q4 -16 6 -11 Q9 -4 0 1Z" fill="#fff2dd" />
+        </g>
+        <circle cx="0" cy="0" r="3.8" fill="#ffb143" />
+      </g>
+      <g transform="translate(23 66) rotate(81) scale(0.75)">
+        <g transform="rotate(0)">
+          <path d="M0 1 Q-9 -3 -6 -10 Q-3 -15 0 -12 Q4 -16 6 -11 Q9 -4 0 1Z" fill="#ff80a8" />
+        </g>
+        <g transform="rotate(72)">
+          <path d="M0 1 Q-9 -3 -6 -10 Q-3 -15 0 -12 Q4 -16 6 -11 Q9 -4 0 1Z" fill="#ff80a8" />
+        </g>
+        <g transform="rotate(144)">
+          <path d="M0 1 Q-9 -3 -6 -10 Q-3 -15 0 -12 Q4 -16 6 -11 Q9 -4 0 1Z" fill="#ff80a8" />
+        </g>
+        <g transform="rotate(216)">
+          <path d="M0 1 Q-9 -3 -6 -10 Q-3 -15 0 -12 Q4 -16 6 -11 Q9 -4 0 1Z" fill="#ff80a8" />
+        </g>
+        <g transform="rotate(288)">
+          <path d="M0 1 Q-9 -3 -6 -10 Q-3 -15 0 -12 Q4 -16 6 -11 Q9 -4 0 1Z" fill="#ff80a8" />
+        </g>
+        <circle cx="0" cy="0" r="3.8" fill="#ffb143" />
+      </g>
+      <g transform="translate(208 124) rotate(108) scale(1.04)">
+        <g transform="rotate(0)">
+          <path d="M0 1 Q-9 -3 -6 -10 Q-3 -15 0 -12 Q4 -16 6 -11 Q9 -4 0 1Z" fill="#ff589a" />
+        </g>
+        <g transform="rotate(72)">
+          <path d="M0 1 Q-9 -3 -6 -10 Q-3 -15 0 -12 Q4 -16 6 -11 Q9 -4 0 1Z" fill="#ff589a" />
+        </g>
+        <g transform="rotate(144)">
+          <path d="M0 1 Q-9 -3 -6 -10 Q-3 -15 0 -12 Q4 -16 6 -11 Q9 -4 0 1Z" fill="#ff589a" />
+        </g>
+        <g transform="rotate(216)">
+          <path d="M0 1 Q-9 -3 -6 -10 Q-3 -15 0 -12 Q4 -16 6 -11 Q9 -4 0 1Z" fill="#ff589a" />
+        </g>
+        <g transform="rotate(288)">
+          <path d="M0 1 Q-9 -3 -6 -10 Q-3 -15 0 -12 Q4 -16 6 -11 Q9 -4 0 1Z" fill="#ff589a" />
+        </g>
+        <circle cx="0" cy="0" r="3.8" fill="#ffb143" />
+      </g>
+      <g transform="translate(193 145) rotate(135) scale(0.73)">
+        <g transform="rotate(0)">
+          <path d="M0 1 Q-9 -3 -6 -10 Q-3 -15 0 -12 Q4 -16 6 -11 Q9 -4 0 1Z" fill="#ffa9c4" />
+        </g>
+        <g transform="rotate(72)">
+          <path d="M0 1 Q-9 -3 -6 -10 Q-3 -15 0 -12 Q4 -16 6 -11 Q9 -4 0 1Z" fill="#ffa9c4" />
+        </g>
+        <g transform="rotate(144)">
+          <path d="M0 1 Q-9 -3 -6 -10 Q-3 -15 0 -12 Q4 -16 6 -11 Q9 -4 0 1Z" fill="#ffa9c4" />
+        </g>
+        <g transform="rotate(216)">
+          <path d="M0 1 Q-9 -3 -6 -10 Q-3 -15 0 -12 Q4 -16 6 -11 Q9 -4 0 1Z" fill="#ffa9c4" />
+        </g>
+        <g transform="rotate(288)">
+          <path d="M0 1 Q-9 -3 -6 -10 Q-3 -15 0 -12 Q4 -16 6 -11 Q9 -4 0 1Z" fill="#ffa9c4" />
+        </g>
+        <circle cx="0" cy="0" r="3.8" fill="#ffb143" />
+      </g>
+      <g transform="translate(169 166) rotate(162) scale(0.76)">
+        <g transform="rotate(0)">
+          <path d="M0 1 Q-9 -3 -6 -10 Q-3 -15 0 -12 Q4 -16 6 -11 Q9 -4 0 1Z" fill="#fff2dd" />
+        </g>
+        <g transform="rotate(72)">
+          <path d="M0 1 Q-9 -3 -6 -10 Q-3 -15 0 -12 Q4 -16 6 -11 Q9 -4 0 1Z" fill="#fff2dd" />
+        </g>
+        <g transform="rotate(144)">
+          <path d="M0 1 Q-9 -3 -6 -10 Q-3 -15 0 -12 Q4 -16 6 -11 Q9 -4 0 1Z" fill="#fff2dd" />
+        </g>
+        <g transform="rotate(216)">
+          <path d="M0 1 Q-9 -3 -6 -10 Q-3 -15 0 -12 Q4 -16 6 -11 Q9 -4 0 1Z" fill="#fff2dd" />
+        </g>
+        <g transform="rotate(288)">
+          <path d="M0 1 Q-9 -3 -6 -10 Q-3 -15 0 -12 Q4 -16 6 -11 Q9 -4 0 1Z" fill="#fff2dd" />
+        </g>
+        <circle cx="0" cy="0" r="3.8" fill="#ffb143" />
+      </g>
+      <g transform="translate(184 168) rotate(189) scale(1.14)">
+        <g transform="rotate(0)">
+          <path d="M0 1 Q-9 -3 -6 -10 Q-3 -15 0 -12 Q4 -16 6 -11 Q9 -4 0 1Z" fill="#ff80a8" />
+        </g>
+        <g transform="rotate(72)">
+          <path d="M0 1 Q-9 -3 -6 -10 Q-3 -15 0 -12 Q4 -16 6 -11 Q9 -4 0 1Z" fill="#ff80a8" />
+        </g>
+        <g transform="rotate(144)">
+          <path d="M0 1 Q-9 -3 -6 -10 Q-3 -15 0 -12 Q4 -16 6 -11 Q9 -4 0 1Z" fill="#ff80a8" />
+        </g>
+        <g transform="rotate(216)">
+          <path d="M0 1 Q-9 -3 -6 -10 Q-3 -15 0 -12 Q4 -16 6 -11 Q9 -4 0 1Z" fill="#ff80a8" />
+        </g>
+        <g transform="rotate(288)">
+          <path d="M0 1 Q-9 -3 -6 -10 Q-3 -15 0 -12 Q4 -16 6 -11 Q9 -4 0 1Z" fill="#ff80a8" />
+        </g>
+        <circle cx="0" cy="0" r="3.8" fill="#ffb143" />
+      </g>
+      <g transform="translate(208 181) rotate(216) scale(1.3)">
+        <g transform="rotate(0)">
+          <path d="M0 1 Q-9 -3 -6 -10 Q-3 -15 0 -12 Q4 -16 6 -11 Q9 -4 0 1Z" fill="#ff589a" />
+        </g>
+        <g transform="rotate(72)">
+          <path d="M0 1 Q-9 -3 -6 -10 Q-3 -15 0 -12 Q4 -16 6 -11 Q9 -4 0 1Z" fill="#ff589a" />
+        </g>
+        <g transform="rotate(144)">
+          <path d="M0 1 Q-9 -3 -6 -10 Q-3 -15 0 -12 Q4 -16 6 -11 Q9 -4 0 1Z" fill="#ff589a" />
+        </g>
+        <g transform="rotate(216)">
+          <path d="M0 1 Q-9 -3 -6 -10 Q-3 -15 0 -12 Q4 -16 6 -11 Q9 -4 0 1Z" fill="#ff589a" />
+        </g>
+        <g transform="rotate(288)">
+          <path d="M0 1 Q-9 -3 -6 -10 Q-3 -15 0 -12 Q4 -16 6 -11 Q9 -4 0 1Z" fill="#ff589a" />
+        </g>
+        <circle cx="0" cy="0" r="3.8" fill="#ffb143" />
+      </g>
+      <g transform="translate(164 193) rotate(243) scale(0.65)">
+        <g transform="rotate(0)">
+          <path d="M0 1 Q-9 -3 -6 -10 Q-3 -15 0 -12 Q4 -16 6 -11 Q9 -4 0 1Z" fill="#ffa9c4" />
+        </g>
+        <g transform="rotate(72)">
+          <path d="M0 1 Q-9 -3 -6 -10 Q-3 -15 0 -12 Q4 -16 6 -11 Q9 -4 0 1Z" fill="#ffa9c4" />
+        </g>
+        <g transform="rotate(144)">
+          <path d="M0 1 Q-9 -3 -6 -10 Q-3 -15 0 -12 Q4 -16 6 -11 Q9 -4 0 1Z" fill="#ffa9c4" />
+        </g>
+        <g transform="rotate(216)">
+          <path d="M0 1 Q-9 -3 -6 -10 Q-3 -15 0 -12 Q4 -16 6 -11 Q9 -4 0 1Z" fill="#ffa9c4" />
+        </g>
+        <g transform="rotate(288)">
+          <path d="M0 1 Q-9 -3 -6 -10 Q-3 -15 0 -12 Q4 -16 6 -11 Q9 -4 0 1Z" fill="#ffa9c4" />
+        </g>
+        <circle cx="0" cy="0" r="3.8" fill="#ffb143" />
+      </g>
+      <g transform="translate(15 153) rotate(270) scale(1.2)">
+        <g transform="rotate(0)">
+          <path d="M0 1 Q-9 -3 -6 -10 Q-3 -15 0 -12 Q4 -16 6 -11 Q9 -4 0 1Z" fill="#fff2dd" />
+        </g>
+        <g transform="rotate(72)">
+          <path d="M0 1 Q-9 -3 -6 -10 Q-3 -15 0 -12 Q4 -16 6 -11 Q9 -4 0 1Z" fill="#fff2dd" />
+        </g>
+        <g transform="rotate(144)">
+          <path d="M0 1 Q-9 -3 -6 -10 Q-3 -15 0 -12 Q4 -16 6 -11 Q9 -4 0 1Z" fill="#fff2dd" />
+        </g>
+        <g transform="rotate(216)">
+          <path d="M0 1 Q-9 -3 -6 -10 Q-3 -15 0 -12 Q4 -16 6 -11 Q9 -4 0 1Z" fill="#fff2dd" />
+        </g>
+        <g transform="rotate(288)">
+          <path d="M0 1 Q-9 -3 -6 -10 Q-3 -15 0 -12 Q4 -16 6 -11 Q9 -4 0 1Z" fill="#fff2dd" />
+        </g>
+        <circle cx="0" cy="0" r="3.8" fill="#ffb143" />
+      </g>
+      <g transform="translate(40 175) rotate(297) scale(0.9)">
+        <g transform="rotate(0)">
+          <path d="M0 1 Q-9 -3 -6 -10 Q-3 -15 0 -12 Q4 -16 6 -11 Q9 -4 0 1Z" fill="#ff80a8" />
+        </g>
+        <g transform="rotate(72)">
+          <path d="M0 1 Q-9 -3 -6 -10 Q-3 -15 0 -12 Q4 -16 6 -11 Q9 -4 0 1Z" fill="#ff80a8" />
+        </g>
+        <g transform="rotate(144)">
+          <path d="M0 1 Q-9 -3 -6 -10 Q-3 -15 0 -12 Q4 -16 6 -11 Q9 -4 0 1Z" fill="#ff80a8" />
+        </g>
+        <g transform="rotate(216)">
+          <path d="M0 1 Q-9 -3 -6 -10 Q-3 -15 0 -12 Q4 -16 6 -11 Q9 -4 0 1Z" fill="#ff80a8" />
+        </g>
+        <g transform="rotate(288)">
+          <path d="M0 1 Q-9 -3 -6 -10 Q-3 -15 0 -12 Q4 -16 6 -11 Q9 -4 0 1Z" fill="#ff80a8" />
+        </g>
+        <circle cx="0" cy="0" r="3.8" fill="#ffb143" />
+      </g>
+      <g transform="translate(13 181) rotate(324) scale(0.82)">
+        <g transform="rotate(0)">
+          <path d="M0 1 Q-9 -3 -6 -10 Q-3 -15 0 -12 Q4 -16 6 -11 Q9 -4 0 1Z" fill="#ff589a" />
+        </g>
+        <g transform="rotate(72)">
+          <path d="M0 1 Q-9 -3 -6 -10 Q-3 -15 0 -12 Q4 -16 6 -11 Q9 -4 0 1Z" fill="#ff589a" />
+        </g>
+        <g transform="rotate(144)">
+          <path d="M0 1 Q-9 -3 -6 -10 Q-3 -15 0 -12 Q4 -16 6 -11 Q9 -4 0 1Z" fill="#ff589a" />
+        </g>
+        <g transform="rotate(216)">
+          <path d="M0 1 Q-9 -3 -6 -10 Q-3 -15 0 -12 Q4 -16 6 -11 Q9 -4 0 1Z" fill="#ff589a" />
+        </g>
+        <g transform="rotate(288)">
+          <path d="M0 1 Q-9 -3 -6 -10 Q-3 -15 0 -12 Q4 -16 6 -11 Q9 -4 0 1Z" fill="#ff589a" />
+        </g>
+        <circle cx="0" cy="0" r="3.8" fill="#ffb143" />
+      </g>
+      <g transform="translate(57 199) rotate(351) scale(1.06)">
+        <g transform="rotate(0)">
+          <path d="M0 1 Q-9 -3 -6 -10 Q-3 -15 0 -12 Q4 -16 6 -11 Q9 -4 0 1Z" fill="#ffa9c4" />
+        </g>
+        <g transform="rotate(72)">
+          <path d="M0 1 Q-9 -3 -6 -10 Q-3 -15 0 -12 Q4 -16 6 -11 Q9 -4 0 1Z" fill="#ffa9c4" />
+        </g>
+        <g transform="rotate(144)">
+          <path d="M0 1 Q-9 -3 -6 -10 Q-3 -15 0 -12 Q4 -16 6 -11 Q9 -4 0 1Z" fill="#ffa9c4" />
+        </g>
+        <g transform="rotate(216)">
+          <path d="M0 1 Q-9 -3 -6 -10 Q-3 -15 0 -12 Q4 -16 6 -11 Q9 -4 0 1Z" fill="#ffa9c4" />
+        </g>
+        <g transform="rotate(288)">
+          <path d="M0 1 Q-9 -3 -6 -10 Q-3 -15 0 -12 Q4 -16 6 -11 Q9 -4 0 1Z" fill="#ffa9c4" />
+        </g>
+        <circle cx="0" cy="0" r="3.8" fill="#ffb143" />
+      </g>
+      <g transform="translate(36 203) rotate(378) scale(0.68)">
+        <g transform="rotate(0)">
+          <path d="M0 1 Q-9 -3 -6 -10 Q-3 -15 0 -12 Q4 -16 6 -11 Q9 -4 0 1Z" fill="#fff2dd" />
+        </g>
+        <g transform="rotate(72)">
+          <path d="M0 1 Q-9 -3 -6 -10 Q-3 -15 0 -12 Q4 -16 6 -11 Q9 -4 0 1Z" fill="#fff2dd" />
+        </g>
+        <g transform="rotate(144)">
+          <path d="M0 1 Q-9 -3 -6 -10 Q-3 -15 0 -12 Q4 -16 6 -11 Q9 -4 0 1Z" fill="#fff2dd" />
+        </g>
+        <g transform="rotate(216)">
+          <path d="M0 1 Q-9 -3 -6 -10 Q-3 -15 0 -12 Q4 -16 6 -11 Q9 -4 0 1Z" fill="#fff2dd" />
+        </g>
+        <g transform="rotate(288)">
+          <path d="M0 1 Q-9 -3 -6 -10 Q-3 -15 0 -12 Q4 -16 6 -11 Q9 -4 0 1Z" fill="#fff2dd" />
+        </g>
+        <circle cx="0" cy="0" r="3.8" fill="#ffb143" />
+      </g>
+      <g transform="translate(46 80) rotate(0)">
+        <path d="M-6 -3 Q2 -6 6 3 Q0 5 -6 -3Z" fill="#ff7390" />
+      </g>
+      <g transform="translate(187 72) rotate(65)">
+        <path d="M-6 -3 Q2 -6 6 3 Q0 5 -6 -3Z" fill="#ff7390" />
+      </g>
+      <g transform="translate(76 31) rotate(130)">
+        <path d="M-6 -3 Q2 -6 6 3 Q0 5 -6 -3Z" fill="#ff7390" />
+      </g>
+      <g transform="translate(107 172) rotate(195)">
+        <path d="M-6 -3 Q2 -6 6 3 Q0 5 -6 -3Z" fill="#ff7390" />
+      </g>
+      <g transform="translate(148 189) rotate(260)">
+        <path d="M-6 -3 Q2 -6 6 3 Q0 5 -6 -3Z" fill="#ff7390" />
+      </g>
+      <g transform="translate(40 149) rotate(325)">
+        <path d="M-6 -3 Q2 -6 6 3 Q0 5 -6 -3Z" fill="#ff7390" />
+      </g>
+      <g transform="translate(176 92) rotate(390)">
+        <path d="M-6 -3 Q2 -6 6 3 Q0 5 -6 -3Z" fill="#ff7390" />
+      </g>
+      <g transform="translate(83 201) rotate(455)">
+        <path d="M-6 -3 Q2 -6 6 3 Q0 5 -6 -3Z" fill="#ff7390" />
+      </g>
+      <g transform="translate(112 24) rotate(520)">
+        <path d="M-6 -3 Q2 -6 6 3 Q0 5 -6 -3Z" fill="#ff7390" />
+      </g>
+      <g id="paintOrbit">
+        <circle cx="108" cy="115" r="86" fill="url(#paint6)" opacity="0.58" />
+        <circle cx="107" cy="128" r="66" fill="url(#paint7)" opacity="0.45" />
+        <g transform="translate(108 104) rotate(-27)">
+          <path d="M-72.98 0.5 A73 22 0 1 1 72.98 0.5 L60.96 0.5 A61 14 0 1 0 -60.96 0.5Z" fill="url(#paint8)" />
+        </g>
+        <circle cx="108" cy="104" r="47.5" fill="url(#paint9)" />
+        <path d="M61.5 113 C90 137 142 97 153 89 A47.5 47.5 0 0 1 61.5 113Z" fill="url(#paint10)" opacity="0.57" />
+        <path d="M71 74 A47.5 47.5 0 0 1 142 71 C116 55 94 91 65 84 Q67 79 71 74Z" fill="#ffffff" opacity="0.14" />
+        <path d="M64 122 Q109 136 155.4 100 A47.5 47.5 0 0 1 64 122Z" fill="url(#paint11)" opacity="0.95" />
+        <path d="M63 96 A46 46 0 0 1 117 59" fill="none" opacity="0.68" stroke="url(#paint12)" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" />
+        <path d="M102 150 A46 46 0 0 0 153 114" fill="none" opacity="0.68" stroke="url(#paint13)" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" />
+        <path transform="translate(0 3)" d="M90 83 L108 102 L135 76" fill="none" opacity="0.2" stroke="#5b154d" stroke-width="17" stroke-linejoin="round" stroke-linecap="round" />
+        <path d="M90 83 L108 102 L135 76" fill="none" stroke="#ffffff" stroke-width="16" stroke-linejoin="round" stroke-linecap="round" />
+        <g transform="translate(108 104) rotate(-27)">
+          <path d="M-73 0 A73 22 0 0 0 73 0 L72 4 C67 32 -67 32 -72 4Z" fill="url(#paint14)" />
+        </g>
+        <g transform="translate(108 104) rotate(-27)">
+          <path d="M-73 0 A73 22 0 0 0 73 0 H61 A61 14 0 0 1 -61 0Z" fill="url(#paint15)" />
+          <path d="M-69 6 C-53 26 51 26 69 6" fill="none" opacity="0.76" stroke="#ffffff" stroke-width="1.3" stroke-linejoin="round" stroke-linecap="round" />
+        </g>
+        <g transform="translate(163 69) scale(5.4)">
+          <path d="M0 -1 Q0.13 -0.15 0.87 0 Q0.13 0.15 0 1 Q-0.13 0.15 -0.87 0 Q-0.13 -0.15 0 -1Z" fill="#ffffff" />
+        </g>
+        <g transform="translate(52 141) scale(3.2)">
+          <path d="M0 -1 Q0.13 -0.15 0.87 0 Q0.13 0.15 0 1 Q-0.13 0.15 -0.87 0 Q-0.13 -0.15 0 -1Z" fill="#ffffff" />
+        </g>
+      </g>
+    </g>
+  </g>
+</svg>

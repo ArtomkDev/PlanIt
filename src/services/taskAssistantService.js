@@ -1,7 +1,7 @@
 import { randomUUID } from 'expo-crypto';
 import {
   CLASS_PICTURE_HINTS, CLASS_SCOPES, CLASS_TIME, isClassChange, TASK_ASSISTANT_CONSENT, MAX_COMMAND_LENGTH, MAX_SUBJECTS,
-  MAX_SUBJECT_LENGTH, MAX_TASK_LENGTH, MAX_TASKS, COMMAND_LIMITS, containsContact, parseDemoLines,
+  MAX_SUBJECT_LENGTH, MAX_TASK_LENGTH, MAX_TASKS, COMMAND_LIMITS, containsContact, parseDemoLines, validStyleMix,
 } from '../../functions/src/taskAssistantContract.cjs';
 import { icons, tones } from '../../functions/src/scheduleRecognition/contract.cjs';
 import { app, auth } from '../config/firebase';
@@ -28,11 +28,13 @@ function validateDraft(item, today, demo, known) {
   const validLabel = value => typeof value === 'string' && value.trim() && !containsContact(value);
   const validName = value => validLabel(value) && value.length <= MAX_SUBJECT_LENGTH;
   if (item?.operation === 'styleClasses') {
-    const { styles } = item;
+    const { styles, mix } = item;
+    if (mix !== undefined && !validStyleMix(mix)) throw new Error('unavailable');
     if (!Array.isArray(styles) || !styles.length || styles.length > MAX_SUBJECTS || styles.some(style => !validName(style?.subject)
       || !icons.includes(style.icon) || !tones.includes(style.tone)
       || (style.picture !== null && !Object.hasOwn(CLASS_PICTURE_HINTS, style.picture)))) throw new Error('unavailable');
-    return { operation: item.operation, text: '', styles: styles.map(({ subject, icon, tone, picture }) => ({ subject: subject.trim(), icon, tone, picture })) };
+    return { operation: item.operation, text: '', ...(mix && { mix }),
+      styles: styles.map(({ subject, icon, tone, picture }) => ({ subject: subject.trim(), icon, tone, picture })) };
   }
   if (typeof item?.text !== 'string' || !item.text.trim() || item.text.length > MAX_TASK_LENGTH
     || containsContact(item.text) || (item.date !== null && (typeof item.date !== 'string'

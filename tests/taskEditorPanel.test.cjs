@@ -582,21 +582,11 @@ test('above the native tab bar the minimized bar becomes its bottom accessory', 
   await act(async () => accessory.unmount());
 });
 
-test('native tabs keep one accessory and crossfade only its controls, even across a lazy AI mount', async t => {
-  const fades = [];
-  const Animated = {
-    View: 'Layer', Value: class { setValue(value) { this.value = value; } },
-    subtract: (a, b) => ({ a, b }),
-    timing(value, options) {
-      const fade = { options, start(done) { this.done = done; }, stop() { this.stopped = true; } };
-      fades.push(fade);
-      return fade;
-    },
-  };
+test('native tabs keep one accessory and switch its controls at once, even across a lazy AI mount', async t => {
   const options = {};
   const navigation = { setOptions: next => Object.assign(options, next) };
-  const { default: Bar, AccessoryMotionContext, pendingTabAccessory } = load('src/components/ui/NativeTabBarAccessory.jsx', {
-    'react-native': { Animated, View: 'Host', StyleSheet: { create: styles => styles } },
+  const { default: Bar, pendingTabAccessory } = load('src/components/ui/NativeTabBarAccessory.jsx', {
+    'react-native': { View: 'Host', StyleSheet: { create: styles => styles } },
     '@react-navigation/native': { useNavigation: () => navigation },
   });
   const register = async name => {
@@ -608,32 +598,21 @@ test('native tabs keep one accessory and crossfade only its controls, even acros
   const task = await register('Task');
   const lesson = await register('Lesson');
   let bar;
-  const select = (render, animate = true) => act(async () => {
-    const node = React.createElement(AccessoryMotionContext.Provider, { value: animate }, render());
-    if (bar) bar.update(node);
-    else bar = create(node);
+  const select = render => act(async () => {
+    if (bar) bar.update(render());
+    else bar = create(render());
   });
+  const shown = () => bar.root.findAll(node => ['Task', 'Lesson', 'Composer'].includes(node.type)).map(node => node.type);
   await select(task);
   t.after(() => act(async () => bar.unmount()));
-  const shell = bar.root.findByType('Host');
+  assert.deepEqual(shown(), ['Task']);
   await select(pendingTabAccessory);
-  assert.equal(shell.findByType('Task').parent.props.pointerEvents, 'none');
-  assert.equal(fades.length, 0);
+  assert.deepEqual(shown(), [], 'a lazy tab does not show the previous tab controls');
   const ai = await register('Composer');
   await select(ai);
-  assert.equal(shell.findByType('Task').parent.props.accessibilityElementsHidden, true);
-  assert.equal(shell.findByType('Composer').parent.props.pointerEvents, 'auto');
-  assert.equal(fades[0].options.useNativeDriver, true);
+  assert.deepEqual(shown(), ['Composer']);
   await select(lesson);
-  assert.equal(fades[0].stopped, true);
-  await act(async () => fades[0].done({ finished: true }));
-  assert.equal(shell.findByType('Composer').parent.props.pointerEvents, 'none');
-  assert.equal(shell.findByType('Lesson').parent.props.pointerEvents, 'auto');
-  await act(async () => fades[1].done({ finished: true }));
-  assert.equal(shell.findAllByType('Layer').length, 1);
-  await select(task, false);
-  assert.equal(shell.findByType('Task').parent.props.pointerEvents, 'auto');
-  assert.equal(fades.length, 2);
+  assert.deepEqual(shown(), ['Lesson']);
 });
 
 test('the Premium editor saves checklist state, priority, tags and reminder offsets without mutating the source', async t => {

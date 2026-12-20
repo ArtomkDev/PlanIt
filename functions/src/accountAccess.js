@@ -1,4 +1,4 @@
-import { randomInt } from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
 
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 export const accountRef = (db, uid) => db.doc('_internalAccounts/' + uid);
@@ -35,6 +35,38 @@ export function activePremiumUntil(entitlements, now = Date.now()) {
     premiumSandboxEnabled() ? future(entitlements?.devSubscriptionUntil, now) : 0);
 }
 
+// Write the event in the grant transaction. Another overlapping term is still the same activation.
+export function queueOrbitWelcome(tx, ref, previous, now) {
+  if (!activePremiumUntil(previous, now)) tx.update(ref, { orbitWelcome: { id: randomUUID() } });
+}
+
+// A device that vanishes before presenting the modal must not consume the welcome forever.
+export function deliverOrbitWelcome(db, uid, action, id) {
+  const ref = accountRef(db, uid);
+  return db.runTransaction(async tx => {
+    const [profile, deleted] = await Promise.all([tx.get(ref), tx.get(db.doc('deleted_accounts/' + uid))]);
+    const account = profile.data();
+    const event = account?.orbitWelcome;
+    const now = Date.now();
+    if (deleted.exists || !event || !activePremiumUntil(account.entitlements, now)) return {};
+    if (action === 'confirmOrbitWelcome') {
+      if (event.receipt && event.receipt === id) tx.update(ref, { orbitWelcome: null });
+      return {};
+    }
+    if (action !== 'reserveOrbitWelcome' || event.id !== id) return {};
+    if (event.reservedUntil > now) return { retryAfterMs: event.reservedUntil - now };
+    const receipt = randomUUID();
+    tx.update(ref, { orbitWelcome: { id, receipt, reservedUntil: now + 60000 } });
+    return { receipt };
+  });
+}
+
+export function canUpgradeTrial(rights, now) {
+  return !!future(rights?.trialUntil, now) && !premiumUntil(rights, now)
+    && !future(rights.subscriptionUntil, now) && !rights.billingIssue && !future(rights.autoResumeAt, now)
+    && !premiumSandboxEnabled();
+}
+
 export function recognitionBonus(entitlements, now) {
   if (!(entitlements.recognitionBonusUntil > now)) return 0;
   const count = entitlements.recognitionBonusCount ?? 5;
@@ -51,8 +83,10 @@ export function getOrCreateAccountAccess(db, uid, generate = generatePublicId) {
     const now = Date.now();
     const until = activePremiumUntil(rights, now);
     const access = until ? { premiumUntil: until } : {};
+    if (until && existing?.orbitWelcome?.id) access.orbitWelcomeId = existing.orbitWelcome.id;
     if (existing?.billingId) {
       access.billingLinked = true;
+      if (existing.paddlePortalId || rights?.subscriptionStore === 'paddle') access.webBillingHistory = true;
       if (!until && rights?.subscriptionUntil <= now && rights.subscriptionUntil > (existing.billingCheckedAt || 0)) {
         access.recheckSubscription = true;
       }
@@ -71,6 +105,7 @@ export function getOrCreateAccountAccess(db, uid, generate = generatePublicId) {
       if (manual) access.manualPremiumUntil = manual;
     }
     if (future(rights?.trialUntil, now)) access.trialUntil = rights.trialUntil;
+    if (canUpgradeTrial(rights, now)) access.webTrialUpgrade = true;
     if (future(rights?.autoResumeAt, now)) {
       access.autoResumeAt = rights.autoResumeAt;
       access.subscriptionStore = rights.subscriptionStore;

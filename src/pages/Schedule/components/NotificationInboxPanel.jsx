@@ -11,6 +11,7 @@ import {
   UIManager,
   View,
 } from "react-native";
+import Reanimated from "react-native-reanimated";
 import {
   ArrowsDownUp,
   Bell,
@@ -38,7 +39,9 @@ import useReducedMotionPreference from "../../../hooks/useReducedMotionPreferenc
 import useScrollEdgeBlur from "../../../hooks/useScrollEdgeBlur";
 import AccountAvatar from "../../../components/ui/AccountAvatar";
 import AppButton from "../../../components/ui/AppButton";
+import AppGlass from "../../../components/ui/AppGlass";
 import EdgeGradientScrim, { HEADER_FADE_EXTENT } from "../../../components/ui/EdgeGradientScrim";
+import GlassHeaderLayout, { HeaderCutouts } from "../../../components/ui/GlassHeaderLayout";
 import IconButton from "../../../components/ui/IconButton";
 import MorphingLoader from "../../../components/ui/MorphingLoader";
 import TabSwitcher from "../../../components/ui/TabSwitcher";
@@ -51,6 +54,9 @@ if (Platform.OS === "android" && UIManager.setLayoutAnimationEnabledExperimental
   UIManager.setLayoutAnimationEnabledExperimental(true);
 }
 
+// The drawer is narrower than the screen. Its edge blurs reach under the app's rounded corner beside it,
+// so their side never shows as a line.
+const IOS_DRAWER_EDGE_BLEED = 64;
 const CARD_EXPAND_ANIMATION = {
   duration: 220,
   create: { type: "easeInEaseOut", property: "opacity" },
@@ -306,7 +312,7 @@ const NotificationCard = React.memo(function NotificationCard({
   );
 });
 
-export default function NotificationInboxPanel({ backgroundColor, compact = false, onClose }) {
+export default function NotificationInboxPanel({ backgroundColor, compact = false, inMotion = false, listMotionStyle, onClose }) {
   const { global, lang, schedules } = useScheduleData();
   const { setGlobalDraft } = useScheduleActions();
   const navigation = useNavigation();
@@ -337,6 +343,7 @@ export default function NotificationInboxPanel({ backgroundColor, compact = fals
   const isIosDrawer = Platform.OS === "ios" && !compact;
   const useIosEdgeFade = isIosDrawer && (global?.blur ?? true);
   const edges = useScrollEdgeBlur({ enabled: useIosEdgeFade });
+  const showsEdgeFade = useIosEdgeFade && !inMotion;
   const List = isIosDrawer ? Animated.SectionList : SectionList;
   const [headerHeight, setHeaderHeight] = useState(() => topPadding + 138);
 
@@ -502,6 +509,15 @@ export default function NotificationInboxPanel({ backgroundColor, compact = fals
     )
   ), [emptyKey, lang, loading, notifications.length, themeColors.textColor2]);
 
+  const sortLabel = (
+    <>
+      <ArrowsDownUp size={16} color={themeColors.accentTextColor} weight="bold" />
+      <Text style={[styles.sortText, { color: themeColors.accentTextColor }]}>
+        {t(newestFirst ? "settings.notifications.sort_newest" : "settings.notifications.sort_oldest", lang)}
+      </Text>
+    </>
+  );
+
   const headerContent = (
     <>
       <View
@@ -579,12 +595,16 @@ export default function NotificationInboxPanel({ backgroundColor, compact = fals
             triggerHaptic("selection");
             setNewestFirst((value) => !value);
           }}
-          style={({ pressed }) => [styles.sortButton, { opacity: pressed ? 0.6 : 1 }]}
+          style={({ pressed }) => isIosDrawer
+            ? [styles.iosSortButton, pressed && !reduceMotion && styles.iosGlassPressed]
+            : [styles.sortButton, { opacity: pressed ? 0.6 : 1 }]}
         >
-          <ArrowsDownUp size={16} color={themeColors.accentTextColor} weight="bold" />
-          <Text style={[styles.sortText, { color: themeColors.accentTextColor }]}>
-            {t(newestFirst ? "settings.notifications.sort_newest" : "settings.notifications.sort_oldest", lang)}
-          </Text>
+          {isIosDrawer ? (
+            <AppGlass variant="control" interactive borderRadius={RADIUS.pill} themeColors={themeColors}
+              style={styles.sortGlass}>
+              {sortLabel}
+            </AppGlass>
+          ) : sortLabel}
         </Pressable>
       </View>
     </>
@@ -628,12 +648,12 @@ export default function NotificationInboxPanel({ backgroundColor, compact = fals
     <View style={[styles.container, { backgroundColor: resolvedBackgroundColor }]}>
       {isIosDrawer ? (
         <>
-          {list}
+          <Reanimated.View style={[styles.list, listMotionStyle]}>{list}</Reanimated.View>
           <View
             pointerEvents="box-none"
             style={[
               styles.iosFloatingHeader,
-              !useIosEdgeFade && { backgroundColor: themeColors.backgroundColor },
+              !showsEdgeFade && { backgroundColor: themeColors.backgroundColor },
             ]}
             onLayout={(event) => {
               const nextHeight = Math.ceil(event.nativeEvent.layout.height);
@@ -642,24 +662,41 @@ export default function NotificationInboxPanel({ backgroundColor, compact = fals
               }
             }}
           >
-            {useIosEdgeFade && (
-              <EdgeGradientScrim
-                edge="top"
-                color={themeColors.backgroundColor}
-                height={headerHeight + HEADER_FADE_EXTENT}
-                intensity="header"
-                blurOpacity={edges?.top}
-              />
-            )}
-            {headerContent}
+            {/* Like the tab screens, the glass controls cut holes in the edge blur instead of blurring under it. */}
+            <GlassHeaderLayout
+              pointerEvents="box-none"
+              enabled={useIosEdgeFade && global?.liquidGlass !== false}
+              backdrop={showsEdgeFade && (
+                // The cutouts are measured from the header, and the blur starts IOS_DRAWER_EDGE_BLEED to its left.
+                <HeaderCutouts.Consumer>
+                  {(holes) => (
+                    <EdgeGradientScrim
+                      edge="top"
+                      color={themeColors.backgroundColor}
+                      height={headerHeight + HEADER_FADE_EXTENT}
+                      headerTop={topPadding}
+                      intensity="header"
+                      blurOpacity={edges?.top}
+                      headerGlass={holes && holes.map((hole) => ({ ...hole, x: hole.x + IOS_DRAWER_EDGE_BLEED }))}
+                      style={styles.iosEdgeBleed}
+                      debug={__DEV__}
+                    />
+                  )}
+                </HeaderCutouts.Consumer>
+              )}
+            >
+              {headerContent}
+            </GlassHeaderLayout>
           </View>
-          {useIosEdgeFade && (
+          {showsEdgeFade && (
             <EdgeGradientScrim
               edge="bottom"
               color={themeColors.backgroundColor}
-              height={Math.max(insets.bottom, 16) + 36}
-              intensity="medium"
-              style={styles.iosBottomFade}
+              height={Math.max(insets.bottom, 16) + 64}
+              intensity="subtle"
+              blurOpacity={edges?.bottom}
+              nativeBlur
+              style={[styles.iosBottomFade, styles.iosEdgeBleed]}
             />
           )}
         </>
@@ -687,6 +724,9 @@ const styles = StyleSheet.create({
   },
   iosBottomFade: {
     zIndex: 10,
+  },
+  iosEdgeBleed: {
+    left: -IOS_DRAWER_EDGE_BLEED,
   },
   topBar: {
     minHeight: 70,
@@ -740,6 +780,19 @@ const styles = StyleSheet.create({
     gap: 6,
     minHeight: 32,
     paddingHorizontal: SPACE.xs,
+  },
+  iosSortButton: {
+    alignSelf: "flex-end",
+  },
+  sortGlass: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    minHeight: 36,
+    paddingHorizontal: 14,
+  },
+  iosGlassPressed: {
+    transform: [{ scale: 0.96 }],
   },
   sortText: {
     ...TYPE.caption,

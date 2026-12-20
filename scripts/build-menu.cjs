@@ -22,7 +22,8 @@ const mainOptions = [
     label: 'iOS для TestFlight · основна база',
     options: versionOptions('build:testflight', 'testflight').map((option) => ({ ...option, publish: true })),
   },
-  { label: 'Зібрати вебзастосунок локально', script: 'build:web' },
+  { label: 'Зібрати вебзастосунок Dev · тестова база й підписка', script: 'build:web:dev' },
+  { label: 'Зібрати вебзастосунок локально · основна база', script: 'build:web' },
   {
     label: `Опублікувати вебзастосунок · ${new URL(WEB_APP_URL).host}`,
     options: versionOptions('deploy:web', 'deploy:web').map((option) => ({ ...option, publish: true })),

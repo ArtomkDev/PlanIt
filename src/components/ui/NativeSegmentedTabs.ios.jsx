@@ -9,7 +9,7 @@ export const isNativeSegmentedTabsAvailable = () => isIOSLiquidGlassRuntimeSuppo
 
 export default function NativeSegmentedTabs({ tabs, activeTab, onTabPress, themeColors, size, style }) {
   const { Host, Picker, Text, modifiers } = loadSwiftUI();
-  const { pickerStyle, tag, controlSize, accessibilityLabel } = modifiers;
+  const { pickerStyle, tag, controlSize, glassEffect, accessibilityLabel } = modifiers;
   const onLayout = useHeaderGlass(Infinity);
   const toolbar = size === "toolbar";
   const selected = tabs.find(tab => tab.id === activeTab);
@@ -18,6 +18,7 @@ export default function NativeSegmentedTabs({ tabs, activeTab, onTabPress, theme
   const [contentHeight, setContentHeight] = useState(0);
 
   // Segments hold text only, so a count follows its label.
+  // The system control turns to glass only while its selection is dragged; a glass capsule under the track keeps it glass at rest, like the tab bar.
   // SwiftUI tracks the drag across segments where the JS responder system cannot see it,
   // so the wrapper keeps the touch from parents such as the notification drawer's swipe.
   return (
@@ -40,7 +41,11 @@ export default function NativeSegmentedTabs({ tabs, activeTab, onTabPress, theme
             const tab = tabs.find(item => String(item.id) === value);
             if (tab) onTabPress(tab.id);
           }}
-          modifiers={[pickerStyle("segmented"), controlSize(toolbar ? "regular" : "large")]}
+          modifiers={[
+            pickerStyle("segmented"),
+            controlSize(toolbar ? "regular" : "large"),
+            glassEffect({ glass: { variant: "regular" }, shape: "capsule" }),
+          ]}
         >
           {tabs.map(tab => (
             <Text

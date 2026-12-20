@@ -9,6 +9,7 @@ import {
   View,
 } from "react-native";
 import Reanimated, { interpolateColor, useAnimatedStyle } from "react-native-reanimated";
+import tinycolor from "tinycolor2";
 import { ArrowCounterClockwise, Bell, CaretDown, CaretLeft, CaretRight, Plus } from "phosphor-react-native";
 import { useNavigation } from "@react-navigation/native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -39,6 +40,8 @@ const SCHEDULE_ICON_SIZE = 24;
 const SCHEDULE_ICON_GAP = 8;
 const SCHEDULE_BUTTON_HORIZONTAL_PADDING = 10;
 const SCHEDULE_BUTTON_BORDER_WIDTH = 1;
+const SCHEDULE_GLASS_TINT_ALPHA = 0.3;
+const SCHEDULE_SOLID_TINT_PERCENT = 16;
 const DATE_ACTION_BUTTON_SIZE = 38;
 const IOS_DATE_ACTION_BUTTON_SIZE = 40;
 const DATE_ACTION_GAP = 4;
@@ -408,6 +411,10 @@ export default function Header({
                 variant="control"
                 interactive
                 borderRadius={20}
+                tintColor={scheduleColorWithAlpha(scheduleColor, SCHEDULE_GLASS_TINT_ALPHA)}
+                solidColor={tinycolor
+                  .mix(themeColors.backgroundColor2, scheduleColor, SCHEDULE_SOLID_TINT_PERCENT)
+                  .toHexString()}
                 themeColors={themeColors}
                 mode={mode}
                 style={isScheduleCompact ? styles.iosCompactScheduleGlass : styles.iosScheduleGlass}
@@ -416,8 +423,7 @@ export default function Header({
                   icon={schedule?.icon}
                   name={scheduleName}
                   size={isScheduleCompact ? 28 : SCHEDULE_ICON_SIZE}
-                  iconSize={isScheduleCompact ? 18 : 15}
-                  backgroundColor={scheduleColorWithAlpha(scheduleColor, 0.16)}
+                  iconSize={isScheduleCompact ? 20 : 15}
                   color={scheduleColor}
                   style={!isScheduleCompact ? styles.scheduleIcon : undefined}
                 />

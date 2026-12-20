@@ -56,13 +56,11 @@ const SCRIM_CURVES = Object.freeze({
 // How far a header's fade reaches past the header itself. Every header and sheet uses the same reach.
 export const HEADER_FADE_EXTENT = 48;
 const BLUR_FADE = 32;
-// Mask luminance from the innermost row's midpoint to the screen edge.
+// Mask luminance across the full height of the floating controls.
 const NAVIGATION_BLUR_RAMP = ["#000000", "#4D4D4D", "#BABABA", "#E6E6E6", "#F5F5F5"];
-// Maximum blur radius at the screen edge.
+// Maximum radius from the outer edge of the controls to the screen edge.
 const EDGE_BLUR_RADIUS = 20;
-// Extend the fade toward the content without moving any glass cutout.
-const GLASS_BLUR_EXTENSION = 10;
-// Older clients finish the first of four fades at 25%. Overlap two single-layer
+// Older clients finish the first of four fades at 25%. Overlap single-layer
 // fades instead, keeping the same combined variance at the screen edge.
 const LEGACY_SOFT_RADIUS = EDGE_BLUR_RADIUS / 2;
 const LEGACY_OUTER_RADIUS = Math.sqrt(EDGE_BLUR_RADIUS ** 2 - LEGACY_SOFT_RADIUS ** 2);
@@ -92,11 +90,6 @@ function roundedRect(x, y, width, height, radius) {
     V${y + r} ${arc} ${x + r} ${y} Z`;
 }
 
-function getHeaderMask(holes, barHeight, midpoint) {
-  const lastRow = holes.reduce((bottom, hole) => Math.max(bottom, hole.y + hole.height / 2), 0);
-  return { holes, start: Math.min(barHeight, lastRow || midpoint || barHeight) };
-}
-
 function insetLegacyHole({ x, y, width, height, radius }) {
   const inset = Math.min(GLASS_RIM_INSET, width / 2, height / 2);
   return {
@@ -110,13 +103,13 @@ function getNavigationMask(width, height, navigation) {
   const { settings, bottomInset, showTabs = true, composer } = navigation;
   const holes = [];
   let top = height;
-  let start = height;
+  let bottom = 0;
   const cut = (x, fromBottom, w, h, radius = h / 2) => {
     if (w <= 0 || h <= 0) return;
     const y = height - fromBottom - h;
     holes.push({ x, y, width: w, height: h, radius: Math.min(radius, w / 2, h / 2) });
     top = Math.min(top, y);
-    start = Math.min(start, y + h / 2);
+    bottom = Math.max(bottom, y + h);
   };
   if (showTabs && usesFloatingBottomNavigation(settings?.navigationStyle)) {
     const native = usesNativeTabBar(settings);
@@ -135,7 +128,7 @@ function getNavigationMask(width, height, navigation) {
   if (!holes.length) return null;
   return {
     top,
-    start,
+    bottom,
     holes,
     cutouts: holes.map(hole => roundedRect(hole.x, hole.y, hole.width, hole.height, hole.radius)).join(" "),
   };
@@ -176,35 +169,59 @@ function loadEdgeBlur() {
     nativeBlur = module ? {
       View: requireNativeView("PlanItEdgeBlur"),
       supportsBlurStartY: module.supportsBlurStartY,
+      supportsBlurEndY: module.supportsBlurEndY,
       supportsGlassInset: module.supportsGlassInset,
     } : null;
   }
   return nativeBlur;
 }
 
-function NativeEdgeBlur({ native, edge, height, mask, startY, glassHeader }) {
-  const { View: Blur, supportsBlurStartY, supportsGlassInset } = native;
+// Before blurEndY, the gradient continues past the bar. Each Gaussian pass leaves
+// (1 - t²) of the sharp image. Aim for 1% at the bar edge within the native limit.
+function legacyLayerCount(startY, endY, screenEdge) {
+  if (startY === screenEdge) return 3;
+  const t = (endY - startY) / (screenEdge - startY);
+  let layers = 3;
+  while (layers < 8 && (1 - t * t) ** layers > 0.01) layers++;
+  return layers;
+}
+
+function NativeEdgeBlur({ native, edge, height, mask, startY, endY, glassHeader, debug }) {
+  const { View: Blur, supportsBlurStartY, supportsBlurEndY, supportsGlassInset } = native;
   const manual = mask && !supportsGlassInset;
   const holes = manual ? mask.holes.map(insetLegacyHole) : mask?.holes ?? [];
+  const screenEdge = edge === "top" ? 0 : height;
   const position = y => supportsBlurStartY
     ? { blurStartY: y, style: StyleSheet.absoluteFill }
     : { start: y, style: styles.legacyBlur };
 
   if (manual) {
-    const endY = edge === "top" ? 0 : height;
-    // With a half-radius first pass, this keeps the combined radius within 7% of a linear ramp.
-    const outerStart = startY + (endY - startY) * 0.375;
-    const shared = { pointerEvents: "none", edge, holes, detectGlass: false, layers: 1 };
+    // Older clients divide the distance to the screen edge into equal bands.
+    // Place the first opaque band at the header midpoint, after the soft fade.
+    const headerRamp = edge === "top" && endY > 0 && endY < startY;
+    const layers = headerRamp ? Math.min(8, Math.ceil(startY / (startY - endY))) : 1;
+    const outerStart = headerRamp
+      ? Math.min(startY, endY * layers / (layers - 1))
+      : startY + (screenEdge - startY) * 0.375;
+    // The earliest contour builds expose no capability flags. Splitting the soft
+    // pass also preserves the combined radius on the older bitmap filter.
+    const passes = edge === "bottom" && endY !== screenEdge ? 3 : 1;
+    const softRadius = LEGACY_SOFT_RADIUS / Math.sqrt(passes);
+    const shared = { pointerEvents: "none", edge, holes, detectGlass: false };
     return (
       <>
-        <Blur {...shared} radius={LEGACY_SOFT_RADIUS} {...position(startY)} />
-        <Blur {...shared} radius={LEGACY_OUTER_RADIUS} {...position(outerStart)} />
+        {Array.from({ length: passes }, (_, index) => (
+          <Blur key={index} {...shared} layers={1} radius={softRadius} {...position(startY)} />
+        ))}
+        <Blur {...shared} layers={layers} radius={LEGACY_OUTER_RADIUS} {...position(outerStart)} />
       </>
     );
   }
   return (
-    <Blur pointerEvents="none" edge={edge} radius={EDGE_BLUR_RADIUS} holes={holes}
+    <Blur pointerEvents="none" edge={edge} radius={EDGE_BLUR_RADIUS} holes={holes} debug={debug}
       detectGlass={!glassHeader} {...position(startY)}
+      {...(supportsBlurEndY && { blurEndY: endY })}
+      {...(supportsGlassInset && !supportsBlurEndY && { layers: legacyLayerCount(startY, endY, screenEdge) })}
       {...(supportsGlassInset && { glassInset: mask ? GLASS_RIM_INSET : 0 })} />
   );
 }
@@ -218,8 +235,8 @@ function NavigationBlurMask({ ui, height, mask }) {
       <Rectangle modifiers={[foregroundStyle({
         type: "linearGradient",
         colors: NAVIGATION_BLUR_RAMP,
-        startPoint: { x: 0.5, y: mask.start / height },
-        endPoint: { x: 0.5, y: 1 },
+        startPoint: { x: 0.5, y: Math.max(0, mask.top) / height },
+        endPoint: { x: 0.5, y: mask.bottom / height },
       })]} />
       {mask.holes.map(hole => (
         <RoundedRectangle key={`${hole.x}:${hole.y}`} cornerRadius={hole.radius} modifiers={[
@@ -232,13 +249,15 @@ function NavigationBlurMask({ ui, height, mask }) {
   );
 }
 
-const EdgeBlur = React.memo(function EdgeBlur({ edge, color, height, mask, overPhoto }) {
+const EdgeBlur = React.memo(function EdgeBlur({ edge, color, height, mask, overPhoto, headerMidpoint, barHeight }) {
   const ui = loadSwiftUI();
   if (!ui?.Mask?.Content) return null;
   const { Host, Mask, Rectangle, modifiers: { foregroundStyle, overlay } } = ui;
   if (mask && !(ui.ZStack && ui.RoundedRectangle && ui.modifiers.luminanceToAlpha)) return null;
   const top = edge === "top";
-  const fade = Math.min(1, BLUR_FADE / height);
+  const fade = Math.min(height, BLUR_FADE);
+  const fullY = headerMidpoint ?? (top ? height - fade : fade);
+  const clearY = headerMidpoint != null ? barHeight : (top ? height : 0);
   const background = tinycolor(color);
   const material = [foregroundStyle({ type: "material", material: "ultraThin" })];
   if (background.isDark() && !overPhoto) {
@@ -257,8 +276,8 @@ const EdgeBlur = React.memo(function EdgeBlur({ edge, color, height, mask, overP
             <Rectangle modifiers={[foregroundStyle({
               type: "linearGradient",
               colors: ["#FFFFFFFF", "#FFFFFFF5", "#FFFFFFB8", "#FFFFFF47", "#FFFFFF0A", "#FFFFFF00"],
-              startPoint: { x: 0.5, y: top ? 1 - fade : fade },
-              endPoint: { x: 0.5, y: top ? 1 : 0 },
+              startPoint: { x: 0.5, y: fullY / height },
+              endPoint: { x: 0.5, y: clearY / height },
             })]} />
           )}
         </Mask.Content>
@@ -275,7 +294,10 @@ export default function EdgeGradientScrim({
   blurOpacity,
   navigation,
   headerGlass,
-  headerMidpoint,
+  headerTop,
+  // An edge without a glass bar, such as the bottom of a drawer, blurs like the bars do instead of with the material.
+  nativeBlur = false,
+  debug = false,
   barHeight = intensity === "header" ? height - HEADER_FADE_EXTENT : height - 18,
   iosOnly = true,
   style,
@@ -312,12 +334,16 @@ export default function EdgeGradientScrim({
   const liquid = soften && isIOSLiquidGlassRuntimeSupported();
   const glassHeader = liquid && header && Array.isArray(holes);
   const glassTabs = liquid && navigation && usesNativeTabBar(navigation.settings);
-  const native = blurs && liquid && (glassTabs || (header && holes !== null)) ? loadEdgeBlur() : null;
+  const plainNative = nativeBlur && liquid && !header && !navigation;
+  const native = blurs && liquid && (glassTabs || (header && holes !== null) || plainNative) ? loadEdgeBlur() : null;
   // System materials tint the backdrop. Leave the glass alone when the filter or scroll data is missing.
   if ((glassHeader || glassTabs) && !native) return null;
-  const mask = glassHeader ? getHeaderMask(holes, barHeight, headerMidpoint) : navigationMask;
-  const startY = glassHeader ? Math.min(barHeight, mask.start + GLASS_BLUR_EXTENSION)
-    : glassTabs && mask ? Math.max(0, mask.start - GLASS_BLUR_EXTENSION) : barHeight;
+  const mask = glassHeader ? { holes } : navigationMask;
+  // Exclude the status bar and the extra fade below the controls from the midpoint.
+  const headerMidpoint = header && headerTop != null && headerTop < barHeight
+    ? (headerTop + barHeight) / 2 : undefined;
+  const startY = header ? barHeight : edge === "top" ? blurHeight : Math.max(0, navigationMask?.top ?? 0);
+  const endY = edge === "top" ? headerMidpoint ?? 0 : navigationMask?.bottom ?? blurHeight;
 
   return (
     <View
@@ -338,13 +364,13 @@ export default function EdgeGradientScrim({
           { height: blurHeight, opacity: blurOpacity }]}>
           {native ? (
             <NativeEdgeBlur native={native} edge={edge} height={blurHeight} mask={mask}
-              startY={startY} glassHeader={glassHeader} />
+              startY={startY} endY={endY} glassHeader={glassHeader} debug={debug} />
           ) : (
             <>
               {navigationMask && paint && <NavigationBackdrop color={color} width={width} height={height}
                 top={navigationMask.top} cutouts={navigationMask.cutouts} />}
               <EdgeBlur edge={edge} color={color} height={blurHeight} mask={mask}
-                overPhoto={overPhoto} />
+                overPhoto={overPhoto} headerMidpoint={headerMidpoint} barHeight={barHeight} />
             </>
           )}
         </Animated.View>

@@ -1,0 +1,125 @@
+import React, { useEffect, useState } from 'react';
+import { Animated, AppState, Modal, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { useIsFocused } from '@react-navigation/native';
+import AppButton from '../../../../components/ui/AppButton';
+import { DialogScrim, getDialogMotionStyle } from '../../../../components/ui/DialogCard';
+import { DURATION, EXIT_DURATION } from '../../../../config/motion';
+import { SPACE, SURFACE, TYPE } from '../../../../config/uiTokens';
+import { useIsAppDialogVisible } from '../../../../context/AppDialogContext';
+import useAppTheme from '../../../../hooks/useAppTheme';
+import usePresence from '../../../../hooks/usePresence';
+import useReducedMotionPreference from '../../../../hooks/useReducedMotionPreference';
+import { requestPremiumAccess } from '../../../../services/accountAccessService';
+import { getLocale, t } from '../../../../utils/i18n';
+import OrbitCatch from './OrbitCatch';
+
+function useWelcomeReceipt(uid, id, ready) {
+  const [receipt, setReceipt] = useState(null);
+  const [active, setActive] = useState(AppState.currentState === 'active');
+  const focused = useIsFocused();
+  const dialogVisible = useIsAppDialogVisible();
+  const available = ready && active && focused && !dialogVisible;
+
+  useEffect(() => {
+    const listener = AppState.addEventListener('change', state => setActive(state === 'active'));
+    return () => listener.remove();
+  }, []);
+
+  useEffect(() => {
+    if (!available || receipt) return;
+    let cancelled = false;
+    let timer;
+    async function reserve() {
+      try {
+        const result = await requestPremiumAccess(uid, 'reserveOrbitWelcome', id);
+        if (cancelled) return;
+        if (result.receipt) setReceipt(result.receipt);
+        else if (result.retryAfterMs) timer = setTimeout(reserve, result.retryAfterMs + 250);
+      } catch (error) {
+        if (!cancelled && error.message !== 'account_changed' && ![401, 403].includes(error.status)) {
+          timer = setTimeout(reserve, 30000);
+        }
+      }
+    }
+    reserve();
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [uid, id, available, receipt]);
+  return { receipt, active: active && focused };
+}
+
+function accessSummary(account, lang) {
+  const end = account.premiumUntil;
+  if (end === 'lifetime') return t('premium.lifetime', lang);
+  const date = new Date(end).toLocaleDateString(getLocale(lang), { year: 'numeric', month: 'long', day: 'numeric' });
+  if (account.subscriptionUntil === end) {
+    if (account.subscriptionStore === 'planit_dev') {
+      return t(account.renewing ? 'premium.dev_renewing' : 'premium.dev_until', lang, { date });
+    }
+    return t(account.renewing ? 'premium.renews' : 'premium.subscription_until', lang, { date });
+  }
+  return t(account.trialUntil === end ? 'premium.trial_until' : 'premium.until', lang, { date });
+}
+
+export default function OrbitWelcome({ uid, account, lang, ready }) {
+  const { colors } = useAppTheme();
+  const { width } = useWindowDimensions();
+  const reduced = useReducedMotionPreference();
+  const { receipt, active } = useWelcomeReceipt(uid, account.orbitWelcomeId, ready);
+  const [presented, setPresented] = useState(false);
+  const [dismissed, setDismissed] = useState(false);
+  const { mounted, progress } = usePresence(!!receipt && !dismissed, {
+    enterDuration: DURATION.page, exitDuration: EXIT_DURATION.slow, reduceMotion: reduced,
+  });
+
+  // A reservation alone isn't proof that the OS actually presented the modal.
+  useEffect(() => {
+    if (!presented) return;
+    let cancelled = false;
+    let timer;
+    async function confirm(attempt) {
+      try {
+        await requestPremiumAccess(uid, 'confirmOrbitWelcome', receipt);
+      } catch (error) {
+        if (!cancelled && attempt < 3 && error.message !== 'account_changed') {
+          timer = setTimeout(() => confirm(attempt + 1), 3000 * attempt);
+        }
+      }
+    }
+    confirm(1);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [presented, uid, receipt]);
+
+  if (!mounted) return null;
+  const dismiss = () => setDismissed(true);
+  const title = t('premium.activated', lang);
+  return <Modal transparent visible animationType="none" onShow={() => setPresented(true)} onRequestClose={dismiss}
+    statusBarTranslucent navigationBarTranslucent>
+    <View style={styles.root}>
+      <DialogScrim progress={progress} color={colors.scrimColor} onPress={dismiss} />
+      <Animated.View style={[styles.frame, getDialogMotionStyle(progress, reduced)]}>
+        <OrbitCatch started={presented && !dismissed} active={active} reduced={reduced} lang={lang} title={title}>
+          <ScrollView bounces={false} style={styles.scroll}>
+            <View style={styles.copy}>
+              <Text style={[styles.title, width < 360 && styles.smallTitle]} accessibilityRole="header">{title}</Text>
+              <Text style={styles.detail}>{accessSummary(account, lang)}</Text>
+            </View>
+          </ScrollView>
+          <View style={styles.footer}>
+            <AppButton fullWidth size="lg" color="#8DEBD3" label={t('common.done', lang)} themeColors={colors} onPress={dismiss} />
+          </View>
+        </OrbitCatch>
+      </Animated.View>
+    </View>
+  </Modal>;
+}
+
+const styles = StyleSheet.create({
+  root: { flex: 1, justifyContent: 'center', alignItems: 'center', paddingVertical: SPACE.md, paddingHorizontal: SPACE.xl },
+  frame: { width: '100%', maxWidth: SURFACE.dialogWidth.sm, maxHeight: '90%' },
+  scroll: { flexGrow: 0, flexShrink: 1 },
+  copy: { paddingHorizontal: SPACE.xl, paddingTop: SPACE.sm, gap: SPACE.sm },
+  title: { ...TYPE.display, color: '#FFFFFF', textAlign: 'center' },
+  smallTitle: { fontSize: 22, lineHeight: 28 },
+  detail: { ...TYPE.body, color: '#DEDCF6', textAlign: 'center' },
+  footer: { paddingHorizontal: SPACE.xl, paddingVertical: SPACE.lg },
+});

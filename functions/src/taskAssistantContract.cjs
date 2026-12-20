@@ -6,6 +6,11 @@ const isSubjectChange = item => item?.operation === 'renameClass' || item?.opera
 const CLASS_SCOPES = ['once', 'regular'];
 const MAX_SUBJECTS = 40;
 const MAX_SUBJECT_LENGTH = 80;
+function validStyleMix(mix) {
+  if (!mix || ![mix.color, mix.gradient, mix.picture, mix.icons].every(value => Number.isInteger(value) && value >= 0 && value <= 100)) return false;
+  const backgrounds = mix.color + mix.gradient + mix.picture;
+  return backgrounds <= 100 && backgrounds + mix.icons > 0;
+}
 // The model picks a class picture by these descriptions. Keep the ids in step with src/config/classPictures.js.
 const CLASS_PICTURE_HINTS = Object.freeze({
   hideAndSeek: 'black cat with big yellow-green eyes peeking out of a violet night with sparkles; playful, mysterious',
@@ -105,6 +110,7 @@ function parseDemoLines(text) {
 }
 
 module.exports = {
+  validStyleMix,
   CLASS_TIME, CLASS_SCOPES, CLASS_PICTURE_HINTS, MAX_SUBJECTS, MAX_SUBJECT_LENGTH, isClassChange, isSubjectChange, TASK_ASSISTANT_CONSENT, MAX_COMMAND_LENGTH, MAX_TASKS, MAX_TASK_LENGTH, COMMAND_LIMITS, containsContact, parseDemoLines, parseDemoOperation,
   MAX_ASSISTANT_FILES, MAX_FILE_NAME, MAX_FILE_EXCERPT, MAX_FILE_SUMMARY, FILE_KINDS, SCHEDULE_FILE_KINDS, isFileChange, redactContacts,
 };

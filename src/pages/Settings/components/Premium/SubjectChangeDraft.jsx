@@ -44,9 +44,9 @@ export function RenameClassDraft({ row, schedule, lang, themeColors, update, rem
 }
 
 function StylePreview({ style, themeColors }) {
-  const picture = getClassPicture(style.applied, true);
+  const picture = getClassPicture(style.picture, true);
   const Icon = getIconComponent(style.icon) || classIcon();
-  const color = style.gradient.colors[0].color;
+  const color = style.color;
   const content = <>
     {picture && <ClassPictureBackground picture={picture} />}
     <Icon size={20} weight="regular" color={picture ? '#FFFFFF' : getTextOnAccent(color)} />
@@ -57,27 +57,26 @@ function StylePreview({ style, themeColors }) {
 
 export function StyleClassesDraft({ row, schedule, lang, themeColors, update, remove }) {
   const copy = (key, params) => t('task_assistant.' + key, lang, params);
-  const toggle = (index, enabled) => update({ styles: row.styles.map((style, position) => {
-    const { subject, gradient, name, applied, ...draft } = style;
-    return { ...draft, subject: name, ...(position === index && { enabled }) };
-  }) });
+  const toggle = (input, enabled) => update({ styles: row.inputs.map(item => item === input ? { ...item, enabled } : item) });
   return <>
     <Header title={copy('style_classes')} themeColors={themeColors} remove={remove} />
     {row.styles.map((style, index) => {
       const before = classAppearance(style.subject, schedule);
-      const picture = style.applied && t('schedule.lesson_editor.pictures.' + style.applied, lang);
+      const { preview } = style;
+      const label = !preview ? copy('style_missing_class') : preview.background === 'keep' ? copy('style_icons')
+        : preview.picture ? t('schedule.lesson_editor.pictures.' + preview.picture, lang) : copy('style_' + preview.background);
       return <View key={style.name + index} style={styles.style}>
         {style.subject && <AssistantClassIcon appearance={before} themeColors={themeColors} />}
         {style.subject && <Text accessible={false} style={{ color: themeColors.textColor2 }}>→</Text>}
-        <StylePreview style={style} themeColors={themeColors} />
+        {preview && <StylePreview style={preview} themeColors={themeColors} />}
         <View style={styles.grow}>
           <Text style={[TYPE.body, { color: themeColors.textColor }]}>{style.name}</Text>
           <Text style={[TYPE.caption, { color: themeColors.textColor2 }]}>
-            {style.subject ? picture || copy('style_gradient') : copy('style_missing_class')}
+            {label}
           </Text>
         </View>
         {style.subject && <AppSwitch value={style.enabled !== false} themeColors={themeColors}
-          accessibilityLabel={style.name} onValueChange={enabled => toggle(index, enabled)} />}
+          accessibilityLabel={style.name} onValueChange={enabled => toggle(style.input, enabled)} />}
       </View>;
     })}
     {row.hint && <Text accessibilityLiveRegion="polite" style={[TYPE.body, { color: themeColors.dangerColor }]}>

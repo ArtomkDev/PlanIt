@@ -7,6 +7,7 @@ public final class PlanItEdgeBlurModule: Module {
     Name("PlanItEdgeBlur")
     Constant("supportsContourMask") { true }
     Constant("supportsBlurStartY") { true }
+    Constant("supportsBlurEndY") { true }
     Constant("supportsGlassInset") { true }
 
     View(EdgeBlurView.self) {
@@ -18,6 +19,9 @@ public final class PlanItEdgeBlurModule: Module {
       }
       Prop("blurStartY") { (view: EdgeBlurView, start: Double) in
         view.start = CGFloat(start)
+      }
+      Prop("blurEndY") { (view: EdgeBlurView, end: Double) in
+        view.end = CGFloat(end)
       }
       Prop("glassInset") { (view: EdgeBlurView, inset: Double) in
         view.glassInset = CGFloat(max(inset, 0))
@@ -67,6 +71,7 @@ private struct Hole: Equatable {
 private struct Geometry: Equatable {
   var size: CGSize
   var start: CGFloat
+  var end: CGFloat
   var estimated: [Hole]
   var detected: [Hole]
   var layers: Int
@@ -99,6 +104,7 @@ private final class EdgeBlurView: ExpoView {
   var fromTop = false
   var radius: CGFloat = 20
   var start: CGFloat = 0
+  var end: CGFloat?
   var holes: [Hole] = []
   var glassInset: CGFloat = 0
   var layerCount = 3
@@ -168,7 +174,16 @@ private final class EdgeBlurView: ExpoView {
         estimated.append(hole)
       }
     }
-    let geometry = Geometry(size: bounds.size, start: detectGlass ? blurStart(estimated + detected) : start, estimated: estimated,
+    var rampStart = start
+    var rampEnd = end ?? (fromTop ? 0 : bounds.height)
+    // Only matched tab controls can refine the bar edges. Header bounds include plain titles too.
+    if !fromTop && !detected.isEmpty {
+      let controls = estimated + detected
+      rampStart = controls.map { $0.rect.minY }.min() ?? start
+      rampEnd = controls.map { $0.rect.maxY }.max() ?? rampEnd
+    }
+    let geometry = Geometry(size: bounds.size, start: min(max(rampStart, 0), bounds.height),
+      end: min(max(rampEnd, 0), bounds.height), estimated: estimated,
       detected: detected, layers: layerCount, radius: radius, fromTop: fromTop, debug: debug)
     guard geometry != applied else { return }
     applied = geometry
@@ -177,19 +192,6 @@ private final class EdgeBlurView: ExpoView {
     layoutBands(geometry)
     drawOutlines(geometry)
     CATransaction.commit()
-  }
-
-  private func blurStart(_ cutouts: [Hole]) -> CGFloat {
-    let limit = min(max(start, 0), bounds.height)
-    let rows = cutouts.map { $0.rect.midY }
-    if fromTop {
-      // At the top the blur starts at the middle of the lowest glass row inside the header.
-      return rows.filter { $0 > 0 && $0 <= limit }.max() ?? limit
-    }
-    // Keep the requested offset from the topmost row when UIKit refines its frame.
-    guard let expected = holes.map({ $0.rect.midY }).min(),
-          let actual = rows.filter({ $0 >= 0 && $0 < bounds.height }).min() else { return limit }
-    return min(max(limit + (actual - expected), 0), bounds.height)
   }
 
   private func layoutBands(_ geometry: Geometry) {
@@ -208,9 +210,10 @@ private final class EdgeBlurView: ExpoView {
     (geometry.estimated + geometry.detected).forEach { cutouts.addPath($0.path(inset: glassInset)) }
     guard count > 0 else { return }
     let frame = CGRect(x: 0, y: geometry.fromTop ? 0 : geometry.start, width: size.width, height: extent)
+    let endFraction = (geometry.end - frame.minY) / extent
     for (index, band) in bands.enumerated() {
       let bandRadius = geometry.radius * sqrt(CGFloat(2 * index + 1)) / CGFloat(count)
-      band.update(frame: frame, fromTop: geometry.fromTop, cutouts: cutouts, radius: bandRadius)
+      band.update(frame: frame, fromTop: geometry.fromTop, endFraction: endFraction, cutouts: cutouts, radius: bandRadius)
     }
   }
 
@@ -296,7 +299,7 @@ private final class BlurBand: UIVisualEffectView {
     return nil
   }
 
-  func update(frame: CGRect, fromTop: Bool, cutouts: CGPath, radius: CGFloat) {
+  func update(frame: CGRect, fromTop: Bool, endFraction: CGFloat, cutouts: CGPath, radius: CGFloat) {
     self.frame = frame
     self.radius = radius
     let bounds = CGRect(origin: .zero, size: frame.size)
@@ -310,7 +313,8 @@ private final class BlurBand: UIVisualEffectView {
     ramp.frame = bounds
     ramp.colors = Self.rampColors
     ramp.startPoint = CGPoint(x: 0.5, y: fromTop ? 1 : 0)
-    ramp.endPoint = CGPoint(x: 0.5, y: fromTop ? 0 : 1)
+    // The last stop stays opaque through the safe area, still clipped by the same glass mask.
+    ramp.endPoint = CGPoint(x: 0.5, y: endFraction)
     ramp.mask = visible
     // A visual effect view is masked through `mask`; UIKit passes it on to the backdrop.
     let mask = UIView(frame: bounds)

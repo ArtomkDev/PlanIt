@@ -22,10 +22,11 @@ function createRequest(messages, today, mode, scheduleIds, appLanguage, subjects
 // Files travel with the message they were attached to.
 const withMessage = (files, message) => files?.map(file => ({ ...file, message }));
 
-export function enqueueMessage(queue, text, mode, scheduleIds, appLanguage, subjects, attached) {
+export function enqueueMessage(queue, text, mode, scheduleIds, appLanguage, subjects, attached, chatId) {
   const today = formatLocalDateKey();
   const last = queue.at(-1);
-  if (last && !last.attempts && last.today === today && last.mode === mode && last.appLanguage === appLanguage
+  if (last && (last.chatId ?? 'legacy') === (chatId ?? 'legacy') && !last.attempts
+    && last.today === today && last.mode === mode && last.appLanguage === appLanguage
     && JSON.stringify(last.scheduleIds) === JSON.stringify(scheduleIds)) {
     const messages = [...last.messages, text];
     const combined = messages.join('\n');
@@ -35,19 +36,43 @@ export function enqueueMessage(queue, text, mode, scheduleIds, appLanguage, subj
       return [...queue.slice(0, -1), { ...last, messages, ...(subjects?.length && { subjects }), ...(files.length && { files }) }];
     }
   }
-  return [...queue, createRequest([text], today, mode, scheduleIds, appLanguage, subjects, withMessage(attached, 0))];
+  return [...queue, { ...createRequest([text], today, mode, scheduleIds, appLanguage, subjects, withMessage(attached, 0)), chatId }];
 }
 
 const turnFor = ({ id, messages, scheduleIds, files }) => ({ id, messages, scheduleIds, ...(files && { files: fileTurn(files) }) });
 
 export function sendAssistantMessage(session, text, mode, scheduleIds, appLanguage, repeat, subjects, files) {
   const queue = repeat
-    ? [...session.queue, createRequest([text], formatLocalDateKey(), mode, scheduleIds, appLanguage, subjects)]
-    : enqueueMessage(session.queue, text, mode, scheduleIds, appLanguage, subjects, files);
+    ? [...session.queue, { ...createRequest([text], formatLocalDateKey(), mode, scheduleIds, appLanguage, subjects), chatId: session.chatId }]
+    : enqueueMessage(session.queue, text, mode, scheduleIds, appLanguage, subjects, files, session.chatId);
   const turn = turnFor(queue.at(-1));
   const turns = queue.length > session.queue.length ? [...session.turns, turn]
     : session.turns.map(entry => entry.id === turn.id ? turn : entry);
-  return { queue, turns };
+  return { queue, turns, updatedAt: Date.now() };
+}
+
+// Delivery can finish after the user has moved to another chat.
+function updateRequestChat(session, item, transform) {
+  const id = item.chatId ?? 'legacy';
+  if (id === session.chatId) return transform(session);
+  const chat = session.chats.find(entry => entry.chatId === id);
+  const { queue, ...changes } = transform({ ...chat, queue: session.queue, aliases: session.aliases });
+  return { queue, chats: session.chats.map(entry => entry === chat ? { ...chat, ...changes } : entry) };
+}
+
+export function reopenAssistantReply(session, turn) {
+  const id = randomUUID();
+  // Style suggestions are seeded by the draft ID. Created tasks and classes need fresh IDs.
+  const drafts = turn.reply.map(draft => draft.operation === 'styleClasses' ? draft : { ...draft, id: randomUUID() });
+  const copy = { id, messages: turn.messages, scheduleIds: turn.scheduleIds, sourceId: turn.sourceId || turn.id,
+    reply: turn.reply, files: turn.files };
+  const messages = turn.messages.filter(Boolean);
+  const { requestId, prompts, files, reviews } = session;
+  return {
+    requestId: id, prompts: messages.length ? messages : [turn.files[0].name], files: null, drafts,
+    reviews: session.drafts ? [{ requestId, prompts, files, drafts: session.drafts }, ...reviews] : reviews,
+    turns: [...session.turns, copy], updatedAt: Date.now(),
+  };
 }
 
 // Files a request or review no longer holds leave the device cache; saved files stay in the file library.
@@ -82,7 +107,7 @@ export function moveAssistantDraft(item, schedule, aliases, lang) {
   if (isSubjectChange(item)) {
     const { operation, target, text, styles } = item;
     const input = operation === 'renameClass' ? { operation, target, text: item.newName ?? text }
-      : { operation, text, styles: styles.map(({ name, subject, icon, tone, picture }) => ({ subject: name ?? subject, icon, tone, picture })) };
+      : { operation, text, mix: item.mix, styles: styles.map(({ name, subject, icon, tone, picture }) => ({ subject: name ?? subject, icon, tone, picture })) };
     return { ...assignAssistantDraft(input, schedule, aliases, lang), id: item.id, scheduleIds: item.scheduleIds };
   }
   const { operation, text, date, dateIsDefault, target, start, end, previousStart, room, fromDate } = item;
@@ -146,8 +171,12 @@ function complete(session, item, result, schedule, lang, schedules) {
       return { ...draft, scheduleIds: ids, scheduleId: selected?.draft.scheduleId ?? null, ...(elsewhere.length && { elsewhere }) };
     }),
   };
+  // A finished review releases its attachment cache. Keep only changes that work without the originals.
+  const reply = review.drafts.filter(draft => draft.operation !== 'attachToClass')
+    .map(draft => draft.files ? { ...draft, files: undefined } : draft);
   return {
     queue: session.queue.filter(entry => entry.id !== item.id),
+    turns: session.turns.map(turn => turn.id === item.id && reply.length ? { ...turn, reply } : turn),
     ...(session.drafts ? { reviews: [...session.reviews, review] } : review),
   };
 }
@@ -155,8 +184,10 @@ function complete(session, item, result, schedule, lang, schedules) {
 function failure(session, item, error) {
   const { queue, turns } = session;
   if (item.messages.length > 1 && ['incomplete', 'rejected', 'empty', 'demo_limit'].includes(error.message)) {
-    const parts = item.messages.map((text, index) => createRequest([text], item.today, item.mode, item.scheduleIds,
-      item.appLanguage, item.subjects, withMessage(item.files?.filter(file => file.message === index), 0)));
+    const parts = item.messages.map((text, index) => ({
+      ...createRequest([text], item.today, item.mode, item.scheduleIds, item.appLanguage, item.subjects,
+        withMessage(item.files?.filter(file => file.message === index), 0)), chatId: item.chatId,
+    }));
     return {
       queue: queue.flatMap(entry => entry.id === item.id ? parts : entry),
       turns: turns.flatMap(turn => turn.id === item.id ? parts.map(turnFor) : turn),
@@ -182,11 +213,12 @@ async function deliver(store, uid, schedule, lang, item, controller, schedules) 
     });
     if (controller.signal.aborted) return;
     store.update({ quota: result.quota });
-    await store.change(session => complete(session, item, result, schedule, item.appLanguage || lang, schedules));
+    await store.change(session => updateRequestChat(session, item,
+      chat => complete(chat, item, result, schedule, item.appLanguage || lang, schedules)));
   } catch (error) {
     if (controller.signal.aborted && !timedOut) return;
     if (error.quota) store.update({ quota: error.quota });
-    await store.change(session => failure(session, item, error));
+    await store.change(session => updateRequestChat(session, item, chat => failure(chat, item, error)));
     if (item.messages.length === 1 && error.message === 'empty') releaseAssistantFiles(item.files);
   } finally {
     clearTimeout(timer);

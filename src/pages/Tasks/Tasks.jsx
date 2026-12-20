@@ -1949,6 +1949,7 @@ export default function Tasks({ route, navigation }) {
           edge="top"
           color={themeColors.backgroundColor}
           height={phoneHeaderHeight + HEADER_FADE_EXTENT}
+          headerTop={headerTopInset}
           intensity="header"
           blurOpacity={edges?.top}
         />

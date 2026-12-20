@@ -33,6 +33,13 @@ if (process.env.NODE_ENV === 'development' && firebaseProjectId === FIREBASE_PRO
     + 'Create .env.development from .env.example.',
   );
 }
+if (activeBuildPlatform === 'web' && process.env.NODE_ENV === 'development') {
+  const dev = FIREBASE_DEVELOPMENT_PROJECT_ID;
+  if (firebaseProjectId !== dev || process.env.EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN !== dev + '.firebaseapp.com'
+    || process.env.EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET !== dev + '.firebasestorage.app') {
+    throw new Error('Use the development Firebase project, Auth domain and Storage bucket in .env.development.');
+  }
+}
 
 const iosBundleIdentifier = 'com.artomk.planit';
 const nativeFirebaseFiles = [

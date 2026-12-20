@@ -19,11 +19,11 @@ export const LEGAL_DOCUMENTS = {
     "navigationTitle": "Privacy Policy",
     "summary": "Privacy at a glance",
     "effectiveDateLabel": "Effective and last updated:",
-    "effectiveDate": "2026-12-18",
-    "effectiveDateDisplay": "December 18, 2026",
-    "version": "2.11",
+    "effectiveDate": "2026-12-20",
+    "effectiveDateDisplay": "December 20, 2026",
+    "version": "2.13",
     "type": "privacy",
-    "effectiveDateLine": "Effective and last updated: December 18, 2026",
+    "effectiveDateLine": "Effective and last updated: December 20, 2026",
     "sourceFile": "content/legal/privacy.mdx",
     "sections": [
       {
@@ -146,7 +146,11 @@ export const LEGAL_DOCUMENTS = {
           },
           {
             "type": "paragraph",
-            "text": "When you view a subscription offer in the app or on the web, RevenueCat processes a random ID linked to your account, technical request data and purchase information to show prices, verify access and restore purchases. PlanIt does not receive the full card number or security code. We remove the ID link on account deletion. RevenueCat, Paddle and the app stores may retain separate purchase records under their policies and legal obligations."
+            "text": "When you view a subscription offer in the app or on the web, RevenueCat processes a random ID linked to your account, technical request data and purchase information to show prices, verify access and restore purchases. PlanIt does not receive the full card number or security code. The free trial requires no payment details. To let you access receipts and remove saved payment methods after your subscription ends, we keep the merchant’s public portal ID until account deletion. We do not store temporary Paddle sign-in links in your account or PlanIt logs. We remove the ID link on account deletion. RevenueCat, Paddle and the app stores may retain separate purchase records under their policies and legal obligations."
+          },
+          {
+            "type": "paragraph",
+            "text": "When you request a refund in PlanIt, we use the random billing ID to check your purchase with RevenueCat and Paddle. We store this ID, the transaction ID, payment date, amount and currency, selected reason, renewal choice, request date and review status as support records. A temporary marker in the current browser tab helps reopen the form after you return from Paddle. It contains only an expiry time. We use them to review the request, prevent duplicate requests and show the outcome. Our support mailbox may receive the transaction ID, payment date and reason. The form does not ask for your email or card details."
           },
           {
             "type": "paragraph",
@@ -162,7 +166,7 @@ export const LEGAL_DOCUMENTS = {
           },
           {
             "type": "paragraph",
-            "text": "Unfinished drafts, up to ten recent commands, subject shortcuts and references for undo are stored by account and schedule on this device. Background photos also remain on the device. These records remain until you remove them, clear local data or delete the account on this device. The administrator can review the category and time of a reported response and technical usage data. We may retain aggregate request counts, token totals and costs without user identifiers for budgeting."
+            "text": "Assistant chats, including messages, replies and drafts, subject shortcuts and references for undo are stored by account and schedule on this device. Background photos also remain on the device. These records remain until you remove them, clear local data or delete the account on this device. The administrator can review the category and time of a reported response and technical usage data. We may retain aggregate request counts, token totals and costs without user identifiers for budgeting."
           }
         ]
       },
@@ -278,7 +282,7 @@ export const LEGAL_DOCUMENTS = {
           {
             "type": "definition",
             "term": "Subscriptions and payments",
-            "text": "Apple or Google handles mobile store payments. Paddle is the seller on the web. You enter your email and billing details at checkout. PlanIt does not prefill your account email. Paddle processes these details, your IP address and device information to calculate taxes, collect payment, prevent fraud and send receipts. Paddle and RevenueCat exchange purchase data to link your subscription to your Orbit access. See the Paddle Privacy Policy (https://www.paddle.com/legal/privacy) and the RevenueCat Privacy Policy (https://www.revenuecat.com/privacy)."
+            "text": "Apple or Google handles mobile store payments. Paddle is the seller on the web. You enter your email and billing details at checkout. PlanIt does not prefill your account email. Paddle processes these details, your IP address and device information to calculate taxes, collect payment, prevent fraud and send receipts. Paddle keeps your payment method for subscription renewals. If Paddle offers to save it for future purchases, that is a separate choice. You can manage your payment methods in the Paddle portal. Deleting a saved payment method does not erase payment history. Paddle and RevenueCat exchange purchase data to link your subscription to your Orbit access. See the Paddle Privacy Policy (https://www.paddle.com/legal/privacy) and the RevenueCat Privacy Policy (https://www.revenuecat.com/privacy)."
           },
           {
             "type": "definition",
@@ -608,11 +612,11 @@ export const LEGAL_DOCUMENTS = {
     "navigationTitle": "Terms & Conditions",
     "summary": "Important summary",
     "effectiveDateLabel": "Effective and last updated:",
-    "effectiveDate": "2026-12-17",
-    "effectiveDateDisplay": "December 17, 2026",
-    "version": "2.8",
+    "effectiveDate": "2026-12-20",
+    "effectiveDateDisplay": "December 20, 2026",
+    "version": "2.12",
     "type": "terms",
-    "effectiveDateLine": "Effective and last updated: December 17, 2026",
+    "effectiveDateLine": "Effective and last updated: December 20, 2026",
     "sourceFile": "content/legal/terms.mdx",
     "sections": [
       {
@@ -810,7 +814,7 @@ export const LEGAL_DOCUMENTS = {
         ]
       },
       {
-        "title": "9. Advertising and third-party services",
+        "title": "9. Orbit subscriptions, refunds, advertising and third-party services",
         "kind": "section",
         "blocks": [
           {
@@ -843,11 +847,19 @@ export const LEGAL_DOCUMENTS = {
           },
           {
             "type": "paragraph",
-            "text": "On the web, our authorized reseller Paddle.com is the Merchant of Record. Paddle processes payments, sends receipts and handles billing questions and refund requests. Check the currency and total including applicable taxes at checkout before confirming. Availability and payment methods vary by country. If a payment fails, Paddle may retry the charge. The Paddle Buyer Terms (https://www.paddle.com/legal/buyer-terms) apply."
+            "text": "Where web subscriptions are available through Paddle.com, Paddle is the authorized reseller and Merchant of Record. Paddle processes payments, sends receipts and handles billing questions and refund requests. Check the currency and total including applicable taxes at checkout before confirming. Availability varies by country. Payment options also depend on your currency and device. Confirming a subscription authorizes Paddle to collect the first payment and charge you monthly until you cancel renewal. If a payment fails, Paddle may retry it or collect the outstanding balance when you update your payment method. The Paddle Buyer Terms (https://www.paddle.com/legal/buyer-terms) apply."
           },
           {
             "type": "paragraph",
-            "text": "To update your payment method or cancel renewal, open the Paddle portal from PlanIt Orbit in the web app or from your subscription confirmation email. Canceling renewal does not automatically issue a refund. You can request a refund through Paddle support (https://paddle.net/) under the Paddle Refund Policy (https://www.paddle.com/legal/refund-policy) and your statutory rights."
+            "text": "To change your payment method, view receipts or cancel renewal before the next charge, open the Paddle portal from PlanIt Orbit in the web app or from your subscription confirmation email. To remove a saved payment method in use, replace it first or wait for the subscription to end. Removing a card does not cancel renewal. Canceling renewal does not automatically issue a refund. You can request a refund through Paddle support (https://paddle.net/) under the Paddle Refund Policy (https://www.paddle.com/legal/refund-policy) and your statutory rights."
+          },
+          {
+            "type": "paragraph",
+            "text": "In the web app, you can request a full refund of your latest verified Orbit payment before or after cancellation. This includes the first payment and each monthly renewal. PlanIt automatically sends eligible requests to Paddle if our server receives them within 15 full days (360 hours) of payment, including the exact deadline. We use the time Paddle captured the payment and the time we first received your request, even if we verify it later. We review late or unclear cases manually. This process does not limit your statutory rights."
+          },
+          {
+            "type": "paragraph",
+            "text": "Paddle decides whether to approve a refund. A full refund ends access for the refunded period. A request does not guarantee a refund or stop renewal. If you choose to stop renewal and request a refund together, confirm cancellation in Paddle. PlanIt saves a draft for 24 hours and submits it for review after verifying cancellation for that payment. If Paddle approves a full refund for the current period and your cancellation is still scheduled, PlanIt asks Paddle to end the subscription immediately. This does not remove your saved payment method or erase your payment history. If you choose to keep the subscription, future payments may continue. You can contact Paddle directly at any time, including about earlier payments."
           },
           {
             "type": "paragraph",
@@ -855,7 +867,11 @@ export const LEGAL_DOCUMENTS = {
           },
           {
             "type": "paragraph",
-            "text": "Where offered, the seven-day trial is available once per account without a card. It ends without a charge. When Orbit ends you keep your schedules, tasks and access to existing files. If you exceed the free storage allowance, free up space or renew Orbit to upload new files to the cloud."
+            "text": "Where offered, the seven-day trial is available once per account without a card. It ends without a charge. On the web you can subscribe separately before, during or after the trial. If you pay during the trial, the first paid month starts immediately. Unused trial days do not extend it. Closing checkout without paying leaves the original trial end date unchanged."
+          },
+          {
+            "type": "paragraph",
+            "text": "When Orbit ends you keep your schedules, tasks and access to existing files. If you exceed the free storage allowance, free up space or renew Orbit to upload new files to the cloud."
           },
           {
             "type": "paragraph",
@@ -1299,7 +1315,7 @@ export const LEGAL_DOCUMENTS = {
           },
           {
             "type": "paragraph",
-            "text": "PlanIt uses local storage for weekly plans, assistant drafts, recent commands, shortcuts, background photos and purchase verification. Offline Orbit access and pending purchase checks have a validity period of up to 24 hours. You can clear this storage in the browser or device settings."
+            "text": "PlanIt uses local storage for weekly plans, assistant chats and drafts, shortcuts, background photos and purchase verification. Offline Orbit access and pending purchase checks have a validity period of up to 24 hours. You can clear this storage in the browser or device settings."
           },
           {
             "type": "paragraph",
@@ -2551,12 +2567,12 @@ export const LEGAL_DOCUMENTS_UK = {
     "navigationTitle": "Політика конфіденційності",
     "summary": "Конфіденційність коротко",
     "effectiveDateLabel": "Дата набрання чинності та останнього оновлення:",
-    "effectiveDate": "2026-12-18",
-    "effectiveDateDisplay": "18 грудня 2026 року",
-    "version": "2.11",
-    "translationSourceHash": "019b5eda107cfe5cd92467410a1b47a7c31dfce6b9a74425167d3109a1574ede",
+    "effectiveDate": "2026-12-20",
+    "effectiveDateDisplay": "20 грудня 2026 року",
+    "version": "2.13",
+    "translationSourceHash": "e94c41315aa680abb0690e8a4fd4e769c95c5b0974d5e57ce172661447073011",
     "type": "privacy",
-    "effectiveDateLine": "Дата набрання чинності та останнього оновлення: 18 грудня 2026 року",
+    "effectiveDateLine": "Дата набрання чинності та останнього оновлення: 20 грудня 2026 року",
     "sourceFile": "content/legal/uk/privacy.mdx",
     "sections": [
       {
@@ -2679,7 +2695,11 @@ export const LEGAL_DOCUMENTS_UK = {
           },
           {
             "type": "paragraph",
-            "text": "Коли ви переглядаєте пропозицію підписки в застосунку або вебверсії, RevenueCat обробляє випадковий ідентифікатор, пов’язаний з акаунтом, технічні дані запиту та відомості про покупки, щоб показувати ціни, перевіряти й відновлювати доступ. PlanIt не отримує повного номера картки чи коду безпеки. Під час видалення акаунта ми видаляємо прив’язку ідентифікатора. RevenueCat, Paddle і магазини застосунків можуть зберігати власні записи про покупки відповідно до своїх правил і вимог закону."
+            "text": "Коли ви переглядаєте пропозицію підписки в застосунку або вебверсії, RevenueCat обробляє випадковий ідентифікатор, пов’язаний з акаунтом, технічні дані запиту та відомості про покупки, щоб показувати ціни, перевіряти й відновлювати доступ. PlanIt не отримує повного номера картки чи коду безпеки. Для пробного доступу платіжні дані не потрібні. Щоб ви могли відкрити квитанції й видалити збережені способи оплати після завершення підписки, до видалення акаунта ми зберігаємо публічний ідентифікатор порталу продавця. Тимчасові посилання для входу в Paddle не зберігаємо в акаунті чи журналах PlanIt. Під час видалення акаунта ми видаляємо прив’язку ідентифікатора. RevenueCat, Paddle і магазини застосунків можуть зберігати власні записи про покупки відповідно до своїх правил і вимог закону."
+          },
+          {
+            "type": "paragraph",
+            "text": "Коли ви запитуєте повернення коштів у PlanIt, ми звіряємо покупку з RevenueCat і Paddle за випадковим платіжним ідентифікатором. У записі звернення до підтримки зберігаємо цей ідентифікатор, номер транзакції, дату, суму й валюту платежу, вибрану причину, рішення щодо поновлення, дату подання й статус розгляду. Тимчасова позначка в поточній вкладці браузера допомагає відкрити форму після повернення з Paddle. Вона містить лише час закінчення дії. Ці дані потрібні для розгляду, запобігання повторним заявкам і показу результату. На службову пошту підтримки можуть надходити номер транзакції, дата платежу й причина звернення. У формі не потрібно вказувати електронну адресу чи дані картки."
           },
           {
             "type": "paragraph",
@@ -2695,7 +2715,7 @@ export const LEGAL_DOCUMENTS_UK = {
           },
           {
             "type": "paragraph",
-            "text": "Чернетки, до десяти останніх запитів, скорочення предметів і дані для скасування дії зберігаються на пристрої окремо для кожного акаунта й розкладу. Фонові фотографії також залишаються на пристрої. Ці записи зберігаються до їх видалення, очищення локальних даних або видалення акаунта на цьому пристрої. Адміністратор бачить категорію і час скарги на відповідь та технічні дані про використання. Для контролю бюджету ми можемо зберігати зведені показники кількості запитів, токенів і витрат без ідентифікаторів користувачів."
+            "text": "Історія чатів із помічником (повідомлення, відповіді й чернетки), скорочення предметів і дані для скасування дії зберігаються на пристрої окремо для кожного акаунта й розкладу. Фонові фотографії також залишаються на пристрої. Ці записи зберігаються до їх видалення, очищення локальних даних або видалення акаунта на цьому пристрої. Адміністратор бачить категорію і час скарги на відповідь та технічні дані про використання. Для контролю бюджету ми можемо зберігати зведені показники кількості запитів, токенів і витрат без ідентифікаторів користувачів."
           }
         ]
       },
@@ -2811,7 +2831,7 @@ export const LEGAL_DOCUMENTS_UK = {
           {
             "type": "definition",
             "term": "Підписки й платежі",
-            "text": "Оплату в мобільних магазинах обробляє Apple або Google. У вебверсії продавцем є Paddle. Під час оформлення підписки ви вказуєте електронну адресу й платіжні дані у формі оплати. PlanIt не підставляє адресу з вашого акаунта. Paddle обробляє ці дані, IP-адресу й відомості про пристрій для розрахунку податків, приймання платежів, запобігання шахрайству та надсилання квитанцій. Paddle і RevenueCat обмінюються даними про покупку, щоб пов’язати підписку з вашим доступом до Orbit. Докладніше див. у Політиці конфіденційності Paddle (https://www.paddle.com/legal/privacy) та Політиці конфіденційності RevenueCat (https://www.revenuecat.com/privacy)."
+            "text": "Оплату в мобільних магазинах обробляє Apple або Google. У вебверсії продавцем є Paddle. Під час оформлення підписки ви вказуєте електронну адресу й платіжні дані у формі оплати. PlanIt не підставляє адресу з вашого акаунта. Paddle обробляє ці дані, IP-адресу й відомості про пристрій для розрахунку податків, приймання платежів, запобігання шахрайству та надсилання квитанцій. Paddle зберігає спосіб оплати для поновлень підписки. Якщо Paddle пропонує зберегти його також для майбутніх покупок, це окремий вибір. Керувати способами оплати можна на порталі Paddle. Видалення збереженого способу оплати не видаляє історію платежів. Paddle і RevenueCat обмінюються даними про покупку, щоб пов’язати підписку з вашим доступом до Orbit. Докладніше див. у Політиці конфіденційності Paddle (https://www.paddle.com/legal/privacy) та Політиці конфіденційності RevenueCat (https://www.revenuecat.com/privacy)."
           },
           {
             "type": "definition",
@@ -3141,12 +3161,12 @@ export const LEGAL_DOCUMENTS_UK = {
     "navigationTitle": "Умови користування",
     "summary": "Важливе коротко",
     "effectiveDateLabel": "Дата набрання чинності та останнього оновлення:",
-    "effectiveDate": "2026-12-17",
-    "effectiveDateDisplay": "17 грудня 2026 року",
-    "version": "2.8",
-    "translationSourceHash": "f68dfa10d89ab9d4cae2f54e9c61ce5f7b8b5bbdae0d3879e27599afb46ed2fd",
+    "effectiveDate": "2026-12-20",
+    "effectiveDateDisplay": "20 грудня 2026 року",
+    "version": "2.12",
+    "translationSourceHash": "0b2672072115c3eca1dbaa9f755bb4a50bab31aad12d7b17bf3a9e23387e2dcc",
     "type": "terms",
-    "effectiveDateLine": "Дата набрання чинності та останнього оновлення: 17 грудня 2026 року",
+    "effectiveDateLine": "Дата набрання чинності та останнього оновлення: 20 грудня 2026 року",
     "sourceFile": "content/legal/uk/terms.mdx",
     "sections": [
       {
@@ -3344,7 +3364,7 @@ export const LEGAL_DOCUMENTS_UK = {
         ]
       },
       {
-        "title": "9. Реклама та сторонні сервіси",
+        "title": "9. Підписка Orbit, повернення коштів, реклама та сторонні сервіси",
         "kind": "section",
         "blocks": [
           {
@@ -3377,11 +3397,19 @@ export const LEGAL_DOCUMENTS_UK = {
           },
           {
             "type": "paragraph",
-            "text": "У вебверсії підписку продає наш уповноважений торговельний партнер Paddle.com (Merchant of Record). Paddle приймає платежі, надсилає квитанції та розглядає звернення про оплату й повернення коштів. Перед підтвердженням покупки перевірте суму з податками та валюту на сторінці оплати. Доступність підписки й способи оплати залежать від країни. Якщо платіж не пройде, Paddle може повторити спробу списання. Діють Умови користування Paddle для покупців (https://www.paddle.com/legal/buyer-terms)."
+            "text": "Якщо у вебверсії доступна підписка через Paddle.com, її продає наш уповноважений торговельний партнер Paddle (Merchant of Record). Paddle приймає платежі, надсилає квитанції та розглядає звернення про оплату й повернення коштів. Перед підтвердженням покупки перевірте суму з податками та валюту на сторінці оплати. Доступність підписки залежить від країни, а способи оплати — також від валюти й пристрою. Підтверджуючи підписку, ви дозволяєте Paddle списати перший платіж і надалі стягувати щомісячну плату до скасування поновлення. Якщо платіж не пройде, Paddle може повторити спробу або стягнути заборгованість під час оновлення способу оплати. Діють Умови користування Paddle для покупців (https://www.paddle.com/legal/buyer-terms)."
           },
           {
             "type": "paragraph",
-            "text": "Щоб змінити спосіб оплати чи скасувати поновлення, відкрийте портал Paddle в розділі «PlanIt Orbit» у вебверсії або за посиланням у листі про оформлення підписки. Скасування поновлення не означає автоматичного повернення коштів. Запит на повернення можна подати через підтримку Paddle (https://paddle.net/). Застосовуються правила повернення коштів Paddle (https://www.paddle.com/legal/refund-policy) та права, гарантовані законом."
+            "text": "Щоб змінити спосіб оплати, переглянути квитанції чи скасувати поновлення до наступного списання, відкрийте портал Paddle в розділі «PlanIt Orbit» у вебверсії або за посиланням у листі про оформлення підписки. Щоб видалити збережений спосіб оплати, яким ви оплачуєте підписку, спочатку замініть його або дочекайтеся завершення підписки. Видалення картки не скасовує поновлення. Скасування поновлення не означає автоматичного повернення коштів. Запит на повернення можна подати через підтримку Paddle (https://paddle.net/). Застосовуються правила повернення коштів Paddle (https://www.paddle.com/legal/refund-policy) та права, гарантовані законом."
+          },
+          {
+            "type": "paragraph",
+            "text": "У вебверсії можна запросити повне повернення коштів за останній підтверджений платіж за Orbit до або після скасування підписки. Це стосується як першої оплати, так і кожного щомісячного поновлення. PlanIt автоматично передає перевірені заявки в Paddle, якщо сервер отримав їх протягом 15 повних діб (360 годин) від оплати, включно з останньою миттю цього строку. Рахуємо від моменту успішного списання за даними Paddle до першого надходження заявки на сервер, навіть якщо перевірка відбудеться пізніше. Пізніші заявки й неоднозначні випадки розглядаємо вручну. Цей порядок не обмежує ваших законних прав."
+          },
+          {
+            "type": "paragraph",
+            "text": "Рішення про повернення ухвалює Paddle. Після повного повернення коштів доступ за відповідний період припиняється. Заявка не гарантує повернення коштів і не зупиняє поновлення. Якщо ви одночасно запитуєте повернення й вимикаєте поновлення, підтвердьте скасування в Paddle. PlanIt зберігає чернетку на 24 години й передає заявку на розгляд після перевірки скасування для відповідного платежу. Якщо Paddle схвалить повне повернення за поточний період і скасування досі заплановане, PlanIt попросить Paddle негайно завершити підписку. Збережений спосіб оплати й історія платежів залишаться в Paddle. Якщо ви залишаєте підписку, наступні списання можуть продовжуватися. Ви можете будь-коли звернутися безпосередньо до Paddle, зокрема щодо попередніх платежів."
           },
           {
             "type": "paragraph",
@@ -3389,7 +3417,11 @@ export const LEGAL_DOCUMENTS_UK = {
           },
           {
             "type": "paragraph",
-            "text": "Якщо доступний семиденний пробний період без картки, його можна активувати раз на акаунт. Він закінчиться без списання коштів. Після завершення Orbit зберігаються розклади, завдання й доступ до наявних файлів. Якщо перевищено безоплатний ліміт сховища, для завантаження нових файлів у хмару потрібно звільнити місце або поновити Orbit."
+            "text": "Якщо доступний семиденний пробний період без картки, його можна активувати раз на акаунт. Він закінчується без списання коштів. У вебверсії ви можете окремо оформити підписку до, під час або після пробного періоду. У разі дострокової оплати перший оплачений місяць починається одразу. Невикористані пробні дні не подовжують його. Якщо ви закриєте форму без оплати, дата завершення пробного доступу не зміниться."
+          },
+          {
+            "type": "paragraph",
+            "text": "Після завершення Orbit зберігаються розклади, завдання й доступ до наявних файлів. Якщо перевищено безоплатний ліміт сховища, для завантаження нових файлів у хмару потрібно звільнити місце або поновити Orbit."
           },
           {
             "type": "paragraph",
@@ -3596,7 +3628,7 @@ export const LEGAL_DOCUMENTS_UK = {
     "effectiveDate": "2026-12-17",
     "effectiveDateDisplay": "17 грудня 2026 року",
     "version": "1.6",
-    "translationSourceHash": "849d8b59ecbc2c96f27e98402a128129064818ad768ecde5ae8a9e1e6adf28a7",
+    "translationSourceHash": "01f00255a3723f6936f30cb3490be9660f94ac81a23be888cf9a53c923edd634",
     "type": "cookies",
     "effectiveDateLine": "Дата набрання чинності та останнього оновлення: 17 грудня 2026 року",
     "sourceFile": "content/legal/uk/cookies.mdx",
@@ -3834,7 +3866,7 @@ export const LEGAL_DOCUMENTS_UK = {
           },
           {
             "type": "paragraph",
-            "text": "У локальному сховищі PlanIt зберігає тижневі плани, чернетки помічника, останні запити, скорочення, фонові фото й дані перевірки покупки. Офлайн-доступ Orbit і повторні перевірки непідтвердженої покупки діють до 24 годин. Очистити сховище можна в налаштуваннях браузера або пристрою."
+            "text": "У локальному сховищі PlanIt зберігає тижневі плани, чати з помічником і чернетки, скорочення, фонові фото й дані перевірки покупки. Офлайн-доступ Orbit і повторні перевірки непідтвердженої покупки діють до 24 годин. Очистити сховище можна в налаштуваннях браузера або пристрою."
           },
           {
             "type": "paragraph",

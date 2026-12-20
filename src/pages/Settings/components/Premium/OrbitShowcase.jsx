@@ -1,102 +1,256 @@
-import React, { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
+import React, { Children, useEffect, useRef, useState } from 'react';
+import { Animated, AppState, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { useIsFocused } from '@react-navigation/native';
+import { cancelAnimation, Easing, useAnimatedReaction, useScrollOffset, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
 import { ArrowRight, LockSimple } from 'phosphor-react-native';
 import { OrbitWordmark } from '../../../../components/ui/BrandIcons';
+import PaginationDots from '../../../../components/ui/PaginationDots';
+import { cloudRecognitionEnabled } from '../../../../config/scheduleRecognition';
 import { RADIUS, SPACE, TYPE } from '../../../../config/uiTokens';
+import { supportsAppIcons } from '../../../../services/appIconService';
+import { taskAssistantEnabled } from '../../../../services/taskAssistantService';
 import { t } from '../../../../utils/i18n';
-import { FocusArt, OrbitFlight, WeeklyPlanArt } from './OrbitIllustrations';
-import { OrbitPreview, PalettePreview, PictureShowcase } from './OrbitPreviews';
+import { AssistantArt, CloudArt, FocusArt, OrbitFlight, OrbitSky, orbitSkyTop, ReportArt, ScanArt, WeeklyPlanArt } from './OrbitIllustrations';
+import { glassPack, IconPreview, OrbitPreview, PalettePreview, PictureOptions, PicturePreview } from './OrbitPreviews';
 
 export const orbitColors = {
   buttonColor: '#8DEBD3', textOnButton: '#102825', hoverColor: '#FFFFFF22',
   accentColor: '#8DEBD3', accentTextColor: '#A9F4E2', textColor: '#FFFFFF',
-  textColor2: '#D1DFDE', dangerColor: '#FFC2C0', radius: RADIUS.card,
+  textColor2: '#DEDCF6', dangerColor: '#FFC2C0', radius: RADIUS.card,
 };
 
-export function OrbitHero({ wide, lang, children }) {
-  return <LinearGradient colors={['#204446', '#15262E', '#181922']}
-    start={wide ? { x: 1, y: 0 } : { x: 0.8, y: 0 }} end={wide ? { x: 0.2, y: 0.6 } : { x: 0.3, y: 0.8 }}
-    style={[styles.hero, wide ? styles.banner : styles.compact]}>
-    <View style={wide ? styles.panorama : styles.sky} pointerEvents="none"
-      accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-      <OrbitFlight />
-    </View>
-    <View style={wide ? styles.wideOffer : styles.offer}>
-      <View accessible accessibilityRole="header" accessibilityLabel={t('premium.title', lang)} style={styles.wordmark}>
-        <OrbitWordmark width={wide ? 220 : 178} />
-      </View>
-      {children}
-    </View>
-  </LinearGradient>;
-}
-
-function BenefitCard({ wide, colors, children, label, desc, onPress, action, interactive = false }) {
-  return <View style={[styles.card, wide && styles.column,
-    { backgroundColor: colors.backgroundColor2, borderColor: colors.borderColor }]}>
-    {interactive && children}
-    <Pressable disabled={!onPress} onPress={onPress} accessibilityRole={onPress ? 'button' : 'text'}
-      accessibilityLabel={[label, desc, action].join('. ')}
-      style={({ hovered, pressed }) => [styles.action, hovered && onPress && { backgroundColor: colors.hoverColor },
-        pressed && onPress && styles.pressed]}>
-      {!interactive && children}
-      <View style={styles.body}>
-        <Text style={[TYPE.title, { color: colors.textColor }]}>{label}</Text>
-        <Text style={[TYPE.body, styles.description, { color: colors.textColor2 }]}>{desc}</Text>
-        <View style={styles.link}>
-          {!onPress && <LockSimple size={16} weight="bold" color={colors.textColor2} />}
-          <Text style={[TYPE.label, styles.linkLabel, { color: onPress ? colors.textColor : colors.textColor2 }]}>{action}</Text>
-          {onPress && <ArrowRight size={17} weight="bold" color={colors.textColor} />}
-        </View>
-      </View>
-    </Pressable>
+export function OrbitLogo({ wide, lang }) {
+  return <View accessible accessibilityRole="header" accessibilityLabel={t('premium.title', lang)}>
+    <OrbitWordmark width={wide ? 200 : 136} />
   </View>;
 }
 
-export function OrbitBenefits({ navigation, lang, colors, wide, isPremium }) {
+function useFlightClock(scrollRef, reduceMotion) {
+  const focused = useIsFocused();
+  const [active, setActive] = useState(AppState.currentState === 'active');
+  const progress = useSharedValue(0);
+  const bottom = useSharedValue(0);
+  const scroll = useScrollOffset(reduceMotion ? null : scrollRef);
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', state => setActive(state === 'active'));
+    return () => {
+      subscription.remove();
+      cancelAnimation(progress);
+    };
+  }, [progress]);
+
+  useAnimatedReaction(
+    () => focused && active && !reduceMotion && scroll.value < bottom.value,
+    (playing, previous) => {
+      if (playing === previous) return;
+      if (playing) {
+        // Resume from the paused frame and travel one complete cycle at the same speed.
+        progress.value = withRepeat(withTiming(progress.value + 1, { duration: 9600, easing: Easing.linear }), -1);
+      } else {
+        cancelAnimation(progress);
+        if (reduceMotion) progress.value = 0;
+      }
+    },
+  );
+  return { progress, bottom };
+}
+
+export function OrbitHero({ wide, lang, headerHeight, children, scrollRef, reduceMotion }) {
+  const { progress, bottom } = useFlightClock(scrollRef, reduceMotion);
+  const { height } = useWindowDimensions();
+  const sky = <View style={StyleSheet.absoluteFill} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+    <OrbitSky wide={wide} />
+  </View>;
+  // Web attaches the layout observer on mount. Keep the poster distinct from the compact offer at the same index.
+  const flight = <View key="flight" style={wide ? styles.panorama : styles.sky} pointerEvents="none"
+    onLayout={({ nativeEvent: { layout } }) => { bottom.value = layout.y + layout.height; }}
+    accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+    <OrbitFlight wide={wide} progress={progress} />
+  </View>;
+  if (wide) return <View style={styles.banner}>
+    {sky}
+    <View style={styles.wideOffer}>
+      <OrbitLogo lang={lang} wide />
+      {children}
+    </View>
+    {flight}
+  </View>;
+
+  return <View style={styles.compact}>
+    {!!headerHeight && <View pointerEvents="none" style={[styles.skyExtension, { height }]} />}
+    <View style={[styles.hero, { paddingTop: headerHeight || SPACE.xl }]}>
+      {sky}
+      {!headerHeight && <OrbitLogo lang={lang} />}
+      {flight}
+    </View>
+    <View style={styles.offer}>{children}</View>
+  </View>;
+}
+
+function BenefitCard({ colors, children, label, desc, onPress, action, controls }) {
+  return <View style={[styles.card, { backgroundColor: colors.backgroundColor2, borderColor: colors.borderColor }]}>
+    {children}
+    <View style={styles.body}>
+      <Text accessibilityRole="header" style={[TYPE.title, { color: colors.textColor }]}>{label}</Text>
+      <Text style={[TYPE.body, styles.description, { color: colors.textColor2 }]}>{desc}</Text>
+      {controls ?? <Pressable disabled={!onPress} onPress={onPress} accessibilityRole={onPress ? 'button' : 'text'}
+        accessibilityLabel={action} style={({ hovered, pressed }) => [styles.link,
+          { backgroundColor: hovered && onPress ? colors.hoverColor : colors.backgroundColor3 },
+          pressed && styles.pressed]}>
+        {!onPress && <LockSimple size={16} weight="bold" color={colors.textColor2} />}
+        <Text style={[TYPE.label, styles.linkLabel, { color: onPress ? colors.textColor : colors.textColor2 }]}>{action}</Text>
+        {onPress && <ArrowRight size={18} weight="bold" color={colors.accentTextColor} style={styles.arrow} />}
+      </Pressable>}
+    </View>
+  </View>;
+}
+
+function BenefitSection({ title, colors, width, reduceMotion, children }) {
+  const cards = Children.toArray(children);
+  const scroll = useRef(null);
+  const [active, setActive] = useState(0);
+  const carousel = cards.length > 1 && width < 720;
+  const cardWidth = Math.min(400, Math.round((width || 360) * 0.89));
+  const interval = cardWidth + SPACE.md;
+  const offset = useRef(0);
+  const scrollX = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    const x = offset.current * interval;
+    scrollX.setValue(x);
+    scroll.current?.scrollTo({ x, animated: false });
+  }, [carousel, interval, scrollX]);
+
+  function select(index) {
+    if (index !== offset.current) {
+      offset.current = index;
+      setActive(index);
+    }
+  }
+
+  return <View style={carousel && styles.carouselSection}>
+    <Text accessibilityRole="header" style={[styles.section, { color: colors.textColor }]}>{title}</Text>
+    {carousel ? <>
+      <Animated.ScrollView ref={scroll} horizontal showsHorizontalScrollIndicator={false}
+        snapToInterval={interval} decelerationRate="fast" disableIntervalMomentum
+        onScroll={Animated.event([{ nativeEvent: { contentOffset: { x: scrollX } } }], {
+          useNativeDriver: Platform.OS !== 'web',
+          listener: ({ nativeEvent }) => {
+            const index = Math.round(nativeEvent.contentOffset.x / interval);
+            select(Math.max(0, Math.min(cards.length - 1, index)));
+          },
+        })}
+        scrollEventThrottle={16} style={styles.carousel}
+        contentContainerStyle={[styles.row, { paddingLeft: SPACE.lg, paddingRight: SPACE.lg + Math.max(0, width - cardWidth) }]}>
+        {cards.map(card => <View key={card.key} style={[styles.slide, { width: cardWidth }]}>{card}</View>)}
+      </Animated.ScrollView>
+      <PaginationDots themeColors={colors} activeIndex={active} labels={cards.map(card => card.props.label)}
+        position={!reduceMotion && scrollX.interpolate({ inputRange: [0, interval], outputRange: [0, 1] })}
+        onSelect={index => {
+          select(index);
+          scroll.current?.scrollTo({ x: index * interval, animated: !reduceMotion });
+        }} />
+    </> : <View style={styles.row}>
+      {cards.map(card => <View key={card.key} style={styles.column}>{card}</View>)}
+    </View>}
+  </View>;
+}
+
+export function OrbitBenefits({ navigation, lang, colors, width, isPremium, reduceMotion, children }) {
   const [preset, setPreset] = useState('midnight');
-  const copy = key => t('premium.' + key, lang);
+  const [picture, setPicture] = useState(glassPack.pictures[0]);
+  const [scanning, setScanning] = useState(false);
+  const ImportModal = scanning ? require('../../../../components/modals/ImportScheduleModal').default : null;
+  const copy = (key, params) => t('premium.' + key, lang, params);
+  const pack = t('schedule.lesson_editor.picture_packs.' + glassPack.id, lang);
+  const section = { colors, width, reduceMotion };
+  const studyAction = study => isPremium ? () => navigation.getParent().navigate('TasksTab', { study }) : undefined;
   return <View style={styles.benefits}>
-    <Text accessibilityRole="header" style={[styles.section, { color: colors.textColor }]}>{copy('features')}</Text>
-    <View style={[styles.cards, wide && styles.row]}>
-      <BenefitCard wide={wide} colors={colors} label={t('weekly_planner.title', lang)}
+    <BenefitSection {...section} title={copy('planning_section')}>
+      <BenefitCard colors={colors} label={t('weekly_planner.title', lang)}
         desc={copy(isPremium ? 'plan_active' : 'plan_free')} action={copy('open_plan')}
         onPress={() => navigation.navigate('WeeklyPlanner')}>
-        <OrbitPreview background="#FFD5B5"><WeeklyPlanArt /></OrbitPreview>
+        <OrbitPreview gradient={['#FF97AA', '#FFDBA1']}><WeeklyPlanArt /></OrbitPreview>
       </BenefitCard>
-      <BenefitCard wide={wide} colors={colors} interactive label={copy('themes')} desc={copy('themes_hint')} action={copy('explore_themes')}
-        onPress={() => navigation.navigate('Theme', { preset })}>
+      <BenefitCard colors={colors} label={t('study.focus', lang)} desc={copy('focus_hint')}
+        action={copy(isPremium ? 'open_focus' : 'orbit_only')} onPress={studyAction('focus')}>
+        <OrbitPreview gradient={['#5FC8CA', '#C1F5BA']}><FocusArt /></OrbitPreview>
+      </BenefitCard>
+      <BenefitCard colors={colors} label={t('study.report', lang)} desc={copy('report_hint')}
+        action={copy(isPremium ? 'open_report' : 'orbit_only')} onPress={studyAction('report')}>
+        <OrbitPreview gradient={['#8984EF', '#E4BAFA']}><ReportArt /></OrbitPreview>
+      </BenefitCard>
+    </BenefitSection>
+    {children}
+    <BenefitSection {...section} title={copy(taskAssistantEnabled || cloudRecognitionEnabled ? 'files_ai_section' : 'files_section')}>
+      <BenefitCard colors={colors} label={copy('storage')} desc={copy('storage_limit')}
+        action={copy('open_files')} onPress={() => navigation.navigate('FileLibrary')}>
+        <OrbitPreview gradient={['#70ACFF', '#ACEDFF']}><CloudArt /></OrbitPreview>
+      </BenefitCard>
+      {taskAssistantEnabled && <BenefitCard colors={colors} label={copy('assistant_title')}
+        desc={copy('assistant_hint')} action={copy('open_assistant')}
+        onPress={() => navigation.getParent().navigate('AssistantTab')}>
+        <OrbitPreview gradient={['#AA8AF9', '#FABEEA']}><AssistantArt /></OrbitPreview>
+      </BenefitCard>}
+      {cloudRecognitionEnabled && <BenefitCard colors={colors} label={copy('scan_title')}
+        desc={copy('scan_hint')} action={copy('open_scan')} onPress={() => setScanning(true)}>
+        <OrbitPreview gradient={['#40BEB6', '#B7EFEC']}><ScanArt /></OrbitPreview>
+      </BenefitCard>}
+    </BenefitSection>
+    <BenefitSection {...section} title={copy('features')}>
+      {supportsAppIcons && <BenefitCard colors={colors} label={copy('exclusive_app_icons')}
+        desc={copy(Platform.OS === 'web' ? 'web_app_icon_packs' : 'app_icon_packs')}
+        action={copy(isPremium ? 'change_icon' : 'preview_icons')} onPress={() => navigation.navigate('AppIcon')}>
+        <IconPreview />
+      </BenefitCard>}
+      <BenefitCard colors={colors} label={copy('themes')} desc={copy('themes_hint')}
+        action={copy('explore_themes')} onPress={() => navigation.navigate('Theme', { preset })}>
         <PalettePreview lang={lang} selected={preset} onSelect={setPreset} />
       </BenefitCard>
-      <BenefitCard wide={wide} colors={colors} label={t('study.focus', lang)} desc={copy('focus_hint')}
-        action={copy(isPremium ? 'open_focus' : 'orbit_only')}
-        onPress={isPremium ? () => navigation.getParent().navigate('TasksTab', { study: 'focus' }) : undefined}>
-        <OrbitPreview background="#9FDFD4"><FocusArt /></OrbitPreview>
+      <BenefitCard colors={colors} label={copy('compare_pictures')} desc={copy('pictures_hint', { pack })}
+        controls={<PictureOptions lang={lang} colors={colors} pack={pack} selected={picture} onSelect={setPicture} />}>
+        <PicturePreview lang={lang} selected={picture} />
       </BenefitCard>
-    </View>
-    <PictureShowcase lang={lang} colors={colors} wide={wide} />
+    </BenefitSection>
+    {ImportModal && <ImportModal visible initialRecognition onClose={() => setScanning(false)} />}
   </View>;
 }
 
 const styles = StyleSheet.create({
-  hero: { borderRadius: RADIUS.surface, overflow: 'hidden', alignItems: 'center' },
-  compact: { paddingBottom: SPACE.xl },
-  banner: { padding: 36, minHeight: 350, alignItems: 'flex-start', justifyContent: 'center' },
-  panorama: { position: 'absolute', right: 0, width: '53%', height: '100%', maxHeight: 400 },
-  sky: { width: '100%', height: 184, marginTop: SPACE.sm },
+  hero: { width: '100%', overflow: 'hidden', alignItems: 'center' },
+  compact: { marginHorizontal: -SPACE.lg, alignItems: 'center' },
+  skyExtension: { position: 'absolute', bottom: '100%', left: 0, right: 0, backgroundColor: orbitSkyTop },
+  banner: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 288,
+    marginTop: -20, // Remove the gap below the SettingsScreenLayout header.
+    marginHorizontal: -SPACE.lg, paddingLeft: '5%', paddingRight: '2%', paddingBottom: SPACE.xl,
+    overflow: 'hidden',
+  },
+  panorama: { width: Platform.OS === 'web' ? '49%' : '52%', aspectRatio: 360 / 218, maxHeight: 370 },
+  sky: { width: '100%', aspectRatio: 2.1, maxHeight: 240 },
   offer: { alignItems: 'center', gap: SPACE.sm, width: '100%', maxWidth: 414 + 2 * SPACE.lg, paddingHorizontal: SPACE.lg },
-  wideOffer: { alignItems: 'flex-start', gap: SPACE.sm, width: '49%', maxWidth: 414 },
-  wordmark: { marginBottom: SPACE.xs },
-  benefits: { marginVertical: SPACE.xl, gap: SPACE.md },
-  section: { fontWeight: '800', fontSize: 22, lineHeight: 28, letterSpacing: -0.55 },
-  cards: { flexDirection: 'column', gap: SPACE.lg },
-  row: { flexDirection: 'row' },
-  card: { overflow: 'hidden', borderRadius: RADIUS.surface, borderWidth: StyleSheet.hairlineWidth },
-  column: { flex: 1 },
-  action: { flexGrow: 1 },
+  wideOffer: {
+    alignItems: 'flex-start', gap: SPACE.sm,
+    ...(Platform.OS === 'web'
+      ? { width: '50%', maxWidth: 460, marginVertical: SPACE.lg }
+      : { width: '46%', maxWidth: 414, marginVertical: SPACE.xxl }),
+  },
+  benefits: { marginVertical: SPACE.xl, gap: SPACE.xl },
+  section: { fontWeight: '800', fontSize: 22, lineHeight: 28, letterSpacing: -0.55, marginBottom: SPACE.md },
+  row: { flexDirection: 'row', gap: SPACE.md },
+  carouselSection: { marginBottom: -SPACE.lg },
+  carousel: {
+    marginHorizontal: -SPACE.lg,
+    ...(Platform.OS === 'web' && { scrollSnapType: 'x mandatory', scrollPaddingLeft: SPACE.lg }),
+  },
+  slide: Platform.OS === 'web' ? { scrollSnapAlign: 'start' } : {},
+  column: { flex: 1, maxWidth: 460 },
+  card: { flexGrow: 1, overflow: 'hidden', borderRadius: RADIUS.surface, borderWidth: StyleSheet.hairlineWidth },
   pressed: { opacity: 0.75 },
-  body: { flexGrow: 1, gap: SPACE.sm, paddingHorizontal: SPACE.lg, paddingTop: SPACE.lg, paddingBottom: SPACE.sm },
-  description: { flexGrow: 1 },
-  link: { flexDirection: 'row', alignItems: 'center', gap: SPACE.sm, minHeight: 44 },
-  linkLabel: { flexShrink: 1 },
+  body: { flexGrow: 1, gap: SPACE.sm, padding: SPACE.lg },
+  description: { flexGrow: 1, marginBottom: SPACE.sm },
+  link: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: SPACE.sm, minHeight: 44,
+    borderRadius: RADIUS.button, paddingHorizontal: SPACE.xxl, paddingVertical: SPACE.sm },
+  arrow: { position: 'absolute', right: SPACE.md },
+  linkLabel: { flexShrink: 1, textAlign: 'center' },
 });

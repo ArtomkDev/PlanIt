@@ -187,7 +187,7 @@ export default function ThemeSettings({ route, navigation }) {
 
         <View style={styles.section}>
           <View style={styles.sectionHeader}>
-            <OrbitIcon size={18} />
+            <OrbitIcon size={18} color={colors.accentTextColor} />
             <SectionLabel themeColors={colors} style={styles.flexTitle}>{t('premium.themes', lang)}</SectionLabel>
           </View>
           <View style={[styles.tiles, styles.wrap]} onLayout={orbitGrid.onLayout}>
@@ -202,7 +202,7 @@ export default function ThemeSettings({ route, navigation }) {
           {!canEdit && lockedTheme && <>
             <ThemePreview title={t('premium.' + lockedTheme, lang)} lang={lang}
               preview={themes.getColors(premiumThemes[lockedTheme].mode, lockedTheme)} />
-            <AppButton fullWidth icon={OrbitIcon} variant="tinted" loading={accessLoading || checkingAccess}
+            <AppButton fullWidth icon={OrbitIcon} variant="tinted" color={colors.accentTextColor} loading={accessLoading || checkingAccess}
               label={t('premium.unlock_theme', lang)} themeColors={colors} onPress={showPremium} />
           </>}
         </View>

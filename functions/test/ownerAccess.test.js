@@ -247,8 +247,11 @@ test('manual Premium can be set, extended, made permanent, replaced and revoked 
   assert.equal((await premium('setPremium', 7)).code, 409);
   assert.equal((await action('status')).status.premiumUntil, 0);
   assert.equal((await premium('setPremium', 7)).status.premiumUntil, now + 7 * 86400000);
+  const welcome = data.get(userPath).orbitWelcome.id;
+  assert.ok(welcome);
   assert.equal((await premium('extendPremium', 30)).status.premiumUntil, now + 37 * 86400000);
   assert.equal((await action('lifetime')).status.premiumUntil, 'lifetime');
+  assert.equal(data.get(userPath).orbitWelcome.id, welcome);
   assert.equal((await premium('extendPremium', 1)).code, 409);
   assert.equal((await premium('setPremium', 1)).status.premiumUntil, now + 86400000);
   const result = (await action('removePremium')).status;

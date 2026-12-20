@@ -63,6 +63,7 @@ export default function MainLayout({ guest, onStartupReady, onExitGuest, pending
   } = useScheduleData();
   const {
     cloudSyncState,
+    isOnline,
     conflictQueue,
     handleResolveConflict,
   } = useScheduleSync();
@@ -271,7 +272,10 @@ export default function MainLayout({ guest, onStartupReady, onExitGuest, pending
     <GuestSignInContext.Provider value={requestGuestSignIn}>
     <OwnerSessionProvider user={user} lang={lang}>
     <KeyBindingsProvider overrides={globalSettings?.keyBindings}>
-      {user?.uid && !isLoading && <PremiumNotice key={`premium-${user.uid}`} uid={user.uid} lang={lang} />}
+      {user?.uid && !isLoading && <PremiumNotice key={`premium-${user.uid}`} uid={user.uid} lang={lang}
+        canWelcome={isOnline && !onStartupReady && !showOverlay && !isBlocking && !conflictQueue.length
+          && !hasPresentedSheets && !isImagePreviewOpen && !importModalVisible && !showWidgetConfig
+          && !notificationsPopoverVisible && !pendingShareSchedule} />}
       {AssistantNotice && <AssistantNotice key={`assistant-${user.uid}`} uid={user.uid} lang={lang} schedules={schedules}
         onPending={onAssistantPending} />}
       {WeeklyPlanUpdates && <WeeklyPlanUpdates />}

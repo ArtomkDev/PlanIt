@@ -16,7 +16,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Reanimated, {
   cancelAnimation,
   Easing,
+  Extrapolation,
   interpolate,
+  runOnJS,
+  useAnimatedReaction,
   useAnimatedStyle,
   useSharedValue,
   withTiming,
@@ -29,7 +32,7 @@ import { NotificationDrawerProvider } from '../context/NotificationDrawerContext
 import { TaskScheduleFilterProvider, useTaskScheduleFilter } from '../context/TaskScheduleFilterContext';
 import { ScheduleDateProvider } from '../context/ScheduleDateContext';
 import { StudyBackgroundContext } from '../context/StudyBackgroundContext';
-import { AccessoryMotionContext, pendingTabAccessory } from '../components/ui/NativeTabBarAccessory';
+import { pendingTabAccessory } from '../components/ui/NativeTabBarAccessory';
 import { formatBadge } from '../components/ui/MenuItem';
 import PlanItTabBar from './PlanItTabBar';
 import PlanItSidebar from './PlanItSidebar';
@@ -48,6 +51,7 @@ import { triggerHaptic } from '../utils/haptics';
 import { getDisplayCornerRadius } from '../utils/displayCornerRadius';
 import { supportsAppIcons } from '../services/appIconService';
 import useReducedMotionPreference from '../hooks/useReducedMotionPreference';
+import useReduceTransparencyPreference from '../hooks/useReduceTransparencyPreference';
 import { resolveStudyBackground, STUDY_BACKGROUND_SCREENS } from '../utils/studyBackground';
 
 const Tab = createBottomTabNavigator();
@@ -58,6 +62,10 @@ const DRAWER_OPEN_DURATION = 285;
 const DRAWER_CLOSE_DURATION = 240;
 const DRAWER_MOTION_EASING = Easing.bezier(0.2, 0, 0, 1);
 const APP_SHELL_OPEN_SCALE = 0.975;
+const isIOS = Platform.OS === 'ios';
+// On iOS the inbox comes up from behind the app: a blurred spot that grows and comes into focus as the app slides away.
+const INBOX_FAR_SCALE = 0.86;
+const INBOX_FAR_BLUR = 24;
 // Beside the sidebar the inbox is a tall panel with room for its filters and two-line cards.
 const NOTIFICATION_POPOVER_WIDTH = 460;
 const NOTIFICATION_POPOVER_MAX_HEIGHT = 760;
@@ -198,6 +206,7 @@ function AppTabs({ screenProps, onNotificationsPopoverVisibilityChange, onLayout
   const drawerProgress = useSharedValue(0);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [notificationsMounted, setNotificationsMounted] = useState(false);
+  const [notificationsMoving, setNotificationsMoving] = useState(false);
   const [notificationsPopoverOpen, setNotificationsPopoverOpen] = useState(false);
   const notificationsAnchorRef = useRef(null);
 
@@ -234,6 +243,20 @@ function AppTabs({ screenProps, onNotificationsPopoverVisibilityChange, onLayout
     const scale = interpolate(progress, [0, 1], [1, APP_SHELL_OPEN_SCALE]);
     return { borderRadius: progress > 0 ? displayCornerRadius / scale : 0 };
   });
+  const reduceTransparency = useReduceTransparencyPreference();
+  const blursInbox = isIOS && (globalSettings?.blur ?? true) && !reduceTransparency;
+  // UIKit needs full opacity on every ancestor of the glass controls. Only the list fades and blurs.
+  const inboxMotionStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: interpolate(drawerProgress.value, [0, 1], [INBOX_FAR_SCALE, 1]) }],
+  }));
+  const inboxListMotionStyle = useAnimatedStyle(() => {
+    const progress = drawerProgress.value;
+    const moving = progress > 0 && progress < 1;
+    return {
+      opacity: interpolate(progress, [0, 0.5], [0, 1], Extrapolation.CLAMP),
+      filter: blursInbox && moving ? [{ blur: interpolate(progress, [0, 1], [INBOX_FAR_BLUR, 0], Extrapolation.CLAMP) }] : [],
+    };
+  });
   const inactiveOverlayStyle = useAnimatedStyle(() => ({
     opacity: interpolate(
       drawerProgress.value,
@@ -258,6 +281,14 @@ function AppTabs({ screenProps, onNotificationsPopoverVisibilityChange, onLayout
       easing: DRAWER_MOTION_EASING,
     });
   }, [drawerProgress, reduceMotion]);
+
+  // Restore edge blur even when a drag ends in place or the animation is cancelled.
+  useAnimatedReaction(
+    () => drawerProgress.value > 0 && drawerProgress.value < 1,
+    (moving, previous) => {
+      if (moving !== previous) runOnJS(setNotificationsMoving)(moving);
+    },
+  );
 
   useEffect(() => () => {
     cancelAnimation(drawerProgress);
@@ -427,13 +458,20 @@ function AppTabs({ screenProps, onNotificationsPopoverVisibilityChange, onLayout
         onLayout={onLayout}
         {...(notificationsOpen ? drawerPanResponder.panHandlers : {})}
       >
-        <View
+        <Reanimated.View
           pointerEvents={notificationsOpen ? 'auto' : 'none'}
           inert={Platform.OS === 'web' ? !notificationsOpen : undefined}
-          style={[styles.notificationLayer, { width: drawerWidth, bottom: Platform.OS === 'ios' ? 0 : insets.bottom }]}
+          style={[
+            styles.notificationLayer,
+            { width: drawerWidth, bottom: Platform.OS === 'ios' ? 0 : insets.bottom },
+            isIOS && inboxMotionStyle,
+          ]}
         >
-          {notificationsMounted && <NotificationInboxPanel backgroundColor="transparent" onClose={closeNotifications} />}
-        </View>
+          {notificationsMounted && (
+            <NotificationInboxPanel backgroundColor="transparent" inMotion={notificationsMoving}
+              listMotionStyle={inboxListMotionStyle} onClose={closeNotifications} />
+          )}
+        </Reanimated.View>
 
         <Reanimated.View
           style={[
@@ -457,11 +495,7 @@ function AppTabs({ screenProps, onNotificationsPopoverVisibilityChange, onLayout
                 // so turning the labels on or off rebuilds the bar. The tab and stack state live in the parent route and survive.
                 <NativeTab.Navigator
                   key={showLabels ? 'labels' : 'icons'}
-                  layout={props => (
-                    <AccessoryMotionContext.Provider value={animatesTabs}>
-                      <NativeAssistantGesture {...props} />
-                    </AccessoryMotionContext.Provider>
-                  )}
+                  layout={props => <NativeAssistantGesture {...props} />}
                   initialRouteName={lastFocusedTab.current || 'ScheduleTab'}
                   screenLayout={tabLayout}
                   screenListeners={({ route }) => ({ focus: () => rememberFocusedTab(route.name) })}

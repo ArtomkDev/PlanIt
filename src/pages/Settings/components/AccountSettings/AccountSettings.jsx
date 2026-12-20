@@ -358,7 +358,7 @@ export default function AccountSettings() {
         title={t('settings.account_settings.info_section', lang)}
         themeColors={themeColors}
       >
-        <SettingsRow icon={OrbitIcon} label={t('premium.title', lang)} themeColors={themeColors}
+        <SettingsRow icon={OrbitIcon} iconColor={themeColors.accentTextColor} label={t('premium.title', lang)} themeColors={themeColors}
           value={isPremium ? t('premium.active', lang) : undefined} onPress={() => navigation.navigate('Premium')} />
         <SettingsRow
           icon={User}

@@ -1235,6 +1235,21 @@ test('widget actions paint cached data before cloud work and keep navigation ind
   assert.deepEqual(events.splice(0), ['subscription']);
 });
 
+test('the study widget opens the weekly plan with a way back to settings', () => {
+  const { getStateFromPath, getActionFromState } = require('@react-navigation/core');
+  const mainLayout = compileCommonJsModule(path.resolve(__dirname, '../src/navigation/mainLayoutLinking.js'), new Map([
+    ['../widgets/widgetLinking', widgetLinking],
+  ])).default;
+  const config = { screens: { MainLayout: mainLayout } };
+  const source = fs.readFileSync(path.resolve(__dirname, '../targets/PlanItWidgets/StudyWidget.swift'), 'utf8');
+  const [, pathName] = source.match(/\.widgetURL\(URL\(string: "planit:\/\/([^"]+)"/);
+  const state = getStateFromPath(pathName, config);
+  const settings = state.routes[0].state.routes[0].state.routes[0];
+  assert.equal(settings.name, 'SettingsTab');
+  assert.deepEqual(settings.state.routes.map(route => route.name), ['SettingsOverview', 'WeeklyPlanner']);
+  assert.equal(getActionFromState(state, config).payload.params.params.params.screen, 'WeeklyPlanner');
+});
+
 test('widget lesson links restore nested navigation for cold and warm launches, including repeated taps', () => {
   const { getStateFromPath, getActionFromState } = require('@react-navigation/core');
   const mainLayout = compileCommonJsModule(path.resolve(__dirname, '../src/navigation/mainLayoutLinking.js'), new Map([

@@ -5,6 +5,7 @@ import {
   CompassTool,
   Drop,
   FlowerLotus,
+  Mountains,
   Palette,
   Planet,
   Snowflake,
@@ -209,6 +210,7 @@ const PACK_PARTICLES = Object.freeze({
 
 const PACK_HEADER_ICONS = Object.freeze({
   glass: Drop,
+  microworlds: Mountains,
   standard: Planet,
   craft: CompassTool,
   worlds: FlowerLotus,
@@ -222,6 +224,27 @@ export function getPackHeaderIcon(packId) {
 
 export function getPackTheme(packId, isDark) {
   switch (packId) {
+    case 'microworlds':
+      return {
+        fallback: isDark ? '#123433' : '#DDF5E8',
+        gradient: isDark ? ['#13243E', '#124343', '#183336'] : ['#D5F2FF', '#FFF1D0', '#C3EFDB'],
+        aurora: isDark ? ['#6CE6CA35', '#56ACAF28', '#24B9B710', '#13383400']
+          : ['#FFFFFFDA', '#FFFFFF77', '#BCF0DF20', '#EFFFFA00'],
+        border: isDark ? '#77CFBB62' : '#6FB6A484',
+        divider: isDark ? '#BFFFF037' : '#296D5C36',
+        title: isDark ? '#F1FFF9' : '#113E37',
+        subtitle: isDark ? '#B6EBDB' : '#34605A',
+        badgeBg: isDark ? '#BAFFF019' : '#FFFFFF91',
+        badgeBorder: isDark ? '#9DE7D664' : '#478F8170',
+        badgeText: isDark ? '#DFFFF3' : '#155E52',
+        accent: isDark ? '#80E9C5' : '#096658',
+        textOnAccent: isDark ? '#0C352F' : '#FFFFFF',
+        label: isDark ? '#FFFFFF' : '#123C39',
+        mutedLabel: isDark ? '#CCF1E4' : '#234F48',
+        ringBorderBg: isDark ? '#113B36' : '#E8F8E8',
+        particlePrimary: isDark ? '#FFE897' : '#BA741C',
+        particleSecondary: isDark ? '#A9FFE8' : '#128577',
+      };
     case 'glass':
       return {
         fallback: isDark ? '#0A243A' : '#DBF5FF',
@@ -1060,6 +1083,16 @@ const PackVectorScenery = React.memo(function PackVectorScenery({
           </Svg>
         </AmbientView>
       </>
+    );
+  }
+
+  if (packId === 'microworlds') {
+    return (
+      <Svg width={w} height={h} viewBox="0 0 360 240" preserveAspectRatio="none" style={styles.scenerySvg}>
+        <Path d="M0 125L58 173L112 136L191 188L302 116L360 153V240H0Z" fill={decorationColor} opacity={0.1} />
+        <Path d="M0 161Q66 165 158 211Q260 151 360 159V240H0Z" fill={palette.accent} opacity={0.08} />
+        <Path d="M0 187Q112 200 195 229Q304 184 360 184V240H0Z" fill={palette.accent} opacity={0.1} />
+      </Svg>
     );
   }
 

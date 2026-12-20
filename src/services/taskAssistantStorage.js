@@ -1,13 +1,17 @@
+import Constants from 'expo-constants';
+import { randomUUID } from 'expo-crypto';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
-  isClassChange, isSubjectChange, MAX_COMMAND_LENGTH, MAX_SUBJECTS, MAX_TASKS, TASK_ASSISTANT_CONSENT,
+  isClassChange, isSubjectChange, MAX_COMMAND_LENGTH, MAX_SUBJECTS, MAX_TASKS, TASK_ASSISTANT_CONSENT, validStyleMix,
 } from '../../functions/src/taskAssistantContract.cjs';
 import { MAX_ASSISTANT_FILES, validAssistantFile, validMessageFiles } from '../utils/assistantFiles';
 
 const prefix = uid => 'task_assistant:' + encodeURIComponent(uid) + ':';
 const keyFor = (uid, scheduleId) => prefix(uid) + encodeURIComponent(scheduleId);
 const PAGE_SIZE = 16;
-const pageKey = (key, page) => key + ':page:' + page;
+const pageKey = (key, page, chatId) => chatId && chatId !== 'legacy'
+  ? key + ':chat:' + encodeURIComponent(chatId) + ':page:' + page
+  : key + ':page:' + page;
 const writes = new Map();
 const deleted = new Set();
 const sessions = new Map();
@@ -50,7 +54,8 @@ function validDraft(draft) {
   }
   if (draft.operation === 'renameClass') return typeof draft.target === 'string' && draft.text.length <= 80;
   if (draft.operation === 'styleClasses') {
-    return Array.isArray(draft.styles) && draft.styles.length > 0 && draft.styles.length <= MAX_SUBJECTS
+    return (draft.mix === undefined || validStyleMix(draft.mix))
+      && Array.isArray(draft.styles) && draft.styles.length > 0 && draft.styles.length <= MAX_SUBJECTS
       && draft.styles.every(style => typeof style?.subject === 'string' && typeof style.icon === 'string'
         && typeof style.tone === 'string' && (style.picture == null || typeof style.picture === 'string'));
   }
@@ -77,6 +82,7 @@ function validResult(result) {
 function readTurns(turns) {
   const valid = turn => typeof turn?.id === 'string' && validTurnFiles(turn.files) && validMessages(turn.messages, turn.files)
     && (turn.scheduleIds == null || validScheduleIds(turn.scheduleIds))
+    && (turn.reply == null || validDrafts(turn.reply))
     && (turn.results == null || (Array.isArray(turn.results) && turn.results.every(validResult)));
   if (!Array.isArray(turns) || !turns.every(valid)) throw new Error('invalid-chat');
   return turns;
@@ -98,22 +104,20 @@ function restoreTurns(stored, session) {
   ];
 }
 
-export async function loadAssistantPage(uid, scheduleId, page) {
-  const raw = await AsyncStorage.getItem(pageKey(keyFor(uid, scheduleId), page));
+export async function loadAssistantPage(uid, scheduleId, page, chatId) {
+  const raw = await AsyncStorage.getItem(pageKey(keyFor(uid, scheduleId), page, chatId));
   return readTurns(JSON.parse(raw));
 }
 
-export async function loadAssistantSession(uid, scheduleId) {
-  const key = keyFor(uid, scheduleId);
-  await writes.get(key)?.catch(() => {});
-  const stored = JSON.parse(await AsyncStorage.getItem(key));
+function readChat(stored, queue) {
   const drafts = stored?.drafts;
   const files = validFiles(stored?.files) ? stored.files : null;
   const batch = stored?.batch;
-  const queue = stored?.queue ?? [];
-  if (!Array.isArray(queue) || !queue.every(validRequest)) throw new Error('invalid-queue');
-  const session = {
-    queue,
+  const chat = {
+    chatId: stored?.chatId || 'legacy',
+    updatedAt: Number.isSafeInteger(stored?.updatedAt) && Math.abs(stored.updatedAt) <= 8.64e15 ? stored.updatedAt : null,
+    storedTurns: stored?.storedTurns === true,
+    title: typeof stored?.title === 'string' ? stored.title : '',
     archive: Number.isSafeInteger(stored?.archive) && stored.archive > 0 ? stored.archive : 0,
     batchRequestId: typeof stored?.batchRequestId === 'string' ? stored.batchRequestId : null,
     selectedIds: validScheduleIds(stored?.selectedIds) ? stored.selectedIds : null,
@@ -122,26 +126,79 @@ export async function loadAssistantSession(uid, scheduleId) {
     reviews: Array.isArray(stored?.reviews) ? stored.reviews.filter(review => (review?.files == null || validFiles(review.files))
       && validDrafts(review?.drafts, review.files) && validMessages(review.prompts, review.files)
       && typeof review.requestId === 'string') : [],
-    voiceLocale: typeof stored?.voiceLocale === 'string' ? stored.voiceLocale : null,
-    voiceIntro: stored?.voiceIntro === TASK_ASSISTANT_CONSENT ? TASK_ASSISTANT_CONSENT : null,
-    introduced: stored?.introduced === TASK_ASSISTANT_CONSENT ? TASK_ASSISTANT_CONSENT : null,
-    devLive: stored?.devLive === true || (!stored && typeof __DEV__ !== 'undefined' && __DEV__
-      && require('../config/scheduleRecognition').recognitionDebug),
     transcript: typeof stored?.transcript === 'string' ? stored.transcript.slice(0, 10000) : null,
     text: typeof stored?.text === 'string' ? stored.text.slice(0, MAX_COMMAND_LENGTH) : '',
+    stylePrompt: typeof stored?.stylePrompt === 'string' ? stored.stylePrompt.slice(0, MAX_COMMAND_LENGTH) : null,
     attached: validFiles(stored?.attached) ? stored.attached : [],
     requestId: typeof stored?.requestId === 'string' ? stored.requestId : null,
     drafts: validDrafts(drafts, files) ? drafts : null,
     files: validDrafts(drafts, files) ? files : null,
     batch: Array.isArray(batch) && batch.length && batch.length <= MAX_TASKS
       && batch.every(task => typeof task?.id === 'string' && Number.isSafeInteger(task.updatedAt)) ? batch : null,
+  };
+  return { ...chat, turns: restoreTurns(stored, { ...chat, queue }) };
+}
+
+export function chatTitle(chat) {
+  const first = chat.turns[0];
+  return ((chat.storedTurns || chat.archive) && chat.title) || first?.messages.find(Boolean) || first?.files?.[0]?.name || chat.stylePrompt
+    || chat.text.trim() || chat.transcript || chat.attached[0]?.name;
+}
+
+export function switchAssistantChat(session, target) {
+  if (session.chatId === target?.chatId) return {};
+  const { chats: previous, queue, launch, aliases, introduced, voiceLocale, voiceIntro, devLive, ...chat } = session;
+  const chats = previous.filter(entry => entry.chatId !== target?.chatId);
+  const title = chatTitle(session);
+  if (title || session.turns.length || session.archive) {
+    chats.unshift({ ...chat, title: title?.slice(0, 100) });
+  }
+  return { ...(target || readChat({ chatId: randomUUID() }, [])), chats };
+}
+
+export async function loadAssistantSession(uid, scheduleId) {
+  const key = keyFor(uid, scheduleId);
+  await writes.get(key)?.catch(() => {});
+  const stored = JSON.parse(await AsyncStorage.getItem(key));
+  const queue = stored?.queue ?? [];
+  if (!Array.isArray(queue) || !queue.every(validRequest)) throw new Error('invalid-queue');
+  const chats = stored?.chats ?? [];
+  if (!Array.isArray(chats) || chats.some(chat => typeof chat?.chatId !== 'string' || !chat.chatId || !Array.isArray(chat.turns))) {
+    throw new Error('invalid-chat');
+  }
+  const ids = new Set([stored?.chatId ?? 'legacy', ...chats.map(chat => chat.chatId)]);
+  if (ids.size !== chats.length + 1 || queue.some(item => !ids.has(item.chatId ?? 'legacy'))) throw new Error('invalid-chat');
+  return {
+    ...readChat(stored, queue), queue,
+    chats: chats.map(chat => readChat(chat, queue)),
+    launch: stored?.launch,
+    voiceLocale: typeof stored?.voiceLocale === 'string' ? stored.voiceLocale : null,
+    voiceIntro: stored?.voiceIntro === TASK_ASSISTANT_CONSENT ? TASK_ASSISTANT_CONSENT : null,
+    introduced: stored?.introduced === TASK_ASSISTANT_CONSENT ? TASK_ASSISTANT_CONSENT : null,
+    devLive: stored?.devLive === true || (!stored && typeof __DEV__ !== 'undefined' && __DEV__
+      && require('../config/scheduleRecognition').recognitionDebug),
     aliases: Array.isArray(stored?.aliases) ? stored.aliases.filter(alias => typeof alias?.name === 'string'
       && alias.name.length <= 32 && alias.subjectId).slice(0, 100) : [],
   };
-  return { ...session, turns: restoreTurns(stored, session) };
+}
+
+async function openSession(uid, scheduleId) {
+  const session = await loadAssistantSession(uid, scheduleId);
+  if (session.launch === Constants.sessionId) return session;
+  return { ...session, ...switchAssistantChat(session), launch: Constants.sessionId };
 }
 
 async function persistSession(key, session) {
+  // Completed conversations need only their title and date on startup and while typing.
+  const pending = new Set(session.queue?.map(item => item.chatId ?? 'legacy'));
+  const closed = session.chats?.filter(chat => chat.turns.length && !chat.drafts && !pending.has(chat.chatId));
+  if (closed?.length) {
+    for (const chat of closed) {
+      await AsyncStorage.setItem(pageKey(key, 'closed', chat.chatId), JSON.stringify(chat.turns));
+    }
+    session = { ...session, chats: session.chats.map(chat => closed.includes(chat)
+      ? { ...chat, turns: [], storedTurns: true } : chat) };
+  }
   // Write immutable pages before publishing their index. A failed write leaves the previous chat readable.
   if (session.turns?.length >= PAGE_SIZE * 2) {
     const active = new Set([session.requestId, session.batchRequestId,
@@ -149,8 +206,8 @@ async function persistSession(key, session) {
     const page = session.turns.slice(0, PAGE_SIZE);
     if (!page.some(turn => active.has(turn.id))) {
       const archive = session.archive + 1;
-      await AsyncStorage.setItem(pageKey(key, archive), JSON.stringify(page));
-      session = { ...session, archive, turns: session.turns.slice(PAGE_SIZE) };
+      await AsyncStorage.setItem(pageKey(key, archive, session.chatId), JSON.stringify(page));
+      session = { ...session, title: chatTitle(session)?.slice(0, 100), archive, turns: session.turns.slice(PAGE_SIZE) };
     }
   }
   await AsyncStorage.setItem(key, JSON.stringify(session));
@@ -199,7 +256,7 @@ export function assistantSession(uid, scheduleId) {
     async retryStorage() {
       if (!store.unreadable) return store.change({});
       try {
-        const session = await loadAssistantSession(uid, scheduleId);
+        const session = await openSession(uid, scheduleId);
         if (!store.unreadable) return;
         const temporary = state.session;
         const text = [session.text, temporary.text].filter(Boolean).join('\n');
@@ -216,9 +273,9 @@ export function assistantSession(uid, scheduleId) {
       if (!deleted.has(uid)) sessions.set(key, store);
       listeners.add(notify);
       if (!state.session && !store.loading) {
-        store.loading = loadAssistantSession(uid, scheduleId).then(session => update({ session }), () => {
+        store.loading = openSession(uid, scheduleId).then(session => update({ session }), () => {
           store.unreadable = true;
-          update({ storageError: true, session: { text: '', attached: [], turns: [], archive: 0, aliases: [], queue: [], prompts: [], reviews: [] } });
+          update({ storageError: true, session: { ...readChat(null, []), aliases: [], queue: [], chats: [] } });
         });
       }
       return () => {

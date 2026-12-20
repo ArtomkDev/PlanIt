@@ -20,6 +20,7 @@ export default {
           screens: {
             SettingsOverview: '',
             DeviceManagement: 'devices',
+            WeeklyPlanner: 'premium/planner',
             SharedScheduleDetails: 'shared/:code',
           },
         },

@@ -22,7 +22,7 @@ import useSettingsScreenEnter from '../hooks/useSettingsScreenEnter';
 
 const DIALOG_PADDING = 16;
 
-export default function SettingsScreenLayout({ children, contentContainerStyle, title: titleOverride, wideContent = false, panes = false, rightButton, showBackButton, parentTitle, scrollRef, listProps }) {
+export default function SettingsScreenLayout({ children, contentContainerStyle, title: titleOverride, coverHeader, wideContent = false, panes = false, rightButton, showBackButton, parentTitle, scrollRef, listProps }) {
   const { lang, global: globalSettings } = useScheduleData();
   const { tabBarHeight } = useScheduleLayout();
   const route = useRoute();
@@ -71,11 +71,11 @@ export default function SettingsScreenLayout({ children, contentContainerStyle, 
   const Background = background ? require('../components/StudyBackground').default : null;
   const content = (
     <Animated.View style={[styles.container, accountForm && styles.dialogContent, { backgroundColor: themeColors.backgroundColor, paddingLeft: insets.left, paddingRight: insets.right }, !accountForm && enterStyle]}>
-      <StatusBar style={colorScheme === 'dark' ? 'light' : 'dark'} />
+      <StatusBar style={coverHeader || colorScheme === 'dark' ? 'light' : 'dark'} />
       {Background && <Background {...background} />}
       <KeyboardAvoidingView style={[styles.container, accountForm && styles.dialogContent]} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         {(embedded || Platform.OS !== 'ios') && (
-          <SettingsHeader title={title} scrollY={scrollY} embedded={embedded} parentTitle={parent}
+          <SettingsHeader title={title} cover={coverHeader} scrollY={scrollY} embedded={embedded} parentTitle={parent}
             contentMaxWidth={accountForm ? undefined : column.maxWidth}
             rightButton={rightButton} showBackButton={showBackButton} onBack={accountForm ? closeForm : undefined} />
         )}
@@ -91,7 +91,7 @@ export default function SettingsScreenLayout({ children, contentContainerStyle, 
             column,
             contentContainerStyle,
             {
-              paddingTop: embedded ? 20 : headerHeight + 20,
+              paddingTop: coverHeader ? 0 : embedded ? 20 : headerHeight + 20,
               paddingBottom: embedded ? 24 : bottomPadding
             }
           ]}
@@ -104,7 +104,7 @@ export default function SettingsScreenLayout({ children, contentContainerStyle, 
           scrollEventThrottle={16}
         />}
         {!embedded && Platform.OS === 'ios' && (
-          <SettingsHeader title={title} scrollY={scrollY} embedded={embedded} parentTitle={parent}
+          <SettingsHeader title={title} cover={coverHeader} scrollY={scrollY} embedded={embedded} parentTitle={parent}
             contentMaxWidth={accountForm ? undefined : column.maxWidth}
             rightButton={rightButton} showBackButton={showBackButton} onBack={accountForm ? closeForm : undefined} />
         )}
