@@ -82,6 +82,7 @@ function environment(platform = 'android') {
       multiRemove: async keys => { keys.forEach(key => settings.delete(key)); },
     },
     'expo-document-picker': {}, 'expo-image-picker': {}, 'expo-image-manipulator': {},
+    'expo-constants': { sessionId: 'first-launch' },
     'expo-crypto': { randomUUID },
     'expo-file-system/legacy': fs,
     'expo-file-system': { File: class {
