@@ -48,8 +48,11 @@ function withStore(uid, operation) {
     if (!billingId || !Object.hasOwn(storeProducts ?? {}, platformStore)) throw new Error('store_unavailable');
     const Purchases = require('react-native-purchases').default;
     if (!await Purchases.isConfigured()) {
-      Purchases.configure({ apiKey, appUserID: billingId,
-        deviceIdentifierCollectionMode: Purchases.DEVICE_IDENTIFIER_COLLECTION_MODE.MANUAL_ONLY });
+      // CocoaPods builds use RevenueCat 11, which predates the collection mode enum.
+      const privacy = Purchases.DEVICE_IDENTIFIER_COLLECTION_MODE
+        ? { deviceIdentifierCollectionMode: Purchases.DEVICE_IDENTIFIER_COLLECTION_MODE.MANUAL_ONLY }
+        : { automaticDeviceIdentifierCollectionEnabled: false };
+      Purchases.configure({ apiKey, appUserID: billingId, ...privacy });
     } else if (await Purchases.getAppUserID() !== billingId) {
       await Purchases.logIn(billingId);
     }

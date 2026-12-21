@@ -677,6 +677,14 @@ test('native offers require the monthly package, the right account and server co
   assert.equal(await store.completePurchase('second', null), 'not_found');
   active = 'false';
   assert.equal(await store.completePurchase('second', null), 'pending');
+  customer = null;
+  delete sdk.DEVICE_IDENTIFIER_COLLECTION_MODE;
+  sdk.configure = options => {
+    assert.equal(options.automaticDeviceIdentifierCollectionEnabled, false);
+    assert.equal(options.deviceIdentifierCollectionMode, undefined);
+    customer = options.appUserID;
+  };
+  assert.deepEqual(await store.monthlyOffer('second'), second);
   delete mocks['react-native'].NativeModules.RNPurchases;
   assert.equal(load('services/premiumStore.native.js', mocks).storeAvailable, false);
   const web = load('services/premiumStore.web.js', {
