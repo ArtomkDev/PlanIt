@@ -2328,10 +2328,10 @@
     "semantic_hash": "e9f97f1511f396ea5a4257c17ed94f77"
   },
   "tests/lessonEditorDialog.test.cjs": {
-    "mtime": 1797813885.7209768,
-    "seen": 1797813912.5295503,
-    "ast_hash": "7ed3556e50efe8f8334f4b58ac1dfb44",
-    "semantic_hash": "7ed3556e50efe8f8334f4b58ac1dfb44"
+    "mtime": 1797995937.2306564,
+    "seen": 1797995998.054927,
+    "ast_hash": "26b0c9f8949e1f5c61b4bc1752e699d5",
+    "semantic_hash": "26b0c9f8949e1f5c61b4bc1752e699d5"
   },
   "tests/menuItem.test.cjs": {
     "mtime": 1797283255.0747073,
