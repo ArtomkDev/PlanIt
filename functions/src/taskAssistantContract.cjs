@@ -14,20 +14,23 @@ function validStyleMix(mix) {
   return backgrounds <= 100 && backgrounds + mix.icons > 0;
 }
 // The model picks a class picture by these descriptions. Keep the ids in step with src/config/classPictures.js.
+const PREMIUM_PICTURE_HINTS = Object.freeze({
+  jellyfish: 'Jellyfish (Медуза): glowing jellyfish in a deep blue sea with bubbles; marine biology, chemistry, science',
+  vinyl: 'Vinyl record (Платівка): record player with a golden music note; music, art, culture',
+  flyingSaucer: 'Flying saucer (Летюча тарілка): a small alien beaming up a star; astronomy, computer science, fun',
+});
 const LEGACY_PICTURE_HINTS = Object.freeze({
-  hideAndSeek: 'black cat with big yellow-green eyes peeking out of a violet night with sparkles; playful, mysterious',
-  loop: 'red and orange race track loop with a checkered flag; speed, sport, competition, motion',
-  paperBoat: 'paper boat on a big teal ocean wave with seagulls; travel, geography, the sea',
-  frog: 'smiling green frog on a lily pad with a pink lotus; biology, ecology, nature',
-  sakura: 'cherry blossom branch in front of a large moon; Japan, literature, poetry, art',
-  honeybee: 'cheerful bee flying a dotted path to a daisy; biology, nature, hard work',
-  koi: 'orange and white koi fish in rippling teal water; calm, nature, Asian culture',
-  fox: 'sleepy fox in a red scarf beside a snowy mountain; cozy, winter, reading, history',
-  rocket: 'rocket launching past a ringed planet; space, astronomy, physics, engineering',
-  headphones: 'cute ghost wearing headphones beside a music equalizer; music, listening, languages',
-  jellyfish: 'glowing jellyfish in a deep blue sea with bubbles; marine biology, chemistry, science',
-  vinyl: 'vinyl record player with a golden music note; music, art, culture',
-  flyingSaucer: 'flying saucer with a small alien beaming up a star; astronomy, computer science, fun',
+  hideAndSeek: 'Hide and seek (Хованки): black cat with big yellow-green eyes peeking out of a violet night with sparkles; playful, mysterious',
+  loop: 'Loop (Віраж): red and orange race track loop with a checkered flag; speed, sport, competition, motion',
+  paperBoat: 'Paper boat (Паперовий човник): paper boat on a big teal ocean wave with seagulls; travel, geography, the sea',
+  frog: 'Frog (Жабка): smiling green frog on a lily pad with a pink lotus; biology, ecology, nature',
+  sakura: 'Cherry blossom (Сакура): cherry blossom branch in front of a large moon; Japan, literature, poetry, art',
+  honeybee: 'Honeybee (Бджілка): cheerful bee flying a dotted path to a daisy; biology, nature, hard work',
+  koi: 'Koi (Короп кої): orange and white koi fish in rippling teal water; calm, nature, Asian culture',
+  fox: 'Fox (Лисичка): sleepy fox in a red scarf beside a snowy mountain; cozy, winter, reading, history',
+  rocket: 'Rocket (Ракета): rocket launching past a ringed planet; space, astronomy, physics, engineering',
+  headphones: 'Ghost with headphones (Привид у навушниках): cute ghost wearing headphones beside a music equalizer; music, listening, languages',
+  ...PREMIUM_PICTURE_HINTS,
 });
 const CHARACTER_PICTURE_HINTS = Object.freeze({
   ...LEGACY_PICTURE_HINTS,
@@ -159,7 +162,7 @@ function parseDemoLines(text) {
 }
 
 module.exports = {
-  validStyleMix, LEGACY_PICTURE_HINTS, CHARACTER_PICTURE_HINTS, PICTURE_CATALOG_VERSION,
+  validStyleMix, PREMIUM_PICTURE_HINTS, LEGACY_PICTURE_HINTS, CHARACTER_PICTURE_HINTS, PICTURE_CATALOG_VERSION,
   CLASS_TIME, CLASS_SCOPES, CLASS_PICTURE_HINTS, MAX_SUBJECTS, MAX_SUBJECT_LENGTH, isClassChange, isSubjectChange, TASK_ASSISTANT_CONSENT, MAX_COMMAND_LENGTH, MAX_TASKS, MAX_TASK_LENGTH, COMMAND_LIMITS, containsContact, parseDemoLines, parseDemoOperation,
   MAX_ASSISTANT_FILES, MAX_FILE_NAME, MAX_FILE_EXCERPT, MAX_FILE_SUMMARY, FILE_KINDS, SCHEDULE_FILE_KINDS, isFileChange, redactContacts,
 };

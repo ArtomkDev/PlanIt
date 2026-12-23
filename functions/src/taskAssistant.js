@@ -83,13 +83,18 @@ const patternRequest = z.strictObject({
 });
 // Older apps reject the entire style draft if even one picture id is unknown.
 function pictureCatalog(version, hints) {
-  return {
-    version,
-    list: Object.entries(hints).map(([id, hint]) => id + ': ' + hint).join('\n'),
+  const entries = Object.entries(hints);
+  const build = (tier, pictures) => ({
+    key: version + '-' + tier,
+    list: pictures.map(([id, hint]) => id + ': ' + hint).join('\n'),
     style: z.strictObject({
       subject: className, icon: z.enum(recognition.icons), tone: z.enum(recognition.tones),
-      picture: z.enum(Object.keys(hints)).nullable(),
+      picture: z.enum(pictures.map(([id]) => id)).nullable(),
     }),
+  });
+  return {
+    free: build('free', entries.filter(([id]) => !Object.hasOwn(contract.PREMIUM_PICTURE_HINTS, id))),
+    premium: build('premium', entries),
   };
 }
 const legacyPictures = pictureCatalog(1, contract.LEGACY_PICTURE_HINTS);
@@ -116,7 +121,7 @@ const chatFormat = (fields, pictures, files, allowPatterns) => outputFormat(z.un
 const localized = { source, subjectName: subject, subjectMention: subject };
 const chatOutputs = new Map();
 const chatOutput = (language, pictures, files, allowPatterns) => {
-  const key = [language, pictures?.version, files, allowPatterns].join();
+  const key = [language, pictures?.key, files, allowPatterns].join();
   if (!chatOutputs.has(key)) chatOutputs.set(key, chatFormat(language ? localized : { source }, pictures, files, allowPatterns));
   return chatOutputs.get(key);
 };
@@ -219,7 +224,7 @@ async function reserve(db, { uid, token, ip, salt, body, demo }) {
     });
     const warning = [0.9, 0.8].find(ratio =>
       estimatedMicros >= cap * ratio && (total.estimatedMicros ?? 0) < cap * ratio);
-    return { quota, finish, warning };
+    return { quota, finish, warning, tier };
   });
 }
 
@@ -287,8 +292,9 @@ networks network, OS terminal, programming code, hardware cpu, machine learning 
 geometry angle, algebra radical, calculus math, languages lang, writing write, literature open_book,
 biology micro, ecology nature, physics physics, PE gym. Prefer specific icons over book or edu.
 Use distinct tones for adjacent subjects, favor red for mathematics, respect explicit colors.
-List the best picture matches first when pictures are requested. Give each a fitting picture candidate,
-varying them before repeating. Otherwise set picture to null.
+When pictures are requested, match explicit picture names first, then choose by subject from the entire
+list below. List the best matches first and give each a fitting picture, varying them before repeating.
+Otherwise set picture to null.
 Return nothing for styling when subjects is empty. Pictures:
 `;
 
@@ -358,7 +364,7 @@ Monday" means Monday). Preserve negation and distinguish corrections from separa
 Do not guess missing words or numbers. “5дз по теорії і і лаб3-4 з ОНС” means two assignments: homework 5 for Теорія
 and labs 3–4 for ОНС. Keep ОНС as the subject. Do not guess which theory course is meant.`;
 
-async function extractTasks(body, apiKey, request, recordUsage) {
+async function extractTasks(body, tier, apiKey, request, recordUsage) {
   const region = process.env.PLANIT_RECOGNITION_REGION || 'global';
   if (!['eu', 'global'].includes(region)) throw new AssistantError('unavailable', 503);
   const base = region === 'eu' ? 'https://eu.api.openai.com/v1/' : 'https://api.openai.com/v1/';
@@ -381,8 +387,8 @@ async function extractTasks(body, apiKey, request, recordUsage) {
     .filter(Boolean).join('\n'));
   recordUsage(null);
   const subjects = body.subjects?.filter(name => !contract.containsContact(name) && !recognition.blockedInstruction.test(name));
-  const pictures = subjects && (body.pictureCatalog ? allPictures
-    : body.characterPictures ? characterPictures : legacyPictures);
+  const catalog = body.pictureCatalog ? allPictures : body.characterPictures ? characterPictures : legacyPictures;
+  const pictures = subjects && catalog[tier];
   const allowPatterns = Boolean(body.patterns && subjects?.length);
   const chat = chatOutput(Boolean(body.appLanguage), pictures, Boolean(files), allowPatterns);
   const { draft, schema } = body.messages ? chat : body.classes ? combinedOutput : body.details ? detailedOutput : basicOutput;
@@ -536,7 +542,7 @@ export async function handleTaskAssistant(request, response, {
         if (!lines.length) throw new AssistantError('empty', 422);
         tasks = lines.map(text => ({ text, date: body.today }));
       } else {
-        ({ tasks, files } = await extractTasks(body, apiKey, providerRequest, value => { usage = value; }));
+        ({ tasks, files } = await extractTasks(body, reservation.tier, apiKey, providerRequest, value => { usage = value; }));
       }
     } finally {
       quota = await reservation.finish(Boolean(tasks), usage, tasks?.length ?? 0);

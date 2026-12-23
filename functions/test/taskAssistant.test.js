@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import { assistantAccountKey } from '../src/premiumMetrics.js';
 import { handleTaskAssistant } from '../src/taskAssistant.js';
+import contract from '../src/taskAssistantContract.cjs';
 
 const day = 86_400_000;
 const draft = () => ({
@@ -398,7 +399,8 @@ test('class names let the assistant rename and style only the listed classes', a
   assert.deepEqual(result.body.tasks[1], (({ source, ...item }) => item)(rename));
   assert.deepEqual(JSON.parse(calls[1].input).subjects, subjects);
   assert.match(calls[1].instructions, /styleClasses/);
-  assert.match(calls[1].instructions, /flyingSaucer: /);
+  assert.match(calls[1].instructions, /rocket: /);
+  assert.doesNotMatch(calls[1].instructions, /flyingSaucer: /);
   assert.doesNotMatch(calls[1].instructions, /labPartners:/);
   assert.doesNotMatch(JSON.stringify(calls[1].text.format.schema), /labPartners/);
   assert.equal(calls[1].max_output_tokens, 2400);
@@ -456,6 +458,43 @@ test('the current catalog describes and accepts scenes from all five new packs',
   assert.match(instructions, /ramen: .*chopsticks.*culinary arts/);
   assert.match(instructions, /steamTrain: .*viaduct.*transport/);
   assert.match(instructions, /tinyRobot: .*robot.*programming/);
+});
+
+test('each picture catalog follows the verified Orbit status across upgrades and expiry', async () => {
+  for (const [client, hints] of [
+    [{}, contract.LEGACY_PICTURE_HINTS],
+    [{ characterPictures: true }, contract.CHARACTER_PICTURE_HINTS],
+    [{ pictureCatalog: contract.PICTURE_CATALOG_VERSION }, contract.CLASS_PICTURE_HINTS],
+  ]) {
+    const { run, calls, reply, entitlements } = fixture();
+    const send = pictures => {
+      const { text, ...base } = draft();
+      const styles = pictures.map((picture, i) => ({ subject: 'Class ' + i, picture, icon: 'book', tone: 'blue' }));
+      reply.tasks = [{ source: 0, operation: 'styleClasses', styles, mix: { color: 0, gradient: 0, picture: 100, icons: 0 } }];
+      return run({ ...base, ...client, subjects: styles.map(style => style.subject), messages: ['Pictures only'] });
+    };
+    for (const premium of [false, true]) {
+      if (premium) entitlements.subscriptionUntil = Date.now() + day;
+      const allowed = Object.keys(hints).filter(id => premium || !Object.hasOwn(contract.PREMIUM_PICTURE_HINTS, id));
+      for (let i = 0; i < allowed.length; i += contract.MAX_SUBJECTS) {
+        const batch = allowed.slice(i, i + contract.MAX_SUBJECTS);
+        const result = await send(batch);
+        assert.equal(result.code, 200);
+        assert.deepEqual(result.body.tasks[0].styles.map(style => style.picture), batch);
+        const { instructions, text } = calls.at(-2);
+        const schema = JSON.stringify(text.format.schema);
+        for (const id of Object.keys(contract.CLASS_PICTURE_HINTS)) {
+          assert.equal(instructions.includes(id + ': '), allowed.includes(id), id);
+          assert.equal(schema.includes(JSON.stringify(id)), allowed.includes(id), id);
+        }
+      }
+    }
+    entitlements.subscriptionUntil = Date.now() - 1;
+    const rejected = await send(['vinyl']);
+    assert.equal(rejected.code, 503);
+    assert.doesNotMatch(calls.at(-1).instructions, /vinyl:/);
+    assert.doesNotMatch(JSON.stringify(calls.at(-1).text.format.schema), /"vinyl"/);
+  }
 });
 
 test('explicit appearance choices override the model and custom proportions are validated', async () => {

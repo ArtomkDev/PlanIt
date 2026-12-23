@@ -7582,16 +7582,16 @@
     "semantic_hash": "a849e33f6dede832a024bdcea0bab369"
   },
   "functions/src/taskAssistant.js": {
-    "mtime": 1797965040.499021,
-    "seen": 1797965282.9690008,
-    "ast_hash": "e17c17443027c932b3515c77bf9961e3",
-    "semantic_hash": "e17c17443027c932b3515c77bf9961e3"
+    "mtime": 1797996845.7873836,
+    "seen": 1797996971.1156673,
+    "ast_hash": "a92cdacfba431bffb3c61fefcbba73cf",
+    "semantic_hash": "a92cdacfba431bffb3c61fefcbba73cf"
   },
   "functions/src/taskAssistantContract.cjs": {
-    "mtime": 1797961842.3930132,
-    "seen": 1797962272.3496299,
-    "ast_hash": "18a7ad6dfbb3d22b9a20240e6921c7b5",
-    "semantic_hash": "18a7ad6dfbb3d22b9a20240e6921c7b5"
+    "mtime": 1797996832.532137,
+    "seen": 1797996971.1156757,
+    "ast_hash": "5f036b83867531f5d33a5c7b69000ec9",
+    "semantic_hash": "5f036b83867531f5d33a5c7b69000ec9"
   },
   "functions/test/attachmentQuota.test.js": {
     "mtime": 1797797577.3304067,
@@ -7606,10 +7606,10 @@
     "semantic_hash": "f66ffe0fb82876f5803265b835e3e2ff"
   },
   "functions/test/taskAssistant.test.js": {
-    "mtime": 1797965241.3908143,
-    "seen": 1797965282.9697475,
-    "ast_hash": "b1aae55bec7b34ab550d9dd4b7d6288c",
-    "semantic_hash": "b1aae55bec7b34ab550d9dd4b7d6288c"
+    "mtime": 1797996884.508103,
+    "seen": 1797996971.1167557,
+    "ast_hash": "893f93c30ce69c924db200e8ea55aea5",
+    "semantic_hash": "893f93c30ce69c924db200e8ea55aea5"
   },
   "src/config/attachmentQuota.js": {
     "mtime": 1797402088.462155,
@@ -7678,10 +7678,10 @@
     "semantic_hash": "19a5eb00faff926ccd458a70a7e347ad"
   },
   "tests/taskAssistant.test.cjs": {
-    "mtime": 1797965241.391184,
-    "seen": 1797965282.993301,
-    "ast_hash": "a9b3c422afec7f9496a1b2c05ffe7cb7",
-    "semantic_hash": "a9b3c422afec7f9496a1b2c05ffe7cb7"
+    "mtime": 1797996918.3607306,
+    "seen": 1797996971.1520348,
+    "ast_hash": "b0d2737934ee3d8baf281882b3c7bb99",
+    "semantic_hash": "b0d2737934ee3d8baf281882b3c7bb99"
   },
   "tests/weeklyPlanner.test.cjs": {
     "mtime": 1797800171.548141,
@@ -7948,10 +7948,10 @@
     "semantic_hash": "9d0109c927e0c1e82a1efc5f253e08f1"
   },
   "src/utils/assistantClasses.js": {
-    "mtime": 1797965241.3908143,
-    "seen": 1797965282.9884315,
-    "ast_hash": "bc3902d103dd9d2371a12a85acd9bc00",
-    "semantic_hash": "bc3902d103dd9d2371a12a85acd9bc00"
+    "mtime": 1797996868.352803,
+    "seen": 1797996971.144688,
+    "ast_hash": "a943c47edf2598c20c207b928d09cfd7",
+    "semantic_hash": "a943c47edf2598c20c207b928d09cfd7"
   },
   "src/pages/Settings/components/Premium/AssistantNotice.jsx": {
     "mtime": 1797725291.0392296,

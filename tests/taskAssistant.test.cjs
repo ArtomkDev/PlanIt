@@ -3118,27 +3118,50 @@ test('style percentages count subjects, keep icons independent and preserve unre
   assert.equal(premium.next.subjects[0].picture, 'vinyl');
 });
 
-test('character and themed pictures survive style review and a missing chemistry suggestion falls back to the lab', () => {
+test('style review preserves every eligible picture and rechecks Orbit for saved drafts', () => {
   const { prepareSubjectDraft, reviewClassDrafts } = load('utils/assistantClasses.js', {});
-  const { CLASS_PICTURE_PACKS } = load('config/classPictures.js', {});
-  const pictures = CLASS_PICTURE_PACKS.slice(4).flatMap(pack => pack.pictures);
-  const schedule = { subjects: pictures.map(({ id }, i) => ({ id, name: 'Class ' + i })) };
+  const { CLASS_PICTURES, getClassPicture } = load('config/classPictures.js', {});
+  const { CLASS_PICTURE_HINTS, PREMIUM_PICTURE_HINTS, MAX_SUBJECTS } = require('../functions/src/taskAssistantContract.cjs');
+  assert.deepEqual(Object.keys(CLASS_PICTURE_HINTS).sort(), CLASS_PICTURES.map(item => item.id).sort());
+  assert.deepEqual(Object.keys(PREMIUM_PICTURE_HINTS).sort(), CLASS_PICTURES.filter(item => item.premium).map(item => item.id).sort());
+  for (let i = 0; i < CLASS_PICTURES.length; i += MAX_SUBJECTS) {
+    const pictures = CLASS_PICTURES.slice(i, i + MAX_SUBJECTS);
+    const schedule = { subjects: pictures.map(({ id }, index) => ({ id, name: 'Class ' + index })) };
+    const styles = schedule.subjects.map(({ name, id }) => ({ subject: name, icon: 'book', tone: 'teal', picture: id }));
+    const draft = prepareSubjectDraft({ operation: 'styleClasses', text: '', styles,
+      mix: { picture: 100, color: 0, gradient: 0, icons: 0 } }, schedule);
+    for (const premiumAppearance of [true, false]) {
+      const result = reviewClassDrafts(schedule, [draft], { premiumAppearance });
+      const saved = result.next.subjects.map(item => item.picture);
+      assert.deepEqual(result.rows[0].styles.map(item => item.preview.picture), saved);
+      assert.equal(new Set(saved).size, pictures.length);
+      pictures.forEach(({ id, premium }, index) => {
+        assert.ok(getClassPicture(saved[index], premiumAppearance));
+        if (!premium || premiumAppearance) assert.equal(saved[index], id);
+      });
+    }
+  }
+});
+
+test('picture fallbacks vary between drafts without taking a later suggestion', () => {
+  const { prepareSubjectDraft, reviewClassDrafts } = load('utils/assistantClasses.js', {});
+  const schedule = { subjects: [{ id: 'a', name: 'Class A' }, { id: 'b', name: 'Class B' }] };
   const styles = schedule.subjects.map(({ name, id }) => ({ subject: name, icon: 'book', tone: 'teal', picture: id }));
-  const review = styles => reviewClassDrafts(schedule, [prepareSubjectDraft({
+  const review = (styles, id = 'a') => reviewClassDrafts(schedule, [{ ...prepareSubjectDraft({
     operation: 'styleClasses', text: '', styles, mix: { picture: 100, color: 0, gradient: 0, icons: 0 },
-  }, schedule)]);
-  const result = review(styles);
-  assert.deepEqual(result.next.subjects.map(item => item.picture), pictures.map(picture => picture.id));
-  assert.deepEqual(result.rows[0].styles.map(item => item.preview.picture), pictures.map(picture => picture.id));
+  }, schedule), id }]);
   assert.equal(review([{ ...styles[0], icon: 'chemistry', picture: null }]).next.subjects[0].picture, 'labPartners');
   assert.equal(review([{ ...styles[0], icon: 'code', picture: null }]).next.subjects[0].picture, 'tinyRobot');
+  const requests = [{ ...styles[0], icon: 'code', picture: null }, { ...styles[1], picture: 'tinyRobot' }];
+  const result = review(requests).next;
+  assert.equal(result.subjects[1].picture, 'tinyRobot');
+  assert.notEqual(result.subjects[0].picture, 'tinyRobot');
+  assert.deepEqual(review(requests).next, result);
+  assert.notEqual(review(requests, 'b').next.subjects[0].picture, result.subjects[0].picture);
 });
 
 test('renaming and styling classes change only the reviewed classes', () => {
   const { prepareSubjectDraft, reviewClassDrafts } = load('utils/assistantClasses.js', {});
-  const { CLASS_PICTURES } = load('config/classPictures.js', {});
-  const { CLASS_PICTURE_HINTS } = require('../functions/src/taskAssistantContract.cjs');
-  assert.deepEqual(Object.keys(CLASS_PICTURE_HINTS).sort(), CLASS_PICTURES.map(picture => picture.id).sort());
 
   const schedule = structuredClone({ ...studio, id: 'studio' });
   const rename = prepareSubjectDraft({ operation: 'renameClass', target: 'math', text: 'Algebra' }, schedule);

@@ -337,6 +337,8 @@ function reviewStyles(schedule, draft, { premiumAppearance = false, patternPromp
   const subjects = new Map(schedule.subjects?.map(subject => [subject.id, subject]));
   const matched = draft.styles.filter(style => subjects.has(style.subjectId));
   const choices = mix && styleChoices(mix, matched.length);
+  // A fallback for an earlier class must not take another class's suggested picture.
+  const reserved = new Set(matched.filter((_, i) => choices?.[i].background === 'picture').map(item => item.picture));
   const pictures = CLASS_PICTURES.filter(item => !item.premium || premiumAppearance);
   const usedPictures = new Set();
   const usedPatterns = new Map();
@@ -375,10 +377,14 @@ function reviewStyles(schedule, draft, { premiumAppearance = false, patternPromp
       delete next.picture;
       next.pattern = assistantPattern(input, suggestion.icon, { wishes, autoKind, used: usedPatterns, palette });
     } else if (background === 'picture') {
-      const unused = pictures.filter(item => !usedPictures.has(item.id));
-      const preferred = unused.find(item => item.id === picture?.id)
-        ?? unused.find(item => item.id === pictureByIcon[suggestion.icon]);
-      next.picture = (preferred ?? unused[0] ?? picture ?? pictures[position % pictures.length]).id;
+      if (picture && !usedPictures.has(picture.id)) {
+        next.picture = picture.id;
+      } else {
+        const unused = pictures.filter(item => !reserved.has(item.id) && !usedPictures.has(item.id));
+        const candidates = unused.length ? unused : pictures;
+        next.picture = (candidates.find(item => item.id === pictureByIcon[suggestion.icon])
+          ?? candidates[seed % candidates.length]).id;
+      }
       usedPictures.add(next.picture);
     } else if (background !== 'keep') {
       delete next.picture;
