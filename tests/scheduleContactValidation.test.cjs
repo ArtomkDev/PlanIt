@@ -57,15 +57,20 @@ test('schedule formats keep custom subject colors and discard legacy gradient na
 });
 
 test('class backgrounds round-trip as preset IDs and respect the sharing settings', () => {
+  const { CLASS_PICTURE_PACKS } = require('../src/config/classPictures.js');
+  const pictures = CLASS_PICTURE_PACKS.flatMap(pack => pack.pictures);
   const input = { ...baseSchedule, id: 'source', subjects: [
     { id: 'math', name: 'Math', picture: 'peaks-polar' },
     { id: 'music', name: 'Music', picture: 'forest-rose' },
     { id: 'art', name: 'Art', picture: 'paperBoat' },
     { id: 'science', name: 'Science', picture: 'vinyl' },
     { id: 'other', name: 'Other', picture: 'https://example.org/image.png' },
+    ...pictures.map(({ id }) => ({ id, name: id, picture: id })),
   ] };
   for (const result of [sanitizeSharedSchedule(input), sanitizeImportedSchedule(createScheduleBackup(input))]) {
-    assert.deepEqual(result.subjects.map(subject => subject.picture), [undefined, undefined, 'paperBoat', 'vinyl', undefined]);
+    assert.deepEqual(result.subjects.map(subject => subject.picture), [
+      undefined, undefined, 'paperBoat', 'vinyl', undefined, ...pictures.map(item => item.id),
+    ]);
   }
   const plain = sanitizeSharedSchedule(input, { shareGradients: false });
   assert.ok(plain.subjects.every(subject => !Object.hasOwn(subject, 'picture')));
@@ -382,4 +387,22 @@ test('backup sanitization stays fast with oversized raw lesson arrays and 5000 l
   assert.equal(restored.tasks[2].lessonRef.lessonIndex, 0);
   assert.equal(restored.tasks[2].lessonRef.start, '08:30');
   assert.ok(elapsedMs < 1500, `expected fast backup sanitization, took ${elapsedMs}ms`);
+});
+
+test('patterns round-trip without executable content or links to a private collection', () => {
+  const { DEFAULT_PATTERN } = require('../src/config/classPatterns.js');
+  const pattern = { ...DEFAULT_PATTERN, zoom: 225, x: -68, ink: { colors: ['#ffeeff', '#00ff00'], angle: 147 } };
+  const input = { ...baseSchedule, id: 'source', subjects: [
+    { id: 'a', name: 'Math', picture: 'rocket', pattern: { ...pattern, path: 'unexpected' } },
+    ...[{ kind: 'unknown' }, { zoom: 0 }, { x: Infinity }, { rotation: 360 }, { y: '10' },
+      { ink: { colors: ['url(#foo)'] } }, { base: { colors: ['#aaaaaa', '#111111'], angle: -1 } },
+    ].map((change, i) => ({ id: 'b' + i, name: 'Art ' + i, pattern: { ...pattern, ...change } })),
+  ] };
+  for (const result of [sanitizeSharedSchedule(input), sanitizeImportedSchedule(createScheduleBackup(input))]) {
+    assert.deepEqual(result.subjects[0].pattern, pattern);
+    assert.equal(result.subjects[0].picture, undefined);
+    assert.equal(result.subjects.length, 8);
+    assert.ok(result.subjects.slice(1).every(subject => !subject.pattern));
+  }
+  assert.equal(sanitizeSharedSchedule(input, { shareGradients: false }).subjects[0].pattern, undefined);
 });

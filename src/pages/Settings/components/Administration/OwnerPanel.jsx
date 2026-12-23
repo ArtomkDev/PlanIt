@@ -17,7 +17,9 @@ import { t } from '../../../../utils/i18n';
 import { getAccountFormStyles } from '../AccountSettings/components/accountFormStyles';
 import AccessControls from './AccessControls';
 import AvatarReports from './AvatarReports';
+import OwnerAudit from './OwnerAudit';
 import PremiumMetrics from './PremiumMetrics';
+import PremiumMembers from './PremiumMembers';
 
 const ownerOrigin = app.options.projectId === FIREBASE_DEVELOPMENT_PROJECT_ID
   ? 'https://planitflow-dev.firebaseapp.com' : WEB_APP_URL;
@@ -94,6 +96,8 @@ function Countdown({ until, color, copy }) {
 
 function OwnerControls({ uid, ownId, stage, onRegistered, lang, themeColors, copy, dialog, session, onOpenSite }) {
   const [metrics, setMetrics] = useState(null);
+  const [auditPages, setAuditPages] = useState([]);
+  const [memberPages, setMemberPages] = useState([]);
   const [avatarReports, setAvatarReports] = useState(null);
   const [ticket, setTicket] = useState(null);
   const [id, setId] = useState('');
@@ -109,6 +113,8 @@ function OwnerControls({ uid, ownId, stage, onRegistered, lang, themeColors, cop
 
   const clearAccess = () => {
     setMetrics(null);
+    setAuditPages([]);
+    setMemberPages([]);
     setAvatarReports(null);
     setTicket(null);
     setStatus(null);
@@ -168,7 +174,7 @@ function OwnerControls({ uid, ownId, stage, onRegistered, lang, themeColors, cop
     setError(null);
     const timer = setTimeout(() => controller.abort(), 120000);
     try {
-      if (stage === 'active' && !['unlock', 'status', 'metrics', 'avatarReports'].includes(action)) {
+      if (stage === 'active' && !['unlock', 'status', 'metrics', 'members', 'avatarReports', 'audit'].includes(action)) {
         const replacing = action === 'setPremium' && !!status.premiumUntil;
         const confirmed = await dialog.confirm({
           title: copy('confirm_' + action, { id: publicId, count: parameters.days ?? parameters.count }),
@@ -191,13 +197,15 @@ function OwnerControls({ uid, ownId, stage, onRegistered, lang, themeColors, cop
       }
       if (result.ticket) setTicket(result.ticket);
       else if (result.metrics) setMetrics(result.metrics);
+      else if (result.audit) setAuditPages(pages => parameters.cursor ? [...pages, result.audit] : [result.audit]);
+      else if (result.members) setMemberPages(pages => parameters.cursor ? [...pages, result.members] : [result.members]);
       else if (result.avatarReports) setAvatarReports(result.avatarReports);
       else if (result.updated) setMetrics(previous => ({ ...previous, limits: {
         free: parameters.free, premium: parameters.premium,
       }, dailyLimitMicros: parameters.dailyLimitMicros }));
       else if (result.registered) onRegistered();
       else if (result.fingerprint) setFingerprint(result.fingerprint);
-      else { setError(null); setStatus(result.status); }
+      else { setMemberPages([]); setStatus(result.status); }
     } catch (failure) {
       if (request.current !== operation) return;
       if (failure.message === 'recent_sign_in') return session.expire();
@@ -235,7 +243,7 @@ function OwnerControls({ uid, ownId, stage, onRegistered, lang, themeColors, cop
     setStatus(null);
     setError(null);
   };
-  const openReport = publicId => {
+  const openAccount = publicId => {
     changeId(publicId);
     perform('status', {}, publicId);
   };
@@ -266,7 +274,7 @@ function OwnerControls({ uid, ownId, stage, onRegistered, lang, themeColors, cop
           {button('confirmKey', 'primary')}
         </>}
         {error && <Text accessibilityRole="alert" style={styles.errorText}>{copy(error)}</Text>}
-        {error === 'passkey_configuration' && Platform.OS !== 'web' &&
+        {Platform.OS !== 'web' && (error === 'passkey_configuration' || (Platform.OS === 'ios' && error === 'passkey_request')) &&
           <AppButton label={copy('browser')} themeColors={themeColors} variant="secondary" fullWidth onPress={onOpenSite} />}
       </View>
       {stage !== 'setup' && !fingerprint && !setupErrors.includes(error)
@@ -277,10 +285,18 @@ function OwnerControls({ uid, ownId, stage, onRegistered, lang, themeColors, cop
           onPress={() => setChooseKey(value => !value)}
           rightContent={<AppSwitch value={chooseKey} themeColors={themeColors} interactive={false} />} />}
     </SettingsGroup>
+    {ticket && <OwnerAudit data={auditPages.at(-1)} copy={copy} themeColors={themeColors} lang={lang}
+      busy={!!pending} loading={pending === 'audit'}
+      onPrevious={auditPages.length > 1 ? () => setAuditPages(pages => pages.slice(0, -1)) : null}
+      onLoad={cursor => perform('audit', { cursor })} onClose={() => setAuditPages([])} />}
+    {ticket && <PremiumMembers data={memberPages.at(-1)} copy={copy} themeColors={themeColors} lang={lang}
+      busy={!!pending} loading={pending === 'members'} onOpen={openAccount}
+      onPrevious={memberPages.length > 1 ? () => setMemberPages(pages => pages.slice(0, -1)) : null}
+      onLoad={cursor => perform('members', { cursor })} onClose={() => setMemberPages([])} />}
     {ticket && <PremiumMetrics data={metrics} button={button} copy={copy} themeColors={themeColors}
       busy={!!pending} lang={lang} />}
     {ticket && <AvatarReports data={avatarReports} button={button} copy={copy} themeColors={themeColors}
-      busy={!!pending} onOpen={openReport} />}
+      busy={!!pending} onOpen={openAccount} />}
     {ticket && status && app.options.projectId === FIREBASE_DEVELOPMENT_PROJECT_ID &&
       button('resetAssistant', 'dangerSoft')}
     {status && <AccessControls key={status.publicId} status={status} ownId={ownId} busy={!!pending}

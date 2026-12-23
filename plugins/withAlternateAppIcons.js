@@ -1,7 +1,9 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { AndroidConfig, IOSConfig, withAndroidManifest, withFinalizedMod, withXcodeProject } = require('@expo/config-plugins');
+const { resizeBufferAsync } = require('@expo/image-utils/build/jimp');
 const withLibraryAlternateAppIcons = require('expo-alternate-app-icons/app.plugin').default;
+const { toSnakeCase } = require('expo-alternate-app-icons/plugin/build/utils');
 const { APP_ICONS } = require('../src/config/appIcons.cjs');
 
 const ALTERNATE_ICON_NAMES = 'ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES';
@@ -48,7 +50,31 @@ const withLauncherOnlyAliases = config => withAndroidManifest(config, (config) =
   return config;
 });
 
-const withNotificationIcons = config => withFinalizedMod(config, ['android', (config) => {
+// Play retains every mipmap density. Android can downscale the largest set,
+// including the 108dp adaptive layers and the 48dp pre-Android 8 fallback.
+async function compactLauncherIcons(res, icons) {
+  for (const { name, android } of icons) {
+    const id = toSnakeCase(name);
+    const legacy = `ic_launcher_${id}.png`;
+    const files = [legacy, `ic_launcher_foreground_${id}.png`, `ic_launcher_monochrome_${id}.png`];
+    if (android.backgroundImage) files.push(`ic_launcher_background_${id}.png`);
+    const largest = path.join(res, 'mipmap-xxxhdpi');
+    for (const file of files) fs.accessSync(path.join(largest, file));
+
+    const fallback = path.join(largest, legacy);
+    const source = fs.readFileSync(fallback);
+    if (source.readUInt32BE(16) > 192) {
+      const [scaled] = await resizeBufferAsync(source, [192]);
+      fs.writeFileSync(fallback, scaled);
+    }
+    for (const density of ['mdpi', 'hdpi', 'xhdpi', 'xxhdpi']) {
+      for (const file of files) fs.rmSync(path.join(res, `mipmap-${density}`, file), { force: true });
+    }
+  }
+}
+
+const withAndroidIconResources = (config, icons) => withFinalizedMod(config, ['android', async (config) => {
+  await compactLauncherIcons(path.join(config.modRequest.platformProjectRoot, 'app/src/main/res'), icons);
   const packageName = config.android.package;
   const directory = path.join(config.modRequest.platformProjectRoot, 'app/src/main/java', ...packageName.split('.'));
   fs.mkdirSync(directory, { recursive: true });
@@ -88,7 +114,8 @@ const withAppTargetIconNames = config => withXcodeProject(config, (config) => {
 module.exports = (config, icons) => {
   // Mods added later run first, so these corrections run after the library's own changes.
   config = withLauncherOnlyAliases(config);
-  config = withNotificationIcons(config);
+  config = withAndroidIconResources(config, icons);
   config = withAppTargetIconNames(config);
   return withLibraryAlternateAppIcons(config, icons);
 };
+module.exports.compactLauncherIcons = compactLauncherIcons;

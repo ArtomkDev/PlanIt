@@ -1,16 +1,15 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Platform, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useIsFocused } from '@react-navigation/native';
 import {
   ArrowClockwise, ArrowsLeftRight, ArrowUpRight, CalendarBlank, CalendarPlus, CheckCircle, CheckSquare, Clock, Files, Flag, Gear,
-  ClockCounterClockwise, Gradient, Image, PaintBrush, Palette, PencilSimple, Sparkle, Trash, X,
+  ClockCounterClockwise, Gradient, Image, PaintBrush, Palette, PencilSimple, Sparkle, SquaresFour, Trash, X,
 } from 'phosphor-react-native';
 import CalendarSheet from '../../../../components/CalendarSheet/CalendarSheet';
 import AiAgeConfirmation from '../../../../components/privacy/AiAgeConfirmation';
 import AppButton from '../../../../components/ui/AppButton';
 import AppTextInput from '../../../../components/ui/AppTextInput';
 import IconButton from '../../../../components/ui/IconButton';
-import NativeTabBarAccessory from '../../../../components/ui/NativeTabBarAccessory';
 import SettingsSelectionRow from '../../../../components/ui/SettingsKit/SettingsSelectionRow';
 import SettingsGroup from '../../../../components/ui/SettingsKit/SettingsGroup';
 import SettingsRow from '../../../../components/ui/SettingsKit/SettingsRow';
@@ -27,12 +26,12 @@ import {
 } from '../../../../services/taskAssistantService';
 import { deviceVoiceLocale, hasDictation, supportsNativeAssistantHold, voiceLocales } from '../../../../services/assistantDictation';
 import {
-  assistantSubjectNames, getChangedClassRef, isClassChange, isSubjectChange, needsStyleChoice, reviewClassDrafts, suggestTaskClass,
+  assistantSubjectNames, getChangedClassRef, isClassChange, isPatternCommand, isSubjectChange, needsPatternDetails, needsStyleChoice, reviewClassDrafts, suggestTaskClass,
 } from '../../../../utils/assistantClasses';
 import { canImportSchedule, fileReference } from '../../../../utils/assistantFiles';
 import { triggerHaptic } from '../../../../utils/haptics';
 import { getLocale, normalizeLanguage, t } from '../../../../utils/i18n';
-import { getScheduleDisplayName } from '../../../../utils/scheduleDisplay';
+import { formatDurationLabel, getScheduleDisplayName } from '../../../../utils/scheduleDisplay';
 import { withStartingWeekFallback } from '../../../../utils/scheduleRecordMerge';
 import { normalizeScheduleDate, normalizeScheduleRepeat } from '../../../../utils/scheduleTime';
 import { createTaskDraftResolver } from '../../../../utils/taskDraftLinking';
@@ -102,15 +101,15 @@ const tooManyFiles = row => row.operation !== 'create' && row.files?.length > 0 
   && (row.original.attachments?.length || 0) + row.files.length > MAX_ATTACHMENTS_PER_ENTITY;
 
 function DraftReview({
-  destinationPicker, uid, requestId, drafts, aliases, onAlias, setDrafts, schedule, lang, themeColors, onSaved, onDiscard,
-  files = [], unsorted = [],
+  premium, schedules, destinationPicker, uid, requestId, drafts, aliases, onAlias, setDrafts, schedule, lang, themeColors, onSaved, onDiscard,
+  files = [], unsorted = [], patternPrompt,
 }) {
   const { addTasks } = useTaskActions();
-  const { canEditPremiumAppearance } = useScheduleData();
+  const { canEditPremiumAppearance, global } = useScheduleData();
   const [now] = useState(() => new Date());
   const [confirmations, setConfirmations] = useState({});
-  const plan = useMemo(() => reviewClassDrafts(schedule, drafts, { premiumAppearance: canEditPremiumAppearance }),
-    [schedule, drafts, canEditPremiumAppearance]);
+  const plan = useMemo(() => reviewClassDrafts(schedule, drafts, { premiumAppearance: canEditPremiumAppearance, patternPrompt }),
+    [schedule, drafts, canEditPremiumAppearance, patternPrompt]);
   const hasClasses = plan.rows.length > 0;
   const multiple = drafts[0].scheduleIds?.length > 1;
   const name = getScheduleDisplayName(schedule, lang);
@@ -127,6 +126,24 @@ function DraftReview({
   const hasEdits = hasClasses || rows.some(row => row.operation !== 'create');
   const blocked = plan.rows.some(row => row.blocked) || rows.some(tooManyFiles)
     || rows.some(row => row.blocked || (row.added && row.link.fields.lessonRef.lessonIndex == null));
+  const missing = useMemo(() => {
+    if (!premium || blocked) return null;
+    const drafts = rows.filter(row => row.operation === 'create' || row.operation === 'move')
+      .map(row => row.operation === 'create' ? { ...row.link.fields, id: row.id, estimatedMinutes: row.estimatedMinutes }
+        : { ...row.original, ...row.link.fields });
+    if (!drafts.length) return null;
+    const { forecastDrafts } = require('../../../../utils/weeklyPlanner');
+    const { normalizeWeeklyPlan } = require('../../../../services/weeklyPlanStorage');
+    let saved;
+    if (global?.weeklyPlan) {
+      try {
+        saved = normalizeWeeklyPlan(global.weeklyPlan);
+      } catch {
+        return null;
+      }
+    }
+    return forecastDrafts(schedules, saved, plan.next, drafts);
+  }, [premium, blocked, rows, schedules, plan.next, global?.weeklyPlan]);
   const linked = rows.filter(row => row.link.fields.lessonRef.lessonIndex != null).length;
   const [classId, setClassId] = useState(null);
   const [dateId, setDateId] = useState(null);
@@ -276,6 +293,9 @@ function DraftReview({
     {failed && <Text accessibilityRole="alert" style={[TYPE.body, { color: themeColors.dangerColor }]}>
       {t('tasks.errors.save_failed', lang)}
     </Text>}
+    {missing != null && <Text style={[TYPE.caption, { color: themeColors.textColor2 }]}>
+      {t(missing ? 'task_assistant.missing' : 'task_assistant.fits', lang, { time: formatDurationLabel(missing, lang) })}
+    </Text>}
     <AppButton themeColors={themeColors} size="lg" fullWidth onPress={save}
       label={multiple ? t('task_assistant.save_schedule', lang, { name })
         : t(hasEdits ? 'common.save' : 'task_assistant.add', lang, { count: drafts.length })} disabled={blocked} />
@@ -402,9 +422,11 @@ function DictationLanguage({ lang, themeColors, locale, disabled, onSelect }) {
   </>;
 }
 
-const styleOptions = [['colors', Palette], ['gradients', Gradient], ['pictures', Image]];
+const styleOptions = [['colors', Palette], ['gradients', Gradient], ['pictures', Image], ['patterns', SquaresFour]];
 
 function StyleQuestion({ prompt, copy, themeColors, lang, empty, disabled, onChoose, onCustom, onCancel }) {
+  const patterns = needsPatternDetails(prompt);
+  const options = patterns ? [['pattern_auto', Sparkle]] : styleOptions;
   return <View style={styles.stack}>
     <Text style={[TYPE.body, styles.stylePrompt, { color: themeColors.textColor, backgroundColor: themeColors.accentSoft }]}>
       {prompt}
@@ -412,12 +434,12 @@ function StyleQuestion({ prompt, copy, themeColors, lang, empty, disabled, onCho
     <View style={[styles.card, { backgroundColor: themeColors.backgroundColor2 }]}>
       <View style={styles.controls}>
         <Text accessibilityLiveRegion="polite" style={[TYPE.subtitle, styles.date, { color: themeColors.textColor }]}>
-          {copy(empty ? 'style_empty' : 'style_question')}
+          {copy(empty ? 'style_empty' : patterns ? 'style_pattern_question' : 'style_question')}
         </Text>
         <IconButton themeColors={themeColors} icon={X} accessibilityLabel={t('common.cancel', lang)} onPress={onCancel} />
       </View>
       {!empty && <View style={styles.destinations}>
-        {styleOptions.map(([key, icon]) => {
+        {options.map(([key, icon]) => {
           const label = copy('style_' + key);
           return <AppButton key={key} themeColors={themeColors} style={styles.choice} variant="tinted"
             icon={icon} label={label} disabled={disabled} onPress={() => onChoose(label)} />;
@@ -425,14 +447,14 @@ function StyleQuestion({ prompt, copy, themeColors, lang, empty, disabled, onCho
         <AppButton themeColors={themeColors} style={styles.choice} variant="secondary" icon={PencilSimple}
           label={copy('style_custom')} disabled={!onCustom} onPress={onCustom} />
       </View>}
-      {!empty && <Text style={[TYPE.caption, { color: themeColors.textColor2 }]}>{copy('style_hint')}</Text>}
+      {!empty && <Text style={[TYPE.caption, { color: themeColors.textColor2 }]}>{copy(patterns ? 'style_pattern_hint' : 'style_hint')}</Text>}
     </View>
   </View>;
 }
 
 function AssistantForm({
   uid, schedule, schedules, lang, themeColors, isPremium, onShowPremium, onPlanWeek, onShowTasks, onShowClass,
-  Layout, voiceRequest, onVoiceHandled, canHoldTab, nativeTabs, active,
+  Layout, voiceRequest, onVoiceHandled, createRequest, onCreateHandled, canHoldTab, active,
 }) {
   const { isOnline } = useScheduleSync();
   const { adult, age } = useAccountAccess();
@@ -447,6 +469,7 @@ function AssistantForm({
   const importModal = useRef(null);
   const [showSettings, setShowSettings] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
+  const [input, setInput] = useState({ key: 0, autoFocus: false });
   useEffect(() => { if (voiceRequest) setShowHistory(false); }, [voiceRequest]);
   const inputRef = useRef(null);
   const scrollRef = useRef(null);
@@ -473,6 +496,30 @@ function AssistantForm({
   const [sandbox, setSandbox] = useState(premiumSandboxEnabled);
   const [refresh, setRefresh] = useState(0);
   const [undoFailed, setUndoFailed] = useState(false);
+  const openChat = useCallback((chat, initialText = '') => {
+    if (chat?.chatId !== session?.chatId) {
+      change(current => {
+        if (initialText && current.chatId !== session.chatId) return { text: initialText };
+        const next = switchAssistantChat(current, chat);
+        return initialText ? { ...next, text: initialText } : next;
+      });
+      setUndoFailed(false);
+      setImportFailed(null);
+      setReading(false);
+    }
+    // Keep the same focused input when typing the first character from history.
+    if (!initialText) setInput(({ key }) => ({ key: key + 1, autoFocus: !chat }));
+    setShowHistory(false);
+    setShowSettings(false);
+    setChoosingSchedules(false);
+  }, [change, session?.chatId]);
+  const handledCreate = useRef(null);
+  useEffect(() => {
+    if (!createRequest || !session || handledCreate.current === createRequest) return;
+    handledCreate.current = createRequest;
+    onCreateHandled();
+    if (!storageError) openChat();
+  }, [createRequest, onCreateHandled, session, storageError, openChat]);
   const copy = (key, params) => t('task_assistant.' + key, lang, params);
   const secondary = [TYPE.caption, { color: themeColors.textColor2 }];
 
@@ -512,6 +559,8 @@ function AssistantForm({
 
   if (!session) return <Layout title={copy('title')} />;
   const { text, drafts, aliases, requestId, batch, transcript, turns } = session;
+  const patternPrompts = drafts?.filter(draft => draft.operation === 'styleClasses').length === 1
+    ? session.prompts?.filter(isPatternCommand) : null;
   const queue = session.queue.filter(item => (item.chatId ?? 'legacy') === session.chatId);
   const chatSending = queue.some(item => item.id === sending) ? sending : null;
   const pending = session.chats.some(chat => chat.drafts)
@@ -562,7 +611,9 @@ function AssistantForm({
     const message = repeat ? value.trim() : command(value);
     if (!availableIds.length || !adult || !(value.trim() || files.length) || validate(message) || storageError) return false;
     if (emptyStyle) return false;
-    const ask = !demo && !files.length && !attached.length && needsStyleChoice(message);
+    const ask = !files.length && !attached.length && (!stylePrompt
+      ? (demo ? needsPatternDetails(message) : needsStyleChoice(message))
+      : !needsPatternDetails(stylePrompt) && needsPatternDetails(message));
     change(current => {
       if (current.stylePrompt !== stylePrompt || (preset && current.text)) return {};
       if (!repeat && !preset && (voice ? current.transcript !== transcript : current.text !== value)) return {};
@@ -670,6 +721,7 @@ function AssistantForm({
   const toggleHistory = () => {
     setShowSettings(false);
     setChoosingSchedules(false);
+    setInput(({ key }) => ({ key: key + 1, autoFocus: false }));
     setShowHistory(!showHistory);
   };
   const menu = <View style={styles.chatMenu}>
@@ -682,18 +734,16 @@ function AssistantForm({
     </View>
     {!showHistory && settingsButton}
   </View>;
-  const openChat = chat => {
-    if (chat?.chatId !== session.chatId) {
-      change(current => switchAssistantChat(current, chat));
-      setUndoFailed(false);
-      setImportFailed(null);
-      setReading(false);
-    }
-    setShowHistory(false);
-  };
-  if (showHistory) return <Layout title={historyLabel} menu={menu} scrollRef={scrollRef}>
-    <AssistantHistory {...{ uid, session, lang, themeColors }} scheduleId={schedule.id} onOpen={openChat} />
-  </Layout>;
+  if (showHistory) {
+    const composer = (maxHeight, background) => (
+      <AssistantInput key={input.key} {...{ maxHeight, background, active, lang, themeColors, inputRef }}
+        textOnly text="" onReading={setReading} onChange={value => { if (value) openChat(undefined, value); }} />
+    );
+    return <Layout title={historyLabel} menu={menu} scrollRef={scrollRef} composer={composer}>
+      <AssistantHistory {...{ uid, session, lang, themeColors }} scheduleId={schedule.id} onOpen={openChat}
+        showNewChat={Layout === SettingsChat} />
+    </Layout>;
+  }
   const notice = (storageError || !isOnline || inputError) && <>
     {storageError && <View style={styles.controls}>
       <Text accessibilityRole="alert" style={[TYPE.caption, styles.date, { color: themeColors.dangerColor }]}>
@@ -707,7 +757,7 @@ function AssistantForm({
     </Text>}
   </>;
   const composer = (maxHeight, background) => (
-    <AssistantInput maxHeight={maxHeight} background={background} nativeTabs={nativeTabs} notice={notice} active={active}
+    <AssistantInput key={input.key} autoFocus={input.autoFocus} {...{ maxHeight, background, notice, active }}
       {...{ voiceLocale, lang, themeColors, text, inputRef, onChange, transcript, voiceRequest, onVoiceHandled, canHoldTab, sendLabel }}
       voiceGroups={groups.filter(group => availableIds.includes(group.entry.id))}
       onReading={setReading} onTranscript={value => change({ transcript: value })}
@@ -747,7 +797,8 @@ function AssistantForm({
       onChoose={!reading && transcript == null && !text ? insertPrompt : null} />
     : null;
   const scopeSummary = availableIds.length > 1 ? copy('schedule_count', { count: availableIds.length }) : null;
-  const quotaReached = quota ? exhausted : queue.some(item => item.error === 'exhausted');
+  // A balance refresh can reach zero while the current reply is still in transit.
+  const quotaReached = !chatSending && !drafts && (quota ? exhausted : queue.some(item => item.error === 'exhausted'));
   const meter = quota ? <RequestMeter {...{ quota, themeColors, lang }} />
     : !isOnline ? null
     : quota === null ? <Text style={[secondary, styles.meterError]}>{t('recognition.quota_failed', lang)}</Text>
@@ -770,7 +821,7 @@ function AssistantForm({
       <SettingsRow themeColors={themeColors} icon={Sparkle} showCaret={false}
         label={quota ? copy('usage', quota) : copy('title')}
         desc={quota?.resetAt ? t('recognition.quota_reset', lang, { time: clock.dateTime(quota.resetAt, getLocale(lang)) })
-          : copy(premiumQuota ? 'daily' : 'weekly', { count: premiumQuota ? limits.premium : limits.free })}
+          : copy('daily', { count: premiumQuota ? limits.premium : limits.free })}
         rightContent={<IconButton icon={ArrowClockwise} themeColors={themeColors} disabled={!isOnline}
           accessibilityLabel={t('recognition.refresh_quota', lang)} onPress={() => setRefresh(value => value + 1)} />} />
       {hasDictation() && <DictationLanguage lang={lang} themeColors={themeColors} locale={voiceLocale}
@@ -817,9 +868,10 @@ function AssistantForm({
           onClass={() => placeFile('attachToClass', file)} onDiscard={() => discardFile(file)} />)}
         {drafts && groups.map(({ entry, items, aliases: scopedAliases }) => {
           if (!items.length) return null;
-          return <DraftReview key={requestId + ':' + entry.id} {...{ uid, lang, themeColors, destinationPicker, unsorted }}
+          return <DraftReview premium={premium} schedules={schedules} key={requestId + ':' + entry.id} {...{ uid, lang, themeColors, destinationPicker, unsorted }}
             requestId={turns.find(turn => turn.id === requestId)?.sourceId || requestId}
             schedule={entry} drafts={items} aliases={scopedAliases} files={reviewFiles}
+            patternPrompt={patternPrompts?.length === 1 ? patternPrompts[0] : undefined}
             setDrafts={transform => change(current => ({ drafts: transform(current.drafts) }))}
             onDiscard={() => finish(items)}
             onAlias={alias => change({ aliases: [{ ...alias, scheduleId: entry.id }, ...aliases.filter(item =>
@@ -846,7 +898,7 @@ function AssistantForm({
             </Text>}
           </View>
         </View>
-        {!premiumQuota && limits.premium > limits.free / 7 && <AppButton themeColors={themeColors}
+        {!premiumQuota && limits.premium > limits.free && <AppButton themeColors={themeColors}
           label={copy('premium', { count: limits.premium })} variant="ghost" style={styles.quotaAction} onPress={onShowPremium} />}
       </View>}
     </View>
@@ -862,7 +914,7 @@ function AssistantForm({
 }
 
 export default function TaskAssistant({ lang, themeColors, isPremium, onShowPremium, onPlanWeek, onShowTasks, onShowClass, scheduleId,
-  Layout = SettingsChat, voiceRequest, onVoiceHandled }) {
+  Layout = SettingsChat, voiceRequest, onVoiceHandled, createRequest, onCreateHandled }) {
   const { user, guest, schedule: current, schedules, global } = useScheduleData();
   const target = scheduleId ? schedules.find(item => item.id === scheduleId) : current;
   const startingWeek = global?.starting_week;
@@ -878,15 +930,16 @@ export default function TaskAssistant({ lang, themeColors, isPremium, onShowPrem
     : !schedule ? 'tasks.no_schedule_desc' : null;
   useEffect(() => {
     if (voiceRequest && (reason || !focused)) onVoiceHandled();
-  }, [voiceRequest, reason, focused, onVoiceHandled]);
+    if (createRequest && (reason || !focused)) onCreateHandled();
+  }, [voiceRequest, createRequest, reason, focused, onVoiceHandled, onCreateHandled]);
   const nativeTabs = usesNativeTabBar(global);
   // The chat stays mounted while another screen is shown, so returning to it keeps the conversation, limits and scroll.
   if (!reason) return <AssistantForm key={user.uid + ':' + schedule.id} uid={user.uid} schedules={active}
-    nativeTabs={nativeTabs} canHoldTab={hasDictation() && (!nativeTabs || supportsNativeAssistantHold)} active={focused}
+    canHoldTab={hasDictation() && (!nativeTabs || supportsNativeAssistantHold)} active={focused}
     voiceRequest={focused ? voiceRequest : undefined}
+    createRequest={focused ? createRequest : undefined} onCreateHandled={onCreateHandled}
     {...{ schedule, lang, themeColors, isPremium, onShowPremium, onPlanWeek, onShowTasks, onShowClass, Layout, onVoiceHandled }} />;
   return <Layout title={t('task_assistant.title', lang)}>
-    {nativeTabs && Layout !== SettingsChat && focused && reason && <NativeTabBarAccessory reserveOnBlur />}
     {reason && <View style={[styles.stack, styles.fill, styles.gate]}>
       <Text style={[TYPE.body, { color: themeColors.textColor2 }]}>{t(reason, lang)}</Text>
       {taskAssistantEnabled && guest && <AppButton themeColors={themeColors} fullWidth

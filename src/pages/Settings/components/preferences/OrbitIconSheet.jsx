@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Image, Platform, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Platform, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Image } from 'expo-image';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { CalendarDots, CheckSquare, Cloud, Palette, Prohibit, Sparkle, Timer } from 'phosphor-react-native';
@@ -94,7 +95,7 @@ const BenefitList = React.memo(function BenefitList({ lang, colors, compact, lim
       {taskAssistantEnabled && (
         <Benefit colors={colors} icon={Sparkle}
           title={limits ? copy('daily', { count: limits.premium }) : copy('daily_reset')}
-          detail={limits ? copy('weekly', { count: limits.free }) : copy('weekly_reset')} />
+          detail={limits ? copy('free_daily', { count: limits.free }) : copy('free_daily_reset')} />
       )}
       <Benefit colors={colors} icon={Cloud} title={t('premium.storage', lang)} detail={copy('storage')} />
       <Benefit colors={colors} icon={CalendarDots} title={copy('plan')} detail={copy(taskAssistantEnabled ? 'replan' : 'first_plan')} />

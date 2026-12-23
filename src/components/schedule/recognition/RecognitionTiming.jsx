@@ -6,7 +6,7 @@ import { useScheduleData } from '../../../context/ScheduleProvider';
 import useAppTheme from '../../../hooks/useAppTheme';
 import { t } from '../../../utils/i18n';
 import { buildScheduleSlots, createScheduleTimingDraft, MAX_LESSON_SLOTS } from '../../../utils/scheduleTime';
-import { completeRecognitionTimes, lacksEnd } from '../../../utils/scheduleRecognition';
+import { completeRecognitionTimes, recognitionDurationIssue } from '../../../utils/scheduleRecognition';
 import ScheduleTimeEditor from '../../ScheduleTimeEditor';
 import AppButton from '../../ui/AppButton';
 import AppTextInput from '../../ui/AppTextInput';
@@ -23,7 +23,8 @@ export default function RecognitionTiming({ draft, issues, needsDuration, onChan
   const text = [TYPE.body, { color: colors.textColor2 }];
   const surface = [styles.surface, { backgroundColor: colors.backgroundColor2 }];
   const input = [styles.input, { backgroundColor: colors.backgroundColor3, color: colors.textColor }];
-  const completed = needsDuration && completeRecognitionTimes(draft, Number(minutes));
+  const durationIssue = needsDuration && recognitionDurationIssue(draft, Number(minutes));
+  const allBlank = draft.slots.every(slot => !slot.start && !slot.end);
 
   if (template) {
     const proposed = buildScheduleSlots(template.start_time, template.duration, template.breaks, template.slotDurations);
@@ -56,9 +57,9 @@ export default function RecognitionTiming({ draft, issues, needsDuration, onChan
       <AppTextInput value={minutes} onChangeText={value => setMinutes(value.replace(/[^0-9]/g, ''))}
         maxLength={3} keyboardType="number-pad" inputMode="numeric" accessibilityLabel={copy('duration')}
         placeholder={copy('duration')} style={input} />
-      {!!minutes && !completed && <Text accessibilityRole="alert" style={{ color: colors.dangerColor }}>{copy('duration_invalid')}</Text>}
-      <AppButton {...button} variant="primary" disabled={!completed} label={copy('apply_duration')}
-        onPress={() => { onChange(completed); onDone(); }} />
+      {!!minutes && !!durationIssue && <Text accessibilityRole="alert" style={{ color: colors.dangerColor }}>{copy(durationIssue)}</Text>}
+      <AppButton {...button} variant="primary" disabled={!!durationIssue} label={copy('apply_duration')}
+        onPress={() => { onChange(completeRecognitionTimes(draft, Number(minutes))); onDone(); }} />
     </View>}
     {!!draft.slots.length && <>
       <AppButton {...button} label={copy('template')} onPress={showTemplate} />
@@ -77,8 +78,8 @@ export default function RecognitionTiming({ draft, issues, needsDuration, onChan
               <IconButton icon={Trash} themeColors={colors} iconColor={colors.dangerColor} accessibilityLabel={t('common.delete', lang)}
                 onPress={() => updateSlots(draft.slots.slice(0, -1))} />}
           </View>
-          {!!(slot.start || slot.end) && issues.has('slot' + index) && !lacksEnd(slot) &&
-            <Text style={{ color: colors.dangerColor }}>{copy('slot_time')}</Text>}
+          {!allBlank && issues.has('slot' + index) &&
+            <Text style={{ color: colors.dangerColor }}>{copy(issues.get('slot' + index))}</Text>}
         </View>)}
       </View>
       {draft.slots.length < MAX_LESSON_SLOTS && <AppButton {...button} icon={Plus} variant="ghost" label={copy('add_slot')}

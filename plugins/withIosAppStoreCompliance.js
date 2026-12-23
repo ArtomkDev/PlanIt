@@ -79,6 +79,16 @@ const withIosAppStoreCompliance = (config) => {
     const attributes = project.getFirstProject().firstProject.attributes;
     for (const [uuid, target] of IOSConfig.Target.getNativeTargets(project)) {
       if (!IOSConfig.Target.isTargetOfType(target, IOSConfig.Target.TargetType.APPLICATION)) continue;
+      const [, release] = IOSConfig.XcodeUtils.getBuildConfigurationForListIdAndName(project, {
+        configurationListId: target.buildConfigurationList,
+        buildConfiguration: 'Release',
+      });
+      Object.assign(release.buildSettings, {
+        SWIFT_OPTIMIZATION_LEVEL: '"-Osize"',
+        DEAD_CODE_STRIPPING: 'YES',
+        STRIP_INSTALLED_PRODUCT: 'YES',
+        EXTRA_PACKAGER_ARGS: '"$(inherited) --minify true"',
+      });
       project.addTargetAttribute('SystemCapabilities', {
         ...attributes.TargetAttributes?.[uuid]?.SystemCapabilities,
         'com.apple.InAppPurchase': { enabled: 1 },

@@ -2,7 +2,7 @@ import React, { useEffect, useId, useRef, useState } from 'react';
 import { AppState, Platform, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
 import Animated, {
   cancelAnimation, Easing, interpolate, useAnimatedProps, useAnimatedStyle,
-  useSharedValue, withRepeat, withTiming,
+  useDerivedValue, useSharedValue, withRepeat, withTiming,
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import Svg, { Circle, Defs, Ellipse, G, LinearGradient, Path, RadialGradient, Stop } from 'react-native-svg';
@@ -10,7 +10,10 @@ import DialogCard from '../../../../components/ui/DialogCard';
 import { SPACE, SURFACE, TYPE } from '../../../../config/uiTokens';
 import { triggerHaptic } from '../../../../utils/haptics';
 import { t } from '../../../../utils/i18n';
-import { flightTransform, OpenPaw, OrbitPlanet, Paw, Plum, PlumPupils, Spark, Star, Tail } from './OrbitIllustrations';
+import {
+  ClosedEyes, flightTransform, MovingPlanet, OpenPaw, OrbitRing, Paw, Plum, PlumMarkings, PlumPupils, PlumSmile,
+  lidsVisible, pupilPose, Spark, Star, StarEyes, Tail,
+} from './OrbitIllustrations';
 import { MovingGroup, pose } from './OrbitVectorMotion';
 import { CATCH_MS, END_MS, frames } from './orbitCatchFrames';
 
@@ -138,56 +141,100 @@ function MascotTail({ clock, idle }) {
       - 7 * Math.sin(idle.value * 2 * Math.PI)));
   return <Track clock={clock} part="body">
     <MovingGroup animatedProps={swish}>
-      <Tail d="M-23 30C-61 68-92 33-77 6" tip="translate(-77 6) rotate(-14)" />
+      <Tail d="M-23 30C-61 68-83 36-82 6" tip="translate(-82 6) rotate(2)" />
     </MovingGroup>
   </Track>;
 }
 
-function Mascot({ clock, idle }) {
-  const wink = useAnimatedProps(() => ({
-    opacity: curve(clock, [2779, 2780], [0, 1]) * curve(idle, [.32, .321, .36, .361], [1, 0, 0, 1]),
-  }));
-  const blink = useAnimatedProps(() => ({
-    opacity: curve(clock, [0, 744, 745, 844, 845, 1599, 1600, 1739, 1740, 2489, 2490], [1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0]),
+function eyelids(clock, idle) {
+  'worklet';
+  if (clock.value < END_MS) {
+    return curve(clock, [690, 745, 810, 900, 1540, 1600, 1710, 1790, 2430, 2490, 2660, 2790],
+      [0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0]);
+  }
+  return interpolate(idle.value * IDLE_MS, [1040, 1100, 1150, 1240, 3390, 3460, 3550, 3650],
+    [0, 1, 1, 0, 0, 1, 1, 0], 'clamp');
+}
+
+function Mascot({ clock, idle, children }) {
+  const surprise = useAnimatedProps(() => ({ opacity: Number(clock.value < 2470) }));
+  const grin = useAnimatedProps(() => ({ opacity: Number(clock.value >= 2710) }));
+  const smile = useAnimatedProps(() => ({ opacity: Number(clock.value >= 2470 && clock.value < 2710) }));
+  const lids = useAnimatedProps(() => ({
+    opacity: Number(lidsVisible(eyelids(clock, idle))),
   }));
   const pupils = useAnimatedProps(() => {
-    const gaze = [0, 460, 820, 1350, 1870, 2030, 2240, 2450];
-    const x = curve(clock, gaze, [7, 8, 8, 6, 5, 8, 7, 3]);
-    const y = curve(clock, gaze, [-14, -11, -13, -16, -17, -13, -6, -2]);
-    const openness = curve(clock, [690, 745, 845, 910, 1540, 1600, 1740, 1790, 2430, 2490],
-      [1, .12, .12, 1, 1, .12, .12, 1, 1, .12]);
-    return pose(x, y, 0, 1, openness);
+    const gaze = [0, 460, 820, 1350, 1870, 2030, 2240, 2450, 2780];
+    const x = curve(clock, gaze, [7, 8, 8, 6, 5, 8, 7, 3, 0]);
+    const y = curve(clock, gaze, [-14, -11, -13, -16, -17, -13, -6, -2, -3]);
+    const closed = eyelids(clock, idle);
+    const glance = [.19, .25, .41, .49, .7, .76, .88, 1];
+    const dx = curve(idle, glance, [0, 7, 7, 0, 0, -1, -1, 0]);
+    const dy = curve(idle, glance, [0, -3, -3, -6, -6, 0, 0, 0]);
+    return pupilPose(x + dx, y + dy, closed);
+  });
+  const nod = useAnimatedProps(() => {
+    const lean = curve(idle, [.22, .32, .4, .55, .72, .82, 1], [0, 1, 1, 0, 0, -.45, 0]);
+    const lift = 1.5 * (1 - Math.cos(idle.value * 4 * Math.PI));
+    return pose(1.8 * lean, 1.1 * eyelids(clock, idle) - lift, 4 * lean);
   });
   const kick = useAnimatedProps(() => pose(0, 0,
     curve(clock, [0, 510, 920, 1350, 1700, 2000, 2300, 2600, END_MS], [18, -9, 4, 19, -12, 28, 8, -6, 0])));
-  return <Track clock={clock} part="body">
-    <MovingGroup animatedProps={kick}>
-      <Path fill="#332236" d="M-30 28Q-37 72-22 72Q-10 72-9 34M9 34Q10 72 24 70Q36 70 29 28" />
-    </MovingGroup>
-    <Plum expression="resting" mirrored />
-    <MovingGroup animatedProps={blink}>
-      <Plum expression="tracking" mirrored />
-      <MovingGroup animatedProps={pupils}><PlumPupils /></MovingGroup>
-    </MovingGroup>
-    <MovingGroup animatedProps={wink}><Plum expression="wink" mirrored /></MovingGroup>
-  </Track>;
+  return <>
+    <Track clock={clock} part="body">
+      <MovingGroup animatedProps={kick}>
+        <Path fill="#332236" d="M-30 28Q-37 72-22 72Q-10 72-9 34M9 34Q10 72 24 70Q36 70 29 28" />
+      </MovingGroup>
+      <MovingGroup animatedProps={nod}>
+        <Plum mirrored markings={false}>
+          <MovingGroup animatedProps={pupils}><PlumPupils /></MovingGroup>
+          <MovingGroup animatedProps={lids}><ClosedEyes /></MovingGroup>
+          <MovingGroup animatedProps={surprise}><Ellipse cx={5} cy={21} rx={4.5} ry={6} fill="#180D26" /></MovingGroup>
+          <MovingGroup animatedProps={smile}><PlumSmile toothTransform="scale(-1 1)" /></MovingGroup>
+          <MovingGroup animatedProps={grin}><PlumSmile open toothTransform="scale(-1 1)" /></MovingGroup>
+        </Plum>
+      </MovingGroup>
+    </Track>
+    {children}
+    {/* Keep the markings above the upper arms but behind the gripping paws. */}
+    <Track clock={clock} part="body">
+      <MovingGroup animatedProps={nod}><PlumMarkings /></MovingGroup>
+    </Track>
+  </>;
 }
 
 function FlyingStar({ clock, idle }) {
-  const awake = useAnimatedProps(() => ({
-    opacity: curve(clock, [989, 990, 1109, 1110, 2019, 2020, 2269, 2270, 2729, 2730, 2839, 2840],
-      [1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1]) * curve(idle, [.695, .696, .725, .726], [1, 0, 0, 1]),
-  }));
+  const expression = useDerivedValue(() => {
+    const ms = clock.value;
+    if (ms >= 2600 && ms < 3050) return 'joy';
+    if ((ms >= 990 && ms < 1110) || (ms >= 2020 && ms < 2270)
+      || (idle.value >= .696 && idle.value < .726)) return 'sleeping';
+    return 'open';
+  });
+  const awake = useAnimatedProps(() => ({ opacity: Number(expression.value === 'open') }));
+  const sleepy = useAnimatedProps(() => ({ opacity: Number(expression.value === 'sleeping') }));
+  const joy = useAnimatedProps(() => ({ opacity: Number(expression.value === 'joy') }));
+  const halo = useAnimatedProps(() => {
+    // Ready, jump and celebrate. Only the light pulses, never Blym.
+    const signal = curve(clock, [1230, 1380, 1540, JUMP_MS, 1880, 2540, 2730, 3050],
+      [0, .72, 0, 1, 0, 0, 1, 0]);
+    return { ...pose(0, 0, 0, 1 + .18 * signal), opacity: .38 + .62 * signal };
+  });
   const float = useAnimatedProps(() => {
     const t = idle.value * 2 * Math.PI;
     return pose(4 * (1 - Math.cos(t)), 5 * (Math.cos(t * 2) - 1), 12 * Math.sin(t * 2));
   });
   return <Track clock={clock} part="star">
     <MovingGroup animatedProps={float}>
-      <Circle r={32} fill="#FFDF73" opacity={.09} />
-      <Circle r={25} fill="#FFEA96" opacity={.14} />
-      <Star sleeping />
-      <MovingGroup animatedProps={awake}><Star /></MovingGroup>
+      <MovingGroup animatedProps={halo}>
+        <Circle r={32} fill="#FFDF73" opacity={.24} />
+        <Circle r={25} fill="#FFEA96" opacity={.37} />
+      </MovingGroup>
+      <Star>
+        <MovingGroup animatedProps={awake}><StarEyes expression="open" /></MovingGroup>
+        <MovingGroup animatedProps={sleepy}><StarEyes expression="sleeping" /></MovingGroup>
+        <MovingGroup animatedProps={joy}><StarEyes expression="joy" /></MovingGroup>
+      </Star>
     </MovingGroup>
   </Track>;
 }
@@ -267,31 +314,78 @@ function Burst({ clock, at, x, y, size }) {
   </MovingGroup>;
 }
 
-function pawOpen(clock) {
+// Two revolutions on approach, then one per idle loop. Both clocks meet at the same angle.
+function orbitAngle(clock, idle) {
   'worklet';
-  return curve(clock, [800, 930, 1430, 1560, 1700, 1800, CATCH_MS, CATCH_MS + 55], [0, 1, 1, 0, 0, 1, 1, 0]);
+  return (clock.value * 2 / END_MS + idle.value) * 2 * Math.PI;
 }
 
-function ReachingPaw({ clock }) {
-  const grip = useAnimatedProps(() => ({ opacity: 1 - pawOpen(clock) }));
-  const reach = useAnimatedProps(() => ({ opacity: pawOpen(clock) }));
-  return <Track clock={clock} part="right">
-    <MovingGroup animatedProps={grip}><Paw transform={GRIP_SCALE} /></MovingGroup>
-    <MovingGroup animatedProps={reach}>
-      <G transform="rotate(122)">
-        <OpenPaw />
-      </G>
+function PlanetLight({ clock, idle }) {
+  const id = 'sunrise' + useId().replace(/\W/g, '');
+  const glow = useAnimatedProps(() => {
+    const pulse = 1 - Math.cos(2 * orbitAngle(clock, idle));
+    const flash = curve(clock, [CATCH_MS, CATCH_MS + 90, 2360, 2540, 2710, END_MS], [0, 1, 0, 0, .55, 0]);
+    return { ...pose(0, 0, 0, 1 + .06 * pulse + .4 * flash), opacity: .6 + .1 * pulse + .2 * flash };
+  });
+  return <>
+    <Defs>
+      <RadialGradient id={id} cx="50%" cy="50%" r="50%">
+        <Stop offset={.4} stopColor="#FFE5A0" stopOpacity={.95} />
+        <Stop offset={.63} stopColor="#FF9B83" stopOpacity={.45} />
+        <Stop offset={1} stopColor="#FF679A" stopOpacity={0} />
+      </RadialGradient>
+    </Defs>
+    <MovingGroup animatedProps={glow}><Circle r={78} fill={'url(#' + id + ')'} /></MovingGroup>
+  </>;
+}
+
+function PlanetLayer({ clock, idle, motion, back = false }) {
+  const tilt = useAnimatedProps(() => pose(0, 0, 4 * Math.sin(motion.value.phase)));
+  return <Track clock={clock} part="planet">
+    <MovingGroup animatedProps={tilt}>
+      {back ? <>
+        <PlanetLight clock={clock} idle={idle} />
+        <OrbitRing />
+      </> : <MovingPlanet motion={motion} separateRing />}
     </MovingGroup>
   </Track>;
 }
 
+function ReachingPaw({ clock }) {
+  // Close the fingers at the narrowest point. Crossfading would let the ring show through the paw.
+  const stretch = useAnimatedProps(() => {
+    const pinch = curve(clock, [810, 865, 935, 1430, 1495, 1560, 1700, 1750, 1800, CATCH_MS, CATCH_MS + 30, CATCH_MS + 115],
+      [0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0]);
+    return pose(0, 0, 0, 1 - .13 * pinch, 1 + .07 * pinch);
+  });
+  const reach = useAnimatedProps(() => ({ opacity: Number(openPaw(clock.value)) }));
+  const grip = useAnimatedProps(() => ({ opacity: Number(!openPaw(clock.value)) }));
+  return <Track clock={clock} part="right">
+    <MovingGroup animatedProps={stretch}>
+      <MovingGroup animatedProps={grip}><Paw transform={GRIP_SCALE} /></MovingGroup>
+      <MovingGroup animatedProps={reach}><G transform="rotate(122)"><OpenPaw /></G></MovingGroup>
+    </MovingGroup>
+  </Track>;
+}
+
+function openPaw(ms) {
+  'worklet';
+  return (ms >= 865 && ms < 1495) || (ms >= 1750 && ms < CATCH_MS + 30);
+}
+
 function Arm({ clock, part }) {
   return <Track clock={clock} part={part}>
-    <Path d="M-10-9Q0-3 10-9V7Q0 13-10 7Z" fill="#332236" />
+    <Path d="M-10-7C-5-16 5-16 10-7C13-1 12 9 9 8Q0 4-9 8C-12 9-13-1-10-7Z" fill="#332236" />
   </Track>;
 }
 
 const CatchScene = React.memo(function CatchScene({ clock, idle, scale }) {
+  const orbit = useDerivedValue(() => ({
+    phase: orbitAngle(clock, idle),
+    // As Plum wraps his paws around the ring, ease into the gap between them.
+    travel: curve(clock, [CATCH_MS + 90, 2400], [42, 10]),
+    flare: curve(clock, [CATCH_MS, CATCH_MS + 90, 2310], [0, .45, 0]),
+  }));
   const streak = useAnimatedProps(() => ({
     ...pose(curve(clock, [JUMP_MS, 2100], [30, -44]), 0, 0),
     opacity: curve(clock, [JUMP_MS, 1820, CATCH_MS, 2110], [0, 1, 1, 0]),
@@ -301,7 +395,9 @@ const CatchScene = React.memo(function CatchScene({ clock, idle, scale }) {
       [1.08, 1, 1.045, .98, 1.075, 1.10, 1, 1.025, 1]);
     const lift = curve(clock, [0, 2100, 2390, 2650, 2850], [ENTRY_LIFT, ENTRY_LIFT, ENTRY_LIFT / 2, -3, 0]) / scale;
     const bob = 3.5 * (Math.cos(idle.value * 2 * Math.PI) - 1);
-    return pose(180 * (1 - zoom), 130 * (1 - zoom) + lift + bob, 0, zoom);
+    // Leave room for the tail as Plum winds up for each leap.
+    const pan = curve(clock, [0, 420, 690, 850, 1120, 1450, 1650, 1840], [0, 14, 12, 20, 0, 0, 7, 0]);
+    return pose(180 * (1 - zoom) + pan, 130 * (1 - zoom) + lift + bob, 0, zoom);
   });
   // The entrance moves by a fixed number of points even when the artwork shrinks in landscape.
   const canvasHeight = 310 * scale + ENTRY_LIFT;
@@ -314,16 +410,18 @@ const CatchScene = React.memo(function CatchScene({ clock, idle, scale }) {
         </MovingGroup>
         <Burst clock={clock} at={CATCH_MS} x={269} y={86} size={1} />
         <Burst clock={clock} at={2540} x={180} y={141} size={.83} />
+        <PlanetLayer clock={clock} idle={idle} motion={orbit} back />
+        <FlyingStar clock={clock} idle={idle} />
         <MascotTail clock={clock} idle={idle} />
-        <Arm clock={clock} part="rightArm" />
-        <Arm clock={clock} part="leftArm" />
         <StarTrail clock={clock} delay={210} size={4} />
         <StarTrail clock={clock} delay={110} size={7} />
-        <Mascot clock={clock} idle={idle} />
-        <Track clock={clock} part="planet"><OrbitPlanet /></Track>
+        <Mascot clock={clock} idle={idle}>
+          <PlanetLayer clock={clock} idle={idle} motion={orbit} />
+          <Arm clock={clock} part="rightArm" />
+          <Arm clock={clock} part="leftArm" />
+        </Mascot>
         <ReachingPaw clock={clock} />
         <Track clock={clock} part="left"><Paw transform={GRIP_SCALE} /></Track>
-        <FlyingStar clock={clock} idle={idle} />
       </MovingGroup>
     </G>
   </Svg>;
@@ -344,7 +442,8 @@ function cardMotion(clock) {
 
 export default function OrbitCatch({ started, active, reduced, lang, title, children }) {
   const { height, width } = useWindowDimensions();
-  const scale = Math.min(SURFACE.dialogWidth.sm, width - 2 * SPACE.xl, Math.max(88, height * .9 - 200) * 360 / 260) / 360;
+  const sceneWidth = Math.max(1, Math.min(SURFACE.dialogWidth.sm, width - 2 * SPACE.xl));
+  const scale = Math.min(sceneWidth / 360, Math.max(88, height * .9 - 200) / 260);
   const clock = useSharedValue(reduced ? END_MS : 0);
   const idle = useSharedValue(0);
   const [settled, setSettled] = useState(false);

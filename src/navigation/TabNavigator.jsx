@@ -18,8 +18,6 @@ import Reanimated, {
   Easing,
   Extrapolation,
   interpolate,
-  runOnJS,
-  useAnimatedReaction,
   useAnimatedStyle,
   useSharedValue,
   withTiming,
@@ -32,7 +30,6 @@ import { NotificationDrawerProvider } from '../context/NotificationDrawerContext
 import { TaskScheduleFilterProvider, useTaskScheduleFilter } from '../context/TaskScheduleFilterContext';
 import { ScheduleDateProvider } from '../context/ScheduleDateContext';
 import { StudyBackgroundContext } from '../context/StudyBackgroundContext';
-import { pendingTabAccessory } from '../components/ui/NativeTabBarAccessory';
 import { formatBadge } from '../components/ui/MenuItem';
 import PlanItTabBar from './PlanItTabBar';
 import PlanItSidebar from './PlanItSidebar';
@@ -41,6 +38,7 @@ import { usesNativeTabBar } from './navigationMetrics';
 import {
   BOTTOM_BAR_PHOTO_TAB_TRANSITION, BOTTOM_BAR_TAB_TRANSITION, SIDEBAR_PHOTO_TAB_TRANSITION, SIDEBAR_TAB_TRANSITION,
 } from './tabSceneTransition';
+import FocusReveal, { supportsFocusBlur } from '../components/ui/FocusReveal';
 import Popover from '../components/ui/Popover';
 import useNavigationPlacement from '../hooks/useNavigationPlacement';
 import useWindowClass from '../hooks/useWindowClass';
@@ -58,13 +56,16 @@ const Tab = createBottomTabNavigator();
 const NativeTab = Platform.OS === 'ios' ? createNativeBottomTabNavigator() : null;
 const Stack = createNativeStackNavigator();
 const TAB_BACKGROUNDS = { ScheduleTab: 'schedule', TasksTab: 'tasks', AssistantTab: 'assistant', SettingsTab: 'settings' };
-const DRAWER_OPEN_DURATION = 285;
+const settingsAssistant = route => {
+  const stack = route?.name === 'SettingsTab' && route.state;
+  const screen = stack?.routes?.[stack.index];
+  return screen?.name === 'TaskAssistant' ? screen : null;
+};
+const DRAWER_OPEN_DURATION = 360;
 const DRAWER_CLOSE_DURATION = 240;
 const DRAWER_MOTION_EASING = Easing.bezier(0.2, 0, 0, 1);
-const APP_SHELL_OPEN_SCALE = 0.975;
 const isIOS = Platform.OS === 'ios';
-// On iOS the inbox comes up from behind the app: a blurred spot that grows and comes into focus as the app slides away.
-const INBOX_FAR_SCALE = 0.86;
+// Without the native full-panel blur, only the inbox list comes into focus as the app slides away.
 const INBOX_FAR_BLUR = 24;
 // Beside the sidebar the inbox is a tall panel with room for its filters and two-line cards.
 const NOTIFICATION_POPOVER_WIDTH = 460;
@@ -202,11 +203,11 @@ function AppTabs({ screenProps, onNotificationsPopoverVisibilityChange, onLayout
   const createLabels = {
     ScheduleTab: t('schedule.lesson_editor.new_lesson', lang),
     TasksTab: t('tasks.add_task', lang),
+    AssistantTab: t('task_assistant.new_chat', lang),
   };
   const drawerProgress = useSharedValue(0);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [notificationsMounted, setNotificationsMounted] = useState(false);
-  const [notificationsMoving, setNotificationsMoving] = useState(false);
   const [notificationsPopoverOpen, setNotificationsPopoverOpen] = useState(false);
   const notificationsAnchorRef = useRef(null);
 
@@ -225,36 +226,37 @@ function AppTabs({ screenProps, onNotificationsPopoverVisibilityChange, onLayout
           [0, -drawerWidth]
         ),
       },
-      {
-        scale: interpolate(drawerProgress.value, [0, 1], [1, APP_SHELL_OPEN_SCALE]),
-      },
     ],
   }));
   const appShellTargetRadius = Platform.OS === 'ios'
     ? (insets.bottom > 0 ? (insets.top >= 54 ? 44 : 38) : 20)
     : 20;
   const displayCornerRadius = getDisplayCornerRadius();
+  // The shell slides at full size with the screen's own corners. Under a top ad banner it no longer
+  // touches the screen's top edge, so its top corners stay square.
+  const roundsTop = Platform.OS === 'web' || insets.top > 0;
   const appShellStyle = useAnimatedStyle(() => {
     const progress = drawerProgress.value;
-    if (displayCornerRadius == null) {
-      return { borderRadius: interpolate(progress, [0, 1], [0, appShellTargetRadius]) };
-    }
-    // A known screen radius stays for the whole slide, undoing the shell's scale so the corners match the glass.
-    const scale = interpolate(progress, [0, 1], [1, APP_SHELL_OPEN_SCALE]);
-    return { borderRadius: progress > 0 ? displayCornerRadius / scale : 0 };
+    const radius = displayCornerRadius == null
+      ? interpolate(progress, [0, 1], [0, appShellTargetRadius])
+      : (progress > 0 ? displayCornerRadius : 0);
+    return {
+      borderTopLeftRadius: roundsTop ? radius : 0,
+      borderTopRightRadius: roundsTop ? radius : 0,
+      borderBottomLeftRadius: radius,
+      borderBottomRightRadius: radius,
+    };
   });
   const reduceTransparency = useReduceTransparencyPreference();
   const blursInbox = isIOS && (globalSettings?.blur ?? true) && !reduceTransparency;
-  // UIKit needs full opacity on every ancestor of the glass controls. Only the list fades and blurs.
-  const inboxMotionStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: interpolate(drawerProgress.value, [0, 1], [INBOX_FAR_SCALE, 1]) }],
-  }));
+  const blursWholeInbox = blursInbox && supportsFocusBlur();
+  const blursInboxList = blursInbox && !blursWholeInbox;
+  // The panel keeps its size: scaling it would pull the clipped ends of the list away from the screen edges.
   const inboxListMotionStyle = useAnimatedStyle(() => {
     const progress = drawerProgress.value;
     const moving = progress > 0 && progress < 1;
     return {
-      opacity: interpolate(progress, [0, 0.5], [0, 1], Extrapolation.CLAMP),
-      filter: blursInbox && moving ? [{ blur: interpolate(progress, [0, 1], [INBOX_FAR_BLUR, 0], Extrapolation.CLAMP) }] : [],
+      filter: blursInboxList && moving ? [{ blur: interpolate(progress, [0, 1], [INBOX_FAR_BLUR, 0], Extrapolation.CLAMP) }] : [],
     };
   });
   const inactiveOverlayStyle = useAnimatedStyle(() => ({
@@ -281,14 +283,6 @@ function AppTabs({ screenProps, onNotificationsPopoverVisibilityChange, onLayout
       easing: DRAWER_MOTION_EASING,
     });
   }, [drawerProgress, reduceMotion]);
-
-  // Restore edge blur even when a drag ends in place or the animation is cancelled.
-  useAnimatedReaction(
-    () => drawerProgress.value > 0 && drawerProgress.value < 1,
-    (moving, previous) => {
-      if (moving !== previous) runOnJS(setNotificationsMoving)(moving);
-    },
-  );
 
   useEffect(() => () => {
     cancelAnimation(drawerProgress);
@@ -361,12 +355,12 @@ function AppTabs({ screenProps, onNotificationsPopoverVisibilityChange, onLayout
   };
   // UIKit selects the tab and React Navigation reuses its previous params. A new link must still take precedence.
   const [nativeAssistantEntry, setNativeAssistantEntry] = useState(null);
+  const assistantParams = route => nativeAssistantEntry && nativeAssistantEntry.previousParams === route.params
+    ? nativeAssistantEntry.tabParams : route.params;
   const holdAssistant = (navigation, route) => {
     if (hasAccentPreview) return;
-    const params = nativeAssistantEntry && nativeAssistantEntry.previousParams === route.params
-      ? nativeAssistantEntry.tabParams : route.params;
     navigation.navigate('AssistantTab', {
-      scheduleId: navigation.isFocused() ? params?.scheduleId : assistantTarget(true),
+      scheduleId: navigation.isFocused() ? assistantParams(route)?.scheduleId : assistantTarget(true),
       voiceRequest: Date.now(),
     });
   };
@@ -375,7 +369,7 @@ function AppTabs({ screenProps, onNotificationsPopoverVisibilityChange, onLayout
     tabPress: () => {
       if (hasAccentPreview || navigation.isFocused()) return;
       const scheduleId = assistantTarget(false);
-      if (scheduleId !== route.params?.scheduleId || route.params?.voiceRequest != null) {
+      if (scheduleId !== route.params?.scheduleId || route.params?.voiceRequest != null || route.params?.createRequest != null) {
         setNativeAssistantEntry({ previousParams: route.params, tabParams: { scheduleId } });
       }
     },
@@ -393,6 +387,13 @@ function AppTabs({ screenProps, onNotificationsPopoverVisibilityChange, onLayout
     if (hasAccentPreview) return;
     const { routes, index } = navigation.getState();
     const current = routes[index]?.name;
+    if (current === 'AssistantTab') {
+      return navigation.navigate(current, { scheduleId: assistantParams(routes[index])?.scheduleId, createRequest: Date.now() });
+    }
+    const assistant = settingsAssistant(routes[index]);
+    if (assistant) {
+      return navigation.navigate(current, { screen: assistant.name, params: { ...assistant.params, createRequest: Date.now() } });
+    }
     const target = createLabels[current]
       ? current
       : await dialog.choose({
@@ -400,6 +401,7 @@ function AppTabs({ screenProps, onNotificationsPopoverVisibilityChange, onLayout
         options: [
           { label: createLabels.ScheduleTab, value: 'ScheduleTab' },
           { label: t('tasks.editor.new_task', lang), value: 'TasksTab' },
+          ...(taskAssistantEnabled ? [{ label: t('task_assistant.new_ai_chat', lang), value: 'AssistantTab' }] : []),
         ],
       });
     if (target === 'ScheduleTab' && schedule?.liveCode) {
@@ -464,12 +466,14 @@ function AppTabs({ screenProps, onNotificationsPopoverVisibilityChange, onLayout
           style={[
             styles.notificationLayer,
             { width: drawerWidth, bottom: Platform.OS === 'ios' ? 0 : insets.bottom },
-            isIOS && inboxMotionStyle,
           ]}
         >
           {notificationsMounted && (
-            <NotificationInboxPanel backgroundColor="transparent" inMotion={notificationsMoving}
+            <NotificationInboxPanel backgroundColor="transparent"
               listMotionStyle={inboxListMotionStyle} onClose={closeNotifications} />
+          )}
+          {isIOS && notificationsMounted && (
+            <FocusReveal progress={drawerProgress} color={themeColors.backgroundColor} blurs={blursWholeInbox} />
           )}
         </Reanimated.View>
 
@@ -543,7 +547,6 @@ function AppTabs({ screenProps, onNotificationsPopoverVisibilityChange, onLayout
                       options={{
                         title: assistantTabLabel,
                         tabBarLabel: showLabels ? assistantTabLabel : '',
-                        bottomAccessory: pendingTabAccessory,
                         tabBarIcon: getNativeTabIcon('sparkles'),
                         tabBarSelectionEnabled: !hasAccentPreview,
                         tabBarBadge: assistantCount > 0 ? formatBadge(assistantCount) : undefined,
@@ -615,7 +618,8 @@ function AppTabs({ screenProps, onNotificationsPopoverVisibilityChange, onLayout
                       insets={insets}
                       onLayout={handleLayout}
                       onCreate={hasAccentPreview ? undefined : () => createItem(props.navigation)}
-                      createLabel={createLabels[props.state.routes[props.state.index]?.name] || createLabel}
+                      createLabel={settingsAssistant(props.state.routes[props.state.index]) ? createLabels.AssistantTab
+                        : createLabels[props.state.routes[props.state.index]?.name] || createLabel}
                     />
                   ))}
                   screenOptions={({ route, navigation: tabNavigation }) => {

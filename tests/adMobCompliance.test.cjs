@@ -696,9 +696,12 @@ test(`MainLayout scopes screen safe areas without reserving a missing banner on 
     assert.equal(props().visible, false, name);
     assert.equal(props().reserveSpace, false, name);
   }
-  routeName = 'TasksTab';
-  await update();
-  assert.equal(props().visible, true);
+  for (const name of ['TasksTab', 'AssistantTab']) {
+    routeName = name;
+    await update();
+    assert.equal(props().visible, true, name);
+    assert.equal(props().reserveSpace, true, name);
+  }
   conflictQueue = [{}];
   await update();
   assert.equal(props().visible, false);

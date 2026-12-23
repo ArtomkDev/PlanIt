@@ -60,7 +60,7 @@ final class ClassActivityPush {
             guard other.activityState != .ended && other.activityState != .dismissed else { continue }
             let previous = other.content.state.lesson
             guard previous.interval.lowerBound <= now else { continue }
-            if now < previous.interval.upperBound && ClassActivityScheduler.precedes(previous, lesson) {
+            if now < previous.interval.upperBound && ClassActivityScheduler.prefersCard(other, card) {
                 await card.end(nil, dismissalPolicy: .immediate)
                 return
             }
@@ -138,7 +138,7 @@ final class ClassActivityPush {
             if a.interval.lowerBound > now && b.interval.lowerBound > now && a.start != b.start {
                 return a.start < b.start
             }
-            return ClassActivityScheduler.precedes(a, b)
+            return ClassActivityScheduler.prefersCard($0, $1)
         }
         for card in cards where card.attributes.scope == scope {
             guard card.activityState != .ended && card.activityState != .dismissed else { continue }

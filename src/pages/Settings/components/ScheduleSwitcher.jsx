@@ -19,6 +19,7 @@ import {
   CalendarBlank,
   ShareNetwork,
   DownloadSimple,
+  Scan,
   ArrowCounterClockwise,
   SignIn
 } from "phosphor-react-native";
@@ -38,6 +39,7 @@ import ScheduleIcon from "../../../components/ScheduleIcon";
 import LiveScheduleBadge from "../../../components/schedule/LiveScheduleBadge";
 import useAppTheme from "../../../hooks/useAppTheme";
 import { TYPE } from "../../../config/uiTokens";
+import { showScheduleRecognition } from "../../../config/scheduleRecognition";
 import { t } from "../../../utils/i18n";
 import { generateId } from "../../../utils/idGenerator";
 import { createScheduleCopy } from "../../../utils/scheduleCopy";
@@ -128,7 +130,7 @@ const ScheduleSwitcher = () => {
 
   const [shareModalVisible, setShareModalVisible] = useState(false);
   const [scheduleToShare, setScheduleToShare] = useState(null);
-  const [importModalVisible, setImportModalVisible] = useState(false);
+  const [importMode, setImportMode] = useState(null);
 
   const schedulesRef = useRef(schedules);
   useEffect(() => {
@@ -435,13 +437,21 @@ const ScheduleSwitcher = () => {
     action();
   };
 
+  const openImport = (source) => {
+    changeTab('account');
+    setImportMode(source);
+  };
   const createButton = (
-    <AppButton size="lg" icon={Plus} label={label('create_schedule')} themeColors={themeColors} style={embedded ? undefined : styles.createButton}
+    <AppButton size="lg" icon={Plus} label={label('create_schedule')} themeColors={themeColors} fullWidth={!embedded}
       onPress={() => { changeTab('account'); handleAddNew(); }} />
   );
+  const recognitionButton = showScheduleRecognition && (
+    <AppButton size="lg" variant="tinted" icon={Scan} label={t('recognition.add_schedule', lang)} themeColors={themeColors}
+      fullWidth={!embedded} onPress={() => openImport('recognition')} />
+  );
   const importButton = (
-    <AppButton size="lg" variant="secondary" icon={DownloadSimple} label={label('import_schedule')} themeColors={themeColors}
-      style={embedded ? undefined : styles.importButton} onPress={() => { changeTab('account'); setImportModalVisible(true); }} />
+    <AppButton size="lg" variant="secondary" icon={DownloadSimple} label={t('share.import_new', lang)} themeColors={themeColors}
+      fullWidth={!embedded} onPress={() => openImport('code')} />
   );
   const tabSwitcher = (
     <TabSwitcher
@@ -474,6 +484,7 @@ const ScheduleSwitcher = () => {
               {!guest && <View style={styles.wideTabs}>{tabSwitcher}</View>}
               <View style={styles.wideActions}>
                 {importButton}
+                {recognitionButton}
                 {createButton}
               </View>
             </View>
@@ -481,6 +492,7 @@ const ScheduleSwitcher = () => {
             <>
               <View style={styles.toolbar}>
                 {createButton}
+                {recognitionButton}
                 {importButton}
               </View>
               {devButtons}
@@ -633,7 +645,8 @@ const ScheduleSwitcher = () => {
         </View>
       </SettingsScreenLayout>
       <ShareScheduleModal visible={shareModalVisible} onClose={() => setShareModalVisible(false)} scheduleToShare={scheduleToShare} />
-      <ImportScheduleModal visible={importModalVisible} onClose={() => setImportModalVisible(false)} />
+      <ImportScheduleModal visible={!!importMode} initialRecognition={importMode === 'recognition'}
+        onClose={() => setImportMode(null)} />
     </>
   );
 };
@@ -647,11 +660,9 @@ const styles = StyleSheet.create({
   intro: { fontSize: 15, lineHeight: 22, marginBottom: 20 },
   wideBar: { flexDirection: 'row', alignItems: 'stretch', flexWrap: 'wrap', gap: 12, marginBottom: 20 },
   wideTabs: { width: 320, maxWidth: '100%' },
-  wideActions: { flexDirection: 'row', alignItems: 'stretch', gap: 10, marginLeft: 'auto' },
-  toolbar: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginBottom: 24 },
+  wideActions: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', maxWidth: '100%', gap: 10, marginLeft: 'auto' },
+  toolbar: { gap: 10, marginBottom: 24 },
   deletedSection: { gap: 8, marginTop: 24 },
-  createButton: { flexGrow: 1, flexBasis: 170 },
-  importButton: { flexGrow: 1, flexBasis: 110 },
   listHeader: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 8 },
   sectionTitle: { ...TYPE.subtitle, flexShrink: 1 },
   count: { fontSize: 13, fontWeight: '600', paddingHorizontal: 9, paddingVertical: 3, borderRadius: 8, overflow: 'hidden' },

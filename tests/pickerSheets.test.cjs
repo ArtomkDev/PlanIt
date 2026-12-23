@@ -49,7 +49,7 @@ const reactNative = {
 };
 const icons = Object.fromEntries([
   'ArrowCounterClockwise', 'CalendarDots', 'CaretDown', 'CaretLeft', 'CaretRight', 'CaretUp', 'Check', 'CheckSquare',
-  'DownloadSimple', 'GearSix', 'Plus', 'PlusCircle', 'SlidersHorizontal', 'Square',
+  'DownloadSimple', 'GearSix', 'Plus', 'PlusCircle', 'Scan', 'SlidersHorizontal', 'Square',
 ].map(name => [name, name]));
 const state = {
   usesDialogs: true,
@@ -99,9 +99,10 @@ async function mount(t, element) {
 }
 const rows = tree => tree.root.findAllByType('MenuItem');
 
-function schedulePicker(props, realRows = false, platform = 'android', widget = null) {
+function schedulePicker(props, realRows = false, platform = 'android', widget = null, recognition = false) {
   const Sheet = load('src/pages/Schedule/components/SchedulePickerSheet.jsx', {
     ...shared,
+    '../../../config/scheduleRecognition': { showScheduleRecognition: recognition },
     'react-native': { ...reactNative, Platform: { OS: platform, Version: '17.0' } },
     expo: { requireOptionalNativeModule: name => name === 'PlanItWidget' ? widget : null },
     '../../../components/ui/BottomSheet': { __esModule: true, default: 'BottomSheet', SheetScrollView: 'SheetScrollView' },
@@ -214,12 +215,12 @@ test('the iPhone picker explains pinning only for installed widgets and remember
   }
 });
 
-test('the iPhone picker places its close button at the leading edge of the floating header', async t => {
+test('the iPhone picker places Close on the right of the floating header', async t => {
   state.usesDialogs = false;
   const tree = await mount(t, schedulePicker({ onClose() {} }, false, 'ios'));
   const header = await mount(t, tree.root.findByType('BottomSheet').props.header);
   const close = header.root.findByType('CloseButton');
-  assert.equal(flatten(close.parent.props.style).flexDirection, 'row-reverse');
+  assert.equal(flatten(close.parent.props.style).flexDirection, 'row');
   assert.equal(close.parent.children.at(-1), close);
   assert.equal(flatten(header.root.findByProps({ accessibilityRole: 'header' }).props.style).fontSize, 20);
 });
@@ -231,6 +232,8 @@ test('on a phone the switcher is a sheet with the shared close button and the wi
   assert.equal(rows(tree).length, 0);
   const close = tree.root.findByType('CloseButton');
   assert.equal(close.props.accessibilityLabel, 'common.close');
+  assert.equal(flatten(close.parent.props.style).flexDirection, 'row');
+  assert.equal(close.parent.children.at(-1), close);
   assert.equal(close.props.themeColors.backgroundColor2, colors.backgroundColor2);
   close.props.onPress();
   assert.deepEqual(closes, ['close']);
@@ -257,13 +260,30 @@ test('on a phone the switcher offers importing a schedule by code alongside addi
   const tree = await mount(t, schedulePicker({
     onClose: () => events.push('close'),
     onAddSchedule: () => events.push('add'),
-    onImportSchedule: () => events.push('import'),
+    onImportSchedule: source => events.push(source),
   }));
   const buttons = tree.root.findAllByType('TouchableOpacity');
   const importButton = buttons.find(node => node.props.accessibilityLabel === 'share.import_new');
   assert.ok(importButton, 'phone switcher sheet should expose the import-by-code action');
+  assert.ok(!buttons.some(node => node.props.accessibilityLabel === 'recognition.add_schedule'));
   await act(async () => importButton.props.onPress());
-  assert.deepEqual(events, ['close', 'import']);
+  assert.deepEqual(events, ['close', 'code']);
+});
+
+test('phone and desktop pickers close before opening the selected schedule source', async t => {
+  for (const popover of [false, true]) {
+    state.usesDialogs = popover;
+    const events = [];
+    const tree = await mount(t, schedulePicker({
+      anchorRef: { current: {} }, onAddSchedule() {},
+      onClose: () => events.push('close'), onImportSchedule: source => events.push(source),
+    }, false, popover ? 'web' : 'android', null, true));
+    const action = key => popover ? rows(tree).find(row => row.props.label === key)
+      : tree.root.findByProps({ accessibilityLabel: key });
+    await act(async () => action('recognition.add_schedule').props.onPress());
+    await act(async () => action('share.import_new').props.onPress());
+    assert.deepEqual(events, ['close', 'recognition', 'close', 'code']);
+  }
 });
 
 function taskFilter(props) {
@@ -457,8 +477,11 @@ test('on a short phone only the calendar grid scrolls, with month and year contr
 test('on a phone the calendar header has the shared close button, or a back button when embedded', async t => {
   state.usesDialogs = false;
   const closes = [];
-  const sheet = await mount(t, calendar({ onClose: () => closes.push('close') }));
+  const sheet = await mount(t, calendar({ onClose: () => closes.push('close') }, { ...reactNative, Platform: { OS: 'ios' } }));
   const close = sheet.root.findByType('CloseButton');
+  assert.equal(flatten(close.parent.props.style).flexDirection, 'row');
+  assert.equal(close.parent.children.at(-1), close);
+  assert.equal(flatten(close.props.style).marginLeft, 'auto');
   close.props.onPress();
   assert.deepEqual(closes, ['close']);
   assert.equal(close.props.accessibilityLabel, 'common.close');

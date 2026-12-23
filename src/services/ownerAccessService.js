@@ -18,6 +18,7 @@ export async function authorizeAccountAction(uid, action, publicId, signal, {
   chooseKey = false, ticket, parameters, onPrompt,
 } = {}) {
   const send = operation => requestAccountAccess(uid, signal, operation);
+  if (action === 'members' || action === 'audit') return send({ action, ticket, cursor: parameters?.cursor });
   if (action === 'metrics' || action === 'avatarReports') return send({ action, ticket });
   if (action === 'status') {
     const result = await send({ action, publicId, ticket });

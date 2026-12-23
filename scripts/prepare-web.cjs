@@ -4,10 +4,22 @@ const { createHash } = require('node:crypto');
 const { load } = require('@expo/env');
 const paymentPage = require('./payment-page.cjs');
 const { WEBSITE_URL, WEB_APP_URL } = require('../src/config/website.cjs');
+const { FIREBASE_DEVELOPMENT_PROJECT_ID, FIREBASE_PRODUCTION_PROJECT_ID } = require('../src/config/firebaseProjects.cjs');
+const appAssociations = require('./app-associations.cjs');
 const splash = require('../src/config/splash.cjs');
 
-const output = path.resolve(__dirname, '../dist');
+const dev = process.argv.includes('--dev');
+const output = path.resolve(__dirname, dev ? '../.expo/web-dev' : '../dist');
 const index = path.join(output, 'index.html');
+if (!fs.existsSync(index)) throw new Error(`Missing web export: ${index}`);
+
+const project = dev ? FIREBASE_DEVELOPMENT_PROJECT_ID : FIREBASE_PRODUCTION_PROJECT_ID;
+fs.mkdirSync(path.join(output, '.well-known'), { recursive: true });
+for (const [file, value] of Object.entries(appAssociations(project))) {
+  fs.writeFileSync(path.join(output, file), JSON.stringify(value) + '\n');
+}
+if (dev) return;
+
 const title = 'PlanIt — розклад занять і завдання';
 const description = 'Плануйте навчання в браузері. Розклад занять, завдання й матеріали в одному місці. Спробуйте PlanIt без акаунта.';
 const image = `${WEBSITE_URL}/uk/opengraph-image`;
@@ -47,13 +59,6 @@ fs.writeFileSync(index, fs.readFileSync(index, 'utf8').replace(
   '</head>', `${metadata.join('\n')}\n</head>`,
 ));
 fs.writeFileSync(path.join(output, 'robots.txt'), 'User-agent: *\nAllow: /\n');
-
-const { FIREBASE_PRODUCTION_PROJECT_ID } = require('../src/config/firebaseProjects.cjs');
-const appAssociations = require('./app-associations.cjs');
-fs.mkdirSync(path.join(output, '.well-known'), { recursive: true });
-for (const [file, value] of Object.entries(appAssociations(FIREBASE_PRODUCTION_PROJECT_ID))) {
-  fs.writeFileSync(path.join(output, file), JSON.stringify(value) + '\n');
-}
 
 process.env.NODE_ENV ||= 'production';
 load(path.resolve(__dirname, '..'), { silent: true });

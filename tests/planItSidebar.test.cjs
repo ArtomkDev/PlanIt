@@ -151,6 +151,23 @@ async function mount(t, variant) {
   return view;
 }
 
+test('the sidebar can return from either import source and switch to the other one', async t => {
+  const sidebar = await mount(t, 'sidebar');
+  const picker = () => sidebar.tree.root.findByType('Picker').props;
+  const modal = () => sidebar.tree.root.findByType('ImportScheduleModal').props;
+  await act(async () => sidebar.button('schedule.header.switch_schedule: Group').props.onPress());
+  for (const mode of ['recognition', 'code']) {
+    assert.equal(picker().visible, true);
+    await act(async () => { picker().onClose(); picker().onImportSchedule(mode); });
+    assert.equal(picker().visible, false);
+    assert.equal(modal().visible, true);
+    assert.equal(modal().initialRecognition, mode === 'recognition');
+    await act(async () => { modal().onClose(); modal().onBackToPicker(); });
+    assert.equal(modal().visible, false);
+    assert.equal(picker().visible, true);
+  }
+});
+
 test('choosing a schedule in the sidebar clears an assistant target from a widget or task filter', async t => {
   const original = environment.place.global;
   t.after(() => { environment.place.global = original; });

@@ -171,6 +171,13 @@ test('a building without a room is displayed without an empty separator', async 
   assert.ok(!viewer.text().includes('North,'));
 });
 
+test('the iOS class sheet places Close to the right of the subject', async t => {
+  const viewer = await renderViewer(t);
+  const header = viewer.sheet().header.props;
+  assert.equal(header.style.flexDirection, 'row');
+  assert.equal(React.Children.toArray(header.children).at(-1).props.accessibilityLabel, 'common.close');
+});
+
 test('light cover gets a dark handle and dark cover gets a white handle', async (t) => {
   const light = await renderViewer(t, { subject: { color: '#ffffff' } });
   const dark = await renderViewer(t, { subject: { color: '#101010' } });

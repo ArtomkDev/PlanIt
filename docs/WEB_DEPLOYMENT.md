@@ -49,8 +49,12 @@ continue to work, including planner and assistant links.
 After editing its inline script, update its SHA-256 in the dedicated
 `/pay` Hosting policy and run `npm run test:web`.
 Enable the seven-day trial and web checkout on production Functions.
-For the web-only launch set `PLANIT_TRIAL_WEB_ONLY=true` and
-`PLANIT_BILLING_ENABLED=false` on both account and checkout functions.
+Keep `PLANIT_TRIAL_WEB_ONLY=true` during the native rollout.
+Google Play uses `PLANIT_BILLING_ENABLED=true` with `planit_premium:monthly`.
+Apple uses [its own sales flag and public SDK key](../functions/README.md#app-store-and-google-play-subscriptions).
+The publishing check requires the same store settings across all four billing
+functions. Keep the [internal test build](FIREBASE_ENVIRONMENTS.md#google-play-internal-billing-test)
+on Firebase Dev.
 
 For the three cards in the Orbit files and AI section, set both
 `EXPO_PUBLIC_SCHEDULE_RECOGNITION=web` and `EXPO_PUBLIC_TASK_ASSISTANT=web`

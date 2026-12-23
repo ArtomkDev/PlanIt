@@ -1,0 +1,631 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2160" height="1920" viewBox="0 0 2160 1920"><rect x="0" y="0" width="2160" height="1920" rx="0" fill="#F5F3FC"/><g id="01 - Plum"><rect x="48" y="48" width="2064" height="634" rx="50" fill="#2F2356"/><ellipse cx="678" cy="377" rx="581" ry="189" transform="rotate(-13 678 377)" stroke-width="3" stroke="#6954A5" fill="none"/><circle cx="650" cy="350" r="274" fill="#654CCA"/><circle cx="650" cy="350" r="244" fill="#785DE3"/><path transform="translate(178 236) scale(3)" fill="#FFCE50" d="M0-12Q1-2 8 0Q1 2 0 12Q-1 2-8 0Q-1-2 0-12Z"/><path transform="translate(1052 429) scale(3.5)" fill="#A393FC" d="M0-12Q1-2 8 0Q1 2 0 12Q-1 2-8 0Q-1-2 0-12Z"/><path transform="translate(398 586) scale(2.3)" fill="#6AE2C1" d="M0-12Q1-2 8 0Q1 2 0 12Q-1 2-8 0Q-1-2 0-12Z"/><path transform="translate(1103 124) scale(2.2)" fill="#FFF9E9" d="M0-12Q1-2 8 0Q1 2 0 12Q-1 2-8 0Q-1-2 0-12Z"/><path transform="translate(1987 183) scale(3)" fill="#6AE2C1" d="M0-12Q1-2 8 0Q1 2 0 12Q-1 2-8 0Q-1-2 0-12Z"/><path transform="translate(1890 239) scale(1.6)" fill="#FFC7DA" d="M0-12Q1-2 8 0Q1 2 0 12Q-1 2-8 0Q-1-2 0-12Z"/><circle cx="116" cy="397" r="10" fill="#F55182"/><circle cx="316" cy="145" r="6" fill="#A393FC"/><circle cx="984" cy="571" r="11" fill="#FFCE50"/><g id="Plum - master pose" transform="translate(642.7394366197184 341.07042253521126) scale(4.154929577464789)">
+<g>
+<path d="M-24 32C-62 70-83 38-78 9" stroke="#31B8A3" stroke-width="14" stroke-linecap="round" fill="none">
+</path>
+<path d="M-24 32C-62 70-83 38-78 9" transform="translate(0 -2)" stroke="#6AE2C1" stroke-width="10" stroke-linecap="round" fill="none">
+</path>
+<g transform="translate(-78 9) rotate(10) scale(.86)">
+<path fill="#D93975" d="M-12-9C-12 0-9 6-3 8Q1 10 6 7Q14 3 16-9Z">
+</path>
+<path fill="#F55182" d="M-6 4C-19-4-15-19-5-28C-7-21-2-17 3-20C10-23 13-29 12-36C26-20 22-6 12 1Q9 4 4 5L5 2Q0 7-6 4Z">
+</path>
+<path fill="#FF91AC" d="M-5-1Q-16-7-8-20Q-11-10-5-1">
+</path>
+</g>
+<path fill="#332236" d="M-29 32C-30 49-40 67-26 70Q-11 74-9 41M9 40Q14 70 28 66Q41 62 29 32">
+</path>
+<path fill="#332236" d="M-48-11Q-61-56-48-54Q-39-55-23-41Q-4-49 20-42Q40-58 47-55Q56-53 48-15C66 24 39 53 0 53S-63 26-48-11Z">
+</path>
+<path fill="#271C30" d="M-50 5C-49 28-30 45 0 45S49 28 50 5C51 31 33 53 0 53S-51 31-50 5Z">
+</path>
+<path d="M-50-35Q-54-61-34-44M32-45Q52-59 49-39" fill="none" stroke="#503450" stroke-width="2" stroke-linecap="round">
+</path>
+<path fill="#F55182" d="M-44-25Q-48-45-44-45Q-40-45-32-37ZM31-37Q44-49 44-44L42-26Z">
+</path>
+<path fill="#FF92A8" d="M-44-25Q-42-35-36-41L-32-37Q-40-33-44-25M31-37L36-41Q42-35 42-26Q37-34 31-37">
+</path>
+<path fill="#FFF9E9" d="M-10-38Q-6-38-2-35Q4-40 11-41Q13-41 11-39Q5-35 0-30Q-2-28-4-30L-10-36Q-11-38-10-38Z">
+</path>
+<ellipse cx="-14" cy="-9" rx="16" ry="21" fill="#FFF9E9" transform="rotate(-8 -14 -9)">
+</ellipse>
+<ellipse cx="14" cy="-9" rx="16" ry="21" fill="#FFF9E9" transform="rotate(8 14 -9)">
+</ellipse>
+<path d="M-44 1L-36 3M-43 9L-36 8M36 3L44 1M36 8L43 9" stroke="#FFC6D9" stroke-linecap="round" stroke-width="2.5">
+</path>
+<g transform="translate(5 -9)">
+<ellipse cx="-14" cy="0" rx="5.5" ry="9" fill="#332236">
+</ellipse>
+<ellipse cx="14" cy="0" rx="5.5" ry="9" fill="#332236">
+</ellipse>
+<circle cx="-15" cy="-4" r="1.85" fill="white">
+</circle>
+<circle cx="13" cy="-4" r="1.85" fill="white">
+</circle>
+</g>
+<path d="M-31 13L-25 14M25 14L31 13" stroke="#E16E89" stroke-width="4" stroke-linecap="round">
+</path>
+<path d="M-12 16Q0 20 12 16C11 25 6 31 0 31S-11 25-12 16Z" fill="#100A1B">
+</path>
+<path d="M-7 27Q-1 22 7 27Q0 34-7 27Z" fill="#F55182">
+</path>
+<path d="M2 18L9 17Q8 26 2 18Z" fill="#FFF9E9">
+</path>
+<g transform="translate(-30 31) rotate(28)">
+<path fill="#271C30" d="M-15-1C-17 10-9 13-5 11Q1 15 7 10Q15 11 15-1Z">
+</path>
+<path fill="#503450" d="M-15-1C-14-18 15-18 15-1Q14 10 7 8Q1 13-5 9Q-15 11-15-1Z">
+</path>
+<path d="M-6 9V6M6 8V5" stroke="#332236" stroke-width="1.5" stroke-linecap="round">
+</path>
+<path d="M-10-5Q-8-8-4-8" stroke="#735472" stroke-width="2" stroke-linecap="round" fill="none">
+</path>
+</g>
+<path d="M32 24Q51 27 62 -10" stroke="#332236" stroke-width="19" stroke-linecap="round" fill="none">
+</path>
+<g transform="translate(62 -10) rotate(30)">
+<path fill="#503450" d="M-14 5C-22 0-15-11-10-6C-14-20-3-21 0-12C5-22 15-16 10-6C21-11 21 2 14 7Q13 18 0 17Q-13 17-14 5Z">
+</path>
+<path fill="#FF89AB" d="M-7 5Q0-6 7 5Q12 13 1 10Q-12 14-7 5Z">
+</path>
+<circle cx="-12" cy="-1" r="3" fill="#FF89AB">
+</circle>
+<circle cx="-6" cy="-10" r="3" fill="#FF89AB">
+</circle>
+<circle cx="6" cy="-10" r="3" fill="#FF89AB">
+</circle>
+<circle cx="13" cy="-1" r="3" fill="#FF89AB">
+</circle>
+</g>
+</g>
+</g><text x="1268" y="166" font-family="Inter" font-size="32" font-weight="750" fill="#80E7CC" text-anchor="start">PLANIT    /    ORBIT</text><text x="1260" y="317" font-family="Inter" font-size="142" font-weight="850" fill="#FFF9E9" text-anchor="start">Плюм</text><text x="1270" y="395" font-family="Inter" font-size="34" font-weight="500" fill="#F3EFFF" text-anchor="start">Галочка посередині чола.</text><text x="1270" y="446" font-family="Inter" font-size="34" font-weight="500" fill="#F3EFFF" text-anchor="start">Лівий зуб Плюма праворуч для глядача.</text><text x="1270" y="497" font-family="Inter" font-size="34" font-weight="500" fill="#F3EFFF" text-anchor="start">Обидві зіниці рухаються разом.</text><rect x="1268" y="562" width="106" height="34" rx="17" fill="#332236"/><text x="1321" y="632" font-family="Inter" font-size="20" font-weight="600" fill="#EAE1FF" text-anchor="middle">#332236</text><rect x="1396" y="562" width="106" height="34" rx="17" fill="#503450"/><text x="1449" y="632" font-family="Inter" font-size="20" font-weight="600" fill="#EAE1FF" text-anchor="middle">#503450</text><rect x="1524" y="562" width="106" height="34" rx="17" fill="#FFF9E9"/><text x="1577" y="632" font-family="Inter" font-size="20" font-weight="600" fill="#EAE1FF" text-anchor="middle">#FFF9E9</text><rect x="1652" y="562" width="106" height="34" rx="17" fill="#F55182"/><text x="1705" y="632" font-family="Inter" font-size="20" font-weight="600" fill="#EAE1FF" text-anchor="middle">#F55182</text><rect x="1780" y="562" width="106" height="34" rx="17" fill="#6AE2C1"/><text x="1833" y="632" font-family="Inter" font-size="20" font-weight="600" fill="#EAE1FF" text-anchor="middle">#6AE2C1</text><rect x="1908" y="562" width="106" height="34" rx="17" fill="#FFCE50"/><text x="1961" y="632" font-family="Inter" font-size="20" font-weight="600" fill="#EAE1FF" text-anchor="middle">#FFCE50</text></g><circle cx="105" cy="771" r="27" fill="#7152DE"/><text x="105" y="780" font-family="Inter" font-size="24" font-weight="700" fill="#FFFFFF" text-anchor="middle">01</text><text x="156" y="788" font-family="Inter" font-size="49" font-weight="800" fill="#302239" text-anchor="start">Погляд і міміка</text><g id="Expression - happy"><rect x="76" y="838" width="318" height="335" rx="36" fill="#FFFFFF"/><g id="face-happy" transform="translate(235.0 977.0) scale(2.0)">
+<path fill="#332236" d="M-48-11Q-61-56-48-54Q-39-55-23-41Q-4-49 20-42Q40-58 47-55Q56-53 48-15C66 24 39 53 0 53S-63 26-48-11Z">
+</path>
+<path fill="#271C30" d="M-50 5C-49 28-30 45 0 45S49 28 50 5C51 31 33 53 0 53S-51 31-50 5Z">
+</path>
+<path d="M-50-35Q-54-61-34-44M32-45Q52-59 49-39" fill="none" stroke="#503450" stroke-width="2" stroke-linecap="round">
+</path>
+<path fill="#F55182" d="M-44-25Q-48-45-44-45Q-40-45-32-37ZM31-37Q44-49 44-44L42-26Z">
+</path>
+<path fill="#FF92A8" d="M-44-25Q-42-35-36-41L-32-37Q-40-33-44-25M31-37L36-41Q42-35 42-26Q37-34 31-37">
+</path>
+<path fill="#FFF9E9" d="M-10-38Q-6-38-2-35Q4-40 11-41Q13-41 11-39Q5-35 0-30Q-2-28-4-30L-10-36Q-11-38-10-38Z">
+</path>
+<ellipse cx="-14" cy="-9" rx="16" ry="21" fill="#FFF9E9" transform="rotate(-8 -14 -9)">
+</ellipse>
+<ellipse cx="14" cy="-9" rx="16" ry="21" fill="#FFF9E9" transform="rotate(8 14 -9)">
+</ellipse>
+<path d="M-44 1L-36 3M-43 9L-36 8M36 3L44 1M36 8L43 9" stroke="#FFC6D9" stroke-linecap="round" stroke-width="2.5">
+</path>
+<g transform="translate(5 -9)">
+<ellipse cx="-14" cy="0" rx="5.5" ry="9" fill="#332236">
+</ellipse>
+<ellipse cx="14" cy="0" rx="5.5" ry="9" fill="#332236">
+</ellipse>
+<circle cx="-15" cy="-4" r="1.85" fill="white">
+</circle>
+<circle cx="13" cy="-4" r="1.85" fill="white">
+</circle>
+</g>
+<path d="M-31 13L-25 14M25 14L31 13" stroke="#E16E89" stroke-width="4" stroke-linecap="round">
+</path>
+<path d="M-12 16Q0 20 12 16C11 25 6 31 0 31S-11 25-12 16Z" fill="#100A1B">
+</path>
+<path d="M-7 27Q-1 22 7 27Q0 34-7 27Z" fill="#F55182">
+</path>
+<path d="M2 18L9 17Q8 26 2 18Z" fill="#FFF9E9">
+</path>
+</g><text x="235" y="1140" font-family="Inter" font-size="32" font-weight="700" fill="#302239" text-anchor="middle">Привітання</text></g><g id="Expression - presenting"><rect x="414" y="838" width="318" height="335" rx="36" fill="#FFFFFF"/><g id="face-presenting" transform="translate(573.0 977.0) scale(2.0)">
+<path fill="#332236" d="M-48-11Q-61-56-48-54Q-39-55-23-41Q-4-49 20-42Q40-58 47-55Q56-53 48-15C66 24 39 53 0 53S-63 26-48-11Z">
+</path>
+<path fill="#271C30" d="M-50 5C-49 28-30 45 0 45S49 28 50 5C51 31 33 53 0 53S-51 31-50 5Z">
+</path>
+<path d="M-50-35Q-54-61-34-44M32-45Q52-59 49-39" fill="none" stroke="#503450" stroke-width="2" stroke-linecap="round">
+</path>
+<path fill="#F55182" d="M-44-25Q-48-45-44-45Q-40-45-32-37ZM31-37Q44-49 44-44L42-26Z">
+</path>
+<path fill="#FF92A8" d="M-44-25Q-42-35-36-41L-32-37Q-40-33-44-25M31-37L36-41Q42-35 42-26Q37-34 31-37">
+</path>
+<path fill="#FFF9E9" d="M-10-38Q-6-38-2-35Q4-40 11-41Q13-41 11-39Q5-35 0-30Q-2-28-4-30L-10-36Q-11-38-10-38Z">
+</path>
+<ellipse cx="-14" cy="-9" rx="16" ry="21" fill="#FFF9E9" transform="rotate(-8 -14 -9)">
+</ellipse>
+<ellipse cx="14" cy="-9" rx="16" ry="21" fill="#FFF9E9" transform="rotate(8 14 -9)">
+</ellipse>
+<path d="M-44 1L-36 3M-43 9L-36 8M36 3L44 1M36 8L43 9" stroke="#FFC6D9" stroke-linecap="round" stroke-width="2.5">
+</path>
+<g transform="translate(6 -12)">
+<ellipse cx="-14" cy="0" rx="5.5" ry="9" fill="#332236">
+</ellipse>
+<ellipse cx="14" cy="0" rx="5.5" ry="9" fill="#332236">
+</ellipse>
+<circle cx="-15" cy="-4" r="1.85" fill="white">
+</circle>
+<circle cx="13" cy="-4" r="1.85" fill="white">
+</circle>
+</g>
+<path d="M-31 13L-25 14M25 14L31 13" stroke="#E16E89" stroke-width="4" stroke-linecap="round">
+</path>
+<path d="M-12 16Q0 20 12 16C11 25 6 31 0 31S-11 25-12 16Z" fill="#100A1B">
+</path>
+<path d="M-7 27Q-1 22 7 27Q0 34-7 27Z" fill="#F55182">
+</path>
+<path d="M2 18L9 17Q8 26 2 18Z" fill="#FFF9E9">
+</path>
+</g><text x="573" y="1140" font-family="Inter" font-size="32" font-weight="700" fill="#302239" text-anchor="middle">Показує</text></g><g id="Expression - focused"><rect x="752" y="838" width="318" height="335" rx="36" fill="#FFFFFF"/><g id="face-focused" transform="translate(911.0 977.0) scale(2.0)">
+<path fill="#332236" d="M-48-11Q-61-56-48-54Q-39-55-23-41Q-4-49 20-42Q40-58 47-55Q56-53 48-15C66 24 39 53 0 53S-63 26-48-11Z">
+</path>
+<path fill="#271C30" d="M-50 5C-49 28-30 45 0 45S49 28 50 5C51 31 33 53 0 53S-51 31-50 5Z">
+</path>
+<path d="M-50-35Q-54-61-34-44M32-45Q52-59 49-39" fill="none" stroke="#503450" stroke-width="2" stroke-linecap="round">
+</path>
+<path fill="#F55182" d="M-44-25Q-48-45-44-45Q-40-45-32-37ZM31-37Q44-49 44-44L42-26Z">
+</path>
+<path fill="#FF92A8" d="M-44-25Q-42-35-36-41L-32-37Q-40-33-44-25M31-37L36-41Q42-35 42-26Q37-34 31-37">
+</path>
+<path fill="#FFF9E9" d="M-10-38Q-6-38-2-35Q4-40 11-41Q13-41 11-39Q5-35 0-30Q-2-28-4-30L-10-36Q-11-38-10-38Z">
+</path>
+<ellipse cx="-14" cy="-9" rx="16" ry="21" fill="#FFF9E9" transform="rotate(-8 -14 -9)">
+</ellipse>
+<ellipse cx="14" cy="-9" rx="16" ry="21" fill="#FFF9E9" transform="rotate(8 14 -9)">
+</ellipse>
+<path d="M-44 1L-36 3M-43 9L-36 8M36 3L44 1M36 8L43 9" stroke="#FFC6D9" stroke-linecap="round" stroke-width="2.5">
+</path>
+<g transform="translate(-5 -3)">
+<ellipse cx="-14" cy="0" rx="5.5" ry="9" fill="#332236">
+</ellipse>
+<ellipse cx="14" cy="0" rx="5.5" ry="9" fill="#332236">
+</ellipse>
+<circle cx="-15" cy="-4" r="1.85" fill="white">
+</circle>
+<circle cx="13" cy="-4" r="1.85" fill="white">
+</circle>
+</g>
+<path d="M-31 13L-25 14M25 14L31 13" stroke="#E16E89" stroke-width="4" stroke-linecap="round">
+</path>
+<path d="M-10 17Q0 25 10 17" stroke="#FFF9E9" stroke-linecap="round" stroke-width="3" fill="none">
+</path>
+<path d="M2 20L9 17L8 23Q7 26 5 24Z" fill="#FFF9E9">
+</path>
+</g><text x="911" y="1140" font-family="Inter" font-size="32" font-weight="700" fill="#302239" text-anchor="middle">Планує</text></g><g id="Expression - proud"><rect x="1090" y="838" width="318" height="335" rx="36" fill="#FFFFFF"/><g id="face-proud" transform="translate(1249.0 977.0) scale(2.0)">
+<path fill="#332236" d="M-48-11Q-61-56-48-54Q-39-55-23-41Q-4-49 20-42Q40-58 47-55Q56-53 48-15C66 24 39 53 0 53S-63 26-48-11Z">
+</path>
+<path fill="#271C30" d="M-50 5C-49 28-30 45 0 45S49 28 50 5C51 31 33 53 0 53S-51 31-50 5Z">
+</path>
+<path d="M-50-35Q-54-61-34-44M32-45Q52-59 49-39" fill="none" stroke="#503450" stroke-width="2" stroke-linecap="round">
+</path>
+<path fill="#F55182" d="M-44-25Q-48-45-44-45Q-40-45-32-37ZM31-37Q44-49 44-44L42-26Z">
+</path>
+<path fill="#FF92A8" d="M-44-25Q-42-35-36-41L-32-37Q-40-33-44-25M31-37L36-41Q42-35 42-26Q37-34 31-37">
+</path>
+<path fill="#FFF9E9" d="M-10-38Q-6-38-2-35Q4-40 11-41Q13-41 11-39Q5-35 0-30Q-2-28-4-30L-10-36Q-11-38-10-38Z">
+</path>
+<ellipse cx="-14" cy="-9" rx="16" ry="21" fill="#FFF9E9" transform="rotate(-8 -14 -9)">
+</ellipse>
+<ellipse cx="14" cy="-9" rx="16" ry="21" fill="#FFF9E9" transform="rotate(8 14 -9)">
+</ellipse>
+<path d="M-44 1L-36 3M-43 9L-36 8M36 3L44 1M36 8L43 9" stroke="#FFC6D9" stroke-linecap="round" stroke-width="2.5">
+</path>
+<g transform="translate(0 -5)">
+<ellipse cx="-14" cy="0" rx="5.5" ry="9" fill="#332236">
+</ellipse>
+<ellipse cx="14" cy="0" rx="5.5" ry="9" fill="#332236">
+</ellipse>
+<circle cx="-15" cy="-4" r="1.85" fill="white">
+</circle>
+<circle cx="13" cy="-4" r="1.85" fill="white">
+</circle>
+</g>
+<path d="M-31 13L-25 14M25 14L31 13" stroke="#E16E89" stroke-width="4" stroke-linecap="round">
+</path>
+<path d="M-12 16Q0 20 12 16C11 25 6 31 0 31S-11 25-12 16Z" fill="#100A1B">
+</path>
+<path d="M-7 27Q-1 22 7 27Q0 34-7 27Z" fill="#F55182">
+</path>
+<path d="M2 18L9 17Q8 26 2 18Z" fill="#FFF9E9">
+</path>
+</g><text x="1249" y="1140" font-family="Inter" font-size="32" font-weight="700" fill="#302239" text-anchor="middle">Пишається</text></g><g id="Expression - joy"><rect x="1428" y="838" width="318" height="335" rx="36" fill="#FFFFFF"/><g id="face-joy" transform="translate(1587.0 977.0) scale(2.0)">
+<path fill="#332236" d="M-48-11Q-61-56-48-54Q-39-55-23-41Q-4-49 20-42Q40-58 47-55Q56-53 48-15C66 24 39 53 0 53S-63 26-48-11Z">
+</path>
+<path fill="#271C30" d="M-50 5C-49 28-30 45 0 45S49 28 50 5C51 31 33 53 0 53S-51 31-50 5Z">
+</path>
+<path d="M-50-35Q-54-61-34-44M32-45Q52-59 49-39" fill="none" stroke="#503450" stroke-width="2" stroke-linecap="round">
+</path>
+<path fill="#F55182" d="M-44-25Q-48-45-44-45Q-40-45-32-37ZM31-37Q44-49 44-44L42-26Z">
+</path>
+<path fill="#FF92A8" d="M-44-25Q-42-35-36-41L-32-37Q-40-33-44-25M31-37L36-41Q42-35 42-26Q37-34 31-37">
+</path>
+<path fill="#FFF9E9" d="M-10-38Q-6-38-2-35Q4-40 11-41Q13-41 11-39Q5-35 0-30Q-2-28-4-30L-10-36Q-11-38-10-38Z">
+</path>
+<ellipse cx="-14" cy="-9" rx="16" ry="21" fill="#FFF9E9" transform="rotate(-8 -14 -9)">
+</ellipse>
+<ellipse cx="14" cy="-9" rx="16" ry="21" fill="#FFF9E9" transform="rotate(8 14 -9)">
+</ellipse>
+<path d="M-44 1L-36 3M-43 9L-36 8M36 3L44 1M36 8L43 9" stroke="#FFC6D9" stroke-linecap="round" stroke-width="2.5">
+</path>
+<path d="M-23-6Q-15-19-8-6M8-6Q15-19 23-6" stroke="#332236" stroke-width="4" stroke-linecap="round" fill="none">
+</path>
+<path d="M-31 13L-25 14M25 14L31 13" stroke="#E16E89" stroke-width="4" stroke-linecap="round">
+</path>
+<path d="M-12 16Q0 20 12 16C11 25 6 31 0 31S-11 25-12 16Z" fill="#100A1B">
+</path>
+<path d="M-7 27Q-1 22 7 27Q0 34-7 27Z" fill="#F55182">
+</path>
+<path d="M2 18L9 17Q8 26 2 18Z" fill="#FFF9E9">
+</path>
+</g><text x="1587" y="1140" font-family="Inter" font-size="32" font-weight="700" fill="#302239" text-anchor="middle">Радіє</text></g><g id="Expression - resting"><rect x="1766" y="838" width="318" height="335" rx="36" fill="#FFFFFF"/><g id="face-resting" transform="translate(1925.0 977.0) scale(2.0)">
+<path fill="#332236" d="M-48-11Q-61-56-48-54Q-39-55-23-41Q-4-49 20-42Q40-58 47-55Q56-53 48-15C66 24 39 53 0 53S-63 26-48-11Z">
+</path>
+<path fill="#271C30" d="M-50 5C-49 28-30 45 0 45S49 28 50 5C51 31 33 53 0 53S-51 31-50 5Z">
+</path>
+<path d="M-50-35Q-54-61-34-44M32-45Q52-59 49-39" fill="none" stroke="#503450" stroke-width="2" stroke-linecap="round">
+</path>
+<path fill="#F55182" d="M-44-25Q-48-45-44-45Q-40-45-32-37ZM31-37Q44-49 44-44L42-26Z">
+</path>
+<path fill="#FF92A8" d="M-44-25Q-42-35-36-41L-32-37Q-40-33-44-25M31-37L36-41Q42-35 42-26Q37-34 31-37">
+</path>
+<path fill="#FFF9E9" d="M-10-38Q-6-38-2-35Q4-40 11-41Q13-41 11-39Q5-35 0-30Q-2-28-4-30L-10-36Q-11-38-10-38Z">
+</path>
+<ellipse cx="-14" cy="-9" rx="16" ry="21" fill="#FFF9E9" transform="rotate(-8 -14 -9)">
+</ellipse>
+<ellipse cx="14" cy="-9" rx="16" ry="21" fill="#FFF9E9" transform="rotate(8 14 -9)">
+</ellipse>
+<path d="M-44 1L-36 3M-43 9L-36 8M36 3L44 1M36 8L43 9" stroke="#FFC6D9" stroke-linecap="round" stroke-width="2.5">
+</path>
+<path d="M-23-7Q-15 3-7-7M7-7Q15 3 23-7" stroke="#332236" stroke-width="4" stroke-linecap="round" fill="none">
+</path>
+<path d="M-31 13L-25 14M25 14L31 13" stroke="#E16E89" stroke-width="4" stroke-linecap="round">
+</path>
+<path d="M-10 17Q0 25 10 17" stroke="#FFF9E9" stroke-linecap="round" stroke-width="3" fill="none">
+</path>
+<path d="M2 20L9 17L8 23Q7 26 5 24Z" fill="#FFF9E9">
+</path>
+</g><text x="1925" y="1140" font-family="Inter" font-size="32" font-weight="700" fill="#302239" text-anchor="middle">Дрімає</text></g><circle cx="105" cy="1262" r="27" fill="#7152DE"/><text x="105" y="1271" font-family="Inter" font-size="24" font-weight="700" fill="#FFFFFF" text-anchor="middle">02</text><text x="156" y="1279" font-family="Inter" font-size="49" font-weight="800" fill="#302239" text-anchor="start">Як рухаються лапки</text><rect x="76" y="1333" width="643" height="514" rx="36" fill="#DFDAFC"/><rect x="741" y="1333" width="643" height="514" rx="36" fill="#D1F4EA"/><rect x="1406" y="1333" width="678" height="514" rx="36" fill="#FFE3D7"/><g id="Shoulder and wrist anchors"><g id="Arm anchors" transform="translate(416.21830985915494 1512.2112676056338) scale(2.464788732394366)">
+<g>
+<path d="M-24 32C-62 70-83 38-78 9" stroke="#31B8A3" stroke-width="14" stroke-linecap="round" fill="none">
+</path>
+<path d="M-24 32C-62 70-83 38-78 9" transform="translate(0 -2)" stroke="#6AE2C1" stroke-width="10" stroke-linecap="round" fill="none">
+</path>
+<g transform="translate(-78 9) rotate(10) scale(.86)">
+<path fill="#D93975" d="M-12-9C-12 0-9 6-3 8Q1 10 6 7Q14 3 16-9Z">
+</path>
+<path fill="#F55182" d="M-6 4C-19-4-15-19-5-28C-7-21-2-17 3-20C10-23 13-29 12-36C26-20 22-6 12 1Q9 4 4 5L5 2Q0 7-6 4Z">
+</path>
+<path fill="#FF91AC" d="M-5-1Q-16-7-8-20Q-11-10-5-1">
+</path>
+</g>
+<path fill="#332236" d="M-29 32C-30 49-40 67-26 70Q-11 74-9 41M9 40Q14 70 28 66Q41 62 29 32">
+</path>
+<path fill="#332236" d="M-48-11Q-61-56-48-54Q-39-55-23-41Q-4-49 20-42Q40-58 47-55Q56-53 48-15C66 24 39 53 0 53S-63 26-48-11Z">
+</path>
+<path fill="#271C30" d="M-50 5C-49 28-30 45 0 45S49 28 50 5C51 31 33 53 0 53S-51 31-50 5Z">
+</path>
+<path d="M-50-35Q-54-61-34-44M32-45Q52-59 49-39" fill="none" stroke="#503450" stroke-width="2" stroke-linecap="round">
+</path>
+<path fill="#F55182" d="M-44-25Q-48-45-44-45Q-40-45-32-37ZM31-37Q44-49 44-44L42-26Z">
+</path>
+<path fill="#FF92A8" d="M-44-25Q-42-35-36-41L-32-37Q-40-33-44-25M31-37L36-41Q42-35 42-26Q37-34 31-37">
+</path>
+<path fill="#FFF9E9" d="M-10-38Q-6-38-2-35Q4-40 11-41Q13-41 11-39Q5-35 0-30Q-2-28-4-30L-10-36Q-11-38-10-38Z">
+</path>
+<ellipse cx="-14" cy="-9" rx="16" ry="21" fill="#FFF9E9" transform="rotate(-8 -14 -9)">
+</ellipse>
+<ellipse cx="14" cy="-9" rx="16" ry="21" fill="#FFF9E9" transform="rotate(8 14 -9)">
+</ellipse>
+<path d="M-44 1L-36 3M-43 9L-36 8M36 3L44 1M36 8L43 9" stroke="#FFC6D9" stroke-linecap="round" stroke-width="2.5">
+</path>
+<g transform="translate(5 -9)">
+<ellipse cx="-14" cy="0" rx="5.5" ry="9" fill="#332236">
+</ellipse>
+<ellipse cx="14" cy="0" rx="5.5" ry="9" fill="#332236">
+</ellipse>
+<circle cx="-15" cy="-4" r="1.85" fill="white">
+</circle>
+<circle cx="13" cy="-4" r="1.85" fill="white">
+</circle>
+</g>
+<path d="M-31 13L-25 14M25 14L31 13" stroke="#E16E89" stroke-width="4" stroke-linecap="round">
+</path>
+<path d="M-12 16Q0 20 12 16C11 25 6 31 0 31S-11 25-12 16Z" fill="#100A1B">
+</path>
+<path d="M-7 27Q-1 22 7 27Q0 34-7 27Z" fill="#F55182">
+</path>
+<path d="M2 18L9 17Q8 26 2 18Z" fill="#FFF9E9">
+</path>
+<g transform="translate(-30 31) rotate(28)">
+<path fill="#271C30" d="M-15-1C-17 10-9 13-5 11Q1 15 7 10Q15 11 15-1Z">
+</path>
+<path fill="#503450" d="M-15-1C-14-18 15-18 15-1Q14 10 7 8Q1 13-5 9Q-15 11-15-1Z">
+</path>
+<path d="M-6 9V6M6 8V5" stroke="#332236" stroke-width="1.5" stroke-linecap="round">
+</path>
+<path d="M-10-5Q-8-8-4-8" stroke="#735472" stroke-width="2" stroke-linecap="round" fill="none">
+</path>
+</g>
+<path d="M32 24Q51 27 62 -10" stroke="#332236" stroke-width="19" stroke-linecap="round" fill="none">
+</path>
+<g transform="translate(62 -10) rotate(30)">
+<path fill="#503450" d="M-14 5C-22 0-15-11-10-6C-14-20-3-21 0-12C5-22 15-16 10-6C21-11 21 2 14 7Q13 18 0 17Q-13 17-14 5Z">
+</path>
+<path fill="#FF89AB" d="M-7 5Q0-6 7 5Q12 13 1 10Q-12 14-7 5Z">
+</path>
+<circle cx="-12" cy="-1" r="3" fill="#FF89AB">
+</circle>
+<circle cx="-6" cy="-10" r="3" fill="#FF89AB">
+</circle>
+<circle cx="6" cy="-10" r="3" fill="#FF89AB">
+</circle>
+<circle cx="13" cy="-1" r="3" fill="#FF89AB">
+</circle>
+</g>
+</g>
+</g><g transform="translate(416.21830985915494 1512.2112676056338) scale(2.464788732394366)"><path d="M-30 31L-32 24H32Q51 27 62-10" fill="none" stroke="#6AE2C1" stroke-width="1.7" stroke-dasharray="3 2"/><circle cx="-32" cy="24" r="3.8" fill="#FFF9E9"/><circle cx="-32" cy="24" r="2.3" fill="#F55182"/><circle cx="32" cy="24" r="3.8" fill="#FFF9E9"/><circle cx="32" cy="24" r="2.3" fill="#F55182"/><circle cx="62" cy="-10" r="3.8" fill="#FFF9E9"/><circle cx="62" cy="-10" r="2.3" fill="#F55182"/><circle cx="-30" cy="31" r="3.8" fill="#FFF9E9"/><circle cx="-30" cy="31" r="2.3" fill="#F55182"/></g></g><g id="Grip" transform="translate(769.0 1348.0) scale(1.6111111111111112)">
+<path fill="#FFF9E9" transform="translate(23 48) scale(0.75)" d="M0-12Q1-2 8 0Q1 2 0 12Q-1 2-8 0Q-1-2 0-12Z">
+</path>
+<path fill="#FFF9E9" transform="translate(315 158) scale(0.5833333333333334)" d="M0-12Q1-2 8 0Q1 2 0 12Q-1 2-8 0Q-1-2 0-12Z">
+</path>
+<g transform="translate(94 57) rotate(-18)">
+<rect x="-22" y="-22" width="44" height="41" rx="3" fill="#FFF0A6">
+</rect>
+<path d="M-11-25L13-25L10-15L-13-15Z" fill="#F68273">
+</path>
+<path d="M-9 1L-3 8L11-5" stroke="#478F78" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round" fill="none">
+</path>
+</g>
+<path d="M248 39L258 26M257 44L268 40M241 36V27" stroke="#FFF9E9" stroke-width="4" stroke-linecap="round">
+</path>
+<path d="M142 91Q127 113 110 107M204 90Q215 103 225 106" stroke="#332236" stroke-width="19" stroke-linecap="round" fill="none">
+</path>
+<g transform="translate(176 70) rotate(5)">
+<path d="M37 23Q104 68 98 0" stroke="#31B8A3" stroke-width="14" stroke-linecap="round" fill="none">
+</path>
+<path d="M37 23Q104 68 98 0" transform="translate(0 -2)" stroke="#6AE2C1" stroke-width="10" stroke-linecap="round" fill="none">
+</path>
+<g transform="translate(98 0) rotate(-5)">
+<path fill="#D93975" d="M-12-9C-12 0-9 6-3 8Q1 10 6 7Q14 3 16-9Z">
+</path>
+<path fill="#F55182" d="M-6 4C-19-4-15-19-5-28C-7-21-2-17 3-20C10-23 13-29 12-36C26-20 22-6 12 1Q9 4 4 5L5 2Q0 7-6 4Z">
+</path>
+<path fill="#FF91AC" d="M-5-1Q-16-7-8-20Q-11-10-5-1">
+</path>
+</g>
+<path fill="#332236" d="M-48-11Q-61-56-48-54Q-39-55-23-41Q-4-49 20-42Q40-58 47-55Q56-53 48-15C66 24 39 53 0 53S-63 26-48-11Z">
+</path>
+<path fill="#271C30" d="M-50 5C-49 28-30 45 0 45S49 28 50 5C51 31 33 53 0 53S-51 31-50 5Z">
+</path>
+<path d="M-50-35Q-54-61-34-44M32-45Q52-59 49-39" fill="none" stroke="#503450" stroke-width="2" stroke-linecap="round">
+</path>
+<path fill="#F55182" d="M-44-25Q-48-45-44-45Q-40-45-32-37ZM31-37Q44-49 44-44L42-26Z">
+</path>
+<path fill="#FF92A8" d="M-44-25Q-42-35-36-41L-32-37Q-40-33-44-25M31-37L36-41Q42-35 42-26Q37-34 31-37">
+</path>
+<path fill="#FFF9E9" d="M-10-38Q-6-38-2-35Q4-40 11-41Q13-41 11-39Q5-35 0-30Q-2-28-4-30L-10-36Q-11-38-10-38Z">
+</path>
+<ellipse cx="-14" cy="-9" rx="16" ry="21" fill="#FFF9E9" transform="rotate(-8 -14 -9)">
+</ellipse>
+<ellipse cx="14" cy="-9" rx="16" ry="21" fill="#FFF9E9" transform="rotate(8 14 -9)">
+</ellipse>
+<path d="M-44 1L-36 3M-43 9L-36 8M36 3L44 1M36 8L43 9" stroke="#FFC6D9" stroke-linecap="round" stroke-width="2.5">
+</path>
+<g transform="translate(-5 -3)">
+<ellipse cx="-14" cy="0" rx="5.5" ry="9" fill="#332236">
+</ellipse>
+<ellipse cx="14" cy="0" rx="5.5" ry="9" fill="#332236">
+</ellipse>
+<circle cx="-15" cy="-4" r="1.85" fill="white">
+</circle>
+<circle cx="13" cy="-4" r="1.85" fill="white">
+</circle>
+</g>
+<path d="M-31 13L-25 14M25 14L31 13" stroke="#E16E89" stroke-width="4" stroke-linecap="round">
+</path>
+<path d="M-10 17Q0 25 10 17" stroke="#FFF9E9" stroke-linecap="round" stroke-width="3" fill="none">
+</path>
+<path d="M2 20L9 17L8 23Q7 26 5 24Z" fill="#FFF9E9">
+</path>
+</g>
+<g transform="translate(96 115) rotate(-6)">
+<rect y="6" width="155" height="86" rx="10" fill="#B94369">
+</rect>
+<rect width="155" height="86" rx="10" fill="#FFF9E9">
+</rect>
+<path d="M0 21V10Q0 0 10 0H145Q155 0 155 10V21Z" fill="#FF547E">
+</path>
+<path d="M22-5V9M59-5V9M96-5V9M133-5V9" stroke="#432451" stroke-width="7" stroke-linecap="round">
+</path>
+<path d="M16 37H65M79 37H95M16 56H33M50 56H88" stroke="#F4D8CD" stroke-linecap="round" stroke-width="10">
+</path>
+<path d="M16 37H43M50 56H70" stroke="#3BB69F" stroke-linecap="round" stroke-width="10">
+</path>
+<g transform="translate(124 48) rotate(11)">
+<path fill="#EE9047" d="M-20-4L20-4L13 7Q19 27 5 19L0 16L-9 20Q-17 22-13 8Z">
+</path>
+<path fill="#FFCE50" d="M-6-10Q0-28 6-10L18-8Q25-6 18 0L11 6L13 15Q13 21 6 17L0 13L-9 17Q-16 20-13 10L-11 5L-19-2Q-24-9-15-9Z">
+</path>
+<path d="M-6-2V1M6-2V1" fill="none" stroke="#332236" stroke-linecap="round" stroke-width="3">
+</path>
+<path d="M-12 4H-9M9 4H12" stroke="#F58159" stroke-linecap="round" stroke-width="3">
+</path>
+</g>
+</g>
+<g transform="translate(225 106) rotate(-6) scale(1.06)">
+<path fill="#271C30" d="M-15-1C-17 10-9 13-5 11Q1 15 7 10Q15 11 15-1Z">
+</path>
+<path fill="#503450" d="M-15-1C-14-18 15-18 15-1Q14 10 7 8Q1 13-5 9Q-15 11-15-1Z">
+</path>
+<path d="M-6 9V6M6 8V5" stroke="#332236" stroke-width="1.5" stroke-linecap="round">
+</path>
+<path d="M-10-5Q-8-8-4-8" stroke="#735472" stroke-width="2" stroke-linecap="round" fill="none">
+</path>
+</g>
+<g transform="translate(74 80) rotate(-39)">
+<rect x="-10" y="-15" width="20" height="107" rx="6" fill="#FFCE50">
+</rect>
+<path d="M1 0H10V92H1Z" fill="#FF932D">
+</path>
+<path d="M-10-3V-14Q-10-23 0-23Q10-23 10-14V-3Z" fill="#F55182">
+</path>
+<path d="M-10-5H10V4H-10Z" fill="#FFF9E9">
+</path>
+<path d="M-10 92H10L0 114Z" fill="#FFE5B1">
+</path>
+<path d="M-4 105H4L0 114Z" fill="#332236">
+</path>
+</g>
+<g transform="translate(108 108) rotate(-39) scale(1.18)">
+<path fill="#271C30" d="M-15-1C-17 10-9 13-5 11Q1 15 7 10Q15 11 15-1Z">
+</path>
+<path fill="#503450" d="M-15-1C-14-18 15-18 15-1Q14 10 7 8Q1 13-5 9Q-15 11-15-1Z">
+</path>
+<path d="M-6 9V6M6 8V5" stroke="#332236" stroke-width="1.5" stroke-linecap="round">
+</path>
+<path d="M-10-5Q-8-8-4-8" stroke="#735472" stroke-width="2" stroke-linecap="round" fill="none">
+</path>
+</g>
+</g><g id="Open paw" transform="translate(1435.0 1368.0) scale(1.9375)">
+<path fill="#FFF9E9" transform="translate(24 33) scale(0.75)" d="M0-12Q1-2 8 0Q1 2 0 12Q-1 2-8 0Q-1-2 0-12Z">
+</path>
+<path fill="#FFF9E9" transform="translate(294 120) scale(0.5)" d="M0-12Q1-2 8 0Q1 2 0 12Q-1 2-8 0Q-1-2 0-12Z">
+</path>
+<circle cx="278" cy="31" r="2.5" fill="#FFF9E9">
+</circle>
+<circle cx="49" cy="130" r="2.5" fill="#FFF9E9">
+</circle>
+<g transform="translate(162 28) rotate(5)">
+<rect width="135" height="101" rx="12" y="5" fill="#6850BC" opacity="0.24">
+</rect>
+<rect width="135" height="101" rx="12" fill="#FFF9E9">
+</rect>
+<g>
+<rect x="14" y="58" width="11" height="22" rx="4" fill="#C8BAFF">
+</rect>
+<circle cx="19" cy="88" r="2" fill="#D9BBD4">
+</circle>
+</g>
+<g>
+<rect x="30" y="47" width="11" height="33" rx="4" fill="#C8BAFF">
+</rect>
+<circle cx="35" cy="88" r="2" fill="#D9BBD4">
+</circle>
+</g>
+<g>
+<rect x="46" y="55" width="11" height="25" rx="4" fill="#C8BAFF">
+</rect>
+<circle cx="51" cy="88" r="2" fill="#D9BBD4">
+</circle>
+</g>
+<g>
+<rect x="62" y="37" width="11" height="43" rx="4" fill="#C8BAFF">
+</rect>
+<circle cx="67" cy="88" r="2" fill="#D9BBD4">
+</circle>
+</g>
+<g>
+<rect x="78" y="47" width="11" height="33" rx="4" fill="#C8BAFF">
+</rect>
+<circle cx="83" cy="88" r="2" fill="#D9BBD4">
+</circle>
+</g>
+<g>
+<rect x="94" y="22" width="11" height="58" rx="4" fill="#F55182">
+</rect>
+<circle cx="99" cy="88" r="2" fill="#D9BBD4">
+</circle>
+</g>
+<g>
+<rect x="110" y="10" width="11" height="70" rx="4" fill="#2ABCA6">
+</rect>
+<circle cx="115" cy="88" r="2" fill="#D9BBD4">
+</circle>
+</g>
+<path d="M17 34L34 23L54 32L76 13M65 13H76V24" fill="none" stroke="#8170FF" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+</path>
+<g transform="translate(118 4) rotate(9)">
+<path fill="#EE9047" d="M-20-4L20-4L13 7Q19 27 5 19L0 16L-9 20Q-17 22-13 8Z">
+</path>
+<path fill="#FFCE50" d="M-6-10Q0-28 6-10L18-8Q25-6 18 0L11 6L13 15Q13 21 6 17L0 13L-9 17Q-16 20-13 10L-11 5L-19-2Q-24-9-15-9Z">
+</path>
+<path d="M-6-2V1M6-2V1" fill="none" stroke="#332236" stroke-linecap="round" stroke-width="3">
+</path>
+<path d="M-12 4H-9M9 4H12" stroke="#F58159" stroke-linecap="round" stroke-width="3">
+</path>
+</g>
+</g>
+<g transform="translate(91 84) rotate(-7) scale(.9)">
+<path d="M-24 32C-62 70-83 38-78 9" stroke="#31B8A3" stroke-width="14" stroke-linecap="round" fill="none">
+</path>
+<path d="M-24 32C-62 70-83 38-78 9" transform="translate(0 -2)" stroke="#6AE2C1" stroke-width="10" stroke-linecap="round" fill="none">
+</path>
+<g transform="translate(-78 9) rotate(10) scale(.86)">
+<path fill="#D93975" d="M-12-9C-12 0-9 6-3 8Q1 10 6 7Q14 3 16-9Z">
+</path>
+<path fill="#F55182" d="M-6 4C-19-4-15-19-5-28C-7-21-2-17 3-20C10-23 13-29 12-36C26-20 22-6 12 1Q9 4 4 5L5 2Q0 7-6 4Z">
+</path>
+<path fill="#FF91AC" d="M-5-1Q-16-7-8-20Q-11-10-5-1">
+</path>
+</g>
+<path fill="#332236" d="M-29 32C-30 49-40 67-26 70Q-11 74-9 41M9 40Q14 70 28 66Q41 62 29 32">
+</path>
+<path fill="#332236" d="M-48-11Q-61-56-48-54Q-39-55-23-41Q-4-49 20-42Q40-58 47-55Q56-53 48-15C66 24 39 53 0 53S-63 26-48-11Z">
+</path>
+<path fill="#271C30" d="M-50 5C-49 28-30 45 0 45S49 28 50 5C51 31 33 53 0 53S-51 31-50 5Z">
+</path>
+<path d="M-50-35Q-54-61-34-44M32-45Q52-59 49-39" fill="none" stroke="#503450" stroke-width="2" stroke-linecap="round">
+</path>
+<path fill="#F55182" d="M-44-25Q-48-45-44-45Q-40-45-32-37ZM31-37Q44-49 44-44L42-26Z">
+</path>
+<path fill="#FF92A8" d="M-44-25Q-42-35-36-41L-32-37Q-40-33-44-25M31-37L36-41Q42-35 42-26Q37-34 31-37">
+</path>
+<path fill="#FFF9E9" d="M-10-38Q-6-38-2-35Q4-40 11-41Q13-41 11-39Q5-35 0-30Q-2-28-4-30L-10-36Q-11-38-10-38Z">
+</path>
+<ellipse cx="-14" cy="-9" rx="16" ry="21" fill="#FFF9E9" transform="rotate(-8 -14 -9)">
+</ellipse>
+<ellipse cx="14" cy="-9" rx="16" ry="21" fill="#FFF9E9" transform="rotate(8 14 -9)">
+</ellipse>
+<path d="M-44 1L-36 3M-43 9L-36 8M36 3L44 1M36 8L43 9" stroke="#FFC6D9" stroke-linecap="round" stroke-width="2.5">
+</path>
+<g transform="translate(6 -12)">
+<ellipse cx="-14" cy="0" rx="5.5" ry="9" fill="#332236">
+</ellipse>
+<ellipse cx="14" cy="0" rx="5.5" ry="9" fill="#332236">
+</ellipse>
+<circle cx="-15" cy="-4" r="1.85" fill="white">
+</circle>
+<circle cx="13" cy="-4" r="1.85" fill="white">
+</circle>
+</g>
+<path d="M-31 13L-25 14M25 14L31 13" stroke="#E16E89" stroke-width="4" stroke-linecap="round">
+</path>
+<path d="M-12 16Q0 20 12 16C11 25 6 31 0 31S-11 25-12 16Z" fill="#100A1B">
+</path>
+<path d="M-7 27Q-1 22 7 27Q0 34-7 27Z" fill="#F55182">
+</path>
+<path d="M2 18L9 17Q8 26 2 18Z" fill="#FFF9E9">
+</path>
+<g transform="translate(-30 31) rotate(28)">
+<path fill="#271C30" d="M-15-1C-17 10-9 13-5 11Q1 15 7 10Q15 11 15-1Z">
+</path>
+<path fill="#503450" d="M-15-1C-14-18 15-18 15-1Q14 10 7 8Q1 13-5 9Q-15 11-15-1Z">
+</path>
+<path d="M-6 9V6M6 8V5" stroke="#332236" stroke-width="1.5" stroke-linecap="round">
+</path>
+<path d="M-10-5Q-8-8-4-8" stroke="#735472" stroke-width="2" stroke-linecap="round" fill="none">
+</path>
+</g>
+<path d="M32 24Q51 27 75 -5" stroke="#332236" stroke-width="19" stroke-linecap="round" fill="none">
+</path>
+<g transform="translate(75 -5) rotate(42)">
+<path fill="#503450" d="M-14 5C-22 0-15-11-10-6C-14-20-3-21 0-12C5-22 15-16 10-6C21-11 21 2 14 7Q13 18 0 17Q-13 17-14 5Z">
+</path>
+<path fill="#FF89AB" d="M-7 5Q0-6 7 5Q12 13 1 10Q-12 14-7 5Z">
+</path>
+<circle cx="-12" cy="-1" r="3" fill="#FF89AB">
+</circle>
+<circle cx="-6" cy="-10" r="3" fill="#FF89AB">
+</circle>
+<circle cx="6" cy="-10" r="3" fill="#FF89AB">
+</circle>
+<circle cx="13" cy="-1" r="3" fill="#FF89AB">
+</circle>
+</g>
+</g>
+</g><text x="398" y="1752" font-family="Inter" font-size="40" font-weight="750" fill="#302239" text-anchor="middle">Від плеча</text><text x="398" y="1805" font-family="Inter" font-size="29" font-weight="500" fill="#302239" text-anchor="middle">Плечі від центра (−32, 24) і (32, 24).</text><text x="1062" y="1752" font-family="Inter" font-size="40" font-weight="750" fill="#302239" text-anchor="middle">Тримає</text><text x="1062" y="1805" font-family="Inter" font-size="29" font-weight="500" fill="#302239" text-anchor="middle">Лапка огинає край предмета.</text><text x="1745" y="1752" font-family="Inter" font-size="40" font-weight="750" fill="#302239" text-anchor="middle">Показує</text><text x="1745" y="1805" font-family="Inter" font-size="29" font-weight="500" fill="#302239" text-anchor="middle">Подушечки повернуті до глядача.</text></svg>

@@ -193,7 +193,10 @@ test('the free save is scoped to the current account, survives Premium expiry an
   await service.saveWeeklyPlan(null, blocks, false);
   await Promise.all([service.saveWeeklyPlan('a', blocks, true), service.clearAccountWeeklyPlan('a')]);
   assert.equal((await service.loadWeeklyPlan('a')).usedFreePlan, false);
-  assert.deepEqual(await service.loadWeeklyPlan(null), free);
+  const guest = await service.loadWeeklyPlan(null);
+  assert.deepEqual(guest.blocks, free.blocks);
+  assert.ok(guest.freePlanResetAt > Date.now());
+  assert.equal(guest.freePlanId, undefined);
   assert.equal(calls.length, 1);
   assert.deepEqual(calls[0].slice(0, 2), ['a', 'claimPlan']);
   assert.match(calls[0][2], /^[a-f0-9-]{36}$/);
@@ -215,13 +218,16 @@ test('a lost Free plan response can recover after restart or retry without sendi
   });
   assert.deepEqual((await restarted.loadWeeklyPlan('a')).blocks, []);
   assert.deepEqual((await restarted.loadWeeklyPlan('a', 'unrelated')).blocks, []);
-  const recovered = { usedFreePlan: true, blocks };
+  const recovered = { usedFreePlan: true, blocks, freePlanId: id, freePlanResetAt: 0 };
   assert.deepEqual(await restarted.loadWeeklyPlan('a', id), recovered);
   const cloud = { usedFreePlan: false, blocks: [] };
   assert.deepEqual(await restarted.loadWeeklyPlan('a', id, cloud), recovered);
-  assert.deepEqual(await restarted.saveWeeklyPlan('a', blocks, false), recovered);
+  const confirmed = await restarted.saveWeeklyPlan('a', blocks, false);
+  assert.ok(confirmed.freePlanResetAt > Date.now());
+  assert.deepEqual(confirmed, { ...recovered, freePlanResetAt: confirmed.freePlanResetAt });
   assert.equal(JSON.parse([...store.items.values()][0]).pending, undefined);
   assert.equal(await restarted.loadWeeklyPlan('a', id, cloud), cloud);
+  assert.deepEqual(await restarted.loadWeeklyPlan('a', id, cloud, confirmed.freePlanResetAt), confirmed);
 });
 
 test('the losing device keeps its existing plan and a stale Free client cannot spend a Premium allowance', async () => {
@@ -269,9 +275,9 @@ test('legacy plans and free-save limits survive missing or damaged optional sett
   const legacy = { usedFreePlan: true, blocks: [{ key: 'essay', start: at(14, 9), end: at(14, 10) }] };
   store.items.set('weekly_plan:guest', JSON.stringify(legacy));
   assert.deepEqual(await service.loadWeeklyPlan(null), legacy);
-  const damaged = { ...legacy, options: { ...options, daysOff: [7] }, scheduleIds: 1, durations: { essay: 60, extra: -1 } };
+  const damaged = { ...legacy, freePlanResetAt: Date.now() + 10000, options: { ...options, daysOff: [7] }, scheduleIds: 1, durations: { essay: 60, extra: -1 } };
   store.items.set('weekly_plan:guest', JSON.stringify(damaged));
-  const recovered = { ...legacy, durations: { essay: 60 } };
+  const recovered = { ...legacy, freePlanResetAt: damaged.freePlanResetAt, durations: { essay: 60 } };
   assert.deepEqual(await service.loadWeeklyPlan(null), recovered);
   assert.deepEqual(await service.saveWeeklyPlan(null, [], false), recovered);
   assert.equal(store.items.get('weekly_plan:guest'), JSON.stringify(damaged));
@@ -280,7 +286,7 @@ test('legacy plans and free-save limits survive missing or damaged optional sett
   }
 });
 
-function mountPlanner(t, getData, toggleCompleted, confirm = async () => true) {
+function mountPlanner(t, getData, toggleCompleted, confirm = async () => true, addTasks) {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: at(14, 8) });
   const storage = storageMock();
   const setGlobalDraft = t.mock.fn(update => update(getData().global ?? {}));
@@ -294,7 +300,10 @@ function mountPlanner(t, getData, toggleCompleted, confirm = async () => true) {
     '../../../../context/ScheduleProvider': { useScheduleData: getData, useScheduleActions: () => ({ setGlobalDraft }) },
     '../../../../context/AppDialogContext': { useAppDialog: () => ({ confirm }) },
     '../../../../hooks/useNotificationAccess': () => ({ enableNotifications: async () => true }),
-    '../../../../hooks/useTaskActions': () => ({ toggleCompleted }),
+    '../../../../hooks/useTaskActions': () => ({ toggleCompleted, addTasks }),
+    '../../../../components/CalendarSheet/CalendarSheet': 'Calendar',
+    '../../../../components/ui/AppTextInput': 'Input',
+    '../../../Tasks/components/FocusPanel': { default: 'FocusPanel' },
     '../../../../layouts/SettingsScreenLayout': 'Layout',
     '../../../../components/ui/AppButton': 'Button',
     '../../../../components/ui/AppSwitch': 'Switch',
@@ -335,7 +344,7 @@ test('plans filtered tasks around every class, reuses saved settings and complet
   const includeAll = value => act(async () => root.findByType('Switch').props.onValueChange(value));
   assert.equal(rows('Read').length, 1);
   assert.equal(rows('Other task').length, 0);
-  assert.equal(rows(task.text)[0].props.desc, 'University · Due Today 10:30');
+  assert.equal(rows(task.text)[0].props.desc, 'University · Due Today 10:30 · Suggested time');
   await includeAll(true);
   assert.equal(rows('Other task').length, 1);
   await includeAll(false);
@@ -371,7 +380,7 @@ test('plans filtered tasks around every class, reuses saved settings and complet
   await render(true);
   await press('Make a new plan');
   assert.equal(rows('Other task').length, 1);
-  assert.equal(root.findAllByType('Switch').length, 0);
+  assert.deepEqual(root.findAllByType('Switch').map(item => item.props.value), [false, false]);
 });
 
 test('rechecks a changed preview and retains saved history after downgrade without spending another free save', async t => {
@@ -687,10 +696,23 @@ test('calendar events contain only upcoming study blocks, use UTC, fold UTF-8 an
   assert.ok(result.endsWith('END:VCALENDAR\r\n'));
 });
 
+test('guest can replace a legacy plan immediately and save again seven days later', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: at(14, 8) });
+  const store = storageMock();
+  const service = weeklyStorage(store);
+  store.items.set('weekly_plan:guest', JSON.stringify({ usedFreePlan: true, blocks: [] }));
+  const plan = await service.saveWeeklyPlan(null, [{ key: 'one', start: at(14, 9), end: at(14, 10) }], false, {});
+  assert.equal(plan.freePlanResetAt, at(21, 8));
+  t.mock.timers.setTime(at(21, 8) - 1);
+  await assert.rejects(service.saveWeeklyPlan(null, [], false, {}), /plan_used/);
+  t.mock.timers.setTime(at(21, 8));
+  assert.equal((await service.saveWeeklyPlan(null, plan.blocks, false, {})).freePlanResetAt, at(28, 8));
+});
+
 test('a synced plan takes precedence over local data, supports saved copies and honors the free save on another device', async t => {
   const key = JSON.stringify(['s', 'x']);
   const weeklyPlan = {
-    usedFreePlan: true, options: { ...options, weekStart: '2026-12-14' }, durations: { [key]: 30 },
+    usedFreePlan: true, freePlanResetAt: at(20, 12), options: { ...options, weekStart: '2026-12-14' }, durations: { [key]: 30 },
     blocks: [{ key, start: at(14, 11), end: at(14, 11, 30) }],
   };
   const state = { user: { uid: 'remote' }, global: { weeklyPlan }, schedules: [{ id: 's', tasks: [{ id: 'x', text: 'Reading' }] }] };
@@ -862,4 +884,327 @@ test('planned work reminders respect task status, account choices, and the activ
   source.tasks[0].completed = false;
   weeklyPlan.options.remind = false;
   assert.equal(get().length, 0);
+});
+
+test('Free moves without pinning, checks blocks and previews a new week without another save', async t => {
+  const state = syncedPlannerState();
+  state.global.weeklyPlan.freePlanResetAt = at(20, 10);
+  const ui = mountPlanner(t, () => state, t.mock.fn());
+  await ui.render(false);
+  const edit = () => act(async () => ui.tree.root.findByType('IconButton').props.onPress());
+  await edit();
+  assert.equal(ui.button('Move and pin'), undefined);
+  await ui.press('Move block');
+  const updated = ui.setGlobalDraft.mock.calls.at(-1).arguments[0](state.global);
+  assert.equal(updated.weeklyPlan.blocks[0].pinned, false);
+  assert.equal(updated.weeklyPlan.blocks[0].start, at(14, 10));
+  assert.equal(updated.weeklyPlan.freePlanResetAt, at(20, 10));
+  state.global = updated;
+  await ui.render(false);
+  await edit();
+  await act(async () => ui.tree.root.findByProps({ label: 'Finish this block' }).props.onPress());
+  assert.equal(ui.setGlobalDraft.mock.calls.at(-1).arguments[0](state.global).weeklyPlan.blocks[0].done, true);
+  await ui.press('Preview plan');
+  await ui.press('Preview plan');
+  assert.equal(ui.button('Replace saved plan'), undefined);
+  assert.equal(ui.storage.items.size, 0);
+});
+
+test('changes follow task estimates, restore only valid times and confirm focused work once', () => {
+  const { replanWeek, restorePlan, reviseRemaining, planChanges } = load('src/utils/weeklyPlanner.js');
+  const state = syncedPlannerState();
+  const plan = state.global.weeklyPlan;
+  const key = plan.blocks[0].key;
+  plan.options.auto = true;
+  plan.fromTask = { [key]: true };
+  const schedules = state.schedules;
+  schedules[0].tasks[0].estimatedMinutes = 90;
+  const entries = new Map(getPlannerTasks(schedules).map(entry => [entry.key, entry]));
+  const time = at(14, 8);
+  const next = replanWeek(schedules, plan, time);
+  assert.equal(next.durations[key], 90);
+  assert.equal(planChanges(plan.blocks, next.blocks).length, 2);
+  assert.equal(restorePlan(schedules, next, entries, time).options.auto, false);
+  const clash = [{ ...schedules[0], schedule: [{ week1: [lesson('09:00', '10:00')] }] }];
+  assert.equal(restorePlan(clash, next, entries, time), null);
+  const remaining = reviseRemaining(schedules, next, key, 65, 'timer', time);
+  assert.equal(remaining.durations[key], 75);
+  assert.equal(remaining.confirmed[key].minutes, 65);
+  assert.equal(remaining.previous.previous, undefined);
+  assert.equal(reviseRemaining(schedules, remaining, key, 40, 'timer', time), null);
+  schedules[0].tasks[0].estimatedMinutes = 150;
+  assert.equal(replanWeek(schedules, remaining, time).durations[key], 75);
+  assert.equal(replanWeek(schedules, next, time).durations[key], 150);
+});
+
+test('a longer day can help before a deadline and catch-up never changes the original deadline', () => {
+  const { deadlineForecast, longerStudyDay } = load('src/utils/weeklyPlanner.js');
+  const settings = { ...options, dailyLimit: 30 };
+  const work = [{ key: 'a', deadline: at(14, 12), minutes: 90 }];
+  const original = buildWeeklyPlan([], work, settings, now);
+  assert.deepEqual(deadlineForecast(work, original.blocks, now), [{ key: 'a', remaining: 90, allocated: 30, missing: 60 }]);
+  assert.deepEqual(longerStudyDay([], work, settings, now, [], original), { dailyLimit: 90, gained: 60 });
+  const late = buildWeeklyPlan([], work, { ...settings, catchUp: true }, at(14, 13));
+  assert.equal(late.blocks[0].catchUp, true);
+  assert.equal(deadlineForecast(work, late.blocks, at(14, 13))[0].allocated, 0);
+  assert.equal(work[0].deadline, at(14, 12));
+});
+
+test('draft forecast accounts for classes in other schedules, existing work and competing drafts', () => {
+  const { forecastDrafts } = load('src/utils/weeklyPlanner.js');
+  const school = { id: 'school', tasks: [{ id: 'lab', estimatedMinutes: 30 }] };
+  const other = { id: 'music', schedule: [{ week1: [lesson('09:00', '10:00')] }] };
+  const drafts = ['essay', 'test'].map(id => ({ id, estimatedMinutes: 60, lessonRef: { date: '2026-12-14', start: '12:00' } }));
+  const plan = { options, blocks: [{ key: '["school","lab"]', start: at(14, 10), end: at(14, 10, 30) }] };
+  assert.equal(forecastDrafts([school, other], plan, school, drafts, at(14, 8)), 60);
+  assert.equal(forecastDrafts([school], null, school, drafts, at(14, 8)), 0);
+});
+
+test('exam preparation spreads normal tasks over 2–6 weeks and keeps the buffer clear', () => {
+  const { examPreparation } = load('src/utils/examPreparation.js');
+  const input = { minutes: 45, topics: ['SQL', 'Indexes'], buffer: true, date: '2026-12-28' };
+  const stages = examPreparation(input, now);
+  assert.equal(stages.length, 5);
+  assert.equal(stages.at(-1).due, '2026-12-26');
+  assert.equal(stages.filter(stage => stage.kind === 'revision').length, 2);
+  assert.equal(examPreparation({ ...input, date: '2026-12-27' }, now).length, 0);
+  assert.equal(examPreparation({ ...input, date: '2027-01-25' }, now).length, 5);
+  assert.equal(examPreparation({ ...input, date: '2027-01-26' }, now).length, 0);
+  const work = stages.map((stage, key) => ({ key, minutes: stage.minutes, task: { studyFrom: stage.from }, deadline: Infinity }));
+  const plan = buildWeeklyPlan([], work, options, now);
+  assert.equal(plan.blocks.some(block => block.key === 4), false);
+  assert.ok(plan.blocks.every(block => block.start >= new Date(stages[block.key].from + 'T00:00:00').getTime()));
+  assert.deepEqual(plan.unplanned, []);
+});
+
+test('schedule update carries a linked task, local files and original subject identity to a new day', () => {
+  const { reviewScheduleUpdate } = load('src/utils/scheduleUpdate.js');
+  const link = { scheduleId: 'school', lessonIndex: 0, dayIndex: 0, weekKey: 'week1', seriesId: 'lab',
+    date: '2026-12-14', subjectId: 'a', start: '09:00', end: '10:00' };
+  const attachments = [{ fileId: 'notes' }];
+  const current = { id: 'school', subjects: [{ id: 'a', name: 'Math' }],
+    schedule: [{ week1: [{ ...lesson('09:00', '10:00'), recurrence: { id: 'lab' }, attachments }] }],
+    tasks: [{ id: 'task', lessonRef: link, attachments, updatedAt: 100 },
+      { id: 'completed', lessonRef: link, completed: true, completedAt: at(14, 10) }] };
+  const incoming = { subjects: [{ id: 'b', name: 'MATH' }, { id: 'c', name: 'Physics' }],
+    schedule: [{ week1: [{ ...lesson('09:00', '10:00'), subjectId: 'c' }] },
+      { week1: [{ ...lesson('11:00', '12:00'), subjectId: 'b' }] }] };
+  const { next, changes } = reviewScheduleUpdate(current, incoming);
+  assert.deepEqual(changes.map(item => item.kind), ['added', 'moved']);
+  assert.equal(next.schedule[1].week1[0].subjectId, 'a');
+  assert.deepEqual(next.schedule[1].week1[0].attachments, attachments);
+  assert.deepEqual(next.tasks[0].attachments, attachments);
+  assert.equal(next.tasks[0].lessonRef.date, '2026-12-15');
+  assert.equal(next.tasks[0].lessonRef.seriesId, 'lab');
+  assert.equal(next.tasks[0].lessonRef.start, '11:00');
+  assert.ok(next.tasks[0].updatedAt > current.tasks[0].updatedAt);
+  assert.equal(next.tasks[1].completedDeadline, at(14, 9));
+  assert.equal(current.tasks[0].lessonRef.date, '2026-12-14');
+  assert.equal(reviewScheduleUpdate(current, { ...incoming, schedule: [incoming.schedule[0]] }).reason, 'linked');
+  assert.equal(reviewScheduleUpdate(current, { ...incoming, schedule: [...incoming.schedule, incoming.schedule[1]] }).reason, 'ambiguous');
+  assert.equal(reviewScheduleUpdate(current, { ...incoming, repeat: 2 }).reason, 'incompatible');
+});
+
+test('next-week guidance honors other schedules, personal time, days off and saved reservations', () => {
+  const { nextWeekSuggestion } = load('src/utils/weeklyPlanner.js');
+  const plan = { options: { ...options, daysOff: [1], busy: [{ day: 2, start: '10:00', end: '11:00' }] },
+    blocks: [{ key: 'another', start: at(22, 11), end: at(22, 12) }] };
+  const work = { id: 'school', tasks: [{ id: 'lab', estimatedMinutes: 45, lessonRef: { date: '2026-12-22' } }] };
+  const other = { id: 'club', schedule: [{}, { week1: [lesson('09:00', '10:00')] }] };
+  const suggest = () => nextWeekSuggestion([work, other], plan, new Set(['school']), now);
+  assert.equal(suggest().start, at(22, 12, 10));
+  plan.options.daysOff.push(2);
+  assert.equal(suggest(), null);
+});
+
+test('exam form previews normal dated tasks and submits one batch to the selected schedule', async t => {
+  const state = syncedPlannerState();
+  const addTasks = t.mock.fn(() => true);
+  const ui = mountPlanner(t, () => state, null, undefined, addTasks);
+  await ui.render(false);
+  assert.equal(ui.button('Prepare for an exam'), undefined);
+  await ui.render(true);
+  await ui.press('Prepare for an exam');
+  assert.equal(ui.button('Create tasks').props.disabled, true);
+  await act(async () => ui.tree.root.findAllByType('Input')[0].props.onChangeText('Databases\nQueries'));
+  assert.equal(ui.button('Create tasks').props.disabled, false);
+  await ui.press('Create tasks');
+  assert.equal(addTasks.mock.callCount(), 1);
+  const [id, tasks] = addTasks.mock.calls[0].arguments;
+  assert.equal(id, 's');
+  assert.equal(new Set(tasks.map(task => task.id)).size, 5);
+  assert.ok(tasks.every(task => task.lessonRef.date >= task.studyFrom && !task.completed));
+  assert.equal(tasks.at(-1).lessonRef.date, '2027-01-02');
+});
+
+test('a block reuses the task timer and only a confirmation updates the plan', async t => {
+  const state = syncedPlannerState();
+  state.global.focus = { history: [{ id: 'timer', scheduleId: 's', taskId: 'x',
+    start: at(14, 7), end: at(14, 7, 25), duration: 25 * 60000 }] };
+  const ui = mountPlanner(t, () => state, t.mock.fn());
+  await ui.render(true);
+  const pressRow = label => act(async () => ui.tree.root.findAllByType('Row').find(row => row.props.label === label).props.onPress());
+  await act(async () => ui.tree.root.findByType('IconButton').props.onPress());
+  await pressRow(load('src/utils/i18n.js').t('study.focus', 'en'));
+  assert.equal(ui.tree.root.findByType('FocusPanel').props.task.id, 'x');
+  assert.equal(ui.setGlobalDraft.mock.callCount(), 0);
+  await pressRow('Confirm and replan');
+  const next = ui.setGlobalDraft.mock.calls.at(-1).arguments[0](state.global).weeklyPlan;
+  assert.equal(next.confirmed['["s","x"]'].minutes, 20);
+  assert.equal(next.durations['["s","x"]'], 30);
+});
+
+test('import comparison requires confirmation and rejects a stale schedule at apply time', async t => {
+  const current = { id: 's', name: 'School', subjects: [{ id: 'a', name: 'Math' }],
+    schedule: [{ week1: [lesson('09:00', '10:00')] }] };
+  const incoming = { ...current, schedule: [{ week1: [lesson('11:00', '12:00')] }] };
+  let data = { schedules: [current] };
+  const onApply = t.mock.fn();
+  const Update = load('src/components/schedule/ScheduleUpdate.jsx', {
+    'react-native': { Text: 'Text', View: 'View' },
+    '../ui/AppButton': 'Button', '../ui/SettingsKit/SettingsRow': 'Row', '../ui/SettingsKit/SettingsGroup': 'Group',
+    '../../pages/Settings/AccountAccessContext': { useAccountAccess: () => ({ isPremium: true }) },
+    '../../context/ScheduleProvider': { useScheduleActions: () => ({ setData: update => { data = update(data); } }) },
+  }).default;
+  let tree;
+  await act(async () => { tree = create(React.createElement(Update, { current, incoming, onApply, lang: 'en', themeColors: {} })); });
+  t.after(() => act(async () => tree.unmount()));
+  const press = index => act(async () => tree.root.findAllByType('Button')[index].props.onPress());
+  await press(0);
+  await press(1);
+  assert.equal(data.schedules[0], current);
+  const newer = { ...current, name: 'Changed' };
+  data = { schedules: [newer] };
+  await press(1);
+  assert.equal(data.schedules[0], newer);
+  assert.equal(onApply.mock.callCount(), 0);
+  assert.equal(tree.root.findAllByProps({ accessibilityRole: 'alert' }).length, 1);
+});
+
+test('catch-up uses spare time without displacing a reachable deadline or overstating a longer day', () => {
+  const { longerStudyDay } = load('src/utils/weeklyPlanner.js');
+  const settings = { ...options, catchUp: true, dailyLimit: 60, daysOff: [0, 2, 3, 4, 5, 6] };
+  const work = [
+    { key: 'late', minutes: 60, deadline: at(13, 18) },
+    { key: 'urgent', minutes: 60, deadline: at(14, 10) },
+  ];
+  const time = at(14, 8);
+  const result = buildWeeklyPlan([], work, settings, time);
+  assert.deepEqual(result.blocks, [{ key: 'urgent', start: at(14, 9), end: at(14, 10) }]);
+  assert.deepEqual(result.unplanned, [{ key: 'late', minutes: 60 }]);
+  assert.equal(longerStudyDay([], work, settings, time, [], result), null);
+});
+
+test('long estimates survive saving and keep a visible shortfall beyond eight hours', () => {
+  const { estimatedWorkMinutes } = load('src/utils/weeklyPlanner.js');
+  const service = weeklyStorage(storageMock());
+  const minutes = estimatedWorkMinutes({ estimatedMinutes: 720 });
+  const result = buildWeeklyPlan([], [{ key: 'x', minutes, deadline: Infinity }], { ...options, dailyLimit: 90 }, now);
+  assert.deepEqual(result.unplanned, [{ key: 'x', minutes: 90 }]);
+  const stored = service.normalizeWeeklyPlan({ usedFreePlan: false, blocks: result.blocks, durations: { x: minutes } });
+  assert.equal(stored.durations.x, 720);
+});
+
+test('manual replanning counts completed work from the prior week exactly once', async t => {
+  const state = syncedPlannerState();
+  const plan = state.global.weeklyPlan;
+  const key = plan.blocks[0].key;
+  const done = { key, start: at(11, 9), end: at(11, 9, 30), done: true };
+  plan.blocks = [done];
+  const ui = mountPlanner(t, () => state);
+  await ui.render(true);
+  await ui.press('Make a new plan');
+  await ui.press('Preview plan');
+  await ui.press('Replace saved plan');
+  const next = ui.setGlobalDraft.mock.calls.at(-1).result.weeklyPlan;
+  assert.deepEqual(next.blocks, [done, { key, start: at(14, 9), end: at(14, 9, 15) }]);
+});
+
+test('undo checks pinned times and study dates and keeps later privacy choices', () => {
+  const { restorePlan, rememberPlan } = load('src/utils/weeklyPlanner.js');
+  const state = syncedPlannerState();
+  const previous = state.global.weeklyPlan;
+  const block = previous.blocks[0];
+  block.pinned = true;
+  previous.options.remind = true;
+  previous.options.widget = true;
+  const plan = rememberPlan(previous, { ...previous, options: { ...options, widget: false, remind: false } });
+  const entries = new Map(getPlannerTasks(state.schedules).map(entry => [entry.key, entry]));
+  const restore = () => restorePlan(state.schedules, plan, entries, at(14, 8));
+  assert.equal(restore().options.remind, false);
+  assert.equal(restore().options.widget, false);
+  state.schedules[0].schedule = [{ week1: [lesson('09:00', '10:00')] }];
+  assert.equal(restore(), null);
+  delete state.schedules[0].schedule;
+  entries.get(block.key).task.studyFrom = '2026-12-15';
+  assert.equal(getPlanBlocksWithStatus([], [block], entries, at(14, 8))[0].status, 'too_early');
+  assert.equal(restore(), null);
+});
+
+test('a moved draft respects completed time, saved estimates and pinned reservations after its new deadline', () => {
+  const { forecastDrafts } = load('src/utils/weeklyPlanner.js');
+  const school = { id: 'school', tasks: [{ id: 'lab', estimatedMinutes: 15 }] };
+  const key = '["school","lab"]';
+  const draft = { ...school.tasks[0], lessonRef: { date: '2026-12-14', start: '10:00' } };
+  const plan = { options, durations: { [key]: 90 }, blocks: [
+    { key, start: at(13, 9), end: at(13, 9, 30), done: true },
+    { key, start: at(14, 11), end: at(14, 12), pinned: true },
+  ] };
+  const forecast = () => forecastDrafts([school], plan, school, [draft], at(14, 8));
+  assert.equal(forecast(), 60);
+  plan.blocks.pop();
+  assert.equal(forecast(), 0);
+});
+
+test('a stale pending receipt cannot replace a more recent synced Free plan', async () => {
+  const store = storageMock();
+  let id;
+  const service = weeklyStorage(store, async (_, action, requestId) => {
+    id = requestId;
+    throw new Error('timeout');
+  });
+  await assert.rejects(service.saveWeeklyPlan('a', [], false), /plan_unavailable/);
+  const synced = { usedFreePlan: true, blocks: [], freePlanId: 'newer', freePlanResetAt: at(21, 9) };
+  assert.equal(await service.loadWeeklyPlan('a', id, synced, at(14, 9)), synced);
+});
+
+test('a partial series move keeps each weekday editable without reviving a removed class or losing a legacy link', () => {
+  const { reviewScheduleUpdate } = load('src/utils/scheduleUpdate.js');
+  const math = { ...lesson('09:00', '10:00'), recurrence: { id: 'math', mode: 'all', weeks: [1, 2] } };
+  const school = { id: 's', subjects: [{ id: 'a', name: 'Math' }], repeat: 2, starting_week: '2026-12-14',
+    schedule: [{ week1: [math], week2: [math] }] };
+  const incoming = { ...school, schedule: [{ week1: [math] }, { week2: [math] }] };
+  const { next } = reviewScheduleUpdate(school, incoming);
+  assert.deepEqual(next.schedule[0].week1[0].recurrence, { id: 'math', mode: 'selected', weeks: [1] });
+  assert.deepEqual(next.schedule[1].week2[0].recurrence, { id: 'math', mode: 'selected', weeks: [2] });
+  assert.equal(math.recurrence.mode, 'all');
+  math.link = 'recording';
+  assert.equal(reviewScheduleUpdate(school, { ...incoming, schedule: [{ week1: [math] }] }).reason, 'linked');
+  assert.equal(reviewScheduleUpdate(school, { ...incoming, schedule: [{ week1: [math, math] }] }).reason, 'ambiguous');
+});
+
+test('a preview containing only completed work cannot spend the next Free allowance', async t => {
+  const state = syncedPlannerState();
+  state.global.weeklyPlan.blocks[0].done = true;
+  const ui = mountPlanner(t, () => state);
+  await ui.render(false);
+  await ui.press('Make a new plan');
+  await ui.press('Preview plan');
+  assert.equal(ui.button('Replace saved plan'), undefined);
+  assert.ok(ui.button('Adjust settings'));
+  assert.equal(ui.storage.items.size, 0);
+});
+
+test('activating a copy cannot re-enable disabled reminders or a widget', async t => {
+  const state = syncedPlannerState();
+  const plan = state.global.weeklyPlan;
+  const copy = { ...plan, copiedAt: at(13, 9), options: { ...plan.options, remind: true, widget: true } };
+  plan.copies = [copy];
+  const ui = mountPlanner(t, () => state);
+  await ui.render(true);
+  await ui.press('Use plan');
+  const next = ui.setGlobalDraft.mock.calls.at(-1).result.weeklyPlan;
+  assert.equal(next.options.remind, undefined);
+  assert.equal(next.options.widget, undefined);
+  assert.equal(next.copies.length, 1);
 });

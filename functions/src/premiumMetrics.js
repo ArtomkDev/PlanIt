@@ -1,9 +1,78 @@
 import { createHmac } from 'node:crypto';
 import { FieldValue } from 'firebase-admin/firestore';
+import { premiumSandboxEnabled, publicIdPattern } from './accountAccess.js';
 import { DEFAULT_DAILY_MICROS } from './scheduleRecognition/usage.js';
 import contract from './taskAssistantContract.cjs';
 
 const DAY = 86400000;
+const MEMBERS_PER_PAGE = 30;
+const memberFields = {
+  subscription: 'subscriptionUntil', trial: 'trialUntil', manual: 'manualPremiumUntil',
+  lifetime: 'manualPremiumUntil', dev: 'devSubscriptionUntil',
+};
+export const memberSources = Object.keys(memberFields);
+
+function memberTerms(account, sources, now) {
+  const { entitlements, accessHistory = [] } = account;
+  const terms = [];
+  for (const source of sources) {
+    const until = entitlements[memberFields[source]];
+    if (source === 'lifetime' ? until !== 'lifetime' : !Number.isSafeInteger(until) || until <= now) continue;
+    const manual = source === 'manual' || source === 'lifetime';
+    let startedAt = manual ? account.manualStartedAt : account[source + 'StartedAt'];
+    if (!startedAt && source === 'trial') startedAt = accessHistory.findLast(e => e.action === 'trial')?.at;
+    if (!startedAt && manual) {
+      startedAt = accessHistory.findLast(e => ['setPremium', 'lifetime'].includes(e.action))?.at;
+    }
+    const store = source === 'subscription' ? entitlements.subscriptionStore ?? null : null;
+    terms.push({ source, store, startedAt: startedAt ?? null, until });
+  }
+  return terms;
+}
+
+// Page through single-field indexes. An account appears under its first active source only.
+export async function premiumMembers(db, cursor, now = Date.now()) {
+  const sources = memberSources.filter(source => source !== 'dev' || premiumSandboxEnabled());
+  const accounts = db.collection('_internalAccounts');
+  const items = [];
+  let scanned = 0;
+  const start = cursor ? sources.indexOf(cursor.source) : 0;
+  if (start < 0) throw new Error('member_cursor_expired');
+  for (const source of sources.slice(start)) {
+    const field = 'entitlements.' + memberFields[source];
+    let query = source === 'lifetime' ? accounts.where(field, '==', 'lifetime')
+      : accounts.where(field, '>', now).where(field, '<=', Number.MAX_SAFE_INTEGER).orderBy(field);
+    if (cursor?.source === source) {
+      const boundary = await accounts.where('publicId', '==', cursor.publicId).limit(1).get();
+      if (boundary.empty) throw new Error('member_cursor_expired');
+      query = query.startAt(boundary.docs[0]);
+    }
+    // Skip revoked IDs while deletion is in progress, including at a page boundary.
+    while (true) {
+      const size = MEMBERS_PER_PAGE + 1;
+      const page = await query.limit(size).get();
+      if (page.empty) break;
+      const deleted = await db.getAll(...page.docs.map(doc => db.doc('deleted_accounts/' + doc.id)));
+      for (const [index, doc] of page.docs.entries()) {
+        const account = doc.data();
+        if (deleted[index].exists || !publicIdPattern.test(account.publicId)) continue;
+        const terms = memberTerms(account, sources, now);
+        // Bound reads even when most of this index overlaps an earlier one.
+        scanned++;
+        if (terms[0]?.source !== source && scanned <= 3 * MEMBERS_PER_PAGE) continue;
+        const { publicId } = account;
+        if (items.length === MEMBERS_PER_PAGE || scanned > 3 * MEMBERS_PER_PAGE) {
+          return { items, next: { source, publicId }, checkedAt: now };
+        }
+        items.push({ publicId, terms });
+      }
+      if (page.size < size) break;
+      query = query.startAfter(page.docs.at(-1));
+    }
+  }
+  return { items, next: null, checkedAt: now };
+}
+
 const dateKey = now => new Date(now).toISOString().slice(0, 10);
 export const assistantAccountKey = (uid, salt) => createHmac('sha256', salt).update('user:' + uid).digest('hex');
 

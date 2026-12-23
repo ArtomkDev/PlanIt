@@ -182,13 +182,14 @@ export const recognizeSchedule = onRequest(
   }), { maxBytes: 20 * 1024 * 1024 + 1024, burst: 4 }),
 );
 
+// Allow five 1,500-character excerpts and 40 subject names, including JSON escapes.
 export const taskAssistant = onRequest(
   { ...aiOptions, secrets: assistantEnabled ? [assistantKey, recognitionSalt] : [],
     concurrency: 4, timeoutSeconds: 60 },
   guardAccountRequest((request, response) => handleTaskAssistant(request, response, {
     apiKey: assistantEnabled && assistantKey.value(), salt: assistantEnabled && recognitionSalt.value(),
     verifyIdentity: getVerifiedFirebaseIdentity,
-  }), { maxBytes: 8192, burst: 6 }),
+  }), { maxBytes: 96 * 1024, burst: 6 }),
 );
 
 // Every photo passes moderation before anyone else can open it, so the endpoint stays closed without a key.
@@ -522,7 +523,7 @@ const respondWithAccountEmailError = (error, response, functionName) => {
   });
 };
 
-const { enabled: billingEnabled, access: billingAccess, paddlePrices, nativeProducts } =
+const { enabled: billingEnabled, access: billingAccess, paddlePrices, nativeProducts, iosPublicKey, appStoreSandboxUids } =
   billingConfiguration(process.env, isDevelopmentProject);
 const billingKey = billingEnabled && defineSecret(isDevelopmentProject ? 'DEV_REVENUECAT_API_KEY' : 'REVENUECAT_API_KEY');
 const portalKey = !isDevelopmentProject && paddlePrices.length > 0 && defineSecret('PADDLE_PORTAL_KEY');
@@ -532,7 +533,9 @@ const refundNotifications = !!portalKey && process.env.PLANIT_ORBIT_REFUND_NOTIF
 const refundKey = refundNotifications && process.env.GCLOUD_PROJECT === 'planit-hub'
   && process.env.PLANIT_ORBIT_AUTO_REFUNDS === 'true' && defineSecret('PADDLE_REFUND_KEY');
 const cancelKey = refundKey && process.env.PLANIT_ORBIT_CANCEL_REFUNDED === 'true' && defineSecret('PADDLE_CANCEL_KEY');
-const billingOptions = () => ({ apiKey: billingKey.value(), allowSandbox: isDevelopmentProject, paddlePrices, nativeProducts });
+const billingOptions = () => ({
+  apiKey: billingKey.value(), allowSandbox: isDevelopmentProject, paddlePrices, nativeProducts, appStoreSandboxUids,
+});
 const refundOptions = () => ({
   ...billingOptions(), portalKey: portalKey.value(),
   automaticRefunds: !!refundKey,
@@ -633,7 +636,7 @@ export const premiumAccess = onRequest(
       }
       const billingId = await prepareBilling(db, identity.uid);
       if (!billingId) throw new PublicFunctionError(409, 'account_unavailable');
-      if (action === 'prepare') return response.json({ billingId, storeProducts: billingAccess.storeProducts });
+      if (action === 'prepare') return response.json({ billingId, storeProducts: billingAccess.storeProducts, iosPublicKey });
       if (action === 'prepareWeb') return response.json({ billingId, priceId: billingAccess.webPriceId });
       const active = await syncSubscription(db, accountRef(db, identity.uid), billingId, billingOptions());
       if ((action === 'checkoutWeb' || nativeCheckout) && !active) {

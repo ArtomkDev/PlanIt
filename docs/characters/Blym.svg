@@ -1,0 +1,411 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2160" height="1920" viewBox="0 0 2160 1920">
+<rect x="0" y="0" width="2160" height="1920" rx="0" fill="#F5F3FC"/>
+<g id="01-Blym" transform="translate(48 48) rotate(0) scale(1)">
+<rect x="0" y="0" width="2064" height="634" rx="50" fill="#2F2356"/>
+<ellipse cx="522" cy="318" rx="471" ry="150" transform="rotate(-15 522 318)" stroke-width="3" stroke="#8967D6" opacity="0.78" fill="none"/>
+<circle cx="533" cy="312" r="269" fill="#5640AA" opacity="1"/>
+<circle cx="533" cy="312" r="232" fill="#7456D8" opacity="1"/>
+<path transform="translate(119 142) scale(2.1666666666666665)" fill="#6AE2C1" d="M0-12Q1-2 8 0Q1 2 0 12Q-1 2-8 0Q-1-2 0-12Z"/>
+<path transform="translate(811 428) scale(2.3333333333333335)" fill="#FFF9E9" d="M0-12Q1-2 8 0Q1 2 0 12Q-1 2-8 0Q-1-2 0-12Z"/>
+<circle cx="940" cy="215" r="9" fill="#FFCE50" opacity="1"/>
+<circle cx="227" cy="424" r="7" fill="#FF7DA1" opacity="1"/>
+<path transform="translate(723 87) scale(1.1666666666666667)" fill="#AA98FA" d="M0-12Q1-2 8 0Q1 2 0 12Q-1 2-8 0Q-1-2 0-12Z"/>
+<path transform="translate(880 104) scale(2.1666666666666665)" fill="#FFF9E9" d="M0-12Q1-2 8 0Q1 2 0 12Q-1 2-8 0Q-1-2 0-12Z"/>
+<circle cx="326" cy="91" r="6" fill="#FFF9E9" opacity="1"/>
+<path transform="translate(385 531) scale(1.25)" fill="#6AE2C1" d="M0-12Q1-2 8 0Q1 2 0 12Q-1 2-8 0Q-1-2 0-12Z"/>
+<circle cx="86" cy="367" r="7" fill="#AA98FA" opacity="1"/>
+<circle cx="969" cy="505" r="8" fill="#FF7DA1" opacity="1"/>
+<circle cx="797" cy="254" r="5" fill="#FFF9E9" opacity="1"/>
+<path d="M117 315l136-43M185 321l65-21M793 354l102-32" fill="none" stroke="#AA98FA" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" opacity="1"/>
+<path d="M816 370l47-15M231 483l74-24" fill="none" stroke="#FFCE50" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" opacity="1"/>
+<g transform="translate(533 303) rotate(-12) scale(9.9)">
+<g id="Blym-portrait">
+<g id="Blym-portrait-rim">
+<path fill="#EE9047" d="M-20-4L20-4L13 7Q19 27 5 19L0 16L-9 20Q-17 22-13 8Z">
+</path>
+</g>
+<g id="Blym-portrait-face">
+<path fill="#FFCE50" d="M-6-10Q0-28 6-10L18-8Q25-6 18 0L11 6L13 15Q13 21 6 17L0 13L-9 17Q-16 20-13 10L-11 5L-19-2Q-24-9-15-9Z">
+</path>
+</g>
+<g id="Blym-portrait-eyes">
+<path d="M-6-2V1M6-2V1" fill="none" stroke="#332236" stroke-linecap="round" stroke-width="3">
+</path>
+</g>
+<g id="Blym-portrait-cheeks">
+<path d="M-12 4H-9M9 4H12" stroke="#F58159" stroke-linecap="round" stroke-width="3">
+</path>
+</g>
+
+</g>
+
+</g>
+<g transform="translate(531 306) rotate(-12) scale(9)">
+<path d="M-17-18l-4-5M-21-14l-6-2M18 12l5 3" fill="none" stroke="#FFF9E9" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round" opacity="1"/>
+
+</g>
+<text x="1090" y="104" font-family="Inter" font-size="31" font-weight="700" fill="#6AE2C1" text-anchor="start">PLANIT    /    ORBIT</text>
+<text x="1080" y="264" font-family="Inter" font-size="158" font-weight="850" fill="#FFF9E9" text-anchor="start">Блим</text>
+<text x="1090" y="339" font-family="Inter" font-size="53" font-weight="700" fill="#FFCE50" text-anchor="start">Містер Зірочка</text>
+<text x="1090" y="416" font-family="Inter" font-size="37" font-weight="500" fill="#F3EFFF" text-anchor="start">Найменша зірка сузір’я Годинника.</text>
+<text x="1090" y="471" font-family="Inter" font-size="37" font-weight="500" fill="#F3EFFF" text-anchor="start">Завжди знає, коли Плюму стрибати.</text>
+<rect x="1090" y="526" width="182" height="35" rx="18" fill="#FFCE50"/>
+<text x="1181" y="600" font-family="Inter" font-size="24" font-weight="600" fill="#EAE1FF" text-anchor="middle">#FFCE50</text>
+<rect x="1300" y="526" width="182" height="35" rx="18" fill="#EE9047"/>
+<text x="1391" y="600" font-family="Inter" font-size="24" font-weight="600" fill="#EAE1FF" text-anchor="middle">#EE9047</text>
+<rect x="1510" y="526" width="182" height="35" rx="18" fill="#F58159"/>
+<text x="1601" y="600" font-family="Inter" font-size="24" font-weight="600" fill="#EAE1FF" text-anchor="middle">#F58159</text>
+<rect x="1720" y="526" width="182" height="35" rx="18" fill="#9580BB"/>
+<rect x="1722" y="528" width="178" height="31" rx="16" fill="#332236"/>
+<text x="1811" y="600" font-family="Inter" font-size="24" font-weight="600" fill="#EAE1FF" text-anchor="middle">#332236</text>
+
+</g>
+<circle cx="81" cy="774" r="33" fill="#7356D4" opacity="1"/>
+<text x="81" y="783" font-family="Inter" font-size="24" font-weight="700" fill="white" text-anchor="middle">01</text>
+<text x="138" y="790" font-family="Inter" font-size="48" font-weight="800" fill="#302239" text-anchor="start">Погляд і міміка</text>
+<text x="2112" y="786" font-family="Inter" font-size="31" font-weight="500" fill="#5A506F" text-anchor="end">П’ять променів, дві рисочки замість очей і персикові щічки.</text>
+<g id="Pose-hello" transform="translate(48 838) rotate(0) scale(1)">
+<rect x="0" y="0" width="324" height="344" rx="33" fill="white"/>
+<g transform="translate(162 136) rotate(0) scale(4.53)">
+<g id="Face-hello">
+<g id="Face-hello-rim">
+<path fill="#EE9047" d="M-20-4L20-4L13 7Q19 27 5 19L0 16L-9 20Q-17 22-13 8Z">
+</path>
+</g>
+<g id="Face-hello-face">
+<path fill="#FFCE50" d="M-6-10Q0-28 6-10L18-8Q25-6 18 0L11 6L13 15Q13 21 6 17L0 13L-9 17Q-16 20-13 10L-11 5L-19-2Q-24-9-15-9Z">
+</path>
+</g>
+<g id="Face-hello-eyes">
+<path d="M-6-2V1M6-2V1" fill="none" stroke="#332236" stroke-linecap="round" stroke-width="3">
+</path>
+</g>
+<g id="Face-hello-cheeks">
+<path d="M-12 4H-9M9 4H12" stroke="#F58159" stroke-linecap="round" stroke-width="3">
+</path>
+</g>
+
+</g>
+
+</g>
+<text x="162" y="301" font-family="Inter" font-size="31" font-weight="700" fill="#302239" text-anchor="middle">Знайомиться</text>
+
+</g>
+<g id="Pose-curious" transform="translate(396 838) rotate(0) scale(1)">
+<rect x="0" y="0" width="324" height="344" rx="33" fill="white"/>
+<g transform="translate(162 136) rotate(12) scale(4.53)">
+<g id="Face-curious">
+<g id="Face-curious-rim">
+<path fill="#EE9047" d="M-20-4L20-4L13 7Q19 27 5 19L0 16L-9 20Q-17 22-13 8Z">
+</path>
+</g>
+<g id="Face-curious-face">
+<path fill="#FFCE50" d="M-6-10Q0-28 6-10L18-8Q25-6 18 0L11 6L13 15Q13 21 6 17L0 13L-9 17Q-16 20-13 10L-11 5L-19-2Q-24-9-15-9Z">
+</path>
+</g>
+<g id="Face-curious-eyes">
+<path d="M-4-2V1M7.5-2V1" fill="none" stroke="#332236" stroke-linecap="round" stroke-width="3">
+</path>
+</g>
+<g id="Face-curious-cheeks">
+<path d="M-12 4H-9M9 4H12" stroke="#F58159" stroke-linecap="round" stroke-width="3">
+</path>
+</g>
+
+</g>
+<path d="M12-14l3-6M17-11l6-3" fill="none" stroke="#EE9047" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" opacity="1"/>
+
+</g>
+<text x="162" y="301" font-family="Inter" font-size="31" font-weight="700" fill="#302239" text-anchor="middle">Придивляється</text>
+
+</g>
+<g id="Pose-nervous" transform="translate(744 838) rotate(0) scale(1)">
+<rect x="0" y="0" width="324" height="344" rx="33" fill="white"/>
+<g transform="translate(162 136) rotate(-7) scale(4.53)">
+<g id="Face-nervous">
+<g id="Face-nervous-rim">
+<path fill="#EE9047" d="M-20-4L20-4L13 7Q19 27 5 19L0 16L-9 20Q-17 22-13 8Z">
+</path>
+</g>
+<g id="Face-nervous-face">
+<path fill="#FFCE50" d="M-6-10Q0-28 6-10L18-8Q25-6 18 0L11 6L13 15Q13 21 6 17L0 13L-9 17Q-16 20-13 10L-11 5L-19-2Q-24-9-15-9Z">
+</path>
+</g>
+<g id="Face-nervous-eyes">
+<path d="M-7-3L-4-1-7 1M7-3L4-1 7 1" fill="none" stroke="#332236" stroke-linecap="round" stroke-width="3">
+</path>
+</g>
+<g id="Face-nervous-cheeks">
+<path d="M-12 4H-9M9 4H12" stroke="#F58159" stroke-linecap="round" stroke-width="3">
+</path>
+</g>
+
+</g>
+<path d="M-24-9Q-27-6-24-2M24-9Q27-6 24-2" fill="none" stroke="#EE9047" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" opacity="1"/>
+
+</g>
+<text x="162" y="301" font-family="Inter" font-size="31" font-weight="700" fill="#302239" text-anchor="middle">Хвилюється</text>
+
+</g>
+<g id="Pose-wink" transform="translate(1092 838) rotate(0) scale(1)">
+<rect x="0" y="0" width="324" height="344" rx="33" fill="white"/>
+<g transform="translate(162 136) rotate(10) scale(4.53)">
+<g id="Face-wink">
+<g id="Face-wink-rim">
+<path fill="#EE9047" d="M-20-4L20-4L13 7Q19 27 5 19L0 16L-9 20Q-17 22-13 8Z">
+</path>
+</g>
+<g id="Face-wink-face">
+<path fill="#FFCE50" d="M-6-10Q0-28 6-10L18-8Q25-6 18 0L11 6L13 15Q13 21 6 17L0 13L-9 17Q-16 20-13 10L-11 5L-19-2Q-24-9-15-9Z">
+</path>
+</g>
+<g id="Face-wink-eyes">
+<path d="M-8 1Q-6-2-4 1M6-2V1" fill="none" stroke="#332236" stroke-linecap="round" stroke-width="3">
+</path>
+</g>
+<g id="Face-wink-cheeks">
+<path d="M-12 4H-9M9 4H12" stroke="#F58159" stroke-linecap="round" stroke-width="3">
+</path>
+</g>
+
+</g>
+<path transform="translate(17 -15) scale(0.3666666666666667)" fill="#F58159" d="M0-12Q1-2 8 0Q1 2 0 12Q-1 2-8 0Q-1-2 0-12Z"/>
+
+</g>
+<text x="162" y="301" font-family="Inter" font-size="31" font-weight="700" fill="#302239" text-anchor="middle">Підморгує</text>
+
+</g>
+<g id="Pose-joy" transform="translate(1440 838) rotate(0) scale(1)">
+<rect x="0" y="0" width="324" height="344" rx="33" fill="white"/>
+<g transform="translate(162 136) rotate(-12) scale(4.53)">
+<g id="Face-joy">
+<g id="Face-joy-rim">
+<path fill="#EE9047" d="M-20-4L20-4L13 7Q19 27 5 19L0 16L-9 20Q-17 22-13 8Z">
+</path>
+</g>
+<g id="Face-joy-face">
+<path fill="#FFCE50" d="M-6-10Q0-28 6-10L18-8Q25-6 18 0L11 6L13 15Q13 21 6 17L0 13L-9 17Q-16 20-13 10L-11 5L-19-2Q-24-9-15-9Z">
+</path>
+</g>
+<g id="Face-joy-eyes">
+<path d="M-8 1Q-6-3-4 1M4 1Q6-3 8 1" fill="none" stroke="#332236" stroke-linecap="round" stroke-width="3">
+</path>
+</g>
+<g id="Face-joy-cheeks">
+<path d="M-12 4H-9M9 4H12" stroke="#F58159" stroke-linecap="round" stroke-width="3">
+</path>
+</g>
+
+</g>
+<path transform="translate(-17 -14) scale(0.375)" fill="#6AE2C1" d="M0-12Q1-2 8 0Q1 2 0 12Q-1 2-8 0Q-1-2 0-12Z"/>
+<path transform="translate(18 -19) scale(0.43333333333333335)" fill="#EE9047" d="M0-12Q1-2 8 0Q1 2 0 12Q-1 2-8 0Q-1-2 0-12Z"/>
+<path transform="translate(24 -12) scale(0.20833333333333334)" fill="#F58159" d="M0-12Q1-2 8 0Q1 2 0 12Q-1 2-8 0Q-1-2 0-12Z"/>
+
+</g>
+<text x="162" y="301" font-family="Inter" font-size="31" font-weight="700" fill="#302239" text-anchor="middle">Радіє</text>
+
+</g>
+<g id="Pose-sleep" transform="translate(1788 838) rotate(0) scale(1)">
+<rect x="0" y="0" width="324" height="344" rx="33" fill="white"/>
+<g transform="translate(162 136) rotate(-17) scale(4.53)">
+<g id="Face-sleep">
+<g id="Face-sleep-rim">
+<path fill="#EE9047" d="M-20-4L20-4L13 7Q19 27 5 19L0 16L-9 20Q-17 22-13 8Z">
+</path>
+</g>
+<g id="Face-sleep-face">
+<path fill="#FFCE50" d="M-6-10Q0-28 6-10L18-8Q25-6 18 0L11 6L13 15Q13 21 6 17L0 13L-9 17Q-16 20-13 10L-11 5L-19-2Q-24-9-15-9Z">
+</path>
+</g>
+<g id="Face-sleep-eyes">
+<path d="M-8 0Q-6 3-4 0M4 0Q6 3 8 0" fill="none" stroke="#332236" stroke-linecap="round" stroke-width="3">
+</path>
+</g>
+<g id="Face-sleep-cheeks">
+<path d="M-12 4H-9M9 4H12" stroke="#F58159" stroke-linecap="round" stroke-width="3">
+</path>
+</g>
+
+</g>
+<path d="M14-12h4l-4 5h4M20-18h5l-5 6h5" fill="none" stroke="#8068DA" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" opacity="1"/>
+
+</g>
+<text x="162" y="301" font-family="Inter" font-size="31" font-weight="700" fill="#302239" text-anchor="middle">Дрімає</text>
+
+</g>
+<circle cx="81" cy="1281" r="33" fill="#7356D4" opacity="1"/>
+<text x="81" y="1290" font-family="Inter" font-size="24" font-weight="700" fill="white" text-anchor="middle">02</text>
+<text x="138" y="1297" font-family="Inter" font-size="48" font-weight="800" fill="#302239" text-anchor="start">Таємний сигнал Плюма й Блима</text>
+<g id="Signal-ready" transform="translate(48 1340) rotate(0) scale(1)">
+<rect x="0" y="120" width="672" height="412" rx="36" fill="white"/>
+<rect x="0" y="0" width="672" height="350" rx="36" fill="#40316F"/>
+<circle cx="54" cy="88" r="5" fill="#FFF9E9" opacity="1"/>
+<path transform="translate(87 222) scale(1.1666666666666667)" fill="#AA98FA" d="M0-12Q1-2 8 0Q1 2 0 12Q-1 2-8 0Q-1-2 0-12Z"/>
+<path transform="translate(565 95) scale(1.75)" fill="#FFF9E9" d="M0-12Q1-2 8 0Q1 2 0 12Q-1 2-8 0Q-1-2 0-12Z"/>
+<circle cx="576" cy="270" r="5" fill="#FFCE50" opacity="1"/>
+<path transform="translate(91 147) scale(1.8333333333333333)" fill="#6AE2C1" d="M0-12Q1-2 8 0Q1 2 0 12Q-1 2-8 0Q-1-2 0-12Z"/>
+<path transform="translate(506 286) scale(0.9166666666666666)" fill="#FF7DA1" d="M0-12Q1-2 8 0Q1 2 0 12Q-1 2-8 0Q-1-2 0-12Z"/>
+<circle cx="193" cy="50" r="7" fill="#AA98FA" opacity="1"/>
+<path d="M68 263Q181 299 244 237" fill="none" stroke="#AA98FA" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" opacity="0.6"/>
+<g transform="translate(336 169) rotate(-7) scale(5.15)">
+<g transform="scale(1)">
+<circle cx="0" cy="0" r="30" fill="#FFF9E9" opacity="0.07"/>
+<circle cx="0" cy="0" r="25" fill="#FFF9E9" opacity="0.13"/>
+
+</g>
+<g id="Ready">
+<g id="Ready-rim">
+<path fill="#EE9047" d="M-20-4L20-4L13 7Q19 27 5 19L0 16L-9 20Q-17 22-13 8Z">
+</path>
+</g>
+<g id="Ready-face">
+<path fill="#FFCE50" d="M-6-10Q0-28 6-10L18-8Q25-6 18 0L11 6L13 15Q13 21 6 17L0 13L-9 17Q-16 20-13 10L-11 5L-19-2Q-24-9-15-9Z">
+</path>
+</g>
+<g id="Ready-eyes">
+<path d="M-6-2V1M6-2V1" fill="none" stroke="#332236" stroke-linecap="round" stroke-width="3">
+</path>
+</g>
+<g id="Ready-cheeks">
+<path d="M-12 4H-9M9 4H12" stroke="#F58159" stroke-linecap="round" stroke-width="3">
+</path>
+</g>
+
+</g>
+<path d="M-15-14l-3-4M-11-17l-1-6" fill="none" stroke="#FFF9E9" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" opacity="1"/>
+
+</g>
+<text x="336" y="425" font-family="Inter" font-size="43" font-weight="750" fill="#302239" text-anchor="middle">Приготуйся</text>
+<text x="336" y="485" font-family="Inter" font-size="31" font-weight="500" fill="#574869" text-anchor="middle">Блим завмирає на мить.</text>
+
+</g>
+<g id="Signal-jump" transform="translate(744 1340) rotate(0) scale(1)">
+<rect x="0" y="120" width="672" height="412" rx="36" fill="white"/>
+<rect x="0" y="0" width="672" height="350" rx="36" fill="#5440B5"/>
+<circle cx="54" cy="88" r="5" fill="#FFF9E9" opacity="1"/>
+<path transform="translate(87 222) scale(1.1666666666666667)" fill="#AA98FA" d="M0-12Q1-2 8 0Q1 2 0 12Q-1 2-8 0Q-1-2 0-12Z"/>
+<path transform="translate(565 95) scale(1.75)" fill="#FFF9E9" d="M0-12Q1-2 8 0Q1 2 0 12Q-1 2-8 0Q-1-2 0-12Z"/>
+<circle cx="576" cy="270" r="5" fill="#FFCE50" opacity="1"/>
+<path transform="translate(91 147) scale(1.8333333333333333)" fill="#6AE2C1" d="M0-12Q1-2 8 0Q1 2 0 12Q-1 2-8 0Q-1-2 0-12Z"/>
+<path transform="translate(506 286) scale(0.9166666666666666)" fill="#FF7DA1" d="M0-12Q1-2 8 0Q1 2 0 12Q-1 2-8 0Q-1-2 0-12Z"/>
+<circle cx="193" cy="50" r="7" fill="#AA98FA" opacity="1"/>
+<path d="M68 273L263 208M136 284L280 235M170 198L225 180" fill="none" stroke="#AA98FA" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" opacity="1"/>
+<path d="M121 225L255 181M202 288L287 260" fill="none" stroke="#FFF9E9" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" opacity="1"/>
+<g transform="translate(387 161) rotate(17) scale(5.05)">
+<g transform="scale(1)">
+<circle cx="0" cy="0" r="30" fill="#FFF9E9" opacity="0.07"/>
+<circle cx="0" cy="0" r="25" fill="#FFF9E9" opacity="0.13"/>
+
+</g>
+<g id="Jump">
+<g id="Jump-rim">
+<path fill="#EE9047" d="M-20-4L20-4L13 7Q19 27 5 19L0 16L-9 20Q-17 22-13 8Z">
+</path>
+</g>
+<g id="Jump-face">
+<path fill="#FFCE50" d="M-6-10Q0-28 6-10L18-8Q25-6 18 0L11 6L13 15Q13 21 6 17L0 13L-9 17Q-16 20-13 10L-11 5L-19-2Q-24-9-15-9Z">
+</path>
+</g>
+<g id="Jump-eyes">
+<path d="M-4-2V1M7.5-2V1" fill="none" stroke="#332236" stroke-linecap="round" stroke-width="3">
+</path>
+</g>
+<g id="Jump-cheeks">
+<path d="M-12 4H-9M9 4H12" stroke="#F58159" stroke-linecap="round" stroke-width="3">
+</path>
+</g>
+
+</g>
+<path d="M13-15l3-6M18-12l7-3" fill="none" stroke="#FFF9E9" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" opacity="1"/>
+
+</g>
+<text x="336" y="425" font-family="Inter" font-size="43" font-weight="750" fill="#302239" text-anchor="middle">Стрибай!</text>
+<text x="336" y="485" font-family="Inter" font-size="31" font-weight="500" fill="#574869" text-anchor="middle">Летить уперед разом із Плюмом.</text>
+
+</g>
+<g id="Signal-joy" transform="translate(1440 1340) rotate(0) scale(1)">
+<rect x="0" y="120" width="672" height="412" rx="36" fill="white"/>
+<rect x="0" y="0" width="672" height="350" rx="36" fill="#35225F"/>
+<circle cx="54" cy="88" r="5" fill="#FFF9E9" opacity="1"/>
+<path transform="translate(87 222) scale(1.1666666666666667)" fill="#AA98FA" d="M0-12Q1-2 8 0Q1 2 0 12Q-1 2-8 0Q-1-2 0-12Z"/>
+<path transform="translate(565 95) scale(1.75)" fill="#FFF9E9" d="M0-12Q1-2 8 0Q1 2 0 12Q-1 2-8 0Q-1-2 0-12Z"/>
+<circle cx="576" cy="270" r="5" fill="#FFCE50" opacity="1"/>
+<path transform="translate(91 147) scale(1.8333333333333333)" fill="#6AE2C1" d="M0-12Q1-2 8 0Q1 2 0 12Q-1 2-8 0Q-1-2 0-12Z"/>
+<path transform="translate(506 286) scale(0.9166666666666666)" fill="#FF7DA1" d="M0-12Q1-2 8 0Q1 2 0 12Q-1 2-8 0Q-1-2 0-12Z"/>
+<circle cx="193" cy="50" r="7" fill="#AA98FA" opacity="1"/>
+<g transform="translate(336 168) rotate(-8) scale(5.1)">
+<g transform="scale(1)">
+<circle cx="0" cy="0" r="30" fill="#FFF9E9" opacity="0.07"/>
+<circle cx="0" cy="0" r="25" fill="#FFF9E9" opacity="0.13"/>
+
+</g>
+<g transform="rotate(17)">
+<path d="M0-23V-30" fill="none" stroke="#FFCE50" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" opacity="0.9"/>
+
+</g>
+<g transform="rotate(53)">
+<path d="M0-23V-27" fill="none" stroke="#FFCE50" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" opacity="0.9"/>
+
+</g>
+<g transform="rotate(89)">
+<path d="M0-23V-30" fill="none" stroke="#FFCE50" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" opacity="0.9"/>
+
+</g>
+<g transform="rotate(125)">
+<path d="M0-23V-27" fill="none" stroke="#FFCE50" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" opacity="0.9"/>
+
+</g>
+<g transform="rotate(161)">
+<path d="M0-23V-30" fill="none" stroke="#FFCE50" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" opacity="0.9"/>
+
+</g>
+<g transform="rotate(197)">
+<path d="M0-23V-27" fill="none" stroke="#FFCE50" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" opacity="0.9"/>
+
+</g>
+<g transform="rotate(233)">
+<path d="M0-23V-30" fill="none" stroke="#FFCE50" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" opacity="0.9"/>
+
+</g>
+<g transform="rotate(269)">
+<path d="M0-23V-27" fill="none" stroke="#FFCE50" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" opacity="0.9"/>
+
+</g>
+<g transform="rotate(305)">
+<path d="M0-23V-30" fill="none" stroke="#FFCE50" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" opacity="0.9"/>
+
+</g>
+<g transform="rotate(341)">
+<path d="M0-23V-27" fill="none" stroke="#FFCE50" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" opacity="0.9"/>
+
+</g>
+<g id="Got-it">
+<g id="Got-it-rim">
+<path fill="#EE9047" d="M-20-4L20-4L13 7Q19 27 5 19L0 16L-9 20Q-17 22-13 8Z">
+</path>
+</g>
+<g id="Got-it-face">
+<path fill="#FFCE50" d="M-6-10Q0-28 6-10L18-8Q25-6 18 0L11 6L13 15Q13 21 6 17L0 13L-9 17Q-16 20-13 10L-11 5L-19-2Q-24-9-15-9Z">
+</path>
+</g>
+<g id="Got-it-eyes">
+<path d="M-8 1Q-6-3-4 1M4 1Q6-3 8 1" fill="none" stroke="#332236" stroke-linecap="round" stroke-width="3">
+</path>
+</g>
+<g id="Got-it-cheeks">
+<path d="M-12 4H-9M9 4H12" stroke="#F58159" stroke-linecap="round" stroke-width="3">
+</path>
+</g>
+
+</g>
+
+</g>
+<path transform="translate(175 110) scale(2.4166666666666665)" fill="#FFCE50" d="M0-12Q1-2 8 0Q1 2 0 12Q-1 2-8 0Q-1-2 0-12Z"/>
+<path transform="translate(512 212) scale(2)" fill="#FF7DA1" d="M0-12Q1-2 8 0Q1 2 0 12Q-1 2-8 0Q-1-2 0-12Z"/>
+<path transform="translate(536 193) scale(1)" fill="#FFF9E9" d="M0-12Q1-2 8 0Q1 2 0 12Q-1 2-8 0Q-1-2 0-12Z"/>
+<text x="336" y="425" font-family="Inter" font-size="43" font-weight="750" fill="#302239" text-anchor="middle">Вийшло!</text>
+<text x="336" y="485" font-family="Inter" font-size="31" font-weight="500" fill="#574869" text-anchor="middle">Блимає втретє від радості.</text>
+
+</g>
+
+</svg>

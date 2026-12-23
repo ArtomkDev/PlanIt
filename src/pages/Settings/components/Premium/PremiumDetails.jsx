@@ -22,14 +22,18 @@ import { getLocale, t } from '../../../../utils/i18n';
 import { formatDurationLabel } from '../../../../utils/scheduleDisplay';
 
 const highlights = [
-  ['planning', 'first_plan', 'unlimited'],
+  ['replan', 'no', 'yes'],
   ['cloud', 'small', 'large'],
-  ['per_file', 'file_size', 'file_size'],
-  ...(taskAssistantEnabled ? [['assistant', 'free_ai', 'paid_ai'], ['per_request', MAX_TASKS, MAX_TASKS]] : []),
-  ...(cloudRecognitionEnabled ? [['recognition', 'free_scans', 'paid_scans']] : []),
+  taskAssistantEnabled ? ['assistant', 'free_ai', 'paid_ai'] : ['bulk', 'no', 'yes'],
 ];
 const details = [
-  ...['replan', 'advanced', 'bulk', 'urgency', 'focus', 'analytics', 'custom', 'themes',
+  ['planning', 'first_plan', 'unlimited'],
+  ['per_file', 'file_size', 'file_size'],
+  ...(taskAssistantEnabled ? [['per_request', MAX_TASKS, MAX_TASKS], ['bulk', 'no', 'yes']] : []),
+  ...(cloudRecognitionEnabled ? [['recognition', 'free_scans', 'paid_scans']] : []),
+  ['focus'], ['urgency'], ['checklist'], ['weekly'], ['block_timer', 'no', 'yes'],
+  ...(Platform.OS !== 'web' ? [['offsets', 1, 5]] : []),
+  ...['advanced', 'forecast', 'exam', 'update', 'analytics', 'custom', 'themes',
     ...(Platform.OS !== 'web' ? ['ads'] : [])].map(key => [key, 'no', 'yes']),
   ['pictures', CLASS_PICTURES.filter(item => !item.premium).length, CLASS_PICTURES.length],
   ...(supportsAppIcons ? [['app_icons', APP_ICONS.filter(icon => !icon.premium).length, APP_ICONS.length]] : []),
@@ -60,6 +64,7 @@ const demoDuration = demoBlocks.reduce((sum, [, duration]) => sum + duration, 0)
 
 export function PremiumDemo({ lang, colors }) {
   const [open, setOpen] = useState(false);
+  const [scenario, setScenario] = useState(0);
   const [done, setDone] = useState([]);
   const copy = key => t('premium.' + key, lang);
   const minutes = demoBlocks.reduce((sum, [key, duration]) => sum + (done.includes(key) ? duration : 0), 0);
@@ -68,6 +73,10 @@ export function PremiumDemo({ lang, colors }) {
       accessibilityState={{ expanded: open }} showCaret={false} value={open ? '−' : '+'}
       onPress={() => setOpen(value => !value)} />
     {open && <>
+      <SettingsRow themeColors={colors} label={copy('demo_class')} desc={copy(['demo_before', 'demo_after', 'demo_full'][scenario])}
+        value={copy(['demo_move', 'demo_block', 'demo_reset'][scenario])} wrapRightContent
+        onPress={() => setScenario((scenario + 1) % 3)} />
+      <Text style={[TYPE.caption, styles.note, { color: colors.textColor2 }]}>{copy('demo_pin')}</Text>
       <Meter progress colors={colors} label={t('weekly_planner.progress', lang)} used={minutes} limit={demoDuration}
         value={Math.round(100 * minutes / demoDuration) + '%'}
         hint={t('weekly_planner.minutes_done', lang, {
@@ -78,7 +87,7 @@ export function PremiumDemo({ lang, colors }) {
           if (!duration) return <Text key={key} style={[TYPE.caption, { color: colors.textColor2 }]}>{copy(key)}</Text>;
           const checked = done.includes(key);
           const Icon = checked ? CheckCircleIcon : CircleIcon;
-          return <SelectionButton key={key} accessibilityRole="checkbox" accessibilityState={{ checked }}
+          return <SelectionButton key={key} accessibilityRole="checkbox" accessibilityState={{ checked }} aria-checked={checked}
             accessibilityLabel={copy(key)} style={[styles.preview, { backgroundColor: colors.accentSoft }]}
             onPress={() => setDone(items => items.includes(key) ? items.filter(id => id !== key) : [...items, key])}>
             <Icon size={20} color={colors.accentTextColor} weight={checked ? 'fill' : 'regular'} />
@@ -94,13 +103,19 @@ export function PremiumDemo({ lang, colors }) {
 export function PremiumUsage({ uid, library, lang, isPremium, colors, navigation, onLimits }) {
   const focused = useIsFocused();
   const { isOnline } = useScheduleSync();
-  const cloud = useRecognitionQuota({ enabled: cloudRecognitionEnabled && focused && isOnline, uid, guest: false });
+  const cloud = useRecognitionQuota({ enabled: cloudRecognitionEnabled && focused && isOnline, uid, guest: false, isPremium });
   const clock = useTimeFormat();
   const [quota, setQuota] = useState(null);
   const [failed, setFailed] = useState(false);
   const copy = key => t('premium.' + key, lang);
   useEffect(() => {
-    if (!taskAssistantEnabled || !focused || !isOnline) return;
+    if (!taskAssistantEnabled || !focused) return;
+    if (!isOnline) {
+      onLimits(null);
+      return;
+    }
+    setQuota(null);
+    setFailed(false);
     const controller = new AbortController();
     let active = true;
     let refresh;
@@ -115,7 +130,10 @@ export function PremiumUsage({ uid, library, lang, isPremium, colors, navigation
         const delay = result.quota.resetAt - Date.now();
         if (delay > 0) refresh = setTimeout(load, Math.min(delay + 500, 2 ** 31 - 1));
       } catch {
-        if (active) setFailed(true);
+        if (active) {
+          setFailed(true);
+          onLimits(null);
+        }
       } finally {
         clearTimeout(timer);
       }
@@ -148,7 +166,7 @@ export function PremiumUsage({ uid, library, lang, isPremium, colors, navigation
     {taskAssistantEnabled && (!isOnline || failed) ? <SettingsRow label={t('task_assistant.title', lang)}
       desc={isOnline ? copy('quota_error') : t('connectivity.offline', lang)}
       themeColors={colors} onPress={() => navigation.getParent().navigate('AssistantTab')} />
-      : quota && quotaMeter(t('task_assistant.title', lang), quota, copy(isPremium ? 'quota_exhausted' : 'quota_upgrade'))}
+      : quota && quotaMeter(t('task_assistant.title', lang), quota, copy(isPremium || (quota.limits && quota.limits.premium <= quota.limits.free) ? 'quota_exhausted' : 'quota_upgrade'))}
     {cloudRecognitionEnabled && recognitionUsage()}
   </SettingsGroup>;
 }
@@ -188,7 +206,10 @@ export function PlanComparison({ lang, colors, price, limits }) {
     </View>
     {highlights.map(row)}
     {!!price && row(['monthly', 'no_charge', 'price'])}
-    {cloudRecognitionEnabled && <Text style={[TYPE.caption, styles.note, { color: colors.textColor2 }]}>
+    {taskAssistantEnabled && !limits && <Text style={[TYPE.caption, styles.note, { color: colors.textColor2 }]}>
+      {t('premium.default_limits', lang)}
+    </Text>}
+    {cloudRecognitionEnabled && expanded && <Text style={[TYPE.caption, styles.note, { color: colors.textColor2 }]}>
       {t('premium.scan_limits', lang)}
     </Text>}
     <SettingsRow label={t(expanded ? 'premium.compare_less' : 'premium.compare', lang)} themeColors={colors}

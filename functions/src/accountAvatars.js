@@ -24,7 +24,7 @@ const requestSchema = z.discriminatedUnion('action', [
     action: z.literal('upload'),
     image: z.string().min(4).max(Math.ceil(MAX_UPLOAD_BYTES / 3) * 4).regex(/^[A-Za-z0-9+/]+={0,2}$/),
   }),
-  z.strictObject({ action: z.enum(['google', 'remove']) }),
+  z.strictObject({ action: z.enum(['google', 'googlePreview', 'remove']) }),
   z.strictObject({ action: z.literal('report'), photoURL: z.string().max(2048) }),
 ]);
 
@@ -83,10 +83,10 @@ export function avatarOwner(url, bucket) {
   return match && { uid: match[1], path };
 }
 
-const encode = async input => {
+const encode = async (input, fit = 'cover') => {
   try {
     return await sharp(input, { limitInputPixels: 40_000_000 }).rotate()
-      .resize(AVATAR_SIZE, AVATAR_SIZE, { fit: 'cover' }).flatten({ background: '#ffffff' })
+      .resize(AVATAR_SIZE, AVATAR_SIZE, { fit, withoutEnlargement: fit === 'inside' }).flatten({ background: '#ffffff' })
       .jpeg({ quality: 82, mozjpeg: true }).toBuffer();
   } catch {
     throw new AvatarError('invalid_image', 400);
@@ -132,6 +132,14 @@ async function readGooglePhoto(uid, getUser, fetchImpl) {
     chunks.push(chunk);
   }
   return Buffer.concat(chunks);
+}
+
+async function previewGooglePhoto(db, uid, getUser, fetchImpl) {
+  const state = (await stateRef(db, uid).get()).data();
+  if (state?.blocked) throw new AvatarError('avatar_blocked', 403);
+  const source = await readGooglePhoto(uid, getUser, fetchImpl);
+  const image = await encode(source, 'inside');
+  return { image: image.toString('base64') };
 }
 
 async function changeAvatar(db, bucket, uid, body, { apiKey, getUser, fetchImpl }) {
@@ -227,7 +235,8 @@ export async function handleAccountAvatar(request, response, {
     const body = parsed.data;
     const result = body.action === 'report' ? await reportAvatar(db, bucket, identity.uid, body.photoURL)
       : body.action === 'remove' ? await removeAvatar(db, bucket, identity.uid)
-        : await changeAvatar(db, bucket, identity.uid, body, { apiKey, getUser, fetchImpl });
+        : body.action === 'googlePreview' ? await previewGooglePhoto(db, identity.uid, getUser, fetchImpl)
+          : await changeAvatar(db, bucket, identity.uid, body, { apiKey, getUser, fetchImpl });
     return response.json(result);
   } catch (error) {
     if (error instanceof AvatarError) return response.status(error.status).json({ error: error.message });

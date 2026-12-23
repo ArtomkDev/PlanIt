@@ -10,6 +10,7 @@ import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.util.SizeF;
 import android.util.TypedValue;
 import android.view.View;
@@ -33,6 +34,8 @@ import __PACKAGE__.R;
 import __PACKAGE__.BuildConfig;
 
 public final class ScheduleWidgetRenderer {
+    private enum Layout { SMALL, COMPACT, FULL }
+
     private static final String PREFS = "schedule_widget_presentation";
     private static final String LAST_MODEL = "last_model";
     private static final String DAY_MODELS = "day_models";
@@ -157,16 +160,15 @@ public final class ScheduleWidgetRenderer {
     }
 
     public static void resizeIfNeeded(Context context, AppWidgetManager manager, int widgetId) {
-        String key = widgetId + "_compact";
-        SharedPreferences prefs = preferences(context);
-        if (prefs.contains(key) && prefs.getBoolean(key, false) == isCompact(context, widgetId)) return;
+        String previous = preferences(context).getString(widgetId + "_layout", null);
+        if (layout(context, widgetId).name().equals(previous)) return;
         renderCached(context, manager, widgetId);
     }
 
     public static void remove(Context context, int[] widgetIds) {
         SharedPreferences.Editor editor = preferences(context).edit();
         for (int widgetId : widgetIds) {
-            editor.remove(String.valueOf(widgetId)).remove(widgetId + "_compact");
+            editor.remove(String.valueOf(widgetId)).remove(widgetId + "_compact").remove(widgetId + "_layout");
         }
         editor.apply();
     }
@@ -183,13 +185,19 @@ public final class ScheduleWidgetRenderer {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             // The launcher chooses and lays out these views without waking JS during a resize.
             Map<SizeF, RemoteViews> sizes = new LinkedHashMap<>();
-            sizes.put(new SizeF(150, 110), buildViews(context, widgetId, model, true));
-            sizes.put(new SizeF(220, 200), buildViews(context, widgetId, model, false));
+            if (model.has("smallPreview")) {
+                sizes.put(new SizeF(150, 110), buildViews(context, widgetId, model, Layout.SMALL));
+                sizes.put(new SizeF(220, 110), buildViews(context, widgetId, model, Layout.COMPACT));
+                sizes.put(new SizeF(150, 200), buildViews(context, widgetId, model, Layout.COMPACT));
+            } else {
+                sizes.put(new SizeF(150, 110), buildViews(context, widgetId, model, Layout.COMPACT));
+            }
+            sizes.put(new SizeF(220, 200), buildViews(context, widgetId, model, Layout.FULL));
             views = new RemoteViews(sizes);
         } else {
-            boolean compact = isCompact(context, widgetId);
-            views = buildViews(context, widgetId, model, compact);
-            preferences(context).edit().putBoolean(widgetId + "_compact", compact).apply();
+            Layout layout = layout(context, widgetId);
+            views = buildViews(context, widgetId, model, layout);
+            preferences(context).edit().putString(widgetId + "_layout", layout.name()).apply();
         }
         manager.updateAppWidget(widgetId, views);
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
@@ -197,12 +205,27 @@ public final class ScheduleWidgetRenderer {
         }
     }
 
-    private static boolean isCompact(Context context, int widgetId) {
-        return RNWidgetUtil.getWidgetWidth(context, widgetId) < 220
-            || RNWidgetUtil.getWidgetHeight(context, widgetId) < 200;
+    private static Layout layout(Context context, int widgetId) {
+        boolean narrow = RNWidgetUtil.getWidgetWidth(context, widgetId) < 220;
+        boolean shortHeight = RNWidgetUtil.getWidgetHeight(context, widgetId) < 200;
+        if (narrow && shortHeight) return Layout.SMALL;
+        return narrow || shortHeight ? Layout.COMPACT : Layout.FULL;
     }
 
-    private static RemoteViews buildViews(Context context, int widgetId, JSONObject model, boolean compact) {
+    static JSONArray rows(JSONObject model, boolean small) {
+        JSONArray items = model.optJSONArray("items");
+        JSONObject preview = small ? model.optJSONObject("smallPreview") : null;
+        if (items == null || preview == null || preview.optLong("startsAt") <= System.currentTimeMillis()) return items;
+        JSONArray result = new JSONArray().put(preview);
+        for (int i = 0; i < items.length(); i++) {
+            JSONObject item = items.optJSONObject(i);
+            if (item != null && item.optInt("lessonIndex", -1) != preview.optInt("lessonIndex")) result.put(item);
+        }
+        return result;
+    }
+
+    private static RemoteViews buildViews(Context context, int widgetId, JSONObject model, Layout layout) {
+        boolean compact = layout != Layout.FULL;
         RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.planit_schedule_widget);
         String style = model.optString("widgetStyle");
         views.setInt(R.id.planit_widget_root, "setBackgroundResource", "ocean".equals(style)
@@ -210,14 +233,15 @@ public final class ScheduleWidgetRenderer {
             ? R.drawable.planit_widget_plum : R.drawable.planit_widget_background);
         JSONObject labels = model.optJSONObject("labels");
         boolean hasSchedule = model.optBoolean("hasSchedule");
-        JSONArray items = model.optJSONArray("items");
+        JSONArray items = rows(model, layout == Layout.SMALL);
         int count = items == null ? 0 : items.length();
-        int padding = dp(context, compact ? 4 : 16);
+        int padding = dp(context, compact ? 4 : 12);
         views.setViewPadding(R.id.planit_widget_root, padding, padding, padding, padding);
-        views.setViewPadding(R.id.planit_widget_header, 0, 0, 0, dp(context, compact ? 0 : 12));
-        views.setViewPadding(R.id.planit_widget_navigation, 0, dp(context, compact ? 0 : 8), 0, 0);
+        views.setViewPadding(R.id.planit_widget_header, 0, 0, 0, dp(context, 6));
+        views.setViewPadding(R.id.planit_widget_navigation, 0, dp(context, compact ? 0 : 6), 0, 0);
         views.setViewVisibility(R.id.planit_widget_loading, View.GONE);
-        views.setViewVisibility(R.id.planit_widget_header, hasSchedule ? View.VISIBLE : View.GONE);
+        views.setViewVisibility(R.id.planit_widget_header, hasSchedule && !compact ? View.VISIBLE : View.GONE);
+        views.setViewVisibility(R.id.planit_widget_compact_selector, compact ? View.VISIBLE : View.GONE);
         views.setViewVisibility(R.id.planit_widget_navigation, hasSchedule ? View.VISIBLE : View.GONE);
         views.setViewVisibility(R.id.planit_widget_list, hasSchedule && count > 0 ? View.VISIBLE : View.GONE);
         views.setViewVisibility(R.id.planit_widget_empty, !hasSchedule || count == 0 ? View.VISIBLE : View.GONE);
@@ -226,9 +250,7 @@ public final class ScheduleWidgetRenderer {
         views.setTextViewText(R.id.planit_widget_choose, label(labels, "openSettings"));
         views.setOnClickPendingIntent(R.id.planit_widget_choose, click(context, widgetId, "OPEN_SCHEDULE_SELECTOR"));
         views.setTextViewText(R.id.planit_widget_title, model.optString("headerText"));
-        views.setTextViewTextSize(R.id.planit_widget_title, TypedValue.COMPLEX_UNIT_SP, compact ? 16 : 20);
         views.setTextViewText(R.id.planit_widget_date, model.optString("dateInfo"));
-        views.setViewVisibility(R.id.planit_widget_date, compact ? View.GONE : View.VISIBLE);
         views.setContentDescription(R.id.planit_widget_title,
             model.optString("headerText") + ", " + model.optString("dateInfo"));
         String assistant = labels == null ? "" : labels.optString("assistant", "");
@@ -241,19 +263,24 @@ public final class ScheduleWidgetRenderer {
             views.setOnClickPendingIntent(R.id.planit_widget_assistant, PendingIntent.getActivity(
                 context, widgetId, lessonIntent(context).setData(uri), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
         }
-        views.setContentDescription(R.id.planit_widget_selector, label(labels, "openSettings"));
-        views.setOnClickPendingIntent(R.id.planit_widget_selector, click(context, widgetId, "OPEN_SCHEDULE_SELECTOR"));
-        views.setTextViewText(R.id.planit_widget_today, label(labels, "today"));
-        views.setTextColor(R.id.planit_widget_today, Color.parseColor(model.optBoolean("isTodayActive") ? "#8E8E93" : "#FFFFFF"));
+        int selector = compact ? R.id.planit_widget_compact_selector : R.id.planit_widget_selector;
+        views.setContentDescription(selector, label(labels, "openSettings"));
+        views.setOnClickPendingIntent(selector, click(context, widgetId, "OPEN_SCHEDULE_SELECTOR"));
+        boolean today = model.optBoolean("isTodayActive");
+        String dayButton = label(labels, "today");
+        if (compact && !today) dayButton = model.optString("headerText") + "\n↩ " + dayButton;
+        views.setTextViewText(R.id.planit_widget_today, dayButton);
+        views.setContentDescription(R.id.planit_widget_today, compact
+            ? model.optString("headerText") + ", " + model.optString("dateInfo") + (today ? "" : ", " + label(labels, "today"))
+            : dayButton);
+        views.setTextColor(R.id.planit_widget_today, Color.parseColor(today && !compact ? "#8E8E93" : "#FFFFFF"));
         views.setOnClickPendingIntent(R.id.planit_widget_previous, click(context, widgetId, "PREV_DAY"));
         views.setOnClickPendingIntent(R.id.planit_widget_next, click(context, widgetId, "NEXT_DAY"));
-        views.setOnClickPendingIntent(R.id.planit_widget_today,
-            model.optBoolean("isTodayActive") ? null : click(context, widgetId, "TODAY"));
+        views.setOnClickPendingIntent(R.id.planit_widget_today, today ? null : click(context, widgetId, "TODAY"));
         views.setContentDescription(R.id.planit_widget_previous, label(labels, "previous"));
         views.setContentDescription(R.id.planit_widget_next, label(labels, "next"));
         views.setTextViewTextSize(R.id.planit_widget_previous, TypedValue.COMPLEX_UNIT_SP, compact ? 18 : 24);
         views.setTextViewTextSize(R.id.planit_widget_next, TypedValue.COMPLEX_UNIT_SP, compact ? 18 : 24);
-        views.setInt(R.id.planit_widget_selector, "setMinimumHeight", dp(context, compact ? 32 : 44));
 
         views.setPendingIntentTemplate(R.id.planit_widget_list, collectionClick(context, widgetId));
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -267,8 +294,9 @@ public final class ScheduleWidgetRenderer {
         } else {
             Intent adapter = new Intent(context, ScheduleWidgetListService.class)
                 .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
-                .putExtra("compact", compact);
-            adapter.setData(Uri.parse("planit-widget://list/" + widgetId + "/" + compact));
+                .putExtra("compact", compact)
+                .putExtra("small", layout == Layout.SMALL);
+            adapter.setData(Uri.parse("planit-widget://list/" + widgetId + "/" + layout.name()));
             views.setRemoteAdapter(R.id.planit_widget_list, adapter);
         }
         return views;
@@ -287,13 +315,26 @@ public final class ScheduleWidgetRenderer {
         row.setInt(R.id.planit_widget_row, "setBackgroundColor",
             Color.parseColor(rowColor));
         row.setInt(R.id.planit_widget_strip, "setBackgroundColor", lesson || task || current ? color : Color.parseColor("#48484A"));
-        row.setViewPadding(R.id.planit_widget_row_content, dp(context, 12), dp(context, compact ? 2 : 12), dp(context, 12), dp(context, compact ? 2 : 12));
+        long remaining = item.optLong("startsAt") - System.currentTimeMillis();
+        boolean countdown = remaining > 0;
+        boolean twoLines = countdown && context.getResources().getConfiguration().fontScale <= 1.2f;
+        int horizontal = dp(context, compact ? 6 : 10);
+        int vertical = countdown ? 0 : dp(context, compact ? 2 : 8);
+        row.setInt(R.id.planit_widget_row, "setMinimumHeight", countdown ? dp(context, 58) : 0);
+        row.setViewPadding(R.id.planit_widget_row_content, horizontal, vertical, horizontal, vertical);
         row.setTextViewText(R.id.planit_widget_row_title, item.optString("title"));
-        row.setTextViewTextSize(R.id.planit_widget_row_title, TypedValue.COMPLEX_UNIT_SP, compact ? 12 : 15);
+        row.setInt(R.id.planit_widget_row_title, "setMaxLines", twoLines ? 2 : 1);
+        row.setTextViewTextSize(R.id.planit_widget_row_title, TypedValue.COMPLEX_UNIT_SP, countdown ? 13 : compact ? 12 : 15);
+        row.setViewVisibility(R.id.planit_widget_countdown, countdown ? View.VISIBLE : View.GONE);
+        if (countdown) {
+            row.setChronometerCountDown(R.id.planit_widget_countdown, true);
+            row.setChronometer(R.id.planit_widget_countdown, SystemClock.elapsedRealtime() + remaining,
+                item.optString("startsIn") + " %s", true);
+        }
         row.setTextColor(R.id.planit_widget_row_title, Color.parseColor(lesson || task || current ? "#FFFFFF" : "#8E8E93"));
         row.setTextViewText(R.id.planit_widget_row_subtitle, item.optString("subtitle"));
         row.setTextViewTextSize(R.id.planit_widget_row_subtitle, TypedValue.COMPLEX_UNIT_SP, compact ? 10 : 12);
-        row.setViewVisibility(R.id.planit_widget_now, current && (lesson || task) && !compact ? View.VISIBLE : View.GONE);
+        row.setViewVisibility(R.id.planit_widget_now, current && !compact ? View.VISIBLE : View.GONE);
         row.setTextViewText(R.id.planit_widget_now, label(model.optJSONObject("labels"), "now"));
         row.setContentDescription(R.id.planit_widget_row, item.optString("title") + ", "
             + item.optString("subtitle") + (current ? ", " + label(model.optJSONObject("labels"), "now") : ""));

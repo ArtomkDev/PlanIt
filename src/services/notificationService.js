@@ -664,7 +664,7 @@ export const buildLessonReminderRequests = (schedule, options = {}) => {
     if (!reminder.enabled) continue;
 
     const fireAt = new Date(occurrence.startAt.getTime() - reminder.minutesBefore * 60 * 1000);
-    if (fireAt.getTime() <= nowMs + 1000) continue;
+    if (fireAt.getTime() <= nowMs) continue;
 
     const { identifier, content } = lessonReminderContent(schedule.id, occurrence, reminder, clock, lang);
     requests.push(createLocalRequest(NOTIFICATION_TYPES.LESSON_REMINDER, identifier, fireAt, content, options.scheduleName));
@@ -709,7 +709,7 @@ export const buildDailySummaryRequests = (schedule, options = {}) => {
     const fireAt = new Date(lessons[0].date);
     fireAt.setDate(fireAt.getDate() - dayOffset);
     fireAt.setHours(hours, minutes, 0, 0);
-    if (fireAt.getTime() <= nowMs + 1000) return;
+    if (fireAt.getTime() <= nowMs) return;
 
     const first = lessons[0];
     const last = lessons.reduce((latest, lesson) => (
@@ -747,7 +747,7 @@ export const buildPlannerRequests = (schedules, options = {}) => {
   const lang = options.lang || "en";
   const title = t("weekly_planner.reminder_title", lang);
   return schedules.filter(schedule => !schedule.isDeleted).flatMap(schedule => getStudyBlocks(schedule, plan)
-    .filter(block => block.start > now + 1000)
+    .filter(block => block.start > now)
     .map(({ task, start, end }) => {
       const body = boundedText(task.text, t("tasks.empty_text", lang), 140);
       const data = { scheduleId: schedule.id, taskId: task.id, title, body, start, end, url: "planit://tasks" };
@@ -772,7 +772,7 @@ const buildTaskReminderRequests = (schedule, options) => {
     for (const minutes of REMINDER_MINUTES) {
       if (!task.reminderMinutes.includes(minutes)) continue;
       const fireAt = deadline - minutes * 60000;
-      if (fireAt <= now + 1000 || fireAt > horizon) continue;
+      if (fireAt <= now || fireAt > horizon) continue;
       const title = t("study.deadline", lang, { duration: formatDurationLabel(minutes, lang) });
       const body = boundedText(task.text, "", 140);
       const data = { title, body, scheduleId: schedule.id, taskId: task.id, url: "planit://tasks" };
@@ -971,10 +971,11 @@ export const reconcileScheduleNotifications = (schedule, options = {}) => runLoc
     if (stale || missingNewSource || last.settingsVersion > (options.settingsVersion || 0)) return { status: "stale" };
   }
 
-  const requests = buildRequests(schedules, options, hybrid);
+  const now = getNowMs(options.now);
+  const requests = buildRequests(schedules, { ...options, now }, hybrid);
   // The center follows the same requests on every platform, including web and devices without permission.
   await writeNotificationFeed({
-    ...deliverDueNotifications(await readNotificationFeed(), getNowMs(options.now)),
+    ...deliverDueNotifications(await readNotificationFeed(), now),
     upcoming: requests.map(toFeedItem),
   });
   if (!Notifications) return { scheduled: 0, canceled: 0, status: unsupportedNotificationStatus };
@@ -1017,6 +1018,8 @@ export const reconcileScheduleNotifications = (schedule, options = {}) => runLoc
   const addedIds = [];
   for (const request of desired) {
     if (!keptIds.has(request.identifier)) {
+      // Keep imminent alarms in the OS queue. Only check for elapsed time before adding a new one.
+      if (request.trigger.date.getTime() <= getNowMs(options.now)) continue;
       try {
         await dispatchLocalNotification(request, options.userId);
         addedIds.push(request.identifier);

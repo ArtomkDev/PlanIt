@@ -7,12 +7,14 @@ const CLASS_SCOPES = ['once', 'regular'];
 const MAX_SUBJECTS = 40;
 const MAX_SUBJECT_LENGTH = 80;
 function validStyleMix(mix) {
-  if (!mix || ![mix.color, mix.gradient, mix.picture, mix.icons].every(value => Number.isInteger(value) && value >= 0 && value <= 100)) return false;
-  const backgrounds = mix.color + mix.gradient + mix.picture;
+  if (!mix) return false;
+  const { color, gradient, picture, pattern = 0, icons } = mix;
+  if (![color, gradient, picture, pattern, icons].every(value => Number.isInteger(value) && value >= 0 && value <= 100)) return false;
+  const backgrounds = color + gradient + picture + pattern;
   return backgrounds <= 100 && backgrounds + mix.icons > 0;
 }
 // The model picks a class picture by these descriptions. Keep the ids in step with src/config/classPictures.js.
-const CLASS_PICTURE_HINTS = Object.freeze({
+const LEGACY_PICTURE_HINTS = Object.freeze({
   hideAndSeek: 'black cat with big yellow-green eyes peeking out of a violet night with sparkles; playful, mysterious',
   loop: 'red and orange race track loop with a checkered flag; speed, sport, competition, motion',
   paperBoat: 'paper boat on a big teal ocean wave with seagulls; travel, geography, the sea',
@@ -26,6 +28,53 @@ const CLASS_PICTURE_HINTS = Object.freeze({
   jellyfish: 'glowing jellyfish in a deep blue sea with bubbles; marine biology, chemistry, science',
   vinyl: 'vinyl record player with a golden music note; music, art, culture',
   flyingSaucer: 'flying saucer with a small alien beaming up a star; astronomy, computer science, fun',
+});
+const CHARACTER_PICTURE_HINTS = Object.freeze({
+  ...LEGACY_PICTURE_HINTS,
+  plumSketch: 'Sketch (Ескіз): Plum the cat draws a heart with a pencil on a peach background; art, design, drawing',
+  blymRhythm: 'On the beat (У ритмі): Blym the star dances over piano keys and notes on pink; music, rhythm, dance',
+  orbiStars: 'Constellation (Сузір’я): Orbi the ringed planet follows a spark on a blue star chart; astronomy, geometry, AI',
+  plumDive: 'Underwater (На дні): Plum snorkels beside an orange fish and coral in blue water; marine biology, swimming',
+  spaceRace: 'Space race (Перегони): Blym and Orbi race along fiery trails to a checkered flag; PE, speed, physics',
+  firstSprout: 'First sprout (Паросток): Plum and Blym watch a green seedling grow in a pot; botany, biology, ecology',
+  labPartners: 'Reaction (Реакція): Plum and Orbi watch bubbles rise from a flask in a purple lab; chemistry, experiments',
+  sailingCrew: 'Setting sail (Під вітрилом): Plum, Blym and Orbi sail a paper boat on turquoise waves; geography, navigation, teamwork',
+  firstSnow: 'First snow (Перший сніг): Plum, Blym and Orbi play with snowballs among snowy fir trees; winter, weather, sport',
+  oneMorePage: 'One more page (Ще сторінка): Plum, Blym and Orbi doze over an open book in the moonlight; literature, reading, languages',
+});
+const PICTURE_CATALOG_VERSION = 3;
+const CLASS_PICTURE_HINTS = Object.freeze({
+  ...CHARACTER_PICTURE_HINTS,
+  blueWhale: 'Whale spout (Кит із фонтаном): blue whale blowing a fountain over rolling waves, marine life, oceans, biology',
+  beacon: 'Lighthouse (Вогні маяка): red and white lighthouse casting a beam over rocks at dusk, navigation, optics, geography',
+  sandCrab: 'Sand crab (Крабик): red crab waving both claws on a sunny beach, tides, zoology, seaside',
+  seaPony: 'Seahorse (Морський коник): golden seahorse with a curling tail among corals and bubbles, oceanography, marine biology',
+  manta: 'Manta ray (Манта): spotted manta ray gliding under shafts of light, marine ecology, flight, fluid dynamics',
+  bottlePost: 'Message in a bottle (Лист у пляшці): a rolled letter in a sea glass bottle drifting on waves, writing, languages, communication',
+  nightOwl: 'Night watch (Нічна варта): round little owl on a branch under a crescent moon, reading, night study, literature',
+  hedgehog: 'Mushroom trail (Грибна стежка): hedgehog sniffing a red mushroom among fallen leaves, autumn, forest biology',
+  raccoon: 'Peekaboo raccoon (Єнот у схованці): masked raccoon peeking over a log with a striped tail at dusk, wildlife, curiosity, puzzles',
+  acorn: 'Acorn stash (Запас на зиму): red squirrel holding an acorn among autumn leaves, nature, saving and economics',
+  honeyBear: 'Honey bear (Ведмедик і мед): brown bear holding a honey dipper over a jar with a bee nearby, bees, food, nature',
+  meadowRabbit: 'Daisy rabbit (Кролик у ромашках): white rabbit resting among daisies in a green meadow, spring, botany, ecology',
+  pancakes: 'Pancakes (Панкейки): stack of fluffy pancakes with maple syrup, butter and blueberries, breakfast, cooking, nutrition',
+  lemonade: 'Citrus fizz (Лимонад із м’ятою): sparkling lemonade with orange slices, ice and mint, summer, food chemistry, fractions',
+  riceBall: 'Onigiri (Онігірі): two triangular rice balls wrapped in seaweed beside chopsticks, Japan, culture, food',
+  shortcake: 'Strawberry cake (Полуничний торт): strawberry layer cake with whipped cream on a pink background, baking, celebrations, fractions',
+  latte: 'Café latte (Кава з молоком): steaming turquoise coffee cup with heart latte art and roasted beans, coffee break, focus, hospitality',
+  ramen: 'Ramen (Рамен): noodle bowl with soft boiled egg, scallions and chopsticks lifting noodles, culinary arts, Japan',
+  balloonRide: 'Balloon ride (Повітряна куля): striped hot air balloons over sandstone peaks at sunrise, travel, geography, buoyancy',
+  cableCar: 'Cable car (Над вершинами): red cable car suspended on a wire over snowy alpine peaks, mountains, engineering, tourism',
+  toriiGate: 'Torii gate (Брама торії): vermilion torii gate reflected in a lake beneath Mount Fuji, Japan, history, culture',
+  windmill: 'Tulip fields (Країна тюльпанів): windmill turning above striped tulip fields in the Netherlands, energy, agriculture, geography',
+  pyramids: 'Golden sands (Золоті піски): pyramids among golden sand dunes and date palms in Egypt, history, geometry, archaeology',
+  steamTrain: 'Steam train (Паротяг): red steam locomotive crossing a mountain viaduct at twilight, travel, transport, steam power',
+  tinyRobot: 'Robot online (Робот на зв’язку): small white robot waving with a mint digital face and circuit traces, robotics, programming, AI',
+  instantCamera: 'Snapshot (Мить у кадрі): instant camera with a mountain photo and a rainbow stripe, photography, optics, media studies',
+  paintBox: 'Paint palette (Палітра): wooden palette with bright paint and a dipped brush, painting, colour theory, design',
+  compassArc: 'Compass and arc (Циркуль): drafting compass tracing a circle over graph paper beside a yellow set square, geometry, mathematics, engineering',
+  stargazer: 'Telescope (Телескоп): brass telescope aimed at a crescent moon over distant hills, astronomy, optics, science',
+  pocketGame: 'Pixel heart (Піксельне серце): handheld game console showing a pixel heart and a plus-shaped controller, computing, game design, coding',
 });
 const MAX_TASKS = 5;
 const MAX_TASK_LENGTH = 200;
@@ -110,7 +159,7 @@ function parseDemoLines(text) {
 }
 
 module.exports = {
-  validStyleMix,
+  validStyleMix, LEGACY_PICTURE_HINTS, CHARACTER_PICTURE_HINTS, PICTURE_CATALOG_VERSION,
   CLASS_TIME, CLASS_SCOPES, CLASS_PICTURE_HINTS, MAX_SUBJECTS, MAX_SUBJECT_LENGTH, isClassChange, isSubjectChange, TASK_ASSISTANT_CONSENT, MAX_COMMAND_LENGTH, MAX_TASKS, MAX_TASK_LENGTH, COMMAND_LIMITS, containsContact, parseDemoLines, parseDemoOperation,
   MAX_ASSISTANT_FILES, MAX_FILE_NAME, MAX_FILE_EXCERPT, MAX_FILE_SUMMARY, FILE_KINDS, SCHEDULE_FILE_KINDS, isFileChange, redactContacts,
 };

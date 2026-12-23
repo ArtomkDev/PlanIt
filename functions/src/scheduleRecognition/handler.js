@@ -39,9 +39,12 @@ export async function handleRecognition(request, response, {
     let usage = { estimatedMicros: 0 };
     try {
       draft = await extract(await prepare(body.files), apiKey, fetch, value => { usage = value; });
-    } finally {
-      await reservation.release(Boolean(draft), usage);
+    } catch (error) {
+      const serviceFailure = !(error instanceof RecognitionError) || error.status >= 500;
+      quota = await reservation.release(false, usage, serviceFailure) ?? quota;
+      throw error;
     }
+    await reservation.release(true, usage);
     return response.json({ draft, quota });
   } catch (error) {
     if (error instanceof RecognitionError) {

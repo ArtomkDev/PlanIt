@@ -16,5 +16,3 @@ export const taskAssistantEnabled = cloudEnabled(process.env.EXPO_PUBLIC_TASK_AS
 export const recognitionDebug = localDev && (cloudRecognitionEnabled || taskAssistantEnabled);
 export const localRecognitionEnabled = development || cloudRecognitionEnabled || flag === 'local';
 export const showScheduleRecognition = cloudRecognitionEnabled || localRecognitionEnabled;
-export const recognitionTitleKey = cloudRecognitionEnabled ? 'recognition.title'
-  : localRecognitionEnabled ? 'recognition.local_title' : 'recognition.open_example';

@@ -1,13 +1,13 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Platform, StyleSheet, View } from "react-native";
 import { useIsFocused } from "@react-navigation/native";
-import { CalendarCheck, ChartBar, ListChecks, Timer } from "phosphor-react-native";
+import { CalendarCheck, ChartBar, Copy, ListChecks, Timer } from "phosphor-react-native";
 import AppButton from "../../../components/ui/AppButton";
 import ContextMenu from "../../../components/ui/ContextMenu";
 import IconButton from "../../../components/ui/IconButton";
 import { t } from "../../../utils/i18n";
 
-export default function PlanningButton({ lang, themeColors, navigation, scheduleIds, wide, onStudy, timerActive }) {
+export default function PlanningButton({ lang, themeColors, navigation, scheduleIds, wide, onStudy, isPremium, timerActive }) {
   const anchorRef = useRef(null);
   const [visible, setVisible] = useState(false);
   const focused = useIsFocused();
@@ -59,7 +59,8 @@ export default function PlanningButton({ lang, themeColors, navigation, schedule
             { key: "week", label: planner, icon: CalendarCheck, onPress: openPlanner },
             { key: "focus", label: t("study.focus", lang), icon: Timer, onPress: () => onStudy("focus") },
             { key: "report", label: t("study.report", lang), icon: ChartBar, onPress: () => onStudy("report") },
-            { key: "bulk", label: t("study.bulk", lang), icon: ListChecks, onPress: () => onStudy("bulk") },
+            { key: "duplicate", label: t("study.duplicate", lang), icon: Copy, onPress: () => onStudy("duplicate") },
+            ...(isPremium ? [{ key: "bulk", label: t("study.bulk", lang), icon: ListChecks, onPress: () => onStudy("bulk") }] : []),
           ]}
         />
       )}

@@ -8,23 +8,43 @@ import { useScheduleData } from "../../../context/ScheduleProvider";
 import { getLocale, t } from "../../../utils/i18n";
 import { formatDurationLabel, getScheduleDisplayName } from "../../../utils/scheduleDisplay";
 import { focusArchive, focusHistory } from "../../../utils/focusTimer";
+import { nextWeekSuggestion } from "../../../utils/weeklyPlanner";
+import { withStartingWeekFallback } from "../../../utils/scheduleRecordMerge";
 import { studyReport } from "../../../utils/studyReport";
 
-export default function StudyReport({ entries, schedules, themeColors, lang, deadlineClock }) {
-  const { global } = useScheduleData();
-  const [week, setWeek] = useState(0);
+export default function StudyReport({ isPremium, entries, schedules, themeColors, lang, deadlineClock }) {
+  const { global, schedules: allSchedules } = useScheduleData();
+  const [selectedWeek, setWeek] = useState(0);
+  const week = isPremium ? selectedWeek : 0;
   const report = useMemo(() => {
     const ids = new Set(schedules.map(schedule => schedule.id));
     const sessions = [...focusHistory(global.focus), ...focusArchive(global.focus)].filter(item => ids.has(item.scheduleId));
-    return studyReport(entries, sessions, Date.now(), week);
-  }, [entries, schedules, global.focus?.history, global.focus?.archive, week, deadlineClock]);
-  const { days, calendar, busiest, suggest } = report;
+    return studyReport(entries, sessions, Date.now(), week, global.weeklyPlan);
+  }, [entries, schedules, global.weeklyPlan, global.focus?.history, global.focus?.archive, week, deadlineClock]);
+  const suggestion = useMemo(() => {
+    if (!isPremium || week !== 0 || !global.weeklyPlan?.options) return null;
+    const { normalizeWeeklyPlan } = require("../../../services/weeklyPlanStorage");
+    let saved;
+    try {
+      saved = normalizeWeeklyPlan(global.weeklyPlan);
+    } catch {
+      return null;
+    }
+    const sources = (allSchedules || schedules).map(item => withStartingWeekFallback(item, global));
+    return nextWeekSuggestion(sources, saved, new Set(schedules.map(item => item.id)));
+  }, [isPremium, week, allSchedules, schedules, global.weeklyPlan, global.starting_week, deadlineClock]);
+  const { days, calendar, busiest } = report;
   const locale = getLocale(lang);
   const shortDate = day => day.toLocaleDateString(locale, { day: "numeric", month: "short" });
   const duration = minutes => formatDurationLabel(minutes, lang);
   const delta = report.completedWeek - report.completedPrevious;
   const offset = (calendar[0].date.getDay() + 6) % 7;
   const peak = Math.max(1, ...days.map(day => day.minutes));
+  if (!isPremium) return <SettingsGroup themeColors={themeColors} title={t("study.weekly", lang)}>
+    <SettingsRow themeColors={themeColors} label={t("study.done", lang)} value={String(report.completedWeek)} />
+    <SettingsRow themeColors={themeColors} label={t("study.focus_time", lang)} value={duration(report.weekMinutes)} />
+    <SettingsRow themeColors={themeColors} label={t("study.overdue", lang)} value={String(report.overdue)} />
+  </SettingsGroup>;
   const metrics = [
     ["today", report.completedToday], ["month", report.completedMonth],
     ["punctual", report.onTimeRate === null ? "—" : `${report.onTimeRate}%`],
@@ -68,8 +88,10 @@ export default function StudyReport({ entries, schedules, themeColors, lang, dea
       {busiest && <SettingsRow themeColors={themeColors} label={t("study.busiest", lang)}
         value={shortDate(busiest.date)} desc={duration(busiest.minutes)} />}
       {week === 0 && <SettingsRow themeColors={themeColors} label={t("study.suggestion", lang)}
-        desc={suggest ? t("study.move_work", lang, {
-          time: duration(suggest.minutes), from: shortDate(suggest.source), to: shortDate(suggest.target),
+        desc={suggestion ? t("study.next_week", lang, {
+          task: suggestion.task.text, date: new Date(suggestion.start).toLocaleString(locale, {
+            day: "numeric", month: "short", hour: "2-digit", minute: "2-digit",
+          }), time: duration((suggestion.end - suggestion.start) / 60000),
         }) : t(report.overdue ? "study.catch_up" : "study.add_estimates", lang)} />}
     </SettingsGroup>
 
@@ -106,6 +128,9 @@ export default function StudyReport({ entries, schedules, themeColors, lang, dea
         const name = schedule?.subjects?.find(subject => subject.id === item.subjectId)?.name || t("tasks.no_subject", lang);
         const label = schedules.length > 1 ? `${name} · ${getScheduleDisplayName(schedule, lang)}` : name;
         return <SettingsRow key={item.key} label={label} themeColors={themeColors}
+          valuePosition="below" value={t("study.trend", lang, {
+            current: duration(Math.round(item.week / 60000)), previous: duration(Math.round(item.previous / 60000)),
+          })}
           desc={t("study.subject_time", lang, {
             count: item.open, estimate: duration(item.estimate), focused: duration(Math.round(item.duration / 60000)),
             total: duration(item.manual + Math.round(item.duration / 60000)),

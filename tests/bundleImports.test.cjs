@@ -15,6 +15,14 @@ test('every application icon resolves through the library public subpaths with i
     if (!source.includes('phosphor-react-native')) continue;
     const options = { configFile: false, babelrc: false, parserOpts: { plugins: ['jsx'] } };
     const original = babel.parseSync(source, options);
+    babel.traverse(original, {
+      JSXAttribute({ node, parent }) {
+        if (!['weight', 'iconWeight'].includes(node.name.name)) return;
+        const weight = node.value?.value ?? node.value?.expression?.value;
+        assert.notEqual(weight, 'light', `${relative} needs light paths in the release bundle`);
+        if (weight === 'thin') assert.equal(parent.name.name, 'Snowflake', relative);
+      },
+    });
     const transformed = babel.transformFromAstSync(original, source, { ...options, plugins: [plugin], ast: true, code: false }).ast;
     const imports = ast => ast.program.body.filter(node => node.type === 'ImportDeclaration' && node.source.value.startsWith('phosphor-react-native'));
     const names = nodes => nodes.flatMap(node => node.specifiers.map(item => `${item.imported.name}:${item.local.name}`)).sort();
@@ -39,6 +47,49 @@ test('every application icon resolves through the library public subpaths with i
     }
   }
   assert.ok(icons > 200);
+});
+
+test('native releases prune unused icon weights and keep the thin winter artwork', () => {
+  const render = (icon, platform, isDev = false) => {
+    const filename = path.resolve(__dirname, '../node_modules/phosphor-react-native/src/defs', icon + '.tsx');
+    return babel.transformFileSync(filename, {
+      caller: { name: 'metro', bundler: 'metro', platform, isDev },
+    }).code;
+  };
+  for (const platform of ['ios', 'android']) {
+    const regular = render('Clock', platform);
+    assert.doesNotMatch(regular, /['"](thin|light)['"]/);
+    for (const weight of ['regular', 'bold', 'duotone', 'fill']) assert.ok(regular.includes(weight));
+    assert.match(render('Snowflake', platform), /['"]thin['"]/);
+    assert.match(render('Clock', platform, true), /['"]light['"]/);
+  }
+  assert.match(render('Clock', 'web'), /['"]thin['"]/);
+});
+
+test('Metro packages the native reader only for builds that can use it', async t => {
+  const root = path.resolve(__dirname, '..');
+  const filename = 'src/services/recognition/localSchedule.native.jsx';
+  const contents = fs.readFileSync(path.join(root, filename));
+  const { transformer } = require('../metro.config.js');
+  const worker = require('../node_modules/@expo/metro-config/build/transform-worker/metro-transform-worker.js');
+  const original = process.env;
+  t.after(() => { process.env = original; });
+  for (const platform of ['ios', 'android']) {
+    for (const [recognition, assistant, dev, enabled] of [
+      ['web', 'web', false, false], ['false', 'false', false, false], ['web', 'web', true, true],
+      ['true', 'false', false, true], ['local', 'false', false, true], ['false', 'true', false, true],
+    ]) {
+      process.env = { ...original, EXPO_PUBLIC_SCHEDULE_RECOGNITION: recognition, EXPO_PUBLIC_TASK_ASSISTANT: assistant };
+      const result = await worker.transform(transformer, root, filename, contents, {
+        dev, hot: false, minify: false, platform, type: 'module', inlineRequires: false,
+        experimentalImportSupport: false, customTransformOptions: {}, unstable_transformProfile: 'hermes-stable',
+      });
+      for (const name of ['./recognition.zip', './workerSource.generated']) {
+        assert.equal(result.dependencies.some(dep => dep.name === name), enabled,
+          `${platform} ${recognition} ${assistant} dev=${dev} ${name}`);
+      }
+    }
+  }
 });
 
 test('the production import transform preserves the optional shared icon context', () => {

@@ -70,11 +70,20 @@ export function classDelivery(live, previous, current, now, scope) {
   const lesson = current?.lesson;
   const desired = lesson && { id: hash(lesson.url), start: lesson.start, end: lesson.end, digest: hash(JSON.stringify(current)) };
   const cards = [live.current, live.pending].filter(Boolean);
+  const delivered = matches(previous?.card, desired);
+  const available = cards.filter(card => !card.token || !previous?.ended?.includes(hash(card.token)));
+  const local = available.find(card => matches(card, desired));
+  // ActivityKit may still report the preceding class until the phone publishes the updated state.
+  const continuing = !local && lesson?.kind === 'break' && available.find(card =>
+    card.token && card.end === lesson.start && (!delivered || matches(previous.card.continued, card)));
+  const target = local || continuing;
+  if (continuing) desired.continued = { id: continuing.id, start: continuing.start };
+  else if (delivered && !local && previous.card.continued) desired.continued = previous.card.continued;
   const actions = [];
   // A delayed token can arrive after the class was removed or rescheduled.
   const ended = [];
   for (const card of cards) {
-    if (card.start > now || !card.token || matches(card, desired)) continue;
+    if (card.start > now || !card.token || card.token === target?.token || matches(card, desired)) continue;
     const key = hash(card.token);
     ended.push(key);
     if (previous?.ended?.includes(key)) continue;
@@ -83,21 +92,39 @@ export function classDelivery(live, previous, current, now, scope) {
     actions.push({ token: card.token, aps: payload('end', final, now) });
   }
   if (!desired) return { actions, receipt: { ended } };
-  const local = cards.find(card => matches(card, desired) && !(card.token && previous?.ended?.includes(hash(card.token))));
-  const delivered = matches(previous?.card, desired);
-  if (!local && !delivered) {
+  if (!target && !delivered) {
     if (!live.startToken) return { actions, receipt: { ended } };
     actions.push({ token: live.startToken, aps: payload('start', current, now, scope, live.inputToken) });
-  } else if (local?.token && previous?.card?.digest !== desired.digest) {
-    actions.push({ token: local.token, aps: payload('update', current, now) });
+  } else if (target?.token && previous?.card?.digest !== desired.digest) {
+    const action = { token: target.token, aps: payload('update', current, now) };
+    if (continuing && live.startToken) {
+      action.fallback = { token: live.startToken, aps: payload('start', current, now, scope, live.inputToken) };
+    }
+    actions.push(action);
   }
   // If an edit beats token registration, retry the update when the token arrives.
-  if (!local?.token && (delivered || local)) desired.digest = delivered ? previous.card.digest : null;
+  if (!target?.token && (delivered || target)) desired.digest = delivered ? previous.card.digest : null;
   return { actions, receipt: { card: desired, ended } };
 }
 
+export async function sendClassActions({ actions, receipt }, sandbox, send = sendClassPush) {
+  for (const { token, aps, fallback } of actions) {
+    if (await send(token, sandbox, aps)) continue;
+    // Only a permanent rejection allows a replacement. Transient failures retry the same update.
+    if (aps.event === 'update' && receipt.card.continued) {
+      receipt.ended.push(hash(token));
+      delete receipt.card.continued;
+      if (fallback && await send(fallback.token, sandbox, fallback.aps)) continue;
+      delete receipt.card;
+    } else if (aps.event === 'start') {
+      delete receipt.card;
+    }
+    console.warn('ActivityKit token unavailable', aps.event);
+  }
+}
+
 async function readPlan(db, uid, sub, live, now) {
-  if (!sub?.live || !live.enabled || sub.scheduleId !== live.scheduleId) return {};
+  if (!sub?.live) return {};
   const { liveScheduleIds, liveClassPlan, missingReminderCandidates } = await import('../lib/liveClassPlan.mjs');
   const user = db.doc('users/' + uid);
   const settings = (await user.collection('global').doc('settings').get()).data();
@@ -149,12 +176,15 @@ export async function checkLiveClass({ userId, deviceId, wake }, sendSchedulePus
   const [stored, device, deleted, security] = await db.getAll(...refs);
   const session = stored.data();
   const live = session?.live;
+  const sub = device.data()?.scheduleSync;
   if (!live?.enabled || deleted.exists || !activeWidgetDevice(device.data(), session)
     || device.data().pushTokenError === 'TokenReassigned'
     || session.authTime < (security.data()?.minAuthTime || 0) || (wake && wake !== session.liveWake)) return;
 
+  // The subscription and ActivityKit registration arrive separately when switching schedules.
+  if (sub && sub.scheduleId !== live.scheduleId) return;
   const now = Date.now();
-  const plan = await readPlan(db, userId, device.data().scheduleSync, live, now);
+  const plan = await readPlan(db, userId, sub, live, now);
   const scope = hash(db.projectId + '/' + userId);
   const { actions, receipt } = classDelivery(live, session.liveReceipt, plan.current, now, scope);
   const reminders = reminderDelivery(plan, device.data(), session, now, userId);
@@ -180,13 +210,7 @@ export async function checkLiveClass({ userId, deviceId, wake }, sendSchedulePus
       await sendSchedulePush(device, message);
       reminders.sent.push({ id, at });
     }
-    for (const { token, aps } of actions) {
-      const accepted = await sendClassPush(token, live.sandbox, aps);
-      if (!accepted) {
-        console.warn('ActivityKit token unavailable', aps.event);
-        if (aps.event === 'start') delete receipt.card;
-      }
-    }
+    await sendClassActions({ actions, receipt }, live.sandbox);
     receipt.reminders = reminders.sent;
     await finish({ liveReceipt: receipt, liveWake: next });
   } catch (error) {

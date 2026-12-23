@@ -6,10 +6,12 @@ import {
 } from '@simplewebauthn/server';
 import { z } from 'zod';
 import { notifyAccessChange, ownerRef, premiumUntil, publicIdPattern, queueOrbitWelcome, recognitionBonus, resolveAccount, setUnlimited } from './accountAccess.js';
-import { assistantAccountKey, premiumMetrics } from './premiumMetrics.js';
+import { DEFAULT_DAILY_MICROS } from './scheduleRecognition/usage.js';
+import { assistantAccountKey, assistantLimits, memberSources, premiumMembers, premiumMetrics } from './premiumMetrics.js';
 import {
   applyAvatarEffect, AVATAR_ACTIONS, avatarPreview, avatarStatus, changeAvatarByOwner, readAvatarState, reportedAvatars,
 } from './accountAvatars.js';
+import { appendOwnerAudit, auditIntent, ownerAuditPage, recordOwnerFailure, requestAudit } from './ownerAudit.js';
 import ownerApps from './ownerApps.cjs';
 import { hasValidSessionTime, MAX_FIREBASE_REAUTH_AGE_SECONDS } from './httpUtils.js';
 
@@ -21,6 +23,9 @@ const digest = value => createHash('sha256').update(value).digest('hex');
 const requestSchema = z.union([
   z.strictObject({ action: z.enum(['register', 'confirmKey', 'unlock']) }),
   z.strictObject({ action: z.enum(['lock', 'metrics', 'avatarReports']), ticket }),
+  z.strictObject({ action: z.literal('audit'), ticket, cursor: z.uuidv4().optional() }),
+  z.strictObject({ action: z.literal('members'), ticket,
+    cursor: z.strictObject({ source: z.enum(memberSources), publicId }).optional() }),
   z.strictObject({ action: z.literal('setLimits'), ticket,
     free: z.int().min(1).max(100), premium: z.int().min(1).max(100),
     dailyLimitMicros: z.int().min(0).max(100_000_000) }),
@@ -52,24 +57,33 @@ export function ownerStage(owner, uid, id, now = Date.now()) {
 
 // Invoked only from the trusted operator CLI. Web registration alone never enables a key.
 export function configureOwner(db, id, command, proof, now = Date.now()) {
+  const event = { source: 'cli', action: command, publicId: id };
   return db.runTransaction(async tx => {
     const ref = ownerRef(db);
-    const owner = (await tx.get(ref)).data();
+    const snapshot = await tx.get(ref);
+    const owner = snapshot.data();
     if (command === 'disable' && owner?.publicId === id && !proof) {
+      appendOwnerAudit(db, tx, { ...event, targetUid: owner.uid, outcome: 'success' });
       tx.delete(ref);
       return;
     }
     const { uid } = await resolveAccount(db, tx, id);
-    if (command === 'prepare' && uid === proof && !owner) {
+    // All accounts contend for this one document, including while a key is being enrolled.
+    if (command === 'prepare' && uid === proof && !snapshot.exists) {
+      appendOwnerAudit(db, tx, { ...event, targetUid: uid, outcome: 'success' });
       tx.create(ref, { uid, publicId: id, stage: 'setup', expiresAt: now + 15 * 60_000 });
       return;
     }
     if (command === 'activate' && ownerStage(owner, uid, id, now) === 'pending'
       && owner.key && owner.keyVerified === true && proof && owner.fingerprint === proof) {
+      appendOwnerAudit(db, tx, { ...event, targetUid: uid, outcome: 'success' });
       tx.set(ref, { uid, publicId: id, stage: 'active', key: owner.key });
       return;
     }
     throw new Error('owner_configuration_rejected');
+  }).catch(async error => {
+    await recordOwnerFailure(db, { ...event, outcome: 'denied' });
+    throw error;
   });
 }
 
@@ -173,7 +187,7 @@ function nextPremiumUntil(previous, { action, days }, now) {
   throw new AccessError('review_required', 409);
 }
 
-async function applyAction(db, tx, owner, intent, salt) {
+async function applyAction(db, tx, owner, intent, salt, event) {
   const { publicId: id, action } = intent;
   let target;
   try {
@@ -205,17 +219,24 @@ async function applyAction(db, tx, owner, intent, salt) {
     if (history.length >= 10 || (action === 'restrict' && history.filter(e => e.action === 'restrict').length >= 3)) {
       throw new AccessError('too_many_requests', 429);
     }
+    event.before = { ...status };
     const change = { at: now, action };
     if (['setPremium', 'extendPremium', 'lifetime', 'removePremium'].includes(action)) {
       status.premiumUntil = nextPremiumUntil(status.premiumUntil, intent, now);
       if (status.premiumUntil) queueOrbitWelcome(tx, target.ref, target.entitlements, now);
       if (intent.days) change.days = intent.days;
-      tx.update(target.ref, { 'entitlements.manualPremiumUntil': status.premiumUntil });
+      tx.update(target.ref, {
+        'entitlements.manualPremiumUntil': status.premiumUntil,
+        ...(action !== 'extendPremium' && { manualStartedAt: status.premiumUntil ? now : null }),
+      });
       notifyAccessChange(tx, security, state);
     } else if (action === 'resetAssistant') {
       if (process.env.GCLOUD_PROJECT !== 'planitflow-dev' || !salt) throw new AccessError();
       const counter = db.collection('_internalTaskAssistant').doc(assistantAccountKey(target.uid, salt));
-      if ((await tx.get(counter)).data()?.lockedUntil > now) throw new AccessError('too_many_requests', 429);
+      const usage = (await tx.get(counter)).data();
+      if (usage?.lockedUntil > now) throw new AccessError('too_many_requests', 429);
+      event.before = { freeUsed: usage?.free?.used ?? 0, premiumUsed: usage?.premium?.used ?? 0 };
+      event.after = { freeUsed: 0, premiumUsed: 0 };
       tx.delete(counter);
     } else if (action === 'grant' || action === 'revoke') {
       status.unlimited = action === 'grant';
@@ -241,6 +262,7 @@ async function applyAction(db, tx, owner, intent, salt) {
     } else {
       throw new AccessError();
     }
+    event.after ??= { ...status };
     owner.history = [...history, { at: now, action }];
     changes = [...changes.slice(-19), change];
     tx.update(target.ref, { accessHistory: changes });
@@ -273,13 +295,14 @@ function requireTicket(owner, token, binding, now) {
   }
 }
 
-async function processRequest(db, identity, body, origin, expectedOrigin, binding, salt) {
+async function processRequest(db, identity, body, origin, expectedOrigin, binding, salt, audit) {
   const ref = ownerRef(db);
   const signedInAt = identity.auth_time * 1000;
   const expiresAt = signedInAt + MAX_FIREBASE_REAUTH_AGE_SECONDS * 1000;
   return db.runTransaction(async tx => {
     const owner = (await tx.get(ref)).data();
     if (!owner || owner.uid !== identity.uid) throw new AccessError();
+    const event = { ...audit, ownerId: owner.publicId };
     const [account, security] = await Promise.all([
       resolveAccount(db, tx, owner.publicId), tx.get(db.doc('account_security/' + identity.uid)),
     ]);
@@ -297,25 +320,39 @@ async function processRequest(db, identity, body, origin, expectedOrigin, bindin
     if (!intent || (finishing && (intent.binding !== binding || !(intent.expiresAt > now)))) {
       throw new AccessError('verification');
     }
+    Object.assign(event, auditIntent(intent));
     if (stage !== requiredStage(intent.action)) throw new AccessError();
-    if (intent.publicId || ['lock', 'metrics', 'avatarReports', 'setLimits'].includes(intent.action)) {
+    if (intent.publicId || ['lock', 'metrics', 'members', 'avatarReports', 'audit', 'setLimits'].includes(intent.action)) {
       requireTicket(owner, ticket, binding, now);
+      if (owner.lookup.sessionId) event.sessionId = owner.lookup.sessionId;
     }
 
+    const commit = (result, outcome = 'success') => {
+      if (Date.now() >= expiresAt) throw new AccessError('recent_sign_in', 401);
+      tx.set(ref, owner);
+      appendOwnerAudit(db, tx, result.error
+        ? { ...event, outcome: 'denied', reason: result.error }
+        : { ...event, outcome });
+      return { result, event };
+    };
     if (intent.action === 'lock') {
       lock(owner);
-      tx.set(ref, owner);
-      return { locked: true };
+      return commit({ locked: true });
     }
-    if (intent.action === 'metrics' || intent.action === 'avatarReports') {
+    if (intent.action === 'audit') {
       countAttempt(owner, now);
-      tx.set(ref, owner);
-      return { [intent.action]: true };
+      const page = await ownerAuditPage(db, tx, intent.cursor);
+      if (!page) throw new AccessError('invalid_request', 400);
+      return commit({ audit: page });
+    }
+    if (['metrics', 'members', 'avatarReports'].includes(intent.action)) {
+      countAttempt(owner, now);
+      return commit({ [intent.action]: true }, 'authorized');
     }
     if (!finishing && intent.action !== 'status') {
       const result = await start(owner, intent, new URL(origin).hostname, now, binding, expiresAt);
-      tx.set(ref, owner);
-      return result;
+      owner.pending.requestId = event.requestId;
+      return commit(result, 'challenge');
     }
 
     // Commit consumption even on an invalid assertion or a failed account review.
@@ -330,19 +367,24 @@ async function processRequest(db, identity, body, origin, expectedOrigin, bindin
       }
       if (intent.action === 'unlock') {
         const value = randomBytes(32).toString('base64url');
-        owner.lookup = { hash: digest(value), binding, expiresAt };
+        event.sessionId = event.requestId;
+        owner.lookup = { hash: digest(value), binding, expiresAt, sessionId: event.sessionId };
         result = { ticket: value };
       } else if (owner.stage === 'pending') {
         result = { registered: true };
       } else {
         if (intent.action === 'setLimits') {
           const { premium, free, dailyLimitMicros } = intent;
-          tx.set(db.doc('_internalTaskAssistant/settings'), {
+          const settings = db.doc('_internalTaskAssistant/settings');
+          const previous = (await tx.get(settings)).data();
+          event.before = { ...assistantLimits(previous), dailyLimitMicros: previous?.dailyLimitMicros ?? DEFAULT_DAILY_MICROS };
+          event.after = { free, premium, dailyLimitMicros };
+          tx.set(settings, {
             limits: { free, premium }, dailyLimitMicros, updatedAt: now,
           }, { merge: true });
           result = { updated: true };
         } else {
-          result = await applyAction(db, tx, owner, intent, salt);
+          result = await applyAction(db, tx, owner, intent, salt, event);
         }
       }
     } catch (error) {
@@ -350,9 +392,7 @@ async function processRequest(db, identity, body, origin, expectedOrigin, bindin
       if (error.message === 'verification') lock(owner);
       result = { error: error.message, code: error.status };
     }
-    if (Date.now() >= expiresAt) throw new AccessError('recent_sign_in', 401);
-    tx.set(ref, owner);
-    return result;
+    return commit(result);
   });
 }
 
@@ -360,12 +400,18 @@ export async function handleOwnerAccess(request, response, {
   db, bucket, origin, salt, apps = ownerApps[process.env.GCLOUD_PROJECT], verifyIdentity,
   verifyApp = token => getAppCheck().verifyToken(token, { consume: true }),
 }) {
+  let audit = { ...requestAudit(request), action: 'invalid' };
+  let committed = false;
   try {
     const requestOrigin = request.get('Origin');
     if (requestOrigin != null && requestOrigin !== origin) throw new AccessError();
     const body = requestSchema.safeParse(request.body);
-    if (!body.success) throw new AccessError('invalid_request', 400);
+    if (body.success) Object.assign(audit, auditIntent(body.data));
     const identity = await verifyIdentity(request);
+    audit.uid = identity.uid;
+    audit.provider = identity.firebase?.sign_in_provider ?? null;
+    audit.signedInAt = Number.isInteger(identity.auth_time) ? identity.auth_time * 1000 : null;
+    if (!body.success) throw new AccessError('invalid_request', 400);
     if (!isOwnerSignIn(identity)) throw new AccessError();
     const token = request.get('X-Firebase-AppCheck');
     if (!token || token.length > 4096) throw new AccessError('verification');
@@ -373,11 +419,27 @@ export async function handleOwnerAccess(request, response, {
     if (attestation?.alreadyConsumed !== false) throw new AccessError('verification');
     const { appId } = attestation;
     const expectedOrigin = clientOrigin(requestOrigin, appId, apps, origin);
+    audit.platform = appId === apps.web ? 'web' : appId === apps.ios ? 'ios' : 'android';
     // Two Firebase sign-ins on the same app can share the same auth_time second.
-    const binding = digest(JSON.stringify([appId, identity.auth_time, request.get('Authorization')]));
-    const result = await processRequest(db, identity, body.data, origin, expectedOrigin, binding, salt);
-    if (result.metrics) return response.json({ metrics: await premiumMetrics(db) });
-    if (result.avatarReports) return response.json({ avatarReports: await reportedAvatars(db, bucket) });
+    const binding = digest(JSON.stringify([identity.uid, appId, identity.auth_time, request.get('Authorization')]));
+    const { result, event } = await processRequest(db, identity, body.data, origin, expectedOrigin, binding, salt, audit);
+    audit = event;
+    committed = true;
+    if (result.metrics || result.members || result.avatarReports) {
+      const data = result.metrics ? await premiumMetrics(db)
+        : result.members ? await premiumMembers(db, body.data.cursor) : await reportedAvatars(db, bucket);
+      const accounts = result.members ? data.items : result.avatarReports ? data : null;
+      // A list can take several queries. Recheck the session before releasing the page.
+      await db.runTransaction(async tx => {
+        const owner = (await tx.get(ownerRef(db))).data();
+        if (owner?.uid !== identity.uid) throw new AccessError();
+        requireTicket(owner, body.data.ticket, binding, Date.now());
+        appendOwnerAudit(db, tx, {
+          ...event, outcome: 'success', ...(accounts && { viewed: accounts.map(item => item.publicId) }),
+        });
+      });
+      return response.json({ [event.action]: data });
+    }
     if (result.error) return response.status(result.code).json({ error: result.error });
     if (result.avatar) {
       const { avatar: { effect, preview }, ...rest } = result;
@@ -387,6 +449,11 @@ export async function handleOwnerAccess(request, response, {
     }
     return response.json(result);
   } catch (error) {
+    const reason = error instanceof AccessError ? error.message : error.status === 401 ? 'recent_sign_in' : 'unavailable';
+    const outcome = committed ? 'postFailure' : reason === 'unavailable' ? 'failure' : 'denied';
+    const event = { ...audit, outcome, reason };
+    if (audit.uid && audit.provider !== 'anonymous') await recordOwnerFailure(db, event);
+    else console.warn('Unverified owner request', { action: audit.action, ip: audit.ip, reason });
     if (error instanceof AccessError) return response.status(error.status).json({ error: error.message });
     if (error.status === 401) return response.status(401).json({ error: 'recent_sign_in' });
     console.error('Owner access failed', { code: error.code || 'unknown' });

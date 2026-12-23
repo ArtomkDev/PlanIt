@@ -312,7 +312,7 @@ const NotificationCard = React.memo(function NotificationCard({
   );
 });
 
-export default function NotificationInboxPanel({ backgroundColor, compact = false, inMotion = false, listMotionStyle, onClose }) {
+export default function NotificationInboxPanel({ backgroundColor, compact = false, listMotionStyle, onClose }) {
   const { global, lang, schedules } = useScheduleData();
   const { setGlobalDraft } = useScheduleActions();
   const navigation = useNavigation();
@@ -343,7 +343,6 @@ export default function NotificationInboxPanel({ backgroundColor, compact = fals
   const isIosDrawer = Platform.OS === "ios" && !compact;
   const useIosEdgeFade = isIosDrawer && (global?.blur ?? true);
   const edges = useScrollEdgeBlur({ enabled: useIosEdgeFade });
-  const showsEdgeFade = useIosEdgeFade && !inMotion;
   const List = isIosDrawer ? Animated.SectionList : SectionList;
   const [headerHeight, setHeaderHeight] = useState(() => topPadding + 138);
 
@@ -653,7 +652,7 @@ export default function NotificationInboxPanel({ backgroundColor, compact = fals
             pointerEvents="box-none"
             style={[
               styles.iosFloatingHeader,
-              !showsEdgeFade && { backgroundColor: themeColors.backgroundColor },
+              !useIosEdgeFade && { backgroundColor: themeColors.backgroundColor },
             ]}
             onLayout={(event) => {
               const nextHeight = Math.ceil(event.nativeEvent.layout.height);
@@ -666,7 +665,7 @@ export default function NotificationInboxPanel({ backgroundColor, compact = fals
             <GlassHeaderLayout
               pointerEvents="box-none"
               enabled={useIosEdgeFade && global?.liquidGlass !== false}
-              backdrop={showsEdgeFade && (
+              backdrop={useIosEdgeFade && (
                 // The cutouts are measured from the header, and the blur starts IOS_DRAWER_EDGE_BLEED to its left.
                 <HeaderCutouts.Consumer>
                   {(holes) => (
@@ -688,7 +687,7 @@ export default function NotificationInboxPanel({ backgroundColor, compact = fals
               {headerContent}
             </GlassHeaderLayout>
           </View>
-          {showsEdgeFade && (
+          {useIosEdgeFade && (
             <EdgeGradientScrim
               edge="bottom"
               color={themeColors.backgroundColor}

@@ -17,7 +17,8 @@ import StudyReport from "./StudyReport";
 
 const taskKey = entry => JSON.stringify([entry.scheduleId, entry.task.id]);
 
-function BulkEdit({ entries, themeColors, lang, onEdit, onTemplate, onClose }) {
+function TaskSelection({ page, entries, themeColors, lang, onEdit, onTemplate, onClose }) {
+  const duplicate = page === "duplicate";
   const dialog = useAppDialog();
   const [selection, setSelection] = useState(new Set());
   const [search, setSearch] = useState("");
@@ -46,25 +47,25 @@ function BulkEdit({ entries, themeColors, lang, onEdit, onTemplate, onClose }) {
     setSelection(next);
   };
   return <>
-    {!!overdue.length && <SettingsGroup themeColors={themeColors}>
+    {!duplicate && !!overdue.length && <SettingsGroup themeColors={themeColors}>
       <SettingsRow themeColors={themeColors} label={t("study.reschedule", lang, { count: overdue.length })}
         desc={t("study.reschedule_hint", lang)} onPress={move} />
     </SettingsGroup>}
-    {!!templates.length && <SettingsGroup themeColors={themeColors} title={t("study.templates", lang)}>
+    {!duplicate && !!templates.length && <SettingsGroup themeColors={themeColors} title={t("study.templates", lang)}>
       {templates.map(entry => <SettingsRow key={taskKey(entry)} icon={Copy} themeColors={themeColors}
         label={entry.task.text} desc={entry.scheduleName} onPress={() => onTemplate(entry)} />)}
     </SettingsGroup>}
-    <SettingsGroup title={t("study.selected", lang, { count: selected.length })} themeColors={themeColors}>
+    <SettingsGroup title={duplicate ? undefined : t("study.selected", lang, { count: selected.length })} themeColors={themeColors}>
       <View style={styles.tools}>
         <AppTextInput accessibilityLabel={t("study.search", lang)} placeholder={t("study.search", lang)}
           style={[styles.input, { backgroundColor: themeColors.backgroundColor3 }]}
           value={search} onChangeText={text => { setSearch(text); setLimit(30); }} />
-        <View style={styles.row}>
+        {!duplicate && <View style={styles.row}>
           <AppButton label={t("study.select_all", lang)} variant="tinted" themeColors={themeColors}
             onPress={() => setSelection(new Set(filtered.map(taskKey)))} disabled={!filtered.length} />
           <AppButton label={t("study.clear", lang)} variant="ghost" themeColors={themeColors}
             onPress={() => setSelection(new Set())} disabled={!selected.length} />
-        </View>
+        </View>}
         {!!selected.length && <>
           <Text style={{ color: themeColors.textColor }}>{t("study.priority", lang)}</Text>
           <View style={styles.row}>
@@ -80,6 +81,8 @@ function BulkEdit({ entries, themeColors, lang, onEdit, onTemplate, onClose }) {
       </View>
       {filtered.slice(0, limit).map(entry => {
         const key = taskKey(entry);
+        if (duplicate) return <SettingsRow key={key} themeColors={themeColors} label={entry.task.text}
+          desc={entry.scheduleName} icon={Copy} onPress={() => onTemplate(entry)} />;
         const checked = selection.has(key);
         return <SettingsRow key={key} themeColors={themeColors} label={entry.task.text}
           desc={[entry.scheduleName, entry.subject?.name, entry.task.category].filter(Boolean).join(" · ")}
@@ -110,7 +113,7 @@ export default function StudySheet(props) {
       keyboardShouldPersistTaps="handled">
       {page === "focus" && <FocusPanel themeColors={themeColors} scheduleId={scheduleId} showHistory />}
       {page === "report" && <StudyReport {...props} />}
-      {page === "bulk" && <BulkEdit {...props} />}
+      {(page === "duplicate" || (props.isPremium && page === "bulk")) && <TaskSelection {...props} />}
     </SheetScrollView>
   </BottomSheet>;
 }

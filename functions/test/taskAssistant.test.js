@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
+import { assistantAccountKey } from '../src/premiumMetrics.js';
 import { handleTaskAssistant } from '../src/taskAssistant.js';
 
 const day = 86_400_000;
@@ -146,7 +147,7 @@ test('free and Premium windows are independent and start with the first successf
   assert.equal(calls.length, 0);
   assert.equal(data.size, 2);
   for (let i = 1; i <= 3; i++) {
-    assert.deepEqual((await run()).body, { tasks, quota: { used: i, limit: 3, resetAt: now + 7 * day } });
+    assert.deepEqual((await run()).body, { tasks, quota: { used: i, limit: 3, resetAt: now + day } });
   }
   assert.equal((await run()).body.error, 'exhausted');
   entitlements.trialUntil = now + day;
@@ -160,8 +161,28 @@ test('free and Premium windows are independent and start with the first successf
   assert.equal((await run()).body.error, 'exhausted');
   Date.now.mock.mockImplementation(() => now + day);
   assert.equal((await run()).body.quota.used, 1);
-  Date.now.mock.mockImplementation(() => now + 7 * day);
+  delete entitlements.subscriptionUntil;
+  Date.now.mock.mockImplementation(() => now + day - 1);
+  assert.equal((await run()).body.error, 'exhausted');
+  Date.now.mock.mockImplementation(() => now + day);
   assert.deepEqual((await run(quota)).body.quota, { used: 0, limit: 3, resetAt: null });
+});
+
+test('the daily allowance starts on completion, even across a reset during generation', async t => {
+  let time = Date.now();
+  t.mock.method(Date, 'now', () => time);
+  const { run, options } = fixture();
+  const provider = options.providerRequest;
+  options.providerRequest = async (...args) => {
+    time += 1000;
+    return provider(...args);
+  };
+  for (let window = 0; window < 2; window++) {
+    const result = await run();
+    assert.deepEqual(result.body.quota, { used: 1, limit: 3, resetAt: time + day });
+    assert.deepEqual((await run(quota)).body.quota, result.body.quota);
+    time += day - 1;
+  }
 });
 
 test('strict, moderated output is reviewed on device, without sending or recording account content', async () => {
@@ -378,6 +399,8 @@ test('class names let the assistant rename and style only the listed classes', a
   assert.deepEqual(JSON.parse(calls[1].input).subjects, subjects);
   assert.match(calls[1].instructions, /styleClasses/);
   assert.match(calls[1].instructions, /flyingSaucer: /);
+  assert.doesNotMatch(calls[1].instructions, /labPartners:/);
+  assert.doesNotMatch(JSON.stringify(calls[1].text.format.schema), /labPartners/);
   assert.equal(calls[1].max_output_tokens, 2400);
   assert.doesNotMatch(JSON.stringify([...data]), /Математика|Історія/);
   reply.tasks = [{ ...style, styles: [{ subject: 'Хімія', icon: 'chemistry', tone: 'teal', picture: null }] }, rename];
@@ -388,6 +411,51 @@ test('class names let the assistant rename and style only the listed classes', a
   assert.equal((await run({ ...draft(), subjects })).code, 400);
   reply.tasks = [{ ...style, styles: [{ ...style.styles[0], picture: 'unknown' }] }, rename];
   assert.notEqual((await run({ ...command, requestId: randomUUID() })).code, 200);
+});
+
+test('style requests include character scene descriptions and accept their picture ids', async () => {
+  const { run, calls, reply } = fixture();
+  const { text, ...base } = draft();
+  const subjects = ['Хімія', 'Музика', 'Література'];
+  const styles = [
+    { subject: subjects[0], icon: 'chemistry', tone: 'teal', picture: 'labPartners' },
+    { subject: subjects[1], icon: 'music', tone: 'pink', picture: 'blymRhythm' },
+    { subject: subjects[2], icon: 'open_book', tone: 'violet', picture: 'oneMorePage' },
+  ];
+  reply.tasks = [{ source: 0, operation: 'styleClasses', subjectName: null, subjectMention: null,
+    mix: { color: 0, gradient: 0, picture: 100, icons: 0 }, styles }];
+  const result = await run({ ...base, messages: ['Прикрась заняття малюнками з Плюмом, Блимом та Орбі'],
+    appLanguage: 'uk', subjects, characterPictures: true });
+  assert.equal(result.code, 200);
+  assert.deepEqual(result.body.tasks[0].styles.map(row => row.picture), styles.map(row => row.picture));
+  assert.match(JSON.stringify(calls[1].text.format.schema), /labPartners/);
+  assert.match(calls[1].instructions, /labPartners: .*Plum and Orbi.*flask.*chemistry/);
+  assert.match(calls[1].instructions, /blymRhythm: .*Blym.*piano.*music/);
+  assert.match(calls[1].instructions, /oneMorePage: .*moonlight.*literature/);
+  assert.doesNotMatch(calls[1].instructions, /tinyRobot:/);
+  assert.doesNotMatch(JSON.stringify(calls[1].text.format.schema), /tinyRobot/);
+});
+
+test('the current catalog describes and accepts scenes from all five new packs', async () => {
+  const { run, calls, reply } = fixture();
+  const { text, ...base } = draft();
+  const subjects = ['Океанографія', 'Література', 'Кулінарія', 'Транспорт', 'Робототехніка'];
+  const pictures = ['blueWhale', 'nightOwl', 'ramen', 'steamTrain', 'tinyRobot'];
+  const styles = pictures.map((picture, i) => ({ subject: subjects[i], icon: 'book', tone: 'blue', picture }));
+  reply.tasks = [{ source: 0, operation: 'styleClasses', subjectName: null, subjectMention: null,
+    mix: { color: 0, gradient: 0, picture: 100, icons: 0 }, styles }];
+  const result = await run({ ...base, messages: ['Прикрась заняття малюнками'], appLanguage: 'uk', subjects, pictureCatalog: 3 });
+  assert.equal(result.code, 200);
+  assert.deepEqual(result.body.tasks[0].styles.map(row => row.picture), pictures);
+  const { instructions, text: output } = calls[1];
+  for (const id of ['paperBoat', 'labPartners', ...pictures]) {
+    assert.ok(JSON.stringify(output.format.schema).includes('"' + id + '"'));
+  }
+  assert.match(instructions, /blueWhale: .*fountain.*oceans/);
+  assert.match(instructions, /nightOwl: .*crescent moon.*literature/);
+  assert.match(instructions, /ramen: .*chopsticks.*culinary arts/);
+  assert.match(instructions, /steamTrain: .*viaduct.*transport/);
+  assert.match(instructions, /tinyRobot: .*robot.*programming/);
 });
 
 test('explicit appearance choices override the model and custom proportions are validated', async () => {
@@ -473,4 +541,132 @@ test('attached files are described, sorted to tasks, classes or a new schedule a
     { files: [{ ...files[0], size: 21 * 1024 * 1024 }, files[1]] },
   ]) assert.equal((await run({ ...command, ...invalid, requestId: randomUUID() })).code, 400);
   assert.equal((await run({ ...draft(), files })).code, 400, 'files need the chat format');
+});
+
+test('legacy Free counters migrate once while failed requests leave the new daily allowance untouched', async t => {
+  const now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  const { run, data } = fixture();
+  const key = assistantAccountKey('signed-in', 'test-salt');
+  data.set(key, { free: { used: 3, resetAt: now + 6 * day } });
+  const fresh = { used: 0, limit: 3, resetAt: null };
+  assert.deepEqual((await run(quota)).body.quota, fresh);
+  assert.equal((await run({ ...draft(), adult: false })).code, 400);
+  assert.deepEqual((await run(quota)).body.quota, fresh);
+  await run();
+  assert.equal(data.get(key).free.daily, true);
+  assert.deepEqual((await run(quota)).body.quota, { used: 1, limit: 3, resetAt: now + day });
+});
+
+test('pattern-aware styling accepts per-class preferences, limits the scope and keeps old clients compatible', async () => {
+  const { run, calls, reply } = fixture();
+  const { text, ...base } = draft();
+  const command = { ...base, patterns: true, pictureCatalog: 3, appLanguage: 'uk', subjects: ['Алгебра', 'Фізика', 'Музика'],
+    messages: ['Прикрась розклад\nТільки візерунки\nДля алгебри помаранчеві квадрати, для музики сині хвилі'] };
+  const pattern = { kind: 'checks', palette: 'orange', accent: null, fill: null, mode: null, x: 12, y: -5, zoom: 140, rotation: 0 };
+  const style = { subject: 'Алгебра', icon: 'math', tone: 'red', picture: null, pattern };
+  const mix = { pattern: 100, picture: 0, icons: 0, color: 0, gradient: 0 };
+  const other = { ...style, subject: 'Музика', icon: 'music', pattern: { ...pattern, kind: 'waves', palette: 'blue' } };
+  const task = { source: 0, operation: 'styleClasses', mix, subjectName: null, subjectMention: null, styles: [
+    style, { ...style, subject: 'Extra' }, other, style,
+  ] };
+  reply.tasks = [task];
+  const response = await run(command);
+  assert.equal(response.code, 200);
+  assert.deepEqual(response.body.tasks[0].styles, [style, other]);
+  assert.deepEqual(response.body.tasks[0].mix, mix);
+  assert.match(calls[1].instructions, /checks.*orange/);
+  assert.match(calls[1].instructions, /only to\s+the named subset/);
+  assert.match(JSON.stringify(calls[1].text.format.schema), /honeycomb/);
+  for (const change of [{ kind: 'arbitrary' }, { rotation: -1 }, { zoom: 900 }, { x: 5.2 }, { svg: 'bad' }]) {
+    reply.tasks = [{ ...task, styles: [{ ...style, pattern: { ...pattern, ...change } }] }];
+    assert.notEqual((await run({ ...command, requestId: randomUUID() })).code, 200);
+  }
+});
+
+test('a patterns-only answer wins over an unrelated background choice', async () => {
+  const { run, reply } = fixture();
+  const { text, ...base } = draft();
+  const command = { ...base, patterns: true, subjects: ['Physics'], messages: ['Style my schedule\nPatterns only'] };
+  reply.tasks = [{ operation: 'styleClasses', source: 0, mix: { pattern: 0, color: 100, gradient: 0, picture: 0, icons: 0 },
+    styles: [{ subject: 'Physics', icon: 'physics', tone: 'blue', picture: null, pattern: null }] }];
+  const response = await run(command);
+  assert.equal(response.code, 200);
+  assert.deepEqual(response.body.tasks[0].mix, { pattern: 100, color: 0, gradient: 0, picture: 0, icons: 0 });
+});
+
+test('paired colors keep their layer roles and do not leak between different course descriptions', async () => {
+  const { patternWishes } = (await import('../src/classPatternContract.cjs')).default;
+  for (const text of ['червоно чорні кольори', 'червоно-чорний', 'чорно‑червоні', 'червоні й чорні',
+    'red and black', 'black & red', 'червоний візерунок на чорному тлі', 'black background with red patterns']) {
+    assert.deepEqual(patternWishes(text), { palette: 'black', accent: 'red' }, text);
+  }
+  for (const text of ['Червоне тло, чорні крапки', 'Чорні крапки на червоному фоні', 'black dots on a red background']) {
+    assert.deepEqual(patternWishes(text), { kind: 'dots', palette: 'red', accent: 'black' }, text);
+  }
+  assert.deepEqual(patternWishes('синьо-жовті хвилі'), { kind: 'waves', palette: 'blue', accent: 'amber' });
+  assert.deepEqual(patternWishes('червоні квадрати для математики, сині хвилі для музики'), {});
+  assert.deepEqual(patternWishes('для географії зелений, для історії червоний'), {});
+  assert.deepEqual(patternWishes('червоне тло для математики, синє тло для музики'), {});
+  assert.deepEqual(patternWishes('не чорні, а червоні'), {});
+  const { run, reply } = fixture();
+  const { text, ...base } = draft();
+  const subjects = ['Бази даних', 'Іноземна мова'];
+  const pattern = { kind: 'weave', palette: 'teal', accent: null, mode: null, fill: null, zoom: 150, rotation: 0, x: -2, y: 10 };
+  reply.tasks = [{ source: 0, operation: 'styleClasses', mix: { color: 0, picture: 0, pattern: 100, gradient: 0, icons: 0 },
+    styles: subjects.map((subject, i) => ({ subject, icon: 'book', tone: 'pink', picture: null, pattern: i ? null : pattern })) }];
+  const result = await run({ ...base, subjects, patterns: true, messages: ['Оформи розклад в візерунках червоно чорні кольори'] });
+  assert.equal(result.code, 200);
+  const pair = { palette: 'black', accent: 'red' };
+  assert.deepEqual(result.body.tasks[0].styles.map(style => style.pattern), [{ ...pattern, ...pair }, pair]);
+});
+
+test('the last response completes and a lost delivery can be recovered at zero without another charge', async () => {
+  const { run, data, reply, options } = fixture();
+  data.get('settings').limits = { free: 1, premium: 8 };
+  const { text, ...body } = draft();
+  const command = { ...body, messages: [text] };
+  reply.tasks = [{ ...tasks[0], source: 0, operation: 'create', target: null, priority: 'normal',
+    difficulty: 'easy', estimatedMinutes: 10, subtasks: [] }];
+  const provider = options.providerRequest;
+  const waiting = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  options.providerRequest = async (...args) => {
+    waiting.resolve();
+    await release.promise;
+    return provider(...args);
+  };
+  const pending = run(command);
+  await waiting.promise;
+  assert.equal((await run(quota)).body.quota.used, 0);
+  release.resolve();
+  const result = await pending;
+  assert.equal(result.code, 200);
+  assert.equal(result.body.tasks[0].text, tasks[0].text);
+  assert.equal(result.body.quota.used, 1);
+  assert.equal((await run({ ...command, requestId: randomUUID() })).body.error, 'exhausted');
+  assert.deepEqual((await run(command)).body, result.body);
+  assert.equal((await run(quota)).body.quota.used, 1);
+});
+
+test('pattern gradients are layers, not a separate share of classes, and assignments stay scoped', async () => {
+  const { patternPalette } = (await import('../src/classPatternContract.cjs')).default;
+  const message = 'Оформи розклад у візерунках. Червоний, синій, зелений, жовтий, чорний. Градієнти на обох шарах';
+  assert.equal(patternPalette('Оформи розклад візерунками у 5 кольорах').colors.length, 5);
+  assert.deepEqual(patternPalette(message).colors, ['red', 'blue', 'green', 'amber', 'black']);
+  assert.equal(patternPalette('red squares for math, green and blue waves for music'), null);
+  assert.equal(patternPalette('Без червоного, синій, зелений та жовтий'), null);
+  assert.equal(patternPalette('50% patterns and 50% pictures in red, green, blue').patternOnly, false);
+  const explicit = patternPalette('Pink and orange patterns on a blue and violet background');
+  assert.deepEqual(explicit.base, ['blue', 'violet']);
+  assert.deepEqual(explicit.ink, ['pink', 'orange']);
+  const { run, reply } = fixture();
+  const { text, ...base } = draft();
+  const subjects = ['Physics', 'Chemistry'];
+  reply.tasks = [{ source: 0, operation: 'styleClasses', mix: { color: 0, gradient: 100, pattern: 0, picture: 0, icons: 0 },
+    styles: subjects.map(subject => ({ subject, icon: 'book', tone: 'blue', picture: null, pattern: null })) }];
+  const result = await run({ ...base, subjects, patterns: true, messages: [message] });
+  assert.equal(result.code, 200);
+  assert.equal(result.body.tasks[0].mix.pattern, 100);
+  assert.deepEqual(result.body.tasks[0].styles.map(s => s.pattern), [{}, {}]);
 });

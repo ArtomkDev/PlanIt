@@ -19,8 +19,12 @@ const mainOptions = [
   { label: 'APK для Android', options: versionOptions('build:apk', 'release') },
   { label: 'AAB для Google Play', options: versionOptions('build:aab', 'playstore') },
   {
-    label: 'iOS для TestFlight · основна база',
+    label: 'iOS лише для TestFlight · тестова реклама й автоподання',
     options: versionOptions('build:testflight', 'testflight').map((option) => ({ ...option, publish: true })),
+  },
+  {
+    label: 'iOS для TestFlight і App Store · без автоподання',
+    options: versionOptions('build:ios-store', 'ios-store'),
   },
   { label: 'Зібрати вебзастосунок Dev · тестова база й підписка', script: 'build:web:dev' },
   { label: 'Зібрати вебзастосунок локально · основна база', script: 'build:web' },

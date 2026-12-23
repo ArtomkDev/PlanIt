@@ -19,11 +19,11 @@ export const LEGAL_DOCUMENTS = {
     "navigationTitle": "Privacy Policy",
     "summary": "Privacy at a glance",
     "effectiveDateLabel": "Effective and last updated:",
-    "effectiveDate": "2026-12-20",
-    "effectiveDateDisplay": "December 20, 2026",
-    "version": "2.13",
+    "effectiveDate": "2026-12-23",
+    "effectiveDateDisplay": "December 23, 2026",
+    "version": "2.14",
     "type": "privacy",
-    "effectiveDateLine": "Effective and last updated: December 20, 2026",
+    "effectiveDateLine": "Effective and last updated: December 23, 2026",
     "sourceFile": "content/legal/privacy.mdx",
     "sections": [
       {
@@ -414,6 +414,10 @@ export const LEGAL_DOCUMENTS = {
           },
           {
             "type": "bullet",
+            "text": "Admin activity log. To detect unauthorized access and investigate abuse, we separately record the time, action, outcome, changes to access and limits, account IDs returned by lookups and details of the requester. For admin requests these details include account, session and installation IDs, sign-in method, IP address, platform, device model, OS and PlanIt versions and builds, and the user agent when available. Records survive account deletion for as long as needed to protect the service and investigate incidents. The admin panel provides read-only access to the log."
+          },
+          {
+            "type": "bullet",
             "text": "Crashlytics: Firebase states that crash traces and associated identifiers are retained for 90 days before removal from live and backup systems begins."
           },
           {
@@ -614,7 +618,7 @@ export const LEGAL_DOCUMENTS = {
     "effectiveDateLabel": "Effective and last updated:",
     "effectiveDate": "2026-12-20",
     "effectiveDateDisplay": "December 20, 2026",
-    "version": "2.12",
+    "version": "2.13",
     "type": "terms",
     "effectiveDateLine": "Effective and last updated: December 20, 2026",
     "sourceFile": "content/legal/terms.mdx",
@@ -839,7 +843,7 @@ export const LEGAL_DOCUMENTS = {
           },
           {
             "type": "paragraph",
-            "text": "Free includes one weekly plan per account and 20 MB of cloud storage. Saving that plan while signed in requires an internet connection. Guests can save one local plan per device. Orbit includes unlimited weekly planning, automatic replanning, advanced task tools, study statistics, focus intervals, additional designs, 500 MB of cloud storage and no banner ads on Android or iOS. Each file is limited to 20 MB. A request can produce up to five task drafts. Check estimated times, edits, moves and reminders before relying on the plan. Device permissions and operating system restrictions can affect reminders."
+            "text": "Free includes one weekly plan every seven days per account and 50 MB of cloud storage. Saving that plan while signed in requires an internet connection. Guests can save one local plan per device every seven days. The basic focus timer and weekly summary are free. Orbit includes unlimited weekly planning, automatic replanning, advanced task tools, detailed study statistics, focus intervals linked to plan blocks, additional designs, 500 MB of cloud storage and no banner ads on Android or iOS. Each file is limited to 20 MB. A request can produce up to five task drafts. Check estimated times, edits, moves and reminders before relying on the plan. Device permissions and operating system restrictions can affect reminders."
           },
           {
             "type": "paragraph",
@@ -875,7 +879,7 @@ export const LEGAL_DOCUMENTS = {
           },
           {
             "type": "paragraph",
-            "text": "The AI assistant for tasks and classes is for adults aged 18 or older and requires separate consent for each request. Do not send personal or sensitive data. Review suggested tasks, classes, dates and times. The limit is 3 completed responses per 7 days for free or 25 per 24 hours with Orbit, starting with the first completed response. Schedule recognition has separate limits."
+            "text": "The AI assistant for tasks and classes is for adults aged 18 or older and requires separate consent for each request. Do not send personal or sensitive data. Review suggested tasks, classes, dates and times. The limit is 3 completed responses per 24 hours for free or 25 per 24 hours with Orbit, starting with the first completed response. Schedule recognition has separate limits."
           }
         ]
       },
@@ -1531,11 +1535,11 @@ export const LEGAL_DOCUMENTS = {
     "navigationTitle": "Account Deletion",
     "summary": "Choose the path that matches your situation",
     "effectiveDateLabel": "Effective and last updated:",
-    "effectiveDate": "2026-12-16",
-    "effectiveDateDisplay": "December 16, 2026",
-    "version": "2.4",
+    "effectiveDate": "2026-12-23",
+    "effectiveDateDisplay": "December 23, 2026",
+    "version": "2.5",
     "type": "delete",
-    "effectiveDateLine": "Effective and last updated: December 16, 2026",
+    "effectiveDateLine": "Effective and last updated: December 23, 2026",
     "sourceFile": "content/legal/delete.mdx",
     "sections": [
       {
@@ -1681,6 +1685,10 @@ export const LEGAL_DOCUMENTS = {
           {
             "type": "paragraph",
             "text": "PlanIt retains an irreversible deletion-prevention marker containing the Firebase user ID and request timestamp, but no email address, schedule, attachment, or profile content. This narrow record prevents old authenticated sessions from recreating data after deletion and documents the security state of the deleted identifier."
+          },
+          {
+            "type": "paragraph",
+            "text": "Deleting an account leaves the separate security log of admin access requests and actions involving the account intact. We keep those records to detect and investigate abuse."
           },
           {
             "type": "paragraph",
@@ -2424,7 +2432,7 @@ export const LEGAL_DOCUMENTS = {
             "type": "tableRow",
             "cells": [
               "react-native-purchases (https://www.npmjs.com/package/react-native-purchases)",
-              "12.3.0",
+              "11.1.1",
               "MIT",
               "Verifies and restores mobile store subscriptions."
             ]
@@ -2567,12 +2575,12 @@ export const LEGAL_DOCUMENTS_UK = {
     "navigationTitle": "Політика конфіденційності",
     "summary": "Конфіденційність коротко",
     "effectiveDateLabel": "Дата набрання чинності та останнього оновлення:",
-    "effectiveDate": "2026-12-20",
-    "effectiveDateDisplay": "20 грудня 2026 року",
-    "version": "2.13",
-    "translationSourceHash": "e94c41315aa680abb0690e8a4fd4e769c95c5b0974d5e57ce172661447073011",
+    "effectiveDate": "2026-12-23",
+    "effectiveDateDisplay": "23 грудня 2026 року",
+    "version": "2.14",
+    "translationSourceHash": "46db2af7882112edfbb66928e281aea58cc32fdbdbbcc58e3f222193fadbbfdc",
     "type": "privacy",
-    "effectiveDateLine": "Дата набрання чинності та останнього оновлення: 20 грудня 2026 року",
+    "effectiveDateLine": "Дата набрання чинності та останнього оновлення: 23 грудня 2026 року",
     "sourceFile": "content/legal/uk/privacy.mdx",
     "sections": [
       {
@@ -2963,6 +2971,10 @@ export const LEGAL_DOCUMENTS_UK = {
           },
           {
             "type": "bullet",
+            "text": "Журнал дій адміністратора. Щоб виявляти незаконний доступ і розслідувати зловживання, ми окремо зберігаємо час, дію, її результат, зміни прав і лімітів, ідентифікатори акаунтів у результатах перевірок, а також дані того, хто звернувся до адмінки. Для таких запитів ми фіксуємо ідентифікатори акаунта, сеансу й встановлення, спосіб входу, IP-адресу, платформу, модель пристрою, версії та збірки системи й PlanIt і технічні дані браузера або застосунку, якщо вони доступні. Записи залишаються після видалення акаунта, доки потрібні для захисту сервісу та розслідування інцидентів. З адмінки їх можна лише переглядати."
+          },
+          {
+            "type": "bullet",
             "text": "Crashlytics: за інформацією Firebase, трасування збоїв і пов’язані ідентифікатори зберігаються 90 днів до початку видалення з робочих і резервних систем."
           },
           {
@@ -3163,8 +3175,8 @@ export const LEGAL_DOCUMENTS_UK = {
     "effectiveDateLabel": "Дата набрання чинності та останнього оновлення:",
     "effectiveDate": "2026-12-20",
     "effectiveDateDisplay": "20 грудня 2026 року",
-    "version": "2.12",
-    "translationSourceHash": "0b2672072115c3eca1dbaa9f755bb4a50bab31aad12d7b17bf3a9e23387e2dcc",
+    "version": "2.13",
+    "translationSourceHash": "7ab7cdb8066894ac75854ac85df19d7d98fa75fdc3f02f1bf9538051eba89b73",
     "type": "terms",
     "effectiveDateLine": "Дата набрання чинності та останнього оновлення: 20 грудня 2026 року",
     "sourceFile": "content/legal/uk/terms.mdx",
@@ -3389,7 +3401,7 @@ export const LEGAL_DOCUMENTS_UK = {
           },
           {
             "type": "paragraph",
-            "text": "Безкоштовно для одного акаунта доступні один план тижня і 20 МБ у хмарі. Щоб зберегти цей план після входу в акаунт, потрібен інтернет. У гостьовому режимі можна зберегти один локальний план на пристрої. Orbit включає необмежене планування тижня, автоматичне перепланування, розширені функції завдань, статистику навчання, таймер фокусування, додаткове оформлення, 500 МБ у хмарі та відсутність рекламних банерів на Android та iOS. Розмір одного файлу обмежено 20 МБ. За один запит помічник може запропонувати до п’яти чернеток. Перевіряйте оцінки часу, зміни й перенесення завдань та нагадування. Доставка нагадувань залежить від дозволів і обмежень операційної системи."
+            "text": "Безкоштовно для одного акаунта доступні один план тижня за сім днів і 50 МБ у хмарі. Щоб зберегти цей план після входу в акаунт, потрібен інтернет. У гостьовому режимі можна зберегти один локальний план на пристрої за сім днів. Базовий таймер і підсумок тижня доступні безкоштовно. Orbit включає необмежене планування тижня, автоматичне перепланування, розширені функції завдань, детальну статистику навчання, запуск таймера з блоків плану, додаткове оформлення, 500 МБ у хмарі та відсутність рекламних банерів на Android та iOS. Розмір одного файлу обмежено 20 МБ. За один запит помічник може запропонувати до п’яти чернеток. Перевіряйте оцінки часу, зміни й перенесення завдань та нагадування. Доставка нагадувань залежить від дозволів і обмежень операційної системи."
           },
           {
             "type": "paragraph",
@@ -3425,7 +3437,7 @@ export const LEGAL_DOCUMENTS_UK = {
           },
           {
             "type": "paragraph",
-            "text": "ШІ-помічник для завдань і занять доступний від 18 років за окремою згодою на кожний запит. Не надсилайте персональні чи чутливі дані. Перевірте запропоновані завдання, заняття, дати й час. Ліміт готових відповідей — 3 за 7 днів безкоштовно або 25 за 24 години з Orbit. Відлік починається з першої готової відповіді. Ліміти розпізнавання розкладу діють окремо."
+            "text": "ШІ-помічник для завдань і занять доступний від 18 років за окремою згодою на кожний запит. Не надсилайте персональні чи чутливі дані. Перевірте запропоновані завдання, заняття, дати й час. Ліміт готових відповідей — 3 за 24 години безкоштовно або 25 за 24 години з Orbit. Відлік починається з першої готової відповіді. Ліміти розпізнавання розкладу діють окремо."
           }
         ]
       },
@@ -4082,12 +4094,12 @@ export const LEGAL_DOCUMENTS_UK = {
     "navigationTitle": "Видалення облікового запису",
     "summary": "Виберіть спосіб, що відповідає вашій ситуації",
     "effectiveDateLabel": "Дата набрання чинності та останнього оновлення:",
-    "effectiveDate": "2026-12-16",
-    "effectiveDateDisplay": "16 грудня 2026 року",
-    "version": "2.4",
-    "translationSourceHash": "6365bd82e93515c05f48a668afe2212ae8ff57ffd098f2560b3ca19087ac3066",
+    "effectiveDate": "2026-12-23",
+    "effectiveDateDisplay": "23 грудня 2026 року",
+    "version": "2.5",
+    "translationSourceHash": "fae1c2d568ce6b2b740afccbf7f3720b938206ba55b7c7e1b7e736cc796bbfe8",
     "type": "delete",
-    "effectiveDateLine": "Дата набрання чинності та останнього оновлення: 16 грудня 2026 року",
+    "effectiveDateLine": "Дата набрання чинності та останнього оновлення: 23 грудня 2026 року",
     "sourceFile": "content/legal/uk/delete.mdx",
     "sections": [
       {
@@ -4236,6 +4248,10 @@ export const LEGAL_DOCUMENTS_UK = {
           },
           {
             "type": "paragraph",
+            "text": "Видалення акаунта не стирає записи окремого журналу безпеки про звернення до адмінки та дії адміністратора щодо акаунта. Ми зберігаємо їх для виявлення й розслідування зловживань."
+          },
+          {
+            "type": "paragraph",
             "text": "Ми можемо зберігати мінімум відомостей, необхідних для дотримання законодавства, врегулювання або захисту від правових вимог, запобігання шахрайству чи повторним зловживанням і підтвердження дотримання вимог законодавства про захист даних. Такі дані не використовуватимуться для продовження роботи видаленого облікового запису."
           }
         ]
@@ -4363,7 +4379,7 @@ export const LEGAL_DOCUMENTS_UK = {
     "effectiveDate": "2026-12-16",
     "effectiveDateDisplay": "16 грудня 2026 року",
     "version": "1.5",
-    "translationSourceHash": "5d6744a582cffb221c0a822d1741aa6c3fc8feb49aabe48c8fd3ddee339d3359",
+    "translationSourceHash": "ab83d5bc7ce9cee35ea635b38f3a6c7ed8820d8e29eb9993b70825f05f1a4e9f",
     "type": "licenses",
     "effectiveDateLine": "Дата набрання чинності та останнього оновлення: 16 грудня 2026 року",
     "sourceFile": "content/legal/uk/licenses.mdx",
@@ -4977,7 +4993,7 @@ export const LEGAL_DOCUMENTS_UK = {
             "type": "tableRow",
             "cells": [
               "react-native-purchases (https://www.npmjs.com/package/react-native-purchases)",
-              "12.3.0",
+              "11.1.1",
               "MIT",
               "Перевіряє та відновлює підписки в мобільних магазинах."
             ]

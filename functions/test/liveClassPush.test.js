@@ -1,7 +1,7 @@
 import { strict as assert } from 'node:assert';
 import test from 'node:test';
 import { createHash } from 'node:crypto';
-import { classDelivery, reminderDelivery, validLiveRegistration } from '../src/liveClassPush.js';
+import { classDelivery, reminderDelivery, sendClassActions, validLiveRegistration } from '../src/liveClassPush.js';
 
 const now = 1800000000000;
 const lesson = { start: now - 60000, end: now + 3600000, url: 'planit://lesson', subject: 'Бази даних',
@@ -62,6 +62,73 @@ test('a break card starts without the class chime and its end hands off to the c
   const handoff = classDelivery({ ...live, current: breakCard }, receipt, started, lesson.end, 'scope');
   assert.deepEqual(handoff.actions.map(a => a.aps.event), ['end', 'start']);
   assert.equal(handoff.actions[1].aps.alert.sound, 'planit.wav');
+});
+
+test('a break updates the existing class without dismissing it, including delayed phone registration', () => {
+  const pause = { ...state, lesson: { ...lesson, kind: 'break', url: 'planit://break',
+    start: lesson.end, end: lesson.end + 600000 }, timeLeft: 'Через' };
+  const next = { ...state, lesson: { ...lesson, url: 'planit://next',
+    start: pause.lesson.end, end: pause.lesson.end + 3600000 } };
+  const token = 'current-class';
+  const phone = { ...live, current: { ...card, token }, pending: {
+    id: createHash('sha256').update(next.lesson.url).digest('hex'), start: next.lesson.start, end: next.lesson.end,
+  } };
+  const before = classDelivery(phone, null, state, now);
+  const change = classDelivery(phone, before.receipt, pause, lesson.end, 'scope');
+  assert.deepEqual(change.actions.map(a => [a.token, a.aps.event]), [[token, 'update']]);
+  assert.equal(change.actions[0].aps.alert, undefined);
+  assert.equal(change.actions[0].aps['stale-date'], next.lesson.start / 1000);
+  assert.deepEqual(change.actions[0].aps['content-state'], pause);
+  assert.equal(change.actions[0].fallback.token, live.startToken);
+  assert.equal(change.actions[0].fallback.aps.event, 'start');
+  assert.equal(change.actions[0].fallback.aps.alert.sound, undefined);
+  const repeated = classDelivery(phone, change.receipt, pause, lesson.end + 3000);
+  assert.deepEqual(repeated.actions, []);
+  const waiting = classDelivery({ ...phone, current: card }, repeated.receipt, pause, lesson.end + 3500);
+  assert.deepEqual(waiting.actions, []);
+  const rotated = { ...phone, current: { ...card, token: 'rotated' } };
+  assert.deepEqual(classDelivery(rotated, waiting.receipt, pause, lesson.end + 4000).actions, []);
+  const registered = { ...phone, current: { id: change.receipt.card.id, start: pause.lesson.start,
+    end: pause.lesson.end, token } };
+  assert.deepEqual(classDelivery(registered, repeated.receipt, pause, lesson.end + 5000).actions, []);
+  for (const registration of [phone, registered]) {
+    const started = classDelivery(registration, repeated.receipt, next, next.lesson.start);
+    assert.deepEqual(started.actions.map(a => [a.token, a.aps.event]), [[token, 'end']]);
+  }
+  const withoutStartToken = classDelivery({ current: phone.current }, before.receipt, pause, lesson.end);
+  assert.deepEqual(withoutStartToken.actions.map(a => a.aps.event), ['update']);
+  assert.equal(withoutStartToken.actions[0].fallback, undefined);
+});
+
+test('only an invalid update token triggers a silent replacement for the break', async () => {
+  const pause = { ...state, lesson: { ...lesson, kind: 'break', url: 'planit://break',
+    start: lesson.end, end: lesson.end + 600000 } };
+  const phone = { ...live, current: { ...card, token: 'class' } };
+  const change = classDelivery(phone, null, pause, lesson.end, 'scope');
+  const sent = [];
+  const deliver = result => sendClassActions(change, true, async (token, sandbox, aps) => {
+    sent.push([token, sandbox, aps.event]);
+    if (result instanceof Error) throw result;
+    return result || token === live.startToken;
+  });
+  await assert.rejects(deliver(new Error('timeout')), /timeout/);
+  assert.deepEqual(sent.splice(0), [['class', true, 'update']]);
+  await deliver(true);
+  assert.deepEqual(sent.splice(0), [['class', true, 'update']]);
+  await deliver(false);
+  assert.deepEqual(sent, [['class', true, 'update'], ['start', true, 'start']]);
+  assert.equal(change.receipt.card.continued, undefined);
+  assert.deepEqual(classDelivery(phone, change.receipt, pause, lesson.end + 3000).actions, []);
+});
+
+test('a late class token cannot overwrite a separately started break', () => {
+  const pause = { ...state, lesson: { ...lesson, kind: 'break', url: 'planit://break',
+    start: lesson.end, end: lesson.end + 600000 } };
+  const started = classDelivery(live, null, pause, lesson.end, 'scope');
+  const phone = { ...live, current: { ...card, token: 'old' } };
+  const late = classDelivery(phone, started.receipt, pause, lesson.end + 2000);
+  assert.deepEqual(late.actions.map(a => [a.token, a.aps.event]), [['old', 'end']]);
+  assert.deepEqual(classDelivery(phone, late.receipt, pause, lesson.end + 3000).actions, []);
 });
 
 test('large gradients stay below the APNs budget and iOS 17 starts omit the iOS 18 field', () => {

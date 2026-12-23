@@ -51,7 +51,18 @@ function createMocks(haptics = []) {
     '../../../../../components/ui/AppSwitch': 'Switch',
     '../../../../../components/ui/AppSlider': 'AppSlider',
     'phosphor-react-native': new Proxy({}, { get: (_, key) => key }),
-    'react-native-svg': { __esModule: true, default: 'Svg', Circle: 'Circle', Defs: 'Defs', LinearGradient: 'LinearGradient', Path: 'Path', Stop: 'Stop' },
+    'react-native-gesture-handler': {
+      GestureDetector: 'Gestures',
+      Gesture: {
+        ...Object.fromEntries(['Pan', 'Pinch', 'Rotation'].map(name => [name, () => ({
+          runOnJS() { return this; }, minDistance() { return this; }, maxPointers() { return this; },
+          onBegin(fn) { this.begin = fn; return this; }, onStart(fn) { this.start = fn; return this; },
+          onUpdate(fn) { this.update = fn; return this; },
+        })])),
+        Simultaneous: (...gestures) => gestures,
+      },
+    },
+    'react-native-svg': { __esModule: true, default: 'Svg', Rect: 'Rect', Circle: 'Circle', Defs: 'Defs', LinearGradient: 'LinearGradient', Path: 'Path', Stop: 'Stop' },
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ bottom: 24 }) },
     '../../../../../context/ScheduleProvider': { useScheduleData: () => ({ lang: 'uk', global: {} }) },
     '../../../../../context/AppDialogContext': { useAppDialog: () => ({ alert: async () => {} }) },
@@ -528,11 +539,15 @@ test('background previews never apply a locked design and switching to a color c
     '../../../../../components/ClassPicture': { __esModule: true, default: 'Picture', ClassPictureBackground: 'PictureBackground' },
   });
   const choices = buttons(root).filter(node => node.props.accessibilityRole === 'radio');
-  assert.equal(choices.length, 13);
+  assert.equal(choices.length, 53);
   assert.equal(choices[0].props.accessibilityLabel, tr('schedule.lesson_editor.pictures.hideAndSeek'));
   await press(choices[0]);
   await press(byLabel(root, tr('common.done')));
   assert.deepEqual(changes.pop(), { picture: 'hideAndSeek' });
+  await press(byLabel(root, 'Реакція'));
+  assert.equal(root.findByType('PictureBackground').props.picture.id, 'labPartners');
+  await press(byLabel(root, tr('common.done')));
+  assert.deepEqual(changes.pop(), { picture: 'labPartners' });
   await press(byLabel(root, 'Медуза · Лише з Orbit'));
   assert.equal(byLabel(root, tr('schedule.lesson_editor.picture_locked')).props.disabled, true);
   assert.deepEqual(changes, []);
@@ -584,6 +599,10 @@ test('the split editor previews Orbit art but sends only available choices direc
   assert.deepEqual(changes, []);
   await press(byLabel(root, 'Віраж'));
   assert.deepEqual(changes, [{ picture: 'loop' }]);
+  await press(byLabel(root, 'Ще сторінка'));
+  assert.deepEqual(changes.at(-1), { picture: 'oneMorePage' });
+  await press(byLabel(root, 'Піксельне серце'));
+  assert.deepEqual(changes.at(-1), { picture: 'pocketGame' });
   await press(byLabel(root, tr('schedule.lesson_editor.picture_remove')));
   assert.deepEqual(changes.at(-1), { picture: null });
 });
@@ -599,7 +618,9 @@ test('the picture list fits its pane and scrolls the preview too when height is 
   const list = () => root.findByType('List').props;
   const resize = (width, height) => act(async () => root.findAllByType('View')[0].props.onLayout({ nativeEvent: { layout: { width, height } } }));
   await resize(594, 340);
-  assert.deepEqual(list().data.map(pack => pack.id), ['standard', 'worlds', 'winter', 'glass']);
+  assert.deepEqual(list().data.map(pack => pack.id), [
+    'standard', 'worlds', 'winter', 'glass', 'characters', 'coast', 'woodland', 'cafe', 'journeys', 'workshop',
+  ]);
   assert.equal(list().initialScrollIndex, 3);
   const wide = list().getItemLayout(null, 0);
   assert.equal(wide.tile.width, (100 / 3) + '%');
@@ -612,11 +633,106 @@ test('the picture list fits its pane and scrolls the preview too when height is 
   await resize(384, 130);
   assert.equal(list().initialScrollIndex, undefined);
   assert.ok(list().ListHeaderComponent);
-  assert.equal(list().data.flatMap(pack => pack.pictures).length, 13);
+  assert.equal(list().data.flatMap(pack => pack.pictures).length, 53);
   await resize(320, 340);
   const narrow = list().getItemLayout(null, 0);
   assert.equal(narrow.tile.width, '50%');
   assert.equal(narrow.offset, 0);
   assert.ok(narrow.length > wide.length);
   assert.equal(list().getItemLayout(null, 3).offset, narrow.length * 3);
+  const characters = list().getItemLayout(null, 4);
+  assert.equal(characters.offset, narrow.length * 4);
+  assert.equal(characters.length - narrow.length, narrow.tile.height * 3);
+  await resize(384, 2200);
+  assert.equal(list().initialScrollIndex, undefined, 'a tall pane renders the earlier packs too');
+});
+
+test('patterns support two independent fills, gestures, saved copies and switching backgrounds', async t => {
+  const { DEFAULT_PATTERN } = require('../src/config/classPatterns.js');
+  const changes = [], saved = [];
+  const root = await render(t, 'screens/ColorScreen.jsx', {
+    split: true, currentSubject: { name: 'Музика', pattern: DEFAULT_PATTERN }, gradients: [{ id: 'sky' }],
+    onSelect: patch => changes.push(patch), onToggleSavedPattern: item => saved.push(item),
+    onOpenColorPicker: (initial, confirm) => confirm(initial === '#000000' ? '#123456' : '#BB66FF'),
+  }, [], {
+    '../../../../../components/ClassPicture': { __esModule: true, default: 'Picture', ClassPictureBackground: 'PictureBackground' },
+    '../../../../../context/ScheduleProvider': { useScheduleData: () => ({
+      lang: 'uk', global: { savedPatterns: [{ ...DEFAULT_PATTERN, kind: 'dots' }] },
+    }) },
+  });
+  const tabs = () => root.findAllByType('Tabs');
+  const switchTo = (index, id) => act(async () => tabs()[index].props.onTabPress(id));
+  const slider = id => root.findByProps({ testID: 'pattern-' + id }).props;
+  assert.equal(tabs()[0].props.activeTab, 'pattern');
+  await press(byLabel(root, 'Візерунок 1 · Крапки'));
+  assert.ok(byLabel(root, 'Прибрати з моїх візерунків'));
+  await press(byLabel(root, 'Кільця'));
+  await switchTo(1, 'colors');
+  await switchTo(2, 'gradient');
+  await press(byLabel(root, 'Візерунок · колір 1'));
+  await act(async () => slider('angle').onValueChange(225));
+  await switchTo(2, 'color');
+  await switchTo(2, 'gradient');
+  assert.equal(slider('angle').value, 225);
+  await press(byLabel(root, 'Тло'));
+  await switchTo(2, 'gradient');
+  await press(byLabel(root, 'Тло · колір 1'));
+  await act(async () => slider('angle').onValueChange(40));
+  await press(byLabel(root, 'Поміняти заливки місцями'));
+  await switchTo(1, 'position');
+  const [pan, pinch, rotate] = root.findByType('Gestures').props.gesture;
+  await act(async () => {
+    pan.begin(); pan.update({ translationX: -42, translationY: 38, numberOfPointers: 1 });
+    pinch.start(); pinch.update({ scale: 1.75 });
+    rotate.start(); rotate.update({ rotation: -Math.PI / 2 });
+  });
+  await press(byLabel(root, 'Зберегти в моїх візерунках'));
+  assert.deepEqual(saved[0], {
+    kind: 'rings', x: -42, y: 38, zoom: 175, rotation: 270,
+    base: { colors: ['#bb66ff', '#69d6ff'], angle: 225 },
+    ink: { colors: ['#123456', '#ffffff'], angle: 40 },
+  });
+  assert.deepEqual(changes, []);
+  await press(byLabel(root, 'Застосувати'));
+  assert.deepEqual(changes.pop(), { pattern: saved[0], picture: null });
+  await press(byLabel(root, 'Скинути положення, масштаб і кут'));
+  assert.equal(slider('rotation').value, 0);
+  assert.equal(slider('zoom').value, 100);
+  assert.equal(saved[0].zoom, 175);
+  await switchTo(0, 'picture');
+  await press(byLabel(root, 'Віраж'));
+  assert.deepEqual(changes.pop(), { pattern: null, picture: 'loop' });
+  await switchTo(0, 'color');
+  await press(byLabel(root, tr('schedule.lesson_editor.colors.blue')));
+  assert.deepEqual(changes.pop(), { pattern: null, typeColor: 'color', color: 'blue' });
+  await switchTo(0, 'gradient');
+  await press(byLabel(root, tr('schedule.lesson_editor.gradient_number', { number: 1 })));
+  assert.deepEqual(changes.pop(), { pattern: null, typeColor: 'gradient', colorGradient: 'sky' });
+});
+
+test('a multi-stop assistant pattern keeps its other stops across edits and mode switches', async t => {
+  const { DEFAULT_PATTERN } = require('../src/config/classPatterns.js');
+  const ink = { colors: ['#fedcba', '#998877', '#edb321', '#345678'], angle: 92 };
+  const base = { colors: ['#123456', '#334455', '#778899'], angle: 46 };
+  const pattern = { ...DEFAULT_PATTERN, ink, base };
+  const changes = [];
+  const root = await render(t, 'screens/ColorScreen.jsx', {
+    split: true, currentSubject: { name: 'Music', pattern }, gradients: [],
+    onSelect: patch => changes.push(patch), onToggleSavedPattern: () => {},
+    onOpenColorPicker: (color, confirm) => confirm('#FA326B'),
+  }, [], {
+    '../../../../../components/ClassPicture': { __esModule: true, default: 'Picture', ClassPictureBackground: 'PictureBackground' },
+    '../../../../../context/ScheduleProvider': { useScheduleData: () => ({ lang: 'uk', global: {} }) },
+  });
+  const tab = (index, id) => act(async () => root.findAllByType('Tabs')[index].props.onTabPress(id));
+  await tab(1, 'colors');
+  await press(byLabel(root, 'Візерунок · колір 3'));
+  await tab(2, 'color');
+  await tab(2, 'gradient');
+  assert.ok(byLabel(root, 'Візерунок · колір 4'));
+  await press(byLabel(root, 'Тло'));
+  assert.ok(byLabel(root, 'Тло · колір 3'));
+  await press(byLabel(root, 'Застосувати'));
+  assert.deepEqual(changes[0].pattern, { ...pattern,
+    ink: { ...ink, colors: ['#fedcba', '#998877', '#fa326b', '#345678'] } });
 });

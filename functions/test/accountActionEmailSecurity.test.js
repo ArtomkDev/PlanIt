@@ -734,11 +734,14 @@ test('web-only billing authenticates the owner and refuses client identities, pr
 test('store checkout checks the current subscriber and shares a reservation across Apple, Google and Paddle', async () => {
   const price = 'pri_01hv8y5ehszzq0yv20ttx3166y';
   const billingEnv = { PLANIT_BILLING_ENABLED: 'true', PLANIT_APP_STORE_PRODUCT_IDS: 'premium.monthly',
+    PLANIT_APP_STORE_BILLING_ENABLED: 'true', PLANIT_REVENUECAT_IOS_PUBLIC_KEY: 'appl_publictestkey',
+    PLANIT_APP_STORE_SANDBOX_UIDS: defaultUser.uid,
     PLANIT_PLAY_STORE_PRODUCT_IDS: 'premium:monthly', PLANIT_WEB_BILLING_ENABLED: 'true', PLANIT_PADDLE_PRICE_IDS: price };
   let subscribed = false;
   const { invoke, limits } = loadHandlers({ billingEnv, tokenClaims: { email_verified: true },
     syncSubscription: async (db, ref, id, options) => {
       assert.deepEqual(options.nativeProducts.play_store, ['premium:monthly']);
+      assert.ok(options.appStoreSandboxUids.has(defaultUser.uid));
       assert.equal(id, limits.get('_internalAccounts/' + defaultUser.uid).billingId);
       return subscribed;
     } });
@@ -746,7 +749,12 @@ test('store checkout checks the current subscriber and shares a reservation acro
   const call = body => invoke('premiumAccess', { ...auth, body });
   const profile = await invoke('getAccountPublicId', { ...auth, body: {} });
   assert.equal(profile.body.storeProducts.app_store, 'premium.monthly');
+  assert.equal(profile.body.iosPublicKey, undefined);
+  assert.equal(profile.body.appStoreSandboxUids, undefined);
   const prepared = await call({ action: 'prepare' });
+  assert.equal(prepared.body.iosPublicKey, 'appl_publictestkey');
+  assert.equal(prepared.body.appStoreSandboxUids, undefined);
+  assert.equal((await call({ action: 'sync', appleTester: true })).status, 400);
   assert.equal(prepared.body.storeProducts.play_store, 'premium:monthly');
   const play = { action: 'checkoutNative', id: 'play_store' };
   const apple = { action: 'checkoutNative', id: 'app_store' };
@@ -768,7 +776,8 @@ test('store checkout checks the current subscriber and shares a reservation acro
 test('a disabled mobile store never creates a subscription or accepts another store as a fallback', async () => {
   const auth = { authorization: 'Bearer valid-token' };
   for (const enabled of [true, false]) {
-    const billingEnv = { PLANIT_APP_STORE_PRODUCT_IDS: 'monthly', PLANIT_BILLING_ENABLED: String(enabled) };
+    const billingEnv = { PLANIT_APP_STORE_PRODUCT_IDS: 'monthly', PLANIT_APP_STORE_BILLING_ENABLED: String(enabled),
+      PLANIT_REVENUECAT_IOS_PUBLIC_KEY: 'appl_publictestkey' };
     const { invoke } = loadHandlers({ billingEnv, tokenClaims: { email_verified: true } });
     const call = body => invoke('premiumAccess', { ...auth, body });
     await invoke('getAccountPublicId', { ...auth, body: {} });

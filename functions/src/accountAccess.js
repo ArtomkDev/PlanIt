@@ -1,4 +1,5 @@
 import { randomInt, randomUUID } from 'node:crypto';
+import { appendOwnerAudit } from './ownerAudit.js';
 
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 export const accountRef = (db, uid) => db.doc('_internalAccounts/' + uid);
@@ -25,6 +26,7 @@ const future = (value, now) => Number.isSafeInteger(value) && value > now ? valu
 
 export const premiumSandboxEnabled = () => process.env.GCLOUD_PROJECT === 'planitflow-dev'
   && process.env.PLANIT_PREMIUM_SANDBOX === 'true' && process.env.PLANIT_BILLING_ENABLED !== 'true'
+  && process.env.PLANIT_APP_STORE_BILLING_ENABLED !== 'true'
   && process.env.PLANIT_WEB_BILLING_ENABLED !== 'true';
 
 // Administration manages only the manual grant. Revoking it must not cancel a paid term.
@@ -91,7 +93,10 @@ export function getOrCreateAccountAccess(db, uid, generate = generatePublicId) {
         access.recheckSubscription = true;
       }
     }
-    if (existing?.freePlanId) access.freePlanId = existing.freePlanId;
+    if (existing?.freePlanId) {
+      access.freePlanId = existing.freePlanId;
+      access.freePlanResetAt = existing.freePlanResetAt ?? 0;
+    }
     if (future(existing?.webCheckoutUntil, now) && !future(rights?.subscriptionUntil, now)) {
       access.webCheckoutUntil = existing.webCheckoutUntil;
     }
@@ -164,7 +169,12 @@ export function retirePublicId(db, uid) {
       // Reserve the old code permanently without keeping a link to the deleted account.
       tx.set(index, { retired: true });
     }
-    if (owner.data()?.uid === uid) tx.delete(ownerRef(db));
+    if (owner.data()?.uid === uid) {
+      appendOwnerAudit(db, tx, {
+        source: 'system', action: 'retire', outcome: 'success', targetUid: uid, publicId: owner.data().publicId,
+      });
+      tx.delete(ownerRef(db));
+    }
     if (profile.exists) tx.delete(account);
   });
 }
@@ -195,7 +205,12 @@ export function manageRecognitionAccess(db, publicId, action) {
     || !['status', 'grant', 'revoke'].includes(action)) throw new Error('invalid_arguments');
   return db.runTransaction(async tx => {
     const account = await resolveAccount(db, tx, publicId);
-    if (action === 'status') return account.entitlements.unlimitedRecognition === true;
+    const previous = account.entitlements.unlimitedRecognition === true;
+    appendOwnerAudit(db, tx, {
+      source: 'cli', action, publicId, outcome: 'success',
+      ...(action !== 'status' && { before: { unlimited: previous }, after: { unlimited: action === 'grant' } }),
+    });
+    if (action === 'status') return previous;
     const unlimited = action === 'grant';
     setUnlimited(tx, account, unlimited);
     return unlimited;

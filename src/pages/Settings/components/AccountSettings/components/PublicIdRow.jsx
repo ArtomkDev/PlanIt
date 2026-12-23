@@ -30,7 +30,7 @@ export default function PublicIdRow({ lang, themeColors }) {
   const action = failed ? t('common.retry', lang) : copy('copy_id');
   return <>
     <SettingsRow icon={IdentificationCard} label={copy('public_id')} themeColors={themeColors}
-      valuePosition="below" value={publicId && <Text selectable>{publicId}</Text>}
+      valuePosition="below" value={publicId ? <Text selectable>{publicId}</Text> : failed ? null : '\u00a0'}
       desc={failed ? copy('id_failed') : feedback && <Text accessibilityLiveRegion="polite">
         {feedback === 'copied' ? t('common.copied', lang) : copy('copy_id_failed')}
       </Text>}

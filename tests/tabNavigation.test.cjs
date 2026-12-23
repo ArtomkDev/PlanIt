@@ -781,7 +781,7 @@ test('lesson navigation safely ignores removed schedules and missing lesson slot
   assert.equal(screen.selections.length, 0);
 });
 
-async function mountNavigator(t, platform = 'android', { placement = 'bottom', assistant = true } = {}) {
+async function mountNavigator(t, platform = 'android', { placement = 'bottom', assistant = true, focusBlur = false } = {}) {
   const choose = t.mock.fn(async () => null);
   const filename = path.resolve(__dirname, '../src/navigation/TabNavigator.jsx');
   const data = { global: { theme: ['dark', 'cyan'], navigationStyle: 'classic' }, lang: 'uk', isLoading: false };
@@ -847,9 +847,9 @@ async function mountNavigator(t, platform = 'android', { placement = 'bottom', a
     },
     '../context/ScheduleDateContext': { ScheduleDateProvider: ({ children }) => children },
     '../components/ui/MorphingLoader': 'Loader', './PlanItTabBar': 'Bar', './PlanItSidebar': 'Sidebar',
-    '../components/ui/NativeTabBarAccessory': { pendingTabAccessory: () => 'pending' },
     '../components/ui/MenuItem': { formatBadge },
     '../components/ui/Popover': 'Popover',
+    '../components/ui/FocusReveal': { __esModule: true, default: 'FocusReveal', supportsFocusBlur: () => focusBlur },
     '../hooks/useNavigationPlacement': { __esModule: true, default: () => environment.placement },
     '../hooks/useWindowClass': { __esModule: true, default: () => ({ supportsWideLayout: environment.placement !== 'bottom', windowClass: environment.windowClass }) },
     './navigationMetrics': loadNavigationMetrics(platform),
@@ -933,9 +933,23 @@ test('the iOS drawer keeps the glass header outside the fading and blurred list'
     const style = Object.assign({}, ...layer.props.style);
     assert.equal(style.opacity, undefined);
     assert.equal(style.filter, undefined);
+    assert.equal(style.transform, undefined, 'the inbox must reach the screen edges during the slide');
     const { listMotionStyle } = layer.findByType('Inbox').props;
     assert.equal(listMotionStyle.filter.length, progress === 1 ? 0 : 1);
   }
+});
+
+test('the iOS drawer blurs the whole inbox under one cover instead of filtering its list', async t => {
+  const { tabs, update } = await mountNavigator(t, 'ios', { focusBlur: true });
+  const drawer = tabs.root.findByType('Drawer').props.value;
+  assert.equal(tabs.root.findAllByType('FocusReveal').length, 0);
+  await act(async () => drawer.openNotifications());
+  drawer.drawerProgress.value = 0.5;
+  await update({});
+  const cover = tabs.root.findByType('FocusReveal');
+  assert.equal(cover.props.blurs, true);
+  assert.equal(cover.props.progress, drawer.drawerProgress);
+  assert.deepEqual(tabs.root.findByType('Inbox').props.listMotionStyle.filter, []);
 });
 
 test('focusing Settings closes the notification drawer and its sidebar popover', async t => {
@@ -1041,13 +1055,19 @@ test('native iOS keeps the detached create button with AI and routes each action
   };
   assert.deepEqual(await press('ScheduleTab'), [['ScheduleTab', 'number']]);
   assert.deepEqual(await press('TasksTab'), [['TasksTab', 'number']]);
+  assert.deepEqual(await press('AssistantTab'), [['AssistantTab', 'number']]);
   assert.equal(choose.mock.callCount(), 0);
   assert.deepEqual(await press('SettingsTab'), [], 'cancelling the choice cannot open an editor');
   choose.mock.mockImplementation(async ({ options }) => options[1].value);
-  assert.deepEqual(await press('AssistantTab'), [['TasksTab', 'number']]);
+  assert.deepEqual(await press('SettingsTab'), [['TasksTab', 'number']]);
+  choose.mock.mockImplementation(async ({ options }) => {
+    assert.deepEqual(options[2], { label: 'task_assistant.new_ai_chat', value: 'AssistantTab' });
+    return options[2].value;
+  });
+  assert.deepEqual(await press('SettingsTab'), [['AssistantTab', 'number']]);
   await update({ accentPreview: 'red' });
   assert.deepEqual(await press('SettingsTab'), []);
-  assert.equal(choose.mock.callCount(), 2);
+  assert.equal(choose.mock.callCount(), 3);
 });
 
 test('custom bars offer the same creation flow, including the active screen’s accessible label', async t => {
@@ -1060,14 +1080,25 @@ test('custom bars offer the same creation flow, including the active screen’s 
   };
   assert.equal(bar(0).createLabel, 'schedule.lesson_editor.new_lesson');
   assert.equal(bar(1).createLabel, 'tasks.add_task');
-  assert.equal(bar(2).createLabel, 'common.add');
+  assert.equal(bar(2).createLabel, 'task_assistant.new_chat');
   await bar(0).onCreate();
   await bar(1).onCreate();
+  await bar(2).onCreate();
   assert.equal(choose.mock.callCount(), 0);
   choose.mock.mockImplementation(async ({ options }) => options[0].value);
   await bar(3).onCreate();
   assert.deepEqual(navigate.mock.calls.map(({ arguments: [name, params] }) => [name, typeof params.createRequest]),
-    [['ScheduleTab', 'number'], ['TasksTab', 'number'], ['ScheduleTab', 'number']]);
+    [['ScheduleTab', 'number'], ['TasksTab', 'number'], ['AssistantTab', 'number'], ['ScheduleTab', 'number']]);
+  const params = { fromTasks: true, scheduleId: 'studio' };
+  routes[3] = { ...routes[3], state: { index: 1, routes: [{ name: 'Premium' }, { name: 'TaskAssistant', params }] } };
+  assert.equal(bar(3).createLabel, 'task_assistant.new_chat');
+  await bar(3).onCreate();
+  const [tab, action] = navigate.mock.calls.at(-1).arguments;
+  assert.equal(tab, 'SettingsTab');
+  assert.equal(action.screen, 'TaskAssistant');
+  assert.equal(typeof action.params.createRequest, 'number');
+  assert.deepEqual(action.params, { ...params, createRequest: action.params.createRequest });
+  assert.equal(choose.mock.callCount(), 1);
   await update({ accentPreview: 'red' });
   assert.equal(bar(3).onCreate, undefined);
 });
@@ -1079,7 +1110,7 @@ test('native AI lets iOS select the tab once and keeps the schedule chosen on en
   assert.deepEqual(ai().options.tabBarIcon({ focused: true }), { type: 'sfSymbol', name: 'sparkles' });
   assert.equal(ai().options.tabBarBadge, '99+');
   assert.equal(ai().options.tabBarSelectionEnabled, true);
-  assert.equal(ai().options.bottomAccessory(), 'pending', 'the glass is reserved before the lazy AI screen mounts');
+  assert.equal(ai().options.bottomAccessory, undefined, 'UIKit would fade the accessory in on a tab switch');
   assert.equal(tabs.root.findByProps({ name: 'SettingsTab' }).props.options.bottomAccessory, undefined);
   const route = { name: 'AssistantTab', params: { scheduleId: 'widget' } };
   const navigation = { isFocused: () => false, navigate: t.mock.fn() };
@@ -1094,6 +1125,14 @@ test('native AI lets iOS select the tab once and keeps the schedule chosen on en
   navigation.isFocused = () => true;
   await press();
   assert.equal(entry().scheduleId, 'studio', 'a repeated tap keeps the open chat');
+  const createChat = t.mock.fn();
+  await tabs.root.findByProps({ name: 'CreateTab' }).props.listeners({ navigation: {
+    getState: () => ({ index: 0, routes: [route] }), navigate: createChat,
+  } }).tabPress();
+  const [target, params] = createChat.mock.calls[0].arguments;
+  assert.equal(target, 'AssistantTab');
+  assert.equal(params.scheduleId, 'studio');
+  assert.equal(typeof params.createRequest, 'number');
   assert.equal(entry({ ...route, params: { scheduleId: 'office' } }), null, 'a new link overrides the tap while AI is open');
 
   await act(async () => listeners().blur());
@@ -1153,10 +1192,14 @@ test('holding the native glass AI tab targets the open chat and never a stale wi
 });
 
 test('without AI the native bar retains three destinations and the create action', async t => {
-  const { tabs, update } = await mountNavigator(t, 'ios', { assistant: false });
+  const { tabs, update, choose } = await mountNavigator(t, 'ios', { assistant: false });
   await update({ navigationStyle: 'liquidGlass' });
   assert.deepEqual(tabs.root.findAllByType('NativeTab').map(node => node.props.name),
     ['ScheduleTab', 'TasksTab', 'SettingsTab', 'CreateTab']);
+  await tabs.root.findByProps({ name: 'CreateTab' }).props.listeners({ navigation: {
+    getState: () => ({ index: 0, routes: [{ name: 'SettingsTab' }] }),
+  } }).tabPress();
+  assert.deepEqual(choose.mock.calls[0].arguments[0].options.map(option => option.value), ['ScheduleTab', 'TasksTab']);
 });
 
 test('native iOS prepares pending tasks in the background only once saved filters are ready', async t => {

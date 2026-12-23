@@ -21,8 +21,12 @@ export function buildLivePlan(schedules, { lang = "en", is24Hour, now = new Date
   from.setDate(from.getDate() - 1);
   const gradients = new Map();
 
+  const lessonUrl = (schedule, { startAt, lessonIndex }, kind) => createWidgetLessonUrl({
+    targetDateStr: startAt.toISOString(), lessonIndex, ...(kind && { kind }),
+  }, schedule.id);
+
   const card = (schedule, occurrence, kind) => {
-    const { startAt, endAt, lessonIndex, lessonData, subjectId, subject, timeInfo } = occurrence;
+    const { startAt, endAt, lessonData, subjectId, subject, timeInfo } = occurrence;
     const { color, gradient } = getWidgetLessonPaint(schedule, lessonData, subjectId, subject);
     if (gradient && !gradients.has(gradient)) {
       const display = getWidgetGradient(gradient);
@@ -46,14 +50,21 @@ export function buildLivePlan(schedules, { lang = "en", is24Hour, now = new Date
       detail: [clock.range(timeInfo.start, timeInfo.end, "–"), location, name].filter(Boolean).join(" · ").slice(0, 120),
       color,
       gradient: gradients.get(gradient),
-      url: createWidgetLessonUrl({ targetDateStr: startAt.toISOString(), lessonIndex, ...(kind && { kind }) }, schedule.id),
+      url: lessonUrl(schedule, occurrence, kind),
     };
   };
 
   const lessons = schedules.flatMap(schedule => buildLessonOccurrences(schedule, {
     from, includePast: true, horizonDays: LOCAL_NOTIFICATION_HORIZON_DAYS + 1,
   }).filter(({ startAt, endAt }) => endAt && endAt > startAt).map(occurrence => ({ schedule, occurrence })))
-    .sort((a, b) => a.occurrence.startAt - b.occurrence.startAt || a.occurrence.endAt - b.occurrence.endAt);
+    .sort((a, b) => {
+      const order = a.occurrence.startAt - b.occurrence.startAt || a.occurrence.endAt - b.occurrence.endAt;
+      if (order) return order;
+      // The same class must own the preceding break regardless of device or Firestore order.
+      const left = lessonUrl(a.schedule, a.occurrence);
+      const right = lessonUrl(b.schedule, b.occurrence);
+      return left < right ? -1 : left > right ? 1 : 0;
+    });
 
   const classes = [];
   let latest = null;

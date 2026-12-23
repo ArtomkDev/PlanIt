@@ -26,8 +26,8 @@ export default function GlassHeaderLayout({ enabled, backdrop, children, ...prop
   const origin = useRef(null);
   const controls = useRef(new Map());
   const [holes, setHoles] = useState([]);
-  // Layout frames leave transforms out. The notification drawer scales the whole app, and a measure taken
-  // then would keep shrunken holes after the app scales back.
+  // Layout frames leave transforms out. A measure taken while an ancestor is scaled would otherwise
+  // keep the wrong hole sizes after it settles.
   const measure = useCallback(() => {
     const header = origin.current;
     const headerHeight = header?.offsetHeight;

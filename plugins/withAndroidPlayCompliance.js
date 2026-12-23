@@ -16,6 +16,12 @@ const DEPENDENCY_BLOCK_START = '// @generated begin planit-play-compliance';
 const DEPENDENCY_BLOCK_END = '// @generated end planit-play-compliance';
 
 const RELEASE_DEPENDENCY_RULES = `${DEPENDENCY_BLOCK_START}
+// React Native skips Metro minification with Hermes. Expo's final arguments
+// enable identifier mangling before compiling the embedded release bundle.
+pluginManager.withPlugin("com.facebook.react") {
+    project.extensions.getByName("react").extraPackagerArgs.addAll(["--minify", "true"])
+}
+
 // expo-dev-client is useful in debug builds, but its QR scanner is not part of
 // the production app. Excluding the scanner only from release keeps ML Kit's
 // portrait-only delegate activity and unused scanner code out of the Play AAB.

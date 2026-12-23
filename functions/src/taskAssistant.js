@@ -9,6 +9,7 @@ import { DEFAULT_DAILY_MICROS, recognitionUsage } from './scheduleRecognition/us
 import { assistantAccountKey, assistantLimits, recordAssistantUsage } from './premiumMetrics.js';
 import { MAX_ATTACHMENT_SIZE_BYTES } from './attachmentLimits.cjs';
 import contract from './taskAssistantContract.cjs';
+import patterns from './classPatternContract.cjs';
 
 const DAY = 86_400_000;
 const RESERVE_MICROS = 2000;
@@ -29,6 +30,9 @@ const command = z.strictObject({
   appLanguage: z.enum(['uk', 'en']).optional(),
   details: z.literal(true).optional(),
   classes: z.literal(true).optional(),
+  characterPictures: z.literal(true).optional(),
+  pictureCatalog: z.literal(contract.PICTURE_CATALOG_VERSION).optional(),
+  patterns: z.literal(true).optional(),
   text: z.string().trim().min(1).max(contract.MAX_COMMAND_LENGTH).optional(),
   // A message may hold only files.
   messages: z.array(z.string().trim().max(contract.MAX_COMMAND_LENGTH)).min(1).max(contract.MAX_TASKS).optional(),
@@ -72,20 +76,37 @@ const scope = z.enum(contract.CLASS_SCOPES);
 const className = z.string().min(1).max(contract.MAX_SUBJECT_LENGTH);
 const percent = z.number().int().min(0).max(100);
 const styleMix = z.strictObject({ color: percent, gradient: percent, picture: percent, icons: percent });
-const classStyle = z.strictObject({
-  subject: className, icon: z.enum(recognition.icons), tone: z.enum(recognition.tones),
-  picture: z.enum(Object.keys(contract.CLASS_PICTURE_HINTS)).nullable(),
+const patternRequest = z.strictObject({
+  ...Object.fromEntries(Object.entries(patterns.patternOptions).map(([key, values]) => [key, z.enum(values).nullable()])),
+  ...Object.fromEntries(Object.entries(patterns.PATTERN_LIMITS).map(([key, [min, max]]) =>
+    [key, z.number().int().min(min).max(max).nullable()])),
 });
+// Older apps reject the entire style draft if even one picture id is unknown.
+function pictureCatalog(version, hints) {
+  return {
+    version,
+    list: Object.entries(hints).map(([id, hint]) => id + ': ' + hint).join('\n'),
+    style: z.strictObject({
+      subject: className, icon: z.enum(recognition.icons), tone: z.enum(recognition.tones),
+      picture: z.enum(Object.keys(hints)).nullable(),
+    }),
+  };
+}
+const legacyPictures = pictureCatalog(1, contract.LEGACY_PICTURE_HINTS);
+const characterPictures = pictureCatalog(2, contract.CHARACTER_PICTURE_HINTS);
+const allPictures = pictureCatalog(contract.PICTURE_CATALOG_VERSION, contract.CLASS_PICTURE_HINTS);
 const refs = z.array(z.enum(FILE_REFS)).max(contract.MAX_ASSISTANT_FILES);
 const summary = z.strictObject({ ref: z.enum(FILE_REFS), summary: z.string().min(1).max(contract.MAX_FILE_SUMMARY) });
 // Clients that send their class names also review renames and appearance changes; files add where each belongs.
-const chatFormat = (fields, subjects, files) => outputFormat(z.union([
+const chatFormat = (fields, pictures, files, allowPatterns) => outputFormat(z.union([
   detailed.extend({ ...fields, ...(files && { files: refs }) }), classChange.extend({ ...fields, scope }),
   classChange.extend({ ...fields, scope, operation: z.literal('moveClass'), fromDate: z.iso.date().nullable() }),
-  ...(subjects ? [
+  ...(pictures ? [
     item.extend({ ...fields, operation: z.literal('renameClass'), target: className, text: className }),
-    z.strictObject({ ...fields, operation: z.literal('styleClasses'), mix: styleMix,
-      styles: z.array(classStyle).min(1).max(contract.MAX_SUBJECTS) }),
+    z.strictObject({ ...fields, operation: z.literal('styleClasses'),
+      mix: allowPatterns ? styleMix.extend({ pattern: percent }) : styleMix,
+      styles: z.array(allowPatterns ? pictures.style.extend({ pattern: patternRequest.nullable() }) : pictures.style)
+        .min(1).max(contract.MAX_SUBJECTS) }),
   ] : []),
   ...(files ? [
     item.extend({ ...fields, operation: z.literal('attachToClass'), text: className, files: refs.min(1) }),
@@ -94,9 +115,9 @@ const chatFormat = (fields, subjects, files) => outputFormat(z.union([
 ]), files && { files: z.array(summary).max(contract.MAX_ASSISTANT_FILES) });
 const localized = { source, subjectName: subject, subjectMention: subject };
 const chatOutputs = new Map();
-const chatOutput = (language, subjects, files) => {
-  const key = [language, subjects, files].join();
-  if (!chatOutputs.has(key)) chatOutputs.set(key, chatFormat(language ? localized : { source }, subjects, files));
+const chatOutput = (language, pictures, files, allowPatterns) => {
+  const key = [language, pictures?.version, files, allowPatterns].join();
+  if (!chatOutputs.has(key)) chatOutputs.set(key, chatFormat(language ? localized : { source }, pictures, files, allowPatterns));
   return chatOutputs.get(key);
 };
 
@@ -135,7 +156,9 @@ async function reserve(db, { uid, token, ip, salt, body, demo }) {
     const premium = Boolean(activePremiumUntil(access, now));
     const tier = premium ? 'premium' : 'free';
     const record = accountData.data();
-    const { used, resetAt } = current(record?.[tier], now);
+    // The old Free counter lasted seven days. Start a daily window on the first new success.
+    const allowance = (counter, time) => current(premium || counter?.daily ? counter : null, time);
+    const { used, resetAt } = allowance(record?.[tier], now);
     const limits = assistantLimits(config);
     const limit = limits[tier];
     const quota = { used: Math.min(used, limit), resetAt, limit, ...(config.limits && { limits }) };
@@ -173,20 +196,25 @@ async function reserve(db, { uid, token, ip, salt, body, demo }) {
     if (!previous.exists) tx.set(receipt, {
       expiresAt, adult: body.adult, consent: body.consent, ...(demo && { demo: true }), ...(digest && { digest }),
     });
-    tx.set(account, { ...record, lock: receipt.id, lockedUntil: now + 70_000, expiresAt: Timestamp.fromMillis(now + 8 * DAY) });
+    tx.set(account, { ...record, lock: attestation.id, lockedUntil: now + 70_000, expiresAt: Timestamp.fromMillis(now + 8 * DAY) });
 
     // A crashed request loses its lock automatically. Only completed drafts spend the user's allowance.
     const finish = (success, usage, taskCount) => db.runTransaction(async final => {
       const [latest, costs] = await Promise.all([final.get(account), final.get(budget)]);
-      if (latest.data()?.lock !== receipt.id) throw new AssistantError('unavailable', 503);
-      const next = success && !recovered ? { used: used + 1, resetAt: resetAt ?? now + (premium ? DAY : 7 * DAY) } : {};
-      final.update(account, { lock: null, lockedUntil: 0, ...(success && !recovered && { [tier]: next }) });
+      const state = latest.data();
+      if (state?.lock !== attestation.id) throw new AssistantError('unavailable', 503);
+      const completedAt = Date.now();
+      const window = allowance(state[tier], completedAt);
+      const next = success && !recovered
+        ? { used: window.used + 1, resetAt: window.resetAt ?? completedAt + DAY }
+        : { used: Math.min(window.used, limit), resetAt: window.resetAt };
+      final.update(account, { lock: null, lockedUntil: 0, ...(success && !recovered && { [tier]: { ...next, daily: true } }) });
       if (usage && costs.data()?.resetAt === nextBudget.resetAt) {
         final.update(budget, { estimatedMicros: costs.data().estimatedMicros - reserved + usage.estimatedMicros });
       }
       if (!recovered) final.update(receipt, { success, usage, taskCount, tier });
       else if (success) final.update(receipt, { recovered: true });
-      recordAssistantUsage(final, collection, { now, demo, success, usage, tier, taskCount });
+      recordAssistantUsage(final, collection, { now: completedAt, demo, success, usage, tier, taskCount });
       return { ...quota, ...next };
     });
     const warning = [0.9, 0.8].find(ratio =>
@@ -226,11 +254,14 @@ For each class command set scope to once when it affects only a particular date 
 next Friday, on 24 May, only this week, once) and to regular when it should repeat (every week, always,
 from now on, permanently). If unsure, use once.`;
 
-const pictureList = Object.entries(contract.CLASS_PICTURE_HINTS).map(([id, hint]) => id + ': ' + hint).join('\n');
 
 // A single-choice reply takes precedence over the model's interpretation of the original request.
-function stylePreference(message, mix) {
-  const answer = message?.split('\n').at(-1).trim().replace(/[.!]+$/, '');
+function stylePreference(message, mix, allowPatterns) {
+  const answer = message.split('\n').at(-1).trim().replace(/[.!]+$/, '');
+  if (allowPatterns && patterns.isPatternCommand(message) && patterns.patternPalette(message)?.patternOnly) {
+    return { color: 0, gradient: 0, picture: 0, pattern: 100, icons: mix.icons };
+  }
+  if (allowPatterns && patterns.patternsOnly(answer)) return { color: 0, gradient: 0, picture: 0, pattern: 100, icons: 0 };
   if (/^(?:тільки кольори|(?:only colors?|colors? only))$/iu.test(answer)) return { color: 100, gradient: 0, picture: 0, icons: 0 };
   if (/^(?:тільки градієнти|only gradients?|gradients? only)$/iu.test(answer)) return { color: 0, gradient: 100, picture: 0, icons: 0 };
   if (/^(?:тільки малюнки|only pictures?|pictures? only)$/iu.test(answer)) return { color: 0, gradient: 0, picture: 100, icons: 0 };
@@ -259,7 +290,36 @@ Use distinct tones for adjacent subjects, favor red for mathematics, respect exp
 List the best picture matches first when pictures are requested. Give each a fitting picture candidate,
 varying them before repeating. Otherwise set picture to null.
 Return nothing for styling when subjects is empty. Pictures:
-` + pictureList;
+`;
+
+const patternInstructions = ` This client also supports pattern (візерунки, узори, орнаменти) as an exclusive
+background in styleClasses. Use color + gradient + picture + pattern <= 100 and keep icons independent.
+Background percentages refer to classes, not zoom. A gradient or color within a pattern is NOT a separate
+background. If only patterns are requested, set pattern=100 and other shares=0. Do not add icons unless asked.
+Use ALL lines of each message together: the last line can specify classes, refine or correct the design, or
+ask you to choose for each subject. Match inflections and abbreviations to the supplied names. Apply only to
+the named subset, respect exclusions, never expand a missing or ambiguous subject to all classes. Use all
+subjects when no subset was requested. Never treat a math exercise about squares as a styling command.
+List pattern candidates first, then pictures. Give each pattern class an object even if all fields are null.
+Return pattern=null for other backgrounds. For patterns
+give the most specific subject icon even if icons are unchanged. Use null for unspecified pattern fields:
+the editor has a curated composition per subject. Prefer distinct, relevant motifs across the whole set.
+When one motif is requested for several classes, keep it and leave unspecified placement fields null
+so the editor can vary the composition per class. Pick a kind for distinctive topics (e.g. astronomy stars,
+botany sprigs, chemistry honeycomb, signals waves, architecture arches, databases weave). A user's shape,
+palette and layout ALWAYS override defaults. Use checks for square/checkerboard, rings for circles, dots
+for polka dots. Keep checks upright unless asked to rotate. Palette means overall color family, accent
+is the requested ink color over that background. Preserve BOTH colors when the user names a pair.
+For "червоно чорні кольори" use palette black and accent red for every requested subject, varying only
+the motif and placement. For three or more shared colors, select a relevant anchor from the user's
+list per subject. The client distributes the full palette and can render gradients on BOTH base and ink.
+Keep pattern=100 when the requested gradients are layers of the pattern. For separate per-class
+color lists, keep each selection with its subject. Explicit roles override this order. Use orange for помаранчевий. Match each
+named class to its own wishes; e.g. "помаранчеві квадрати для алгебри, сині хвилі для музики" means
+checks/orange only for algebra and waves/blue only for music. Use mode soft for pastel, fill solid for
+flat colors or gradient for blends. Zoom in percent (small ~75, large ~185), rotation clockwise in degrees
+(normalize to 0..359); x and y in percent of card height, negative left/up, positive right/down. Use null
+for positioning unless requested. Keep the palette cohesive, respect negations and avoid random rotation.`;
 
 const fileInstructions = ` files describes photos, documents, videos, audio and archives the user attached:
 ref, the zero-based message index it came with, kind, name, size in bytes and, when known, pages, duration in seconds,
@@ -321,16 +381,19 @@ async function extractTasks(body, apiKey, request, recordUsage) {
     .filter(Boolean).join('\n'));
   recordUsage(null);
   const subjects = body.subjects?.filter(name => !contract.containsContact(name) && !recognition.blockedInstruction.test(name));
-  const chat = chatOutput(Boolean(body.appLanguage), Boolean(subjects), Boolean(files));
+  const pictures = subjects && (body.pictureCatalog ? allPictures
+    : body.characterPictures ? characterPictures : legacyPictures);
+  const allowPatterns = Boolean(body.patterns && subjects?.length);
+  const chat = chatOutput(Boolean(body.appLanguage), pictures, Boolean(files), allowPatterns);
   const { draft, schema } = body.messages ? chat : body.classes ? combinedOutput : body.details ? detailedOutput : basicOutput;
   const language = body.messages && body.appLanguage ? languageInstructions : ' Write in the original language.';
   const response = await post('responses', {
     model: 'gpt-6-luna', store: false, tools: [],
     instructions: instructions + (body.details || body.classes || body.messages ? details : '')
-      + (body.messages ? classInstructions + chatInstructions + (subjects ? subjectInstructions : '')
-        + (files ? fileInstructions : '')
+      + (body.messages ? classInstructions + chatInstructions + (pictures ? subjectInstructions + pictures.list : '')
+        + (allowPatterns ? patternInstructions : '') + (files ? fileInstructions : '')
         : body.classes ? classInstructions + ' Exclude moves between different dates.' : '') + language,
-    reasoning: { effort: 'low' }, max_output_tokens: (subjects?.length ? 2400 : 1200) + (files ? 800 : 0),
+    reasoning: { effort: 'low' }, max_output_tokens: (subjects?.length ? 2400 : 1200) + (allowPatterns ? 70 * subjects.length : 0) + (files ? 800 : 0),
     text: { format: { type: 'json_schema', name: 'task_drafts', strict: true, schema } },
     input: JSON.stringify({ today: body.today, appLanguage: body.appLanguage, text: body.text, messages: body.messages, subjects, files }),
   });
@@ -355,11 +418,21 @@ async function extractTasks(body, apiKey, request, recordUsage) {
   await moderate([...labels, ...(summaries ?? []).map(item => item.summary)].join('\n') || '-');
   if (!body.messages) return { tasks };
   for (const task of tasks.filter(task => task.operation === 'styleClasses')) {
-    task.mix = stylePreference(body.messages[task.source], task.mix);
+    const message = body.messages[task.source];
+    if (!message) throw new AssistantError('incomplete', 422);
+    task.mix = stylePreference(message, task.mix, allowPatterns);
     const seen = new Set();
     task.styles = task.styles.filter(style => subjects.includes(style.subject) && !seen.has(style.subject)
       && seen.add(style.subject));
     if (!task.styles.length || !contract.validStyleMix(task.mix)) throw new AssistantError('rejected', 422);
+    if (task.mix.pattern) {
+      // Mixed styles are allocated in order. Keep a requested pattern with its subject.
+      if (task.mix.pattern < 100) task.styles.sort((a, b) => Number(!!b.pattern) - Number(!!a.pattern));
+      if (task.mix.pattern === 100 && !/[;:]/u.test(message)) {
+        const wishes = patterns.patternWishes(message);
+        for (const style of task.styles) style.pattern = { ...style.pattern, ...wishes };
+      }
+    }
     // PlanIt 0.3.1 validates every item as a dated task before checking its operation.
     task.text = task.styles[0].subject;
     task.date = null;

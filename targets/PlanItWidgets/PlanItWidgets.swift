@@ -53,21 +53,35 @@ private struct AgendaView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .subheadline) private var twoLineStripeHeight: CGFloat = 38
     let entry: ScheduleEntry
+    private let rows: [ScheduledClass]
+
+    init(entry: ScheduleEntry) {
+        self.entry = entry
+        rows = entry.agenda?.rows(breakTitle: entry.text("schedule.day_schedule.break"),
+                                  freeTimeTitle: entry.text("schedule.day_schedule.free_time")) ?? []
+    }
 
     private var small: Bool { family == .systemSmall }
     private var large: Bool { family == .systemLarge }
+    private var countdownClass: ScheduledClass? {
+        guard small || entry.agenda?.phase == .upcoming else { return nil }
+        return entry.agenda?.nextClass(after: entry.date)
+    }
+    private var firstRow: ScheduledClass? { countdownClass ?? rows.first }
+    private var live: Bool { entry.agenda?.phase == .current || rows.first?.isBreak == true }
     private var showsDayBar: Bool { large && entry.navigationID != nil }
     private var displayedDay: Date? { showsDayBar ? entry.agenda?.day : nil }
+    private var dayBarHeight: CGFloat { showsDayBar ? 46 : 0 }
 
     private var usesLessonColor: Bool { renderingMode == .fullColor && showsBackground }
 
     private var currentFill: LessonFill? {
-        guard usesLessonColor, entry.agenda?.phase == .current, let first = entry.classes.first else { return nil }
+        guard usesLessonColor, live, let first = firstRow else { return nil }
         return LessonFill(first)
     }
 
     private func accent(_ item: ScheduledClass, ink: Color) -> Color {
-        guard usesLessonColor, entry.agenda?.phase != .current else { return ink }
+        guard usesLessonColor, !live else { return ink }
         return item.accent(in: scheme)
     }
 
@@ -81,11 +95,15 @@ private struct AgendaView: View {
     }
 
     private func focusHeight(_ height: CGFloat) -> CGFloat {
-        if small || entry.classes.count < 2 { return height }
-        if !large { return height * 0.61 }
-        let rows = min(entry.classes.count - 1, 4)
+        if small || rows.count < 2 { return height }
+        if !large { return height * (showsCompactPair ? 0.56 : 0.61) }
+        let count = min(rows.count - 1, 4)
         let minimum: CGFloat = typeSize >= .xxLarge ? 178 : 156
-        return min(height * 0.54, max(minimum, height - CGFloat(rows) * 68))
+        return min(height * 0.54, max(minimum, height - CGFloat(count) * 68))
+    }
+
+    private var showsCompactPair: Bool {
+        !small && !large && rows.count >= 3 && (rows[0].isBreak || rows[1].isBreak) && typeSize < .xxLarge
     }
 
     private func background(_ fill: LessonFill?) -> some View {
@@ -104,24 +122,32 @@ private struct AgendaView: View {
         GeometryReader { proxy in
             let ink = fill?.foreground ?? .primary
             VStack(spacing: 0) {
-                if showsDayBar {
+                if let day = displayedDay {
                     dayBar(ink: ink, labelWidth: proxy.size.width * 0.36)
                         .padding(.horizontal, 16)
                         .padding(.top, 9)
-                        .padding(.bottom, 3)
+                        .frame(height: dayBarHeight, alignment: .top)
+                    // Replace the whole day so WidgetKit never moves a row between two different layouts.
+                    agendaContent(size: proxy.size, ink: ink)
+                        .frame(height: max(0, proxy.size.height - dayBarHeight))
+                        .clipped()
+                        .id(day)
+                        .transition(.identity)
+                        .contentTransition(.identity)
+                } else {
+                    agendaContent(size: proxy.size, ink: ink)
                 }
-                agendaContent(size: proxy.size, ink: ink)
             }
             .animation(nil, value: displayedDay)
         }
         .environment(\.locale, entry.locale)
         .privacySensitive()
-        .widgetURL(entry.classes.first?.url ?? URL(string: "planit://"))
+        .widgetURL(firstRow?.url ?? URL(string: "planit://"))
     }
 
     @ViewBuilder
     private func agendaContent(size: CGSize, ink: Color) -> some View {
-        if let first = entry.classes.first {
+        if let first = firstRow {
             let focus = focusHeight(size.height)
             VStack(spacing: 0) {
                 if small {
@@ -129,7 +155,7 @@ private struct AgendaView: View {
                         .padding(size.width < 155 ? 12 : 15)
                 } else {
                     featured(first, ink: ink, height: focus)
-                    if entry.classes.count > 1 {
+                    if rows.count > 1 {
                         following(height: size.height - focus)
                     }
                 }
@@ -199,28 +225,23 @@ private struct AgendaView: View {
     private func scheduleName(ink: Color) -> some View {
         Text(entry.name)
             .font(.caption)
-            .foregroundStyle(entry.agenda?.phase == .current ? ink : Color.secondary)
+            .foregroundStyle(live ? ink : Color.secondary)
             .lineLimit(1).truncationMode(.tail)
     }
 
     @ViewBuilder
     private func status(_ item: ScheduledClass) -> some View {
-        if let interval = entry.agenda?.progressInterval {
+        if let next = countdownClass {
             HStack(spacing: 4) {
-                Text(entry.heading)
+                Text(entry.agenda?.phase == .upcoming ? entry.heading : entry.text("widget.starts_in"))
+                Text(timerInterval: entry.date...next.start, countsDown: true)
+                    .monospacedDigit().frame(width: next.start.timeIntervalSince(entry.date) >= 3600 ? 68 : 48, alignment: .leading)
+            }
+        } else if let interval = entry.agenda?.progressInterval {
+            HStack(spacing: 4) {
+                Text(item.isBreak ? entry.text("widget.time_left") : entry.heading)
                 Text(timerInterval: interval, countsDown: true)
                     .monospacedDigit().frame(width: small ? 60 : 68, alignment: .leading)
-            }
-        } else if entry.agenda?.phase == .upcoming {
-            if #available(iOS 18.0, *) {
-                Text(.currentDate, format: .reference(to: item.start))
-            } else if entry.date >= item.countdownStart {
-                HStack(spacing: 4) {
-                    Text(entry.heading)
-                    Text(item.start, style: .relative)
-                }
-            } else {
-                Text(entry.heading)
             }
         } else {
             Text(entry.heading)
@@ -249,9 +270,9 @@ private struct AgendaView: View {
             Spacer(minLength: 0)
             if !small, let nextDay = entry.nextDayLabel, entry.navigationID == nil {
                 Text(nextDay).foregroundStyle(.secondary).layoutPriority(2)
-            } else if large, let summary = entry.summary {
+            } else if large, !item.isBreak, let summary = entry.summary {
                 Text(summary).font(.caption.weight(.medium)).monospacedDigit()
-                    .foregroundStyle(entry.agenda?.phase == .current ? ink : Color.secondary)
+                    .foregroundStyle(live ? ink : Color.secondary)
                     .layoutPriority(2)
             } else if entry.navigationID == nil && !small {
                 scheduleName(ink: ink)
@@ -270,61 +291,78 @@ private struct AgendaView: View {
 
     private func compact(_ item: ScheduledClass, ink: Color) -> some View {
         let lesson = item.lesson
-        let live = entry.agenda?.phase == .current
         return VStack(alignment: .leading, spacing: 3) {
             header(item, ink: ink)
+                .layoutPriority(2)
             if let next = entry.nextDayLabel {
                 Text(next).font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
-            progress(item, ink: ink)
+            if countdownClass == nil || rows.first?.isBreak == true {
+                progress(item, ink: ink)
+            }
             Spacer(minLength: 0)
             Text(lesson.subject)
                 .font(.headline).tracking(-0.3)
                 .lineLimit(3).minimumScaleFactor(0.76)
                 .padding(.leading, live ? 0 : 11)
                 .overlay(alignment: .leading) { if !live { stripe(item) } }
+                .layoutPriority(2)
             Spacer(minLength: 0)
-            Text(item.timeRange).font(.subheadline.weight(.semibold)).monospacedDigit()
-                .lineLimit(1).minimumScaleFactor(0.75)
-            location(lesson, color: live ? ink : .secondary)
+            ViewThatFits(in: .horizontal) {
+                Text(item.timeRange)
+                Text(item.startLabel)
+            }
+            .font(.subheadline.weight(.semibold)).monospacedDigit()
+            .lineLimit(1).minimumScaleFactor(0.75)
+            .layoutPriority(1)
+            ViewThatFits(in: .vertical) {
+                if let pause = rows.first, pause.isBreak {
+                    Label(pause.lesson.subject, systemImage: "cup.and.saucer.fill")
+                        .font(.caption).lineLimit(1).minimumScaleFactor(0.8)
+                } else {
+                    location(lesson, color: live ? ink : .secondary)
+                }
+                Color.clear.frame(height: 0)
+            }
         }
         .foregroundStyle(ink)
         .accessibilityElement(children: .combine)
     }
 
     private func featured(_ item: ScheduledClass, ink: Color, height: CGFloat) -> some View {
-        let live = entry.agenda?.phase == .current
         let title: Font = height > 205 ? .title2 : (large ? .title3 : .headline)
-        return VStack(alignment: .leading, spacing: 3) {
+        return VStack(alignment: .leading, spacing: showsCompactPair ? 1 : 3) {
             header(item, ink: ink)
             Spacer(minLength: 0)
-            classRow(item, font: title.weight(.semibold), live: live, ink: ink)
+            adaptiveRow(item, font: title.weight(.semibold), live: live, ink: ink)
                 .accessibilityElement(children: .combine)
             Spacer(minLength: 0)
             progress(item, ink: ink)
         }
         .foregroundStyle(ink)
         .padding(.horizontal, 16)
-        .padding(.top, showsDayBar ? 0 : (large ? 9 : 11))
-        .padding(.bottom, 10)
-        .frame(height: showsDayBar ? nil : height)
+        .padding(.top, showsDayBar ? 0 : (showsCompactPair ? 6 : 10))
+        .padding(.bottom, showsCompactPair ? 6 : 10)
+        .frame(height: max(0, height - dayBarHeight))
+        .clipped()
         .overlay(alignment: .bottom) {
-            if !live && entry.classes.count > 1 { Divider().padding(.horizontal, 16) }
+            if !live && rows.count > 1 { Divider().padding(.horizontal, 16) }
         }
     }
 
     private func following(height: CGFloat) -> some View {
-        let upcoming = entry.classes.dropFirst()
+        let upcoming = rows.dropFirst()
         let hasRooms = upcoming.prefix(4).contains { !$0.lesson.location.isEmpty }
-        let minHeight: CGFloat = typeSize >= .xxLarge ? 66 : (hasRooms ? 56 : 49)
-        let capacity = large ? max(1, min(4, Int(height / minHeight))) : 1
-        let rows = upcoming.prefix(capacity)
-        let rowHeight = height / CGFloat(rows.count)
+        let minHeight: CGFloat = typeSize >= .xxLarge ? 64 : (hasRooms ? 56 : 49)
+        let capacity = large ? max(1, min(4, Int(height / minHeight))) : (showsCompactPair ? 2 : 1)
+        let visible = upcoming.prefix(capacity)
+        let rowHeight = height / CGFloat(visible.count)
         return VStack(spacing: 0) {
-            ForEach(rows.indices, id: \.self) { index in
-                let item = rows[index]
-                let row = classRow(item, font: .subheadline.weight(.medium), live: false, ink: .primary)
+            ForEach(visible, id: \.rowID) { item in
+                let row = adaptiveRow(item, font: .subheadline.weight(.medium), live: false, ink: .primary,
+                                      singleLine: showsCompactPair)
                     .frame(height: rowHeight)
+                    .clipped()
                     .contentShape(Rectangle())
                     .accessibilityElement(children: .combine)
                 if let url = item.url {
@@ -337,22 +375,44 @@ private struct AgendaView: View {
         .padding(.horizontal, 16)
     }
 
-    private func classRow(_ item: ScheduledClass, font: Font, live: Bool, ink: Color) -> some View {
+    @ViewBuilder
+    private func adaptiveRow(_ item: ScheduledClass, font: Font, live: Bool, ink: Color, singleLine: Bool = false) -> some View {
+        if singleLine {
+            classRow(item, font: font, live: live, ink: ink, singleLine: true)
+        } else {
+            ViewThatFits(in: .vertical) {
+                classRow(item, font: font, live: live, ink: ink, singleLine: false)
+                classRow(item, font: font, live: live, ink: ink, singleLine: true)
+            }
+        }
+    }
+
+    private func classRow(_ item: ScheduledClass, font: Font, live: Bool, ink: Color, singleLine: Bool) -> some View {
         let lesson = item.lesson
         let muted = live ? ink : Color.secondary
         return HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 1) {
-                Text(lesson.subject).font(font).tracking(-0.25)
-                    .lineLimit(2).minimumScaleFactor(0.8)
-                location(lesson, color: muted)
+                HStack(spacing: 6) {
+                    if item.isBreak {
+                        Image(systemName: "cup.and.saucer.fill").accessibilityHidden(true)
+                    }
+                    Text(lesson.subject).tracking(-0.25)
+                        .lineLimit(singleLine ? 1 : 2).minimumScaleFactor(0.8)
+                }
+                .font(font)
+                if !singleLine { location(lesson, color: muted) }
             }
             .multilineTextAlignment(.leading)
             .padding(.leading, live ? 0 : 13)
-            .overlay(alignment: .leading) { if !live { stripe(item) } }
+            .overlay(alignment: .leading) { if !live { stripe(item, compact: singleLine) } }
             Spacer(minLength: 0)
             VStack(alignment: .trailing, spacing: 1) {
-                Text(item.startLabel).font(.subheadline.weight(.semibold))
-                Text(item.endLabel).font(.footnote).foregroundStyle(muted)
+                if singleLine {
+                    Text(item.timeRange).font(.caption.weight(.semibold))
+                } else {
+                    Text(item.startLabel).font(.subheadline.weight(.semibold))
+                    Text(item.endLabel).font(.footnote).foregroundStyle(muted)
+                }
             }
             .lineLimit(1).monospacedDigit().minimumScaleFactor(0.78).layoutPriority(1)
         }
@@ -367,9 +427,9 @@ private struct AgendaView: View {
         }
     }
 
-    private func stripe(_ item: ScheduledClass) -> some View {
+    private func stripe(_ item: ScheduledClass, compact: Bool = false) -> some View {
         LinearGradient(gradient: item.stripeGradient, startPoint: .top, endPoint: .bottom)
-            .frame(width: 4, height: min(twoLineStripeHeight, 44))
+            .frame(width: 4, height: compact ? 18 : min(twoLineStripeHeight, 44))
             .clipShape(Capsule())
             .widgetAccentable().accessibilityHidden(true)
     }

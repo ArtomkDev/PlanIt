@@ -247,6 +247,8 @@ test('on iOS the sheet header aligns with the form and uses equally sized glass 
   assert.equal(header.minHeight, undefined);
   assert.equal(header.paddingVertical, undefined);
   const close = byLabel(tree.root, tr('common.close'));
+  assert.equal(header.flexDirection, 'row');
+  assert.equal(byLabel(headerOf(tree).children.at(-1), tr('common.close')), close);
   assert.equal(close.props['aria-keyshortcuts'], undefined);
   assert.equal(close.findAllByType('Text').length, 0);
   assert.equal(flat(close.props.style).width, CONTROL_HEIGHT.md);

@@ -21,7 +21,7 @@ import tinycolor from "tinycolor2";
 import BottomSheet, { SheetScrollView } from "./BottomSheet";
 import AppButton from "./AppButton";
 import CloseButton from "./CloseButton";
-import { IOS_SHEET_HEADER } from "../../config/uiTokens";
+import { SHEET_HEADER } from "../../config/uiTokens";
 import ColorSpectrumPicker from "./ColorSpectrumPicker";
 import { getFittedSheetSnapPoints, getSafeBottomPadding, SHEET_HANDLE_HEIGHT } from "../../config/layoutMetrics";
 import { getTextOnAccent } from "../../config/themes";
@@ -453,8 +453,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
   },
   header: {
-    ...(Platform.OS === "ios" ? IOS_SHEET_HEADER.row : { flexDirection: "row" }),
-    alignItems: "center",
+    ...SHEET_HEADER.row,
     marginBottom: 16,
   },
   headerIcon: {
@@ -464,7 +463,6 @@ const styles = StyleSheet.create({
     borderRadius: 15,
     alignItems: "center",
     justifyContent: "center",
-    marginRight: 11,
   },
   headerCopy: {
     flex: 1,
@@ -472,7 +470,7 @@ const styles = StyleSheet.create({
   },
   title: {
     lineHeight: 27,
-    ...(Platform.OS === "ios" ? IOS_SHEET_HEADER.title : { fontSize: 22, fontWeight: "800" }),
+    ...(Platform.OS === "ios" ? SHEET_HEADER.iosTitle : SHEET_HEADER.title),
   },
   subtitle: {
     marginTop: 2,
@@ -480,7 +478,7 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     fontWeight: "500",
   },
-  closeButton: { borderRadius: 22, marginLeft: 12 },
+  closeButton: { borderRadius: 22 },
   valueCard: {
     minHeight: 78,
     borderRadius: 18,

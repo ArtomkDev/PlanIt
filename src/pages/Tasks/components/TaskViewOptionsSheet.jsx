@@ -20,7 +20,7 @@ import BottomSheet, { SheetScrollView } from "../../../components/ui/BottomSheet
 import AppButton from "../../../components/ui/AppButton";
 import AppSwitch from "../../../components/ui/AppSwitch";
 import CloseButton from "../../../components/ui/CloseButton";
-import { IOS_SHEET_HEADER } from "../../../config/uiTokens";
+import { SHEET_HEADER } from "../../../config/uiTokens";
 import TabSwitcher from "../../../components/ui/TabSwitcher";
 import SettingsGroup from "../../../components/ui/SettingsKit/SettingsGroup";
 import SettingsRow from "../../../components/ui/SettingsKit/SettingsRow";
@@ -68,7 +68,6 @@ export default function TaskViewOptionsSheet({
   onReset,
   subjectOptions = [],
   showScheduleGroup = false,
-  isPremium = false,
   visibleCount = 0,
   totalCount = 0,
   themeColors,
@@ -84,9 +83,9 @@ export default function TaskViewOptionsSheet({
   const groupItems = showScheduleGroup
     ? GROUP_ITEMS
     : GROUP_ITEMS.filter((item) => item.id !== "schedule");
-  const sortItems = isPremium ? [
+  const sortItems = [
     { id: "urgency", labelKey: "tasks.view.sort_urgency", Icon: Clock }, ...SORT_ITEMS,
-  ] : SORT_ITEMS;
+  ];
   const sortItem = sortItems.find((item) => item.id === preferences.sortBy) || SORT_ITEMS[0];
   const groupItem = groupItems.find((item) => item.id === preferences.groupBy) || groupItems[0];
 
@@ -221,7 +220,6 @@ export default function TaskViewOptionsSheet({
         themeColors={themeColors}
         accessibilityLabel={t("common.close", lang)}
         onPress={handleClose}
-        style={styles.closeButton}
       />
     </View>
   );
@@ -378,8 +376,7 @@ const styles = StyleSheet.create({
     paddingBottom: 0,
   },
   header: {
-    ...(Platform.OS === "ios" ? IOS_SHEET_HEADER.row : { flexDirection: "row" }),
-    alignItems: "center",
+    ...SHEET_HEADER.row,
     paddingHorizontal: 16,
     paddingBottom: 14,
     borderBottomWidth: Platform.OS === "ios" ? 0 : StyleSheet.hairlineWidth,
@@ -391,22 +388,18 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     alignItems: "center",
     justifyContent: "center",
-    marginRight: 10,
   },
   headerCopy: {
     flex: 1,
     minWidth: 0,
   },
   title: {
-    ...(Platform.OS === "ios" ? IOS_SHEET_HEADER.title : { fontSize: 22, fontWeight: "800" }),
+    ...(Platform.OS === "ios" ? SHEET_HEADER.iosTitle : SHEET_HEADER.title),
   },
   subtitle: {
     marginTop: 3,
     fontSize: 13,
     fontWeight: "500",
-  },
-  closeButton: {
-    marginLeft: Platform.OS === "ios" ? 0 : 12,
   },
   scroll: {
     flex: 1,

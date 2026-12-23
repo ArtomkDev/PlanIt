@@ -19,7 +19,7 @@ import { DEFAULT_SCHEDULE_NAME_KEY, getScheduleDisplayName } from '../../utils/s
 import useAppTheme from '../../hooks/useAppTheme';
 import { LanguageSwitcher } from '../../components/ui/SignedOutPreferenceButtons';
 import defaultSchedule from '../../config/defaultSchedule';
-import { recognitionTitleKey, showScheduleRecognition } from '../../config/scheduleRecognition';
+import { showScheduleRecognition } from '../../config/scheduleRecognition';
 import AppBlur from '../../components/ui/AppBlur';
 import EdgeGradientScrim, { HEADER_FADE_EXTENT } from '../../components/ui/EdgeGradientScrim';
 import ScrollEdgeBackground from '../../components/ui/ScrollEdgeBackground';
@@ -423,7 +423,7 @@ export default function OnboardingWizard({ onImportSchedule, onRecognizeSchedule
     <View style={styles.stepContent}>
       {renderStepHeading(0, styles.welcomeTitle)}
       <Text style={[styles.subtitle, styles.welcomeSubtitle, { color: themeColors.textColor2 }]}>{t(showScheduleRecognition ? 'recognition.welcome' : 'onboarding.welcome_main_desc', lang)}</Text>
-      {showScheduleRecognition && <AppButton label={t(recognitionTitleKey, lang)} icon={Scan}
+      {showScheduleRecognition && <AppButton label={t('recognition.add_schedule', lang)} icon={Scan}
         onPress={onRecognizeSchedule} testID="onboarding-recognize"
         themeColors={themeColors} fullWidth size="lg" style={{ marginTop: 20 }} />}
       <AppButton label={t('onboarding.create_manually', lang)} variant={showScheduleRecognition ? 'secondary' : 'primary'} onPress={() => navigateToStep(1)}

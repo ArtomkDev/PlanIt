@@ -39,7 +39,7 @@ function setup(entitlements, files = []) {
 }
 
 test('legacy files, concurrent reservations, and completed uploads consume the free quota exactly once', async () => {
-  const files = [{ name: prefix + 'legacy', size: String(13 * MIB) }];
+  const files = [{ name: prefix + 'legacy', size: String(43 * MIB) }];
   const { records, pending, reserve, release, security } = setup({}, files);
   records.set(security, { minAuthTime: 98, restrictedUntil: 1 });
   assert.deepEqual(await reserve('a', 6 * MIB), { ok: true });
@@ -64,16 +64,16 @@ test('a retried upload does not reserve its size twice, extend its grant or bypa
   Date.now.mock.mockImplementation(() => now + 1000);
   assert.deepEqual(await reserve('0', MIB), { ok: true });
   assert.deepEqual(await reserve('0', MIB - 1), { error: 'invalid_request' });
-  assert.deepEqual(await reserve('extra', 1), { error: 'storage_limit_reached', limit: 20 * MIB });
+  assert.deepEqual(await reserve('extra', 1), { error: 'storage_quota_exceeded' });
   assert.deepEqual(pending(), before);
 });
 
 test('a previously granted retry must fit the current allowance after a refund', async () => {
   const rights = { subscriptionUntil: Date.now() + 60000 };
-  const { reserve, pending } = setup(rights, [{ name: prefix + 'legacy', size: 20 * MIB }]);
+  const { reserve, pending } = setup(rights, [{ name: prefix + 'legacy', size: 50 * MIB }]);
   assert.deepEqual(await reserve('retry', MIB), { ok: true });
   rights.subscriptionUntil = 0;
-  assert.deepEqual(await reserve('retry', MIB), { error: 'storage_limit_reached', limit: 20 * MIB });
+  assert.deepEqual(await reserve('retry', MIB), { error: 'storage_limit_reached', limit: 50 * MIB });
   assert.deepEqual(pending(), {});
 });
 
@@ -93,7 +93,7 @@ test('expiry preserves existing files and allows new uploads once capacity is av
   const files = [{ name: prefix + 'legacy', size: String(250 * MIB) }];
   const { records, security, reserve } = setup({ subscriptionUntil: Date.now() - 1 }, files);
   records.set(security, { minAuthTime: 0, uploads: { stale: { until: 1, size: MIB } } });
-  assert.deepEqual(await reserve('new', 1), { error: 'storage_limit_reached', limit: 20 * MIB });
+  assert.deepEqual(await reserve('new', 1), { error: 'storage_limit_reached', limit: 50 * MIB });
   assert.equal(files.length, 1);
   files.pop();
   assert.deepEqual(await reserve('new', 20 * MIB), { ok: true });
@@ -121,8 +121,8 @@ test('a denied upload after Premium expires retires the grants for completed obj
   const files = [];
   const rights = { subscriptionUntil: Date.now() + 60000 };
   const { reserve, pending } = setup(rights, files);
-  for (const id of ['a', 'b']) assert.equal((await reserve(id, 11 * MIB)).ok, true);
-  files.push(...['a', 'b'].map(id => ({ name: path(id), size: 11 * MIB })));
+  for (const id of ['a', 'b', 'c']) assert.equal((await reserve(id, 18 * MIB)).ok, true);
+  files.push(...['a', 'b', 'c'].map(id => ({ name: path(id), size: 18 * MIB })));
   rights.subscriptionUntil = 0;
   assert.equal((await reserve('more', 1)).error, 'storage_limit_reached');
   assert.deepEqual(pending(), {});

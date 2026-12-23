@@ -249,6 +249,7 @@ async function renderScreen(t, options = {}) {
   ], ...options.state };
   const local = { global: { currentScheduleId: 'local' }, schedules: [{ id: 'local', name: 'Локальний', subjects: [] }] };
   const Screen = load('src/pages/Settings/components/ScheduleSwitcher.jsx', {
+    '../../../config/scheduleRecognition': { showScheduleRecognition: !!options.recognition },
     'react-native': native, 'phosphor-react-native': new Proxy({}, { get: (_, name) => name }),
     '@react-navigation/native': { useNavigation: () => ({ navigate: (...args) => calls.navigated.push(args) }) },
     '../../../hooks/useReducedMotionPreference': () => !!options.reduced,
@@ -295,6 +296,22 @@ async function renderScreen(t, options = {}) {
     action: label => tree.root.findAllByType('Action').find(n => n.props.label === label),
   };
 }
+
+test('my schedules opens photo recognition separately from code import on both layouts', async t => {
+  for (const embedded of [false, true]) {
+    const { tree } = await renderScreen(t, { embedded, recognition: true });
+    const modal = () => tree.root.findByType('ImportModal').props;
+    const press = label => act(async () => tree.root.findByProps({ label }).props.onPress());
+    await press('Додати з фото чи файлу');
+    assert.equal(modal().visible, true);
+    assert.equal(modal().initialRecognition, true);
+    await act(async () => modal().onClose());
+    assert.equal(modal().visible, false);
+    await press('Імпортувати за кодом');
+    assert.equal(modal().visible, true);
+    assert.equal(modal().initialRecognition, false);
+  }
+});
 
 test('my schedules distinguishes a live subscription from an editable copy with the same name', async t => {
   const screen = await renderScreen(t, { state: { schedules: [

@@ -98,8 +98,8 @@ for (const [lang, catalog] of Object.entries(catalogs)) {
   const strings = fs.readFileSync(file, 'utf8');
   for (const key of ['common.schedule', 'widget.gallery_description', 'widget.gallery_legacy', 'widget.open_app',
     'common.today', 'schedule.header.view_day', 'schedule.header.previous_day', 'schedule.header.next_day',
-    'schedule.day_schedule.break', 'widget.short_name', 'widget.browse_day', 'widget.finished', 'widget.day_progress',
-    'widget.time_left', 'widget.follow_app', 'widget.classes', 'widget.now',
+    'schedule.day_schedule.break', 'schedule.day_schedule.free_time', 'widget.short_name', 'widget.browse_day', 'widget.finished', 'widget.day_progress',
+    'widget.time_left', 'widget.starts_in', 'widget.follow_app', 'widget.classes', 'widget.now',
     'weekly_planner.widget_title', 'weekly_planner.widget_desc', 'weekly_planner.widget_empty', 'weekly_planner.nothing_to_export',
     'widget.unavailable', 'widget.choose_another', 'widget.preview_math',
     'widget.preview_physics', 'widget.preview_art', 'widget.preview_music', 'widget.preview_code']) {

@@ -4,9 +4,9 @@ export const legalMetadata = {
   "navigationTitle": "Privacy Policy",
   "summary": "Privacy at a glance",
   "effectiveDateLabel": "Effective and last updated:",
-  "effectiveDate": "2026-12-20",
-  "effectiveDateDisplay": "December 20, 2026",
-  "version": "2.13"
+  "effectiveDate": "2026-12-23",
+  "effectiveDateDisplay": "December 23, 2026",
+  "version": "2.14"
 };
 
 <div className="summary">
@@ -364,6 +364,12 @@ export const legalMetadata = {
       completed, or an operational cleanup removes it.</li>
     <li><strong>Device, login, and notification records:</strong> while needed for active sessions, security,
       push delivery, and account history, or until removed by the user/account-deletion process.</li>
+    <li><strong>Admin activity log.</strong> To detect unauthorized access and investigate abuse, we separately record
+      the time, action, outcome, changes to access and limits, account IDs returned by lookups and details of
+      the requester. For admin requests these details include account, session and installation IDs, sign-in method,
+      IP address, platform, device model, OS and PlanIt versions and builds, and the user agent when available.
+      Records survive account deletion for as long as needed to protect the service and investigate incidents.
+      The admin panel provides read-only access to the log.</li>
     <li><strong>Crashlytics:</strong> Firebase states that crash traces and associated identifiers are retained
       for 90 days before removal from live and backup systems begins.</li>
     <li><strong>Analytics:</strong> user- and event-level data follows the retention setting in our Google

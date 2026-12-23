@@ -150,23 +150,35 @@ export async function reserveRecognition(db, input, now = Date.now()) {
     tx.set(attestation, { expiresAt });
     tx.set(receipt, { consent: body.consent, adult: true, acceptedAt: Timestamp.fromMillis(now), expiresAt });
     return {
-      quota: personalQuota(uid, rights, nextActor, nextDevice),
+      quota: personalQuota(uid, rights, nextActor, nextDevice), rights,
+      windows: [nextActor.resetAt, nextDevice.resetAt],
       resetAt: nextBudget.resetAt,
     };
   });
   if (!lease) return null;
   const locks = [actor, device];
-  const release = (completed, usage = null) => db.runTransaction(async tx => {
+  const release = (completed, usage = null, serviceFailure = false) => db.runTransaction(async tx => {
     const snapshots = await Promise.all(locks.map(doc => tx.get(doc)));
     const balance = (await tx.get(budget)).data();
     if ((await tx.get(receipt)).data()?.completed !== undefined) return;
     if (usage && balance?.resetAt === lease.resetAt) {
       tx.update(budget, { estimatedMicros: balance.estimatedMicros - RESERVE_MICROS + usage.estimatedMicros });
     }
-    snapshots.forEach((snapshot, index) => {
-      if (snapshot.data()?.owner === receipt.id) tx.update(locks[index], { lockedUntil: 0, owner: null });
+    const refund = serviceFailure && !completed;
+    const counters = snapshots.map((snapshot, index) => {
+      const counter = snapshot.data() ?? {};
+      const patch = counter.owner === receipt.id ? { lockedUntil: 0, owner: null } : {};
+      // A delayed failure may arrive after a new request or even a new window.
+      if (refund && counter.resetAt === lease.windows[index] && (!lease.rights.unlimited || index === 0)) {
+        const key = lease.rights.unlimited ? 'unlimitedCount' : 'count';
+        patch[key] = Math.max(0, (counter[key] ?? 0) - 1);
+        if (!patch[key] && !(key === 'count' ? counter.unlimitedCount : counter.count)) patch.resetAt = null;
+      }
+      if (Object.keys(patch).length) tx.update(locks[index], patch);
+      return { ...counter, ...patch };
     });
-    tx.update(receipt, { completed, usage, reservedMicros: usage ? 0 : RESERVE_MICROS });
+    tx.update(receipt, { completed, usage, reservedMicros: usage ? 0 : RESERVE_MICROS, refunded: refund });
+    if (refund) return personalQuota(uid, lease.rights, ...counters);
   });
   return { release, quota: lease.quota };
 }

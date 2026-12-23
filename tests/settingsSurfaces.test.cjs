@@ -39,9 +39,10 @@ test('the public ID row retries with the signed-in identity and copies only the 
   const auth = { currentUser: { uid: 'owner', getIdToken: async () => 'user-token' } };
   const calls = [];
   const copied = [];
+  const firstResponse = Promise.withResolvers();
   t.mock.method(global, 'fetch', async (url, request) => {
     calls.push({ url, request });
-    return calls.length === 1 ? Response.json({}, { status: 503 }) : Response.json({ publicId: 'ABCD-2345' });
+    return calls.length === 1 ? firstResponse.promise : Response.json({ publicId: 'ABCD-2345' });
   });
   const access = load('src/pages/Settings/AccountAccessContext.jsx', {
     '@react-native-async-storage/async-storage': { getItem: async () => null, removeItem: async () => {} },
@@ -63,13 +64,19 @@ test('the public ID row retries with the signed-in identity and copies only the 
   t.after(async () => act(async () => tree.unmount()));
   const row = () => tree.root.findByType('Row').props;
   const press = () => act(async () => row().rightContent.props.onPress());
+  assert.equal(row().valuePosition, 'below');
+  assert.equal(row().value, '\u00a0');
+  assert.equal(row().rightContent.props.loading, true);
+  await act(async () => firstResponse.resolve(Response.json({}, { status: 503 })));
   assert.equal(row().desc, 'Не вдалося отримати ID. Повторіть спробу.');
+  assert.equal(row().value, null);
   await press();
   assert.equal(calls.length, 2);
   assert.equal(calls[1].url, 'https://europe-west1-demo-test.cloudfunctions.net/getAccountPublicId');
   assert.equal(calls[1].request.headers.Authorization, 'Bearer user-token');
   assert.equal(calls[1].request.body, '{}');
   assert.equal(row().value.props.children, 'ABCD-2345');
+  assert.equal(row().rightContent.props.loading, false);
   assert.equal(row().value.props.selectable, true);
   await press();
   assert.equal(row().desc.props.children, 'Не вдалося скопіювати. Виділіть і скопіюйте ID вручну.');
@@ -489,9 +496,106 @@ test('administration opens with a passkey, confirms each change and clears the r
   assert.equal(tree.root.findAllByProps({ label: 'Вимкнути безліміт ШІ' }).length, 1);
   await input('AAAA-2222');
   assert.deepEqual(tree.root.findAllByType('Button').map(node => node.props.label),
-    ['Перевірити доступ', 'Очистити', 'Показники Orbit', 'Показати фото зі скаргами']);
+    ['Перевірити доступ', 'Очистити', 'Журнал дій', 'Учасники Orbit', 'Показники Orbit', 'Показати фото зі скаргами']);
   await press('Перевірити доступ');
   assert.equal(tree.root.findAllByProps({ label: 'Призупинити зміни в хмарі на добу' }).length, 0);
+});
+
+test('the owner audit displays details on demand, pages without mutating anything and clears on background', async ctx => {
+  const env = await mountOwnerSession(ctx, {
+    confirm: async () => assert.fail('Read-only operation'),
+    action: async (uid, action, publicId, signal, { ticket, parameters }) => {
+      if (action === 'unlock') return { ticket: 'verified' };
+      assert.equal(action, 'audit');
+      assert.equal(ticket, 'verified');
+      const at = Date.now();
+      if (parameters.cursor) {
+        assert.equal(parameters.cursor, 'first');
+        return { audit: { items: [{ id: 'older', at, action: 'unlock', outcome: 'denied', source: 'app', reason: 'locked' }] } };
+      }
+      return { audit: { items: [{ id: 'first', at, action: 'grant', outcome: 'success', publicId: 'BBBB-3333',
+        source: 'app', uid, platform: 'ios', client: { osBuild: '23A', model: 'iPhone', version: '0.3.2', build: '9' },
+        before: { unlimited: false }, after: { unlimited: true }, ip: '203.0.113.1' }], next: 'first' } };
+    },
+  });
+  const { press, tree } = env;
+  const title = 'Увімкнути безліміт ШІ · BBBB-3333';
+  await env.open();
+  await press('Журнал дій');
+  assert.match(tree.root.findByProps({ label: title }).props.desc, /Виконано · iOS/);
+  await press(title);
+  const details = tree.root.findByProps({ selectable: true }).props.children;
+  for (const part of ['owner', 'iPhone', '23A', '0.3.2', '203.0.113.1', 'Ні → Так']) assert.ok(details.includes(part));
+  await press('Наступна сторінка');
+  assert.match(tree.root.findByProps({ label: 'Вхід в адмінку' }).props.desc, /Відмовлено/);
+  await press('Попередня сторінка');
+  assert.ok(tree.root.findByProps({ label: title }));
+  await env.background();
+  assert.equal(tree.root.findAllByProps({ label: title }).length, 0);
+  assert.equal(tree.root.findAllByProps({ label: 'Журнал дій' }).length, 0);
+  assert.equal(tree.root.findAllByProps({ selectable: true }).length, 0);
+});
+
+test('only owner requests send device and native build information', async ctx => {
+  const user = { uid: 'owner', getIdToken: async () => 'token' };
+  const fetch = ctx.mock.method(global, 'fetch', async () => ({ ok: true, json: async () => ({ publicId: 'AAAA-2222' }) }));
+  const { requestAccountAccess } = load('src/services/accountAccessService.js', {
+    'react-native': { Platform: { OS: 'ios' } },
+    '../config/firebase': { app: { options: { projectId: 'planitflow-dev' } }, auth: { currentUser: user } },
+    './recognitionAppCheck': { getRecognitionToken: async () => 'app-check' },
+    '../utils/deviceService': { getDeviceId: async () => 'installation-00001',
+      getDeviceInfo: () => ({ brand: 'Apple', model: 'iPhone', platform: 'iOS' }) },
+    'expo-device': { osName: 'iOS', osVersion: '26', osBuildId: '23A' },
+    'expo-application': { nativeApplicationVersion: '0.3.2', nativeBuildVersion: '9' },
+    'expo-constants': { default: {} },
+  });
+  const signal = new AbortController().signal;
+  await requestAccountAccess('owner', signal);
+  await requestAccountAccess('owner', signal, { action: 'unlock' });
+  const [regular, owner] = fetch.mock.calls.map(call => call.arguments[1].headers['X-PlanIt-Client']);
+  assert.equal(regular, undefined);
+  assert.deepEqual(JSON.parse(decodeURIComponent(owner)), {
+    deviceId: 'installation-00001', brand: 'Apple', model: 'iPhone', os: 'iOS', osVersion: '26',
+    osBuild: '23A', version: '0.3.2', build: '9',
+  });
+});
+
+test('Orbit members show overlapping terms, open a reviewed ID and clear when locked', async ctx => {
+  const next = { source: 'trial', publicId: 'CCCC-4444' };
+  const env = await mountOwnerSession(ctx, {
+    action: async (uid, action, publicId, signal, { ticket, parameters }) => {
+      if (action === 'unlock') return { ticket: 'verified' };
+      assert.equal(ticket, 'verified');
+      if (action === 'status') return { status: { publicId, premiumUntil: 0 } };
+      assert.equal(action, 'members');
+      const checkedAt = Date.now();
+      if (parameters.cursor) {
+        assert.deepEqual(parameters.cursor, next);
+        return { members: { checkedAt, items: [{ publicId: 'CCCC-4444',
+          terms: [{ source: 'trial', until: checkedAt + 10000 }] }] } };
+      }
+      return { members: { checkedAt, next, items: [{ publicId: 'BBBB-3333', terms: [
+        { source: 'subscription', store: 'play_store', startedAt: checkedAt - 10000, until: checkedAt + 10000 },
+        { source: 'lifetime', startedAt: null, until: 'lifetime' },
+      ] }] } };
+    },
+  });
+  const { press, tree } = env;
+  await env.open();
+  await press('Учасники Orbit');
+  const { desc, accessibilityLabel } = tree.root.findByProps({ label: 'BBBB-3333' }).props;
+  assert.match(desc, /Підписка в Google Play\n.*2023.*\nДоступ від адміністратора\nДата початку невідома – Безстроково/);
+  assert.ok(accessibilityLabel.includes(desc));
+  await press('Наступна сторінка');
+  assert.match(tree.root.findByProps({ label: 'CCCC-4444' }).props.desc, /Пробний період/);
+  await press('Попередня сторінка');
+  assert.equal(tree.root.findByProps({ label: 'BBBB-3333' }).props.desc, desc);
+  await press('Наступна сторінка');
+  await press('CCCC-4444');
+  assert.equal(tree.root.findAllByType('Input')[0].props.value, 'CCCC-4444');
+  await press('Учасники Orbit');
+  await env.background();
+  assert.equal(tree.root.findAllByProps({ label: 'BBBB-3333' }).length, 0);
 });
 
 test('a reported photo opens its account, and removing it needs a confirmed change', async ctx => {
@@ -901,14 +1005,115 @@ test('only the owner can mount admin tools, even via a direct route', async ctx 
   assert.equal(tree.root.findByType('Layout').props.title, 'Адміністрування');
 });
 
+const avatarId = '12345678-1234-1234-1234-123456789abc';
+const publishedAvatar = `https://firebasestorage.googleapis.com/v0/b/demo/o/avatars%2Fme%2F${avatarId}.jpg?alt=media&token=${avatarId}`;
+
+test('the accent background is only visible on fallback avatars', async t => {
+  const Avatar = load('src/components/ui/AccountAvatar.jsx', {
+    'react-native': { View: 'View', Text: 'Text', StyleSheet: { create: styles => styles } },
+    'expo-image': { Image: 'Image' }, 'phosphor-react-native': { User: 'User' },
+    '../../hooks/useAccountProfile': () => null, '../../hooks/useAppTheme': () => ({}),
+  }).default;
+  const view = photoURL => React.createElement(Avatar, { name: 'Alex', size: 88, themeColors: colors, photoURL });
+  let tree;
+  await act(async () => { tree = create(view(null)); });
+  t.after(() => act(async () => tree.unmount()));
+  const frame = () => flat(tree.root.findByType('View').props.style);
+  assert.equal(frame().backgroundColor, colors.accentColor);
+  await act(async () => tree.update(view(publishedAvatar)));
+  assert.notEqual(frame().backgroundColor, colors.accentColor);
+  assert.equal(frame().borderRadius, 44);
+  assert.equal(frame().overflow, 'hidden');
+  await act(async () => tree.root.findByType('Image').props.onError());
+  assert.equal(frame().backgroundColor, colors.accentColor);
+  assert.equal(tree.root.findByType('Text').props.children, 'A');
+});
+
+test('the profile banner only blurs published avatars and stops moving when focus or motion changes', async ctx => {
+  let reduced = true, focused = true, playing = null;
+  const offset = { value: 0 };
+  const start = ctx.mock.fn(() => 0), stop = ctx.mock.fn();
+  const Banner = load('src/pages/Settings/components/AccountSettings/components/ProfileBanner.jsx', {
+    'react-native': {
+      Platform: { OS: 'web' }, View: 'View', StyleSheet: { create: styles => styles },
+      AppState: { currentState: 'active', addEventListener: () => ({ remove() {} }) },
+    },
+    '@react-navigation/native': { useIsFocused: () => focused },
+    'react-native-reanimated': {
+      __esModule: true, default: { View: 'Motion' }, useSharedValue: value => React.useRef({ value }).current,
+      useAnimatedStyle: fn => fn(), useScrollOffset: () => offset, cancelAnimation: stop,
+      withTiming: to => to, withRepeat: start, Easing: { linear: x => x },
+      useAnimatedReaction(prepare, react) {
+        const next = prepare();
+        react(next, playing);
+        playing = next;
+      },
+    },
+    'expo-image': { Image: 'Image' }, 'phosphor-react-native': {},
+    '../../hooks/useAccountProfile': () => null, '../../hooks/useAppTheme': () => ({}),
+    '../../../../../hooks/useReducedMotionPreference': () => reduced,
+  }).default;
+  const view = photoURL => React.createElement(Banner, { photoURL, color: colors.accentColor, themeColors: colors });
+  let tree;
+  await act(async () => { tree = create(view('https://example.org/forged.jpg')); });
+  ctx.after(() => act(async () => tree.unmount()));
+  assert.equal(tree.root.findAllByType('Image').length, 0);
+  await act(async () => tree.update(view(publishedAvatar)));
+  const image = tree.root.findByType('Image').props;
+  assert.equal(image.source.uri, publishedAvatar);
+  assert.ok(image.blurRadius > 0);
+  assert.equal(image.transition, 0);
+  tree.root.findByProps({ pointerEvents: 'none' }).props.onLayout({ nativeEvent: { layout: { width: 320, y: 0, height: 148 } } });
+  assert.equal(start.mock.callCount(), 0);
+  reduced = false;
+  await act(async () => tree.update(view(publishedAvatar)));
+  assert.equal(start.mock.callCount(), 1);
+  offset.value = 200;
+  await act(async () => tree.update(view(publishedAvatar)));
+  assert.equal(playing, false);
+  offset.value = 0;
+  await act(async () => tree.update(view(publishedAvatar)));
+  assert.equal(start.mock.callCount(), 2);
+  focused = false;
+  const previousStops = stop.mock.callCount();
+  await act(async () => tree.update(view(publishedAvatar)));
+  assert.equal(stop.mock.callCount(), previousStops + 1);
+  await act(async () => tree.update(view(null)));
+  assert.equal(tree.root.findAllByType('Image').length, 0);
+  assert.equal(start.mock.callCount(), 2);
+});
+
 test('the account badge only shows a current term or lifetime status', async ctx => {
   const account = {};
-  const Badge = load('src/pages/Settings/components/AccountSettings/components/PremiumBadge.jsx', {
-    'react-native': { Text: 'Text', View: 'View', StyleSheet: { create: value => value } },
-    '../../../../../components/ui/BrandIcons': { OrbitWordmark: 'OrbitWordmark' },
-    '../../../AccountAccessContext': { useAccountAccess: () => ({ account }) },
-  }).default;
-  const view = () => React.createElement(Badge, { lang: 'uk', themeColors: colors });
+  const access = { account };
+  const release = ctx.mock.fn();
+  const image = { release };
+  const loadAsync = ctx.mock.fn(async () => image);
+  let photoURL = null;
+  const progress = { value: 0 };
+  const bottom = { value: 0 };
+  let reduced = false;
+  const mocks = {
+    'react-native': { Platform: { OS: 'ios' }, Text: 'Text', View: 'View', StyleSheet: { create: value => value } },
+    'react-native-svg': { __esModule: true, default: 'Svg', Defs: 'Defs', G: 'G', Path: 'Path', Mask: 'Mask', Rect: 'Rect',
+      LinearGradient: 'Gradient', Stop: 'Stop' },
+    'react-native-reanimated': { createAnimatedComponent: component => component, useAnimatedProps: fn => fn() },
+    '../../../../../hooks/useReducedMotionPreference': () => reduced,
+    '../../../useBannerAnimation': { useBannerAnimation: (_, reduceMotion) => {
+      assert.equal(reduceMotion, reduced);
+      return { progress, bottom };
+    } },
+    'expo-image': { Image: { loadAsync, generateBlurhashAsync: async () => '00TNoS' } },
+    '../../../../../components/ui/AccountAvatar': { isDisplayAvatar: value => value === 'approved' },
+    '../../../AccountAccessContext': { useAccountAccess: () => access },
+  };
+  const Badge = load('src/pages/Settings/components/AccountSettings/components/PremiumBadge.jsx', mocks).default;
+  const { useAvatarColor } = load('src/pages/Settings/components/AccountSettings/components/avatarColor.js', mocks);
+  let accent = colors.accentColor;
+  function Profile() {
+    return React.createElement(Badge, { lang: 'uk', themeColors: colors, color: useAvatarColor(photoURL, accent) });
+  }
+  const view = () => React.createElement(Profile);
   let tree;
   await act(async () => { tree = create(view()); });
   ctx.after(() => act(async () => tree.unmount()));
@@ -919,10 +1124,45 @@ test('the account badge only shows a current term or lifetime status', async ctx
     return tree.root.findAllByType('Text').map(node => node.props.children);
   };
   assert.deepEqual(await render('lifetime'), ['Безстроково']);
-  assert.equal(tree.root.findByProps({ accessibilityLabel: 'Orbit' }).findAllByType('OrbitWordmark').length, 1);
+  const logo = tree.root.findByProps({ accessibilityLabel: 'Orbit' }).findByType('Svg');
+  const gradient = () => tree.root.findByType('Gradient').props;
+  const mask = logo.findByType('Mask');
+  const sweep = logo.findByType('Rect').props;
+  assert.equal(mask.findAllByType('Path').length, 3);
+  assert.equal(sweep.mask, `url(#${mask.props.id})`);
+  assert.equal(sweep.fill, `url(#${gradient().id})`);
+  const palette = () => tree.root.findAllByType('Stop').map(stop => stop.props.stopColor);
+  const blue = palette();
+  assert.equal(new Set(blue.slice(0, 3)).size, 3);
+  assert.deepEqual(blue.slice(-3), blue.slice(0, 3));
+  assert.equal(blue[4], '#FFFFFF');
+  const start = gradient().animatedProps;
+  progress.value = 0.5;
+  await render('lifetime');
+  assert.deepEqual(gradient().animatedProps, { x1: '-100%', x2: '200%' });
+  assert.notDeepEqual(gradient().animatedProps, start);
+  progress.value = 1;
+  await render('lifetime');
+  assert.deepEqual(gradient().animatedProps, start);
+  reduced = true;
+  accent = '#21c764';
+  await render('lifetime');
+  const fallback = palette();
+  assert.notDeepEqual(fallback, blue);
+  photoURL = 'approved';
   assert.match((await render(Date.now() + 86400000))[0], /^Діє до /);
+  assert.notDeepEqual(palette(), fallback);
+  assert.equal(loadAsync.mock.calls[0].arguments[0], photoURL);
+  assert.equal(release.mock.callCount(), 1);
+  photoURL = 'untrusted';
+  await render('lifetime');
+  assert.deepEqual(palette(), fallback);
+  assert.equal(loadAsync.mock.callCount(), 1);
   assert.deepEqual(await render(Date.now()), []);
   assert.deepEqual(await render(true), []);
+  access.offlineUntil = Date.now() + 60000;
+  assert.match((await render('lifetime'))[0], /^Офлайн-доступ до Orbit діє до /);
+  assert.equal(tree.root.findAllByType('Svg').length, 0);
 });
 
 test('Premium controls validate days, distinguish extending from replacing and keep AI attempts separate', async ctx => {
@@ -960,13 +1200,13 @@ test('Premium controls validate days, distinguish extending from replacing and k
   await press('Продовжити Orbit');
   assert.deepEqual(operations.at(-1), ['extendPremium', { days: 90 }]);
   await press('Надати Orbit безстроково');
-  assert.equal(tree.root.findByProps({ label: 'Orbit' }).props.desc, 'Безстроково');
+  assert.equal(tree.root.findByProps({ label: 'Orbit від адміністратора' }).props.desc, 'Безстроково');
   assert.equal(tree.root.findAllByProps({ label: 'Продовжити Orbit' }).length, 0);
   await press(grant);
   assert.equal(confirmations.at(-1).destructive, true);
   assert.equal(confirmations.at(-1).message, 'Новий строк замінить чинний.');
   await press('Скасувати Orbit');
-  assert.equal(tree.root.findByProps({ label: 'Orbit' }).props.desc, 'Неактивний');
+  assert.equal(tree.root.findByProps({ label: 'Orbit від адміністратора' }).props.desc, 'Неактивний');
   await press('3');
   await press('Додати спроби на 24 години');
   assert.deepEqual(operations.at(-1), ['bonus', { count: 3 }]);
@@ -1004,6 +1244,20 @@ test('a missing iOS domain association offers the trusted site without forwardin
   assert.equal(env.openURL.mock.callCount(), 0);
   assert.equal(env.tree.root.findAllByType('Input').length, 0);
   assert.equal(env.tree.root.findAllByProps({ accessibilityRole: 'switch' }).length, 0);
+  await env.press('Відкрити на сайті PlanIt');
+  assert.deepEqual(env.openURL.mock.calls[0].arguments, ['https://planitflow-dev.firebaseapp.com/settings/admin']);
+});
+
+test('a generic iOS passkey failure keeps manual selection and offers the trusted site without opening it', async ctx => {
+  const env = await mountOwnerSession(ctx, {
+    platform: 'ios', action: async () => { throw new Error('passkey_request'); },
+  });
+  await env.open();
+  assert.equal(env.tree.root.findByProps({ accessibilityRole: 'alert' }).props.children,
+    'Не вдалося отримати ключ доступу. Перевірте налаштування автозаповнення.');
+  assert.equal(env.tree.root.findAllByProps({ accessibilityRole: 'switch' }).length, 1);
+  assert.equal(env.tree.root.findAllByType('Input').length, 0);
+  assert.equal(env.openURL.mock.callCount(), 0);
   await env.press('Відкрити на сайті PlanIt');
   assert.deepEqual(env.openURL.mock.calls[0].arguments, ['https://planitflow-dev.firebaseapp.com/settings/admin']);
 });
@@ -1085,12 +1339,14 @@ test('the native picker is used for authentication and no credential is sent aft
     { ...params, onPrompt: value => prompts.push(value) });
   const { ticket } = await run('unlock');
   await run('status', { ticket });
+  await run('audit', { ticket, parameters: { cursor: 'next' } });
   await run('setPremium', { ticket, parameters: { days: 11 } });
   await lockOwnerSession('owner', ticket);
   assert.deepEqual(prompts, [true, false, true, false]);
   assert.deepEqual(requests, [
     { action: 'unlock' }, { action: 'finish', credential: { id: 'key' } },
     { action: 'status', publicId: 'BBBB-3333', ticket: 'verified' },
+    { action: 'audit', ticket: 'verified', cursor: 'next' },
     { action: 'setPremium', publicId: 'BBBB-3333', days: 11, ticket: 'verified' },
     { action: 'finish', credential: { id: 'key' }, ticket: 'verified' },
     { action: 'lock', ticket: 'verified' },
@@ -1127,20 +1383,26 @@ test('the open account page refreshes the same Firebase user on a token change, 
     '../../../../auth/authServices': {},
     '../../../../auth/appleAuthUtils': {}, '../../../../components/ui/BrandIcons': {},
     '../../../../components/ui/AppButton': 'Button', '../../../../components/ui/MorphingLoader': 'Loader',
-    '../../../../components/ui/AccountAvatar': 'Avatar', '../../../../components/ui/ContextMenu': 'Menu',
+    'react-native-reanimated': { useAnimatedRef: () => React.useRef(null) },
+    './components/avatarColor': { useAvatarColor: (_, accent) => accent },
+    '../../../../components/ui/AccountAvatar': 'Avatar', './components/AccountAvatarSheet': 'AvatarSheet',
     '../../../../services/accountAvatarService': {},
     '../../../../layouts/SettingsScreenLayout': 'Layout', '../../../../components/ui/SettingsKit/SettingsGroup': 'Group',
     '../../../../components/ui/SettingsKit/SettingsRow': 'Row',
     '../../../../utils/i18n': { t: (key, lang, params) => params?.time ? key + ' ' + params.time : key, getLocale: () => 'en-US' },
     '../../../../context/TimeFormatContext': { useTimeFormat: () => ({ dateTime: time => String(time) }) },
     '../../AccountAccessContext': { useAccountAccess: () => ({ isPremium: premium, adult: history[0].confirmed, age }) },
-    './components/PublicIdRow': 'PublicId', './components/PremiumBadge': 'Badge',
+    './components/PublicIdRow': 'PublicId', './components/PremiumBadge': 'Badge', './components/ProfileBanner': 'Banner',
   }).default;
   let tree;
   const render = () => React.createElement(Account);
   await act(async () => { tree = create(render()); });
   t.after(() => act(async () => tree.unmount()));
   const row = label => tree.root.findAllByType('Row').find(node => node.props.label === label).props;
+  const info = () => tree.root.findByProps({ title: 'settings.account_settings.info_section' }).children;
+  assert.equal(info().at(-2).props.label, 'auth.fields.email');
+  const publicId = info().at(-1);
+  assert.equal(publicId.type, 'PublicId');
   assert.equal(row('recognition.age_history').value, 'recognition.age_confirmed 60000');
   await act(async () => row('recognition.age_history').onPress());
   await act(async () => { row('recognition.revoke_age').onPress(); tree.update(render()); });
@@ -1149,14 +1411,19 @@ test('the open account page refreshes the same Firebase user on a token change, 
   assert.equal(tree.root.findAllByProps({ label: 'recognition.revoke_age' }).length, 0);
   assert.equal(row('settings.account_settings.name').value, 'Alice');
   assert.equal(tree.root.findByType('Avatar').props.photoURL, '');
+  await act(async () => tree.root.findByType('Pressable').props.onPress());
+  assert.equal(tree.root.findByType('AvatarSheet').props.uid, 'me');
+  await act(async () => tree.root.findByType('AvatarSheet').props.onClose());
   // Any client can set its Auth photo, so only the moderated photo the server published is shown.
   user.photoURL = 'https://example.org/forged.jpg';
   user.displayName = 'Mary';
   await act(async () => tokenChanged(user));
   assert.equal(row('settings.account_settings.name').value, 'Mary');
   assert.equal(tree.root.findByType('Avatar').props.photoURL, '');
+  assert.equal(tree.root.findByType('Banner').props.photoURL, '');
   await act(async () => publishPhoto('https://example.org/me.jpg'));
   assert.equal(tree.root.findByType('Avatar').props.photoURL, 'https://example.org/me.jpg');
+  assert.equal(tree.root.findByType('Banner').props.photoURL, 'https://example.org/me.jpg');
   assert.equal(tree.root.findByType('Pressable').props.accessibilityLabel, 'settings.account_settings.photo_change');
   user.email = 'new@example.org';
   user.providerData.push({ providerId: 'google.com' });
@@ -1171,9 +1438,172 @@ test('the open account page refreshes the same Firebase user on a token change, 
   assert.equal(row('premium.title').value, 'premium.active');
   focused = false;
   await act(async () => tree.update(render()));
+  assert.equal(info().at(-1), publicId);
   await act(async () => t.mock.timers.tick(60000));
   assert.equal(user.reload.mock.callCount(), 3);
   assert.equal(appState, null);
+});
+
+test('a dev avatar stays separate from the shared photo and is lost on reload or sign-out', async t => {
+  const me = { uid: 'me', emailVerified: true, providerData: [] };
+  const auth = { currentUser: me };
+  const mocks = {
+    'firebase/auth': { onIdTokenChanged: (_, notify) => { notify(); return () => {}; } },
+    '../config/firebase': { auth, doc: () => ({}), onSnapshot: (_, next) => {
+      next({ data: () => ({ photoURL: 'published' }) });
+      return () => {};
+    } },
+  };
+  const fresh = () => load('src/hooks/useAccountProfile.js', mocks);
+  const profile = fresh();
+  const View = ({ store }) => React.createElement('Profile', store.default());
+  const render = store => React.createElement(View, { store });
+  let tree;
+  await act(async () => { tree = create(render(profile)); });
+  t.after(() => act(async () => tree.unmount()));
+  const current = () => tree.root.findByType('Profile').props;
+  profile.setAvatarPreview('me', 'abcd');
+  assert.equal(current().previewURL, null);
+  global.__DEV__ = true;
+  t.after(() => { delete global.__DEV__; });
+  await act(async () => profile.setAvatarPreview('me', 'abcd'));
+  await act(async () => profile.refreshAccountProfile());
+  assert.equal(current().previewURL, 'data:image/jpeg;base64,abcd');
+  assert.equal(current().photoURL, 'published');
+  assert.ok(profile.isAvatarPreview(current().previewURL));
+  await act(async () => tree.update(render(fresh())));
+  assert.equal(current().previewURL, null);
+  assert.equal(current().photoURL, 'published');
+  await act(async () => tree.update(render(profile)));
+  assert.ok(current().previewURL);
+  auth.currentUser = null;
+  await act(async () => profile.refreshAccountProfile());
+  auth.currentUser = me;
+  await act(async () => profile.refreshAccountProfile());
+  assert.equal(current().previewURL, null);
+});
+
+test('avatar sources share an editor and a rejected crop stays open for another attempt', async t => {
+  const photos = [{ id: 'photo', name: 'Saved photo', mimeType: 'image/jpeg' },
+    { id: 'private', mimeType: 'image/jpeg', storagePath: 'users/other/attachments/photo.jpg' },
+    { id: 'doc', mimeType: 'application/pdf' }];
+  const prepared = uri => ({ uri, width: 1200, height: 800 });
+  const readLibrary = t.mock.fn(async () => prepared('file:///library.jpg'));
+  const pickDevice = t.mock.fn(async () => null);
+  const release = t.mock.fn(async () => {});
+  const upload = t.mock.fn(async () => {});
+  const cropAccountAvatar = t.mock.fn(async () => 'test-jpeg');
+  const setAvatarPreview = t.mock.fn();
+  upload.mock.mockImplementationOnce(async () => { throw new Error('rejected'); });
+  const close = t.mock.fn();
+  const Sheet = load('src/pages/Settings/components/AccountSettings/components/AccountAvatarSheet.jsx', {
+    'react-native': { Pressable: 'Pressable', Text: 'Text', View: 'View', StyleSheet: { create: s => s } },
+    'phosphor-react-native': { ImageSquare: 'Icon' },
+    'expo-image': { Image: 'Image' },
+    '../../../../../config/firebase': { auth: { currentUser: { uid: 'me' } } },
+    '../../../../../hooks/useAccountProfile': { refreshAccountProfile() {}, setAvatarPreview },
+    '../../../../../components/ui/BottomSheet': {
+      __esModule: true,
+      default: React.forwardRef(({ children, header, onClose, snapPoints }, ref) => {
+        React.useImperativeHandle(ref, () => ({ close: onClose }));
+        return React.createElement('Sheet', { snapPoints }, header, children);
+      }),
+      SheetScrollView: 'Scroll',
+      SheetFlatList: ({ data, renderItem }) => React.createElement('List', { data }, data.map(item =>
+        React.createElement(React.Fragment, { key: item.id }, renderItem({ item })))),
+    },
+    '../../../../../components/ui/BrandIcons': {}, '../../../../../components/ui/CloseButton': 'Close',
+    '../../../../../components/ui/IconButton': 'IconButton', '../../../../../components/ui/MorphingLoader': 'Loader',
+    '../../../../../components/ui/SettingsKit/SettingsGroup': 'Group', '../../../../../components/ui/SettingsKit/SettingsRow': 'Row',
+    '../../../../../services/accountAvatarService': { pickAccountAvatar: pickDevice,
+      readGoogleAvatar: async () => prepared('file:///google.jpg'), readLibraryAvatar: readLibrary,
+      releaseAvatarImage: release, uploadAccountAvatar: upload, cropAccountAvatar },
+    '../../../../../services/attachmentService': { normalizeAttachmentLibrary: files => files,
+      isImageAttachment: file => file.mimeType.startsWith('image/'), getAttachmentCacheState: async () => ({ status: 'remote' }) },
+    './AvatarCropEditor': 'Crop',
+  }).default;
+  let tree;
+  await act(async () => { tree = create(React.createElement(Sheet, {
+    uid: 'me', fileLibrary: photos, hasGooglePhoto: true, colors, lang: 'en', onClose: close,
+  })); });
+  t.after(() => act(async () => tree.unmount()));
+  const choose = label => act(async () => tree.root.findAllByType('Row').find(node => node.props.label === label).props.onPress());
+  const editor = () => tree.root.findByType('Crop').props;
+  const alert = () => tree.root.findByProps({ accessibilityRole: 'alert' });
+  const height = () => tree.root.findByType('Sheet').props.snapPoints[0];
+  const pickerHeight = height();
+  pickDevice.mock.mockImplementationOnce(async () => { throw new Error('read failed'); });
+  await choose('Choose from device');
+  assert.equal(alert().props.children, 'Couldn’t open the photo. Try again or choose another.');
+  assert.equal(alert().parent.type, 'Sheet');
+  await act(async () => alert().props.onLayout({ nativeEvent: { layout: { height: 71.3 } } }));
+  assert.equal(height(), pickerHeight + 72);
+  await choose('Choose from device');
+  assert.equal(pickDevice.mock.callCount(), 2);
+  assert.equal(tree.root.findAllByProps({ accessibilityRole: 'alert' }).length, 0);
+  assert.equal(height(), pickerHeight);
+  assert.equal(tree.root.findAllByType('Crop').length, 0);
+  pickDevice.mock.mockImplementation(async () => prepared('file:///device.jpg'));
+  await choose('Choose from device');
+  assert.equal(editor().source.uri, 'file:///device.jpg');
+  await act(async () => tree.root.findByType('IconButton').props.onPress());
+  await choose('Use photo from Google');
+  assert.equal(editor().source.uri, 'file:///google.jpg');
+  await act(async () => tree.root.findByType('IconButton').props.onPress());
+  assert.deepEqual(release.mock.calls.map(call => call.arguments[0].uri), ['file:///device.jpg', 'file:///google.jpg']);
+  await choose('Choose from PlanIt library');
+  assert.deepEqual(tree.root.findByType('List').props.data, [photos[0]]);
+  await act(async () => tree.root.findByType('Pressable').props.onPress());
+  assert.equal(readLibrary.mock.calls[0].arguments[0], photos[0]);
+  assert.equal(upload.mock.callCount(), 0);
+  const crop = { zoom: 2, x: 0.25, y: -0.25 };
+  assert.equal(editor().onPreview, null);
+  await act(async () => editor().onSave(crop));
+  assert.deepEqual(upload.mock.calls[0].arguments, [prepared('file:///library.jpg'), crop, 'me']);
+  assert.equal(alert().props.children, 'This photo can’t be used. Choose another one.');
+  assert.equal(alert().parent.type, 'Sheet');
+  assert.equal(close.mock.callCount(), 0);
+  await act(async () => editor().onSave(crop));
+  assert.equal(close.mock.callCount(), 1);
+  global.__DEV__ = true;
+  t.after(() => { delete global.__DEV__; });
+  const reopen = previewing => act(async () => tree.update(React.createElement(Sheet, {
+    key: String(previewing), uid: 'me', fileLibrary: photos, colors, lang: 'en', onClose: close,
+    hasPhoto: previewing, previewing, onRemove: () => assert.fail('Cloud photo removed'),
+  })));
+  await reopen(false);
+  await choose('Choose from device');
+  await act(async () => editor().onPreview(crop));
+  assert.deepEqual(cropAccountAvatar.mock.calls[0].arguments, [prepared('file:///device.jpg'), crop]);
+  assert.deepEqual(setAvatarPreview.mock.calls[0].arguments, ['me', 'test-jpeg']);
+  assert.equal(upload.mock.callCount(), 2);
+  await reopen(true);
+  await choose('Remove temporary photo');
+  assert.deepEqual(setAvatarPreview.mock.calls[1].arguments, ['me', null]);
+});
+
+test('avatar output crops to the same zoom and offset shown by the editor', async t => {
+  const manipulateAsync = t.mock.fn(async () => ({ uri: 'blob:output', base64: 'abcd' }));
+  const postAccountRequest = t.mock.fn(async () => ({ photoURL: 'https://example.com/photo.jpg' }));
+  const auth = { currentUser: { uid: 'me' } };
+  const { cropAccountAvatar, uploadAccountAvatar } = load('src/services/accountAvatarService.js', {
+    'expo-image-manipulator': { manipulateAsync, SaveFormat: { JPEG: 'jpeg' } },
+    'expo-image-picker': {}, 'expo-file-system/legacy': {}, 'react-native': { Platform: { OS: 'web' } },
+    '../config/firebase': { auth }, './attachmentService': {}, './accountAccessService': { postAccountRequest },
+  });
+  const source = { uri: 'blob:photo', width: 1200, height: 800 };
+  assert.equal(await cropAccountAvatar(source, { zoom: 2, x: -0.25, y: 0.4 }), 'abcd');
+  assert.equal(postAccountRequest.mock.callCount(), 0);
+  await uploadAccountAvatar(source, { zoom: 2, x: -0.25, y: 0.4 }, 'me');
+  assert.deepEqual(manipulateAsync.mock.calls[0].arguments, manipulateAsync.mock.calls[1].arguments);
+  assert.deepEqual(manipulateAsync.mock.calls[1].arguments.slice(0, 2), ['blob:photo', [
+    { crop: { originX: 500, originY: 40, width: 400, height: 400 } },
+    { resize: { width: 400, height: 400 } },
+  ]]);
+  assert.deepEqual(postAccountRequest.mock.calls[0].arguments.slice(2), ['accountAvatar', { action: 'upload', image: 'abcd' }]);
+  auth.currentUser = { uid: 'other' };
+  await assert.rejects(uploadAccountAvatar(source, { zoom: 1, x: 0, y: 0 }, 'me'), /account_changed/);
+  assert.equal(postAccountRequest.mock.callCount(), 1);
 });
 
 test('settings screens settle in where no stack animation runs: the dialog, and the web stack without replaying the tab', async () => {

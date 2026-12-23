@@ -73,6 +73,20 @@ test('quota reads are private, read-only and use the same windows as reservation
   await assert.rejects(read(), /unavailable/);
 });
 
+test('service failure refunds one account and device attempt exactly once, preserving the shared budget', async () => {
+  const { db, data } = quotaStore();
+  const input = { body: body(), uid: 'student', ip: 'local', token: 'token', salt: 'salt' };
+  const first = await reserveRecognition(db, input, 100);
+  const refunded = await first.release(false, null, true);
+  assert.deepEqual(refunded, { used: 0, limit: 10, resetAt: null });
+  assert.deepEqual(await getRecognitionQuota(db, input, 101), refunded);
+  const second = await reserveRecognition(db, { ...input, token: 'two', body: { ...input.body, requestId: randomUUID() } }, 102);
+  await first.release(false, null, true);
+  assert.deepEqual(await getRecognitionQuota(db, input, 103), second.quota);
+  assert.equal(data.get('budget').count, 2);
+  await second.release(true);
+});
+
 test('only server-granted unlimited access bypasses daily personal and device caps, preserving locks and project cost limits', async () => {
   const { data, db } = quotaStore();
   const input = { uid: 'member', body: body(), salt: 'key', ip: '192.0.2.2' };
@@ -108,7 +122,10 @@ test('the HTTP handler returns usage on failed processing and quota requests nev
       verifyIdentity: async () => ({ uid: 'account', email_verified: verified }),
       readQuota: input => getRecognitionQuota(db, input, 100),
       reserve: input => reserveRecognition(db, input, 100),
-      prepare: () => { processed++; throw new RecognitionError('unreadable'); },
+      prepare: () => {
+        if (processed++) throw new RecognitionError('unavailable', 503);
+        throw new RecognitionError('unreadable');
+      },
     });
     return response;
   };
@@ -119,6 +136,10 @@ test('the HTTP handler returns usage on failed processing and quota requests nev
   assert.equal(failed.data.quota.used, 1);
   assert.deepEqual((await invoke(status)).data.quota, failed.data.quota);
   assert.equal(processed, 1);
+  const outage = await invoke({ ...upload, requestId: randomUUID() });
+  assert.equal(outage.code, 503);
+  assert.deepEqual(outage.data.quota, failed.data.quota);
+  assert.deepEqual((await invoke(status)).data.quota, failed.data.quota);
 });
 
 test('reservations cover simultaneous requests, retries, guest resets, abuse reports and the kill switch', async () => {
@@ -244,6 +265,7 @@ test('only validated timetable fields can be returned and output moderation fail
   assert.equal(calls[1].store, false);
   assert.ok(!calls[1].instructions.includes('Математика'));
   await assert.rejects(invoke(schedule, 'incomplete'), /unreadable/);
+  await assert.rejects(invoke(schedule, 'failed'), { message: 'unavailable', status: 503 });
   blockAt = 1;
   await assert.rejects(invoke(), /rejected/);
   assert.equal(calls.length, 1);

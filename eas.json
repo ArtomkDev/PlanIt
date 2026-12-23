@@ -74,8 +74,13 @@
       },
       "ios": {
         "autoIncrement": true,
+        "buildConfiguration": "Release",
         "env": {
           "USE_FRAMEWORKS": "static",
+          "APPLE_TEAM_ID": "RSVLQSAJ7B",
+          "EXPO_PUBLIC_SCHEDULE_RECOGNITION": "true",
+          "EXPO_PUBLIC_TASK_ASSISTANT": "true",
+          "PLANIT_TESTFLIGHT_STORE_TEST": "false",
           "EXPO_PUBLIC_ADMOB_IOS_APP_ID": "ca-app-pub-7165910523854581~1858051038",
           "EXPO_PUBLIC_ADMOB_IOS_BANNER_ID": "ca-app-pub-7165910523854581/7567516590"
         }
@@ -88,6 +93,11 @@
     }
   },
   "submit": {
+    "production": {
+      "ios": {
+        "ascAppId": "6844766017"
+      }
+    },
     "testflight": {
       "ios": {
         "ascAppId": "6844766017"

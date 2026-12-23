@@ -101,6 +101,50 @@ test('web publication requires matching live prices, trial, verification and web
     ],
   }));
   await checkDeployedBilling(services, key);
+  const play = structuredClone(services);
+  for (const service of play.slice(0, 4)) {
+    Object.assign(service.environmentVariables, {
+      PLANIT_BILLING_ENABLED: 'true', PLANIT_PLAY_STORE_PRODUCT_IDS: 'planit_premium:monthly',
+    });
+  }
+  await checkDeployedBilling(play, key);
+  const apple = structuredClone(services);
+  for (const service of apple.slice(0, 4)) {
+    Object.assign(service.environmentVariables, {
+      PLANIT_APP_STORE_BILLING_ENABLED: 'true', PLANIT_APP_STORE_PRODUCT_IDS: 'com.artomk.planit.premium.monthly',
+      PLANIT_REVENUECAT_IOS_PUBLIC_KEY: 'appl_publictestkey', PLANIT_APP_STORE_SANDBOX_UIDS: 'tester',
+    });
+  }
+  await checkDeployedBilling(apple, key);
+  for (const patch of [
+    { PLANIT_APP_STORE_BILLING_ENABLED: 'false' },
+    { PLANIT_REVENUECAT_IOS_PUBLIC_KEY: 'sk_notpublic' },
+    { PLANIT_REVENUECAT_IOS_PUBLIC_KEY: 'appl_differentkey' },
+    { PLANIT_APP_STORE_SANDBOX_UIDS: 'other' },
+    { PLANIT_APP_STORE_PRODUCT_IDS: 'other' },
+  ]) {
+    const changed = structuredClone(apple);
+    Object.assign(changed[1].environmentVariables, patch);
+    await assert.rejects(checkDeployedBilling(changed, key), /App Store sales/);
+  }
+  for (const service of apple.slice(0, 4)) service.environmentVariables.PLANIT_APP_STORE_BILLING_ENABLED = 'false';
+  await checkDeployedBilling(apple, key);
+  for (const service of apple.slice(0, 4)) {
+    delete service.environmentVariables.PLANIT_REVENUECAT_IOS_PUBLIC_KEY;
+    delete service.environmentVariables.PLANIT_APP_STORE_SANDBOX_UIDS;
+  }
+  await checkDeployedBilling(apple, key);
+  for (const service of apple.slice(0, 4)) service.environmentVariables.PLANIT_APP_STORE_BILLING_ENABLED = 'true';
+  await assert.rejects(checkDeployedBilling(apple, key), /App Store sales/);
+  for (const patch of [
+    { PLANIT_PLAY_STORE_PRODUCT_IDS: '' },
+    { PLANIT_PLAY_STORE_PRODUCT_IDS: 'planit_premium:annual' },
+    { PLANIT_APP_STORE_PRODUCT_IDS: 'premium.monthly' },
+  ]) {
+    const changed = structuredClone(play);
+    Object.assign(changed[2].environmentVariables, patch);
+    await assert.rejects(checkDeployedBilling(changed, key), /Google Play base plan|App Store sales/);
+  }
   await assert.rejects(checkDeployedBilling(services), /EXPO_PUBLIC_REVENUECAT_WEB_KEY/);
   await assert.rejects(checkDeployedBilling(services.slice(0, 3), key), /reconcilePremium/);
   for (const [index, patch, message] of [
@@ -119,7 +163,7 @@ test('web publication requires matching live prices, trial, verification and web
     [0, { environmentVariables: { PLANIT_PREMIUM_TRIAL_ENABLED: 'false' } }, /trials/],
     [1, { environmentVariables: { PLANIT_WEB_BILLING_ENABLED: 'false' } }, /sales/],
     [0, { environmentVariables: { PLANIT_TRIAL_WEB_ONLY: 'false' } }, /web-only/],
-    [1, { environmentVariables: { PLANIT_BILLING_ENABLED: 'true' } }, /web-only/],
+    [1, { environmentVariables: { PLANIT_BILLING_ENABLED: 'true' } }, /same Google Play sales/],
     [2, { environmentVariables: { PLANIT_PREMIUM_SANDBOX: 'true' } }, /live Paddle/],
     [3, { environmentVariables: { PLANIT_PADDLE_PRICE_IDS: 'pri_01hv8y5ehszzq0yv20ttx3166z' } }, /same current/],
   ]) {
@@ -331,6 +375,33 @@ test('native app links use the same application origin as public web shares', ()
   assert.ok(config.ios.associatedDomains.includes(`applinks:${host}`));
   const dev = process.env.EXPO_PUBLIC_FIREBASE_PROJECT_ID === 'planitflow-dev';
   assert.ok(config.ios.associatedDomains.includes('webcredentials:' + (dev ? 'planitflow-dev.firebaseapp.com' : host)));
+});
+
+test('the Dev export includes the TestFlight passkey association without preparing a production release', t => {
+  const path = require('node:path');
+  const root = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'planit-web-dev-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const output = path.join(root, '.expo/web-dev');
+  fs.mkdirSync(output, { recursive: true });
+  fs.writeFileSync(path.join(output, 'index.html'), 'dev');
+  const build = require('../package.json').scripts['build:web:dev'];
+  assert.match(build, /--output-dir \.expo\/web-dev && node scripts\/prepare-web\.cjs --dev$/);
+  const filename = require.resolve('../scripts/prepare-web.cjs');
+  const prepare = vm.compileFunction(fs.readFileSync(filename, 'utf8'), ['require', '__dirname', 'process'], { filename });
+  prepare(require('node:module').createRequire(filename), path.join(root, 'scripts'), { argv: ['node', filename, '--dev'] });
+  const read = file => JSON.parse(fs.readFileSync(path.join(output, file), 'utf8'));
+  const apple = read('.well-known/apple-app-site-association');
+  const config = appConfig({
+    PLANIT_BUILD_PLATFORM: 'ios', GOOGLE_SERVICE_INFO_PLIST: './GoogleService-Info.dev.plist', EXPO_PUBLIC_FORCE_TEST_ADS: 'true',
+    EXPO_PUBLIC_FIREBASE_PROJECT_ID: 'planitflow-dev', APPLE_TEAM_ID: 'RSVLQSAJ7B',
+  });
+  assert.ok(config.ios.associatedDomains.includes('webcredentials:planitflow-dev.firebaseapp.com'));
+  assert.deepEqual(apple.webcredentials.apps, [config.ios.appleTeamId + '.' + config.ios.bundleIdentifier]);
+  for (const [file, data] of Object.entries(require('../scripts/app-associations.cjs')('planitflow-dev'))) {
+    assert.deepEqual(read(file), data);
+  }
+  assert.equal(fs.readFileSync(path.join(output, 'index.html'), 'utf8'), 'dev');
+  assert.equal(fs.existsSync(path.join(root, 'dist')), false);
 });
 
 test('passkey associations keep development certificates off the production domain', () => {

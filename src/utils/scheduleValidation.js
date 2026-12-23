@@ -1,3 +1,4 @@
+import { cleanPattern } from "../config/classPatterns.js";
 import { getClassPicture } from "../config/classPictures";
 import { taskDetails } from "./taskDetails";
 import { generateId } from "./idGenerator";
@@ -342,7 +343,9 @@ const sanitizeSubject = (subject, options) => {
 
   if (options.shareGradients !== false) {
     pushIfDefined(result, "color", cleanColor(subject.color));
-    pushIfDefined(result, "picture", getClassPicture(subject.picture, true)?.id);
+    const pattern = cleanPattern(subject.pattern);
+    if (pattern) result.pattern = pattern;
+    else pushIfDefined(result, "picture", getClassPicture(subject.picture, true)?.id);
     pushIfDefined(result, "typeColor", cleanOptionalString(subject.typeColor, 16));
     pushIfDefined(result, "colorGradient", cleanId(subject.colorGradient));
   }

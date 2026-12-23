@@ -330,10 +330,12 @@ active plan and saved copies through schedule settings. Guest data remains
 on the device. On the first use, the client imports an existing local plan
 if the account has no synced plan. Deploy the updated `premiumAccess` and
 `getAccountPublicId` before releasing the client. Free previews and guest
-plans stay local. The first signed-in Free save needs a connection. The
+plans stay local. Each signed-in Free save needs a connection. The
 client stages the plan locally and sends a random operation ID to
 `premiumAccess`. A transaction on the private account admits one ID,
-recognizes retries and respects existing synced Free usage. The plan itself
+recognizes retries and returns the next eligible timestamp after seven days.
+Legacy one-time receipts do not block the first new save. Moving or completing
+blocks in an existing plan spends no allowance. The plan itself
 still syncs through schedule settings. Verify simultaneous saves on two
 devices and recovery after a lost response. An automatic
 replan runs in the foreground and on resume. Silent notifications can
@@ -414,8 +416,9 @@ No Paddle API credential belongs in the browser or Firebase client config.
    product identifier equals the Paddle `pri_…` price ID. Keep purchases
    with the original App User ID. Avoid account transfers.
 3. Use the REST and webhook secrets and endpoint in steps 3–4 below, with
-   the `DEV_` prefix in development. Keep `PLANIT_BILLING_ENABLED=false`
-   for a web-only release. Set `PLANIT_PREMIUM_SANDBOX=false` and
+   the `DEV_` prefix in development. Keep both `PLANIT_BILLING_ENABLED=false`
+   and `PLANIT_APP_STORE_BILLING_ENABLED=false` for a web-only release.
+   Set `PLANIT_PREMIUM_SANDBOX=false` and
    `EXPO_PUBLIC_PREMIUM_SANDBOX=false` to disable the independent PlanIt
    simulator. Set `PLANIT_PADDLE_PRICE_IDS` to the exact imported price ID
    on Functions. Configure `getAccountPublicId`, `premiumAccess`,
@@ -532,18 +535,26 @@ Git, build logs and Firebase client configuration.
 
 | Store | Product to link to the monthly package | Credentials in RevenueCat |
 | --- | --- | --- |
-| App Store | `com.artomk.planit.premium.monthly` in the PlanIt Premium subscription group | [Apple In-App Purchase key](https://www.revenuecat.com/docs/service-credentials/itunesconnect-app-specific-shared-secret/in-app-purchase-key-configuration), Key ID and Issuer ID |
+| App Store | `com.artomk.planit.premium.monthly` in the PlanIt Orbit subscription group | [Apple In-App Purchase key](https://www.revenuecat.com/docs/service-credentials/itunesconnect-app-specific-shared-secret/in-app-purchase-key-configuration), Key ID and Issuer ID |
 | Google Play | Subscription and base plan joined by a colon, e.g. `planit_premium:monthly`. Confirm both IDs in Play Console first. | [Dedicated Play service account](https://www.revenuecat.com/docs/service-credentials/creating-play-service-credentials) with access to PlanIt |
 
-Keep sales off while staging the store records. Example Functions settings
-for an Apple draft with no Google Play base plan yet
+Stage Apple independently in `functions/.env.planit-hub`. Keep the existing
+Paddle and Play settings. Once the product and RevenueCat app are ready,
+set the public iOS SDK key from the same project as the REST key.
 
 ```dotenv
 PLANIT_APP_STORE_PRODUCT_IDS=com.artomk.planit.premium.monthly
-PLANIT_PLAY_STORE_PRODUCT_IDS=
-PLANIT_BILLING_ENABLED=false
-PLANIT_WEB_BILLING_ENABLED=false
+PLANIT_REVENUECAT_IOS_PUBLIC_KEY=
+PLANIT_APP_STORE_BILLING_ENABLED=false
+PLANIT_APP_STORE_SANDBOX_UIDS=
 ```
+
+Without a valid `appl_…` key, production omits the Apple store from account
+responses. With a key and sales paused, the app can restore purchases.
+Turn on `PLANIT_APP_STORE_BILLING_ENABLED=true` for the TestFlight purchase
+test and App Review. Set it back to `false` to pause new purchases and
+keep the product IDs and key in place. Deploy the four functions in step 3
+for each configuration change. The next account refresh picks up the offer.
 
 Each list is scoped to one store. Enter the current product first, then
 previously sold identifiers separated by commas. Keep older identifiers
@@ -569,9 +580,10 @@ base plan in separate fields. Both must match.
    `REVENUECAT_WEBHOOK`. Prefix both names with `DEV_` in development.
    Grant the runtime access to the secrets. For store testing in Dev, disable
    the independent simulator in both the client and server configuration.
-   Set `PLANIT_BILLING_ENABLED=true` only when ready for store checkout
-   for `getAccountPublicId`, `premiumAccess`, `premiumWebhook` and the
-   `reconcilePremium` scheduled function. Deploy them together. Allow Cloud
+   Use `PLANIT_BILLING_ENABLED` for Google Play and
+   `PLANIT_APP_STORE_BILLING_ENABLED` for Apple. Dev uses the Play flag for
+   both stores when the Apple flag is unset. Deploy `getAccountPublicId`,
+   `premiumAccess`, `premiumWebhook` and `reconcilePremium` together. Allow Cloud
    Scheduler to invoke the function. Every 30 minutes it checks up to 100
    billing IDs and continues from the saved cursor on the next run. Monitor
    the oldest unchecked account as the audience grows. A failed lookup
@@ -583,14 +595,20 @@ base plan in separate fields. Both must match.
    with `Authorization: Bearer <token>`. Store only the token in the secret.
    The webhook fetches current subscriber data. Neither a client claim nor
    the event body grants access. Apple and Google receipts qualify, as do
-   explicitly configured Paddle prices. Sandbox receipts are accepted in
-   development only. This also means a TestFlight build using the production
-   backend will not grant access from sandbox receipts. Use a development
-   backend for sandbox QA and check the review environment before submission.
-5. Set the public app-specific SDK keys `EXPO_PUBLIC_REVENUECAT_IOS_KEY`
-   (`appl_…`) and `EXPO_PUBLIC_REVENUECAT_ANDROID_KEY` (`goog_…`). Rebuild both native clients.
-   The web channel has its own settings above. Expo Go and clients
-   without the native module or a key hide native store actions.
+   explicitly configured Paddle prices. Dev accepts sandbox receipts only.
+   Production requires live receipts by default. For TestFlight and App
+   Review, list only dedicated verified Firebase Auth UIDs with no paid history
+   in `PLANIT_APP_STORE_SANDBOX_UIDS`, separated by commas. This allows verified
+   Apple sandbox transactions for those accounts only. Use the corresponding
+   private `billingId` values if restricting [RevenueCat sandbox access](https://www.revenuecat.com/docs/test-and-launch/sandbox).
+   Include sandbox events in the webhook. Remove the UIDs after review,
+   redeploy and sync the accounts to clear sandbox access.
+5. The release iOS app links RevenueCat even before a key exists. Only
+   authenticated `premiumAccess` preparation returns the public iOS SDK key.
+   Keep the REST key in Secret Manager. Dev clients can still use a local
+   `EXPO_PUBLIC_REVENUECAT_IOS_KEY` when the Dev server has no key. Android
+   reads `EXPO_PUBLIC_REVENUECAT_ANDROID_KEY` (`goog_…`) at build time.
+   The web channel has its own settings above. Expo Go cannot make purchases.
 6. Before opening sales, complete the storage rollout below and test on
    both platforms with sandbox accounts. Cover cancellation of the purchase
    sheet, pending payments, restore on another device, a different PlanIt
@@ -620,7 +638,7 @@ Set `EXPO_PUBLIC_TASK_ASSISTANT=true` on clients or use `web` for web only. Conf
 `EXPO_PUBLIC_RECOGNITION_RECAPTCHA_KEY` on web. Each draft request needs a
 verified account, adult confirmation and consent. Up to five tasks can be
 reviewed per command. A successful draft consumes one of three free requests
-per seven days or 25 Orbit requests per 24 hours. Windows start with the
+per 24 hours or 25 Orbit requests per 24 hours. Windows start with the
 first successful draft in each tier. Test retries, reports and expiry with
 synthetic data before release.
 
@@ -687,7 +705,7 @@ those rules, but cannot upload.
    while the new Storage rules are live.
 
 Each grant covers a single object and its exact size after compression. The
-server counts objects and pending uploads against 20 MiB per free account
+server counts objects and pending uploads against 50 MiB per free account
 or 500 MiB with active Orbit, including trials. Each file is still limited
 to 20 MiB. A grant stores a path digest, size and expiry in the owner's
 `account_security` document. The client releases it after each transfer.
@@ -761,7 +779,8 @@ In dev this endpoint uses the existing recognition runtime identity.
 Before a production rollout, provision `planit-access@planit-hub.iam.gserviceaccount.com`
 with App Check Token Verifier and a custom role containing
 `firebaseauth.users.get`, `datastore.databases.get`, and
-`datastore.entities.get/create/update`. Keep it free of Auth mutation,
+`datastore.entities.get/create/update/list`. The activity log and member queries
+require list access. Keep the role free of Auth mutation,
 Firestore deletion, secret access and user impersonation permissions.
 Restrict IAM, code deployment and database administration separately.
 Anyone who can rewrite server code or private Firestore data is inside
@@ -807,6 +826,29 @@ Disabling the console preserves existing user entitlements.
 ```sh
 npm --prefix functions run owner:access -- planitflow-dev ABCD-2345 disable
 ```
+
+### Activity log
+
+Each Firebase project has one owner document. Preparation reserves it until
+explicitly disabled or the account is retired. A new unlock invalidates the
+previous ticket. Deploy the server before clients that request the log.
+
+Open **Administration → Activity log** with an unlocked session. The server
+creates a separate `_internalOwnerAudit` document in the same transaction as
+each change. Viewing a page also creates an entry. Match a passkey request
+and its result by request ID. For multi-query reads, check the result after
+authorization. A post-authorization failure can follow a committed change,
+for example if deleting the photo from Storage fails. Check the account
+before retrying. A challenge alone does not establish that a change occurred.
+
+The server derives account and platform from Firebase Auth and App Check.
+The observed IP may belong to a proxy. Device details are client reports.
+CLI and system entries identify their source and affected account. Use
+Cloud Audit Logs for the operator identity when data access logging is enabled.
+Use function request logs for traffic rejected before authentication.
+Do not grant client access to the collection. There is no client or panel
+operation for altering or deleting events. Account removal leaves the log
+intact. This protection does not extend to privileged database operators.
 
 ### Scope and review
 
@@ -967,8 +1009,9 @@ totals from the PDF section headers. The review compares those totals
 with class occurrences across the cycle when there are no separate groups.
 It flags differences without adding classes.
 
-Firestore reserves attempts before conversion, including attempts that later
-fail. The same transaction records a keyed digest of the App Check token
+Firestore reserves attempts before conversion. Confirmed service errors
+refund the account and device once, within the matching window. Invalid or
+unreadable input still counts. Network and project limits are unchanged. The same transaction records a keyed digest of the App Check token
 to prevent a second upload while replay detection propagates. The digest
 expires with the receipts. Each counter has a 24-hour window starting at
 its first reservation.

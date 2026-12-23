@@ -6,7 +6,7 @@ import AppSwitch from '../../../../components/ui/AppSwitch';
 import AppTextInput from '../../../../components/ui/AppTextInput';
 import GradientBackground from '../../../../components/ui/GradientBackground';
 import SettingsRow from '../../../../components/ui/SettingsKit/SettingsRow';
-import { getClassPicture } from '../../../../config/classPictures';
+import { getClassArtwork } from '../../../../config/classPictures';
 import { getIconComponent } from '../../../../config/subjectIcons';
 import { getTextOnAccent } from '../../../../config/themes';
 import { RADIUS, SPACE, TYPE } from '../../../../config/uiTokens';
@@ -44,15 +44,15 @@ export function RenameClassDraft({ row, schedule, lang, themeColors, update, rem
 }
 
 function StylePreview({ style, themeColors }) {
-  const picture = getClassPicture(style.picture, true);
+  const picture = getClassArtwork(style, true);
   const Icon = getIconComponent(style.icon) || classIcon();
   const color = style.color;
   const content = <>
     {picture && <ClassPictureBackground picture={picture} />}
-    <Icon size={20} weight="regular" color={picture ? '#FFFFFF' : getTextOnAccent(color)} />
+    <Icon size={20} weight="regular" color={picture ? picture.foreground || '#FFFFFF' : getTextOnAccent(color)} />
   </>;
   return <GradientBackground gradient={picture ? null : style.gradient} fallbackColor={picture?.colors[0] || color}
-    accessible={false} style={[styles.preview, { borderColor: themeColors.borderColor }]}>{content}</GradientBackground>;
+    accessible={false} style={[styles.preview, picture?.pattern && styles.patternPreview, { borderColor: themeColors.borderColor }]}>{content}</GradientBackground>;
 }
 
 export function StyleClassesDraft({ row, schedule, lang, themeColors, update, remove }) {
@@ -64,6 +64,7 @@ export function StyleClassesDraft({ row, schedule, lang, themeColors, update, re
       const before = classAppearance(style.subject, schedule);
       const { preview } = style;
       const label = !preview ? copy('style_missing_class') : preview.background === 'keep' ? copy('style_icons')
+        : preview.pattern ? t('schedule.lesson_editor.pattern.kinds.' + preview.pattern.kind, lang)
         : preview.picture ? t('schedule.lesson_editor.pictures.' + preview.picture, lang) : copy('style_' + preview.background);
       return <View key={style.name + index} style={styles.style}>
         {style.subject && <AssistantClassIcon appearance={before} themeColors={themeColors} />}
@@ -90,6 +91,7 @@ const styles = StyleSheet.create({
   grow: { flex: 1, minWidth: 0 },
   field: { minHeight: 44, borderRadius: SPACE.sm, paddingHorizontal: SPACE.sm },
   style: { flexDirection: 'row', alignItems: 'center', gap: SPACE.sm, minHeight: 48 },
+  patternPreview: { width: 88, height: 44 },
   preview: {
     width: 56, height: 32, borderRadius: RADIUS.small, overflow: 'hidden', alignItems: 'center', justifyContent: 'center',
     borderWidth: StyleSheet.hairlineWidth,

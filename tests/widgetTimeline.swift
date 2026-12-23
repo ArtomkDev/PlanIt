@@ -151,11 +151,149 @@ struct WidgetTimelineTest {
         }
     }
 
+    static func checkBreakRows(_ data: Data) throws {
+        var root = try JSONSerialization.jsonObject(with: data) as! [String: Any]
+        func lesson(_ index: Int, _ start: Int, _ end: Int) -> [String: Any] {
+            ["index": index, "subject": "Class \(index)", "start": start, "end": end,
+             "color": "#314BD2", "location": "A1"]
+        }
+        var databases = lesson(1, 600, 680)
+        databases["subject"] = "Бази даних"
+        root["days"] = [[lesson(0, 510, 590), databases, lesson(2, 790, 870)]]
+        func makeTimeline() throws -> ScheduleTimeline {
+            let schedule = try JSONDecoder().decode(WidgetSchedule.self, from: JSONSerialization.data(withJSONObject: root))
+            return ScheduleTimeline(schedule, timeZone: TimeZone(identifier: "Europe/Kyiv")!)!
+        }
+        let timeline = try makeTimeline()
+        func at(_ hour: Int, _ minute: Int) -> Date {
+            timeline.calendar.date(from: DateComponents(year: 2026, month: 12, day: 22, hour: hour, minute: minute))!
+        }
+        func rows(_ hour: Int, _ minute: Int) -> [ScheduledClass] {
+            timeline.agenda(at: at(hour, minute)).rows(breakTitle: "Перерва", freeTimeTitle: "Вільний час",
+                                                      calendar: timeline.calendar)
+        }
+        func next(_ hour: Int, _ minute: Int) -> ScheduledClass? {
+            let date = at(hour, minute)
+            return timeline.agenda(at: date).nextClass(after: date)
+        }
+        let early = at(4, 13)
+        precondition(timeline.agenda(at: early).phase == .upcoming)
+        precondition(next(4, 13)?.start.timeIntervalSince(early) == 4 * 3600 + 17 * 60)
+        precondition(timeline.transitions(from: early).dropFirst().first == at(8, 30))
+        precondition(next(7, 0)?.start == at(8, 30))
+        precondition(next(8, 30)?.lesson.subject == "Бази даних")
+        precondition(next(9, 49)?.start == at(10, 0))
+        precondition(next(9, 50)?.start == at(10, 0))
+        precondition(next(9, 50)?.lesson.subject == "Бази даних")
+        precondition(next(9, 50)?.start.timeIntervalSince(at(9, 50)) == 600)
+        precondition(next(9, 59)?.start.timeIntervalSince(at(9, 59)) == 60)
+        precondition(next(10, 0)?.start == at(13, 10))
+        precondition(next(13, 10) == nil && next(14, 30) == nil)
+        precondition(!rows(8, 29).contains { $0.isBreak })
+        let before = rows(9, 49)
+        precondition(before.map { $0.lesson.subject } == ["Class 0", "Перерва", "Бази даних", "Class 2"])
+        precondition(Set(before.map(\.rowID)).count == before.count)
+        precondition(before[1].isBreak && before[1].timeRange == "09:50–10:00")
+        let pause = rows(9, 50)
+        precondition(pause.map(\.rowID) == before.dropFirst().map(\.rowID))
+        precondition(next(9, 49)?.url == pause[1].url && next(9, 50)?.url == pause[1].url)
+        precondition(pause.map { $0.lesson.subject } == ["Перерва", "Бази даних", "Class 2"])
+        precondition(pause[0].isCurrent(at: at(9, 50)) && !pause[0].isCurrent(at: at(10, 0)))
+        precondition(pause[0].lesson.location.isEmpty && pause[0].url == pause[1].url)
+        precondition(timeline.agenda(at: at(9, 55)).total == 3)
+        let resumed = rows(10, 0)
+        precondition(resumed.map { $0.lesson.subject } == ["Бази даних", "Перерва", "Class 2"])
+        precondition(resumed[1].timeRange == "11:20–13:10")
+        precondition(rows(11, 20).first?.isBreak == true)
+        precondition(rows(13, 10).count == 1 && rows(13, 10).first?.isBreak == false)
+        precondition(!rows(14, 30).contains { $0.isBreak })
+        let browsing = timeline.agenda(at: at(9, 55), showing: at(0, 0).addingTimeInterval(86400))
+        precondition(browsing.nextClass(after: at(9, 55)) == nil)
+        precondition(browsing.rows(breakTitle: "Break", freeTimeTitle: "Free time").count == 3)
+        precondition(Set(browsing.classes.map(\.rowID)).isDisjoint(with: before.map(\.rowID)))
+
+        let full = (0..<6).map { lesson($0, 510 + 90 * $0, 590 + 90 * $0) }
+        root["anchor"] = "2026-12-22"
+        root["days"] = [full, [full[0]], full, [], Array(full.prefix(3))]
+        let varied = try makeTimeline()
+        func unexpectedTitle() -> String { preconditionFailure("Browsing does not display breaks") }
+        func browse(_ offset: Int) -> [ScheduledClass.RowID] {
+            let day = varied.calendar.date(byAdding: .day, value: offset, to: at(0, 0))!
+            let agenda = varied.agenda(at: early, showing: day)
+            return agenda.rows(breakTitle: unexpectedTitle(), freeTimeTitle: unexpectedTitle()).map(\.rowID)
+        }
+        let pages = [1, 2, 3, 4, 3, 2, 1].map(browse)
+        precondition(pages.map(\.count) == [1, 6, 0, 3, 0, 6, 1])
+        precondition(pages[0] == pages[6] && pages[1] == pages[5])
+        precondition(Set(pages[1]).isDisjoint(with: pages[0] + pages[3]))
+
+        var first = lesson(0, 510, 590)
+        first["freeFrom"] = 480
+        var last = lesson(2, 790, 870)
+        last["freeFrom"] = 680
+        root["days"] = [[first, lesson(1, 600, 680), last]]
+        let withFreeTime = try makeTimeline()
+        let morning = at(8, 15)
+        precondition(withFreeTime.agenda(at: morning).nextClass(after: morning)?.start == at(8, 30))
+        func gaps(_ hour: Int, _ minute: Int) -> [String] {
+            let agenda = withFreeTime.agenda(at: at(hour, minute))
+            return agenda.rows(breakTitle: "Break", freeTimeTitle: "Free time", calendar: withFreeTime.calendar)
+                .filter { $0.isBreak }.map { $0.lesson.subject + " " + $0.timeRange }
+        }
+        precondition(withFreeTime.transitions(from: at(7, 59)).contains(at(8, 0)))
+        precondition(gaps(7, 59).isEmpty)
+        precondition(gaps(8, 0) == ["Free time 08:00–08:30"])
+        precondition(gaps(8, 30) == ["Break 09:50–10:00"])
+        precondition(gaps(9, 50) == ["Break 09:50–10:00"])
+        precondition(gaps(10, 0) == ["Free time 11:20–13:10"])
+        precondition(gaps(11, 20) == ["Free time 11:20–13:10"])
+        precondition(gaps(13, 10).isEmpty)
+
+        root["is24Hour"] = false
+        root["days"] = [[lesson(0, 510, 630), lesson(1, 600, 615), lesson(2, 630, 680), lesson(3, 790, 870)]]
+        let concurrent = try makeTimeline().agenda(at: at(10, 5))
+        let overlap = concurrent.rows(breakTitle: "Break", freeTimeTitle: "Free time", calendar: timeline.calendar)
+        precondition(concurrent.nextClass(after: at(10, 5))?.startLabel == "10:30 AM")
+        precondition(overlap.filter { $0.isBreak }.map { $0.timeRange } == ["11:20 AM–1:10 PM"])
+
+        root["days"] = [(0..<40).map { index in
+            lesson(index, 360 + index * 20, 375 + index * 20)
+        }]
+        let packed = try makeTimeline()
+        let start = at(6, 0)
+        let batch = packed.transitions(from: start)
+        let deadline = at(18, 0)
+        let refill = ScheduleTimeline.refreshDate(for: batch, by: deadline)
+        precondition(refill > start && refill < batch.last!)
+        precondition(ScheduleTimeline.refreshDate(for: batch, by: at(6, 30)) == at(6, 30))
+        let changes = Set(batch + packed.transitions(from: refill))
+        for index in 0..<40 {
+            let time = start.addingTimeInterval(TimeInterval(index * 1200))
+            let end = time.addingTimeInterval(900)
+            precondition(changes.contains(time) && changes.contains(end))
+            let current = packed.agenda(at: time)
+            precondition(current.nextClass(after: time)?.lesson.index == (index < 39 ? index + 1 : nil))
+            precondition(current.position == index + 1 && current.total == 40)
+            let items = current.rows(breakTitle: "Break", freeTimeTitle: "Free time", calendar: packed.calendar)
+            precondition(items.first?.lesson.index == index && items.last?.lesson.index == 39)
+            precondition(items.filter { $0.isBreak }.count == (index == 39 ? 0 : 1))
+            if index < 39 {
+                precondition(items[1].isBreak && items[2].lesson.index == index + 1)
+                let gap = packed.agenda(at: end).rows(breakTitle: "Break", freeTimeTitle: "Free time",
+                                                     calendar: packed.calendar)
+                precondition(gap.count == 40 - index && gap[0].isBreak && gap[1].lesson.index == index + 1)
+            } else {
+                precondition(packed.agenda(at: end).phase == .finished)
+            }
+        }
+    }
+
     @MainActor
     static func main() throws {
         let data = FileHandle.standardInput.readDataToEndOfFile()
         try checkSnapshot(data)
         try checkClockChanges(data)
+        try checkBreakRows(data)
         let schedule = try JSONDecoder().decode(WidgetSchedule.self, from: data)
         checkStudy(schedule)
         precondition(schedule.selected(id: nil)?.scheduleId == "a+b & c")
@@ -168,10 +306,13 @@ struct WidgetTimelineTest {
         }
 
         let morning = local(30, 9)
-        precondition(timeline.transitions(from: local(30, 8)).contains(morning))
+        precondition(timeline.transitions(from: local(30, 8)).dropFirst().first == local(30, 8, 30))
         checkNavigation(timeline.calendar, at: morning, target: local(31, 0))
         checkNavigation(timeline.calendar, at: local(29, 9), target: local(30, 0))
-        let upcoming = timeline.agenda(at: morning)
+        let upcoming = timeline.agenda(at: local(30, 8))
+        let free = timeline.agenda(at: morning)
+        precondition(free.phase == .intermission(since: local(30, 8, 30)))
+        precondition(free.progressInterval == (local(30, 8, 30)...local(30, 10)))
         precondition(upcoming.phase == .upcoming && upcoming.position == 1 && upcoming.total == 2)
         precondition(upcoming.progressInterval == nil)
         let first = upcoming.classes.first!

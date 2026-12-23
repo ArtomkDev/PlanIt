@@ -37,7 +37,7 @@ const bundle = zipSync({
   'pdfium.wasm': read('@hyzyla/pdfium/pdfium.wasm'),
   'ocr.js': Buffer.concat([read('tesseract.js-core/tesseract-core-lstm.wasm.js'),
     initLanguages, read('tesseract.js/dist/worker.min.js')]),
-  ukr: read('@tesseract.js-data/ukr/4.0.0_best_int/ukr.traineddata.gz'),
-  eng: read('@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz'),
-}, { level: 0 });
+  ukr: [read('@tesseract.js-data/ukr/4.0.0_best_int/ukr.traineddata.gz'), { level: 0 }],
+  eng: [read('@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz'), { level: 0 }],
+}, { level: 9, mtime: new Date(2000, 0, 1) });
 fs.writeFileSync(path.join(folder, 'recognition.zip'), bundle);

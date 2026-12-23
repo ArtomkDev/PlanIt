@@ -49,7 +49,10 @@ function fixture() {
   }
   const db = {
     doc: key => key,
-    collection: name => ({ doc: id => name + '/' + id }),
+    collection: name => ({
+      doc: id => name + '/' + id,
+      orderBy: (field, direction) => ({ limit: count => ({ name, field, direction, count }) }),
+    }),
     runTransaction: async callback => {
       const next = structuredClone(data);
       let written = false;
@@ -57,6 +60,13 @@ function fixture() {
       const result = await callback({
         get: async path => {
           assert.equal(written, false, 'Firestore requires reads before writes');
+          if (path.name === '_internalOwnerAudit') {
+            assert.equal(path.field, 'at');
+            assert.equal(path.direction, 'desc');
+            const docs = [...next].filter(([key]) => key.startsWith(path.name + '/')).reverse()
+              .slice(0, path.count).map(([key, value]) => ({ id: key.split('/')[1], data: () => value }));
+            return { docs };
+          }
           return { exists: next.has(path), data: () => structuredClone(next.get(path)) };
         },
         set: (path, record, options) => write(path, options?.merge ? { ...next.get(path), ...record } : record),
@@ -90,7 +100,7 @@ function fixture() {
   };
   const call = async (body, claims = {}, headers = {}) => {
     const response = { status(code) { this.code = code; return this; }, json(value) { return { code: this.code ?? 200, ...value }; } };
-    const request = { body, get: name => ({ Origin: origin, Authorization: 'Bearer owner-token', 'X-Firebase-AppCheck': 'fresh', ...headers })[name] };
+    const request = { body, headers, get: name => ({ Origin: origin, Authorization: 'Bearer owner-token', 'X-Firebase-AppCheck': 'fresh', ...headers })[name] };
     return handleOwnerAccess(request, response, { db, bucket, origin, apps, salt: 'test',
       verifyIdentity: async () => ({ ...identity, ...claims }),
       verifyApp: async token => ({ appId: token === 'fresh' ? apps.web : token, alreadyConsumed: token === 'used' }),
@@ -247,6 +257,7 @@ test('manual Premium can be set, extended, made permanent, replaced and revoked 
   assert.equal((await premium('setPremium', 7)).code, 409);
   assert.equal((await action('status')).status.premiumUntil, 0);
   assert.equal((await premium('setPremium', 7)).status.premiumUntil, now + 7 * 86400000);
+  assert.equal(data.get(userPath).manualStartedAt, now);
   const welcome = data.get(userPath).orbitWelcome.id;
   assert.ok(welcome);
   assert.equal((await premium('extendPremium', 30)).status.premiumUntil, now + 37 * 86400000);
@@ -256,6 +267,7 @@ test('manual Premium can be set, extended, made permanent, replaced and revoked 
   assert.equal((await premium('setPremium', 1)).status.premiumUntil, now + 86400000);
   const result = (await action('removePremium')).status;
   assert.equal(result.premiumUntil, 0);
+  assert.equal(data.get(userPath).manualStartedAt, null);
   assert.equal(result.unlimited, true);
   assert.deepEqual(result.history.map(item => item.action),
     ['removePremium', 'setPremium', 'lifetime', 'extendPremium', 'setPremium']);
@@ -479,6 +491,19 @@ test('native passkeys bind the project app, signing origin and challenge to the 
   }
 });
 
+test('Orbit members require an unlocked owner session and a valid public cursor', async () => {
+  const { call, activate, open } = fixture();
+  await activate();
+  assert.equal((await call({ action: 'members' })).code, 400);
+  const request = { action: 'members', ticket: await open() };
+  assert.equal((await call(request, { uid: 'user' })).code, 403);
+  assert.equal((await call({ ...request, cursor: { source: 'other', publicId: targetId } })).code, 400);
+  assert.equal((await call({ ...request, cursor: { source: 'manual', publicId: 'private-uid' } })).code, 400);
+  assert.equal((await call(request, {}, { Authorization: 'Bearer other-session' })).error, 'locked');
+  await call({ ...request, action: 'lock' });
+  assert.equal((await call(request)).error, 'locked');
+});
+
 test('assistant limits require an unlocked owner and signed challenge bound to the exact settings', async () => {
   const { data, call, activate, open, finish, authenticator } = fixture();
   const settings = '_internalTaskAssistant/settings';
@@ -521,4 +546,138 @@ test('account quota reset is Dev-only and leaves project budget and other users 
     assert.equal(data.has(key), project !== 'planitflow-dev');
     assert.deepEqual(data.get(budget), { used: 90 });
   }
+});
+
+const auditEntries = data => [...data].filter(([path]) => path.startsWith('_internalOwnerAudit/')).map(([, entry]) => entry);
+
+test('owner audit links challenges to changes, uses verified identity and excludes secrets and injected fields', async () => {
+  const { activate, open, call, data, authenticator } = fixture();
+  await activate();
+  const ticket = await open();
+  const client = {
+    deviceId: 'installation-00001', os: 'iOS', osVersion: '26', osBuild: '23A', version: '0.3.2',
+    model: 'iPhone\n15', build: '9', uid: 'fake', platform: 'android', ip: 'fake', token: 'secret',
+  };
+  const headers = {
+    'x-forwarded-for': '192.0.2.2, 203.0.113.7', 'X-PlanIt-Client': encodeURIComponent(JSON.stringify(client)),
+    'User-Agent': 'test-agent',
+  };
+  assert.equal((await call({ action: 'status', publicId: targetId, ticket }, {}, headers)).code, 200);
+  const { options } = await call({ action: 'setPremium', days: 7, publicId: targetId, ticket });
+  const credential = authenticator(options);
+  const result = await call({ action: 'finish', ticket, credential }, {}, headers);
+  assert.equal(result.code, 200);
+  const entries = auditEntries(data);
+  const entry = entries.at(-1);
+  assert.equal(entry.action, 'setPremium');
+  assert.equal(entry.outcome, 'success');
+  assert.equal(entry.days, 7);
+  assert.equal(entry.before.premiumUntil, 0);
+  assert.equal(entry.after.premiumUntil, result.status.premiumUntil);
+  assert.equal(entry.publicId, targetId);
+  assert.equal(entry.ownerId, ownId);
+  assert.equal(entry.uid, 'owner');
+  assert.equal(entry.ip, '203.0.113.7');
+  assert.equal(entry.platform, 'web');
+  assert.equal(entry.client.model, 'iPhone15');
+  assert.equal(entry.client.osBuild, '23A');
+  assert.equal(entry.client.build, '9');
+  assert.equal(entry.client.deviceId, client.deviceId);
+  assert.equal(entry.startedBy, entries.at(-2).requestId);
+  assert.equal(entries.at(-2).outcome, 'challenge');
+  assert.equal(entry.sessionId, entries.at(-3).sessionId);
+  assert.equal(entries.at(-3).action, 'status');
+  for (const secret of [ticket, 'owner-token', credential.id, credential.response.signature, options.challenge,
+    'secret', 'fake', data.get(ownerPath).lookup.binding, data.get(ownerPath).key.publicKey]) {
+    assert.ok(!JSON.stringify(entries).includes(secret));
+  }
+});
+
+test('reading the audit is itself audited, requires the current owner ticket and cannot modify events', async () => {
+  const { activate, open, call, data, db } = fixture();
+  await activate();
+  const ticket = await open();
+  const read = { action: 'audit', ticket };
+  assert.equal((await call({ action: 'audit' })).code, 400);
+  assert.equal((await call(read, { uid: 'user' })).code, 403);
+  assert.equal((await call({ ...read, cursor: '../owner' })).code, 400);
+  assert.equal((await call({ ...read, action: 'deleteAudit' })).code, 400);
+  const records = auditEntries(data);
+  const { audit } = await call(read);
+  assert.ok(audit.items.some(item => item.uid === 'user' && item.outcome === 'denied'));
+  assert.equal(auditEntries(data).at(-1).action, 'audit');
+  assert.equal(auditEntries(data).at(-1).outcome, 'success');
+  await assert.rejects(configureOwner(db, targetId, 'prepare', 'user'));
+  assert.equal((await call({ action: 'lock', ticket })).code, 200);
+  assert.equal((await call(read)).error, 'locked');
+  await configureOwner(db, ownId, 'disable');
+  await configureOwner(db, targetId, 'prepare', 'user');
+  assert.equal((await call(read)).code, 403);
+  assert.equal((await call(read, { uid: 'user' })).code, 403);
+  await retirePublicId(db, 'user');
+  assert.equal(auditEntries(data).at(-1).action, 'retire');
+  assert.deepEqual(auditEntries(data).slice(0, records.length), records);
+});
+
+test('an audit write failure rolls back a signed entitlement change', async t => {
+  const { activate, open, call, data, db, action, authenticator } = fixture();
+  await activate();
+  const ticket = await open();
+  await action('status');
+  const { options } = await call({ action: 'grant', ticket, publicId: targetId });
+  const transaction = db.runTransaction;
+  t.mock.method(db, 'runTransaction', callback => transaction(tx => callback({
+    ...tx, create: (key, record) => {
+      if (key.startsWith('_internalOwnerAudit/') && record.outcome === 'success') throw new Error('offline');
+      tx.create(key, record);
+    },
+  })));
+  const result = await call({ action: 'finish', ticket, credential: authenticator(options) });
+  assert.equal(result.code, 503);
+  assert.equal(data.get(userPath).entitlements, undefined);
+  assert.equal(data.get(userPath).accessHistory, undefined);
+  assert.equal(auditEntries(data).at(-1).outcome, 'failure');
+});
+
+test('failed passkey responses retain intent and native platform without trusting client metadata', async () => {
+  const { activate, call, data, authenticator } = fixture();
+  await activate();
+  const headers = { Origin: undefined, 'X-Firebase-AppCheck': 'ios', 'X-PlanIt-Client': '%invalid' };
+  const { options } = await call({ action: 'unlock' }, {}, headers);
+  const result = await call({ action: 'finish', credential: authenticator(options, false) }, {}, headers);
+  assert.equal(result.code, 403);
+  const event = auditEntries(data).at(-1);
+  assert.equal(event.action, 'unlock');
+  assert.equal(event.reason, 'verification');
+  assert.equal(event.platform, 'ios');
+  assert.deepEqual(event.client, {});
+  assert.equal(event.outcome, 'denied');
+});
+
+test('a second unlock replaces the session, and a list in flight cannot outlive that binding', async () => {
+  const { activate, db, data, open, call } = fixture();
+  await activate();
+  const first = await open();
+  const second = await open();
+  assert.equal((await call({ action: 'audit', ticket: first })).error, 'locked');
+  const request = { action: 'avatarReports', ticket: second };
+  let invalidate = false;
+  db.collection = name => {
+    assert.equal(name, '_internalAvatars');
+    const query = {
+      where: () => query, orderBy: () => query, limit: () => query,
+      get: async () => {
+        if (invalidate) await configureOwner(db, ownId, 'disable');
+        return { docs: [] };
+      },
+    };
+    return query;
+  };
+  assert.deepEqual((await call(request)).avatarReports, []);
+  assert.deepEqual(auditEntries(data).slice(-2).map(entry => entry.outcome), ['authorized', 'success']);
+  invalidate = true;
+  const result = await call(request);
+  assert.equal(result.code, 403);
+  assert.equal(result.avatarReports, undefined);
+  assert.equal(auditEntries(data).at(-1).outcome, 'postFailure');
 });

@@ -36,14 +36,14 @@ after(async () => { await environment?.cleanup(); });
 test('recognition quotas, account rights and ID mappings are server-only for guests and signed-in users', async () => {
   const paths = ['_internalTaskAssistant/settings', '_internalTaskAssistant/budget',
     '_internalTaskAssistant/usage-2026-12-16', '_internalAdministration/billingCursor', '_internalRecognition/settings', '_internalRecognition/budget', '_internalRecognition/receipt',
-    '_internalAccounts/owner', '_internalPublicIds/ABCD-2345', '_internalAdministration/owner', '_internalAvatars/owner'];
+    '_internalAccounts/owner', '_internalPublicIds/ABCD-2345', '_internalAdministration/owner', '_internalOwnerAudit/event', '_internalAvatars/owner'];
   await environment.withSecurityRulesDisabled(async admin => {
     for (const location of paths) await setDoc(doc(admin.firestore(), location), { enabled: true });
   });
   for (const client of [context(), context('other'), context('owner', false), environment.unauthenticatedContext()]) {
     const db = client.firestore();
     for (const name of ['_internalTaskAssistant', '_internalRecognition', '_internalAccounts', '_internalPublicIds', '_internalAdministration',
-      '_internalAvatars', 'account_profiles']) {
+      '_internalOwnerAudit', '_internalAvatars', 'account_profiles']) {
       await assertFails(getDocs(collection(db, name)));
     }
     for (const location of paths) {
@@ -55,9 +55,39 @@ test('recognition quotas, account rights and ID mappings are server-only for gue
     await assertFails(setDoc(doc(db, '_internalRecognition/new'), { completed: true }));
     await assertFails(setDoc(doc(db, '_internalAccounts/new'), { entitlements: { unlimitedRecognition: true } }));
     await assertFails(setDoc(doc(db, '_internalPublicIds/AAAA-2222'), { uid: 'owner' }));
+    await assertFails(setDoc(doc(db, '_internalOwnerAudit/new'), { action: 'unlock' }));
     await assertFails(setDoc(doc(db, '_internalAdministration/new'), { uid: 'owner', stage: 'active' }));
     await assertFails(setDoc(doc(db, '_internalAdministration/owner/keys/new'), { enabled: true }));
   }
+});
+
+test('concurrent owner setup reserves one account and audit pagination survives simultaneous events', async t => {
+  const { Firestore } = serverRequire('@google-cloud/firestore');
+  const { configureOwner } = await import('../functions/src/ownerAccess.js');
+  const { appendOwnerAudit, ownerAuditPage } = await import('../functions/src/ownerAudit.js');
+  const db = new Firestore({ projectId: 'demo-planit-release' });
+  t.after(() => db.terminate());
+  const candidates = [['owner', 'AAAA-2222'], ['other', 'BBBB-3333']];
+  for (const [uid, publicId] of candidates) {
+    await db.doc('_internalAccounts/' + uid).set({ publicId });
+    await db.doc('_internalPublicIds/' + publicId).set({ uid });
+  }
+  const attempts = await Promise.allSettled(candidates.map(([uid, id]) => configureOwner(db, id, 'prepare', uid)));
+  assert.equal(attempts.filter(item => item.status === 'fulfilled').length, 1);
+  const winner = candidates[attempts.findIndex(item => item.status === 'fulfilled')];
+  assert.equal((await db.doc('_internalAdministration/owner').get()).data().uid, winner[0]);
+  await db.runTransaction(async tx => {
+    for (let i = 0; i < 20; i++) appendOwnerAudit(db, tx, { action: 'status', outcome: 'success' });
+  });
+  const page = cursor => db.runTransaction(tx => ownerAuditPage(db, tx, cursor));
+  const first = await page();
+  assert.ok(first.next);
+  await configureOwner(db, winner[1], 'disable');
+  const second = await page(first.next);
+  assert.equal(second.next, null);
+  const ids = new Set([...first.items, ...second.items].map(item => item.id));
+  assert.equal(ids.size, 22);
+  assert.equal((await db.collection('_internalOwnerAudit').get()).size, 23);
 });
 
 test('only the server can establish an owner binding or change the session cutoff', async () => {
@@ -508,13 +538,14 @@ test('only one concurrent Free plan is granted and its receipt survives reinstal
   const grants = await Promise.all(ids.map(claim));
   assert.equal(grants.filter(result => result.claimed).length, 1);
   const winner = ids[grants.findIndex(result => result.claimed)];
-  assert.deepEqual(await claim(winner), { claimed: true });
+  const resetAt = grants[ids.indexOf(winner)].resetAt;
+  assert.deepEqual(await claim(winner), { claimed: true, resetAt });
   const first = context().firestore();
   await setDoc(doc(first, 'users/owner/global/settings'), { version: 1, lastModified: 1, weeklyPlan: { usedFreePlan: false } });
   await assertFails(updateDoc(doc(first, '_internalAccounts/owner'), { freePlanId: deleteField() }));
-  assert.deepEqual(await claim('another'), { claimed: false });
+  assert.deepEqual(await claim('another'), { claimed: false, resetAt });
   assert.equal((await getOrCreateAccountAccess(db, uid)).freePlanId, winner);
-  assert.deepEqual(await claimWeeklyPlan(db, 'other', 'another'), { claimed: true });
+  assert.equal((await claimWeeklyPlan(db, 'other', 'another')).claimed, true);
 });
 
 test('two devices share study data and a fresh sign-in retains it after a refund', async t => {
@@ -591,6 +622,10 @@ test('simultaneous device reservations cannot overbook storage and expiry preser
   const identity = { uid: 'quota-owner', email_verified: true, auth_time: Math.floor(Date.now() / 1000) };
   const path = id => 'users/quota-owner/attachments/' + id + '/rev/notes.pdf';
   const reserve = (id, size) => updateAttachmentGrant(db, bucket, identity, { action: 'reserve', size, path: path(id) });
+  for (const id of ['existing1', 'existing2']) {
+    assert.equal((await reserve(id, 15 * MiB)).ok, true);
+    await uploadBytes(ref(first, path(id)), new Uint8Array(15 * MiB), { contentType: 'application/pdf' });
+  }
   const reservations = await Promise.all([reserve('one', 11 * MiB), reserve('two', 11 * MiB)]);
   const index = reservations.findIndex(result => result.ok);
   assert.notEqual(index, -1);
@@ -605,15 +640,55 @@ test('simultaneous device reservations cannot overbook storage and expiry preser
     const [files] = await bucket.getFiles({ prefix: 'users/quota-owner/attachments/', fields: 'items(name,size),nextPageToken', autoPaginate: false });
     return files.map(item => [item.name, Number(item.size)]).sort();
   };
-  assert.deepEqual(await listing(), ids.map(id => [path(id), 11 * MiB]));
+  const existing = ['existing1', 'existing2'].map(id => [path(id), 15 * MiB]);
+  assert.deepEqual(await listing(), [...existing, ...ids.map(id => [path(id), 11 * MiB])]);
   await account.update({ 'entitlements.subscriptionUntil': Date.now() - 1 });
   assert.equal((await reserve('after', 1)).error, 'storage_limit_reached');
   assert.deepEqual((await db.doc('account_security/quota-owner').get()).data().uploads, {});
   assert.equal((await getMetadata(ref(second, path('one')))).size, 11 * MiB);
   assert.equal((await getMetadata(ref(first, path('two')))).size, 11 * MiB);
   await deleteObject(ref(second, path('one')));
-  assert.deepEqual(await listing(), [[path('two'), 11 * MiB]]);
+  assert.deepEqual(await listing(), [...existing, [path('two'), 11 * MiB]]);
   assert.deepEqual(await reserve('after', 9 * MiB), { ok: true });
+});
+
+test('Orbit members page through equal expiry dates, merge active grants and exclude deleted accounts', async t => {
+  const { initializeApp, deleteApp } = serverRequire('firebase-admin/app');
+  const { getFirestore } = serverRequire('firebase-admin/firestore');
+  const { premiumMembers } = await import('../functions/src/premiumMetrics.js');
+  const app = initializeApp({ projectId: 'demo-planit-release' }, 'members-test');
+  t.after(() => deleteApp(app));
+  const db = getFirestore(app);
+  const now = Date.now();
+  const batch = db.batch();
+  const add = (uid, publicId, entitlements, extra = {}) => batch.set(db.doc('_internalAccounts/' + uid),
+    { publicId, entitlements, billingId: 'private', ...extra });
+  const ids = Array.from('ABCDEFGHJKLMNPQRSTUVWXYZ23456789', letter => 'ACCT-222' + letter);
+  ids.forEach((id, i) => add('paid' + i, id, {
+    subscriptionUntil: now + 5000, subscriptionStore: 'app_store',
+    ...(i === 0 && { manualPremiumUntil: 'lifetime', trialUntil: now }),
+  }, { subscriptionStartedAt: now - 5000 }));
+  add('trial', 'AAAA-2222', { trialUntil: now + 1000 }, { accessHistory: [{ action: 'trial', at: now - 200 }] });
+  add('manual', 'BBBB-3333', { manualPremiumUntil: now + 2000 },
+    { accessHistory: [{ action: 'setPremium', at: now - 300 }, { action: 'extendPremium', at: now - 100 }] });
+  add('forever', 'CCCC-4444', { manualPremiumUntil: 'lifetime' }, { manualStartedAt: now - 400 });
+  add('ended', 'DDDD-5555', { subscriptionUntil: now, trialUntil: now - 100 });
+  add('deleted', 'EEEE-6666', { trialUntil: now + 100 });
+  batch.set(db.doc('deleted_accounts/deleted'), { serverManaged: true });
+  await batch.commit();
+  const first = await premiumMembers(db, undefined, now);
+  assert.equal(first.items.length, 30);
+  assert.equal(first.next.source, 'subscription');
+  const second = await premiumMembers(db, first.next, now);
+  assert.equal(second.next, null);
+  const all = [...first.items, ...second.items];
+  assert.deepEqual(all.map(m => m.publicId).sort(), [...ids, 'AAAA-2222', 'BBBB-3333', 'CCCC-4444'].sort());
+  assert.deepEqual(all.find(m => m.publicId === ids[0]), { publicId: ids[0], terms: [
+    { source: 'subscription', store: 'app_store', startedAt: now - 5000, until: now + 5000 },
+    { source: 'lifetime', store: null, startedAt: null, until: 'lifetime' },
+  ] });
+  assert.deepEqual(all.slice(-3).map(m => m.terms[0].startedAt), [now - 200, now - 300, now - 400]);
+  assert.doesNotMatch(JSON.stringify([first, second]), /private|paid\d|EEEE-6666/);
 });
 
 test('owner metrics separate successful drafts, failed requests, reports and provider charges', async t => {

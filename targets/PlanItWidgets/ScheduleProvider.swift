@@ -131,7 +131,7 @@ struct ScheduleProvider: TimelineProvider {
             delay = cloud ? 1800 : 12 * 3600
         }
         let entries = dates.map { entry(at: $0, timeline: timeline, navigation: navigation) }
-        let refresh = min(entries.last?.date ?? now, now.addingTimeInterval(delay))
+        let refresh = ScheduleTimeline.refreshDate(for: dates, by: now.addingTimeInterval(delay))
         return Timeline(entries: entries, policy: .after(refresh))
     }
 
@@ -165,9 +165,9 @@ struct ScheduleProvider: TimelineProvider {
         case .current:
             result.heading = schedule.labels.timeLeft ?? schedule.labels.now
         case .upcoming:
-            result.heading = date >= first.countdownStart ? (schedule.labels.startsIn ?? schedule.labels.next) : schedule.labels.next
-        case .intermission:
-            result.heading = result.text("schedule.day_schedule.break")
+            result.heading = schedule.labels.startsIn ?? result.text("widget.starts_in")
+        case .intermission(let start):
+            result.heading = result.text(first.freeTimeStart == start ? "schedule.day_schedule.free_time" : "schedule.day_schedule.break")
         case .finished:
             result.heading = result.text("widget.finished")
             result.nextDayLabel = relativeDay

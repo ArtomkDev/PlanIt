@@ -260,7 +260,10 @@ for (const platform of ['ios', 'android', 'web']) {
   test(`${platform}: close fades every gallery layer together and ignores late gesture cancellation`, async t => {
     const preview = await renderPreview(t, platform, { animate: true });
     await preview.show();
-    await act(async () => preview.root().findByProps({ accessibilityLabel: 'common.close' }).props.onPress());
+    const close = preview.root().findByProps({ accessibilityLabel: 'common.close' });
+    assert.equal(flatten(close.parent.props.style).flexDirection, 'row');
+    assert.equal(close.parent.children.at(-1), close);
+    await act(async () => close.props.onPress());
     await preview.advance(50);
     const opacities = Object.values(preview.layers()).map(style => style.opacity);
     assert.ok(opacities.every(opacity => opacity > 0 && opacity < 1));

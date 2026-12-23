@@ -1169,3 +1169,28 @@ test('a revoked reference is dropped without a conflict or recovery upload', () 
   assert.deepEqual(result.conflicts, []);
   assert.deepEqual(result.mergedData.schedules, []);
 });
+
+test('personal pattern presets sync with account settings and stay out of another account', async t => {
+  const { DEFAULT_PATTERN, toggleSavedPattern } = require('../src/config/classPatterns.js');
+  const pattern = { ...DEFAULT_PATTERN, kind: 'petals', rotation: 22 };
+  let snapshot;
+  const provider = await mountSyncProvider(t, {
+    saveCloud: async (uid, next) => {
+      assert.equal(uid, 'account-a');
+      snapshot = next;
+      return { global: { ...next.global, version: 5, baseVersion: 5 } };
+    },
+  });
+  const toggle = () => provider.state().setGlobalDraft(prev => ({
+    savedPatterns: toggleSavedPattern(prev.savedPatterns, pattern),
+  }));
+  await act(async () => toggle());
+  assert.deepEqual(provider.state().global.savedPatterns, [pattern]);
+  await act(async () => { await provider.state().saveNow(); });
+  assert.deepEqual(snapshot.global.savedPatterns, [pattern]);
+  await act(async () => toggle());
+  assert.deepEqual(provider.state().global.savedPatterns, []);
+  await act(async () => toggle());
+  await provider.changeUser('account-b');
+  assert.equal(provider.state().global.savedPatterns, undefined);
+});

@@ -6,6 +6,7 @@ const listeners = new Set();
 const noPhoto = { uid: null, photoURL: '', avatarBlocked: false };
 let snapshot = null;
 let photo = noPhoto;
+let preview = null;
 let photoFailed = false;
 let stopPhoto = null;
 let stopAuth = null;
@@ -14,6 +15,15 @@ const sameProfile = (left, right) => left === right || (!!left && !!right
   && Object.keys(left).every(key => String(left[key]) === String(right[key])));
 
 const notify = () => listeners.forEach(listener => listener());
+
+// Shared schedules use photoURL. A development preview stays separate and only lives in this JS runtime.
+export function setAvatarPreview(uid, jpeg) {
+  if (typeof __DEV__ === 'undefined' || !__DEV__ || auth.currentUser?.uid !== uid) return;
+  preview = jpeg ? { user: auth.currentUser, uri: 'data:image/jpeg;base64,' + jpeg } : null;
+  notify();
+}
+
+export const isAvatarPreview = uri => !!preview && preview.user === auth.currentUser && preview.uri === uri;
 
 // Any client can change its Auth photoURL, so only the photo published by the server after moderation is shown.
 const watchPhoto = () => {
@@ -47,6 +57,7 @@ const readProfile = () => {
     name: user.displayName || '',
     email: user.email || '',
     photoURL: current.photoURL,
+    previewURL: preview?.user === user && !current.avatarBlocked ? preview.uri : null,
     avatarBlocked: current.avatarBlocked,
     hasGooglePhoto: user.providerData.some(({ providerId, photoURL }) => providerId === 'google.com' && !!photoURL),
     providers: user.providerData.map(({ providerId }) => providerId),
@@ -57,6 +68,7 @@ const readProfile = () => {
 
 // Firebase changes the profile in place after reload() or linking without a token change.
 export const refreshAccountProfile = () => {
+  if (preview && preview.user !== auth.currentUser) preview = null;
   watchPhoto();
   notify();
 };

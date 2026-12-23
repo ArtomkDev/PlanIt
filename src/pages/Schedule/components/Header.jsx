@@ -114,7 +114,7 @@ export default function Header({
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
   const [schedulePickerVisible, setSchedulePickerVisible] = useState(false);
-  const [importVisible, setImportVisible] = useState(false);
+  const [importMode, setImportMode] = useState(null);
   const reduceMotion = useReducedMotionPreference();
   const resetIconPress = useRef(new Animated.Value(0)).current;
   const bellPulse = useRef(new Animated.Value(0)).current;
@@ -368,7 +368,7 @@ export default function Header({
     );
   }
 
-  const ImportScheduleModal = importVisible
+  const ImportScheduleModal = importMode
     ? require("../../../components/modals/ImportScheduleModal").default
     : null;
 
@@ -691,10 +691,12 @@ export default function Header({
         onClose={() => setSchedulePickerVisible(false)}
         onEditSchedule={openScheduleSettings}
         onAddSchedule={openNewSchedule}
-        onImportSchedule={() => setImportVisible(true)}
+        onImportSchedule={setImportMode}
       />
       {!!ImportScheduleModal && (
-        <ImportScheduleModal visible={importVisible} onClose={() => setImportVisible(false)} />
+        <ImportScheduleModal visible={!!importMode} initialRecognition={importMode === "recognition"}
+          onBackToPicker={() => setSchedulePickerVisible(true)}
+          onClose={() => setImportMode(null)} />
       )}
     </>
   );

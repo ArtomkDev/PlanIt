@@ -192,11 +192,24 @@ test('weekly report uses local calendar boundaries, counts timed completions and
   assert.equal(report.totalMinutes, 52);
   assert.equal(report.focusMinutes, 2);
   assert.equal(report.subjects[0].open, 2);
-  assert.equal(report.busiest.date.getDate(), 16);
+  assert.equal(report.busiest, null);
+  assert.equal(report.days[2].due, 4);
   assert.equal(studyReport([], [], now).onTimeRate, null);
-  const future = studyReport([entries.at(-1)], [], now);
-  assert.equal(future.suggest.minutes, 60);
-  assert.equal(future.suggest.source.getDate(), 19);
+  const key = JSON.stringify(['school', sample.id]);
+  const future = studyReport([entries.at(-1)], [], now, 0, {
+    durations: { [key]: 90 }, blocks: [{ key, start: now, end: now + 60 * minute }],
+  });
+  assert.equal(future.subjects[0].estimate, 90);
+  assert.equal(future.busiest.date.getDate(), 16);
+  assert.equal(future.days[2].minutes, 60);
+  assert.equal(future.days[5].minutes, 0);
+  assert.equal(future.days[5].due, 1);
+  const partial = studyReport([entries.at(-1)], [], now, 0, {
+    durations: { [key]: 90 }, confirmed: { [key]: { minutes: 80 } },
+    blocks: [{ key, done: true, start: now - 60 * minute, end: now }],
+  });
+  assert.equal(partial.subjects[0].estimate, 20);
+  assert.equal(partial.days[2].minutes, 60);
 });
 
 test('date-only deadlines expire at local midnight, including across a new month and week', () => {
@@ -328,14 +341,14 @@ test('a task launches focus with its subject and the report, timer and bulk shee
   assert.equal(data.global.focus.run.taskId, sample.id);
   assert.equal(data.global.focus.run.subjectId, sample.subjectId);
   for (const page of ['focus', 'report', 'bulk']) {
-    const props = { page, themeColors, lang: 'en', entries: [{ task: sample, scheduleId: 'school' }], schedules: [schedule] };
+    const props = { page, isPremium: true, themeColors, lang: 'en', entries: [{ task: sample, scheduleId: 'school' }], schedules: [schedule] };
     await act(async () => tree.update(React.createElement(Sheet, props)));
     assert.equal(tree.root.findAllByType('Sheet').length, 1);
     assert.ok(tree.root.findAllByType('Row').length > 0);
   }
 });
 
-test('synchronized focus ignores expired offline leases, clears local alerts on account switch and logs verified expiry once', async t => {
+test('synchronized focus ignores expired offline leases, clears local alerts on account switch and keeps timing after expiry', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: now + minute });
   const subscriptions = new Set();
   let data = {
@@ -372,7 +385,7 @@ test('synchronized focus ignores expired offline leases, clears local alerts on 
   assert.equal(alerts.at(-1), 'focus');
   rights = { isPremium: false, failed: true };
   await render();
-  assert.equal(alerts.at(-1), null);
+  assert.equal(alerts.at(-1), 'focus');
   assert.equal(data.global.focus.run.id, 'focus');
   rights = { isPremium: true };
   await render();
@@ -387,9 +400,8 @@ test('synchronized focus ignores expired offline leases, clears local alerts on 
   assert.equal(previous.global.focus.run.id, 'focus');
   rights = { isPremium: false };
   await render();
-  assert.equal(data.global.focus.run, null);
-  assert.equal(data.global.focus.history[0].duration, minute);
-  assert.equal(alerts.at(-1), null);
+  assert.equal(data.global.focus.run.id, 'other');
+  assert.equal(alerts.at(-1), 'other');
   assert.deepEqual(messages, []);
   rights = { isPremium: true };
   data = previous;

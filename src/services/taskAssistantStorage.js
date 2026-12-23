@@ -4,6 +4,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   isClassChange, isSubjectChange, MAX_COMMAND_LENGTH, MAX_SUBJECTS, MAX_TASKS, TASK_ASSISTANT_CONSENT, validStyleMix,
 } from '../../functions/src/taskAssistantContract.cjs';
+import { validPatternRequest } from '../../functions/src/classPatternContract.cjs';
 import { MAX_ASSISTANT_FILES, validAssistantFile, validMessageFiles } from '../utils/assistantFiles';
 
 const prefix = uid => 'task_assistant:' + encodeURIComponent(uid) + ':';
@@ -57,6 +58,7 @@ function validDraft(draft) {
     return (draft.mix === undefined || validStyleMix(draft.mix))
       && Array.isArray(draft.styles) && draft.styles.length > 0 && draft.styles.length <= MAX_SUBJECTS
       && draft.styles.every(style => typeof style?.subject === 'string' && typeof style.icon === 'string'
+        && (style.pattern == null || validPatternRequest(style.pattern))
         && typeof style.tone === 'string' && (style.picture == null || typeof style.picture === 'string'));
   }
   if (isClassChange(draft)) {

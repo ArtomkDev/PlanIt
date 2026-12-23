@@ -23,6 +23,7 @@ struct WidgetSchedule: Decodable {
         let index, start, end: Int
         let subject, location, color: String
         var gradientIndex: Int?
+        var freeFrom: Int?
     }
 
     struct StudyBlock: Decodable {
@@ -98,12 +99,22 @@ struct WidgetSchedule: Decodable {
 }
 
 struct ScheduledClass {
+    struct RowID: Hashable {
+        let start: Date
+        let index: Int
+        let isBreak: Bool
+    }
+
     let lesson: WidgetSchedule.Lesson
     let start, end: Date
     let url: URL?
     var gradient: WidgetSchedule.LessonGradient?
 
     var is24Hour = true
+    var isBreak = false
+    var freeTimeStart: Date?
+
+    var rowID: RowID { RowID(start: start, index: lesson.index, isBreak: isBreak) }
 
     private func timeLabel(_ minutes: Int) -> String {
         let hour = minutes / 60
@@ -116,7 +127,6 @@ struct ScheduledClass {
     var endLabel: String { timeLabel(lesson.end) }
     var timeRange: String { startLabel + "–" + endLabel }
 
-    var countdownStart: Date { start.addingTimeInterval(-3600) }
     func isCurrent(at date: Date) -> Bool { start <= date && date < end }
 }
 
@@ -131,6 +141,46 @@ struct AgendaDay {
     let total: Int
     var position: Int { classes.isEmpty ? 0 : total - classes.count + 1 }
 
+    func nextClass(after date: Date) -> ScheduledClass? {
+        switch phase {
+        case .current, .intermission, .upcoming:
+            return classes.first { $0.start > date }
+        case .finished, .overview:
+            return nil
+        }
+    }
+
+    // Keep the class count and deep links independent of the one visible break.
+    func rows(breakTitle: @autoclosure () -> String, freeTimeTitle: @autoclosure () -> String,
+              calendar: Calendar = .current) -> [ScheduledClass] {
+        guard let first = classes.first else { return [] }
+        var since: Date
+        var index = 0
+        switch phase {
+        case .intermission(let start):
+            since = start
+        case .current:
+            since = first.end
+            index = 1
+            while index < classes.count && classes[index].start <= since {
+                since = max(since, classes[index].end)
+                index += 1
+            }
+        case .upcoming, .finished, .overview:
+            return classes
+        }
+        guard index < classes.count else { return classes }
+        let next = classes[index]
+        let minutes = calendar.component(.hour, from: since) * 60 + calendar.component(.minute, from: since)
+        let title = next.freeTimeStart == since ? freeTimeTitle() : breakTitle()
+        let pause = WidgetSchedule.Lesson(index: next.lesson.index, start: minutes, end: next.lesson.start,
+                                          subject: title, location: "", color: next.lesson.color)
+        var rows = classes
+        rows.insert(ScheduledClass(lesson: pause, start: since, end: next.start, url: next.url,
+                                   gradient: next.gradient, is24Hour: next.is24Hour, isBreak: true), at: index)
+        return rows
+    }
+
     var progressInterval: ClosedRange<Date>? {
         guard let first = classes.first else { return nil }
         switch phase {
@@ -142,6 +192,7 @@ struct AgendaDay {
 }
 
 final class ScheduleTimeline {
+    private static let transitionLimit = 48
     let schedule: WidgetSchedule
     let calendar: Calendar
     private let anchor: Date
@@ -203,7 +254,8 @@ final class ScheduleTimeline {
             return ScheduledClass(lesson: lesson, start: start, end: end,
                                   url: prefix.flatMap { URL(string: $0 + String(lesson.index) + "%7D") },
                                   gradient: gradient,
-                                  is24Hour: schedule.is24Hour ?? true)
+                                  is24Hour: schedule.is24Hour ?? true,
+                                  freeTimeStart: lesson.freeFrom.flatMap { time($0) })
         }
         days[day] = classes
         return classes
@@ -233,6 +285,8 @@ final class ScheduleTimeline {
                 phase = todaysClasses.isEmpty ? .overview : .finished
             } else if let end = items.lazy.map(\.end).filter({ $0 <= date }).max() {
                 phase = .intermission(since: end)
+            } else if let start = first.freeTimeStart, start <= date {
+                phase = .intermission(since: start)
             } else {
                 phase = .upcoming
             }
@@ -250,7 +304,13 @@ final class ScheduleTimeline {
         return transitions(from: date, resetAt: resetAt, limit: 6)
     }
 
-    func transitions(from date: Date, resetAt: Date? = nil, limit: Int = 48) -> [Date] {
+    static func refreshDate(for dates: [Date], by deadline: Date) -> Date {
+        // Leave six transitions ready if WidgetKit defers the next batch on a packed day.
+        let boundary = dates.count == transitionLimit ? dates.dropLast(6).last : dates.last
+        return min(boundary ?? deadline, deadline)
+    }
+
+    func transitions(from date: Date, resetAt: Date? = nil, limit: Int = ScheduleTimeline.transitionLimit) -> [Date] {
         let today = calendar.startOfDay(for: date)
         var changes: Set<Date> = [date]
         if let resetAt, resetAt > date, calendar.isDate(resetAt, inSameDayAs: date) {
@@ -262,9 +322,7 @@ final class ScheduleTimeline {
             if offset == 2 { break }
             if offset > 0, changes.count >= limit, changes.allSatisfy({ $0 <= day }) { break }
             let items = classes(on: day)
-            if let first = items.first, first.countdownStart > max(day, date) {
-                changes.insert(first.countdownStart)
-            }
+            if let start = items.first?.freeTimeStart, start > date { changes.insert(start) }
             for item in items {
                 if item.start > date { changes.insert(item.start) }
                 if item.end > date { changes.insert(item.end) }

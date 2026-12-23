@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict');
+const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -18,6 +19,26 @@ const createTempProject = (t) => {
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   return dir;
 };
+
+test('the release archive links the CocoaPods purchase SDK before the Apple key is configured', () => {
+  const { build, submit } = require('../eas.json');
+  const env = { ...process.env, ...build.production.env, ...build.production.ios.env, EXPO_NO_DOTENV: '1' };
+  delete env.EXPO_PUBLIC_REVENUECAT_IOS_KEY;
+  const config = JSON.parse(execFileSync(process.execPath, [
+    require.resolve('expo/bin/autolinking'), 'react-native-config', '--platform', 'ios', '--json',
+  ], { env, cwd: path.resolve(__dirname, '..'), encoding: 'utf8' }));
+  const purchases = config.dependencies['react-native-purchases'].platforms.ios;
+  assert.match(purchases.version, /^11\./);
+  assert.equal(path.basename(purchases.podspecPath), 'RNPurchases.podspec');
+  assert.ok(fs.existsSync(purchases.podspecPath));
+  assert.equal(build.production.environment, 'production');
+  assert.equal(build.production.ios.buildConfiguration, 'Release');
+  assert.equal(env.APPLE_TEAM_ID, build.testflight.env.APPLE_TEAM_ID);
+  assert.equal(env.EXPO_PUBLIC_SCHEDULE_RECOGNITION, 'true');
+  assert.equal(env.EXPO_PUBLIC_TASK_ASSISTANT, 'true');
+  assert.equal(env.PLANIT_TESTFLIGHT_STORE_TEST, 'false');
+  assert.equal(submit.production.ios.ascAppId, submit.testflight.ios.ascAppId);
+});
 
 test('eas-build-pre-install copies only GoogleService-Info.plist on iOS and ignores Android json', (t) => {
   const root = createTempProject(t);
@@ -193,6 +214,7 @@ test('Expo generates an iOS AdMob plist with delayed measurement, attribution an
   const { production } = require('../eas.json').build;
   const prod = { ...production.env, ...production.ios.env };
   const release = await getPlist(prod);
+  assert.equal(release.PlanItTestFlightProduct, undefined);
   assert.equal(release.GADApplicationIdentifier, prod.EXPO_PUBLIC_ADMOB_IOS_APP_ID);
   assert.throws(() => loadConfig({ ...prod, EXPO_PUBLIC_ADMOB_IOS_BANNER_ID: '' }), /production AdMob iOS/);
   assert.throws(() => loadConfig({ ...prod, EXPO_PUBLIC_ADMOB_IOS_APP_ID: plist.GADApplicationIdentifier }), /production AdMob App ID/);
@@ -236,19 +258,28 @@ test('app.config.js, package.json, and eas.json maintain iPhone release readines
   assert.equal(eas.build.production.env.EXPO_PUBLIC_FORCE_TEST_ADS, 'false');
 });
 
-test('prebuild enables in-app purchases only on the app without replacing other iOS capabilities', async () => {
+test('prebuild optimizes only the Release app and preserves other iOS capabilities', async () => {
   const config = require('../plugins/withIosAppStoreCompliance')({});
   const capabilities = { 'com.apple.Push': { enabled: 1 } };
   const attributes = { TargetAttributes: { APP: { SystemCapabilities: capabilities } } };
+  const release = { isa: 'XCBuildConfiguration', name: 'Release', buildSettings: {} };
+  const debug = { isa: 'XCBuildConfiguration', name: 'Debug', buildSettings: {} };
   const project = {
     getFirstProject: () => ({ firstProject: { attributes } }),
+    pbxXCConfigurationList: () => ({ app: { buildConfigurations: [{ value: 'debug' }, { value: 'release' }] } }),
+    pbxXCBuildConfigurationSection: () => ({ debug, release }),
     pbxNativeTargetSection: () => ({
-      APP: { productType: '"com.apple.product-type.application"' },
+      APP: { productType: '"com.apple.product-type.application"', buildConfigurationList: 'app' },
       WIDGET: { productType: '"com.apple.product-type.app-extension"' },
     }),
     addTargetAttribute: (name, value, target) => { attributes.TargetAttributes[target.uuid][name] = value; },
   };
   for (let i = 0; i < 2; i++) await config.mods.ios.xcodeproj({ modResults: project, modRequest: {} });
+  assert.deepEqual(debug.buildSettings, {});
+  assert.equal(release.buildSettings.SWIFT_OPTIMIZATION_LEVEL, '"-Osize"');
+  assert.equal(release.buildSettings.DEAD_CODE_STRIPPING, 'YES');
+  assert.equal(release.buildSettings.STRIP_INSTALLED_PRODUCT, 'YES');
+  assert.equal(release.buildSettings.EXTRA_PACKAGER_ARGS, '"$(inherited) --minify true"');
   assert.deepEqual(attributes.TargetAttributes.APP.SystemCapabilities,
     { 'com.apple.Push': { enabled: 1 }, 'com.apple.InAppPurchase': { enabled: 1 } });
   assert.equal(attributes.TargetAttributes.WIDGET, undefined);

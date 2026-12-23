@@ -907,6 +907,27 @@ test('a repeated reconciliation keeps unchanged reminders and replaces only edit
   assert.ok([...env.scheduled.values()].every((request) => request.identifier.endsWith('-15')));
 });
 
+test('refresh in the last second keeps the pending class reminder and its inbox entry', async () => {
+  const env = reminderEnvironment({ occurrences: [occurrenceAt(1, '10:00', '11:00', 'Physics')] });
+  const fireAt = dayAt(1, '09:55').getTime();
+  const feeds = [];
+  env.service.subscribeToNotificationFeed(feed => feeds.push(feed));
+  const refresh = now => env.service.reconcileScheduleNotifications(scheduleWithReminder(5), { ...remindersOnly, now });
+  await refresh(fireAt - 60000);
+  const [request] = env.dispatches;
+  assert.equal(request.trigger.date.getTime(), fireAt);
+  const before = await refresh(fireAt - 250);
+  assert.equal(before.canceled, 0);
+  assert.equal(before.added, 0);
+  assert.equal(env.scheduled.get(request.identifier), request);
+  assert.equal(feeds.at(-1).upcoming[0].id, request.identifier);
+  env.scheduled.delete(request.identifier);
+  await refresh(fireAt);
+  assert.equal(env.dispatches.length, 1);
+  assert.equal(feeds.at(-1).delivered[0].id, request.identifier);
+  assert.deepEqual(feeds.at(-1).upcoming, []);
+});
+
 test('class reminders name the lead time, the time range and the room, and open the class when tapped', async () => {
   const env = reminderEnvironment({
     occurrences: [occurrenceAt(1, '10:00', '11:30', 'Physics', 2)],

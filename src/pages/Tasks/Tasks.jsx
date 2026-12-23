@@ -37,7 +37,7 @@ import Reanimated, {
 } from "react-native-reanimated";
 
 import { ClassPictureBackground } from "../../components/ClassPicture";
-import { getClassPicture } from "../../config/classPictures";
+import { getClassArtwork } from "../../config/classPictures";
 import AppBlur from "../../components/ui/AppBlur";
 import AppButton, { getInteractionStyle, WEB_TRANSITION } from "../../components/ui/AppButton";
 import GlassHeaderLayout from "../../components/ui/GlassHeaderLayout";
@@ -604,10 +604,10 @@ const TaskCard = React.memo(function TaskCard({
   const isDarkTheme = themeMode === "dark" || themeMode === "oled";
   const textCardColor = completed ? getDimmedCardColor(cardColor) : cardColor;
   const textGradient = completed ? getDimmedGradientForText(activeGradient) : activeGradient;
-  const textOnCard = getTaskTextColor(textCardColor, textGradient, isDarkTheme ? "#fff" : "#111827");
+  const textOnCard = picture ? picture.foreground || "#FFFFFF" : getTaskTextColor(textCardColor, textGradient, isDarkTheme ? "#fff" : "#111827");
   const usesLightText = isLightForeground(textOnCard);
   const mutedTextOnCard = withAlpha(textOnCard, 0.82);
-  const chipBackground = picture ? "rgba(0,0,0,0.55)" : withAlpha(textOnCard, usesLightText ? 0.17 : 0.13);
+  const chipBackground = picture && usesLightText ? "rgba(0,0,0,0.55)" : withAlpha(textOnCard, usesLightText ? 0.17 : 0.13);
   const borderColor = usesLightText
     ? (completed ? "rgba(255,255,255,0.32)" : "rgba(255,255,255,0.24)")
     : (completed ? "rgba(17,24,39,0.26)" : "rgba(17,24,39,0.18)");
@@ -1136,7 +1136,6 @@ export default function Tasks({ route, navigation }) {
   const { flatTasks } = taskData;
   const [deadlineClock, refreshDeadlines] = useState(Date.now);
   const warnings = useMemo(() => {
-    if (!isPremium) return null;
     const labels = new Map();
     const now = Date.now();
     let next = studyPage === "report" ? new Date(now).setHours(24, 0, 0, 0) : Infinity;
@@ -1150,7 +1149,7 @@ export default function Tasks({ route, navigation }) {
       } else next = Math.min(next, deadline - 86400000);
     }
     return { labels, next };
-  }, [deadlineClock, flatTasks, isPremium, lang, studyPage]);
+  }, [deadlineClock, flatTasks, lang, studyPage]);
   useEffect(() => {
     if (!Number.isFinite(warnings?.next)) return;
     const timer = setTimeout(() => refreshDeadlines(Date.now()), Math.min(2 ** 31 - 1, warnings.next - Date.now() + 10));
@@ -1204,11 +1203,10 @@ export default function Tasks({ route, navigation }) {
     const validSubjectKeys = normalized.subjectKeys.filter((key) => subjectOptionByKey.has(key));
     return {
       ...normalized,
-      sortBy: !isPremium && normalized.sortBy === "urgency" ? DEFAULT_TASK_VIEW_PREFERENCES.sortBy : normalized.sortBy,
       groupBy: !showScheduleFilter && normalized.groupBy === "schedule" ? "date" : normalized.groupBy,
       subjectKeys: validSubjectKeys,
     };
-  }, [isPremium, rawViewPreferences, showScheduleFilter, subjectOptionByKey]);
+  }, [rawViewPreferences, showScheduleFilter, subjectOptionByKey]);
 
   // The list follows a status switch a render later, so the switcher answers the press at once.
   const listStatus = useDeferredValue(effectiveViewPreferences.status);
@@ -1309,12 +1307,12 @@ export default function Tasks({ route, navigation }) {
     if (sideNavigation && typeof document !== "undefined") editorOpener.current = document.activeElement;
     triggerHaptic("open");
     setEditingEntry(null);
-    setDraftTask(template ? templateDraft(template.task) : text ? { text } : null);
+    setDraftTask(template ? templateDraft(template.task, isPremium) : text ? { text } : null);
     setDraftSession(previous => previous + 1);
     setDraftScheduleId(template?.scheduleId || newTaskSchedule.id);
     setEditorVisible(true);
     return true;
-  }, [editorVisible, newTaskSchedule, sideNavigation]);
+  }, [editorVisible, isPremium, newTaskSchedule, sideNavigation]);
 
   const createRequest = route?.params?.createRequest;
   const canCreateTask = !!newTaskSchedule && taskFilterContext?.isPreferencesLoaded !== false;
@@ -1594,7 +1592,7 @@ export default function Tasks({ route, navigation }) {
         onLinkedLessonPress={openLinkedLesson}
         rowKey={item.key}
         cardStyle={global?.appearance?.task}
-        picture={getClassPicture(entry.subject?.picture, premiumAppearance)}
+        picture={getClassArtwork(entry.subject, premiumAppearance)}
         deadlineWarning={warnings?.labels.get(entry.task)}
         selected={panelEditor && editorVisible && editingEntry?.scheduleId === entry.scheduleId && editingEntry?.task?.id === entry.task?.id}
         registerCard={sideNavigation ? registerCard : undefined}
@@ -1818,7 +1816,7 @@ export default function Tasks({ route, navigation }) {
   const titleSize = measured && titleSpace < titleWidth
     ? Math.max(18, Math.floor(TASKS_TITLE_SIZE * titleSpace / titleWidth))
     : TASKS_TITLE_SIZE;
-  const StudySheet = isPremium && studyPage ? require("./components/StudySheet").default : null;
+  const StudySheet = studyPage && (studyPage !== "bulk" || isPremium) ? require("./components/StudySheet").default : null;
   const openStudy = async page => {
     if (editorVisible && taskLeaveGuard.current && !(await taskLeaveGuard.current())) return;
     if (editorVisible) closeEditor();
@@ -1831,13 +1829,13 @@ export default function Tasks({ route, navigation }) {
     if (accessLoading || (focusRequest !== "1" && !studyRequest)) return;
     const requested = focusRequest === "1" ? "focus" : studyRequest;
     navigation?.setParams?.({ focus: undefined, study: undefined });
-    if (isPremium && ["focus", "report", "bulk"].includes(requested)) openRequestedStudy(requested);
+    if (["focus", "report", "duplicate"].includes(requested) || (isPremium && requested === "bulk")) openRequestedStudy(requested);
   }, [focusRequest, studyRequest, accessLoading, isPremium, navigation]);
 
   const planningButton = (
     <PlanningButton
-      onStudy={isPremium ? openStudy : undefined}
-      timerActive={isPremium && !!global?.focus?.run}
+      onStudy={openStudy} isPremium={isPremium}
+      timerActive={!!global?.focus?.run}
       lang={lang}
       themeColors={themeColors}
       navigation={navigation}
@@ -2258,14 +2256,13 @@ export default function Tasks({ route, navigation }) {
         activeScheduleId={activeScheduleId}
       />
 
-      {StudySheet && <StudySheet page={studyPage} entries={flatTasks} schedules={selectedSchedules} deadlineClock={deadlineClock}
+      {StudySheet && <StudySheet isPremium={isPremium} page={studyPage} entries={flatTasks} schedules={selectedSchedules} deadlineClock={deadlineClock}
         lang={lang} themeColors={themeColors} scheduleId={newTaskSchedule?.id} onEdit={editTasks}
         onTemplate={entry => { setStudyPage(null); openNewTask("", entry); }}
         onClose={() => setStudyPage(null)} />}
 
       {!!TaskViewOptionsSheet && (
         <TaskViewOptionsSheet
-          isPremium={isPremium}
           visible={viewOptionsVisible}
           onClose={() => setViewOptionsVisible(false)}
           preferences={effectiveViewPreferences}
@@ -2367,6 +2364,7 @@ const styles = StyleSheet.create({
     fontWeight: "700",
   },
   emptyActionButton: {
+    alignSelf: "center",
     marginTop: 16,
   },
   statusFilterPhone: {

@@ -125,7 +125,7 @@ async function mountTasks(t, platform = 'android', {
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 24, bottom: 20, left: 0, right: 0 }) },
     '@react-navigation/native': { useIsFocused: () => focused },
     'react-native-svg': { __esModule: true, default: 'Svg', Defs: 'Defs', G: 'G', Use: 'Use',
-      Path: 'Path', Circle: 'Circle', Ellipse: 'Ellipse', Rect: 'Rect', LinearGradient: 'LinearGradient', Stop: 'Stop' },
+      Path: 'Path', Circle: 'Circle', Ellipse: 'Ellipse', Rect: 'Rect', LinearGradient: 'LinearGradient', RadialGradient: 'RadialGradient', Stop: 'Stop' },
     'phosphor-react-native': new Proxy({}, { get: (_, name) => name }),
     '../../context/ScheduleProvider': { useScheduleData: () => data, useOptionalScheduleData: () => data, useScheduleActions: () => actions, useScheduleLayout: () => ({ tabBarHeight: 80 }) },
     '../context/ScheduleProvider': { useScheduleActions: () => actions },
@@ -239,21 +239,23 @@ test('iOS task navigation has no material over empty space, including after resi
   assert.deepEqual(edges(), [0, 0]);
 });
 
-test('planning from an empty list opens the selected week directly without a second assistant button', async t => {
+test('planning from an empty list opens the selected week from the menu without a second assistant button', async t => {
   for (const platform of ['ios', 'android', 'web']) {
     const { tree, destinations, focus } = await mountTasks(t, platform, {
       placement: platform === 'web' ? 'sidebar' : 'bottom', assistantEnabled: true,
       taskCount: 0, otherSchedules: [{ id: 'studio', name: 'Design', tasks: [] }], selectedIds: ['studio'],
     });
     const button = platform === 'web'
-      ? tree.root.findByProps({ label: 'План на тиждень' })
-      : tree.root.findAllByType('Button').find(node => node.props.accessibilityLabel === 'План на тиждень');
+      ? tree.root.findByProps({ label: 'Планування' })
+      : tree.root.findAllByType('Button').find(node => node.props.accessibilityLabel === 'Планування та навчання');
     await act(async () => button.props.onPress());
+    const week = tree.root.findByType("PlanningMenu").props.items[0];
+    week.onPress();
     assert.deepEqual(destinations, [['SettingsTab', {
       screen: 'WeeklyPlanner', initial: false, params: { fromTasks: true, scheduleIds: ['studio'] },
     }]]);
     await focus(false);
-    button.props.onPress();
+    week.onPress();
     assert.equal(destinations.length, 1);
     await focus(true);
     assert.equal(tree.root.findAllByType('PlanningMenu').length, 0);
@@ -268,7 +270,7 @@ test('the study menu keeps all filtered schedules, excludes AI and closes on blu
   const button = tree.root.findAllByType('Button').find(node => node.props.accessibilityLabel === 'Планування та навчання');
   await act(async () => button.props.onPress());
   const items = tree.root.findByType('PlanningMenu').props.items;
-  assert.deepEqual(items.map(item => item.key), ['week', 'focus', 'report', 'bulk']);
+  assert.deepEqual(items.map(item => item.key), ['week', 'focus', 'report', 'duplicate', 'bulk']);
   items[0].onPress();
   assert.deepEqual(destinations[0][1].params, { fromTasks: true, scheduleIds: ids });
   await focus(false);
@@ -276,9 +278,13 @@ test('the study menu keeps all filtered schedules, excludes AI and closes on blu
   assert.equal(tree.root.findAllByType('PlanningMenu').length, 0);
 });
 
-test('without the assistant the planning button goes straight to the weekly planner', async t => {
+test('Free includes planning, focus, report and duplication without the assistant', async t => {
   const { tree, destinations } = await mountTasks(t);
-  tree.root.findByProps({ accessibilityLabel: 'План на тиждень' }).props.onPress();
+  await act(async () => tree.root.findAllByType('Button').find(node => node.props.accessibilityLabel === 'Планування та навчання').props.onPress());
+  const menu = tree.root.findByType('PlanningMenu').props;
+  assert.deepEqual(menu.items.map(item => item.key), ['week', 'focus', 'report', 'duplicate']);
+  menu.items[0].onPress();
+  await act(async () => menu.onClose());
   assert.deepEqual(destinations, [['SettingsTab', {
     screen: 'WeeklyPlanner', initial: false, params: { fromTasks: true },
   }]]);
@@ -396,7 +402,10 @@ test('all picture packs render on linked task cards with distinct SVG gradients'
   for (const { id } of CLASS_PICTURES) {
     await tasks.refreshSchedules({ subjects: [{ id: 'math', name: 'Math', picture: id }] });
     const svg = tasks.tree.root.findByType('Svg');
-    const gradients = svg.findAllByType('LinearGradient').map(node => node.props.id);
+    const gradients = ['LinearGradient', 'RadialGradient'].flatMap(type => svg.findAllByType(type).map(node => node.props.id));
+    for (const node of svg.findAll(node => node.props.fill?.startsWith?.('url(#'))) {
+      assert.ok(gradients.includes(node.props.fill.slice(5, -1)), id);
+    }
     assert.equal(new Set(gradients).size, gradients.length, id);
     assert.ok(svg.findAllByType('Path').some(node => node.props.d), id);
   }
@@ -1088,13 +1097,15 @@ test('Premium exposes the focus timer, report and bulk editing with the assistan
   const button = tree.root.findAllByType('Button').find(node => node.props.accessibilityLabel === 'Планування та навчання');
   await act(async () => button.props.onPress());
   const menu = tree.root.findByType('PlanningMenu').props;
-  assert.deepEqual(menu.items.map(item => item.key), ['week', 'focus', 'report', 'bulk']);
+  assert.deepEqual(menu.items.map(item => item.key), ['week', 'focus', 'report', 'duplicate', 'bulk']);
 });
 
-test('study links open the selected tool only for Premium, and timer notification links still work', async t => {
+test('study links respect the bulk editing entitlement, and timer notification links still work', async t => {
   const free = await mountTasks(t, 'ios');
-  await free.routeParams({ study: 'report' });
+  await free.routeParams({ study: 'bulk' });
   assert.equal(free.tree.root.findAllByType('StudySheet').length, 0);
+  await free.routeParams({ study: 'report' });
+  assert.equal(free.tree.root.findByType('StudySheet').props.isPremium, false);
   const paid = await mountTasks(t, 'ios', { isPremium: true });
   await paid.routeParams({ study: 'unknown' });
   assert.equal(paid.tree.root.findAllByType('StudySheet').length, 0);
@@ -1113,4 +1124,33 @@ test('the deadline warning advances to overdue without a task edit', async t => 
   assert.ok(labels().includes('До дедлайну менш як доба'));
   await act(async () => t.mock.timers.tick(60010));
   assert.ok(labels().includes('Прострочено'));
+});
+
+test('all procedural backgrounds render on linked and completed tasks with independent gradients', async t => {
+  const { DEFAULT_PATTERN, PATTERN_KINDS } = require('../src/config/classPatterns.js');
+  const tasks = await mountTasks(t, 'android', { taskList: [
+    { id: 'task', subjectId: 'math', text: 'Read' },
+    { id: 'done', completed: true, text: 'Write', lessonRef: { subjectId: 'math', scheduleId: 'schedule', date: '2026-12-30' } },
+  ] });
+  const drawings = new Set();
+  for (const kind of PATTERN_KINDS) {
+    const pattern = { ...DEFAULT_PATTERN, kind, rotation: 310, zoom: 85, x: -10, y: 37,
+      base: { colors: ['#112233', '#221144'], angle: 45 }, ink: { colors: ['#663399', '#445588'], angle: 120 } };
+    await tasks.refreshSchedules({ subjects: [{ id: 'math', name: 'Math', icon: 'math', typeColor: 'gradient', pattern }] });
+    const cards = tasks.tree.root.findAllByType('Gradient');
+    assert.equal(cards.length, 2);
+    const ids = new Set();
+    for (const card of cards) {
+      assert.equal(card.props.gradient, null);
+      assert.equal(card.findAllByType('SubjectPattern').length, 0);
+      const svg = card.findByType('Svg');
+      const ink = svg.findByType('Path');
+      assert.match(ink.props.transform, /rotate\(310\) scale\(0.85\)/);
+      drawings.add(ink.props.d);
+      for (const grad of svg.findAllByType('LinearGradient')) ids.add(grad.props.id);
+      assert.ok(ids.has((ink.props.fill === 'none' ? ink.props.stroke : ink.props.fill).slice(5, -1)));
+    }
+    assert.equal(ids.size, 4);
+  }
+  assert.equal(drawings.size, PATTERN_KINDS.length);
 });

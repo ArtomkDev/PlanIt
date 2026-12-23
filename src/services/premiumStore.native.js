@@ -4,12 +4,12 @@ import { auth } from '../config/firebase';
 import { platformStore, premiumSandboxEnabled, requestPremiumAccess } from './accountAccessService';
 
 const ios = Platform.OS === 'ios';
-const apiKey = ios ? process.env.EXPO_PUBLIC_REVENUECAT_IOS_KEY : process.env.EXPO_PUBLIC_REVENUECAT_ANDROID_KEY;
-const validKey = ios ? /^appl_[a-zA-Z0-9]{10,80}$/.test(apiKey)
-  : Platform.OS === 'android' && /^goog_[a-zA-Z0-9]{10,80}$/.test(apiKey);
-export const storeAvailable = Boolean(!premiumSandboxEnabled && validKey && !isRunningInExpoGo() && NativeModules.RNPurchases);
+const androidKey = process.env.EXPO_PUBLIC_REVENUECAT_ANDROID_KEY;
+const play = Platform.OS === 'android' && /^goog_[a-zA-Z0-9]{10,80}$/.test(androidKey);
+const native = !premiumSandboxEnabled && !isRunningInExpoGo();
+export const storeAvailable = Boolean(native && (ios || play) && NativeModules.RNPurchases);
 
-const testStore = ios && !premiumSandboxEnabled && !storeAvailable && requireOptionalNativeModule('PlanItStoreTest');
+const testStore = ios && native && requireOptionalNativeModule('PlanItStoreTest');
 export const appleTest = testStore?.enabled ? { price: appleTestPrice, purchase: testApplePurchase } : null;
 
 async function appleTestPrice(uid) {
@@ -38,18 +38,29 @@ function checkUser(uid) {
 }
 
 let session = Promise.resolve();
+let configuredKey;
 function withStore(uid, operation) {
   // A store sheet can outlive its screen. Never swap SDK users during a purchase.
   const run = async () => {
     if (!storeAvailable) throw new Error('store_unavailable');
     checkUser(uid);
-    const { billingId, storeProducts } = await requestPremiumAccess(uid, 'prepare');
+    const { billingId, storeProducts, iosPublicKey } = await requestPremiumAccess(uid, 'prepare');
     checkUser(uid);
     if (!billingId || !Object.hasOwn(storeProducts ?? {}, platformStore)) throw new Error('store_unavailable');
+    const apiKey = ios ? iosPublicKey ?? process.env.EXPO_PUBLIC_REVENUECAT_IOS_KEY : androidKey;
+    if (ios && (typeof apiKey !== 'string' || !/^appl_[a-zA-Z0-9]{10,80}$/.test(apiKey))) {
+      throw new Error('store_unavailable');
+    }
     const Purchases = require('react-native-purchases').default;
     if (!await Purchases.isConfigured()) {
-      Purchases.configure({ apiKey, appUserID: billingId,
-        deviceIdentifierCollectionMode: Purchases.DEVICE_IDENTIFIER_COLLECTION_MODE.MANUAL_ONLY });
+      // CocoaPods builds use RevenueCat 11, which predates the collection mode enum.
+      const privacy = Purchases.DEVICE_IDENTIFIER_COLLECTION_MODE
+        ? { deviceIdentifierCollectionMode: Purchases.DEVICE_IDENTIFIER_COLLECTION_MODE.MANUAL_ONLY }
+        : { automaticDeviceIdentifierCollectionEnabled: false };
+      Purchases.configure({ apiKey, appUserID: billingId, ...privacy });
+      configuredKey = apiKey;
+    } else if (configuredKey && apiKey !== configuredKey) {
+      throw new Error('store_unavailable');
     } else if (await Purchases.getAppUserID() !== billingId) {
       await Purchases.logIn(billingId);
     }

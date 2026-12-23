@@ -1,6 +1,6 @@
 import TabSwitcher from "../../../../../components/ui/TabSwitcher";
 import ClassPicture from '../../../../../components/ClassPicture';
-import { getClassPicture } from '../../../../../config/classPictures';
+import { getClassArtwork } from '../../../../../config/classPictures';
 import React, { useEffect, useRef, useState } from "react";
 import { StyleSheet, View, Text, Platform, TouchableOpacity } from "react-native";
 import TextInput from '../../../../../components/ui/AppTextInput';
@@ -366,7 +366,7 @@ export default function LessonEditorMainScreen({
     );
   };
 
-  const picture = getClassPicture(currentSubject?.picture, premiumAppearance);
+  const picture = getClassArtwork(currentSubject, premiumAppearance);
   const cardGradient = currentSubject?.typeColor === "gradient"
     ? gradients.find(item => item.id === currentSubject?.colorGradient) : null;
   const cardColor = themes.accentColors[currentSubject?.color] || currentSubject?.color || themes.accentColors.grey;

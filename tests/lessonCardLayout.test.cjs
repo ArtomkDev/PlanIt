@@ -200,11 +200,15 @@ test('short week rows hide decorative icons but keep the chosen picture when the
   }
 });
 
-test('full-bleed pictures follow the actual aspect ratio, with ten free and 13 total', async t => {
-  const { CLASS_PICTURES, getClassPicture } = require('../src/config/classPictures.js');
-  assert.equal(new Set(CLASS_PICTURES.map(item => item.id)).size, 13);
-  assert.equal(CLASS_PICTURES.filter(item => getClassPicture(item.id, false)).length, 10);
-  assert.equal(CLASS_PICTURES.filter(item => getClassPicture(item.id, true)).length, 13);
+test('full-bleed pictures follow the actual aspect ratio, with 50 free and 53 total', async t => {
+  const { CLASS_PICTURE_PACKS, CLASS_PICTURES, getClassPicture } = require('../src/config/classPictures.js');
+  assert.equal(new Set(CLASS_PICTURES.map(item => item.id)).size, 53);
+  assert.equal(CLASS_PICTURES.filter(item => getClassPicture(item.id, false)).length, 50);
+  assert.equal(CLASS_PICTURES.filter(item => getClassPicture(item.id, true)).length, 53);
+  assert.deepEqual(CLASS_PICTURE_PACKS.slice(5).map(pack => pack.pictures.length), [6, 6, 6, 6, 6]);
+  const characters = CLASS_PICTURE_PACKS.find(pack => pack.id === 'characters');
+  assert.equal(characters.pictures.length, 10);
+  for (const picture of characters.pictures) assert.equal(getClassPicture(picture.id, false), picture);
   for (const id of ['hideAndSeek', 'loop', 'paperBoat', 'frog', 'sakura', 'honeybee', 'koi', 'fox', 'rocket', 'headphones']) {
     assert.equal(getClassPicture(id, false).id, id);
   }
@@ -224,6 +228,10 @@ test('full-bleed pictures follow the actual aspect ratio, with ten free and 13 t
     assert.equal(card.tree.root.findAllByType('PatternIcon').length, 0);
     assert.equal(flatten(card.tree.root.findByProps({ children: 'Mathematics' }).props.style).color, '#FFFFFF');
   }
+  const character = await mountCard(t, { schedule: illustrated('plumSketch') });
+  const drawing = character.tree.root.findByType('ClassPicture');
+  assert.equal(drawing.props.picture.id, 'plumSketch');
+  assert.equal(drawing.props.hasTimeBadge, true);
   const retired = await mountCard(t, { schedule: illustrated('dunes-amber'), premiumAppearance: true });
   assert.equal(retired.tree.root.findAllByType('ClassPicture').length, 0);
   const premium = illustrated('jellyfish');
@@ -240,4 +248,17 @@ test('full-bleed pictures follow the actual aspect ratio, with ten free and 13 t
   const unlocked = await mountCard(t, { schedule: premium, premiumAppearance: true });
   await unlocked.layout(360, 98);
   assert.equal(unlocked.tree.root.findByType('ClassPicture').props.picture.id, 'jellyfish');
+});
+
+test('a pattern replaces the subject icon texture at day and week aspect ratios', async t => {
+  const { DEFAULT_PATTERN } = require('../src/config/classPatterns.js');
+  const subject = { ...schedule.subjects[0], pattern: DEFAULT_PATTERN, icon: 'math' };
+  for (const [width, height, compact] of [[352, 100, false], [94, 130, true]]) {
+    const card = await mountCard(t, { schedule: { ...schedule, subjects: [subject] }, compact });
+    await card.layout(width, height);
+    const background = card.tree.root.findByType('ClassPicture');
+    assert.deepEqual(background.props.picture.pattern, DEFAULT_PATTERN);
+    assert.equal(background.props.ratio, width / height);
+    assert.equal(card.tree.root.findAllByType('SubjectPattern').length, 0);
+  }
 });

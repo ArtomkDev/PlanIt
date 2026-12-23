@@ -153,3 +153,13 @@ test('ActivityKit uses its own APNs topic and retries a production-signed develo
   assert.equal(message.headers['apns-expiration'], '220');
   assert.deepEqual(JSON.parse(message.body), { aps });
 });
+
+test('a break transition gets immediate delivery priority without an alert', async () => {
+  const h = harness({ results: [200, 200] });
+  const update = { event: 'update', timestamp: 100, 'stale-date': 700 };
+  for (const lesson of [{ kind: 'break' }, {}]) {
+    await h.live('abc', true, { ...update, 'content-state': { lesson } });
+  }
+  assert.deepEqual(h.sent.map(m => m.headers['apns-priority']), ['10', '5']);
+  assert.equal(JSON.parse(h.sent[0].body).aps.alert, undefined);
+});

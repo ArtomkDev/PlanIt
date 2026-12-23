@@ -1,8 +1,10 @@
+import { MAX_PLAN_MINUTES } from '../utils/weeklyPlanner';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { formatLocalDateKey, normalizeScheduleDate, parseTimeToMinutes } from '../utils/scheduleTime';
 
 const keyFor = userId => userId ? 'weekly_plan:user:' + encodeURIComponent(userId) : 'weekly_plan:guest';
 const pendingWrites = new Map();
+const WEEK = 7 * 86400000;
 
 const validDay = day => Number.isInteger(day) && day >= 0 && day <= 6;
 const validHours = hours => parseTimeToMinutes(hours?.start) !== null
@@ -13,7 +15,7 @@ function validOptions(options) {
   const { daysOff, dailyLimit, breakMinutes, busy, hours, weekStart } = options;
   return validHours(options)
     && (weekStart == null || formatLocalDateKey(normalizeScheduleDate(weekStart)) === weekStart)
-    && ['auto', 'remind', 'widget'].every(key => options[key] === undefined || typeof options[key] === 'boolean')
+    && ['auto', 'remind', 'widget', 'catchUp'].every(key => options[key] === undefined || typeof options[key] === 'boolean')
     && (hours === undefined || (hours && typeof hours === 'object' && !Array.isArray(hours)
       && Object.entries(hours).every(([day, value]) => validDay(Number(day)) && validHours(value))))
     && (busy === undefined || (Array.isArray(busy) && busy.every(item => validDay(item?.day) && validHours(item))))
@@ -38,26 +40,43 @@ export function normalizeWeeklyPlan(value, includeCopies = true) {
   );
   if (!valid || typeof stored.usedFreePlan !== 'boolean') throw new Error('Invalid weekly plan');
   if (!validOptions(stored.options)) delete stored.options;
+  if (!Number.isSafeInteger(stored.freePlanResetAt) || stored.freePlanResetAt < 0 || stored.freePlanResetAt > 8.64e15) {
+    delete stored.freePlanResetAt;
+  }
   if (stored.scheduleIds != null && (!Array.isArray(stored.scheduleIds) || !stored.scheduleIds.length)) {
     delete stored.scheduleIds;
   }
   if (stored.durations) {
     stored.durations = Object.fromEntries(Object.entries(stored.durations).filter(([, minutes]) =>
-      Number.isInteger(minutes) && minutes >= 0 && minutes <= 480 && minutes % 15 === 0
+      Number.isInteger(minutes) && minutes >= 0 && minutes <= MAX_PLAN_MINUTES && minutes % 15 === 0
     ));
   }
+  if (includeCopies && stored.previous && validOptions(stored.previous.options)) {
+    try {
+      const previous = normalizeWeeklyPlan({ ...stored.previous, usedFreePlan: false }, false);
+      delete previous.usedFreePlan;
+      stored.previous = previous;
+    } catch {
+      delete stored.previous;
+    }
+  } else delete stored.previous;
   if (includeCopies && Array.isArray(stored.copies)) {
     stored.copies = stored.copies.map(copy => normalizeWeeklyPlan(copy, false));
   } else delete stored.copies;
   return stored;
 }
 
-export async function loadWeeklyPlan(userId, freePlanId, synced) {
-  if (synced && (!freePlanId || synced.usedFreePlan)) return synced;
+export async function loadWeeklyPlan(userId, freePlanId, synced, resetAt) {
+  if (synced && (!freePlanId || synced.freePlanId === freePlanId
+    || (synced.freePlanResetAt && synced.freePlanResetAt >= (resetAt ?? 0)))) return synced;
   const key = keyFor(userId);
   await pendingWrites.get(key)?.catch(() => {});
   const { saved, pending } = await read(key);
-  if (freePlanId && pending?.id === freePlanId) return normalizeWeeklyPlan(pending.plan);
+  if (freePlanId && pending?.id === freePlanId) {
+    return normalizeWeeklyPlan({ ...pending.plan, freePlanId, freePlanResetAt: resetAt ?? 0 });
+  }
+  if (freePlanId && saved.freePlanId === freePlanId && saved.freePlanResetAt === resetAt
+    && (!synced || (synced.freePlanResetAt ?? 0) < resetAt)) return saved;
   return synced ?? saved;
 }
 
@@ -69,7 +88,9 @@ async function claimFreePlan(userId, key, saved, pending, plan) {
     const timeout = setTimeout(() => controller.abort(), 15000);
     try {
       const access = await requestAccountAccess(userId, controller.signal);
-      if (access.freePlanId === pending.id) return normalizeWeeklyPlan(pending.plan);
+      if (access.freePlanId === pending.id) return normalizeWeeklyPlan({
+        ...pending.plan, freePlanId: pending.id, freePlanResetAt: access.freePlanResetAt ?? 0,
+      });
     } finally {
       clearTimeout(timeout);
     }
@@ -80,7 +101,9 @@ async function claimFreePlan(userId, key, saved, pending, plan) {
     await AsyncStorage.setItem(key, JSON.stringify({ ...saved, pending }));
   }
   const result = await requestPremiumAccess(userId, 'claimPlan', pending.id);
-  if (result.claimed === true) return plan;
+  if (result.claimed === true) return {
+    ...plan, freePlanId: pending.id, freePlanResetAt: result.resetAt ?? Date.now() + WEEK,
+  };
   if (result.premium === true) return { ...plan, usedFreePlan: false };
   if (result.claimed === false) {
     await AsyncStorage.setItem(key, JSON.stringify(saved));
@@ -94,17 +117,25 @@ export function saveWeeklyPlan(userId, blocks, isPremium, settings) {
   const previous = pendingWrites.get(key) || Promise.resolve();
   const write = previous.catch(() => {}).then(async () => {
     const { saved: current, pending } = await read(key);
-    if (!isPremium && current.usedFreePlan) {
+    if (!isPremium && current.freePlanResetAt > Date.now()) {
       // Another tab may have saved while this preview still showed the Free allowance.
-      if (settings?.usedFreePlan === false) throw new Error('plan_used');
+      if (settings) throw new Error('plan_used');
       return current;
     }
     let plan = { usedFreePlan: current.usedFreePlan || !isPremium, blocks };
+    if (!userId && !isPremium) plan.freePlanResetAt = Date.now() + WEEK;
+    if (isPremium) {
+      const previousClaim = settings?.freePlanResetAt >= (current.freePlanResetAt ?? 0) ? settings : current;
+      if (previousClaim.freePlanResetAt) plan.freePlanResetAt = previousClaim.freePlanResetAt;
+      if (previousClaim.freePlanId) plan.freePlanId = previousClaim.freePlanId;
+    }
     if (settings) {
       if (settings.copies?.length) plan.copies = settings.copies;
       if (settings.usedFreePlan) plan.usedFreePlan = true;
       plan.options = settings.options;
       plan.durations = settings.durations;
+      if (settings.fromTask) plan.fromTask = settings.fromTask;
+      if (settings.confirmed) plan.confirmed = settings.confirmed;
       plan.scheduleIds = settings.scheduleIds;
     }
     if (userId && !isPremium) {

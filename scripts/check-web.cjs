@@ -56,20 +56,42 @@ async function checkDeployedBilling(functions, key) {
   const { billingConfiguration } = await import('../functions/src/premium.js');
   assert.ok(key, 'Set EXPO_PUBLIC_REVENUECAT_WEB_KEY for production before publishing Orbit.');
   let price;
+  let playSales;
+  let appleConfig;
   for (const id of ['getAccountPublicId', 'premiumAccess', 'premiumWebhook', 'reconcilePremium', 'finishRefundedOrbit']) {
     const service = functions.find(item => item.id === id && item.region === 'europe-west1'
       && item.project === FIREBASE_PRODUCTION_PROJECT_ID);
     assert.ok(service, 'Deploy ' + id + ' to the production Firebase project before publishing Orbit.');
     const env = service.environmentVariables || {};
-    const { access, paddlePrices } = billingConfiguration(env, false);
+    const { access, paddlePrices, iosPublicKey, appStoreSandboxUids } = billingConfiguration(env, false);
     assert.ok(env.PLANIT_PREMIUM_SANDBOX !== 'true' && paddlePrices.length, 'Configure live Paddle prices for ' + id + '.');
     price ??= paddlePrices[0];
     assert.equal(price, paddlePrices[0], 'Use the same current Paddle price for all production billing functions.');
+    if (id !== 'finishRefundedOrbit') {
+      const enabled = env.PLANIT_BILLING_ENABLED === 'true';
+      playSales ??= enabled;
+      assert.equal(enabled, playSales, 'Use the same Google Play sales setting for all billing functions.');
+      if (enabled) {
+        assert.equal(access.storeProducts?.play_store, 'planit_premium:monthly', 'Check the Google Play base plan on ' + id + '.');
+      }
+      const appleSales = env.PLANIT_APP_STORE_BILLING_ENABLED === 'true';
+      const products = env.PLANIT_APP_STORE_PRODUCT_IDS || '';
+      const monthly = 'com.artomk.planit.premium.monthly';
+      if (products) {
+        assert.equal(products.split(',')[0].trim(), monthly, 'Check the App Store sales product on ' + id + '.');
+      }
+      if (appleSales || env.PLANIT_REVENUECAT_IOS_PUBLIC_KEY || env.PLANIT_APP_STORE_SANDBOX_UIDS) {
+        assert.ok(iosPublicKey && access.storeProducts?.app_store === (appleSales ? monthly : null),
+          'Check App Store sales on ' + id + '.');
+      }
+      const apple = JSON.stringify([appleSales, products, iosPublicKey, [...appStoreSandboxUids].sort()]);
+      appleConfig ??= apple;
+      assert.ok(apple === appleConfig, 'Use the same App Store sales and testing settings for all billing functions.');
+    }
     if (id === 'getAccountPublicId' || id === 'premiumAccess') {
       assert.ok(access.webPriceId, 'Enable Orbit web sales for ' + id + ' after Paddle approval.');
       assert.ok(env.PLANIT_PREMIUM_TRIAL_ENABLED === 'true', 'Enable Orbit trials for ' + id + '.');
-      assert.ok(env.PLANIT_TRIAL_WEB_ONLY === 'true' && env.PLANIT_BILLING_ENABLED !== 'true',
-        'Keep Orbit trial activation and sales web-only for ' + id + '.');
+      assert.ok(env.PLANIT_TRIAL_WEB_ONLY === 'true', 'Keep Orbit trial activation web-only for ' + id + '.');
     }
     const secrets = service.secretEnvironmentVariables || [];
     const cancellation = id === 'finishRefundedOrbit';

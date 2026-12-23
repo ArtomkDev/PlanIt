@@ -25,6 +25,34 @@ native config files that belong to a different project than
 `EXPO_PUBLIC_FIREBASE_PROJECT_ID`. `scripts/build-aab.ps1` and `scripts/check-web.cjs`
 refuse release builds that are not on `planit-hub`.
 
+## Google Play internal billing test
+
+Use a separate store AAB for the internal track, with the same package
+`com.artomk.planit` and upload certificate as the published app. Build in
+release mode with the public Firebase values and Google web client ID from
+`.env.development`, `GOOGLE_SERVICES_FILE=./google-services.dev.json`,
+the PlanIt Dev Play SDK key in `EXPO_PUBLIC_REVENUECAT_ANDROID_KEY`,
+`EXPO_PUBLIC_PREMIUM_SANDBOX=false` and `EXPO_PUBLIC_FORCE_TEST_ADS=true`.
+Keep the EAS update channel separate (`play-test`). Check the version code
+against Play Console, as EAS and local builds have separate version histories.
+Use a test device or Android user profile without production data.
+
+For this test only, set `PLANIT_PREMIUM_SANDBOX=false`,
+`PLANIT_PLAY_STORE_PRODUCT_IDS=planit_premium:monthly`,
+`PLANIT_BILLING_ENABLED=true`, `PLANIT_TRIAL_WEB_ONLY=true` and
+`PLANIT_WEB_BILLING_ENABLED=false` in Dev Functions. Leave
+`PLANIT_APP_STORE_PRODUCT_IDS` empty. Deploy `getAccountPublicId`,
+`premiumAccess`, `premiumWebhook` and `reconcilePremium` together.
+This switches the shared Dev account API out of simulation. Keep real
+transactions out of Dev by restricting the track to license testers.
+Confirm the Play purchase sheet shows a test instrument before subscribing.
+Check the sandbox receipt, access after restart, renewal, cancellation and
+expiration using the [Orbit checklist](PREMIUM_QA.md).
+
+Never promote this AAB to production. Build a fresh AAB with a higher
+version code, production Firebase and RevenueCat settings, and production
+ads after the test passes. Keep Russia and Belarus excluded on the base plan.
+
 ## Orbit in the browser
 
 `npm run web` starts Metro. `npm run build:web:dev` exports the same Dev

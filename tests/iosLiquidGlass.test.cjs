@@ -508,7 +508,9 @@ test('older clients start at the top of the bottom controls and leave their cuto
     assert.ok(tabs(x, 115) >= 250 && tabs(x, 115) < 255, 'little sharp detail remains at the bottom');
   }
   assert.ok(tabs(10, 95) < tabs(10, 100) && tabs(10, 100) < tabs(10, 110), 'the blur builds up toward the edge');
-  const chat = await render(428, 146, { composer: { accessory: true, height: 48 } });
+  const chat = await render(428, 146, {
+    composer: { bottom: 91, height: 48, inset: 21, maxWidth: 720, radius: 24 },
+  });
   assert.equal(chat(10, 6), 0);
   assert.ok(chat(10, 8) > 0);
   assert.equal(chat(200, 30), 0);
@@ -547,7 +549,7 @@ test('header controls use local frames, including a moved group, a resized row, 
   const frame = { x: 37, y: 15, width: 428, height: 157 };
   const button = { x: 365, y: 67, width: 40, height: 40 };
   const row = { x: 49, y: 118, width: 404, height: 48 };
-  // The open notification drawer scales the app, which getBoundingClientRect would report.
+  // getBoundingClientRect would report the scale of a transformed ancestor.
   const scaled = rect => ({ x: rect.x * 0.975, y: rect.y * 0.975, width: rect.width * 0.975, height: rect.height * 0.975 });
   const element = rect => ({
     rect,
@@ -775,7 +777,7 @@ test('the assistant ramp follows the input and tabs when the keyboard opens', as
     await act(async () => tree.root.findByType('View').props.onLayout({ nativeEvent: { layout: { width: 428 } } }));
     return tree.root.findByType('EdgeBlurView').props;
   };
-  const docked = await render(146, true, { accessory: true, height: 48 });
+  const docked = await render(146, true, { bottom: 91, height: 48, inset: 21, maxWidth: 720, radius: 24 });
   assert.deepEqual([docked.blurStartY, docked.blurEndY], [7, 125]);
   assert.deepEqual(docked.holes.map(hole => [hole.y, hole.height]), [[63, 62], [63, 62], [7, 48]]);
   const typing = await render(108, false, { bottom: 8, height: 100, inset: 16, maxWidth: 720, radius: 30 });
@@ -1392,4 +1394,30 @@ test('the screen corner radius comes from the iPhone model and stays unknown els
   assert.equal(radius('ios', 'iPhone99,1'), null, 'a model newer than the list keeps the previous rounding');
   assert.equal(radius('ios', 'arm64'), null, 'simulators report no model');
   assert.equal(radius('android', 'iPhone17,1'), null);
+});
+
+test('the inbox cover starts opaque, clears through a far and a near blur and leaves nothing at rest', async () => {
+  const lerp = (x, [a, b], [c, d]) => c + (d - c) * Math.min(1, Math.max(0, (x - a) / (b - a)));
+  const { default: FocusReveal } = loadStrict('src/components/ui/FocusReveal.jsx', {
+    react: React,
+    'react-native': { View: 'View', StyleSheet: { create: value => value, absoluteFill: {} } },
+    'react-native-reanimated': {
+      __esModule: true, default: { View: 'AnimatedView' }, Extrapolation: { CLAMP: 'clamp' },
+      interpolate: lerp, useAnimatedStyle: style => style(),
+    },
+    '../../utils/iosGlass': { isIOSLiquidGlassRuntimeSupported: () => true },
+    './EdgeGradientScrim': { loadEdgeBlur: () => ({ View: 'EdgeBlur', supportsBlurEndY: true }) },
+  });
+  const opacities = async value => {
+    let tree;
+    await act(async () => { tree = create(React.createElement(FocusReveal, { progress: { value }, color: '#111', blurs: true })); });
+    assert.equal(tree.root.findByType('View').props.pointerEvents, 'none');
+    const result = tree.root.findAllByType('AnimatedView').map(view => Object.assign({}, ...view.props.style).opacity);
+    await act(async () => tree.unmount());
+    return result;
+  };
+  assert.deepEqual(await opacities(0), [0, 0, 1]);
+  assert.deepEqual(await opacities(1), [0, 0, 0]);
+  const [far, near, veil] = await opacities(0.9);
+  assert.ok(far > 0 && far < near && veil < 0.5, 'the strong blur leaves before the light one');
 });

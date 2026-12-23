@@ -892,3 +892,17 @@ test('inline type keeps separate local and shared drafts and Reset restores both
   assert.equal(ui.main().props.currentSubject.type, 'Лекція');
   assert.equal(ui.state().saved, undefined);
 });
+
+test('applying a pattern stages the subject change until the class is saved', async t => {
+  const { DEFAULT_PATTERN } = require('../src/config/classPatterns.js');
+  const pattern = { ...DEFAULT_PATTERN, kind: 'squiggles', x: -21, rotation: 33, zoom: 160 };
+  const ui = await mountWideEditor(t);
+  await act(async () => ui.main().props.onEditSubjectColor());
+  await act(async () => ui.tree.root.findByType('ColorForm').props.onSelect({ pattern, picture: null }));
+  assert.equal(ui.tree.root.findAllByType('ColorForm').length, 0);
+  assert.equal(ui.state().saved, undefined);
+  await act(async () => ui.bar().changes.save());
+  assert.deepEqual(ui.state().saved.subjects[0].pattern, pattern);
+  assert.equal(ui.state().saved.subjects[0].picture, null);
+  assert.equal(ui.state().closed, 1);
+});

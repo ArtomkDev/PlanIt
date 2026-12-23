@@ -56,7 +56,7 @@ function subscriber(updated, patch = {}) {
 function sandbox(t) {
   const keys = {
     GCLOUD_PROJECT: 'planitflow-dev', PLANIT_PREMIUM_SANDBOX: 'true',
-    PLANIT_BILLING_ENABLED: 'false', PLANIT_PREMIUM_TRIAL_ENABLED: 'true',
+    PLANIT_BILLING_ENABLED: 'false', PLANIT_APP_STORE_BILLING_ENABLED: 'false', PLANIT_PREMIUM_TRIAL_ENABLED: 'true',
   };
   for (const [key, value] of Object.entries(keys)) {
     const previous = process.env[key];
@@ -75,7 +75,9 @@ test('Dev trial, monthly purchase, cancellation, renewal, restore and reset use 
   const run = action => simulateSubscription(db, uid, action, now);
   assert.deepEqual(await read(), { publicId: account.publicId, premiumSandbox: true, trialAvailable: true });
   assert.equal(await startPremiumTrial(db, uid, now), true);
+  assert.equal(account.trialStartedAt, now);
   assert.deepEqual(await run('devBuy'), { ok: true });
+  assert.equal(account.devStartedAt, now);
   assert.equal(await run('devBuy'), false);
   const first = await read();
   assert.equal(first.subscriptionStore, 'planit_dev');
@@ -159,6 +161,9 @@ test('test rights are ignored in production, with billing enabled or when the si
     for (const action of sandboxActions) assert.equal(await simulateSubscription(db, uid, action), false);
   }
   assert.deepEqual(account.entitlements, { devSubscriptionUntil: expires });
+  process.env.PLANIT_PREMIUM_SANDBOX = 'true';
+  process.env.PLANIT_APP_STORE_BILLING_ENABLED = 'true';
+  assert.equal(activePremiumUntil(account.entitlements), 0);
 });
 
 test('Dev changes preserve grants and receipts and cannot touch restricted or deleted profiles', async t => {
@@ -190,20 +195,38 @@ test('a paid plan never consumes the Free allowance and the first Free save surv
   const claim = (id, time) => claimWeeklyPlan(db, uid, id, time);
   assert.deepEqual(await claim('paid', now), { premium: true });
   assert.equal(account.freePlanId, undefined);
-  assert.deepEqual(await claim('first', now + day), { claimed: true });
-  assert.deepEqual(await claim('first', now + day), { claimed: true });
-  assert.deepEqual(await claim('second', now + day), { claimed: false });
+  assert.deepEqual(await claim('first', now + day), { claimed: true, resetAt: now + 8 * day });
+  assert.deepEqual(await claim('first', now + day), { claimed: true, resetAt: now + 8 * day });
+  assert.deepEqual(await claim('second', now + day), { claimed: false, resetAt: now + 8 * day });
   assert.equal((await getOrCreateAccountAccess(db, uid)).freePlanId, 'first');
+  assert.equal((await claim('second', now + 8 * day - 1)).claimed, false);
+  assert.deepEqual(await claim('second', now + 8 * day), { claimed: true, resetAt: now + 15 * day });
   assert.deepEqual(account.entitlements, { trialUntil: now + day });
+});
+
+test('each new weekly allowance refreshes other devices once, including reused legacy IDs', async () => {
+  const { db, data, account } = records();
+  const security = 'account_security/sample';
+  data.set(security, { minAuthTime: 5, accessRevision: 2 });
+  account.freePlanId = 'legacy';
+  for (const offset of [0, 7 * day]) {
+    const resetAt = now + offset + 7 * day;
+    for (const time of [now + offset, resetAt - 1]) {
+      assert.deepEqual(await claimWeeklyPlan(db, uid, 'legacy', time), { claimed: true, resetAt });
+      assert.deepEqual(await claimWeeklyPlan(db, uid, 'other', time), { claimed: false, resetAt });
+    }
+    assert.deepEqual(data.get(security), { minAuthTime: 5, accessRevision: offset ? 4 : 3 });
+  }
 });
 
 test('synced legacy plans, restrictions and deleted accounts are respected when claiming the free plan', async () => {
   const { db, data, account } = records();
   data.set('users/sample/global/settings', { weeklyPlan: { usedFreePlan: true } });
-  assert.deepEqual(await claimWeeklyPlan(db, uid, 'new', now), { claimed: false });
+  account.freePlanId = 'legacy';
+  assert.deepEqual(await claimWeeklyPlan(db, uid, 'new', now), { claimed: true, resetAt: now + 7 * day });
   data.delete('users/sample/global/settings');
-  assert.deepEqual(await claimWeeklyPlan(db, uid, 'new', now), { claimed: false });
-  assert.equal(account.freePlanId, 'legacy');
+  assert.deepEqual(await claimWeeklyPlan(db, uid, 'again', now), { claimed: false, resetAt: now + 7 * day });
+  assert.equal(account.freePlanId, 'new');
   data.set('account_security/sample', { restrictedUntil: now + day });
   assert.equal(await claimWeeklyPlan(db, uid, 'new', now), null);
   data.delete('account_security/sample');
@@ -283,6 +306,7 @@ test('a store purchase creates a welcome and continuous renewals do not recreate
   const renewal = subscriber(expires + 1000, { purchase_date: new Date(expires).toISOString() });
   renewal.subscriber.entitlements.premium.expires_date = new Date(expires + 30 * day).toISOString();
   await sync(renewal);
+  assert.equal(account.subscriptionStartedAt, expires);
   assert.equal(account.orbitWelcome, null);
 });
 
@@ -561,7 +585,8 @@ test('Paddle web sales are independent of mobile billing, the simulator and prev
   assert.equal(billingConfiguration({ ...env, PLANIT_PADDLE_PRICE_IDS: 'wrong' }, false).enabled, false);
   assert.deepEqual(billingConfiguration({ ...env, PLANIT_PADDLE_PRICE_IDS: 'wrong,' + oldPrice }, false).access,
     { webBillingAvailable: true });
-  assert.deepEqual(billingConfiguration({ PLANIT_BILLING_ENABLED: 'true', PLANIT_APP_STORE_PRODUCT_IDS: 'monthly' }, false).access,
+  assert.deepEqual(billingConfiguration({ PLANIT_APP_STORE_BILLING_ENABLED: 'true', PLANIT_APP_STORE_PRODUCT_IDS: 'monthly',
+    PLANIT_REVENUECAT_IOS_PUBLIC_KEY: 'appl_publictestkey' }, false).access,
     { billingAvailable: true, storeProducts: { app_store: 'monthly' } });
   const paused = billingConfiguration({ ...env, PLANIT_WEB_BILLING_ENABLED: 'false' }, false);
   assert.deepEqual(paused.access, { webBillingAvailable: true });
@@ -826,8 +851,51 @@ test('management is limited to the verified Paddle receipt and environment, with
   }
 });
 
+test('production Apple sales need a public iOS key and an independent switch, without interrupting verification', () => {
+  const env = { PLANIT_APP_STORE_PRODUCT_IDS: 'monthly', PLANIT_APP_STORE_BILLING_ENABLED: 'true',
+    PLANIT_APP_STORE_SANDBOX_UIDS: uid, PLANIT_WEB_BILLING_ENABLED: 'true', PLANIT_PADDLE_PRICE_IDS: price };
+  for (const key of [undefined, 'sk_privatekey', 'goog_androidkey', 'appl_']) {
+    const config = billingConfiguration({ ...env, PLANIT_REVENUECAT_IOS_PUBLIC_KEY: key }, false);
+    assert.deepEqual(config.access, { webBillingAvailable: true, webPriceId: price });
+    assert.deepEqual(config.nativeProducts.app_store, ['monthly']);
+    assert.equal(config.iosPublicKey, undefined);
+    assert.equal(config.appStoreSandboxUids.size, 0);
+  }
+  env.PLANIT_REVENUECAT_IOS_PUBLIC_KEY = 'appl_publictestkey';
+  const ready = billingConfiguration(env, false);
+  assert.equal(ready.iosPublicKey, env.PLANIT_REVENUECAT_IOS_PUBLIC_KEY);
+  assert.deepEqual(ready.access.storeProducts, { app_store: 'monthly' });
+  assert.equal(ready.access.webPriceId, price);
+  delete env.PLANIT_APP_STORE_BILLING_ENABLED;
+  env.PLANIT_BILLING_ENABLED = 'true';
+  assert.deepEqual(billingConfiguration(env, false).access.storeProducts, { app_store: null });
+});
+
+test('only server-listed reviewers can use verified Apple sandbox receipts on production', async () => {
+  const { db, ref, account } = records();
+  const billingId = await prepareBilling(db, uid);
+  const sync = (updated, testers, patch = {}) => {
+    const config = billingConfiguration({ PLANIT_APP_STORE_PRODUCT_IDS: 'monthly',
+      PLANIT_REVENUECAT_IOS_PUBLIC_KEY: 'appl_publictestkey', PLANIT_APP_STORE_SANDBOX_UIDS: testers,
+      PLANIT_PLAY_STORE_PRODUCT_IDS: 'monthly:standard' }, false);
+    const data = subscriber(updated, { store: 'app_store', is_sandbox: true, ...patch });
+    return syncSubscription(db, ref, billingId, { ...config, apiKey: 'local', allowSandbox: false,
+      fetcher: async () => Response.json(data) });
+  };
+  assert.equal(await sync(now, undefined), false);
+  assert.equal(await sync(now + 1, uid + '2'), false);
+  assert.equal(await sync(now + 2, uid, { store: 'play_store' }), false);
+  assert.equal(await sync(now + 3, uid, { refunded_at: 'today' }), false);
+  assert.equal(await sync(now + 4, 'other, ' + uid), true);
+  assert.equal(account.entitlements.subscriptionUntil, expires);
+  assert.equal(await sync(now + 5, ''), false);
+  assert.equal(account.entitlements.subscriptionUntil, 0);
+  assert.equal(await sync(now + 6, '', { is_sandbox: false }), true);
+});
+
 test('native products are scoped to the configured store, renewal plan and receipt environment', () => {
   const env = { PLANIT_BILLING_ENABLED: 'true', PLANIT_APP_STORE_PRODUCT_IDS: 'monthly,legacy',
+    PLANIT_REVENUECAT_IOS_PUBLIC_KEY: 'appl_publictestkey',
     PLANIT_PLAY_STORE_PRODUCT_IDS: 'monthly:standard,monthly:previous' };
   const config = billingConfiguration(env, true);
   assert.deepEqual(config.access.storeProducts, { app_store: 'monthly', play_store: 'monthly:standard' });

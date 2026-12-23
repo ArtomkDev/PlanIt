@@ -90,6 +90,8 @@ async function mount(t, { isPremium = false, presentation = 'panel', task = { id
     '../../../components/ui/GradientBackground': host('Gradient'),
     '../../../components/ClassPicture': { ClassPictureBackground: 'PictureBackground' },
     '../../../components/ui/IconButton': host('IconButton'),
+    './IconButton': host('IconButton'),
+    '../../context/ScheduleProvider': { useScheduleData: () => ({ lang: 'en' }) },
     '../../../components/ui/SidePanel': host('SidePanel'),
     '../../../components/ui/SettingsKit/SettingsActionRow': 'ActionRow',
     '../../../components/ui/SettingsKit/SettingsGroup': host('Group'),
@@ -331,18 +333,23 @@ test('Escape steps back, closes the calendar or cancels, and Ctrl+Enter saves fr
   assert.equal(ui.calls.closed.length, 2, 'keys from outside the panel are ignored');
 });
 
-test('the iPhone task sheet leaves the title between labelled cancel and save buttons', async t => {
+test('the iPhone task sheet keeps Save before the close button on the right', async t => {
   const ui = await mount(t, { presentation: 'sheet', platform: 'ios' });
   const header = ui.tree.root.findByType('Sheet').props.header;
   let tree;
   await act(async () => { tree = create(header); });
   t.after(async () => act(async () => tree.unmount()));
-  const [cancel, save] = tree.root.findAllByType('IconButton');
+  const [save, cancel] = tree.root.findAllByType('IconButton');
+  assert.equal(React.Children.toArray(header.props.children).at(-1).props.onPress, cancel.props.onPress);
+  assert.equal(cancel.props.icon, 'X');
   assert.equal(cancel.props.variant, 'glass');
   assert.equal(cancel.props.accessibilityLabel, tr('common.cancel'));
   assert.equal(save.props.accessibilityLabel, tr('common.save'));
   assert.equal(save.props.disabled, false);
   assert.equal(tree.root.findByType('Text').props.numberOfLines, 2);
+  await act(async () => cancel.props.onPress());
+  assert.deepEqual(ui.calls.closed, ['close']);
+  assert.equal(ui.calls.saved.length, 0);
 });
 
 test('the phone sheet keeps its own header, save control and bottom sheet', async t => {
@@ -354,7 +361,9 @@ test('the phone sheet keeps its own header, save control and bottom sheet', asyn
   await act(async () => { header = create(sheet.props.header); });
   t.after(async () => act(async () => header.unmount()));
   const labels = header.root.findAllByType('Touchable').map(node => node.props.accessibilityLabel);
-  assert.ok(labels.includes(tr('common.cancel')));
+  const cancel = header.root.findByType('IconButton');
+  assert.equal(cancel.props.accessibilityLabel, tr('common.cancel'));
+  assert.equal(React.Children.toArray(sheet.props.header.props.children).at(-1).props.onPress, cancel.props.onPress);
   assert.ok(labels.includes(tr('common.save')));
   assert.equal(ui.tree.root.findAllByType('ActionRow').length, 1, 'the sheet still offers delete as a settings row');
 });
@@ -582,10 +591,10 @@ test('above the native tab bar the minimized bar becomes its bottom accessory', 
   await act(async () => accessory.unmount());
 });
 
-test('native tabs keep one accessory and switch its controls at once, even across a lazy AI mount', async t => {
+test('native tabs keep one accessory and switch its controls at once', async t => {
   const options = {};
   const navigation = { setOptions: next => Object.assign(options, next) };
-  const { default: Bar, pendingTabAccessory } = load('src/components/ui/NativeTabBarAccessory.jsx', {
+  const { default: Bar } = load('src/components/ui/NativeTabBarAccessory.jsx', {
     'react-native': { View: 'Host', StyleSheet: { create: styles => styles } },
     '@react-navigation/native': { useNavigation: () => navigation },
   });
@@ -602,15 +611,10 @@ test('native tabs keep one accessory and switch its controls at once, even acros
     if (bar) bar.update(render());
     else bar = create(render());
   });
-  const shown = () => bar.root.findAll(node => ['Task', 'Lesson', 'Composer'].includes(node.type)).map(node => node.type);
+  const shown = () => bar.root.findAll(node => ['Task', 'Lesson'].includes(node.type)).map(node => node.type);
   await select(task);
   t.after(() => act(async () => bar.unmount()));
   assert.deepEqual(shown(), ['Task']);
-  await select(pendingTabAccessory);
-  assert.deepEqual(shown(), [], 'a lazy tab does not show the previous tab controls');
-  const ai = await register('Composer');
-  await select(ai);
-  assert.deepEqual(shown(), ['Composer']);
   await select(lesson);
   assert.deepEqual(shown(), ['Lesson']);
 });
@@ -640,15 +644,23 @@ test('the Premium editor saves checklist state, priority, tags and reminder offs
 });
 
 test('the Free editor keeps existing Premium fields when basic text changes', async t => {
-  const task = { id: 'task', text: 'Original', repeatDays: 7, subtasks: [{ id: 'sub', title: 'Book', completed: false }] };
+  const task = { id: 'task', text: 'Original', repeatDays: 7, reminderMinutes: [15, 60], subtasks: [{ id: 'sub', title: 'Book', completed: false }] };
   const { tree, calls, panel } = await mount(t, { task });
-  assert.equal(tree.root.findAllByType('Row').some(row => row.props.label === tr('study.details')), false);
-  await act(async () => tree.root.findByType('Input').props.onChangeText('Updated'));
+  assert.equal(tree.root.findAllByType('Row').some(row => row.props.label === tr('study.details')), true);
+  const check = tree.root.findAllByType('IconButton').find(item => item.props.accessibilityLabel === 'Mark “Book” as done');
+  await act(async () => check.props.onPress());
+  const reminders = () => tree.root.findAllByType('Row').filter(row => row.props.accessibilityRole === 'checkbox');
+  assert.equal(reminders()[2].props.disabled, true);
+  await act(async () => reminders()[0].props.onPress());
+  await act(async () => reminders()[2].props.onPress());
+  await act(async () => tree.root.findAllByType('Input').find(i => i.props.value === 'Original').props.onChangeText('Updated'));
   const save = React.Children.toArray(panel().props.footer.props.children).find(element => element.props.label === tr('common.save'));
   await act(async () => save.props.onPress());
   assert.equal(calls.saved[0].task.text, 'Updated');
   assert.equal(calls.saved[0].task.repeatDays, 7);
-  assert.deepEqual(calls.saved[0].task.subtasks, task.subtasks);
+  assert.deepEqual(calls.saved[0].task.subtasks, [{ ...task.subtasks[0], completed: true }]);
+  assert.deepEqual(calls.saved[0].task.reminderMinutes, [180]);
+  assert.equal(task.subtasks[0].completed, false);
 });
 
 test('task reminders request permission only for future offsets in an enabled schedule', async t => {

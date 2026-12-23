@@ -118,6 +118,36 @@ test('schedule styling accepts style-only replies and the 0.3.1 compatibility fi
   }
 });
 
+test('class picture requests fall back to the catalog supported by the server', async t => {
+  const { requestTaskAssistant } = load('services/taskAssistantService.js', {
+    '../config/firebase': { auth: { currentUser: authUser }, app: { options: { projectId: 'planit-hub' } } },
+    '../config/scheduleRecognition': { taskAssistantEnabled: true },
+    './accountAccessService': { getAccountRequestHeaders: async () => ({}) },
+  });
+  const requests = [];
+  let supported = 3;
+  t.mock.method(global, 'fetch', async (_, options) => {
+    const body = JSON.parse(options.body);
+    requests.push(body);
+    const version = body.pictureCatalog ?? (body.characterPictures ? 2 : 1);
+    if (version > supported) return { ok: false, status: 400, json: async () => ({ error: 'invalid' }) };
+    const picture = version === 3 ? 'stargazer' : version === 2 ? 'orbiStars' : 'rocket';
+    const styles = [{ subject: 'Астрономія', icon: 'physics', tone: 'indigo', picture }];
+    return { ok: true, json: async () => ({ quota, tasks: [{ operation: 'styleClasses', styles }] }) };
+  });
+  const send = () => requestTaskAssistant('user', new AbortController().signal, {
+    messages: ['Прикрась розклад малюнками'], subjects: ['Астрономія'], appLanguage: 'uk', adult: true, consent: true,
+  });
+  assert.equal((await send()).tasks[0].styles[0].picture, 'stargazer');
+  supported = 2;
+  assert.equal((await send()).tasks[0].styles[0].picture, 'orbiStars');
+  supported = 1;
+  assert.equal((await send()).tasks[0].styles[0].picture, 'rocket');
+  assert.deepEqual(requests.map(body => body.pictureCatalog ?? (body.characterPictures ? 2 : 1)), [3, 3, 2, 3, 2, 1]);
+  assert.deepEqual(requests[3], { ...requests[5], pictureCatalog: 3 });
+  assert.deepEqual(requests[4], { ...requests[5], characterPictures: true });
+});
+
 test('the chat sends the app language, preserves localized subject fields and validates them', async t => {
   const { requestTaskAssistant } = load('services/taskAssistantService.js', {
     'react-native': { Platform: { OS: 'web' } },
@@ -223,6 +253,7 @@ test('files are read on the device: text, office documents, archives, scans and 
   const long = strToU8('Monday 08:30 Maths\nTuesday 10:00 Physics\n12:00 Art\n14:00 Music\n' + 'x'.repeat(3000));
   const text = await read('rozklad.txt', 'text/plain', long);
   assert.equal(text.excerpt.length, 1500);
+  assert.equal(text.truncated, true);
   assert.equal(text.timetable, undefined, 'only photos and documents can become a schedule');
   assert.deepEqual(await read('scan.png', 'image/png', new Uint8Array(8)), { kind: 'image', excerpt: 'Mon 08:30 Physics' });
   assert.deepEqual(await read('book.pdf', 'application/pdf', new Uint8Array(8)), { kind: 'pdf', excerpt: 'Page text', pages: 12 });
@@ -355,7 +386,7 @@ test('only a format rejection of a demo batch retries with the previous Dev requ
 
 async function renderAssistant(t, sandbox = false, scheduleId, {
   studio, schoolSubjects, items = drafts, onAdd, onUndo, storage, mocks, isOnline = true, onStateChange, os = 'web',
-  confirmed = false, voiceRequest, onVoiceHandled, respond, loadQuota, Layout,
+  confirmed = false, voiceRequest, onVoiceHandled, onCreateHandled, respond, loadQuota, Layout, themeColors = {},
 } = {}) {
   const saved = [];
   const requests = [];
@@ -381,13 +412,18 @@ async function renderAssistant(t, sandbox = false, scheduleId, {
       return { adult, age: { pending: false, setConfirmed: setAdult } };
     } },
     'react-native': { Platform: { OS: os }, Text: 'Text', View: 'View', Pressable: 'Pressable', ScrollView: 'Scroll',
-      Animated: { View: 'AnimatedView', Value: class {} },
-      Keyboard: { dismiss() {} }, useWindowDimensions: () => ({ width: 390, height: 844 }), StyleSheet: { create: styles => styles },
+      Animated: { View: 'AnimatedView', Value: class {} }, AccessibilityInfo: {},
+      Keyboard: { dismiss() {} }, useWindowDimensions: () => ({ width: 390, height: 844, fontScale: 1 }), StyleSheet: { create: styles => styles },
       Linking: { openURL: async url => navigation.push(url) },
       AppState: { addEventListener: (_, handler) => {
         appListeners.add(handler);
         return { remove: () => appListeners.delete(handler) };
       } } },
+    'react-native-reanimated': {
+      __esModule: true, default: { Text: 'AnimatedText' },
+      useSharedValue: value => React.useRef({ value }).current, useAnimatedStyle: style => style(),
+      withTiming: target => target, interpolateColor: (progress, range, colors) => colors[progress],
+    },
     '@react-native-async-storage/async-storage': storage || { getItem: async () => null, setItem: async () => {} },
     'expo-clipboard': { setStringAsync: async () => true },
     'expo-localization': { getLocales: () => [{ languageTag: 'en-US' }] },
@@ -427,12 +463,13 @@ async function renderAssistant(t, sandbox = false, scheduleId, {
     ...mocks,
   }).default;
   let tree;
-  const render = () => React.createElement(Screen, {
-    lang: 'en', themeColors: {}, scheduleId, voiceRequest, onVoiceHandled, Layout,
+  const render = createRequest => React.createElement(Screen, {
+    lang: 'en', themeColors, scheduleId, voiceRequest, onVoiceHandled, createRequest, onCreateHandled, Layout,
     onPlanWeek: id => navigation.push(['planner', id]), onShowTasks: () => navigation.push(['tasks']),
   });
   await act(async () => { tree = create(render()); });
   const online = value => act(async () => { isOnline = value; tree.update(render()); });
+  const createChat = request => act(async () => tree.update(render(request)));
   const switchTarget = id => act(async () => { scheduleId = id; tree.update(render()); });
   const focus = value => act(async () => { focused = value; tree.update(render()); });
   t.after(() => act(async () => tree.unmount()));
@@ -443,7 +480,7 @@ async function renderAssistant(t, sandbox = false, scheduleId, {
     await act(async () => tree.root.findByType('Checkbox').props.onPress());
     await act(async () => button('Confirm').onPress());
   };
-  return { tree, requests, saved, button, input, confirmAge, navigation, online, switchTarget, focus };
+  return { tree, requests, saved, button, input, confirmAge, navigation, online, switchTarget, focus, createChat };
 }
 
 test('clearing a pinned live schedule restores the assistant for the current editable schedule', async t => {
@@ -467,14 +504,14 @@ test('the chat shows the server balance and reset, and exhausted requests stay q
     respond: async () => { throw Object.assign(Error('exhausted'), { quota: { used: 8, limit: 8, resetAt } }); },
   });
   const meter = () => chat.tree.root.findByProps({ accessibilityRole: 'progressbar' }).props;
-  assert.deepEqual(meter().accessibilityValue, { min: 0, max: 8, now: 2, text: 'Requests left · 2 of 8' });
+  assert.deepEqual(meter().accessibilityValue, { min: 0, max: 8, now: 2, text: 'Responses left · 2 of 8' });
   await sendMessage(chat, 'Read');
-  assert.equal(meter().accessibilityLabel, 'Requests left · 0 of 8');
+  assert.equal(meter().accessibilityLabel, 'Responses left · 0 of 8');
   assert.equal(storage.current().queue[0].retryAt, resetAt);
   assert.equal(chat.tree.root.findByType('AssistantMark').props.state, 'queued');
   const messages = chat.tree.root.findAllByType('Text').map(node => node.props.children);
   assert.ok(messages.includes('Queued until the limit resets.'));
-  assert.equal(messages.filter(text => text === 'Request limit reached').length, 1);
+  assert.equal(messages.filter(text => text === 'Response limit reached').length, 1);
   assert.ok(messages.includes(load('utils/i18n.js', {}).t('recognition.quota_reset', 'en', {
     time: load('utils/timeFormat.js', {}).getTimeFormat().dateTime(resetAt, 'en-US'),
   })));
@@ -489,7 +526,7 @@ test('a delayed quota refresh cannot overwrite a newer reply, and a failed check
   await sendMessage(chat, 'Study');
   assert.equal(placeholder(), 0);
   await act(async () => pending.resolve({ quota, sandbox: true }));
-  assert.ok(chat.tree.root.findByProps({ children: 'Requests left · 2 of 3' }));
+  assert.ok(chat.tree.root.findByProps({ children: 'Responses left · 2 of 3' }));
   const failed = await renderAssistant(t, true, 'studio', { loadQuota: async () => { throw Error('unavailable'); } });
   assert.ok(failed.tree.root.findByProps({ children: 'Couldn’t check your limit. Try refreshing.' }));
   assert.equal(failed.tree.root.findAllByProps({ accessibilityRole: 'progressbar' }).length, 0);
@@ -988,7 +1025,7 @@ test('assistant requires consent after edits, reviews drafts before saving and r
   assert.deepEqual(saved[0].task.lessonRef, { date: '2026-12-20', scheduleId: 'school' });
   assert.equal(saved[0].task.text, 'Chapter 2');
   assert.equal(saved[0].scheduleId, 'school');
-  assert.ok(button('Get 25 requests a day with Orbit'));
+  assert.ok(button('Get 25 responses a day with Orbit'));
   assert.equal(tree.root.findAllByType('Input').length, 1);
   assert.equal(input().value, '');
 });
@@ -2061,6 +2098,53 @@ test('iOS streams only to the composer, scopes hints to selected schedules and r
   assert.equal(storage.current().transcript, null);
 });
 
+test('new speech fades independently while repeated, revised and shortened results keep the same prefix', async t => {
+  t.mock.timers.enable({ apis: ['Date'] });
+  const themeColors = load('config/themes.js', {}).default.getColors('dark', 'blue');
+  let partial;
+  const form = await renderAssistant(t, true, 'studio', { os: 'ios', themeColors, mocks: {
+    '../../../../services/assistantDictation': {
+      hasDictation: () => true, voiceLocales: [], deviceVoiceLocale: () => 'uk-UA',
+      dictate: ({ onPartial, signal }) => new Promise(resolve => {
+        partial = onPartial;
+        signal.addEventListener('abort', () => resolve({ text: '' }));
+      }),
+    },
+  } });
+  const speak = text => act(async () => partial(text));
+  const spans = () => form.tree.root.findAllByType('AnimatedText');
+  let capture;
+  await act(async () => { capture = form.button('Dictate').onPress(); });
+  await speak('додай');
+  const [first] = spans();
+  assert.equal(first.props.style.color, themeColors.accentTextColor);
+  t.mock.timers.tick(300);
+  await speak('Додай пару');
+  assert.equal(spans()[0], first);
+  assert.equal(spans()[1].props.style.color, themeColors.accentTextColor);
+  assert.equal(spans().map(span => span.props.children).join(''), 'Додай пару');
+  const second = spans()[1];
+  await speak('Додай пару');
+  assert.equal(spans()[1], second);
+  t.mock.timers.tick(700);
+  await speak('Додай пару завтра');
+  assert.equal(spans()[0], second);
+  assert.deepEqual(spans().map(span => span.props.children), [' пару', ' завтра']);
+  const transcript = form.tree.root.findByProps({ accessibilityLabel: 'Додай пару завтра' });
+  assert.equal(transcript.props.style.at(-1).color, themeColors.textColor);
+  await speak('Додай пару');
+  assert.equal(spans().length, 1);
+  assert.equal(spans()[0], second);
+  await speak('Додай пару сьогодні');
+  assert.equal(spans()[0], second);
+  assert.equal(spans()[1].props.children, ' сьогодні');
+  await speak('Додай пару сьогодні о 10');
+  await speak('Додай пару сьогодні о 12');
+  assert.deepEqual(spans().map(span => span.props.children), [' пару', ' сьогодні', ' о 1', '2']);
+  await act(async () => { form.button('Cancel').onPress(); await capture; });
+  assert.equal(spans().length, 0);
+});
+
 test('web combines final segments with revised interim speech and discards cancelled results', async t => {
   const previous = global.SpeechRecognition;
   t.after(() => {
@@ -2436,65 +2520,139 @@ test('offline messages survive restarts and reconnect as one request with the lo
   assert.equal(resumed.requests.filter(Boolean).length, 1);
 });
 
-test('the iPhone composer uses the editor’s native accessory until editing, recording or attaching a file', async t => {
-  let accessory;
-  const navigation = { setOptions: options => { accessory = options.bottomAccessory; } };
+test('typing in iPhone history starts a chat without losing focus or changing the previous draft', async t => {
+  const Layout = ({ menu, children, composer }) => React.createElement('Layout', {}, menu, children, composer?.(300));
+  const storage = sessionStorage();
+  const chat = await renderAssistant(t, false, 'studio', { confirmed: true, os: 'ios', Layout, storage, mocks: {
+    '../../../../navigation/navigationMetrics': { usesNativeTabBar: () => true },
+  } });
+  const history = async () => {
+    await act(async () => chat.button('Chat history').onPress());
+    assert.equal(chat.tree.root.findAllByProps({ label: 'New chat' }).length, 0);
+    assert.equal(chat.input().value, '');
+    assert.equal(chat.button('Close').accessibilityState.expanded, true);
+  };
+  await history();
+  const field = chat.tree.root.findByType('Input');
+  await act(async () => chat.input().onChangeText('U'));
+  assert.equal(chat.tree.root.findByType('Input'), field);
+  assert.equal(chat.input().value, 'U');
+  assert.ok(chat.button('Chat history'));
+  await act(async () => chat.input().onChangeText('Unsent draft'));
+  await act(async () => chat.input().onBlur());
+  const first = storage.current().chatId;
+  await history();
+  assert.equal(storage.current().chatId, first);
+  const type = chat.input().onChangeText;
+  await act(async () => { type('Pasted'); type('Pasted text'); });
+  assert.equal(chat.input().value, 'Pasted text');
+  assert.notEqual(storage.current().chatId, first);
+  assert.equal(storage.current().chats.length, 1);
+  await openChat(chat, 'Unsent draft');
+  assert.equal(chat.input().value, 'Unsent draft');
+  assert.deepEqual(chat.requests, [undefined]);
+});
+
+test('the plus action opens a fresh chat once from a conversation, history or chat settings', async t => {
+  const storage = sessionStorage();
+  const onCreateHandled = t.mock.fn();
+  const Layout = ({ menu, children, composer }) => React.createElement('Layout', {}, menu, children, composer?.(300));
+  const chat = await renderAssistant(t, false, 'studio', { confirmed: true, storage, Layout, onCreateHandled });
+  assert.equal(chat.input().autoFocus, false);
+  await act(async () => chat.input().onChangeText('First draft'));
+  await chat.createChat(1);
+  assert.equal(chat.input().value, '');
+  assert.equal(chat.input().autoFocus, true);
+  await act(async () => chat.input().onChangeText('Second draft'));
+  await act(async () => chat.input().onBlur());
+  await chat.createChat(1);
+  assert.equal(chat.input().value, 'Second draft');
+  assert.equal(chat.input().autoFocus, false);
+  await act(async () => chat.button('Chat history').onPress());
+  assert.equal(chat.input().autoFocus, false);
+  await chat.createChat(2);
+  assert.ok(chat.button('Chat history'));
+  assert.equal(chat.input().value, '');
+  assert.equal(chat.input().autoFocus, true);
+  await act(async () => chat.button('Chat settings').onPress());
+  await chat.createChat(3);
+  assert.equal(chat.button('Chat settings').accessibilityState.expanded, false);
+  assert.equal(chat.input().autoFocus, true);
+  assert.equal(onCreateHandled.mock.callCount(), 3);
+  assert.deepEqual(storage.current().chats.map(chat => chat.text), ['Second draft', 'First draft']);
+  await openChat(chat, 'First draft');
+  assert.equal(chat.input().autoFocus, false);
+  assert.deepEqual(chat.requests, [undefined]);
+});
+
+test('the iPhone plus opens the keyboard directly from the chat and history', async t => {
+  const Layout = ({ menu, composer }) => React.createElement('Layout', {}, menu, composer?.(300));
+  const chat = await renderAssistant(t, false, 'studio', {
+    confirmed: true, os: 'ios', Layout, onCreateHandled: t.mock.fn(), mocks: {
+      '../../../../navigation/navigationMetrics': { usesNativeTabBar: () => true },
+    },
+  });
+  for (const request of [1, 2]) {
+    if (request === 2) await act(async () => chat.button('Chat history').onPress());
+    assert.equal(chat.input().autoFocus, false);
+    await chat.createChat(request);
+    assert.equal(chat.input().autoFocus, true);
+    assert.equal(chat.input().value, '');
+    await act(async () => chat.input().onChangeText('Draft'));
+    assert.equal(chat.input().value, 'Draft');
+    await act(async () => chat.input().onBlur());
+  }
+});
+
+test('above native tabs the composer stays in the screen instead of the animated system accessory', async t => {
+  const setOptions = t.mock.fn();
   const Layout = ({ composer }) => composer?.(300, React.createElement('Glass')) ?? null;
   const chat = await renderAssistant(t, false, 'studio', { confirmed: true, os: 'ios', Layout, mocks: {
-    '@react-navigation/native': { useIsFocused: () => true, useNavigation: () => navigation },
+    '@react-navigation/native': { useIsFocused: () => true, useNavigation: () => ({ setOptions }) },
     '../../../../navigation/navigationMetrics': { usesNativeTabBar: () => true },
     '../../../../services/assistantDictation': {
       hasDictation: () => true, voiceLocales: [], deviceVoiceLocale: () => 'en-US',
       dictate: async () => ({ text: 'Read' }),
     },
   } });
-  let bar;
-  const showBar = async () => {
-    assert.equal(chat.tree.root.findAllByType('Glass').length, 0);
-    assert.equal(chat.tree.root.findAllByType('Input').length, 0);
-    await act(async () => {
-      const content = accessory({ placement: 'regular' });
-      if (bar) bar.update(content);
-      else bar = create(content);
-    });
+  const field = chat.tree.root.findByType('Input');
+  const check = value => {
+    assert.equal(chat.tree.root.findAllByType('Glass').length, 1);
+    assert.equal(chat.tree.root.findByType('Input'), field, 'the field is not remounted');
+    assert.equal(chat.input().value, value);
   };
-  t.after(() => act(async () => bar?.unmount()));
-  const action = label => bar.root.findByProps({ accessibilityLabel: label }).props;
-  await showBar();
-  await act(async () => action('What should change?').onPress());
-  assert.equal(accessory, undefined);
-  assert.equal(chat.tree.root.findAllByType('Glass').length, 1);
-  assert.equal(chat.input().autoFocus, true);
+  check('');
+  assert.equal(chat.input().autoFocus, false);
   await act(async () => chat.input().onChangeText('Read chapter two'));
   await act(async () => chat.input().onBlur());
-  await showBar();
-  assert.equal(action('What should change?').accessibilityValue.text, 'Read chapter two');
-  assert.equal(action('Send to OpenAI').disabled, false);
-  await act(async () => action('Attach files').onPress());
-  assert.equal(accessory, undefined);
-  assert.equal(chat.input().value, 'Read chapter two');
+  check('Read chapter two');
+  assert.equal(chat.button('Send to OpenAI').disabled, false);
   await act(async () => chat.button('Attach files').onPress());
-  await showBar();
-  await act(async () => action('Dictate').onPress());
-  assert.equal(accessory, undefined);
+  check('Read chapter two');
+  await act(async () => chat.button('Attach files').onPress());
+  await act(async () => chat.button('Dictate').onPress());
   assert.equal(chat.input().value, 'Read');
   await act(async () => chat.button('Cancel').onPress());
-  await showBar();
-  assert.equal(action('What should change?').accessibilityValue.text, 'Read chapter two');
+  assert.equal(chat.input().value, 'Read chapter two');
   assert.deepEqual(chat.requests, [undefined]);
   await act(async () => chat.tree.unmount());
-  assert.equal(typeof accessory, 'function', 'reserve the accessory for the next visit to the AI tab');
+  assert.equal(setOptions.mock.callCount(), 0);
 });
 
 test('the iPhone chat keeps glass inside the safe area and shows each repeated request with its own reply', async t => {
   const keyboard = {};
   const insets = { top: 47, bottom: 34, left: 0, right: 0 };
   const Platform = { OS: 'ios' };
+  const scheduleLayoutAnimation = t.mock.fn();
+  let nativeTabs = false;
+  const { getFloatingBarLayout } = load('navigation/navigationMetrics.js', {
+    'expo-constants': { ExecutionEnvironment: {} }, 'react-native': { Platform },
+  });
   const Chat = load('pages/Assistant/Assistant.jsx', {
     'react-native': {
-      Platform, KeyboardAvoidingView: 'AvoidKeyboard', Pressable: 'Pressable', ScrollView: 'Scroll', View: 'View', Text: 'Text',
+      Platform, Dimensions: { get: () => ({ width: 390, height: 844 }) }, Pressable: 'Pressable', ScrollView: 'Scroll', View: 'View', Text: 'Text',
       Animated: { ...require('react-native-web').Animated, ScrollView: 'Scroll' },
-      Keyboard: { isVisible: () => false, addListener: (key, fn) => {
+      Keyboard: { isVisible: () => false, scheduleLayoutAnimation, addListener: (key, fn) => {
         keyboard[key] = fn;
         return { remove() { delete keyboard[key]; } };
       } },
@@ -2511,6 +2669,7 @@ test('the iPhone chat keeps glass inside the safe area and shows each repeated r
       useScheduleLayout: () => ({ tabBarHeight: 98 }), useScheduleData: () => ({ lang: 'en' }),
     },
     '../../hooks/useAppTheme': () => ({ colors: { backgroundColor: '#121214' } }),
+    '../../navigation/navigationMetrics': { usesNativeTabBar: () => nativeTabs, getFloatingBarLayout },
     '../Settings/AccountAccessContext': { useAccountAccess: () => ({ isPremium: false }) },
     '../Settings/components/Premium/TaskAssistant': 'Chat',
   }).default;
@@ -2532,7 +2691,8 @@ test('the iPhone chat keeps glass inside the safe area and shows each repeated r
     mocks: { expo: { requireOptionalNativeModule: () => null } } });
   const root = chat.tree.root;
   const content = () => root.findAllByType('Text').map(node => node.props.children);
-  const stage = () => root.findByType('AvoidKeyboard').children[0];
+  const stage = () => root.findByType('Scroll').parent.parent;
+  const page = () => stage().parent.props.style.at(-1);
   const header = () => stage().children.at(-2).props;
   const dock = () => stage().children.at(-1).props;
   const scroll = () => root.findByType('Scroll').props;
@@ -2548,7 +2708,7 @@ test('the iPhone chat keeps glass inside the safe area and shows each repeated r
   };
   assert.equal(root.findAllByType('Gradient').length, 0);
   assert.equal(root.findAllByType('Glass').length, 2);
-  assert.equal(root.findByType('AvoidKeyboard').props.style.at(-1).paddingTop, undefined);
+  assert.equal(page().paddingTop, undefined);
   assert.equal(header().style.at(-1).top, 47 + 8);
   await act(async () => header().onLayout({ nativeEvent: { layout: { x: 0, y: 55, width: 366, height: 80 } } }));
   assert.deepEqual(edge('top').headerGlass, [{ x: 12, y: 55, width: 366, height: 80, radius: 28 }]);
@@ -2577,25 +2737,29 @@ test('the iPhone chat keeps glass inside the safe area and shows each repeated r
   move(-40);
   assert.deepEqual(opacity(), [0, 0]);
   checkBottom(114, 174);
-  await act(async () => dock().onLayout({ nativeEvent: { layout: { height: 0 } } }));
-  checkBottom(114, 146);
-  assert.deepEqual(edge('bottom').navigation.composer, { accessory: true, height: 48 });
+  nativeTabs = true;
+  await act(async () => dock().onLayout({ nativeEvent: { layout: { height: 61 } } }));
+  checkBottom(91, 152);
+  assert.deepEqual(edge('bottom').navigation.composer, { bottom: 91, height: 61, inset: 21, maxWidth: 720, radius: 30 });
+  assert.equal(dock().style.at(-1).paddingHorizontal, 21 - 12, 'the input lines up with the native tab bar');
   assert.ok(content().includes('2 schedules'));
-  assert.ok(content().includes('Requests left · 3 of 3'));
+  assert.ok(content().includes('Responses left · 3 of 3'));
   assert.equal(content().filter(line => line === 'School · Design').length, 2);
   assert.equal(content().filter(line => line === 'Read chapter two').length, 2);
   assert.equal(root.findAllByProps({ accessibilityLabel: 'Copy message' }).length, 2);
   assert.equal(root.findAllByProps({ accessibilityLabel: 'Send again to OpenAI' }).length, 2);
   assert.ok(content().includes('The service couldn’t read this request. Try sending it again.'));
   assert.ok(chat.button('Try again'));
-  assert.ok(content().includes('Request limit reached'));
+  assert.ok(content().includes('Response limit reached'));
   assert.equal(root.findAllByProps({ accessibilityLabel: 'Send to OpenAI' }).length, 0);
   await act(async () => {
-    keyboard.keyboardWillShow();
+    keyboard.keyboardWillShow({ duration: 250, easing: 'keyboard', endCoordinates: { screenY: 508, height: 336 } });
     dock().onLayout({ nativeEvent: { layout: { height: 60 } } });
     chat.input().onChangeText('New request');
   });
   checkBottom(8, 68);
+  assert.equal(page().paddingBottom, 336, 'the page clears the keyboard even when an ad banner shortens it');
+  assert.equal(scheduleLayoutAnimation.mock.callCount(), 1);
   assert.equal(edge('bottom').navigation.composer.bottom, 8);
   assert.equal(edge('bottom').navigation.composer.height, 60);
   assert.equal(edge('top').height, 47 + 8 + 80);
@@ -2606,9 +2770,21 @@ test('the iPhone chat keeps glass inside the safe area and shows each repeated r
   await act(async () => stage().props.onLayout({ nativeEvent: { layout: { height: 800 } } }));
   assert.equal(edge('top').headerTop, 55);
   assert.ok(chat.button('Send to OpenAI'));
-  await act(async () => { keyboard.keyboardWillHide(); chat.button('Chat settings').onPress(); });
-  checkBottom(114, 174);
+  await act(async () => { keyboard.keyboardWillHide({ duration: 250, easing: 'keyboard' }); chat.button('Chat settings').onPress(); });
+  assert.equal(page().paddingBottom, 0);
+  checkBottom(91, 151);
   assert.equal(root.findAllByProps({ accessibilityLabel: 'Remove these messages from the queue' }).length, 2);
+  await act(async () => chat.button('Chat history').onPress());
+  checkBottom(91, 151);
+  assert.equal(root.findAllByProps({ label: 'New chat' }).length, 0);
+  const historyDock = stage().children.at(-1);
+  assert.ok(historyDock.findByType('Glass'));
+  const field = historyDock.findByType('Input');
+  assert.equal(field.props.value, '');
+  assert.equal(field.props.placeholder, 'Message');
+  await act(async () => field.props.onChangeText('Fresh request'));
+  assert.equal(chat.input().value, 'Fresh request');
+  assert.equal(storage.current().chats[0].text, 'New request');
   assert.deepEqual(storage.current().queue, queue);
   assert.deepEqual(chat.requests, [undefined]);
   await act(async () => chat.tree.unmount());
@@ -2632,19 +2808,24 @@ test('the chat tab respects native taps and widget schedules but ignores voice c
     '../Settings/components/Premium/TaskAssistant': 'Chat',
   }).default;
   const navigation = { setParams: t.mock.fn(), navigate: t.mock.fn() };
-  const render = (voiceRequest, tabParams) => React.createElement(Chat, {
-    navigation, tabParams, route: { params: { scheduleId: 'studio', voiceRequest } },
+  const render = (voiceRequest, tabParams, createRequest) => React.createElement(Chat, {
+    navigation, tabParams, route: { params: { scheduleId: 'studio', voiceRequest, createRequest } },
   });
   let tree;
-  await act(async () => { tree = create(render('123')); });
+  await act(async () => { tree = create(render('123', null, '456')); });
   t.after(() => act(async () => tree.unmount()));
   const chat = () => tree.root.findByType('Chat').props;
   assert.equal(chat().scheduleId, 'studio');
   assert.equal(chat().voiceRequest, undefined);
+  assert.equal(chat().createRequest, undefined);
   await act(async () => tree.update(render(123)));
   assert.equal(chat().voiceRequest, 123);
   chat().onVoiceHandled();
   assert.deepEqual(navigation.setParams.mock.calls[0].arguments, [{ voiceRequest: undefined }]);
+  await act(async () => tree.update(render(undefined, null, 456)));
+  assert.equal(chat().createRequest, 456);
+  chat().onCreateHandled();
+  assert.deepEqual(navigation.setParams.mock.calls[1].arguments, [{ createRequest: undefined }]);
   await act(async () => tree.update(render(123, { scheduleId: 'school' })));
   assert.equal(chat().scheduleId, 'school');
   assert.equal(chat().voiceRequest, undefined);
@@ -2937,6 +3118,22 @@ test('style percentages count subjects, keep icons independent and preserve unre
   assert.equal(premium.next.subjects[0].picture, 'vinyl');
 });
 
+test('character and themed pictures survive style review and a missing chemistry suggestion falls back to the lab', () => {
+  const { prepareSubjectDraft, reviewClassDrafts } = load('utils/assistantClasses.js', {});
+  const { CLASS_PICTURE_PACKS } = load('config/classPictures.js', {});
+  const pictures = CLASS_PICTURE_PACKS.slice(4).flatMap(pack => pack.pictures);
+  const schedule = { subjects: pictures.map(({ id }, i) => ({ id, name: 'Class ' + i })) };
+  const styles = schedule.subjects.map(({ name, id }) => ({ subject: name, icon: 'book', tone: 'teal', picture: id }));
+  const review = styles => reviewClassDrafts(schedule, [prepareSubjectDraft({
+    operation: 'styleClasses', text: '', styles, mix: { picture: 100, color: 0, gradient: 0, icons: 0 },
+  }, schedule)]);
+  const result = review(styles);
+  assert.deepEqual(result.next.subjects.map(item => item.picture), pictures.map(picture => picture.id));
+  assert.deepEqual(result.rows[0].styles.map(item => item.preview.picture), pictures.map(picture => picture.id));
+  assert.equal(review([{ ...styles[0], icon: 'chemistry', picture: null }]).next.subjects[0].picture, 'labPartners');
+  assert.equal(review([{ ...styles[0], icon: 'code', picture: null }]).next.subjects[0].picture, 'tinyRobot');
+});
+
 test('renaming and styling classes change only the reviewed classes', () => {
   const { prepareSubjectDraft, reviewClassDrafts } = load('utils/assistantClasses.js', {});
   const { CLASS_PICTURES } = load('config/classPictures.js', {});
@@ -3183,4 +3380,338 @@ test('leaving the chat keeps it mounted with its quota and stops a running dicta
   assert.equal(chat.tree.root.findByType('AssistantMark'), field);
   assert.deepEqual(chat.requests, [undefined], 'returning does not ask for the quota again');
   assert.equal(dictate.mock.callCount(), 1);
+});
+
+test('changing only an icon keeps the pattern and changing the background replaces it', () => {
+  const { prepareSubjectDraft, reviewClassDrafts } = load('utils/assistantClasses.js', {});
+  const { DEFAULT_PATTERN: pattern } = require('../src/config/classPatterns.js');
+  const schedule = { subjects: [{ id: 'math', name: 'Math', icon: 'star', color: 'blue', pattern }] };
+  const review = color => reviewClassDrafts(schedule, [prepareSubjectDraft({
+    operation: 'styleClasses', text: '', mix: { color, gradient: 0, picture: 0, icons: 100 },
+    styles: [{ subject: 'Math', icon: 'calculator', tone: 'blue', picture: null }],
+  }, schedule)]);
+  const icons = review(0);
+  assert.deepEqual(icons.rows[0].styles[0].preview.pattern, pattern);
+  assert.deepEqual(icons.next.subjects[0].pattern, pattern);
+  assert.equal(review(100).next.subjects[0].pattern, undefined);
+});
+
+test('pattern questions stay local, preserve the original command and show the pattern before saving', async t => {
+  const { needsStyleChoice } = load('utils/assistantClasses.js', {});
+  for (const text of ['Прикрась заняття візерунками', 'Apply patterns to physics', 'Оформи заняття', 'Прикрась розклад узорами']) {
+    assert.equal(needsStyleChoice(text), true, text);
+  }
+  for (const text of ['Зроби візерункові прикраси для фізики в квадратному стилі, помаранчеві кольори',
+    'Style math with orange square patterns', 'Add a homework task about patterns', 'Не прикрашай заняття візерунками',
+    'Add a class on design patterns', 'Додай заняття з проєктування візерунків']) {
+    assert.equal(needsStyleChoice(text), false, text);
+  }
+  const pattern = { kind: 'checks', palette: 'orange', rotation: 0, zoom: 165, x: 4, y: 0 };
+  let plan;
+  const options = {
+    confirmed: true, studio, storage: sessionStorage(),
+    mocks: { '../../../../components/ClassPicture': { ClassPictureBackground: 'Pattern' },
+      '../../../../components/CardPattern': { __esModule: true, default: 'SavedPattern' },
+      '../../../../components/ui/GradientBackground': 'GradientPreview' },
+    onAdd: (id, tasks, edits, changes) => { plan = changes; },
+    items: [{ operation: 'styleClasses', text: '', mix: { color: 0, gradient: 0, picture: 0, icons: 0, pattern: 100 },
+      styles: [{ subject: 'Фізика', icon: 'physics', tone: 'indigo', picture: null, pattern }] }],
+  };
+  const chat = await renderAssistant(t, false, 'studio', options);
+  await act(async () => chat.input().onChangeText('Прикрась мій розклад'));
+  await act(async () => chat.button('Send to OpenAI').onPress());
+  await act(async () => chat.button('Patterns only').onPress());
+  assert.ok(chat.button('Match each subject').onPress);
+  assert.deepEqual(chat.requests, [undefined]);
+  await act(async () => chat.tree.unmount());
+  const reopened = await renderAssistant(t, false, 'studio', options);
+  assert.ok(reopened.button('Match each subject').onPress);
+  await act(async () => reopened.input().onChangeText('Помаранчеві квадрати лише для фізики'));
+  await act(async () => reopened.button('Send to OpenAI').onPress());
+  assert.deepEqual(reopened.requests[1].messages, ['Прикрась мій розклад\nPatterns only\nПомаранчеві квадрати лише для фізики']);
+  assert.equal(reopened.requests.length, 2);
+  const preview = reopened.tree.root.findByType('Pattern').props.picture.pattern;
+  assert.equal(preview.kind, 'checks');
+  assert.equal(preview.zoom, 165);
+  assert.equal(plan, undefined);
+  await act(async () => reopened.tree.unmount());
+  const resumed = await renderAssistant(t, false, 'studio', options);
+  assert.deepEqual(resumed.tree.root.findByType('Pattern').props.picture.pattern, preview);
+  await act(async () => resumed.button('Save').onPress());
+  assert.deepEqual(plan.next.subjects[0].pattern, preview);
+  await act(async () => resumed.button('View changes').onPress());
+  assert.deepEqual(resumed.tree.root.findByType('SavedPattern').props.pattern, preview);
+  assert.deepEqual(plan.next.subjects[1], studio.subjects[1]);
+});
+
+test('patterns fit the course, preserve explicit layout, handle mixed percentages and stay stable across reviews', () => {
+  const { prepareSubjectDraft, reviewClassDrafts } = load('utils/assistantClasses.js', {});
+  const { PATTERN_KINDS, cleanPattern } = require('../src/config/classPatterns.js');
+  const { patternOptions } = require('../functions/src/classPatternContract.cjs');
+  const { assistantPattern } = load('utils/assistantPatterns.js', {});
+  assert.deepEqual([...patternOptions.kind].sort(), [...PATTERN_KINDS].sort());
+  for (const [i, kind] of PATTERN_KINDS.entries()) {
+    const palette = patternOptions.palette[i % patternOptions.palette.length];
+    const value = assistantPattern({ subject: 'Art', pattern: { kind, palette } }, 'art');
+    assert.deepEqual(cleanPattern(value), value);
+  }
+  const named = { Фізика: 'rings', Chemistry: 'honeycomb', Біологія: 'sprigs', Geometry: 'diamonds',
+    Music: 'waves', Астрономія: 'stars', History: 'arches', Programming: 'steps' };
+  const subjects = Object.keys(named).map((name, index) => ({ name, id: String(index), icon: 'star', picture: 'fox', color: 'red' }));
+  const styles = subjects.map(({ name }) => ({ subject: name, icon: 'book', tone: 'blue', picture: null }));
+  const schedule = { subjects, gradients: [] };
+  const review = (styles, pattern = 100) => reviewClassDrafts(schedule, [prepareSubjectDraft({
+    operation: 'styleClasses', text: '', mix: { pattern, color: 0, gradient: 0, picture: 100 - pattern, icons: 0 }, styles,
+  }, schedule)]);
+  const result = review(styles);
+  assert.deepEqual(result.next.subjects.map(item => item.pattern.kind), Object.values(named));
+  assert.deepEqual(result.next, review(styles).next);
+  assert.ok(result.next.subjects.every(item => item.icon === 'star' && !item.picture));
+  assert.deepEqual(result.next.gradients, []);
+  const custom = { kind: 'checks', palette: 'orange', zoom: 210, rotation: 0, x: -20, y: 0, fill: 'solid' };
+  const orange = review(styles.map(style => ({ ...style, pattern: custom })), 50).next.subjects;
+  assert.equal(orange.filter(item => item.picture).length, 4);
+  for (const item of orange.slice(0, 4)) {
+    assert.deepEqual(item.pattern, { kind: 'checks', zoom: 210, rotation: 0, x: -20, y: 0,
+      base: { colors: ['#ffedcc'], angle: 0 }, ink: { colors: ['#ff862f'], angle: 0 } });
+  }
+  const chosen = review(styles.slice(0, 2).map(style => ({ ...style, pattern: { kind: 'checks', palette: 'orange' } })));
+  assert.notEqual(chosen.next.subjects[0].pattern.zoom, chosen.next.subjects[1].pattern.zoom);
+  assert.deepEqual(chosen.next.subjects.slice(2), subjects.slice(2));
+  assert.equal(subjects[0].picture, 'fox');
+});
+
+test('pattern requests negotiate support and reject unknown shapes, unsafe values and invalid percentages', async t => {
+  const { requestTaskAssistant } = load('services/taskAssistantService.js', {
+    '../config/firebase': { auth: { currentUser: authUser }, app: { options: { projectId: 'planit-hub' } } },
+    '../config/scheduleRecognition': { taskAssistantEnabled: true },
+    './accountAccessService': { getAccountRequestHeaders: async () => ({}) },
+  });
+  const pattern = { kind: 'checks', palette: 'orange', accent: null, mode: 'light', fill: 'gradient', x: -24, y: 0, zoom: 176, rotation: 18 };
+  const mix = { pattern: 100, color: 0, gradient: 0, picture: 0, icons: 0 };
+  const style = { subject: 'Math', icon: 'math', tone: 'amber', picture: null };
+  let item = { operation: 'styleClasses', mix, styles: [{ ...style, pattern }] };
+  const calls = [];
+  let legacy = false;
+  t.mock.method(global, 'fetch', async (_, options) => {
+    const body = JSON.parse(options.body);
+    calls.push(body);
+    if (legacy && body.patterns) return { ok: false, status: 400, json: async () => ({ error: 'invalid' }) };
+    return { ok: true, json: async () => ({ quota, tasks: [item] }) };
+  });
+  const send = () => requestTaskAssistant('user', new AbortController().signal, {
+    messages: ['Зроби візерунки для Math у квадратному стилі, помаранчеві кольори'], subjects: ['Math'],
+    appLanguage: 'uk', adult: true, consent: true,
+  });
+  assert.deepEqual((await send()).tasks[0].styles[0].pattern, pattern);
+  assert.equal(calls[0].patterns, true);
+  for (const bad of [{ kind: '__proto__' }, { palette: 'url(#foo)' }, { zoom: 0 }, { x: 500 }, { y: 0.3 },
+    { rotation: 360 }, { svg: '<script>' }]) {
+    item = { ...item, styles: [{ ...style, pattern: bad }] };
+    await assert.rejects(send(), /unavailable/);
+  }
+  item = { ...item, styles: [style], mix: { ...mix, color: 1 } };
+  await assert.rejects(send(), /unavailable/);
+  legacy = true;
+  item = { ...item, mix: { color: 100, gradient: 0, picture: 0, icons: 0 } };
+  const old = await send();
+  assert.equal(calls.at(-1).patterns, undefined);
+  assert.equal(calls.at(-1).pictureCatalog, 3);
+  assert.deepEqual(old.tasks[0].styles[0].pattern, { kind: 'checks', palette: 'orange' });
+  assert.deepEqual(old.tasks[0].mix, mix);
+});
+
+test('the pattern demo uses only named subjects locally and preserves their choices across schedules', async t => {
+  const { requestTaskAssistant } = load('services/taskAssistantService.js', {
+    '../config/firebase': { auth: { currentUser: authUser }, app: { options: { projectId: 'planitflow-dev' } } },
+    '../config/scheduleRecognition': { taskAssistantEnabled: true },
+    './accountAccessService': { premiumSandboxEnabled: true, getAccountRequestHeaders: async () => ({}) },
+  });
+  const message = 'Зроби візерунки для алгебри та фізики в квадратному стилі, помаранчеві кольори';
+  t.mock.method(global, 'fetch', async (_, options) => {
+    const body = JSON.parse(options.body);
+    assert.equal(body.subjects, undefined);
+    assert.equal(body.patterns, undefined);
+    assert.equal(body.mode, 'demo');
+    return { ok: true, json: async () => ({ quota, tasks: [{ text: message, date: body.today }] }) };
+  });
+  const subjects = ['Алгебра', 'Фізика', 'Біологія'];
+  const { tasks } = await requestTaskAssistant('user', new AbortController().signal, {
+    messages: [message], subjects, appLanguage: 'uk', adult: true, consent: true, mode: 'demo',
+  });
+  assert.equal(tasks[0].mix.pattern, 100);
+  assert.deepEqual(tasks[0].styles.map(s => s.subject), ['Алгебра', 'Фізика']);
+  const { moveAssistantDraft } = load('services/taskAssistantQueue.js', { './taskAssistantService': {} });
+  const moved = moveAssistantDraft({ ...tasks[0], id: 'draft' }, {
+    id: 'next', subjects: subjects.map((name, i) => ({ id: String(i), name })),
+  }, [], 'uk');
+  assert.equal(moved.scheduleId, 'next');
+  assert.deepEqual(moved.styles[0].pattern, { kind: 'checks', palette: 'orange' });
+});
+
+test('a red-black request repairs an old pattern preview on reopen without another paid command', async t => {
+  const names = ['Бази даних', 'Теорія ігор та прийняття рішень (Дослідження операцій)', 'Операційні системи',
+    "Архітектура комп'ютера та комп'ютерних мереж", 'Технологія інтернет речей', 'Іноземна мова (за професійним спрямуванням)'];
+  const icons = ['data', 'puzzle', 'terminal', 'network', 'network', 'lang'];
+  const patterns = [{ palette: 'teal', zoom: 180, x: 2 }, {}, { kind: 'steps' }, { kind: 'steps' }, {}, {}];
+  const subjects = names.map((name, i) => ({ id: String(i), name, icon: icons[i], color: 'blue' }));
+  let plan;
+  const options = {
+    confirmed: true, storage: sessionStorage(), studio: { ...studio, subjects },
+    mocks: { '../../../../components/ClassPicture': { ClassPictureBackground: 'Pattern' },
+      '../../../../components/ui/GradientBackground': 'GradientPreview' },
+    onAdd: (id, tasks, edits, changes) => { plan = changes; },
+    items: [{ operation: 'styleClasses', text: '', mix: { color: 0, gradient: 0, picture: 0, pattern: 100, icons: 0 },
+      styles: subjects.map(({ name, icon }, i) => ({
+        subject: name, icon, tone: 'blue', picture: null, pattern: patterns[i],
+      })) }],
+  };
+  const chat = await renderAssistant(t, false, 'studio', options);
+  const message = 'Оформи розклад в візерунках червоно чорні кольори';
+  await act(async () => chat.input().onChangeText(message));
+  await act(async () => chat.button('Send to OpenAI').onPress());
+  assert.deepEqual(chat.requests[1].messages, [message]);
+  await act(async () => chat.tree.unmount());
+  const reopened = await renderAssistant(t, false, 'studio', options);
+  assert.deepEqual(reopened.requests.filter(Boolean), []);
+  const previews = reopened.tree.root.findAllByType('Pattern').map(node => node.props.picture.pattern);
+  assert.equal(previews.length, 6);
+  assert.deepEqual(previews.map(p => p.kind), ['weave', 'tiles', 'steps', 'diamonds', 'honeycomb', 'squiggles']);
+  assert.equal(previews[0].zoom, 180);
+  assert.equal(previews[0].x, 2);
+  for (const pattern of previews) {
+    assert.deepEqual(pattern.base.colors, ['#090909', '#202020']);
+    assert.deepEqual(pattern.ink.colors, ['#be1421', '#db222b']);
+  }
+  assert.equal(plan, undefined);
+  await act(async () => reopened.button('Save').onPress());
+  assert.deepEqual(plan.next.subjects.map(item => item.pattern), previews);
+  assert.deepEqual(plan.next.subjects.map(item => item.icon), icons);
+});
+
+test('repeated course profiles vary across the schedule and respect a shared shape and colour', () => {
+  const { prepareSubjectDraft, reviewClassDrafts } = load('utils/assistantClasses.js', {});
+  const { MAX_SUBJECTS } = require('../functions/src/taskAssistantContract.cjs');
+  const { cleanPattern, patternKey } = require('../src/config/classPatterns.js');
+  const subjects = Array.from({ length: MAX_SUBJECTS }, (_, i) => ({ id: String(i), name: 'Programming ' + i }));
+  const schedule = { subjects };
+  const draft = prepareSubjectDraft({
+    operation: 'styleClasses', mix: { pattern: 100, color: 0, gradient: 0, picture: 0, icons: 0 },
+    styles: subjects.map(({ name }) => ({ subject: name, icon: 'code', pattern: {} })),
+  }, schedule);
+  const run = (patternPrompt, styles = draft.styles, current = schedule) =>
+    reviewClassDrafts(current, [{ ...draft, styles }], { patternPrompt });
+  const patterns = result => result.next.subjects.map(s => s.pattern);
+  const auto = patterns(run('Оформи розклад візерунками на свій смак'));
+  assert.equal(new Set(auto.slice(0, 6).map(p => p.kind)).size, 6);
+  assert.equal(new Set(auto.map(patternKey)).size, subjects.length);
+  const prompt = 'Прикрась розклад візерунками в квадратному стилі, помаранчеві кольори';
+  const styles = draft.styles.map(style => ({ ...style, pattern: { kind: 'checks', palette: 'orange', fill: 'solid' } }));
+  const result = run(prompt, styles);
+  const squares = patterns(result);
+  const ignored = styles.map(style => ({ ...style, pattern: { kind: 'steps', palette: 'blue', fill: 'solid' } }));
+  assert.deepEqual(patterns(run(prompt, ignored)), squares);
+  for (const p of squares) {
+    assert.equal(p.kind, 'checks');
+    assert.equal(p.rotation, 0);
+    assert.deepEqual(p.base.colors, ['#ffedcc']);
+    assert.deepEqual(cleanPattern(p), p);
+  }
+  assert.notDeepEqual(squares[0].ink.colors, squares[1].ink.colors);
+  assert.notEqual(squares[0].zoom, squares[1].zoom);
+  assert.notEqual(squares[0].x, squares[1].x);
+  assert.notEqual(squares[0].y, squares[1].y);
+  assert.equal(new Set(squares.map(patternKey)).size, subjects.length);
+  const toggled = run(prompt, [{ ...styles[0], enabled: false }, ...styles.slice(1)]);
+  assert.equal(toggled.next.subjects[0].pattern, undefined);
+  assert.deepEqual(toggled.rows[0].styles.map(row => row.preview.pattern), squares);
+  assert.deepEqual(patterns(toggled).slice(1), squares.slice(1));
+  const previous = { subjects: [{ ...subjects[0], pattern: auto[0] }, subjects[1]] };
+  const subset = patterns(run('Style Programming 1 with patterns', [draft.styles[1]], previous));
+  assert.deepEqual(subset[0], auto[0]);
+  assert.notEqual(subset[0].kind, subset[1].kind);
+});
+
+test('zero during the last delivery keeps Orbi thinking and the reply reviewable until saved', async t => {
+  const storage = sessionStorage();
+  const reply = Promise.withResolvers();
+  const refresh = Promise.withResolvers();
+  const zero = { used: 3, limit: 3, resetAt: Date.now() + 3_600_000 };
+  let checks = 0;
+  const chat = await renderAssistant(t, true, 'studio', { confirmed: true, storage,
+    loadQuota: () => checks++ ? refresh.promise : { quota: { ...zero, used: 2 }, sandbox: true },
+    respond: async ({ requestId }, signal) => {
+      await reply.promise;
+      assert.equal(signal.aborted, false);
+      return { requestId, quota: zero, tasks: drafts.slice(0, 1) };
+    },
+  });
+  const notices = () => chat.tree.root.findAllByProps({ children: 'Response limit reached' }).length;
+  assert.ok(chat.tree.root.findByProps({ children: 'Responses left · 1 of 3' }));
+  await act(async () => chat.button('Chat settings').onPress());
+  await act(async () => chat.button('Refresh AI usage').onPress());
+  await act(async () => chat.button('Chat settings').onPress());
+  await sendMessage(chat, 'Read');
+  await act(async () => refresh.resolve({ quota: zero, sandbox: true }));
+  assert.ok(chat.tree.root.findByProps({ children: 'Responses left · 0 of 3' }));
+  assert.equal(chat.tree.root.findByType('AssistantMark').props.state, 'thinking');
+  assert.equal(notices(), 0);
+  await act(async () => reply.resolve());
+  assert.equal(chat.input().value, drafts[0].text);
+  assert.equal(storage.current().queue.length, 0);
+  assert.equal(storage.current().turns[0].reply.length, 1);
+  assert.equal(notices(), 0);
+  await act(async () => chat.button('Add 1 task').onPress());
+  assert.equal(notices(), 1);
+  assert.equal(chat.saved.length, 1);
+  assert.equal(chat.requests.filter(Boolean).length, 1);
+});
+
+test('shared palettes cover every requested color, respect layer order and keep the saved gradients editable', () => {
+  const { prepareSubjectDraft, reviewClassDrafts } = load('utils/assistantClasses.js', {});
+  const { cleanPattern, patternContrast, MAX_PATTERN_STOPS } = require('../src/config/classPatterns.js');
+  const { patternOptions } = require('../functions/src/classPatternContract.cjs');
+  const subjects = ['Physics', 'Game theory', 'Programming', 'Music', 'Geometry', 'Biology']
+    .map((name, i) => ({ id: String(i), name }));
+  const run = (patternPrompt, count = subjects.length) => {
+    const schedule = { subjects: subjects.slice(0, count) };
+    const draft = prepareSubjectDraft({
+      operation: 'styleClasses', mix: { color: 0, gradient: 100, picture: 0, pattern: 0, icons: 0 },
+      styles: schedule.subjects.map(({ name }) => ({ subject: name, icon: 'book', tone: 'blue', pattern: null })),
+    }, schedule);
+    const result = reviewClassDrafts(schedule, [draft], { patternPrompt });
+    const patterns = result.next.subjects.map(subject => subject.pattern);
+    assert.deepEqual(result.rows[0].styles.map(style => style.preview.pattern), patterns);
+    for (const pattern of patterns) {
+      assert.ok(pattern);
+      assert.deepEqual(cleanPattern(pattern), pattern);
+      for (const fill of [pattern.base, pattern.ink]) {
+        assert.ok(fill.colors.length >= 2 && fill.colors.length <= MAX_PATTERN_STOPS);
+        assert.notEqual(fill.colors[0], fill.colors[1]);
+      }
+      assert.notEqual(pattern.base.angle, pattern.ink.angle);
+      assert.ok(patternContrast(pattern).shade <= 0.6);
+    }
+    return patterns;
+  };
+  const names = ['червоний', 'синій', 'зелений', 'помаранчевий', 'чорний'];
+  const expected = [['#b82836', '#ff8570', '#ffb5a5'], ['#2d57b3', '#7aafff', '#adceff'],
+    ['#167643', '#64be78', '#a3db9e'], ['#c3490c', '#ff862f', '#ffba7e'], ['#090909']];
+  for (const n of [3, 4, 5]) {
+    const command = 'Оформи розклад візерунками, градієнти на обох шарах. Кольори ' + names.slice(0, n).join(', ');
+    for (const count of [1, 2, 6]) {
+      const values = run(command, count);
+      assert.deepEqual(run(command, count), values);
+      const stops = values.flatMap(p => [...p.base.colors, ...p.ink.colors]);
+      for (const pair of expected.slice(0, n)) assert.ok(pair.some(hex => stops.includes(hex)), pair.join('/'));
+    }
+  }
+  const layers = run('Оформи розклад візерунками. Тло від синього до фіолетового, візерунок від жовтого до помаранчевого.');
+  for (const pattern of layers) {
+    assert.deepEqual(pattern.base.colors, ['#adceff', '#dcbbff']);
+    assert.deepEqual(pattern.ink.colors, ['#edaf32', '#ff862f']);
+  }
+  const [all] = run('Style classes with patterns in ' + patternOptions.palette.join(', '), 1);
+  assert.equal(new Set([...all.base.colors, ...all.ink.colors]).size, patternOptions.palette.length);
+  assert.equal(cleanPattern({ ...all, base: { colors: Array(MAX_PATTERN_STOPS + 1).fill('#112233'), angle: 0 } }), undefined);
 });

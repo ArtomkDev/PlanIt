@@ -2,12 +2,13 @@ import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react'
 import { View, Text, StyleSheet, TouchableOpacity, Animated, KeyboardAvoidingView, Platform, useWindowDimensions } from 'react-native';
 import { useFocusEffect, useNavigation, usePreventRemove, useRoute } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ShareNetwork, Trash } from 'phosphor-react-native';
+import { Scan, ShareNetwork, Trash } from 'phosphor-react-native';
 import { useTimeFormat } from '../../../context/TimeFormatContext';
 import { useScheduleActions, useScheduleData, useScheduleLayout } from '../../../context/ScheduleProvider';
 import { useAppDialog } from '../../../context/AppDialogContext';
 import { triggerHaptic } from '../../../utils/haptics';
 import themes from '../../../config/themes';
+import { showScheduleRecognition } from '../../../config/scheduleRecognition';
 import { t } from '../../../utils/i18n';
 import { DEFAULT_SCHEDULE_NAME_KEY, getScheduleDisplayName, isDefaultScheduleName } from '../../../utils/scheduleDisplay';
 import SettingsHeader from '../../../components/ui/SettingsHeader';
@@ -70,6 +71,7 @@ export default function ScheduleEditorScreen({ route: propsRoute, onFinish }) {
   const saveStarted = useRef(false);
   const [isSaved, setIsSaved] = useState(false);
   const [shareVisible, setShareVisible] = useState(false);
+  const [recognizing, setRecognizing] = useState(false);
   const [removedId, setRemovedId] = useState(null);
   const enterStyle = useSettingsScreenEnter();
   const hasUnsavedChanges = JSON.stringify(localData) !== initialDraft.current;
@@ -322,6 +324,8 @@ export default function ScheduleEditorScreen({ route: propsRoute, onFinish }) {
   );
   // The sharing dialog and its export code load when it is first opened.
   const ShareScheduleModal = shareVisible ? require('../../../components/modals/ShareScheduleModal').default : null;
+  const ImportScheduleModal = recognizing ? require('../../../components/modals/ImportScheduleModal').default : null;
+  const scanHint = hasUnsavedChanges ? t('settings.layer.unsaved_changes_blocked', lang) : undefined;
   const headerButton = shareButton || !usesChangesBar ? (
     <View style={styles.headerButtons}>
       {shareButton}
@@ -348,6 +352,12 @@ export default function ScheduleEditorScreen({ route: propsRoute, onFinish }) {
           onScroll={Animated.event([{ nativeEvent: { contentOffset: { y: scrollY } } }], { useNativeDriver: Platform.OS !== 'web' })}
           scrollEventThrottle={16} keyboardShouldPersistTaps="handled" keyboardDismissMode={Platform.OS === 'web' ? 'none' : 'on-drag'}>
           <View style={split && styles.column} onLayout={measureSticky('first')}>
+            {showScheduleRecognition && (isNew || targetSchedule) && (
+              <SettingsGroup themeColors={themeColors}>
+                <SettingsRow icon={Scan} label={t('recognition.add_schedule', lang)} themeColors={themeColors}
+                  disabled={hasUnsavedChanges} desc={scanHint} accessibilityHint={scanHint} onPress={() => setRecognizing(true)} />
+              </SettingsGroup>
+            )}
             <ScheduleIdentityEditor {...editorProps} />
             <ScheduleCycleEditor {...editorProps} />
             {split && preferences}
@@ -366,6 +376,8 @@ export default function ScheduleEditorScreen({ route: propsRoute, onFinish }) {
         </Animated.ScrollView>
       </KeyboardAvoidingView>
       {!!ShareScheduleModal && <ShareScheduleModal visible={shareVisible} onClose={() => setShareVisible(false)} scheduleToShare={targetSchedule} />}
+      {!!ImportScheduleModal && <ImportScheduleModal visible initialRecognition scheduleToUpdate={targetSchedule}
+        onClose={() => setRecognizing(false)} onImported={() => setIsSaved(true)} />}
     </Animated.View>
   );
 }

@@ -16,7 +16,7 @@ import { t } from "../../../utils/i18n";
 import { formatLessonLocation } from "../../../utils/scheduleDisplay";
 import { getLessonColors } from "../../../utils/scheduleColors";
 import useActivityTransition from "./useActivityTransition";
-import { getClassPicture } from "../../../config/classPictures";
+import { getClassArtwork } from "../../../config/classPictures";
 import ClassPicture from "../../../components/ClassPicture";
 import CardIcon from "./CardIcon";
 import {
@@ -122,7 +122,7 @@ function useLessonData(lesson, schedule, isDark, isSubdued, premiumAppearance) {
       : (instanceData.teacher ?? subject.teachers?.[0] ?? subject.teacher);
     const teacher = teachers.find((t) => t.id === teacherId) || {};
     
-    const picture = getClassPicture(subject.picture, premiumAppearance);
+    const picture = getClassArtwork(subject, premiumAppearance);
     const { subjectColor, activeGrad } = getLessonColors(lesson, schedule);
     const pastSurface = isDark ? '#121214' : '#F2F4F7';
     const displayColor = isSubdued && typeof subdueColor === 'function'
@@ -148,7 +148,7 @@ function useLessonData(lesson, schedule, isDark, isSubdued, premiumAppearance) {
       picture,
       activeGrad: picture ? null : displayGrad,
       subjectColor: picture ? picture.colors[0] : displayColor,
-      contentColor: picture ? '#FFFFFF' : contentColor,
+      contentColor: picture ? picture.foreground || '#FFFFFF' : contentColor,
       activePillText: '#111827',
     };
   }, [lesson, schedule, isDark, isSubdued, premiumAppearance]);
@@ -394,8 +394,8 @@ export const LessonCardPure = React.memo(({
   const activePillBg = '#ffffff';
   const usesLightContent = isLightForeground(contentColor);
   const mutedContentColor = colorWithAlpha(contentColor, 0.86, contentColor);
-  const chipBackground = picture ? 'rgba(0,0,0,0.55)' : usesLightContent ? 'rgba(0,0,0,0.25)' : 'rgba(255,255,255,0.24)';
-  const subtleChipBackground = picture ? 'rgba(0,0,0,0.46)' : usesLightContent ? 'rgba(0,0,0,0.16)' : 'rgba(255,255,255,0.18)';
+  const chipBackground = picture && usesLightContent ? 'rgba(0,0,0,0.55)' : usesLightContent ? 'rgba(0,0,0,0.25)' : 'rgba(255,255,255,0.24)';
+  const subtleChipBackground = picture && usesLightContent ? 'rgba(0,0,0,0.46)' : usesLightContent ? 'rgba(0,0,0,0.16)' : 'rgba(255,255,255,0.18)';
   const titleShadowStyle = usesLightContent
     ? null
     : Platform.select({ web: { textShadow: 'none' }, default: { textShadowColor: 'transparent' } });
@@ -431,7 +431,8 @@ export const LessonCardPure = React.memo(({
       {picture && (
         <View pointerEvents="none" accessible={false} onLayout={measuresCard ? undefined : handleCardLayout}
           style={[StyleSheet.absoluteFill, { borderRadius: radius, overflow: 'hidden' }]}>
-          <ClassPicture picture={picture} ratio={cardSize.height ? cardSize.width / cardSize.height : undefined} subdued={isSubdued} />
+          <ClassPicture picture={picture} ratio={cardSize.height ? cardSize.width / cardSize.height : undefined}
+            hasTimeBadge={!compact || countdownMounted} subdued={isSubdued} />
         </View>
       )}
       {compact && androidPattern

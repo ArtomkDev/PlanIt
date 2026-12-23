@@ -26,8 +26,10 @@ import { PlanComparison, PremiumDemo, PremiumDetails, PremiumUsage } from './Pre
 
 const WIDE_LAYOUT = 660;
 
-function TestSubscription({ account, monthly, button, colors, lang, restored }) {
+function TestSubscription({ account, monthly, button, colors, lang, restored, busy, reduceMotion }) {
   const [expanded, setExpanded] = useState(false);
+  const [preview, setPreview] = useState(false);
+  const OrbitWelcomePreview = preview && require('./OrbitWelcome').OrbitWelcomePreview;
   const copy = key => t(`premium.${key}`, lang);
   const trial = account.trialUntil > Date.now();
   const manual = account.manualPremiumUntil === 'lifetime' || account.manualPremiumUntil > Date.now();
@@ -39,6 +41,9 @@ function TestSubscription({ account, monthly, button, colors, lang, restored }) 
     {expanded && <View style={styles.testActions}>
       <Text style={hint}>{copy('dev_hint')}</Text>
       {manual && <Text style={hint}>{copy('dev_manual')}</Text>}
+      <AppButton fullWidth themeColors={colors} variant="secondary" label={copy('dev_preview')}
+        disabled={busy || preview} onPress={() => setPreview(true)} />
+      {OrbitWelcomePreview && <OrbitWelcomePreview lang={lang} reduced={reduceMotion} onClose={() => setPreview(false)} />}
       {!manual && (monthly ? button('devRenew', copy('dev_renew'), 'tinted')
         : button('devBuy', copy(pending ? 'dev_approve' : 'dev_buy'), 'tinted'))}
       {!manual && !monthly && (pending ? button('devDecline', copy('dev_decline'), 'secondary')
@@ -159,7 +164,7 @@ function Membership({ uid, colors, lang, onPrice, width, headerHeight, legal, sc
   const loadingPrice = showOffer && !offer && !error;
   const trial = account?.trialAvailable && canStart;
   const testApple = Platform.OS === 'ios' && uid && account && !failed && !loading && realStore
-    && canStart && !account.billingAvailable && !!store.appleTest;
+    && canStart && productId === undefined && !!store.appleTest;
   const canRestore = available && (web ? !billing || paddle : !billing && !pending) && !verifying;
   const expires = account?.premiumUntil;
   const subscriptionStatus = simulated ? (account.renewing ? 'dev_renewing' : 'dev_until')
@@ -355,7 +360,7 @@ function Membership({ uid, colors, lang, onPrice, width, headerHeight, legal, sc
         {upgrade && <Text style={hint}>{copy('web_upgrade')}</Text>}
         {button('buy', offer ? copy('buy', { price: offer.price }) : copy('web_price_loading'), trial ? 'tinted' : 'primary')}
         <Text style={hint}>{copy(web ? 'web_renewal' : Platform.OS === 'ios' ? 'apple_renewal' : 'google_renewal')}</Text>
-        {web && <View style={[styles.legalLinks, !wide && styles.centerLinks]}>
+        {(web || Platform.OS === 'ios') && <View style={[styles.legalLinks, !wide && styles.centerLinks]}>
           {['terms', 'privacy'].map(type => <Pressable key={type} accessibilityRole="link" onPress={() => legal(type)}
             style={styles.legalLink}>
             <Text style={[TYPE.caption, styles.underline, { color: palette.accentTextColor }]}>
@@ -407,8 +412,9 @@ function Membership({ uid, colors, lang, onPrice, width, headerHeight, legal, sc
       {refundOpen && <OrbitRefundSheet uid={uid} lang={lang} colors={colors}
         onClose={() => setRefundOpen(false)} />}
     </View>}
-    {sandbox && <TestSubscription account={account} monthly={simulated && paid}
-      button={(action, label, variant) => button(action, label, variant, colors)} colors={colors} lang={lang} restored={restored} />}
+    {sandbox && <TestSubscription account={account} monthly={simulated && paid} busy={!!busy || checkingAccess}
+      button={(action, label, variant) => button(action, label, variant, colors)}
+      colors={colors} lang={lang} restored={restored} reduceMotion={reduceMotion} />}
   </>;
 }
 
@@ -442,11 +448,10 @@ export default function PremiumScreen({ navigation }) {
     }}>
       <Membership key={user?.uid || 'guest'} uid={user?.uid} lang={lang} colors={colors} onPrice={setPrice}
         width={width} headerHeight={headerHeight} legal={legal} scrollRef={scrollRef} reduceMotion={reduceMotion} />
+      {!isPremium && <PremiumDemo lang={lang} colors={colors} />}
       {!isPremium && comparison}
       <OrbitBenefits navigation={navigation} lang={lang} colors={colors} width={width}
-        isPremium={isPremium} reduceMotion={reduceMotion}>
-        {!isPremium && <PremiumDemo lang={lang} colors={colors} />}
-      </OrbitBenefits>
+        isPremium={isPremium} reduceMotion={reduceMotion} />
       <View style={wide && styles.columns}>
         <View style={wide && styles.column}>
           <SettingsGroup title={copy('study_tools')} themeColors={colors}>
@@ -474,7 +479,7 @@ export default function PremiumScreen({ navigation }) {
       {(!user?.uid || price) && <AppButton label={copy('back_to_offer')}
         icon={ArrowUp} iconPosition="end" fullWidth size="lg" themeColors={colors} color="#3F50D9"
         style={styles.backToOffer} onPress={() => scrollRef.current?.scrollTo({ y: 0, animated: !reduceMotion })} />}
-      {(Platform.OS !== 'web' || !price) && <SettingsGroup themeColors={colors}>
+      {(Platform.OS === 'android' || !price) && <SettingsGroup themeColors={colors}>
         <SettingsRow themeColors={colors} label={t('settings.about_screen.terms_of_use', lang)}
           icon={FileText} onPress={() => legal('terms')} />
         <SettingsRow themeColors={colors} label={t('settings.about_screen.privacy_policy', lang)}
@@ -504,7 +509,7 @@ const styles = StyleSheet.create({
   noticeText: { gap: SPACE.xs },
   legalLinks: { flexDirection: 'row', flexWrap: 'wrap', columnGap: SPACE.md },
   centerLinks: { justifyContent: 'center' },
-  legalLink: { minHeight: 36, justifyContent: 'center' },
+  legalLink: { minHeight: Platform.OS === 'ios' ? 44 : 36, justifyContent: 'center' },
   underline: { textDecorationLine: 'underline' },
   backToOffer: { maxWidth: 420, width: '100%', alignSelf: 'center', marginBottom: SPACE.xl },
   footerArt: { width: '100%', maxWidth: 264, aspectRatio: 2, alignSelf: 'center' },

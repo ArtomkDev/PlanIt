@@ -6,6 +6,8 @@ const path = require('node:path');
 const test = require('node:test');
 const babel = require('@babel/core');
 const { execFileSync } = require('node:child_process');
+const { DEFAULT_PATTERN } = require('../src/config/classPatterns.js');
+const { getClassPicture } = require('../src/config/classPictures.js');
 
 process.env.TZ = 'Europe/Kyiv';
 
@@ -145,6 +147,22 @@ test('a break card leads to the next class only between two classes of the same 
   assert.equal(buildLivePlan([schedule, other], { now: at(10, 50) }).classes[0].kind, undefined);
 });
 
+test('the phone and cloud agree on the break link when two hybrid classes start together', () => {
+  const { buildLivePlan } = loadLiveClass();
+  const { liveClassPlan } = loadClassProjection();
+  const first = { ...createSchedule(), id: 'a' };
+  const second = { ...createSchedule(), id: 'b' };
+  const now = new Date(2026, 2, 30, 10, 45);
+  const prefs = { hybrid: { enabled: true } };
+  const [pause, next] = buildLivePlan([second, first], { now, notificationPreferences: prefs }).classes;
+  const device = { zone: 'Europe/Kyiv', is24Hour: true, lang: 'uk' };
+  const cloud = time => liveClassPlan([first, second], prefs, device, time).current.lesson;
+  assert.equal(pause.kind, 'break');
+  assert.equal(pause.url, cloud(+now).url);
+  assert.equal(next.url, cloud(pause.end).url);
+  assert.equal(next.start, pause.end);
+});
+
 test('live classes use widget colors, local times and original slots, including across midnight', () => {
   const { buildLivePlan } = loadLiveClass();
   const buildLiveClasses = (schedule, options) => buildLivePlan([schedule], options);
@@ -193,9 +211,10 @@ test('iOS publishes one local calendar cycle with original indices and only disp
   assert.equal(cycle.days.length, 14);
   assert.deepEqual(cycle.days[0], []);
   assert.deepEqual(cycle.days[7][0], {
-    index: 1, subject: 'Математика', location: 'Room 204', color: '#0A84FF', start: 600, end: 645,
+    index: 1, subject: 'Математика', location: 'Room 204', color: '#0A84FF', freeFrom: 510, start: 600, end: 645,
   });
   assert.equal(cycle.days[7][1].index, 0);
+  assert.equal(cycle.days[7][1].freeFrom, undefined);
   assert.doesNotMatch(JSON.stringify(cycle), /private/);
   assert.equal(buildWidgetCycle(schedule, 'uk').name, 'Основний розклад');
   assert.equal(buildWidgetCycle(schedule, 'uk').labels.tomorrow, 'Завтра');
@@ -226,6 +245,56 @@ test('iOS keeps the subject gradient once per schedule with the editor angle and
   const android = scheduleCore.parseRealSchedule(schedule, date, 0, date);
   assert.equal(android.items[0].color, '#314BD2');
   assert.equal('gradient' in android.items[0], false);
+});
+
+test('widget rows, small previews and live cards use the selected artwork over a previous gradient', () => {
+  const schedule = createSchedule();
+  schedule.gradients = [{ id: 'old', colors: ['#ffff00', '#ff0000'] }];
+  for (const subject of schedule.subjects) {
+    Object.assign(subject, { typeColor: 'gradient', colorGradient: 'old' });
+  }
+  schedule.subjects[0].pattern = {
+    ...DEFAULT_PATTERN, base: { colors: ['#1a2b3c', '#50abed'], angle: 65 },
+  };
+  schedule.subjects[1].picture = 'frog';
+  const picture = getClassPicture('frog', true);
+  const { core } = createWidgetHarness();
+  const now = new Date(2026, 2, 30, 10, 15);
+  const android = core.buildScheduleWidgetModel({ schedule, now });
+  assert.deepEqual(android.items.map(item => item.color), ['#1A2B3C', picture.colors[0], picture.colors[0]]);
+  assert.equal(android.smallPreview.color, picture.colors[0]);
+
+  const cycle = loadIosWidget().buildWidgetCycle(schedule, 'uk');
+  assert.deepEqual(cycle.days[7].map(item => item.color), ['#1A2B3C', picture.colors[0]]);
+  const [base, sky] = cycle.gradients;
+  assert.equal(base.angle, 65);
+  assert.equal(base.stops[0].color, '#1A2B3C');
+  assert.equal(base.stops.at(-1).color, '#50ABED');
+  assert.deepEqual(sky.stops.filter(stop => picture.colors.includes(stop.color)).map(stop => stop.color), picture.colors);
+  assert.doesNotMatch(JSON.stringify(cycle), /frog|waves|#FFFF00/);
+  const live = loadLiveClass().buildLivePlan([schedule], { now });
+  assert.deepEqual(live.classes.slice(0, 3).map(card => card.gradient), [base, sky, sky]);
+});
+
+test('solid pattern bases, missing artwork and class overrides keep the expected widget color', () => {
+  const schedule = createSchedule();
+  const [math, physics] = schedule.subjects;
+  math.pattern = { ...DEFAULT_PATTERN, base: { colors: ['#11ab22'] } };
+  math.picture = 'frog';
+  physics.pattern = { ...DEFAULT_PATTERN, base: { colors: ['invalid'] } };
+  physics.picture = 'missing';
+  const { buildWidgetCycle } = loadIosWidget();
+  const cycle = buildWidgetCycle(schedule, 'en');
+  assert.equal(cycle.gradients, undefined);
+  assert.deepEqual(cycle.days[7].map(item => item.color), ['#11AB22', '#FF9500']);
+
+  physics.picture = 'frog';
+  schedule.schedule[0].week2[0].color = '#ab1234';
+  schedule.schedule[0].week2[1].gradient = { colors: ['#567abc', '#012345'] };
+  const overridden = buildWidgetCycle(schedule, 'en');
+  assert.deepEqual(overridden.days[7].map(item => item.color), ['#AB1234', '#567ABC']);
+  assert.equal(overridden.gradients.length, 1);
+  assert.equal(overridden.gradients[0].stops.at(-1).color, '#012345');
 });
 
 test('iOS respects class overrides, radial fills and a solid fallback for broken gradients', () => {
@@ -330,6 +399,9 @@ test('the deployable server projection is identical to iOS and does not include 
   server._compile(outputFiles[0].text, 'widgetCycle.cjs');
   const local = loadIosWidget();
   const schedule = { ...createSchedule(), id: 'college' };
+  schedule.subjects[1].picture = 'paperBoat';
+  schedule.schedule[0].week1 = [{ subjectId: 'math' }];
+  schedule.subjects[0].pattern = { ...DEFAULT_PATTERN, base: { colors: ['#203040', '#405060'], angle: 20 } };
   Object.assign(schedule.schedule[0].week2[0], {
     notes: 'private', attachments: ['private'], teacherName: 'private',
     gradient: { angle: 120, colors: ['#003399', '#5588AA'] },
@@ -451,6 +523,21 @@ test('two Expo prebuilds embed one iOS widget extension with the shared App Grou
   }
 });
 
+test('all iOS agenda sizes count down to the upcoming class without rounding to hours', () => {
+  const source = fs.readFileSync(path.resolve(__dirname, '../targets/PlanItWidgets/PlanItWidgets.swift'), 'utf8');
+  assert.match(source, /small \|\| entry\.agenda\?\.phase == \.upcoming/);
+  assert.match(source, /Text\(timerInterval: entry\.date\.\.\.next\.start, countsDown: true\)/);
+  assert.doesNotMatch(source, /\.reference\(to:|style: \.relative/);
+});
+
+test('the large iOS widget replaces the day as a unit and reserves space for navigation', () => {
+  const source = fs.readFileSync(path.resolve(__dirname, '../targets/PlanItWidgets/PlanItWidgets.swift'), 'utf8');
+  assert.match(source, /\.id\(day\)\s*\.transition\(\.identity\)/);
+  assert.match(source, /ForEach\(visible, id: \\\.rowID\)/);
+  assert.match(source, /\.frame\(height: max\(0, height - dayBarHeight\)\)/);
+  assert.doesNotMatch(source, /ForEach\(visible\.indices|showsDayBar \? nil : height/);
+});
+
 test('WidgetKit typechecks and handles colors, day navigation, DST, breaks and rollover', {
   skip: process.platform !== 'darwin' && 'Requires Xcode and the iOS simulator SDK',
 }, t => {
@@ -512,6 +599,7 @@ test('shows leading free time only before the first class today', () => {
   assert.equal(today.items[0].type, 'break');
   assert.equal(today.items[0].isFree, true);
   assert.equal(today.items[0].isCurrent, true);
+  assert.deepEqual(today.items.map(item => item.type), ['break', 'lesson', 'lesson']);
 
   for (const dateOffset of [-1, 1]) {
     const now = new Date(2026, 2, 30 - dateOffset, 9, 0);
@@ -598,10 +686,16 @@ test('provides localized native labels and row text from the schedule model', ()
   assert.equal(model.labels.today, 'Сьогодні');
   assert.equal(model.labels.now, 'Зараз');
   assert.equal(model.labels.openSettings, 'Відкрити налаштування');
-  assert.match(model.items[0].title, /Математика/);
-  assert.match(model.items[0].subtitle, /10:00 - 10:45/);
-  assert.equal(model.items[1].title, 'Перерва · 15 хв');
-  assert.equal(model.items[1].subtitle, '10:45 - 11:00');
+  const duringClass = widgetCore.buildScheduleWidgetModel({
+    schedule: createSchedule(), lang: 'uk', now: new Date(2026, 2, 30, 10, 44),
+  });
+  assert.match(duringClass.items[0].title, /Математика/);
+  assert.match(duringClass.items[0].subtitle, /10:00 - 10:45/);
+  assert.equal(duringClass.items[1].title, 'Перерва · 15 хв');
+  assert.equal(model.items[0].title, 'Перерва · 15 хв');
+  assert.equal(model.items[0].subtitle, '10:45 - 11:00');
+  assert.equal(model.items[0].isCurrent, true);
+  assert.equal(model.items[1].lessonIndex, 1);
 });
 
 test('waits for the native widget commit before completing a headless task', async () => {
@@ -791,7 +885,13 @@ public class ScheduleWidget extends RNWidgetProvider {}`);
   for (const file of ['planit_schedule_widget.xml', 'planit_schedule_widget_row.xml']) {
     assert.ok(fs.existsSync(path.join(projectRoot, 'app/src/main/res/layout', file)));
   }
-  const rowXml = fs.readFileSync(path.join(projectRoot, 'app/src/main/res/layout/planit_schedule_widget_row.xml'), 'utf8');
+  const widgetXml = fs.readFileSync(path.join(res, 'layout/planit_schedule_widget.xml'), 'utf8');
+  assert.match(widgetXml, /<ListView\s+android:id="@\+id\/planit_widget_list"/);
+  assert.match(widgetXml, /android:id="@\+id\/planit_widget_navigation"[\s\S]+android:id="@\+id\/planit_widget_compact_selector"/);
+  const rowXml = fs.readFileSync(path.join(res, 'layout/planit_schedule_widget_row.xml'), 'utf8');
+  assert.match(rowXml, /android:id="@\+id\/planit_widget_row_subtitle"\s+android:layout_width="match_parent"/);
+  assert.match(rowXml, /<Chronometer\s+android:id="@\+id\/planit_widget_countdown"/);
+  assert.match(generated, /setChronometerCountDown\(R.id.planit_widget_countdown, true\)/);
   assert.match(rowXml, /<FrameLayout\b[^>]*>\s*(?:<!--[\s\S]*?-->\s*)?<LinearLayout\s+android:id="@\+id\/planit_widget_row"/,
     'the click target must be nested: Android retains a root fill-in tag when a recycled break clears its listener');
   await config.mods.android.finalized(input);
@@ -916,7 +1016,140 @@ test('widget rows format long breaks and free time in hours and minutes', () => 
   schedule.breaks = [90];
   Object.assign(schedule.schedule[0].week2[1], { startTime: '12:15', endTime: '13:00' });
   const duringBreak = core.buildScheduleWidgetModel({ schedule, now: new Date(2026, 2, 30, 11, 0) });
-  assert.equal(duringBreak.items[1].title, 'Break · 1 h 30 min');
+  assert.equal(duringBreak.items[0].title, 'Break · 1 h 30 min');
+});
+
+test('Android leads with the current class or break and only inserts one real gap', () => {
+  const { core } = createWidgetHarness();
+  const schedule = cleanSchedule();
+  schedule.schedule[0].week2.push({ subjectId: 'math', startTime: '12:00', endTime: '12:45' });
+  const at = (hour, minute) => core.buildScheduleWidgetModel({
+    schedule, now: new Date(2026, 2, 30, hour, minute),
+  }).items.map(item => [item.lessonIndex ?? 'break', item.isCurrent]);
+  assert.deepEqual(at(8, 29), [[0, false], [1, false], [2, false]]);
+  assert.deepEqual(at(8, 30), [['break', true], [0, false], [1, false], [2, false]]);
+  assert.deepEqual(at(9, 59), [['break', true], [0, false], [1, false], [2, false]]);
+  assert.deepEqual(at(10, 0), [[0, true], ['break', false], [1, false], [2, false]]);
+  assert.deepEqual(at(10, 44), [[0, true], ['break', false], [1, false], [2, false]]);
+  assert.deepEqual(at(10, 45), [['break', true], [1, false], [2, false]]);
+  assert.deepEqual(at(11, 0), [[1, true], ['break', false], [2, false]]);
+  assert.deepEqual(at(11, 45), [['break', true], [2, false]]);
+  assert.deepEqual(at(12, 0), [[2, true]]);
+  assert.deepEqual(at(12, 45), [[0, false], [1, false], [2, false]]);
+  const start = new Date(2026, 2, 30, 11, 50).getTime();
+  const presentation = { study: [{ title: 'Lab', start, end: start + 300000 }] };
+  const withTask = minute => core.buildScheduleWidgetModel({
+    schedule, presentation, now: new Date(2026, 2, 30, 10, minute),
+  }).items.map(item => item.type);
+  assert.deepEqual(withTask(44), ['lesson', 'break', 'lesson', 'task', 'lesson']);
+  assert.deepEqual(withTask(45), ['break', 'lesson', 'task', 'lesson']);
+  schedule.schedule[0].week2[1].startTime = '10:45';
+  assert.deepEqual(at(10, 45), [[1, true], ['break', false], [2, false]]);
+  schedule.schedule[0].week2[0].endTime = '11:55';
+  const overlap = core.buildScheduleWidgetModel({ schedule, now: new Date(2026, 2, 30, 11, 50) });
+  assert.equal(overlap.items[0].isCurrent, true);
+  assert.equal(overlap.items[1].startTime, '11:55');
+  assert.equal(overlap.items[1].isCurrent, false);
+});
+
+test('the smallest widget pairs the next subject with its start, including during class and free time', () => {
+  const { core } = createWidgetHarness();
+  const schedule = cleanSchedule();
+  const at = (hour, minute) => new Date(2026, 2, 30, hour, minute);
+  const model = (hour, minute, options) => core.buildScheduleWidgetModel({
+    schedule, now: at(hour, minute), lang: 'uk', ...options,
+  });
+  const longName = 'Архітектура комп’ютера та комп’ютерних мереж';
+  schedule.subjects[0].name = 'Бази даних';
+  schedule.subjects[1].name = longName;
+  for (const [hour, minute] of [[7, 0], [8, 30], [9, 50], [9, 59]]) {
+    const { smallPreview } = model(hour, minute);
+    assert.equal(smallPreview.title, 'Бази даних');
+    assert.equal(smallPreview.startsIn, 'Через');
+    assert.equal(smallPreview.startsAt, at(10, 0).getTime());
+    assert.equal(smallPreview.lessonIndex, 0);
+  }
+  for (const [hour, minute] of [[10, 0], [10, 44], [10, 45], [10, 59]]) {
+    const { smallPreview, items } = model(hour, minute);
+    assert.equal(smallPreview.title, longName);
+    assert.equal(smallPreview.startsAt, at(11, 0).getTime());
+    assert.equal(smallPreview.lessonIndex, 1);
+    assert.equal(items[0].type, minute < 45 ? 'lesson' : 'break');
+    assert.equal(items.filter(item => item.type === 'break').length, 1);
+  }
+  const task = { title: 'Lab', start: at(10, 0).getTime(), end: at(10, 57).getTime() };
+  const withTask = model(10, 50, { lang: 'en', is24Hour: false, presentation: { study: [task] } });
+  assert.equal(withTask.items[0].type, 'task');
+  assert.equal(withTask.smallPreview.startsIn, 'Starts in');
+  assert.match(withTask.smallPreview.subtitle, /^11:00 AM/);
+  assert.equal(withTask.smallPreview.title, longName);
+  assert.equal(model(11, 0).smallPreview, undefined);
+  assert.equal(model(11, 45).smallPreview, undefined);
+  assert.equal(model(9, 0, { dateOffset: 14 }).smallPreview, undefined);
+  assert.equal(model(9, 0, { schedule: null }).smallPreview, undefined);
+});
+
+test('a 40-class day keeps every class reachable with one break and bounded Android previews', () => {
+  const { core } = createWidgetHarness();
+  const schedule = cleanSchedule();
+  const title = 'Архітектура комп’ютерних мереж '.repeat(3).slice(0, 80);
+  const note = '📖'.repeat(250);
+  const lessons = Array.from({ length: 40 }, (_, index) => ({
+    subjectId: 'math', note, room: '204',
+    startTime: scheduleCore.formatTime(360 + 20 * index),
+    endTime: scheduleCore.formatTime(375 + 20 * index),
+  }));
+  schedule.subjects[0].name = title;
+  Object.assign(schedule, { start_time: '06:00', duration: 15, breaks: [5], repeat: 1 });
+  schedule.schedule = Array.from({ length: 7 }, () => ({ week1: lessons }));
+  const at = minute => new Date(2026, 2, 30, 6, minute);
+  const snapshot = core.buildScheduleWidgetSnapshot({ schedule, now: at(0), lang: 'uk' });
+  assert.ok(snapshot.items[0].title.includes(title));
+  assert.match(snapshot.items[0].subtitle, /^06:00 - 06:15 .*204.*📖…$/u);
+  assert.ok(snapshot.items[0].subtitle.isWellFormed());
+  assert.ok(!JSON.stringify(snapshot).includes(note));
+  assert.equal(lessons[0].note, note);
+  for (const day of Object.values(snapshot.dayModels)) {
+    assert.equal(day.items.filter(item => item.type === 'lesson').length, 40);
+    assert.equal(day.items.at(-1).lessonIndex, 39);
+  }
+  const cycle = loadIosWidget().buildWidgetCycle(schedule, 'uk');
+  assert.deepEqual(cycle.days[0].map(item => item.index), lessons.map((_, index) => index));
+  for (let index = 0; index < 40; index++) {
+    const start = 20 * index;
+    const current = core.buildScheduleWidgetModel({ schedule, now: at(start) });
+    assert.equal(current.items[0].lessonIndex, index);
+    assert.equal(current.smallPreview?.lessonIndex, index < 39 ? index + 1 : undefined);
+    assert.equal(current.items[0].isCurrent, true);
+    assert.equal(current.nextRefreshAt, at(start + 15).getTime() + 750);
+    assert.equal(current.items.filter(item => item.type === 'break').length, index === 39 ? 0 : 1);
+    const after = core.buildScheduleWidgetModel({ schedule, now: at(start + 15) });
+    if (index === 39) {
+      assert.equal(after.items.length, 40);
+      assert.ok(after.items.every(item => item.type === 'lesson' && !item.isCurrent));
+    } else {
+      assert.equal(after.items[0].type, 'break');
+      assert.equal(after.items[0].isCurrent, true);
+      assert.equal(after.items[1].lessonIndex, index + 1);
+      assert.equal(after.items.length, 40 - index);
+      assert.equal(after.nextRefreshAt, at(start + 20).getTime() + 750);
+    }
+  }
+});
+
+test('a free period and a regular break share one place in the widget', () => {
+  const { core } = createWidgetHarness();
+  const schedule = cleanSchedule();
+  schedule.schedule[0].week2.push({ subjectId: 'math', startTime: '13:00', endTime: '13:45' });
+  const gaps = (hour, minute) => core.buildScheduleWidgetModel({
+    schedule, now: new Date(2026, 2, 30, hour, minute),
+  }).items.filter(item => item.type === 'break').map(item => [item.startTime, item.endTime, item.isFree, item.isCurrent]);
+  assert.deepEqual(gaps(10, 45), [['10:45', '11:00', false, true]]);
+  assert.deepEqual(gaps(11, 0), [['11:45', '13:00', true, false]]);
+  assert.deepEqual(gaps(11, 45), [['11:45', '13:00', true, true]]);
+  assert.deepEqual(gaps(13, 0), []);
+  const cycle = loadIosWidget().buildWidgetCycle(schedule, 'uk');
+  assert.deepEqual(cycle.days[7].map(lesson => lesson.freeFrom), [510, undefined, 705]);
 });
 
 const flushWidgetWork = async () => {

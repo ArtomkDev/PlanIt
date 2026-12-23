@@ -1,5 +1,7 @@
 import { MAX_ATTACHMENTS_PER_ENTITY } from '../../functions/src/attachmentLimits.cjs';
 import { isClassChange, isSubjectChange, MAX_SUBJECT_LENGTH, MAX_SUBJECTS } from '../../functions/src/taskAssistantContract.cjs';
+import { hasPatternDetails, isPatternCommand, mentionsMotif, patternPalette, patternWishes } from '../../functions/src/classPatternContract.cjs';
+import { assistantPattern } from './assistantPatterns';
 import { CLASS_PICTURES, getClassPicture } from '../config/classPictures';
 import { fileReference } from './assistantFiles';
 import { generateId } from './idGenerator';
@@ -16,14 +18,21 @@ import { createLessonRefFromOccurrence } from './taskLessonLinking';
 import { getTaskDraftDate } from './taskDraftDate';
 import { createDraftSubjectMatcher } from './taskSubjectMatching';
 
-export { isClassChange, isSubjectChange };
+export { isClassChange, isPatternCommand, isSubjectChange };
+
+export function needsPatternDetails(text) {
+  if (!isPatternCommand(text)) return false;
+  return !hasPatternDetails(text)
+    || /(?:для (?:таких|цих)(?: от| вот)? (?:занять|предметів)|for these (?:classes|subjects))\s*(?:$|[ву] |in )/iu.test(text);
+}
 
 export function needsStyleChoice(text) {
+  if (needsPatternDetails(text)) return true;
   const request = text.toLowerCase().replace(/[,.!?…]+/g, ' ')
     .replace(/(?:^|\s)(?:будь\s+ласка|пожалуйста|please)(?=\s|$)/gu, ' ').trim().replace(/\s+/g, ' ')
     .replace(/^(?:можеш|можете|можешь|can you|could you) /u, '');
-  return /^(?:прикрась|прикрасити|укрась|украсити|украсить|оформи|оформити|розфарбуй)(?: мені)? (?:(?:мій|мой|цей|весь) )?(?:розклад|расписание)(?: занять)?$/u.test(request)
-    || /^(?:decorate|style|beautify|prettify) (?:(?:my|the|this) )?(?:schedule|timetable)$/.test(request)
+  return /^(?:прикрась|прикрасити|укрась|украсити|украсить|оформи|оформити|розфарбуй)(?: мені)? (?:(?:мій|мой|цей|весь) )?(?:розклад|расписание|заняття|предмети|картки)(?: занять)?$/u.test(request)
+    || /^(?:decorate|style|beautify|prettify) (?:(?:my|the|this) )?(?:schedule|timetable|classes|subjects|class cards)$/.test(request)
     || /^make (?:(?:my|the|this) )?(?:schedule|timetable) (?:look )?(?:better|nice|pretty|beautiful)$/.test(request)
     || /^зроби (?:мій )?розклад (?:гарним|красивим|гарнішим|красивішим)$/u.test(request);
 }
@@ -283,8 +292,9 @@ function ownGradient(schedule, subject) {
 
 // Round the largest remainders up so the background counts always add up to the class count.
 function styleChoices(mix, count) {
-  const shares = { picture: mix.picture, gradient: mix.gradient, color: mix.color,
-    keep: 100 - mix.picture - mix.gradient - mix.color };
+  const pattern = mix.pattern ?? 0;
+  const shares = { pattern, picture: mix.picture, gradient: mix.gradient, color: mix.color,
+    keep: 100 - pattern - mix.picture - mix.gradient - mix.color };
   const parts = Object.entries(shares).map(([background, share]) => ({
     background, count: Math.floor(count * share / 100), remainder: count * share % 100,
   }));
@@ -308,17 +318,37 @@ function setStyleGradient(schedule, subject, gradients, gradient) {
 }
 
 const pictureByIcon = {
+  chemistry: 'labPartners', draw: 'plumSketch', ai: 'orbiStars', angle: 'compassArc', people: 'sailingCrew',
+  math: 'compassArc', code: 'tinyRobot', binary: 'pocketGame', energy: 'windmill', write: 'bottlePost',
+  film: 'instantCamera', books: 'nightOwl', money: 'acorn', health_science: 'riceBall', puzzle: 'raccoon',
   physics: 'rocket', cpu: 'rocket', micro: 'frog', nature: 'honeybee', map: 'paperBoat', sea: 'paperBoat',
   music: 'headphones', lang: 'headphones', gym: 'loop', run: 'loop', art: 'sakura', open_book: 'sakura', history: 'fox',
 };
 
-function reviewStyles(schedule, draft, { premiumAppearance = false } = {}) {
+function reviewStyles(schedule, draft, { premiumAppearance = false, patternPrompt } = {}) {
+  // Recover shared preferences from the original command, including drafts saved by older clients.
+  const command = patternPrompt && isPatternCommand(patternPrompt);
+  const shared = command && patternPalette(patternPrompt);
+  const mix = shared && draft.mix && shared.patternOnly
+    ? { ...draft.mix, color: 0, picture: 0, gradient: 0, pattern: 100 } : draft.mix;
+  const wishes = command && mix?.pattern === 100 ? patternWishes(patternPrompt) : null;
+  const autoKind = command && !mentionsMotif(patternPrompt);
   const seed = styleSeed(draft.id);
   const subjects = new Map(schedule.subjects?.map(subject => [subject.id, subject]));
   const matched = draft.styles.filter(style => subjects.has(style.subjectId));
-  const choices = draft.mix && styleChoices(draft.mix, matched.length);
+  const choices = mix && styleChoices(mix, matched.length);
   const pictures = CLASS_PICTURES.filter(item => !item.premium || premiumAppearance);
   const usedPictures = new Set();
+  const usedPatterns = new Map();
+  let palette;
+  if (mix?.pattern) {
+    // Reserve existing designs outside this selection. Toggling a row must not reshuffle its neighbours.
+    const targets = new Set(matched.filter((_, i) => choices[i].background === 'pattern').map(item => item.subjectId));
+    if (shared && targets.size) palette = { ...shared, count: targets.size, uses: new Map() };
+    for (const { id, pattern } of subjects.values()) {
+      if (pattern && !targets.has(id)) usedPatterns.set(pattern.kind, (usedPatterns.get(pattern.kind) ?? 0) + 1);
+    }
+  }
   const gradients = [...(schedule.gradients || [])];
   const changes = new Map();
   const styles = [];
@@ -336,11 +366,15 @@ function reviewStyles(schedule, draft, { premiumAppearance = false } = {}) {
     position++;
     if (background === 'keep' && !changeIcon) continue;
     const next = { ...subject };
+    if (background !== 'keep') delete next.pattern;
     const generic = ['book', 'edu', 'books'].includes(input.icon);
     const suggestion = recognizedSubjectStyle({ ...input, icon: generic ? undefined : input.icon }, seed);
     if (changeIcon) next.icon = generic && suggestion.icon !== 'book' ? suggestion.icon : input.icon;
     const picture = getClassPicture(input.picture, premiumAppearance);
-    if (background === 'picture') {
+    if (background === 'pattern') {
+      delete next.picture;
+      next.pattern = assistantPattern(input, suggestion.icon, { wishes, autoKind, used: usedPatterns, palette });
+    } else if (background === 'picture') {
       const unused = pictures.filter(item => !usedPictures.has(item.id));
       const preferred = unused.find(item => item.id === picture?.id)
         ?? unused.find(item => item.id === pictureByIcon[suggestion.icon]);
@@ -363,6 +397,7 @@ function reviewStyles(schedule, draft, { premiumAppearance = false } = {}) {
     if (input.enabled !== false) changes.set(subject.id, next);
     const before = background === 'keep' && getLessonColors({ subjectId: subject.id }, schedule);
     style.preview = {
+      ...(next.pattern && { pattern: next.pattern }),
       icon: next.icon, picture: getClassPicture(next.picture, premiumAppearance)?.id,
       color: before ? before.subjectColor : next.color,
       gradient: before ? before.activeGrad : background === 'gradient' ? suggestion.gradient : null,

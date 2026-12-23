@@ -1,0 +1,162 @@
+import {
+  buildLessonTimes, formatLocalDateKey, getLessonSubjectId, getScheduleWeekNumbers, normalizeScheduleDate,
+} from './scheduleTime';
+import { getTaskDeadline } from './taskViewFilter';
+import { createLessonRefResolver, normalizeLessonRef } from './taskLessonLinking';
+
+const nameKey = name => name?.trim().replace(/\s+/g, ' ').toLowerCase();
+const position = ({ weekKey, dayIndex, lessonIndex }) => [weekKey, dayIndex, lessonIndex].join('/');
+const sameTime = (a, b) => a.dayIndex === b.dayIndex && a.start === b.start && a.end === b.end;
+
+function collect(schedule) {
+  const subjects = new Map(schedule.subjects.map(item => [item.id, item]));
+  const rows = [];
+  schedule.schedule.forEach((day, dayIndex) => {
+    for (const week of getScheduleWeekNumbers(schedule.repeat)) {
+      const weekKey = 'week' + week;
+      const lessons = day?.[weekKey] || [];
+      const times = buildLessonTimes(schedule.start_time || '08:30', schedule.duration || 45,
+        schedule.breaks || [], lessons, schedule.slotDurations);
+      lessons.forEach((lesson, lessonIndex) => {
+        if (!lesson) return;
+        const subject = subjects.get(getLessonSubjectId(lesson));
+        const { start, end } = times[lessonIndex];
+        rows.push({ dayIndex, weekKey, week, lessonIndex, lesson, subject, name: nameKey(subject?.name), start, end });
+      });
+    }
+  });
+  return rows;
+}
+
+// A recognized schedule has new identifiers. Only unique matches may inherit local data.
+export function reviewScheduleUpdate(current, incoming) {
+  const changes = [];
+  const blocked = reason => ({ changes, reason });
+  if (!current || current.liveCode || incoming.liveCode || !Array.isArray(current.schedule)
+    || !Array.isArray(incoming.schedule) || !current.subjects || !incoming.subjects
+    || current.dateLessons?.length || incoming.dateLessons?.length
+    || Number(current.repeat || 1) !== Number(incoming.repeat || 1)) return blocked('incompatible');
+  if (Number(current.repeat) > 1) {
+    const cycle = current.repeat * 7;
+    if (!current.starting_week || !incoming.starting_week
+      || Math.round((normalizeScheduleDate(current.starting_week) - normalizeScheduleDate(incoming.starting_week)) / 86400000) % cycle) {
+      return blocked('incompatible');
+    }
+  }
+  const before = collect(current);
+  const after = collect(incoming);
+  if (!after.length || [...before, ...after].some(row => !row.name || !row.start || !row.end)) return blocked('incompatible');
+  const subjects = [...current.subjects];
+  const byName = new Map(subjects.map(subject => [nameKey(subject.name), subject]));
+  if (byName.size !== subjects.length || new Set(incoming.subjects.map(item => nameKey(item.name))).size !== incoming.subjects.length) {
+    return blocked('ambiguous');
+  }
+  const times = new Set(after.map(row => JSON.stringify([row.name, row.week, row.dayIndex, row.start, row.end])));
+  if (times.size !== after.length) return blocked('ambiguous');
+  const remaining = new Set(before);
+  const mapping = new Map();
+  const matched = new Map();
+  const matches = row => [...remaining].filter(old => old.name === row.name && old.week === row.week);
+  for (const row of after) {
+    const exact = matches(row).filter(old => sameTime(old, row));
+    if (exact.length > 1) return blocked('ambiguous');
+    if (exact.length) {
+      matched.set(row, exact[0]);
+      remaining.delete(exact[0]);
+    }
+  }
+  for (const row of after) {
+    if (matched.has(row)) continue;
+    const candidates = matches(row);
+    if (!candidates.length) continue;
+    const alternatives = after.filter(other => !matched.has(other) && other.name === row.name && other.week === row.week);
+    if (candidates.length !== 1 || alternatives.length !== 1) {
+      changes.push({ kind: 'ambiguous', after: row });
+      return blocked('ambiguous');
+    }
+    matched.set(row, candidates[0]);
+    remaining.delete(candidates[0]);
+  }
+  const schedule = incoming.schedule.map(day => Object.fromEntries(getScheduleWeekNumbers(incoming.repeat)
+    .map(week => ['week' + week, (day?.['week' + week] || []).map(() => null)])));
+  const series = new Map();
+  for (const row of after) {
+    const original = matched.get(row);
+    let subject = byName.get(row.name);
+    if (!subject) {
+      if (subjects.some(item => item.id === row.subject.id)) return blocked('ambiguous');
+      subject = { id: row.subject.id, name: row.subject.name };
+      subjects.push(subject);
+      byName.set(row.name, subject);
+    }
+    const data = original && typeof original.lesson === 'object' ? original.lesson : {};
+    const keepSlot = original && sameTime(original, row) && data.timeMode === 'slot' && data.slotNumber;
+    const lesson = { ...data, subjectId: subject.id };
+    if (!keepSlot) {
+      delete lesson.slotNumber;
+      lesson.timeMode = 'custom';
+      lesson.startTime = row.start;
+      lesson.endTime = row.end;
+    }
+    for (const key of ['room', 'building', 'type']) {
+      if (row.lesson[key]) lesson[key] = row.lesson[key];
+    }
+    if (original) {
+      mapping.set(position(original), row);
+      const location = ['room', 'building', 'type'].some(key => lesson[key] !== data[key]);
+      if (!sameTime(original, row) || location) changes.push({ kind: 'moved', before: original, after: row });
+    } else {
+      changes.push({ kind: 'added', after: row });
+    }
+    schedule[row.dayIndex][row.weekKey][row.lessonIndex] = lesson;
+    if (lesson.recurrence?.id) {
+      const key = JSON.stringify([row.dayIndex, lesson.recurrence.id]);
+      if (!series.has(key)) series.set(key, new Map());
+      const members = series.get(key);
+      if (members.has(row.week)) return blocked('ambiguous');
+      members.set(row.week, lesson);
+    }
+  }
+  // Series edits apply to the weeks on one weekday. A partial move can split a series.
+  for (const members of series.values()) {
+    const weeks = [...members.keys()];
+    if (weeks.length === Number(current.repeat || 1)) continue;
+    for (const lesson of members.values()) {
+      lesson.recurrence = { ...lesson.recurrence, mode: 'selected', weeks };
+    }
+  }
+  for (const row of remaining) changes.push({ kind: 'removed', before: row });
+  if ([...remaining].some(row => row.lesson.attachments?.length || row.lesson.link || row.lesson.links?.length || row.lesson.notes
+    || row.lesson.note || row.lesson.files?.length)) return blocked('linked');
+  if (!changes.length) return blocked('unchanged');
+  const resolve = createLessonRefResolver(current);
+  const next = { ...current, subjects, schedule };
+  const verify = createLessonRefResolver(next);
+  const updatedAt = Date.now();
+  let invalid = false;
+  next.tasks = (current.tasks || []).map(task => {
+    const ref = task.lessonRef;
+    if (ref?.lessonIndex == null && !ref?.seriesId) return task;
+    const occurrence = resolve(ref);
+    const row = occurrence && mapping.get(position(occurrence));
+    if (!row) {
+      invalid = true;
+      return task;
+    }
+    const date = normalizeScheduleDate(ref.date);
+    date.setDate(date.getDate() + row.dayIndex - occurrence.dayIndex);
+    const lessonRef = normalizeLessonRef({ ...ref, date: formatLocalDateKey(date), weekKey: row.weekKey,
+      dayIndex: row.dayIndex, lessonIndex: row.lessonIndex, start: row.start, end: row.end }, current.id);
+    const resolved = verify(lessonRef);
+    if (!resolved || position(resolved) !== position(row)) invalid = true;
+    if (Object.keys(lessonRef).every(key => lessonRef[key] === ref[key])) return task;
+    const updated = { ...task, lessonRef, updatedAt };
+    if (task.completed && !Number.isFinite(task.completedDeadline)) {
+      const deadline = getTaskDeadline(task);
+      if (Number.isFinite(deadline)) updated.completedDeadline = deadline;
+    }
+    return updated;
+  });
+  if (invalid) return blocked('linked');
+  return { changes, next };
+}

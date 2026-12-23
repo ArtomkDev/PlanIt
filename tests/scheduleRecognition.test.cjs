@@ -76,8 +76,100 @@ test('review keeps unreadable subjects separate and distinguishes class issues f
   assert.deepEqual(first.problems, ['missing_subject']);
   assert.deepEqual(physics.problems, ['missing_day', 'missing_weeks']);
   assert.deepEqual(chemistry.problems, ['uncertain']);
-  assert.equal(inspectRecognition(draft).issues.get('slot1'), 'slot_time');
+  assert.equal(inspectRecognition(draft).issues.get('slot1'), 'missing_time');
   assert.throws(() => buildRecognizedSchedule(draft), /incomplete/);
+});
+
+test('shared and custom times identify only the missing or invalid field', () => {
+  for (const [start, end, issue] of [
+    [null, null, 'missing_time'], [null, '09:30', 'missing_start'], ['09:00', null, 'missing_ends'],
+    ['9:00', '09:30', 'start_format'], ['09:00', '09:60', 'end_format'],
+    ['09:00', '09:00', 'time_order'], ['23:30', '00:15', 'time_order'], ['08:00', '18:01', 'duration_limit'],
+  ]) {
+    const shared = make({ slots: [{ number: 1, start, end }, { number: 2, start: '13:00', end: '14:00' }],
+      lessons: [{ ...row, slot: 1 }] });
+    assert.deepEqual([...inspectRecognition(shared).issues], [['slot0', issue]]);
+    const custom = make({ slots: [], lessons: [{ ...row, slot: null, start, end }] });
+    assert.deepEqual([...inspectRecognition(custom).issues], [[custom.lessons[0].key, issue]]);
+    assert.equal(inspectRecognition(custom).needsDuration, issue === 'missing_ends');
+  }
+});
+
+test('slot order, excessive breaks and conflicting class overrides have distinct warnings', () => {
+  const byTime = (start, end) => make({ slots: [sample().slots[0], { number: 2, start, end }] });
+  const overlap = byTime('08:44', '10:00');
+  overlap.lessons.push({ ...overlap.lessons[0], slot: 1, key: 'earlier' });
+  assert.deepEqual([...inspectRecognition(overlap).issues], [['slot1', 'slot_overlap']]);
+  overlap.lessons[1].slot = 2;
+  assert.equal(inspectRecognition(overlap).issues.get('earlier'), 'overlap');
+  assert.deepEqual([...inspectRecognition(byTime('18:46', '19:00')).issues], [['slot1', 'break_limit']]);
+  assert.equal(inspectRecognition(byTime('08:45', '10:00')).issues.size, 0);
+  assert.equal(inspectRecognition(byTime('18:45', '19:00')).issues.size, 0);
+  const draft = make({ lessons: [{ ...row, start: '09:05' }] });
+  assert.deepEqual(reviewSubjects(draft)[0].problems, ['slot_conflict']);
+});
+
+test('duration respects custom starts in the same day, group and week, including shared slots', () => {
+  const first = { ...row, slot: null, start: '08:15', group: 'A', weeks: [1] };
+  const next = { ...row, slot: null, start: '09:00', end: '09:30' };
+  const fill = (later, minutes = 46) => recognition.completeRecognitionTimes({
+    ...make({ slots: [], lessons: [first, later] }), group: 'A',
+  }, minutes);
+  assert.equal(fill(next), null);
+  assert.equal(fill(next, 45).lessons[0].end, '09:00');
+  for (const patch of [{ day: 3 }, { group: 'B' }, { weeks: [2] }]) {
+    assert.equal(fill({ ...next, ...patch }).lessons[0].end, '09:01');
+  }
+  const mixed = make({ slots: [{ number: 1, start: '08:15' }], lessons: [{ ...row, slot: 1 }, next] });
+  assert.equal(recognition.recognitionDurationIssue(mixed, 46), 'duration_invalid');
+  assert.equal(recognition.completeRecognitionTimes(mixed, 46), null);
+  assert.equal(recognition.completeRecognitionTimes(mixed, 45).slots[0].end, '09:00');
+  const blank = make({ slots: [{ number: 1, start: '08:15' }, { number: 2, start: '' }] });
+  const completed = recognition.completeRecognitionTimes(blank, 45);
+  assert.equal(completed.slots[0].end, '09:00');
+  assert.deepEqual([...inspectRecognition(completed).issues], [['slot1', 'missing_time']]);
+});
+
+test('duration feedback distinguishes limits, midnight and reversed slot starts', () => {
+  const late = make({ slots: [], lessons: [{ ...row, slot: null, start: '23:15' }] });
+  assert.equal(recognition.recognitionDurationIssue(late, 601), 'duration_limit');
+  assert.equal(recognition.recognitionDurationIssue(late, 45), 'duration_midnight');
+  assert.equal(recognition.completeRecognitionTimes(late, 44).lessons[0].end, '23:59');
+  const reversed = make({ slots: [{ number: 1, start: '09:00' }, { number: 2, start: '08:30' }] });
+  assert.equal(recognition.recognitionDurationIssue(reversed, 15), 'slot_order');
+});
+
+test('timing editor explains the duration error and enables applying an exact fit', async t => {
+  const Timing = load('components/schedule/recognition/RecognitionTiming.jsx', {
+    'react-native': { View: 'View', Text: 'Text', StyleSheet: { create: x => x } },
+    'phosphor-react-native': {},
+    '../../../context/ScheduleProvider': { useScheduleData: () => ({ lang: 'uk' }) },
+    '../../../hooks/useAppTheme': () => ({ colors: {} }),
+    '../../../utils/scheduleRecognition': recognition,
+    '../../ScheduleTimeEditor': 'Template', '../../ui/AppButton': 'Button',
+    '../../ui/IconButton': 'IconButton', '../../ui/AppTextInput': 'Input',
+  }).default;
+  const draft = make({ slots: [{ number: 1, start: '08:15' }, sample().slots[1]] });
+  const onChange = t.mock.fn();
+  let tree;
+  await act(async () => {
+    tree = create(React.createElement(Timing, { draft, ...inspectRecognition(draft), onChange, onDone() {} }));
+  });
+  t.after(async () => act(async () => tree.unmount()));
+  const enter = minutes => act(async () => tree.root.findByProps({ accessibilityLabel: 'Тривалість у хвилинах' }).props.onChangeText(minutes));
+  const apply = () => tree.root.findByProps({ label: 'Застосувати тривалість' }).props;
+  assert.equal(apply().disabled, true);
+  await enter('0');
+  assert.equal(tree.root.findByProps({ accessibilityRole: 'alert' }).props.children, 'Тривалість заняття має бути від 1 до 600 хв.');
+  await enter('46');
+  assert.equal(tree.root.findByProps({ accessibilityRole: 'alert' }).props.children,
+    'Скоротіть тривалість, щоб заняття не накладалися одне на одне.');
+  assert.equal(apply().disabled, true);
+  await enter('45');
+  assert.equal(tree.root.findAllByProps({ accessibilityRole: 'alert' }).length, 0);
+  assert.equal(apply().disabled, false);
+  await act(async () => apply().onPress());
+  assert.equal(onChange.mock.calls[0].arguments[0].slots[0].end, '09:00');
 });
 
 test('independent start times stay custom even when end times use one duration', () => {
@@ -122,6 +214,9 @@ test('review opens one subject at a time and only displays slots in schedules th
   assert.equal(subjectRows().length, 1);
   assert.equal(tree.root.findByProps({ accessibilityRole: 'alert' }).props.children,
     'В оригіналі 4 заняття, у розкладі — 3. Звірте дні й тижні.');
+  await act(async () => tree.update(render(make({ printedClassCount: 4, lessons: [{ ...row, weeks: [] }] }))));
+  assert.equal(tree.root.findAllByProps({ accessibilityRole: 'alert' }).length, 0);
+  assert.ok(tree.root.findByProps({ children: 'Перевірте тижні заняття.' }));
   await act(async () => tree.update(render({ ...grid, lessons: [row, { ...grid.lessons[1], weeks: [1, 2] }] })));
   assert.equal(tree.root.findAllByProps({ accessibilityRole: 'alert' }).length, 0);
   const linked = { ...grid, unmatchedLinks: true, lessons: grid.lessons.map(lesson => ({
@@ -136,7 +231,11 @@ test('review opens one subject at a time and only displays slots in schedules th
   assert.equal(tree.root.findAllByType('Class').length, 0);
   await act(async () => tree.update(render(make({ slots: [], lessons: [row] }))));
   assert.ok(tree.root.findByProps({ children: 'Укажіть час занять для всіх комірок.' }));
+  await act(async () => tree.update(render(make({ slots: [sample().slots[0], { number: 2, end: '10:20' }] }))));
+  assert.ok(tree.root.findByProps({ children: 'Укажіть час початку.' }));
+  assert.equal(tree.root.findByProps({ label: 'Переглянути розклад' }).props.disabled, true);
   await act(async () => tree.update(render(grid)));
+  assert.equal(tree.root.findAllByProps({ children: 'Укажіть час початку.' }).length, 0);
   await press(subjectRows()[0]);
   const classes = tree.root.findAllByType('Class');
   assert.equal(tree.root.findAllByType('Day').length, 2);
@@ -171,6 +270,93 @@ test('two-week cycles preserve windows, custom times, teachers and shared recurr
   assert.equal(schedule.teachers.length, 1);
   assert.deepEqual(day.week2[0].teachers, [schedule.teachers[0].id]);
   assert.equal(mondayForCycleWeek(2, new Date(2026, 8, 17)), '2026-09-07');
+});
+
+test('recognition checks the week count independently of the first Monday', () => {
+  const issues = patch => [...inspectRecognition(make(patch)).issues];
+  const count = ['repeat', 'check_repeat'];
+  const start = ['cycle', 'choose_cycle_start'];
+  assert.deepEqual(issues({ firstMonday: null }), [start]);
+  assert.deepEqual(issues({ firstMonday: '2026-09-08' }), [start]);
+  assert.deepEqual(issues({ repeat: null }), [count]);
+  assert.deepEqual(issues({ repeat: null, firstMonday: null }), [count, start]);
+  assert.deepEqual(issues({ repeat: 1, firstMonday: null, lessons: [{ ...row, weeks: [1] }] }), []);
+});
+
+function loadRecognitionEditors() {
+  return load('components/schedule/recognition/RecognitionEditors.jsx', {
+    'react-native': { View: 'View', Text: 'Text', StyleSheet: { create: x => x } },
+    'phosphor-react-native': {},
+    '../../../context/ScheduleProvider': { useScheduleData: () => ({ lang: 'uk' }) },
+    '../../../hooks/useAppTheme': () => ({ colors: {} }),
+    '../../../config/subjectIcons': {},
+    '../../../utils/scheduleRecognition': recognition,
+    '../../ScheduleCycleEditor': 'Cycle', '../../ui/AppButton': 'Button', '../../ui/AppTextInput': 'Input',
+    '../../ui/AppIconPickerGrid': 'Grid', '../../ui/GradientBackground': 'Gradient', '../../ui/SelectionButton': 'Selection',
+  });
+}
+
+test('class warnings follow edits and switching to custom time keeps the recognized interval', async t => {
+  const { ClassEditor } = loadRecognitionEditors();
+  const draft = make({ lessons: [{ ...row, subject: null, start: '09:15', end: '10:00' }] });
+  const save = t.mock.fn();
+  let tree;
+  await act(async () => {
+    tree = create(React.createElement(ClassEditor, { draft, row: draft.lessons[0], onSave: save }));
+  });
+  t.after(async () => act(async () => tree.unmount()));
+  const input = label => tree.root.findByProps({ accessibilityLabel: label }).props;
+  const press = label => act(async () => tree.root.findByProps({ label }).props.onPress());
+  const warnings = () => tree.root.findAllByType('Text').map(node => node.props.children);
+  const conflict = 'Час заняття відрізняється від часу комірки. Виберіть комірку або «Власний час».';
+  assert.ok(warnings().includes('Введіть назву предмета.'));
+  await act(async () => input('Предмет').onChangeText('Фізика'));
+  assert.ok(!warnings().includes('Введіть назву предмета.'));
+  assert.ok(warnings().includes(conflict));
+  await press('Власний час');
+  assert.ok(!warnings().includes(conflict));
+  assert.equal(input('Початок (ГГ:ХХ)').value, '09:15');
+  await act(async () => input('Кінець (ГГ:ХХ)').onChangeText(''));
+  assert.ok(warnings().includes('Бракує часу завершення'));
+  await act(async () => input('Кінець (ГГ:ХХ)').onChangeText('10:00'));
+  assert.ok(!warnings().includes('Бракує часу завершення'));
+  await press('Готово');
+  const [saved] = save.mock.calls[0].arguments;
+  assert.equal(saved.slot, null);
+  assert.equal(saved.start, '09:15');
+  assert.equal(saved.end, '10:00');
+  assert.equal(inspectRecognition({ ...draft, lessons: [saved] }).issues.size, 0);
+});
+
+test('the cycle editor asks only for missing details and keeps the date when editing the count', async t => {
+  const { ScheduleEditor } = loadRecognitionEditors();
+  let tree;
+  let draft;
+  const render = next => {
+    draft = next;
+    return React.createElement(ScheduleEditor, {
+      draft, issues: inspectRecognition(draft).issues, onChange: value => tree.update(render(value)), onDone() {},
+    });
+  };
+  await act(async () => { tree = create(render(make({ firstMonday: null }))); });
+  t.after(async () => act(async () => tree.unmount()));
+  const labels = () => tree.root.findAllByType('Button').map(node => node.props.label);
+  const change = patch => act(async () => tree.root.findByType('Cycle').props.onChange({ ...draft, ...patch }));
+  assert.ok(tree.root.findByProps({ children: 'Виберіть поточний тиждень або вкажіть дату початку першого тижня.' }));
+  assert.deepEqual(labels(), ['Тиждень 1', 'Тиждень 2', 'Готово']);
+  await act(async () => tree.root.findByProps({ label: 'Тиждень 2' }).props.onPress());
+  assert.equal(buildRecognizedSchedule(draft).starting_week, mondayForCycleWeek(2));
+  assert.deepEqual(labels(), ['Готово']);
+
+  await act(async () => tree.update(render(make({ repeat: null, firstMonday: null }))));
+  await change({ starting_week: '2026-09-09' });
+  assert.deepEqual(labels(), ['Готово']);
+  assert.ok(tree.root.findByProps({ children: 'Перевірте кількість тижнів у циклі.' }));
+  assert.throws(() => buildRecognizedSchedule(draft), /incomplete/);
+  await act(async () => tree.root.findByProps({ label: 'Готово' }).props.onPress());
+  assert.equal(buildRecognizedSchedule(draft).starting_week, '2026-09-07');
+  await change({ repeat: '3' });
+  assert.equal(buildRecognizedSchedule(draft).starting_week, '2026-09-07');
 });
 
 test('unresolved fields, conflicting slots and bad dates must never become defaults', () => {
@@ -221,8 +407,7 @@ test('dev exposes the picker, releases require opt-in, and web uploads require a
       'expo/virtual/env': { env: { EXPO_PUBLIC_SCHEDULE_RECOGNITION: flag, EXPO_PUBLIC_RECOGNITION_RECAPTCHA_KEY: key } },
     });
     assert.equal(config.localRecognitionEnabled, (development && flag !== 'false') || config.cloudRecognitionEnabled || flag === 'local');
-    assert.equal(config.recognitionTitleKey, config.cloudRecognitionEnabled ? 'recognition.title'
-      : config.localRecognitionEnabled ? 'recognition.local_title' : 'recognition.open_example');
+    assert.equal(config.showScheduleRecognition, config.cloudRecognitionEnabled || config.localRecognitionEnabled);
     assert.equal(config.recognitionDebug, false);
     return [config.showScheduleRecognition, config.cloudRecognitionEnabled];
   };
@@ -481,7 +666,7 @@ test('the local example stays separate from selected photos and has no send or r
   await act(async () => tree.root.findByProps({ label: 'recognition.open_example' }).props.onPress());
   const review = tree.root.findByType('Review').props;
   assert.deepEqual(review.sources, []);
-  assert.ok(inspectRecognition(review.draft).issues.has('cycle'));
+  assert.deepEqual([...inspectRecognition(review.draft).issues], [['cycle', 'choose_cycle_start']]);
   const result = buildRecognizedSchedule({ ...review.draft, starting_week: '2026-09-07' });
   assert.equal(result.repeat, 2);
   assert.equal(result.schedule[0].week2.length, 2);

@@ -107,7 +107,9 @@ export function moveAssistantDraft(item, schedule, aliases, lang) {
   if (isSubjectChange(item)) {
     const { operation, target, text, styles } = item;
     const input = operation === 'renameClass' ? { operation, target, text: item.newName ?? text }
-      : { operation, text, mix: item.mix, styles: styles.map(({ name, subject, icon, tone, picture }) => ({ subject: name ?? subject, icon, tone, picture })) };
+      : { operation, text, mix: item.mix, styles: styles.map(({ name, subject, icon, tone, picture, pattern }) => ({
+        subject: name ?? subject, icon, tone, picture, ...(pattern && { pattern }),
+      })) };
     return { ...assignAssistantDraft(input, schedule, aliases, lang), id: item.id, scheduleIds: item.scheduleIds };
   }
   const { operation, text, date, dateIsDefault, target, start, end, previousStart, room, fromDate } = item;
@@ -212,9 +214,10 @@ async function deliver(store, uid, schedule, lang, item, controller, schedules) 
       ...(item.files && { files: item.files }),
     });
     if (controller.signal.aborted) return;
-    store.update({ quota: result.quota });
+    // Publish the reply before the balance. The last paid response is still reviewable at zero.
     await store.change(session => updateRequestChat(session, item,
       chat => complete(chat, item, result, schedule, item.appLanguage || lang, schedules)));
+    store.update({ quota: result.quota });
   } catch (error) {
     if (controller.signal.aborted && !timedOut) return;
     if (error.quota) store.update({ quota: error.quota });

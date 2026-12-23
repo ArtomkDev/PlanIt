@@ -284,14 +284,15 @@ export async function extractSchedule({ images, text, photos, printedClassCount,
   }
   const output = response.output?.filter(item => item.type === 'message').flatMap(item => item.content) ?? [];
   if (output.some(item => item.type === 'refusal')) throw new RecognitionError('rejected', 422);
+  if (response.status === 'incomplete') throw new RecognitionError('unreadable', 422);
   if (response.status !== 'completed' || output.length !== 1 || output[0].type !== 'output_text') {
-    throw new RecognitionError('unreadable', 422);
+    throw new RecognitionError('unavailable', 503);
   }
   let result;
   try {
     result = JSON.parse(output[0].text);
   } catch {
-    throw new RecognitionError('unreadable', 422);
+    throw new RecognitionError('unavailable', 503);
   }
   const extracted = expandTimetable(result, grid);
   const draft = verifyPdfGrid(extracted, grid);

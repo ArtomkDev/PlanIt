@@ -13,31 +13,42 @@ const storePatterns = {
 // The first price is the current offer. Retired prices still renew and can be managed.
 export function billingConfiguration(env, development) {
   const simulator = development && env.PLANIT_PREMIUM_SANDBOX === 'true';
+  const iosKey = env.PLANIT_REVENUECAT_IOS_PUBLIC_KEY;
+  const iosPublicKey = typeof iosKey === 'string' && /^appl_[a-zA-Z0-9]{10,80}$/.test(iosKey) ? iosKey : undefined;
+  const playSales = env.PLANIT_BILLING_ENABLED === 'true';
+  const appleSales = env.PLANIT_APP_STORE_BILLING_ENABLED === 'true'
+    || (development && env.PLANIT_APP_STORE_BILLING_ENABLED == null && playSales);
   const nativeProducts = {};
   const storeProducts = {};
-  for (const [store, setting] of [
-    ['app_store', env.PLANIT_APP_STORE_PRODUCT_IDS],
-    ['play_store', env.PLANIT_PLAY_STORE_PRODUCT_IDS],
+  for (const [store, setting, sales] of [
+    ['app_store', env.PLANIT_APP_STORE_PRODUCT_IDS, appleSales],
+    ['play_store', env.PLANIT_PLAY_STORE_PRODUCT_IDS, playSales],
   ]) {
     if (simulator || !setting) continue;
     const ids = setting.split(',').map(id => id.trim());
     const valid = ids.filter(id => storePatterns[store].test(id));
     if (!valid.length) continue;
     nativeProducts[store] = valid;
+    // Existing Dev clients can supply their own public SDK key.
+    if (store === 'app_store' && !iosPublicKey && (!development || iosKey)) continue;
     // A paused store can still restore purchases. Never promote a retired SKU on a typo.
-    storeProducts[store] = env.PLANIT_BILLING_ENABLED === 'true' && valid.length === ids.length ? ids[0] : null;
+    storeProducts[store] = sales && valid.length === ids.length ? ids[0] : null;
   }
-  const native = Object.keys(nativeProducts).length > 0;
+  const iosConfigured = iosPublicKey && nativeProducts.app_store;
+  const appStoreSandboxUids = new Set(iosConfigured && !development
+    ? (env.PLANIT_APP_STORE_SANDBOX_UIDS || '').split(',').map(uid => uid.trim()).filter(Boolean) : []);
   const prices = (env.PLANIT_PADDLE_PRICE_IDS || '').split(',').map(id => id.trim());
   const paddlePrices = simulator ? [] : prices.filter(id => paddlePricePattern.test(id));
   const web = paddlePrices.length > 0;
   const sell = web && prices.length === paddlePrices.length && env.PLANIT_WEB_BILLING_ENABLED === 'true';
   return {
-    enabled: native || web,
+    enabled: Object.keys(nativeProducts).length > 0 || web,
+    iosPublicKey: iosConfigured ? iosPublicKey : undefined,
+    appStoreSandboxUids,
     nativeProducts,
     paddlePrices,
     access: {
-      ...(native && { billingAvailable: true, storeProducts }),
+      ...(Object.keys(storeProducts).length > 0 && { billingAvailable: true, storeProducts }),
       ...(web && { webBillingAvailable: true }),
       ...(sell && { webPriceId: prices[0] }),
     },
@@ -67,7 +78,7 @@ export function startPremiumTrial(db, uid, now = Date.now()) {
       || rights.billingIssue || rights.autoResumeAt > now || activePremiumUntil(rights, now)
       || (premiumSandboxEnabled() && rights.devSubscriptionUntil)) return false;
     queueOrbitWelcome(tx, ref, rights, now);
-    tx.update(ref, { 'entitlements.trialUntil': now + WEEK });
+    tx.update(ref, { 'entitlements.trialUntil': now + WEEK, trialStartedAt: now });
     return true;
   });
 }
@@ -81,13 +92,15 @@ export function claimWeeklyPlan(db, uid, id, now = Date.now()) {
     ]);
     if (deleted.exists || security.data()?.restrictedUntil > now) return null;
     const account = profile.data();
-    if (account?.freePlanId === id) return { claimed: true };
+    if (account?.freePlanId === id && account.freePlanResetAt > now) {
+      return { claimed: true, resetAt: account.freePlanResetAt };
+    }
     if (activePremiumUntil(account?.entitlements, now)) return { premium: true };
-    if (account?.freePlanId) return { claimed: false };
-    const settings = await tx.get(db.doc('users/' + uid + '/global/settings'));
-    const used = settings.data()?.weeklyPlan?.usedFreePlan === true;
-    tx.set(ref, { freePlanId: used ? 'legacy' : id }, { merge: true });
-    return { claimed: !used };
+    if (account?.freePlanResetAt > now) return { claimed: false, resetAt: account.freePlanResetAt };
+    const resetAt = now + WEEK;
+    tx.set(ref, { freePlanId: id, freePlanResetAt: resetAt }, { merge: true });
+    notifyAccessChange(tx, db.doc('account_security/' + uid), security.data());
+    return { claimed: true, resetAt };
   });
 }
 
@@ -149,7 +162,7 @@ export function simulateSubscription(db, uid, action, now = Date.now()) {
       if (!Number.isSafeInteger(until)) return false;
       queueOrbitWelcome(tx, ref, rights, now);
       tx.update(ref, {
-        'entitlements.devSubscriptionUntil': until, 'entitlements.devRenewing': true,
+        'entitlements.devSubscriptionUntil': until, 'entitlements.devRenewing': true, devStartedAt: now,
         'entitlements.devPendingUntil': null, 'entitlements.devBillingIssue': false,
       });
     }
@@ -205,7 +218,11 @@ function matchesProduct(record, product, paddlePrices, nativeProducts) {
   return nativeProducts[record.store]?.includes(id) === true;
 }
 
-export function subscriptionStatus(data, allowSandbox, paddlePrices = [], nativeProducts = {}) {
+function matchesEnvironment(record, allowSandbox, appleTester) {
+  return record.is_sandbox === allowSandbox || (appleTester && record.store === 'app_store' && record.is_sandbox === true);
+}
+
+export function subscriptionStatus(data, allowSandbox, paddlePrices = [], nativeProducts = {}, appleTester = false) {
   const subscriber = data?.subscriber;
   if (!Number.isSafeInteger(data?.request_date_ms) || data.request_date_ms <= 0
     || ![subscriber?.entitlements, subscriber?.subscriptions].every(value =>
@@ -219,7 +236,7 @@ export function subscriptionStatus(data, allowSandbox, paddlePrices = [], native
   const record = subscriber.subscriptions[entitlement.product_identifier];
   if (!record || typeof record.store !== 'string' || !record.store
     || (stores.has(record.store) && typeof record.is_sandbox !== 'boolean')) throw new Error('billing_invalid');
-  if (!stores.has(record.store) || record.is_sandbox !== allowSandbox
+  if (!stores.has(record.store) || !matchesEnvironment(record, allowSandbox, appleTester)
     || !matchesProduct(record, entitlement.product_identifier, paddlePrices, nativeProducts)
     || record.refunded_at || record.ownership_type === 'FAMILY_SHARED') return inactive;
   const end = parseExpiry(entitlement.expires_date);
@@ -245,14 +262,15 @@ function parseExpiry(value) {
 }
 
 // Server reads the current receipt state even for delayed, duplicate and transfer events.
-async function fetchSubscription(billingId, { apiKey, allowSandbox, paddlePrices = [], nativeProducts = {}, fetcher = fetch }) {
+async function fetchSubscription(billingId, { apiKey, allowSandbox, paddlePrices = [], nativeProducts = {}, fetcher = fetch },
+  appleTester = false) {
   const response = await fetcher('https://api.revenuecat.com/v1/subscribers/' + encodeURIComponent(billingId), {
     headers: { Authorization: 'Bearer ' + apiKey, Accept: 'application/json' },
     signal: AbortSignal.timeout(10000), redirect: 'error',
   });
   if (!response.ok) throw new Error('billing_unavailable');
   const data = await response.json();
-  const status = subscriptionStatus(data, allowSandbox, paddlePrices, nativeProducts);
+  const status = subscriptionStatus(data, allowSandbox, paddlePrices, nativeProducts, appleTester);
   const product = data.subscriber.entitlements.premium?.product_identifier;
   const record = data.subscriber.subscriptions[product];
   // A price omitted during a migration must not look like a verified refund or allow a second charge.
@@ -262,7 +280,7 @@ async function fetchSubscription(billingId, { apiKey, allowSandbox, paddlePrices
   // An entitlement can disappear before its store receipt stops renewing.
   if (status.subscriptionUntil <= data.request_date_ms && !status.billingIssue && !status.autoResumeAt) {
     for (const receipt of Object.values(data.subscriber.subscriptions)) {
-      if (!stores.has(receipt?.store) || receipt.is_sandbox !== allowSandbox || receipt.refunded_at
+      if (!stores.has(receipt?.store) || !matchesEnvironment(receipt, allowSandbox, appleTester) || receipt.refunded_at
         || receipt.ownership_type === 'FAMILY_SHARED') continue;
       if (receipt.billing_issues_detected_at || [receipt.expires_date, receipt.grace_period_expires_date, receipt.auto_resume_date]
         .some(date => date != null && parseExpiry(date) > data.request_date_ms)) throw new Error('billing_inconsistent');
@@ -458,7 +476,7 @@ export async function syncSubscription(db, ref, billingId, options) {
   let snapshot;
   const startedAt = Date.now();
   try {
-    snapshot = await fetchSubscription(billingId, options);
+    snapshot = await fetchSubscription(billingId, options, options.appStoreSandboxUids?.has(ref.id));
   } catch (error) {
     await db.runTransaction(async tx => {
       const account = (await tx.get(ref)).data();
@@ -507,11 +525,12 @@ export async function syncSubscription(db, ref, billingId, options) {
     }
     if (!(account.billingFailureAt > startedAt)) update.billingFailureAt = 0;
     if (active && !account.firstPurchaseAt) update.firstPurchaseAt = checkedAt;
-    if (active && changed) {
-      // A renewal may reach us after the previous term expired, even though access was continuous.
+    if (active) {
       const purchase = Date.parse(snapshot.subscriber.subscriptions[status.subscriptionProductId]?.purchase_date);
+      update.subscriptionStartedAt = purchase > 0 && purchase <= checkedAt ? purchase : null;
+      // A renewal may reach us after the previous term expired, even though access was continuous.
       const renewal = previous.subscriptionUntil > 0 && purchase <= previous.subscriptionUntil;
-      if (!renewal) queueOrbitWelcome(tx, ref, previous, checkedAt);
+      if (changed && !renewal) queueOrbitWelcome(tx, ref, previous, checkedAt);
     }
     if (changed) {
       notifyAccessChange(tx, security, state.data());

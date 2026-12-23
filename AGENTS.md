@@ -38,6 +38,11 @@ PlanIt is an Expo/React Native application targeting Android, iOS, and React Nat
 - Never use the repository root as scratch space. Put disposable exports, screenshots, copied fixtures, and one-off scripts in the OS temp directory when possible, then remove task-created artifacts.
 - Never use `git reset --hard`, `git clean -fd`, or broad restore operations. Do not delete untracked, ignored, generated, credential, native, release, dependency, or Graphify content without establishing its exact purpose and ownership.
 
+## Plum and Blym artwork
+
+- Before creating or editing any depiction of Plum (Плюм) or Blym (Блим, Містер Зірочка), including sketches, icons, illustrations and animations, review all drawing rules in [Плюм і Блим · Довідник](https://www.figma.com/design/NXpk4jTf5PvCHKg7Z1pDqa/Untitled?node-id=70-2793). Use the [Figma components](https://www.figma.com/design/NXpk4jTf5PvCHKg7Z1pDqa/Untitled?node-id=70-6402) as models. Frame 04 is historical. If Figma is unavailable, read the [offline guide](docs/characters/README.md) and inspect both reference sheets before drawing. The current Figma guide takes precedence.
+- Before delivery, compare the rendered result with the references at its intended size. Check proportions, palette, facial details, pose, limb connections and layer order. For animation, also inspect extreme poses, contacts, transitions and the loop seam. Correct mismatches and report which references and frames you checked.
+
 ## UI copy and localization
 
 - Every user-facing string lives in both `src/locales/en.js` and `src/locales/uk.js`; add, change, or remove it in both in the same change. Write each language natively; do not translate word for word.

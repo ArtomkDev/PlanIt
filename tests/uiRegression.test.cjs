@@ -1273,6 +1273,9 @@ async function mountImport(t, fetchSharedSchedule, initialCode = '', platform = 
   const added = [], active = [];
   let closed = 0, focused = 0, tree;
   const mocks = {
+    '../../config/scheduleRecognition': { showScheduleRecognition: true },
+    '../schedule/recognition/ScheduleRecognition': { default: 'Recognition' },
+    '../schedule/ScheduleUpdate': { default: 'ScheduleUpdate' },
     '../ui/CloseButton': 'Button',
     '../../hooks/useAppTheme': () => ({ colors: themes.getColors('light', 'blue') }),
     'react-native': { View: 'View', Text: 'Text', TouchableOpacity: 'Button', Platform: { OS: platform }, StyleSheet: { create: x => x }, Keyboard: { dismiss() {} }, useWindowDimensions: () => ({ width: 390, height: 844 }) },
@@ -1280,9 +1283,9 @@ async function mountImport(t, fetchSharedSchedule, initialCode = '', platform = 
     '@gorhom/bottom-sheet': { BottomSheetTextInput: 'Input' },
     'expo-document-picker': fileMocks.picker || { getDocumentAsync: async () => ({ canceled: true }) },
     'expo-file-system/legacy': fileMocks.files || {},
-    'phosphor-react-native': { CaretRight: 'CaretRight', DownloadSimple: 'Download', FileArrowUp: 'FileArrowUp', X: 'Close' },
+    'phosphor-react-native': { CaretLeft: 'CaretLeft', CaretRight: 'CaretRight', DownloadSimple: 'Download', FileArrowUp: 'FileArrowUp', X: 'Close' },
     '../../context/ScheduleProvider': {
-      useScheduleData: () => ({ global: {}, lang: 'uk', schedules: fileMocks.schedules, user: fileMocks.user }),
+      useScheduleData: () => ({ global: {}, lang: 'uk', schedule: fileMocks.active, schedules: fileMocks.schedules, user: fileMocks.user }),
       useScheduleActions: () => ({ followSchedule: fileMocks.follow, addSchedule: async (value, options) => {
         assert.deepEqual(options, { persistLocally: true, select: true });
         added.push(value);
@@ -1307,7 +1310,7 @@ async function mountImport(t, fetchSharedSchedule, initialCode = '', platform = 
   // Keep the lazily loaded component mounted across changes to the task preference.
   mocks['../schedule/LiveScheduleOptions'] = load('src/components/schedule/LiveScheduleOptions.jsx', mocks);
   const Component = load('src/components/modals/ImportScheduleModal.jsx', mocks).default;
-  const render = visible => React.createElement(Component, { visible, initialCode, onClose: () => closed++ });
+  const render = visible => React.createElement(Component, { visible, initialCode, ...fileMocks.props, onClose: () => closed++ });
   await act(async () => { tree = create(render(true), { createNodeMock: node => (node.type === 'Input' ? { focus: () => focused++ } : null) }); });
   t.after(async () => act(async () => tree.unmount()));
   return { root: () => tree.root, added, active, closed: () => closed, focused: () => focused, update: async visible => act(async () => tree.update(render(visible))) };
@@ -1317,6 +1320,85 @@ const button = (root, key) => root.findAllByType('Button').find(node => node.pro
 const rowControl = (root, key) => root.findAllByType('Row')
   .flatMap(row => [].concat(row.props.rightContent?.props?.children || []))
   .find(child => child?.props?.accessibilityLabel === tr(key));
+
+test('code import has no scan button and recognition skips the code form and respects the editor target', async t => {
+  const code = await mountImport(t);
+  assert.equal(code.root().findByType('Input').props.accessibilityLabel, tr('share.enter_code'));
+  assert.equal(button(code.root(), 'recognition.add_schedule'), undefined);
+  assert.equal(code.root().findAllByType('Recognition').length, 0);
+  const active = { id: 'active' };
+  for (const scheduleToUpdate of [undefined, null, { id: 'other' }]) {
+    const modal = await mountImport(t, undefined, '', 'android', false, {
+      active, props: { initialRecognition: true, scheduleToUpdate },
+    });
+    assert.equal(modal.root().findAllByType('Input').length, 0);
+    assert.equal(modal.root().findByType('Sheet').props.initialFocusRef, undefined);
+    await act(async () => modal.root().findByType('Recognition').props.onPreview({
+      fromFile: true, recognized: true, scheduleName: 'Курс', scheduleData: { id: 'scan', name: 'Курс' },
+    }));
+    const updates = modal.root().findAllByType('ScheduleUpdate');
+    assert.deepEqual(updates.map(row => row.props.current), scheduleToUpdate === null ? [] : [scheduleToUpdate ?? active]);
+    await act(async () => button(modal.root(), 'onboarding.create_schedule').props.onPress());
+    assert.deepEqual(modal.active, ['scan']);
+  }
+});
+
+test('only imports from the schedule picker offer Back, while Close exits both steps', async t => {
+  const controls = modal => {
+    const header = modal.root().findByType('Sheet').props.header;
+    const children = React.Children.toArray(header.props.children);
+    assert.equal(Object.assign({}, ...header.props.style).flexDirection, 'row');
+    assert.equal(children.at(-1).props.accessibilityLabel, tr('common.close'));
+    return children;
+  };
+  for (const initialRecognition of [false, true]) {
+    const direct = await mountImport(t, undefined, '', 'ios', false, { props: { initialRecognition } });
+    assert.ok(!controls(direct).some(child => child.props.accessibilityLabel === tr('common.back')));
+    for (const platform of ['ios', 'android', 'web']) {
+      const onBackToPicker = t.mock.fn();
+      const modal = await mountImport(t, undefined, '', platform, platform === 'web', {
+        props: { initialRecognition, onBackToPicker },
+      });
+      const [back] = controls(modal);
+      assert.equal(back.props.accessibilityLabel, tr('common.back'));
+      assert.equal(back.props.icon, 'CaretLeft');
+      await act(async () => back.props.onPress());
+      assert.equal(onBackToPicker.mock.callCount(), 1);
+      assert.equal(modal.closed(), 1);
+      assert.equal(modal.added.length, 0);
+      await modal.update(false);
+      await modal.update(true);
+      await act(async () => controls(modal).at(-1).props.onPress());
+      assert.equal(modal.closed(), 2);
+      assert.equal(onBackToPicker.mock.callCount(), 1);
+    }
+  }
+});
+
+test('recognized preview keeps actions separate from the last class and scrolls below the iOS header', async t => {
+  const modal = await mountImport(t, undefined, '', 'ios', false, {
+    active: { id: 'current', name: 'ІПЗ-23-фмб-іст, ІПЗ-24.2-1фмб' },
+    props: { initialRecognition: true },
+  });
+  const root = modal.root();
+  await act(async () => root.findByType('Recognition').props.onPreview({
+    fromFile: true, recognized: true, scheduleName: 'Курс', scheduleData: { id: 'scan', name: 'Курс' },
+  }));
+  assert.equal(root.findByType('Scroll').props.underHeader, false);
+  const edit = button(root, 'common.edit');
+  const createSchedule = button(root, 'onboarding.create_schedule');
+  const actions = edit.parent;
+  assert.equal(actions.parent, root.findByType('SharedSchedulePreview').parent);
+  assert.equal(root.findByType('ScheduleUpdate').parent, actions);
+  assert.equal(createSchedule.parent, actions);
+  assert.equal(actions.props.style.width, '100%');
+  assert.ok(actions.props.style.marginTop > actions.props.style.gap);
+  assert.ok(actions.props.style.gap >= 8);
+  await act(async () => edit.props.onPress());
+  assert.equal(root.findByType('Scroll').props.underHeader, true);
+  assert.equal(root.findByType('Recognition').props.hidden, false);
+  assert.equal(modal.added.length, 0);
+});
 
 test('live code import hides content and copy actions until the owner grants access', async t => {
   const code = 'LIVE' + 'A'.repeat(28);
@@ -1632,6 +1714,7 @@ async function mountOnboarding(t, platform = 'android', options = {}) {
   const globalUpdates = [];
   let gestures, back, tree;
   const Component = load('src/pages/Onboarding/OnboardingWizard.jsx', {
+    '../../config/scheduleRecognition': { showScheduleRecognition: !!options.onRecognizeSchedule },
     '../Schedule/components/WeekGrid': 'WeekGrid',
     './PlanItWordmark': {},
     '../../hooks/useAppTheme': () => ({ mode: 'light', colorScheme: 'light', colors: themes.getColors('light', 'blue') }),
@@ -1677,7 +1760,9 @@ async function mountOnboarding(t, platform = 'android', options = {}) {
     '../../hooks/useReducedMotionPreference': () => true,
   }).default;
   await act(async () => {
-    tree = create(React.createElement(Component), {
+    tree = create(React.createElement(Component, {
+      onRecognizeSchedule: options.onRecognizeSchedule, onImportSchedule: options.onImportSchedule,
+    }), {
       createNodeMock(node) {
         if (node.type === 'Scroll') return { scrollTo: options => scrolls.push(options) };
         if (node.props.tabIndex === -1) return { focus: options => focusedHeadings.push([node.props.children, options]) };
@@ -1688,6 +1773,19 @@ async function mountOnboarding(t, platform = 'android', options = {}) {
   t.after(async () => act(async () => tree.unmount()));
   return { root: () => tree.root, gestures: () => gestures, back: () => back(), added, alerts, scrolls, restored, announcements, focusedHeadings, globalUpdates };
 }
+
+test('the welcome screen separates photos and files from manual creation and friend codes', async t => {
+  const calls = [];
+  const wizard = await mountOnboarding(t, 'android', {
+    onRecognizeSchedule: () => calls.push('scan'), onImportSchedule: () => calls.push('code'),
+  });
+  const scan = wizard.root().findByProps({ testID: 'onboarding-recognize' });
+  assert.equal(scan.props.label, 'Додати з фото чи файлу');
+  assert.ok(button(wizard.root(), 'onboarding.create_manually'));
+  await act(async () => scan.props.onPress());
+  await act(async () => wizard.root().findByProps({ testID: 'onboarding-import-schedule' }).props.onPress());
+  assert.deepEqual(calls, ['scan', 'code']);
+});
 
 test('after every schedule was deleted, onboarding offers the deleted ones back, newest first', async t => {
   const deleted = [{ id: 'old', name: 'Старий', deletedAt: 1, schedule: [] }, { id: 'new', name: 'Новий', deletedAt: 2, schedule: [] }];
@@ -2217,6 +2315,8 @@ test('with an accent waiting in the changes bar Orbit changes ask to save it fir
 
 function loadScheduleEditor({ navigation, route, dialog, schedules = [], actions, presentation, onPreventRemove }) {
   return load('src/pages/Settings/components/ScheduleEditorScreen.jsx', {
+    '../../../config/scheduleRecognition': { showScheduleRecognition: true },
+    '../../../components/modals/ImportScheduleModal': { default: 'ImportModal' },
     'react-native': {
       View: 'View', Text: 'Text', Pressable: 'Button', TouchableOpacity: 'Button', TextInput: 'Input', KeyboardAvoidingView: 'Keyboard',
       StyleSheet: { create: x => x }, Platform: { OS: 'ios' }, LayoutAnimation: {}, UIManager: {},
@@ -2257,6 +2357,30 @@ function loadScheduleEditor({ navigation, route, dialog, schedules = [], actions
     ...(presentation && { '../../../layouts/SettingsPresentationContext': { useSettingsPresentation: () => presentation } }),
   }).default;
 }
+
+test('scanning from the editor uses the open schedule and protects unsaved edits', async t => {
+  const week = { id: 'week', name: 'Тиждень', repeat: 1 };
+  for (const params of [{ isNew: true }, { scheduleId: 'week' }]) {
+    let tree, closed = 0;
+    const Component = loadScheduleEditor({
+      route: { name: 'ScheduleEditorScreen', params }, schedules: [week],
+      navigation: { canGoBack: () => true, goBack() { closed++; } },
+      actions: {}, dialog: {}, onPreventRemove() {},
+    });
+    await act(async () => { tree = create(React.createElement(Component)); });
+    t.after(async () => act(async () => tree.unmount()));
+    const scan = () => tree.root.findByProps({ label: tr('recognition.add_schedule') });
+    await act(async () => scan().props.onPress());
+    const modal = tree.root.findByType('ImportModal').props;
+    assert.equal(modal.initialRecognition, true);
+    assert.equal(modal.scheduleToUpdate, params.isNew ? null : week);
+    await act(async () => modal.onClose());
+    assert.equal(closed, 0);
+    await act(async () => tree.root.findByProps({ accessibilityLabel: tr('common.schedule_name') }).props.onChangeText('Змінено'));
+    assert.equal(scan().props.disabled, true);
+    assert.equal(scan().props.desc, tr('settings.layer.unsaved_changes_blocked'));
+  }
+});
 
 test('settings of a followed schedule offer a copy, its tasks, the schedule list and leaving it', async t => {
   const calls = { copied: [], followed: [], unfollowed: [], params: [], navigated: [], confirms: [] };
@@ -2516,7 +2640,9 @@ test('narrow schedule header keeps one stable row without a cycle-week subtitle 
   assert.match(headerSource, /const dateActionCount = \(notificationsEnabled \? 1 : 0\) \+ 1;/);
   assert.doesNotMatch(headerSource, /taskAssistantEnabled|AssistantTab|task_assistant/);
   assert.match(headerSource, /expandedScheduleWidth > availableScheduleWidth/);
-  assert.match(headerSource, /onImportSchedule=\{\(\) => setImportVisible\(true\)\}/);
+  assert.match(headerSource, /onImportSchedule=\{setImportMode\}/);
+  assert.match(headerSource, /initialRecognition=\{importMode === "recognition"\}/);
+  assert.match(headerSource, /onBackToPicker=\{\(\) => setSchedulePickerVisible\(true\)\}/);
 });
 
 test('web onboarding hides inactive steps from focus and preserves input focus during scrolling', async t => {

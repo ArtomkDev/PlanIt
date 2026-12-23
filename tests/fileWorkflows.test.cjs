@@ -418,7 +418,7 @@ test('premium changes only cloud capacity, preserving the per-file ceiling and l
   const MIB = 1024 * 1024;
   const free = getAttachmentStorageLimit(false);
   const premium = getAttachmentStorageLimit(true);
-  assert.equal(free, 20 * MIB);
+  assert.equal(free, 50 * MIB);
   assert.equal(premium, 500 * MIB);
   assert.equal(service.MAX_ATTACHMENT_SIZE_BYTES, 20 * MIB);
   const large = { id: 'cloud', name: 'file.pdf', size: 20 * MIB, storageMode: 'cloud' };
@@ -2751,6 +2751,7 @@ test('ImportScheduleModal cleans up native picker cache copies and rejects missi
     '../ui/BottomSheet': { __esModule: true, default: 'Sheet', SheetScrollView: 'Scroll' },
     '../ui/AppButton': 'Button',
     '../ui/CloseButton': 'Button',
+    '../ui/IconButton': 'Button',
     '../ui/AppTextInput': 'Input',
     '../schedule/SharedSchedulePreview': 'Preview',
     '../schedule/ScheduleCodeReveal': 'CodeReveal',
@@ -2809,7 +2810,7 @@ test('FileLibraryScreen limits photo preloading to visible slice, blocks double-
   const service = env.attachments();
   const photos = Array.from({ length: 35 }, (_, index) => ({
     id: `photo-${index}`, fileId: `photo-${index}`, name: `photo-${index}.jpg`,
-    mimeType: 'image/jpeg', size: 100 * 1024, storageMode: 'cloud',
+    mimeType: 'image/jpeg', size: 1024 * 1024, storageMode: 'cloud',
     storagePath: `users/account/attachments/photo-${index}/rev/photo-${index}.jpg`,
     cacheKey: `photo-${index}`, cloudRevision: 1, createdAt: 1000 - index,
   }));
@@ -2903,7 +2904,7 @@ test('FileLibraryScreen limits photo preloading to visible slice, blocks double-
   assert.equal(pickerCalls, 1);
   assert.equal(filesButton().props.disabled, true);
 
-  // Release picker: 3.5MB existing cloud + 19MB PDF exceeds 20MB quota pre-upload -> never calls storeAttachmentDrafts.
+  // Release picker: 35MB existing cloud + 19MB PDF exceeds 50MB quota pre-upload -> never calls storeAttachmentDrafts.
   await act(async () => {
     releasePicker();
     await firstPress;
@@ -2919,7 +2920,7 @@ test('FileLibraryScreen limits photo preloading to visible slice, blocks double-
   assert.equal(storeCalls, 1);
   isPremium = false;
   await act(async () => tree.update(React.createElement(Harness)));
-  assert.ok(rows().some(text => text.includes('20 MB')));
+  assert.ok(rows().some(text => text.includes('50 MB')));
   await act(async () => filesButton().props.onPress());
   assert.equal(storeCalls, 1);
 });

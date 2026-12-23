@@ -114,6 +114,22 @@ test('a Google photo is used only on request and passes the same moderation', as
   assert.equal(data.get('_internalAvatars/author').source, 'google');
 });
 
+test('a Google preview leaves the profile and upload allowance alone', async () => {
+  const { call, data, files, moderated } = fixture({ flagged: true });
+  const preview = await call({ action: 'googlePreview' });
+  assert.equal(preview.code, 200);
+  const { width, height } = await sharp(Buffer.from(preview.image, 'base64')).metadata();
+  assert.deepEqual([width, height], [96, 96]);
+  assert.equal(data.size, 0);
+  assert.equal(files.size, 0);
+  assert.equal(moderated.length, 0);
+  assert.equal((await call({ action: 'upload', image: preview.image })).error, 'rejected');
+  assert.equal(files.size, 0);
+  assert.equal((await call({ action: 'googlePreview' }, 'author', { email_verified: false })).code, 403);
+  data.set('_internalAvatars/author', { blocked: true });
+  assert.equal((await call({ action: 'googlePreview' })).error, 'avatar_blocked');
+});
+
 test('distinct reports hide a photo, and the owner can restore or remove it', async () => {
   const { call, data, files, db, bucket } = fixture();
   const { photoURL } = await call({ action: 'upload', image: await image() });

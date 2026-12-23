@@ -110,7 +110,7 @@ function SavedChanges({ result, themeColors, lang, onShowClass, onPlanWeek, onSh
   </View>;
 }
 
-export function AssistantHistory({ uid, scheduleId, session, lang, themeColors, onOpen }) {
+export function AssistantHistory({ uid, scheduleId, session, lang, themeColors, onOpen, showNewChat }) {
   const clock = useTimeFormat();
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -135,7 +135,8 @@ export function AssistantHistory({ uid, scheduleId, session, lang, themeColors, 
   const chats = [session, ...session.chats].filter(chat => chatTitle(chat) || chat.turns.length || chat.archive)
     .sort((a, b) => b.updatedAt - a.updatedAt);
   return <View style={styles.details}>
-    <AppButton themeColors={themeColors} icon={Plus} label={copy('new_chat')} disabled={loading} onPress={() => onOpen()} />
+    {showNewChat && <AppButton themeColors={themeColors} icon={Plus} label={copy('new_chat')}
+      disabled={loading} onPress={() => onOpen()} />}
     <Text style={[TYPE.caption, { color: themeColors.textColor2 }]}>{copy('history_hint')}</Text>
     {failed && <Text accessibilityRole="alert" style={[TYPE.caption, { color: themeColors.dangerColor }]}>
       {copy('chat_failed')}

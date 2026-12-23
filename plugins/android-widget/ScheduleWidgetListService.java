@@ -19,9 +19,9 @@ public class ScheduleWidgetListService extends RemoteViewsService {
         final JSONObject model;
         final JSONArray items;
 
-        Snapshot(JSONObject model) {
+        Snapshot(JSONObject model, boolean small) {
             this.model = model;
-            JSONArray rows = model == null ? null : model.optJSONArray("items");
+            JSONArray rows = model == null ? null : ScheduleWidgetRenderer.rows(model, small);
             items = rows == null ? new JSONArray() : rows;
         }
     }
@@ -30,12 +30,14 @@ public class ScheduleWidgetListService extends RemoteViewsService {
         private final Context context;
         private final int widgetId;
         private final boolean compact;
-        private volatile Snapshot snapshot = new Snapshot(null);
+        private final boolean small;
+        private volatile Snapshot snapshot = new Snapshot(null, false);
 
         Factory(Context context, Intent intent) {
             this.context = context;
             widgetId = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, -1);
             compact = intent.getBooleanExtra("compact", false);
+            small = intent.getBooleanExtra("small", false);
         }
 
         @Override
@@ -43,7 +45,7 @@ public class ScheduleWidgetListService extends RemoteViewsService {
 
         @Override
         public void onDataSetChanged() {
-            snapshot = new Snapshot(ScheduleWidgetRenderer.readModel(context, widgetId));
+            snapshot = new Snapshot(ScheduleWidgetRenderer.readModel(context, widgetId), small);
         }
 
         @Override

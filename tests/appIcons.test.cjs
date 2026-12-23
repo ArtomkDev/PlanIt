@@ -20,7 +20,7 @@ function load(file, mocks) {
   mod.require = name => {
     if (name.endsWith('/appIconPreviews')) return load('../src/config/appIconPreviews.js', {});
     if (name.endsWith('/appIcons.cjs')) return { APP_ICONS, APP_ICON_PACKS };
-    if (name.endsWith('.png')) return require.resolve(path.resolve(path.dirname(filename), name));
+    if (/\.(png|svg)$/.test(name)) return require.resolve(path.resolve(path.dirname(filename), name));
     assert.ok(name in mocks, name);
     return mocks[name];
   };
@@ -232,6 +232,7 @@ function loadScreen({
     return props.visible && React.createElement('BottomSheet', props, headerBackground, header, children);
   });
   const orbitIconSheet = load('../src/pages/Settings/components/preferences/OrbitIconSheet.jsx', {
+    'expo-image': { Image: 'Image' },
     react: React,
     'react-native': reactNativeMock,
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 44, bottom: 34 }) },
@@ -277,6 +278,7 @@ function loadScreen({
   }
 
   return load('../src/pages/Settings/components/preferences/AppIconSettings.jsx', {
+    'expo-image': { Image: 'Image' },
     react: React,
     'react-native': reactNativeMock,
     '@react-navigation/native': { useIsFocused: () => isFocused, usePreventRemove },
@@ -362,10 +364,10 @@ test('web keeps the picker, sidebar and tab in sync across reloads, theme and Or
   access.isPremium = true;
   await act(async () => tree.update(render('dark')));
   await act(async () => tile('jade').props.onPress());
-  check('jade', 'jade-dark.png');
+  check('jade', 'jade-dark.svg');
   access.isPremium = false;
   await act(async () => tree.update(render('dark')));
-  check('jade', 'jade-dark.png');
+  check('jade', 'jade-dark.svg');
   assert.equal(load('../src/services/appIconService.web.js', {}).getAppIconId(), 'jade');
   await assert.rejects(restored.setAppIcon('sapphire'), /Unavailable/);
   await act(async () => tile('ivory').props.onPress());
@@ -672,6 +674,37 @@ test('Android queues only the last choice, supports cancellation and resets via 
   assert.equal(listeners.size, 0);
 });
 
+test('Android keeps one full set of alternate icon layers and a 48dp legacy fallback', async t => {
+  const { compactLauncherIcons } = require('../plugins/withAlternateAppIcons');
+  const res = fs.mkdtempSync(path.join(os.tmpdir(), 'planit-mipmaps-'));
+  t.after(() => fs.rmSync(res, { recursive: true, force: true }));
+  const icons = [{ name: 'Jade', android: { backgroundImage: 'jade-background.png' } }];
+  const png = fs.readFileSync(path.join(__dirname, '../assets/app-icons/jade-monochrome.png'));
+  const layers = ['foreground', 'background', 'monochrome'].map(layer => `ic_launcher_${layer}_jade.png`);
+  const smaller = ['mdpi', 'hdpi', 'xhdpi', 'xxhdpi'];
+  const folder = density => path.join(res, 'mipmap-' + density);
+  for (const density of [...smaller, 'xxxhdpi']) {
+    fs.mkdirSync(folder(density));
+    for (const file of ['ic_launcher.png', 'ic_launcher_jade.png', ...layers]) {
+      fs.writeFileSync(path.join(folder(density), file), png);
+    }
+  }
+  const largest = folder('xxxhdpi');
+  const mask = path.join(largest, layers[2]);
+  fs.unlinkSync(mask);
+  await assert.rejects(compactLauncherIcons(res, icons), /ic_launcher_monochrome_jade/);
+  assert.ok(fs.existsSync(path.join(folder('mdpi'), layers[2])));
+  fs.writeFileSync(mask, png);
+  for (let pass = 0; pass < 2; pass++) {
+    await compactLauncherIcons(res, icons);
+    for (const density of smaller) assert.deepEqual(fs.readdirSync(folder(density)), ['ic_launcher.png']);
+    for (const file of layers) assert.deepEqual(fs.readFileSync(path.join(largest, file)), png);
+    const legacy = fs.readFileSync(path.join(largest, 'ic_launcher_jade.png'));
+    assert.equal(legacy.readUInt32BE(16), 192);
+    assert.equal(legacy.readUInt32BE(20), 192);
+  }
+});
+
 test('Android prebuild binds each launcher alias to its notification mask and installs one Expo receiver', async t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'planit-icons-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -753,8 +786,8 @@ test('all packs render with themed winter block, matching previews and revert af
   }
   assert.ok(tree.root.findByProps({ testID: 'app-icon-winter-card' }));
   assert.equal(tree.root.findAllByProps({ testID: 'app-icon-catalog-preview' }).length, 0);
-  for (const { id } of APP_ICONS) {
-    assert.equal(path.basename(tile(id).findByType('Image').props.source), id + '.png');
+  for (const { id, premium } of APP_ICONS) {
+    assert.equal(path.basename(tile(id).findByType('Image').props.source), id + (premium ? '.svg' : '.png'));
   }
   native.setAlternateAppIcon = async name => name;
   await act(async () => tile('santa').props.onPress());
@@ -1475,17 +1508,17 @@ test('Orbit previews are free, switching requires Premium and all 32 existing ic
   };
   checkHeader('jade', '#20B79C');
   const preview = () => path.basename(sheet().findByProps({ testID: 'app-icon-premium-preview' }).props.source);
-  assert.equal(preview(), 'jade.png');
+  assert.equal(preview(), 'jade.svg');
   const previews = () => sheet().findAllByType('Image').map(image => path.basename(image.props.source));
-  assert.deepEqual(previews(), ['opal.png', 'garnet.png', 'jade.png']);
+  assert.deepEqual(previews(), ['opal.svg', 'garnet.svg', 'jade.svg']);
   assert.equal(sheet().props.backgroundColor, '#FFFFFF');
   assert.equal(sheet().findByProps({ accessibilityRole: 'header' }).children[0], 'PlanIt Orbit');
   assert.equal(sheet().props.accessibilityLabel, 'PlanIt Orbit');
   assert.equal(sheet().findByType('Button').props.label, 'Get Orbit');
   const labels = sheet().findAllByType('Text').flatMap(node => node.children);
   assert.ok(labels.includes('Includes “Jade” and 23 more app icons'));
-  assert.ok(labels.includes('25 AI requests a day'));
-  assert.ok(labels.includes('Free includes 3 requests a week.'));
+  assert.ok(labels.includes('25 AI responses per day · 18+'));
+  assert.ok(labels.includes('Free includes 3 responses per day.'));
   assert.ok(!labels.includes('No banner ads'));
   assert.equal(tile('pack-card-gems').findAllByProps({ testID: 'app-icon-premium-preview' }).length, 0);
   await act(async () => sheet().findByType('CloseButton').props.onPress());
@@ -1496,13 +1529,13 @@ test('Orbit previews are free, switching requires Premium and all 32 existing ic
   assert.deepEqual(switcher.props.tabs.map(tab => tab.label), ['Light', 'Dark']);
   await act(async () => switcher.props.onTabPress('dark'));
   await act(async () => tile('jade').props.onPress());
-  assert.equal(preview(), 'jade-dark.png');
+  assert.equal(preview(), 'jade-dark.svg');
   for (const id of gems) {
     await act(async () => sheet().props.onClose());
     await act(async () => tile(id).props.onPress());
-    assert.equal(preview(), id + '-dark.png');
+    assert.equal(preview(), id + '-dark.svg');
     assert.equal(new Set(previews()).size, 3);
-    assert.ok(previews().every(file => file.endsWith('-dark.png')));
+    assert.ok(previews().every(file => file.endsWith('-dark.svg')));
     assert.equal(tile(id).props.accessibilityState.selected, true);
     assert.equal(tile(id).props.accessibilityState.checked, undefined);
     checkHeader(id, gemTint('scenery-orbit-gems'));
@@ -1514,7 +1547,7 @@ test('Orbit previews are free, switching requires Premium and all 32 existing ic
     await act(async () => tile(id).props.onPress());
     assert.equal(tile(id).props.accessibilityRole, 'button');
     assert.equal(tile(id).props.accessibilityState.selected, true);
-    assert.deepEqual(previews(), [glass.at(i - 1), glass[(i + 1) % glass.length], id].map(name => name + '-dark.png'));
+    assert.deepEqual(previews(), [glass.at(i - 1), glass[(i + 1) % glass.length], id].map(name => name + '-dark.svg'));
     checkHeader(id, glassTint('scenery-glass'));
     assert.equal(gemTint('scenery-orbit-gems'), tints.get('tourmaline'));
   }
@@ -1526,7 +1559,7 @@ test('Orbit previews are free, switching requires Premium and all 32 existing ic
     await act(async () => tile(id).props.onPress());
     assert.equal(tile(id).props.accessibilityRole, 'button');
     assert.equal(tile(id).props.accessibilityState.selected, true);
-    assert.deepEqual(previews(), [microworlds.at(i - 1), microworlds[(i + 1) % microworlds.length], id].map(name => name + '-dark.png'));
+    assert.deepEqual(previews(), [microworlds.at(i - 1), microworlds[(i + 1) % microworlds.length], id].map(name => name + '-dark.svg'));
     checkHeader(id, balloonTint('scenery-microworlds'));
   }
   assert.equal(new Set(tints.values()).size, gems.length + glass.length + microworlds.length);
@@ -1562,7 +1595,7 @@ test('Orbit previews are free, switching requires Premium and all 32 existing ic
   await act(async () => tile('dew').props.onPress());
   assert.equal(tree.root.findAllByType('BottomSheet').length, 0);
   assert.equal(tile('dew').props.accessibilityState.checked, true);
-  assert.equal(path.basename(tile('hero-preview').props.source), 'dew.png');
+  assert.equal(path.basename(tile('hero-preview').props.source), 'dew.svg');
   assert.equal(gemTint('scenery-orbit-gems'), tints.get('tourmaline'));
   assert.equal(glassTint('hero-glass'), glassTint('scenery-glass'));
   const dew = glassTint('hero-glass');
@@ -1573,7 +1606,7 @@ test('Orbit previews are free, switching requires Premium and all 32 existing ic
   await act(async () => tile('fuji').props.onPress());
   assert.equal(tile('fuji').props.accessibilityState.checked, true);
   assert.equal(balloonTint('hero-microworlds'), tints.get('fuji'));
-  assert.equal(path.basename(tile('hero-preview').props.source), 'fuji.png');
+  assert.equal(path.basename(tile('hero-preview').props.source), 'fuji.svg');
   assert.equal(calls.at(-1), 'Fuji');
   await act(async () => tree.unmount());
 });
@@ -1651,16 +1684,16 @@ test('the Orbit sheet explains the selected icon and benefits, then opens Premiu
   assert.equal(sheet.findByType('Ellipse').props.stroke, '#487CF2');
   assert.deepEqual(sheet.findByType('LinearGradient').props.colors, ['#487CF259', '#487CF230', '#487CF200']);
   assert.equal(sheet.findByType('Cloud').props.color, colors.accentTextColor);
-  assert.equal(path.basename(sheet.findByProps({ testID: 'app-icon-premium-preview' }).props.source), 'sapphire.png');
+  assert.equal(path.basename(sheet.findByProps({ testID: 'app-icon-premium-preview' }).props.source), 'sapphire.svg');
   assert.equal(sheet.props.closeAccessibilityLabel, 'Закрити');
   const content = sheet.findByType('SheetScrollView');
   assert.deepEqual(content.findAllByType('Text').flatMap(node => node.children), [
     'PlanIt Orbit', '«Сапфір» і ще 23 іконки за підпискою',
-    '25 запитів до ШІ на добу', 'Без підписки — 3 запити на тиждень.',
-    '500 МБ у хмарі', 'У 25 разів більше місця для файлів.',
+    '25 відповідей ШІ на добу · 18+', 'Без підписки — 3 відповіді на добу.',
+    '500 МБ у хмарі', 'У 10 разів більше місця для файлів.',
     'Плани без обмежень', 'План на тиждень врахує зміни в розкладі.',
-    'Підзавдання й пріоритети', 'Повтори, шаблони й групове редагування.',
-    'Таймер фокусування', 'Налаштування перерв і звіти за тиждень.',
+    'Серії завдань', 'Повтори, шаблони й групове редагування.',
+    'Таймер фокусування', 'Запуск із блока плану й облік залишку часу.',
     'Власне оформлення', 'Теми, фони, стилі карток і віджетів.',
     'Без рекламних банерів',
   ]);
@@ -1721,8 +1754,8 @@ test('Orbit checks limits once for all previews without sending a command and of
   assert.equal(requests.length, 1);
   assert.equal(requests[0][0], 'verified');
   assert.equal(requests[0].length, 2);
-  assert.ok(labels().includes('40 запитів до ШІ на добу'));
-  assert.ok(labels().includes('Без підписки — 5 запитів на тиждень.'));
+  assert.ok(labels().includes('40 відповідей ШІ на добу · 18+'));
+  assert.ok(labels().includes('Без підписки — 5 відповідей на добу.'));
   assert.equal(sheet.findByType('Button').props.label, 'Спробувати безкоштовно');
   assert.ok(labels().includes('7 днів без картки й автоматичного продовження.'));
   access.purchasePending = true;
@@ -1732,7 +1765,7 @@ test('Orbit checks limits once for all previews without sending a command and of
   await act(async () => sheet.props.onClose());
   await act(async () => tree.root.findByProps({ testID: 'app-icon-opal' }).props.onPress());
   assert.equal(requests.length, 1);
-  assert.ok(labels().includes('40 запитів до ШІ на добу'));
+  assert.ok(labels().includes('40 відповідей ШІ на добу · 18+'));
   await act(async () => tree.unmount());
   assert.equal(requests[0][1].aborted, true);
 });
@@ -1751,14 +1784,14 @@ test('a delayed quota response leaves the open Orbit offer unchanged and applies
   const labels = () => sheet().findAllByType('Text').flatMap(node => node.children);
   await open();
   const first = labels();
-  assert.ok(first.includes('Щоденний ліміт запитів до ШІ'));
-  assert.ok(first.includes('Без підписки ліміт оновлюється щотижня.'));
+  assert.ok(first.includes('Щоденний ліміт відповідей ШІ · 18+'));
+  assert.ok(first.includes('Без підписки ліміт оновлюється щодоби.'));
   await act(async () => resolveQuota({ quota: {} }));
   assert.deepEqual(labels(), first);
   await act(async () => sheet().props.onClose());
   await open();
-  assert.ok(labels().includes('25 запитів до ШІ на добу'));
-  assert.ok(labels().includes('Без підписки — 3 запити на тиждень.'));
+  assert.ok(labels().includes('25 відповідей ШІ на добу · 18+'));
+  assert.ok(labels().includes('Без підписки — 3 відповіді на добу.'));
   await act(async () => tree.unmount());
 });
 
@@ -1796,11 +1829,11 @@ test('Orbit keeps the offer usable when the AI quota is unavailable or the assis
     const sheet = tree.root.findByType('BottomSheet');
     const labels = sheet.findAllByType('Text').flatMap(node => node.children);
     assert.equal(requests, taskAssistantEnabled ? 1 : 0);
-    assert.equal(labels.includes('Щоденний ліміт запитів до ШІ'), taskAssistantEnabled);
-    assert.ok(!labels.includes('25 запитів до ШІ на добу'));
+    assert.equal(labels.includes('Щоденний ліміт відповідей ШІ · 18+'), taskAssistantEnabled);
+    assert.ok(!labels.includes('25 відповідей ШІ на добу · 18+'));
     assert.ok(labels.includes('Плани без обмежень'));
-    assert.ok(labels.includes(taskAssistantEnabled ? 'Без підписки ліміт оновлюється щотижня.'
-      : 'Без підписки доступний один план без автооновлення.'));
+    assert.ok(labels.includes(taskAssistantEnabled ? 'Без підписки ліміт оновлюється щодоби.'
+      : 'Без підписки — один план за 7 днів.'));
     assert.equal(sheet.findByType('Button').props.label, 'Отримати Orbit');
     await act(async () => tree.unmount());
   }

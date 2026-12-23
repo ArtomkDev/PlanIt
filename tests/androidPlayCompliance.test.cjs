@@ -37,6 +37,7 @@ test('production hardening Gradle transform is complete and idempotent', () => {
   assert.match(once, /com\.google\.android\.material:material:1\.14\.0/);
   assert.match(once, /play-services-code-scanner/);
   assert.match(once, /com\.google\.mlkit/);
+  assert.match(once, /extraPackagerArgs\.addAll\(\["--minify", "true"\]\)/);
   assert.equal(
     once.match(/com\.google\.android\.material:material:1\.14\.0/g).length,
     1,
@@ -61,6 +62,12 @@ test('release manifest blocks permissions PlanIt does not use', () => {
   assert.doesNotMatch(blocked, /RECORD_AUDIO/, 'assistant dictation needs the microphone');
   const permissions = appConfig.match(/\n\s*permissions:\s*\[([^\]]*)\]/)?.[1] || '';
   assert.match(permissions, /"android\.permission\.RECORD_AUDIO"/);
+  const speechManifest = fs.readFileSync(
+    path.resolve(__dirname, '../modules/planit-speech/android/src/main/AndroidManifest.xml'),
+    'utf8',
+  );
+  assert.match(speechManifest, /<uses-feature\s+android:name="android\.hardware\.microphone"\s+android:required="false"/,
+    'Google Play must allow installation without a microphone');
   assert.match(blocked, /"android\.permission\.SYSTEM_ALERT_WINDOW"/);
 
   const attachmentService = fs.readFileSync(
