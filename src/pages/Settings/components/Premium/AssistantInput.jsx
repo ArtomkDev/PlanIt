@@ -1,20 +1,23 @@
 import React, { useEffect, useImperativeHandle, useRef, useState } from 'react';
-import { Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Keyboard, Platform, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import Animated, { interpolateColor, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { ArrowUp, Camera, FileText, Images, Microphone, Paperclip, Stop, X } from 'phosphor-react-native';
 import AppButton from '../../../../components/ui/AppButton';
 import AppTextInput from '../../../../components/ui/AppTextInput';
 import IconButton from '../../../../components/ui/IconButton';
-import NativeTabBarAccessory from '../../../../components/ui/NativeTabBarAccessory';
 import { RADIUS, SPACE, TYPE } from '../../../../config/uiTokens';
+import useReducedMotionPreference from '../../../../hooks/useReducedMotionPreference';
 import { MAX_COMMAND_LENGTH } from '../../../../services/taskAssistantService';
 import { deviceVoiceLocale, dictate, hasDictation } from '../../../../services/assistantDictation';
 import { releaseAssistantFiles } from '../../../../services/taskAssistantQueue';
-import { MAX_ASSISTANT_FILES } from '../../../../utils/assistantFiles';
+import { MAX_ASSISTANT_FILES, MAX_FILE_EXCERPT } from '../../../../utils/assistantFiles';
 import { t } from '../../../../utils/i18n';
 import { FileChip } from './FileDrafts';
 
 const tools = [['camera', Camera, 'attach_camera'], ['photos', Images, 'attach_media'], ['document', FileText, 'attach_files']];
 const noFiles = [];
+const VOICE_FADE_MS = 900;
+const emptyPartial = { text: '', highlights: [] };
 
 const clockTime = seconds => Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
 
@@ -29,7 +32,7 @@ function FileDetails({ file, lang, themeColors, onChange, onRemove }) {
     <Text style={caption}>{meta.filter(Boolean).join(' · ')}</Text>
     {file.excerpt == null ? <Text style={caption}>{copy('file_no_text')}</Text> : <>
       <Text style={caption}>{copy('file_text')}</Text>
-      <AppTextInput value={file.excerpt} multiline maxLength={1500} style={styles.preview} accessibilityLabel={copy('file_text')}
+      <AppTextInput value={file.excerpt} multiline maxLength={MAX_FILE_EXCERPT} style={styles.preview} accessibilityLabel={copy('file_text')}
         onChangeText={excerpt => onChange({ excerpt })} />
     </>}
     <AppButton themeColors={themeColors} variant="ghost" style={styles.chipAction} label={copy('remove_file', { name: file.name })}
@@ -38,12 +41,12 @@ function FileDetails({ file, lang, themeColors, onChange, onRemove }) {
 }
 
 export default function AssistantInput({
-  maxHeight, background, nativeTabs, notice, lang, themeColors, disabled, text, onChange, inputRef, onReading, transcript, onTranscript,
+  maxHeight, background, notice, lang, themeColors, disabled, text, onChange, inputRef, onReading, transcript, onTranscript,
   voiceLocale, voiceGroups, voiceRequest, onVoiceHandled, canHoldTab, onVoice, sendLabel, canSend, onSend, canSendVoice, onSendVoice,
-  files = noFiles, onFiles, canAttach, active = true,
+  files = noFiles, onFiles, canAttach, active = true, textOnly = false, autoFocus = false,
 }) {
   const [expanded, setExpanded] = useState(false);
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState(autoFocus);
   const field = useRef(null);
   useImperativeHandle(inputRef, () => ({
     focus() {
@@ -55,7 +58,7 @@ export default function AssistantInput({
   const [pending, setPending] = useState([]);
   const [selected, setSelected] = useState(null);
   const dictation = transcript != null;
-  const [partial, setPartial] = useState('');
+  const [partial, setPartial] = useState(emptyPartial);
   const [suggestion, setSuggestion] = useState(null);
   const [stop, setStop] = useState(null);
   const [voiceState, setVoiceState] = useState(null);
@@ -63,7 +66,7 @@ export default function AssistantInput({
   const level = useRef(0);
   const sendWhenDone = useRef(false);
   const recording = source === 'voice';
-  const value = recording ? partial : dictation ? transcript : text;
+  const value = recording ? partial.text : dictation ? transcript : text;
   const [job, setJob] = useState(null);
   const reading = useRef(null);
   const copy = (key, params) => t('task_assistant.' + key, lang, params);
@@ -82,7 +85,7 @@ export default function AssistantInput({
     clearTimeout(active?.timer);
     active?.controller.abort();
     setJob(null);
-    setPartial('');
+    setPartial(emptyPartial);
     setStop(null);
     setSuggestion(null);
     setSource(null);
@@ -169,7 +172,7 @@ export default function AssistantInput({
     setExpanded(false);
     level.current = 0;
     let measured = false;
-    let heard = '';
+    let heard = emptyPartial;
     sendWhenDone.current = false;
     setVoiceState('mic_starting');
     setSource('voice');
@@ -187,11 +190,11 @@ export default function AssistantInput({
         locale: voiceLocale || deviceVoiceLocale(lang), groups: voiceGroups, signal: controller.signal,
         onState: state => { if (reading.current === active) setVoiceState(state); },
         onPartial: value => {
-          if (reading.current !== active) return;
-          setPartial(value);
+          if (reading.current !== active || value === heard.text) return;
           // Without a microphone level (web or an older build), new words still move the waveform.
-          if (!measured && value !== heard) level.current = 0.3 + 0.7 * Math.min(1, Math.abs(value.length - heard.length) / 8);
-          heard = value;
+          if (!measured) level.current = 0.3 + 0.7 * Math.min(1, Math.abs(value.length - heard.text.length) / 8);
+          heard = updatePartial(heard, value);
+          setPartial(heard);
         },
         onStopReady: finish => { if (reading.current === active) setStop(() => finish); },
         onLevel: value => {
@@ -213,7 +216,7 @@ export default function AssistantInput({
       if (reading.current === active) {
         reading.current = null;
         setSource(null);
-        setPartial('');
+        setPartial(emptyPartial);
         setStop(null);
         onReading(result ? 'preview' : false);
       }
@@ -263,8 +266,6 @@ export default function AssistantInput({
     || expanded || files.length || pending.length || failure);
   const docked = maxHeight != null;
   const iosBar = docked && Platform.OS === 'ios';
-  const usesAccessory = iosBar && nativeTabs;
-  const accessory = usesAccessory && !editing && !recording && !dictation && !details;
   const micOnly = iosBar && !dictation && !text && !files.length;
   const reserved = SPACE.sm * 2 + (details ? 52 : 0);
   const fieldHeight = docked ? Math.max(44, Math.min(108, maxHeight - reserved)) : 108;
@@ -276,6 +277,8 @@ export default function AssistantInput({
       {pending.map(file => <FileChip key={file.id} name={file.name} mimeType={file.mimeType} themeColors={themeColors}
         label={copy('reading_file', { name: file.name })} />)}
     </View>}
+    {files.some(file => file.truncated) && <Text accessibilityLiveRegion="polite"
+      style={[TYPE.caption, { color: themeColors.textColor2 }]}>{copy('excerpt_limit', { limit: MAX_FILE_EXCERPT })}</Text>}
     {shown && <FileDetails file={shown} {...{ lang, themeColors }} onRemove={() => removeFile(shown)}
       onChange={patch => onFiles(current => current.map(item => item.id === shown.id ? { ...item, ...patch } : item))} />}
     {failure && <Text accessibilityRole="alert" style={[TYPE.caption, { color: themeColors.dangerColor }]}>{failure}</Text>}
@@ -298,23 +301,16 @@ export default function AssistantInput({
     {LocalReader && <LocalReader job={job} />}
   </View>;
 
-  // UIKit mounts both accessory placements. Keep the editable field in the screen so only one can take focus.
   const row = (
-    <View style={accessory ? styles.accessory : styles.row}>
+    <View style={styles.row}>
       {dictation
         ? <IconButton themeColors={themeColors} icon={X} accessibilityLabel={cancelLabel} tooltip={cancelLabel} onPress={cancel}
           style={styles.round} />
         : canAttach && <IconButton icon={expanded ? X : Paperclip} themeColors={themeColors} tooltip={copy('input_methods')}
           accessibilityLabel={copy('input_methods')} accessibilityState={{ expanded }} style={styles.round}
           onPress={() => { Keyboard.dismiss(); setExpanded(!expanded); }} disabled={disabled || !!source} />}
-      {accessory ? <Pressable style={styles.prompt} accessibilityRole="button" accessibilityLabel={copy('prompt')}
-        accessibilityValue={{ text: value || copy('message') }} onPress={() => setEditing(true)} disabled={disabled}>
-        <Text numberOfLines={1} style={[TYPE.body, { color: value ? themeColors.textColor : themeColors.textColor2 }]}>
-          {value || copy('message')}
-        </Text>
-      </Pressable> : <AppTextInput ref={field} value={value} placeholder={copy('message')} accessibilityLabel={copy('prompt')}
-        autoFocus={editing} onFocus={usesAccessory ? () => setEditing(true) : undefined}
-        onBlur={usesAccessory ? () => setEditing(false) : undefined}
+      <AppTextInput ref={field} value={value} placeholder={copy('message')} accessibilityLabel={copy('prompt')}
+        autoFocus={editing} onBlur={() => setEditing(false)}
         numberOfLines={Platform.OS === 'web' || (iosBar && !value) ? 1 : undefined}
         multiline style={[styles.command, { maxHeight: fieldHeight }]} maxLength={dictation ? 10000 : MAX_COMMAND_LENGTH} editable={!disabled && !source}
         onKeyPress={Platform.OS === 'web' ? event => {
@@ -322,23 +318,20 @@ export default function AssistantInput({
           event.preventDefault();
           if (!event.repeat) send();
         } : undefined}
-        onChangeText={dictation ? value => { setSuggestion(null); onTranscript(value); } : onChange} />}
-      {!dictation && <IconButton themeColors={themeColors} icon={Microphone} style={micOnly ? filled : styles.round}
+        onChangeText={dictation ? value => { setSuggestion(null); onTranscript(value); } : onChange} />
+      {!textOnly && !dictation && <IconButton themeColors={themeColors} icon={Microphone} style={micOnly ? filled : styles.round}
         accessibilityLabel={voiceLabel} tooltip={voiceLabel} disabled={disabled || !!source} onPress={dictateText} />}
-      {!micOnly && sendButton(!sendDisabled, send)}
+      {!textOnly && !micOnly && sendButton(!sendDisabled, send)}
     </View>
   );
 
   const voiceStatus = recording && copy(voiceState);
   const voice = recording && <View style={styles.voice}>
-    <Text numberOfLines={2} ellipsizeMode="head" accessibilityLiveRegion={partial ? 'none' : 'polite'}
-      style={[styles.transcript, { color: partial ? themeColors.textColor2 : themeColors.textColor3 }]}>
-      {partial || voiceStatus}
-    </Text>
+    <VoiceTranscript partial={partial} status={voiceStatus} themeColors={themeColors} />
     <View style={styles.row}>
       <IconButton themeColors={themeColors} icon={X} accessibilityLabel={cancelLabel} tooltip={cancelLabel} onPress={cancel}
         style={filled} />
-      {partial && voiceState === 'transcribing'
+      {partial.text && voiceState === 'transcribing'
         ? <Text numberOfLines={1} accessibilityLiveRegion="polite" style={[TYPE.caption, styles.voiceStatus,
           { color: themeColors.textColor2 }]}>{voiceStatus}</Text>
         : <VoiceWaveform level={level} listening={voiceState === 'listening'} themeColors={themeColors} />}
@@ -349,7 +342,7 @@ export default function AssistantInput({
     </View>
   </View>;
 
-  const panel = !accessory && <View style={[styles.panel, !docked && { backgroundColor: themeColors.backgroundColor2,
+  return <View style={[styles.panel, !docked && { backgroundColor: themeColors.backgroundColor2,
     borderWidth: StyleSheet.hairlineWidth, borderColor: themeColors.borderColor }]}>
     {background}
     {voice || row}
@@ -358,11 +351,55 @@ export default function AssistantInput({
         nestedScrollEnabled>{options}</ScrollView>
       : options}
   </View>;
-  if (!usesAccessory) return panel;
-  return <>
-    <NativeTabBarAccessory reserveOnBlur>{accessory && row}</NativeTabBarAccessory>
-    {panel}
-  </>;
+}
+
+// Recognizers resend the whole phrase and can revise the ending. Keep the age of the unchanged prefix.
+function updatePartial(previous, text) {
+  let start = previous.text.length;
+  if (!text.startsWith(previous.text)) {
+    start = 0;
+    for (const character of text) {
+      const earlier = previous.text.slice(start, start + character.length);
+      if (character !== earlier && character.toLowerCase() !== earlier.toLowerCase()) break;
+      start += character.length;
+    }
+  }
+  const now = Date.now();
+  const highlights = previous.highlights.filter(part => part.start < start && now - part.at < VOICE_FADE_MS);
+  if (start < text.length) highlights.push({ start, at: now });
+  return { text, highlights };
+}
+
+function SpokenText({ children, themeColors: { accentTextColor, textColor } }) {
+  const progress = useSharedValue(0);
+  useEffect(() => {
+    progress.value = withTiming(1, { duration: VOICE_FADE_MS });
+  }, [progress]);
+  const style = useAnimatedStyle(() => ({
+    color: interpolateColor(progress.value, [0, 1], [accentTextColor, textColor]),
+  }));
+  return <Animated.Text style={style}>{children}</Animated.Text>;
+}
+
+function VoiceTranscript({ partial: { text, highlights }, status, themeColors }) {
+  const reduceMotion = useReducedMotionPreference();
+  const { fontScale } = useWindowDimensions();
+  const scroll = useRef(null);
+  return <ScrollView ref={scroll} scrollEnabled={false} showsVerticalScrollIndicator={false}
+    style={[styles.transcript, { maxHeight: TYPE.body.lineHeight * 2 * fontScale }]}
+    onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: false })}>
+    <Text accessibilityLiveRegion={text ? 'none' : 'polite'} accessibilityLabel={text || status}
+      style={[styles.spoken, { color: text ? themeColors.textColor : themeColors.textColor3 }]}>
+      {reduceMotion || !highlights.length ? text || status : <>
+        {text.slice(0, highlights[0].start)}
+        {highlights.map(({ start, at }, index) => (
+          <SpokenText key={start + ':' + at} themeColors={themeColors}>
+            {text.slice(start, highlights[index + 1]?.start)}
+          </SpokenText>
+        ))}
+      </>}
+    </Text>
+  </ScrollView>;
 }
 
 const BAR_WIDTH = 4;
@@ -400,13 +437,12 @@ function VoiceWaveform({ level, listening, themeColors }) {
 const styles = StyleSheet.create({
   panel: { flexShrink: 1, borderRadius: RADIUS.surface, padding: SPACE.sm, minHeight: 0 },
   row: { flexDirection: 'row', alignItems: 'flex-end', gap: SPACE.xs, minWidth: 0 },
-  accessory: { flex: 1, flexDirection: 'row', alignItems: 'center', paddingHorizontal: SPACE.xs },
-  prompt: { flex: 1, minWidth: 0, minHeight: 44, justifyContent: 'center', paddingHorizontal: SPACE.xs },
   command: { ...TYPE.body, fontSize: 16, flex: 1, minWidth: 0, minHeight: 44, paddingVertical: 11,
     paddingHorizontal: SPACE.xs, ...(Platform.OS === 'web' && { fieldSizing: 'content', resize: 'none' }) },
   round: { borderRadius: RADIUS.pill },
   voice: { gap: SPACE.xs },
-  transcript: { ...TYPE.body, fontSize: 16, minHeight: 44, paddingVertical: 11, paddingHorizontal: SPACE.sm },
+  transcript: { flexGrow: 0, minHeight: 22, marginVertical: 11, marginHorizontal: SPACE.sm },
+  spoken: { ...TYPE.body, fontSize: 16, includeFontPadding: false },
   wave: { flex: 1, minWidth: 0, height: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end',
     gap: BAR_GAP, overflow: 'hidden', paddingHorizontal: WAVE_INSET },
   waveIdle: { opacity: 0.5 },

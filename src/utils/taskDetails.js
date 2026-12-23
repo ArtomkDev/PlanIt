@@ -12,6 +12,7 @@ const clean = (value, max) => typeof value === "string" ? value.replace(/\0/g, "
 
 export function taskDetails(task) {
   const details = {};
+  if (typeof task?.studyFrom === "string" && /^\d{4}-\d{2}-\d{2}$/.test(task.studyFrom)) details.studyFrom = task.studyFrom;
   if (PRIORITIES.includes(task?.priority)) details.priority = task.priority;
   if (DIFFICULTIES.includes(task?.difficulty)) details.difficulty = task.difficulty;
   for (const key of ["estimatedMinutes", "actualMinutes"]) {
@@ -39,17 +40,29 @@ export function taskDetails(task) {
   return details;
 }
 
-export function savedTaskDetails(draft) {
+export function savedTaskDetails(draft, isPremium = true, original) {
   const details = { ...draft };
   if (typeof draft.tags === "string") details.tags = draft.tags.split(",");
   for (const key of ["estimatedMinutes", "actualMinutes"]) {
     if (typeof draft[key] === "string") details[key] = Number(draft[key]);
   }
-  return taskDetails(details);
+  const saved = taskDetails(details);
+  if (isPremium) return saved;
+  const basic = {};
+  for (const key of ["priority", "estimatedMinutes", "subtasks"]) {
+    if (key in saved) basic[key] = saved[key];
+  }
+  if (saved.reminderMinutes) {
+    const existing = original?.id ? taskDetails(original).reminderMinutes || [] : [];
+    basic.reminderMinutes = saved.reminderMinutes.length <= 1
+      ? saved.reminderMinutes : saved.reminderMinutes.filter(value => existing.includes(value));
+  }
+  return basic;
 }
 
-export function templateDraft(task) {
-  const details = taskDetails(task);
+export function templateDraft(task, isPremium = true) {
+  const details = savedTaskDetails(task, isPremium);
+  delete details.studyFrom;
   delete details.actualMinutes;
   delete details.template;
   if (details.subtasks) details.subtasks = details.subtasks.map(item => ({ ...item, completed: false }));

@@ -5,7 +5,7 @@ import { parseRealSchedule } from './scheduleCore';
 import { formatDurationLabel } from '../utils/scheduleDisplay';
 import { isSyncEntityDirty } from '../utils/scheduleSync';
 import { getTimeFormat } from '../utils/timeFormat';
-import { formatCalendarDate } from '../utils/scheduleTime';
+import { createDateAtTime, formatCalendarDate } from '../utils/scheduleTime';
 
 export const SCHEDULE_WIDGET_NAME = 'ScheduleWidget';
 export const WIDGET_SELECTED_SCHEDULE_ID_KEY = 'widget_selected_schedule_id';
@@ -19,6 +19,7 @@ const SNAPSHOT_FORMAT = 'planit/widget/v1';
 export const WIDGET_CLOUD_CHECK_KEY = 'widget_cloud_check';
 const BOUNDARY_GRACE_MS = 750;
 const NAVIGATION_CACHE_DAYS = 14;
+const WIDGET_DETAIL_LIMIT = 128;
 
 let storageQueue = Promise.resolve();
 
@@ -49,6 +50,14 @@ const getNextLocalMidnight = (now) => {
   return midnight.getTime();
 };
 
+// Android caches a month of single-line previews, including the row text used by TalkBack.
+const detailPreview = (details) => {
+  if (details.length <= WIDGET_DETAIL_LIMIT) return details;
+  const characters = Array.from(details);
+  return characters.length <= WIDGET_DETAIL_LIMIT
+    ? details : characters.slice(0, WIDGET_DETAIL_LIMIT - 1).join('') + '…';
+};
+
 export function buildScheduleWidgetModel({
   schedule,
   presentation,
@@ -70,6 +79,9 @@ export function buildScheduleWidgetModel({
     totalWeeks,
     nextTransitionAt,
   } = parseRealSchedule(schedule, targetDate, normalizedOffset, now, lang);
+  const remaining = normalizedOffset === 0 ? items.filter(item => item.type !== 'lesson' || item.minutesLeft > 0) : items;
+  // Once the day is over, keep the full day available for review.
+  const agenda = remaining.length ? remaining : items;
 
   const headerText = normalizedOffset === 0
     ? t('common.today', lang)
@@ -83,6 +95,43 @@ export function buildScheduleWidgetModel({
 
   const nextTask = normalizedOffset === 0 && schedule
     ? presentation?.study?.find(block => block.end > now) : null;
+  const rows = agenda.map(item => ({
+    type: item.type,
+    lessonIndex: item.lessonIndex,
+    isFree: item.isFree,
+    startTime: item.startTime,
+    endTime: item.endTime,
+    isCurrent: item.isCurrent,
+    color: item.color,
+    title: item.type === 'lesson'
+      ? `${item.slotNumber ? `${item.slotNumber}. ` : ''}${item.subject}`
+      : `${t(item.isFree ? 'schedule.day_schedule.free_time' : 'schedule.day_schedule.break', lang)} · ${formatDurationLabel(item.duration, lang)}`,
+    subtitle: [clock.range(item.startTime, item.endTime, ' - '), item.type === 'lesson' && detailPreview(item.details)]
+      .filter(Boolean).join(' • '),
+  }));
+  if (nextTask) {
+    const isCurrent = nextTask.start <= now;
+    // A future task should not separate the current class, break and next class.
+    const nextClass = rows.findIndex((item, index) => index > 0 && item.type === 'lesson');
+    const position = !isCurrent && rows[0]?.isCurrent ? Math.max(1, nextClass + 1) : 0;
+    rows.splice(position, 0, {
+      type: 'task', title: nextTask.title,
+      subtitle: t('weekly_planner.widget_title', lang) + ' · ' + clock.dateTime(nextTask.start, getLocale(lang)),
+      isCurrent, color: '#27A38C',
+    });
+  }
+  const upcoming = normalizedOffset === 0
+    ? remaining.find(item => item.type === 'lesson' && !item.isCurrent) : null;
+  const startsAt = upcoming && createDateAtTime(targetDate, upcoming.startTime)?.getTime();
+  const smallPreview = upcoming && startsAt > now.getTime() ? {
+    type: 'lesson',
+    lessonIndex: upcoming.lessonIndex,
+    color: upcoming.color,
+    title: upcoming.subject,
+    subtitle: clock.range(upcoming.startTime, upcoming.endTime, '–'),
+    startsAt,
+    startsIn: t('widget.starts_in', lang),
+  } : undefined;
   const refreshCandidates = schedule
     ? [nextTransitionAt, getNextLocalMidnight(now), nextTask?.start, nextTask?.end].filter(
       (timestamp) => Number.isFinite(timestamp) && timestamp > now.getTime(),
@@ -97,20 +146,8 @@ export function buildScheduleWidgetModel({
     hasSchedule: Boolean(schedule),
     scheduleId: schedule?.id || null,
     widgetStyle: presentation?.style,
-    items: [
-      ...(nextTask ? [{
-        type: 'task', title: nextTask.title,
-        subtitle: t('weekly_planner.widget_title', lang) + ' · ' + clock.dateTime(nextTask.start, getLocale(lang)),
-        isCurrent: nextTask.start <= now, color: '#27A38C',
-      }] : []),
-      ...items.map((item) => ({
-        ...item,
-        title: item.type === 'lesson'
-          ? `${item.slotNumber ? `${item.slotNumber}. ` : ''}${item.subject}`
-          : `${t(item.isFree ? 'schedule.day_schedule.free_time' : 'schedule.day_schedule.break', lang)} · ${formatDurationLabel(item.duration, lang)}`,
-        subtitle: [clock.range(item.startTime, item.endTime, ' - '), item.type === 'lesson' && item.details].filter(Boolean).join(' • '),
-      })),
-    ],
+    smallPreview,
+    items: rows,
     labels: {
       assistant: presentation?.assistant,
       chooseSchedule: t('widget.choose_schedule', lang),

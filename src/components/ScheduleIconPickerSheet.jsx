@@ -13,7 +13,7 @@ import BottomSheet, { SheetScrollView } from "./ui/BottomSheet";
 import AppIconPickerGrid from "./ui/AppIconPickerGrid";
 import CloseButton from "./ui/CloseButton";
 import { getSafeBottomPadding, getSheetUsableHeight } from "../config/layoutMetrics";
-import { IOS_SHEET_HEADER, SURFACE } from "../config/uiTokens";
+import { SHEET_HEADER, SURFACE } from "../config/uiTokens";
 import { useBottomSheetPresentation } from "../context/BottomSheetPresentationContext";
 import { triggerHaptic } from "../utils/haptics";
 import { t } from "../utils/i18n";
@@ -67,7 +67,6 @@ export default function ScheduleIconPickerSheet({
         themeColors={themeColors}
         accessibilityLabel={t("common.close", lang)}
         onPress={handleClose}
-        style={styles.closeButton}
       />
     </View>
   );
@@ -125,23 +124,19 @@ const styles = StyleSheet.create({
   header: {
     paddingHorizontal: 16,
     paddingBottom: 14,
-    ...(Platform.OS === "ios" ? IOS_SHEET_HEADER.row : { flexDirection: "row" }),
-    alignItems: "center",
+    ...SHEET_HEADER.row,
   },
   headerCopy: {
     flex: 1,
     minWidth: 0,
   },
   title: {
-    ...(Platform.OS === "ios" ? IOS_SHEET_HEADER.title : { fontSize: 22, fontWeight: "800" }),
+    ...(Platform.OS === "ios" ? SHEET_HEADER.iosTitle : SHEET_HEADER.title),
   },
   subtitle: {
     marginTop: 3,
     fontSize: 13,
     lineHeight: 18,
-  },
-  closeButton: {
-    marginLeft: Platform.OS === "ios" ? 0 : 12,
   },
   list: {
     flex: 1,

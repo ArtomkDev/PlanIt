@@ -1,6 +1,8 @@
 import React, { useState } from "react";
 import { View, Text, StyleSheet } from "react-native";
 import { getClassPicture } from "../../../../../config/classPictures";
+import { cleanPattern, DEFAULT_PATTERN } from "../../../../../config/classPatterns";
+import PatternEditor from "../ui/PatternEditor";
 import PictureGrid from "../ui/PictureGrid";
 import ColorGrid from "../ui/ColorGrid";
 import GradientGrid from "../ui/GradientGrid";
@@ -17,26 +19,32 @@ export default function LessonEditorSubjectColorScreen({
   onOpenColorPicker,
   onEditGradient,
   onAddGradient,
+  onToggleSavedPattern,
 }) {
   const { lang } = useScheduleData();
 
+  const savedPattern = cleanPattern(currentSubject?.pattern);
+  const [pattern, setPattern] = useState(savedPattern || DEFAULT_PATTERN);
   const savedPicture = getClassPicture(currentSubject?.picture, true);
   const [activeTab, setActiveTab] = useState(
-    savedPicture ? "picture" : currentSubject?.typeColor === "gradient" ? "gradient" : "color"
+    savedPattern ? "pattern" : savedPicture ? "picture" : currentSubject?.typeColor === "gradient" ? "gradient" : "color"
   );
 
+  const selectBackground = patch => onSelect(currentSubject?.pattern ? { ...patch, pattern: null } : patch);
+
   const handleSelectColor = (colorKey) => {
-    onSelect({ color: colorKey, typeColor: "color", ...(currentSubject?.picture && { picture: null }) });
+    selectBackground({ color: colorKey, typeColor: "color", ...(currentSubject?.picture && { picture: null }) });
   };
 
   const handleSelectGradient = (gradientId) => {
-    onSelect({ colorGradient: gradientId, typeColor: "gradient", ...(currentSubject?.picture && { picture: null }) });
+    selectBackground({ colorGradient: gradientId, typeColor: "gradient", ...(currentSubject?.picture && { picture: null }) });
   };
 
   const tabs = [
     { id: "color", label: t('schedule.lesson_editor.color_tab', lang) },
     { id: "gradient", label: t('schedule.lesson_editor.gradient_tab', lang) },
     { id: "picture", label: t('schedule.lesson_editor.picture_tab', lang) },
+    { id: "pattern", label: t('schedule.lesson_editor.pattern_tab', lang) },
   ];
 
   return (
@@ -54,13 +62,16 @@ export default function LessonEditorSubjectColorScreen({
       </View>
 
       <View style={styles.content}>
-        {activeTab === "picture" ? (
-          <PictureGrid {...{ split, themeColors, currentSubject, onSelect }} />
+        {activeTab === "pattern" ? (
+          <PatternEditor {...{ pattern, setPattern, themeColors, onOpenColorPicker, onToggleSavedPattern }}
+            title={currentSubject?.name} onApply={() => onSelect({ pattern, picture: null })} />
+        ) : activeTab === "picture" ? (
+          <PictureGrid {...{ split, themeColors, currentSubject }} onSelect={selectBackground} />
         ) : activeTab === "color" ? (
           <ColorGrid
             themeColors={themeColors}
             color={currentSubject?.color}
-            isColorSelected={!savedPicture && currentSubject?.typeColor !== "gradient"}
+            isColorSelected={!savedPicture && !savedPattern && currentSubject?.typeColor !== "gradient"}
             onSelect={handleSelectColor}
             onOpenColorPicker={(color) => onOpenColorPicker(color, handleSelectColor)}
           />
@@ -68,7 +79,7 @@ export default function LessonEditorSubjectColorScreen({
           <GradientGrid
             themeColors={themeColors}
             gradients={gradients}
-            selected={!savedPicture && currentSubject?.typeColor === "gradient" ? currentSubject?.colorGradient : null}
+            selected={!savedPicture && !savedPattern && currentSubject?.typeColor === "gradient" ? currentSubject?.colorGradient : null}
             onSelect={handleSelectGradient} 
             onEdit={onEditGradient}
             onAddGradient={onAddGradient}

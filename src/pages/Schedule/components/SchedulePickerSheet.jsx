@@ -8,7 +8,7 @@ import {
   View,
   useWindowDimensions,
 } from "react-native";
-import { Check, DownloadSimple, GearSix, Plus, PlusCircle, SlidersHorizontal } from "phosphor-react-native";
+import { Check, DownloadSimple, GearSix, Plus, PlusCircle, Scan, SlidersHorizontal } from "phosphor-react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import BottomSheet, { SheetScrollView } from "../../../components/ui/BottomSheet";
@@ -18,8 +18,9 @@ import MenuItem from "../../../components/ui/MenuItem";
 import ScheduleIcon from "../../../components/ScheduleIcon";
 import LiveScheduleBadge from "../../../components/schedule/LiveScheduleBadge";
 import { getFittedSheetSnapPoints, getSafeBottomPadding, SHEET_HANDLE_HEIGHT } from "../../../config/layoutMetrics";
+import { showScheduleRecognition } from "../../../config/scheduleRecognition";
 import themes, { getTextOnAccent } from "../../../config/themes";
-import { IOS_SHEET_HEADER, RADIUS, SURFACE } from "../../../config/uiTokens";
+import { SHEET_HEADER, RADIUS, SURFACE } from "../../../config/uiTokens";
 import { useBottomSheetPresentation } from "../../../context/BottomSheetPresentationContext";
 import { useScheduleActions, useScheduleData } from "../../../context/ScheduleProvider";
 import { triggerHaptic } from "../../../utils/haptics";
@@ -113,10 +114,10 @@ export default function SchedulePickerSheet({
     onEditSchedule?.(scheduleId);
   };
 
-  const handleImportSchedule = () => {
+  const handleImportSchedule = (source) => {
     triggerHaptic("open");
     onClose();
-    onImportSchedule();
+    onImportSchedule(source);
   };
 
   const handleManageSchedules = () => {
@@ -124,7 +125,14 @@ export default function SchedulePickerSheet({
     onManageSchedules();
   };
 
-  const actionCount = (onAddSchedule ? 1 : 0) + (onImportSchedule ? 1 : 0);
+  const importActions = [];
+  if (onImportSchedule) {
+    if (showScheduleRecognition) {
+      importActions.push({ source: "recognition", label: t("recognition.add_schedule", lang), Icon: Scan });
+    }
+    importActions.push({ source: "code", label: t("share.import_new", lang), Icon: DownloadSimple });
+  }
+  const actionCount = (onAddSchedule ? 1 : 0) + importActions.length;
   const scrollBottomPadding = getSafeBottomPadding(insets.bottom, 20, 16);
   const phoneContentHeight = SHEET_HANDLE_HEIGHT
     + 86
@@ -159,7 +167,6 @@ export default function SchedulePickerSheet({
         themeColors={themeColors}
         accessibilityLabel={t("common.close", lang)}
         onPress={handleClose}
-        style={styles.closeButton}
       />
     </View>
   );
@@ -312,14 +319,15 @@ export default function SchedulePickerSheet({
                     renderIcon={({ color, size }) => <Plus size={size} color={color} weight="bold" />}
                   />
                 )}
-                {!!onImportSchedule && (
+                {importActions.map(({ source, label, Icon }) => (
                   <MenuItem
-                    label={t("share.import_new", lang)}
+                    key={source}
+                    label={label}
                     themeColors={themeColors}
-                    onPress={handleImportSchedule}
-                    renderIcon={({ color, size }) => <DownloadSimple size={size} color={color} />}
+                    onPress={() => handleImportSchedule(source)}
+                    renderIcon={({ color, size }) => <Icon size={size} color={color} />}
                   />
-                )}
+                ))}
                 {!!onManageSchedules && (
                   <MenuItem
                     label={t("schedule.header.manage_schedules", lang)}
@@ -359,11 +367,12 @@ export default function SchedulePickerSheet({
               </TouchableOpacity>
             )}
 
-            {!popover && !!onImportSchedule && (
+            {!popover && importActions.map(({ source, label, Icon }) => (
               <TouchableOpacity
+                key={source}
                 accessibilityRole="button"
-                accessibilityLabel={t("share.import_new", lang)}
-                onPress={handleImportSchedule}
+                accessibilityLabel={label}
+                onPress={() => handleImportSchedule(source)}
                 activeOpacity={0.75}
                 style={[
                   styles.importRow,
@@ -379,13 +388,13 @@ export default function SchedulePickerSheet({
                     { backgroundColor: scheduleColorWithAlpha(themeColors.accentColor, 0.16) },
                   ]}
                 >
-                  <DownloadSimple size={22} color={themeColors.accentTextColor} weight="bold" />
+                  <Icon size={22} color={themeColors.accentTextColor} weight="bold" />
                 </View>
                 <Text style={[styles.importText, { color: themeColors.textColor }]}>
-                  {t("share.import_new", lang)}
+                  {label}
                 </Text>
               </TouchableOpacity>
-            )}
+            ))}
           </SheetScrollView>
     </BottomSheet>
   );
@@ -406,8 +415,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
   },
   header: {
-    ...(Platform.OS === "ios" ? IOS_SHEET_HEADER.row : { flexDirection: "row" }),
-    alignItems: "center",
+    ...SHEET_HEADER.row,
     marginBottom: 16,
   },
   headerCopy: {
@@ -415,15 +423,12 @@ const styles = StyleSheet.create({
     paddingLeft: 2,
   },
   title: {
-    ...(Platform.OS === "ios" ? IOS_SHEET_HEADER.title : { fontSize: 22, fontWeight: "800" }),
+    ...(Platform.OS === "ios" ? SHEET_HEADER.iosTitle : SHEET_HEADER.title),
     letterSpacing: 0,
   },
   subtitle: {
     fontSize: 13,
     marginTop: 3,
-  },
-  closeButton: {
-    marginLeft: Platform.OS === "ios" ? 0 : 12,
   },
   list: {
     flex: 1,

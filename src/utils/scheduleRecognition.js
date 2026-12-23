@@ -9,6 +9,8 @@ import { getLessonRange, rangesOverlap } from './lessonRecurrence';
 import { sanitizeImportedSchedule } from './scheduleValidation';
 
 export const recognitionGroups = draft => [...new Set(draft.lessons.map(item => item.group).filter(Boolean))];
+export const hasValidRecognitionWeeks = (row, repeat) => row.weeks.length > 0
+  && row.weeks.every(week => Number.isInteger(week) && week >= 1 && week <= repeat);
 const inGroup = (row, group) => !row.group || row.group === group;
 
 function inferSlotStarts(lessons) {
@@ -74,15 +76,41 @@ export function recognitionSuggestion(current, rows) {
   return Object.keys(patch).length ? patch : null;
 }
 
-export const lacksEnd = item => !item.slot && !item.end && parseTimeToMinutes(item.start) !== null;
+const lacksEnd = item => !item.slot && !item.end && parseTimeToMinutes(item.start) !== null;
+const validDuration = minutes => Number.isInteger(minutes) && minutes >= 1 && minutes <= 600;
+
+export function recognitionDurationIssue(draft, minutes) {
+  if (!validDuration(minutes)) return 'duration_limit';
+  const rows = draft.lessons.filter(row => inGroup(row, draft.group));
+  const timing = row => row.slot ? draft.slots[row.slot - 1] : row;
+  for (const [index, slot] of draft.slots.entries()) {
+    if (!lacksEnd(slot)) continue;
+    const start = parseTimeToMinutes(slot.start);
+    const next = parseTimeToMinutes(draft.slots[index + 1]?.start);
+    if (next !== null && next <= start) return 'slot_order';
+    if (start + minutes >= 1440) return 'duration_midnight';
+    if (next !== null && start + minutes > next) return 'duration_invalid';
+  }
+  for (const row of rows) {
+    const item = timing(row);
+    if (!item || !lacksEnd(item)) continue;
+    const start = parseTimeToMinutes(item.start);
+    const end = start + minutes;
+    if (end >= 1440) return 'duration_midnight';
+    if (!row.day) continue;
+    for (const other of rows) {
+      if (other.day !== row.day || !row.weeks.some(week => other.weeks.includes(week))) continue;
+      const next = parseTimeToMinutes(timing(other)?.start);
+      if (next !== null && next > start && next < end) return 'duration_invalid';
+    }
+  }
+}
 
 export function completeRecognitionTimes(draft, minutes) {
-  if (!Number.isInteger(minutes) || minutes < 1 || minutes > 600) return null;
+  if (recognitionDurationIssue(draft, minutes)) return null;
   const fill = item => lacksEnd(item) ? { ...item, end: addMinutes(item.start, minutes) } : item;
   const slots = draft.slots.map(fill);
   const lessons = draft.lessons.map(row => inGroup(row, draft.group) ? fill(row) : row);
-  if (slots.some((slot, i) => slot !== draft.slots[i] && (slot.end <= slot.start || slot.end > slots[i + 1]?.start))
-    || lessons.some((row, i) => row !== draft.lessons[i] && row.end <= row.start)) return null;
   return { ...draft, slots, lessons };
 }
 
@@ -92,52 +120,74 @@ export function mondayForCycleWeek(week, today = new Date()) {
   return formatLocalDateKey(monday);
 }
 
-const validRange = range => range && range.startMinutes !== null && range.endMinutes !== null
-  && range.end > range.start && range.endMinutes - range.startMinutes <= 600;
+function timeIssue(item) {
+  if (!item.start) return item.end ? 'missing_start' : 'missing_time';
+  const start = parseTimeToMinutes(item.start);
+  if (start === null) return 'start_format';
+  if (!item.end) return 'missing_ends';
+  const end = parseTimeToMinutes(item.end);
+  if (end === null) return 'end_format';
+  if (end <= start) return 'time_order';
+  if (!validDuration(end - start)) return 'duration_limit';
+}
 
 export function inspectRecognition(draft) {
   const repeat = Number(draft.repeat);
   const issues = new Map();
   const groups = recognitionGroups(draft);
   if (groups.length && !groups.includes(draft.group)) issues.set('group', 'choose_group');
-  if (!Number.isInteger(repeat) || repeat < 1 || repeat > MAX_SCHEDULE_WEEKS || draft.confirmCycle
-    || (repeat > 1 && parseScheduleCycleStart(draft.starting_week)?.getDay() !== 1)) issues.set('cycle', 'choose_cycle');
+  if (!Number.isInteger(repeat) || repeat < 1 || repeat > MAX_SCHEDULE_WEEKS || draft.confirmCycle) {
+    issues.set('repeat', 'check_repeat');
+  }
+  if (repeat > 1 && parseScheduleCycleStart(draft.starting_week)?.getDay() !== 1) {
+    issues.set('cycle', 'choose_cycle_start');
+  }
   if (!draft.name.trim()) issues.set('name', 'missing_name');
 
-  const slots = draft.slots.map(getLessonRange);
+  const slots = draft.slots.map((item, index) => {
+    const problem = timeIssue(item);
+    if (!problem) return getLessonRange(item);
+    issues.set('slot' + index, problem);
+    return null;
+  });
   slots.forEach((slot, index) => {
     const prev = slots[index - 1];
-    if (!validRange(slot) || (prev && (slot.startMinutes < prev.endMinutes || slot.startMinutes - prev.endMinutes > 600))) {
-      issues.set('slot' + index, 'slot_time');
-    }
+    if (!slot || !prev) return;
+    const gap = slot.startMinutes - prev.endMinutes;
+    if (gap < 0) issues.set('slot' + index, 'slot_overlap');
+    else if (gap > 600) issues.set('slot' + index, 'break_limit');
   });
   const rows = draft.lessons.filter(row => inGroup(row, draft.group));
   if (!rows.length) issues.set('empty', 'empty');
   const days = new Map();
   const entries = [];
   for (const row of rows) {
-    const range = row.slot ? slots[row.slot - 1] : getLessonRange(row);
     if (!row.subject?.trim()) issues.set(row.key, 'missing_subject');
     else if (!Number.isInteger(row.day) || row.day < 1 || row.day > 7) issues.set(row.key, 'missing_day');
-    else if (!row.weeks.length || row.weeks.some(week => !Number.isInteger(week) || week < 1 || week > repeat)) {
-      issues.set(row.key, 'missing_weeks');
-    }
+    else if (!hasValidRecognitionWeeks(row, repeat)) issues.set(row.key, 'missing_weeks');
     if (issues.has(row.key)) continue;
     if (row.link && !isClassLink(row.link)) issues.set(row.key, 'invalid_link');
     else if (row.uncertain) issues.set(row.key, 'uncertain');
-    if (!validRange(range)) {
-      // The timing editor fixes a shared slot once, for every class using it.
-      if (!row.slot || !issues.has('slot' + (row.slot - 1))) issues.set(row.key, lacksEnd(row) ? 'missing_ends' : 'missing_time');
+    const problem = row.slot ? null : timeIssue(row);
+    if (problem) {
+      issues.set(row.key, problem);
+      continue;
+    }
+    const range = row.slot ? slots[row.slot - 1] : getLessonRange(row);
+    if (!range) {
+      if (!issues.has('slot' + (row.slot - 1))) issues.set(row.key, 'missing_time');
       continue;
     }
     if (row.slot && ((row.start && row.start !== range.start) || (row.end && row.end !== range.end))) {
-      issues.set(row.key, 'incomplete');
+      issues.set(row.key, 'slot_conflict');
       continue;
     }
     for (const week of row.weeks) {
       const key = row.day + '-' + week;
       const day = days.get(key) || [];
       for (const other of day) {
+        // Overlapping slots are fixed once in the timing editor.
+        if (row.slot && other.row.slot && row.slot !== other.row.slot) continue;
         if (rangesOverlap(range, other.range)) {
           issues.set(other.row.key, 'overlap');
           issues.set(row.key, 'overlap');

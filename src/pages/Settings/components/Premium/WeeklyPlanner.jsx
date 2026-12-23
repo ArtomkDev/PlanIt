@@ -17,6 +17,7 @@ import useNotificationAccess from '../../../../hooks/useNotificationAccess';
 import useTaskActions from '../../../../hooks/useTaskActions';
 import SettingsScreenLayout from '../../../../layouts/SettingsScreenLayout';
 import { loadWeeklyPlan, normalizeWeeklyPlan, saveWeeklyPlan } from '../../../../services/weeklyPlanStorage';
+import { focusHistory } from '../../../../utils/focusTimer';
 import { getLocale, t } from '../../../../utils/i18n';
 import { hasScheduleDataChanged } from '../../../../utils/scheduleDataFingerprint';
 import { formatDurationLabel, getScheduleDisplayName } from '../../../../utils/scheduleDisplay';
@@ -26,7 +27,9 @@ import { formatOccurrenceDayLabel } from '../../../../utils/taskLessonLinking';
 import { weeklyPlanCalendar } from '../../../../utils/weeklyPlanCalendar';
 import { DailyHours, StudyDays, TimeRow, WeekSelector } from './PlannerAvailability';
 import {
-  buildWeeklyPlan, estimatedWorkMinutes, getPlanBlocksWithStatus, getPlannerTasks, getPlanProgress, getUnplannedTasks,
+  DEFAULT_STUDY_HOURS, MAX_PLAN_MINUTES, buildWeeklyPlan, deadlineForecast, longerStudyDay, estimatedWorkMinutes, workMinutes,
+  planChanges, rememberPlan, restorePlan, restorePlanOptions, reviseRemaining,
+  getPlanBlocksWithStatus, getPlannerTasks, getPlanProgress, getUnplannedTasks,
   getReservedPlanBlocks, movePlanBlock, plannerDates,
 } from '../../../../utils/weeklyPlanner';
 
@@ -64,7 +67,7 @@ function UnplannedTasks({ items, entries, lang, themeColors }) {
   </SettingsGroup>;
 }
 
-function PlanDays({ blocks, entries, schedules, lang, themeColors, dailyLimit, onComplete, onEdit }) {
+function PlanDays({ blocks, entries, schedules, lang, themeColors, options, onComplete, onEdit }) {
   const clock = useTimeFormat();
   const [, refreshClock] = useState(Date.now);
   const now = Date.now();
@@ -83,14 +86,14 @@ function PlanDays({ blocks, entries, schedules, lang, themeColors, dailyLimit, o
   }, [nextEnd]);
 
   const days = new Map();
-  for (const block of getPlanBlocksWithStatus(schedules, blocks, entries, now)) {
+  for (const block of getPlanBlocksWithStatus(schedules, blocks, entries, now, options)) {
     const key = formatLocalDateKey(block.start);
     if (!days.has(key)) days.set(key, []);
     days.get(key).push(block);
   }
   return Array.from(days, ([date, items]) => (
     <SettingsGroup key={date} title={formatOccurrenceDayLabel(date, lang)} themeColors={themeColors}>
-      {items.reduce((sum, block) => sum + (block.end - block.start) / 60000, 0) >= dailyLimit &&
+      {items.reduce((sum, block) => sum + (block.end - block.start) / 60000, 0) >= options?.dailyLimit &&
         <SettingsRow themeColors={themeColors} label={t('weekly_planner.overloaded', lang)} danger />}
       {items.map(({ key, start, end, status, pinned }) => {
         const entry = entries.get(key);
@@ -110,24 +113,133 @@ function PlanDays({ blocks, entries, schedules, lang, themeColors, dailyLimit, o
             accessibilityLabel={t('weekly_planner.complete_named', lang, { task: title })}
             onPress={() => onComplete({ scheduleId: schedule.id, task })} />
           </View>}
-          desc={desc} danger={status === 'class_conflict' || status === 'deadline_conflict'}
+          desc={desc} danger={['class_conflict', 'deadline_conflict', 'too_early', 'busy'].includes(status)}
           iconColor={status === 'ended' ? themeColors.textColor2 : undefined} />;
       })}
     </SettingsGroup>
   ));
 }
 
-function PlanEditor({ userId, schedules, scheduleIds, saved, entries, lang, themeColors, isPremium, onSaved, onCancel, refreshAccess }) {
+function Forecast({ tasks, blocks, schedules, entries, lang, themeColors, options }) {
+  const clock = useTimeFormat();
+  const now = Date.now();
+  const status = getPlanBlocksWithStatus(schedules, blocks, entries, now, options);
+  const last = formatLocalDateKey(plannerDates(options.weekStart)[6]);
+  const forecast = deadlineForecast(tasks.filter(item => !item.task.studyFrom || item.task.studyFrom <= last), status, now);
+  const duration = minutes => formatDurationLabel(minutes, lang);
+  if (!forecast.length) return null;
+  return <SettingsGroup title={t('weekly_planner.forecast', lang)} themeColors={themeColors}>
+    {forecast.map(({ key, allocated, remaining, missing }) => {
+      const entry = entries.get(key);
+      return <SettingsRow key={key} themeColors={themeColors} label={entry.task.text || t('tasks.empty_text', lang)}
+        desc={taskDetails(entry, lang, clock)} valuePosition="below" wrapRightContent
+        value={t(missing ? 'weekly_planner.shortfall' : 'weekly_planner.fits', lang, {
+          time: duration(allocated), total: duration(remaining), missing: duration(missing),
+        })} />;
+    })}
+  </SettingsGroup>;
+}
+
+function Changes({ before, after, schedules, entries, lang, themeColors }) {
+  const clock = useTimeFormat();
+  if (!before.length) return null;
+  const changes = planChanges(before, after).filter(item => entries.has(item.key));
+  if (!changes.length) return null;
+  const stamp = block => block ? formatOccurrenceDayLabel(formatLocalDateKey(block.start), lang) + ' '
+    + clock.range(dateToTimeString(new Date(block.start)), dateToTimeString(new Date(block.end))) : '—';
+  const status = getPlanBlocksWithStatus(schedules, before.filter(block => entries.has(block.key)), entries);
+  return <SettingsGroup themeColors={themeColors} title={t('weekly_planner.changes', lang)}>
+    {changes.map((item, index) => {
+      const reason = status.find(block => block.key === item.key && block.start === item.before?.start)?.status;
+      return <SettingsRow key={index} themeColors={themeColors} label={entries.get(item.key).task.text}
+        desc={t('weekly_planner.' + (reason ? 'block_' + reason : 'redistributed'), lang)}
+        valuePosition="below" value={stamp(item.before) + ' → ' + stamp(item.after)} />;
+    })}
+  </SettingsGroup>;
+}
+
+function PlanReview({ saved, schedules, entries, blocks, themeColors, lang, onChange, onEdit }) {
+  const [expanded, setExpanded] = useState(false);
+  const common = { lang, themeColors, entries, schedules };
+  const [, refresh] = useState(Date.now);
+  useEffect(() => {
+    const timer = setInterval(() => refresh(Date.now()), 60000);
+    return () => clearInterval(timer);
+  }, []);
+  const previous = saved.previous;
+  const items = [...entries.values()].filter(entry => saved.durations?.[entry.key] != null)
+    .map(entry => ({ ...entry, minutes: workMinutes(saved, entry) }));
+  const clock = useTimeFormat();
+  const now = Date.now();
+  const status = getPlanBlocksWithStatus(schedules, blocks, entries, now, saved.options);
+  const next = blocks.find((block, index) => !status[index].status && block.end > now);
+  const restore = () => restorePlan(schedules, saved, entries);
+  const canUndo = expanded && previous && !!restore();
+  const copy = key => t('weekly_planner.' + key, lang);
+  return <>
+    <SettingsGroup themeColors={themeColors}>
+      {next && <SettingsRow themeColors={themeColors} label={copy(next.start <= now ? 'now' : 'next_block')}
+        desc={entries.get(next.key).task.text} value={[formatOccurrenceDayLabel(formatLocalDateKey(next.start), lang),
+          clock.time(dateToTimeString(new Date(next.start)))].join(" ")}
+        onPress={() => onEdit(next)} />}
+      <SettingsRow themeColors={themeColors} label={copy('review')} accessibilityState={{ expanded }}
+        desc={saved.options.auto ? undefined : copy('auto_hint')} onPress={() => setExpanded(!expanded)} />
+    </SettingsGroup>
+    {expanded && <>
+      <Forecast {...common} options={saved.options} tasks={items} blocks={blocks} />
+      {previous && <>
+        <Changes {...common} before={previous.blocks} after={blocks} />
+        <SettingsGroup themeColors={themeColors}>
+          <SettingsRow themeColors={themeColors} label={copy('undo')} desc={copy(canUndo ? 'undo_hint' : 'undo_invalid')}
+            disabled={!canUndo} onPress={() => {
+              const restored = restore();
+              if (restored) onChange(restored);
+            }} />
+        </SettingsGroup>
+      </>}
+    </>}
+  </>;
+}
+
+function Remaining({ saved, schedules, entry, lang, themeColors, onChange }) {
+  const { global } = useScheduleData();
+  const { key, task, schedule } = entry;
+  const session = focusHistory(global?.focus).find(item => item.scheduleId === schedule.id && item.taskId === task.id);
+  const [edit, setEdit] = useState(null);
+  if (!session || session.id === saved.confirmed?.[key]?.id || saved.durations?.[key] == null) return null;
+  const minutes = edit?.id === session.id ? edit.minutes : null;
+  const elapsed = Math.round(session.duration / 60000);
+  const done = saved.blocks.reduce((sum, block) => block.key === key && block.done
+    ? sum + (block.end - block.start) / 60000 : sum, 0);
+  const value = minutes ?? Math.max(0, workMinutes(saved, entry) - done - elapsed);
+  const update = () => reviseRemaining(schedules, saved, key, value, session.id);
+  return <SettingsGroup themeColors={themeColors} title={t('weekly_planner.focused', lang, {
+    time: formatDurationLabel(elapsed, lang),
+  })}>
+    <DurationRow label={t('weekly_planner.remaining', lang)} minutes={value} lang={lang} themeColors={themeColors}
+      min={0} max={MAX_PLAN_MINUTES - done} step={5} onChange={next =>
+        setEdit({ id: session.id, minutes: Math.max(0, Math.min(MAX_PLAN_MINUTES - done, next)) })} />
+    <SettingsRow themeColors={themeColors} label={t('weekly_planner.confirm_time', lang)}
+      desc={t('weekly_planner.rounded', lang)} disabled={!update()} onPress={() => {
+        const result = update();
+        if (result) onChange(result);
+      }} />
+  </SettingsGroup>;
+}
+
+function PlanEditor({ examButton, canPlan, userId, schedules, scheduleIds, saved, entries, lang, themeColors, isPremium, onSaved, onCancel, refreshAccess }) {
   const [error, setError] = useState(null);
   const [preview, setPreview] = useState(null);
   const [saving, setSaving] = useState(false);
   const [options, setOptions] = useState(() => ({
-    start: '09:00', end: '20:00', daysOff: [], dailyLimit: 120, breakMinutes: 10,
+    ...DEFAULT_STUDY_HOURS,
     ...saved.options,
     weekStart: saved.options?.weekStart >= formatLocalDateKey() ? saved.options.weekStart : formatLocalDateKey(),
+    catchUp: isPremium && !!saved.options?.catchUp,
     auto: isPremium && (saved.options?.auto ?? true),
   }));
-  const [durations, setDurations] = useState(saved.durations ?? {});
+  const [durations, setDurations] = useState(() => Object.fromEntries(Object.entries(saved.durations ?? {}).filter(([key]) => !saved.fromTask?.[key])));
+  const [confirmed, setConfirmed] = useState(saved.confirmed ?? {});
   const [includeAll, setIncludeAll] = useState(false);
   const clock = useTimeFormat();
   const copy = key => t(`weekly_planner.${key}`, lang);
@@ -141,14 +253,19 @@ function PlanEditor({ userId, schedules, scheduleIds, saved, entries, lang, them
   const focused = hasFilter && !includeAll;
   const selected = Array.from(entries.values()).filter(entry => !focused || scheduleIds.includes(entry.schedule.id))
     .map(entry => ({ ...entry, minutes: durations[entry.key] ?? estimatedWorkMinutes(entry.task) }));
-  const plan = () => {
+  const allowed = settings => isPremium ? settings : { ...settings, auto: false, catchUp: false };
+  const plan = (input = options) => {
+    const settings = allowed(input);
     const now = Date.now();
-    const dates = new Set(plannerDates(options.weekStart).map(formatLocalDateKey));
     const included = new Set(selected.filter(entry => entry.minutes > 0).map(entry => entry.key));
-    const blocks = saved.blocks.filter(block => (block.pinned || block.done || included.has(block.key))
+    const blocks = saved.blocks.filter(block => block.pinned || block.done || included.has(block.key));
+    const reserved = getReservedPlanBlocks(schedules, blocks, entries, settings, now);
+    const result = buildWeeklyPlan(schedules, selected, settings, now, reserved);
+    const dates = new Set(plannerDates(settings.weekStart).map(formatLocalDateKey));
+    const hasWork = result.blocks.some(block => !block.done && block.end > now && included.has(block.key)
       && dates.has(formatLocalDateKey(block.start)));
-    const reserved = getReservedPlanBlocks(schedules, blocks, entries, options, now);
-    return buildWeeklyPlan(schedules, selected, options, now, reserved);
+    const offer = isPremium && longerStudyDay(schedules, selected, settings, now, reserved, result);
+    return { ...result, offer, hasWork };
   };
   const closePreview = () => {
     setPreview(null);
@@ -156,6 +273,7 @@ function PlanEditor({ userId, schedules, scheduleIds, saved, entries, lang, them
   };
 
   async function save() {
+    if (!canPlan || saving || !preview?.hasWork) return;
     const fresh = plan();
     if (JSON.stringify(fresh) !== JSON.stringify(preview)) {
       setPreview(fresh);
@@ -164,13 +282,16 @@ function PlanEditor({ userId, schedules, scheduleIds, saved, entries, lang, them
     }
     setSaving(true);
     try {
-      onSaved(await saveWeeklyPlan(userId, preview.blocks, isPremium, {
-        options: { ...options, auto: isPremium && options.auto },
+      const next = await saveWeeklyPlan(userId, preview.blocks, isPremium, {
+        options: allowed(options),
         copies: saved.copies,
-        usedFreePlan: saved.usedFreePlan,
+        usedFreePlan: saved.usedFreePlan, freePlanId: saved.freePlanId, freePlanResetAt: saved.freePlanResetAt,
+        confirmed,
+        fromTask: Object.fromEntries(selected.filter(({ key }) => durations[key] == null).map(({ key }) => [key, true])),
         durations: Object.fromEntries(selected.map(({ key, minutes }) => [key, minutes])),
         scheduleIds: focused ? scheduleIds : null,
-      }));
+      });
+      onSaved(isPremium ? rememberPlan(saved, next) : next);
     } catch (error) {
       if (error.message === 'plan_used' || error.message === 'plan_unavailable') {
         setError(error.message);
@@ -185,11 +306,24 @@ function PlanEditor({ userId, schedules, scheduleIds, saved, entries, lang, them
     const blocks = preview.blocks.filter(block => entries.has(block.key));
     const unplanned = preview.unplanned.filter(item => entries.has(item.key));
     return <SettingsScreenLayout contentContainerStyle={styles.content} key="preview" title={copy('title')}>
-      {blocks.length > 0 && <PlanDays {...controls} blocks={blocks} entries={entries} schedules={schedules} dailyLimit={options.dailyLimit} />}
+      {isPremium && <>
+        <Forecast {...controls} {...{ blocks, schedules, entries, options }}
+          tasks={selected.map(item => ({ ...item, minutes: confirmed[item.key]?.minutes ?? item.minutes }))} />
+        <Changes {...controls} before={saved.blocks} after={blocks} entries={entries} schedules={schedules} />
+        {preview.offer && <AppButton themeColors={themeColors} variant="tinted"
+          label={t('weekly_planner.extend', lang, {
+            time: formatDurationLabel(preview.offer.dailyLimit, lang), gain: formatDurationLabel(preview.offer.gained, lang),
+          })} onPress={() => {
+            const next = { ...options, dailyLimit: preview.offer.dailyLimit };
+            setOptions(next);
+            setPreview(plan(next));
+          }} />}
+      </>}
+      {blocks.length > 0 && <PlanDays {...controls} blocks={blocks} entries={entries} schedules={schedules} options={options} />}
       <UnplannedTasks {...controls} items={unplanned} entries={entries} />
       {error && <Text accessibilityRole="alert" style={[styles.hint, { color: themeColors.dangerColor }]}>{copy(error)}</Text>}
-      {!blocks.length && <Text style={hintStyle}>{copy('no_time')}</Text>}
-      {blocks.length > 0 && <>
+      {!preview.hasWork && <Text style={hintStyle}>{copy('no_time')}</Text>}
+      {canPlan && preview.hasWork && <>
         <Text style={hintStyle}>{copy(saveHint)}</Text>
         {saved.blocks.length > 0 && focused && <Text style={hintStyle}>{copy('replace_all')}</Text>}
         <AppButton fullWidth themeColors={themeColors} loading={saving}
@@ -201,6 +335,7 @@ function PlanEditor({ userId, schedules, scheduleIds, saved, entries, lang, them
 
   return <SettingsScreenLayout contentContainerStyle={styles.content} key="form" title={copy('title')}>
     <Text style={hintStyle}>{copy('summary')}</Text>
+    {examButton}
     {hasFilter && (
       <SettingsGroup themeColors={themeColors}>
         <SettingsRow themeColors={themeColors} label={copy('all_schedules')}
@@ -210,6 +345,12 @@ function PlanEditor({ userId, schedules, scheduleIds, saved, entries, lang, them
             value={includeAll} onValueChange={setIncludeAll} />} />
       </SettingsGroup>
     )}
+    {isPremium && <SettingsGroup themeColors={themeColors}>
+      {['auto', 'catchUp'].map(key => <SettingsRow key={key} themeColors={themeColors}
+        label={copy(key)} desc={copy(key + '_hint')}
+        rightContent={<AppSwitch themeColors={themeColors} accessibilityLabel={copy(key)}
+          value={options[key]} onValueChange={value => setOptions({ ...options, [key]: value })} />} />)}
+    </SettingsGroup>}
     <WeekSelector {...controls} options={options} onChange={setOptions} />
     <StudyDays {...controls} weekStart={options.weekStart} daysOff={options.daysOff} onChange={daysOff => setOptions({ ...options, daysOff })} />
     <SettingsGroup title={copy('hours')} themeColors={themeColors}>
@@ -230,9 +371,13 @@ function PlanEditor({ userId, schedules, scheduleIds, saved, entries, lang, them
     {selected.length > 0 && <SettingsGroup title={copy('durations')} themeColors={themeColors}>
       {selected.map(entry => {
         const { key, task, minutes } = entry;
+        const source = durations[key] != null ? 'estimate_plan' : task.estimatedMinutes ? 'estimate_task' : 'estimate_default';
         return <DurationRow key={key} {...controls} skip label={task.text || t('tasks.empty_text', lang)}
-          desc={taskDetails(entry, lang, clock)} minutes={minutes} min={0} max={480} step={15}
-          onChange={value => setDurations({ ...durations, [key]: value })} />;
+          desc={[taskDetails(entry, lang, clock), copy(source)].join(' · ')} minutes={minutes} min={0} max={MAX_PLAN_MINUTES} step={15}
+          onChange={value => {
+            setDurations({ ...durations, [key]: value });
+            if (confirmed[key]) setConfirmed({ ...confirmed, [key]: { id: confirmed[key].id } });
+          }} />;
       })}
     </SettingsGroup>}
     <AppButton fullWidth themeColors={themeColors} label={copy('preview')}
@@ -242,7 +387,10 @@ function PlanEditor({ userId, schedules, scheduleIds, saved, entries, lang, them
   </SettingsScreenLayout>;
 }
 
-function BlockEditor({ block, entries, schedules, saved, lang, themeColors, onCancel, onSave }) {
+function BlockEditor({ isPremium, onChange, block, entries, schedules, saved, lang, themeColors, onCancel, onSave }) {
+  const [focus, setFocus] = useState(false);
+  const FocusPanel = focus && isPremium ? require('../../../Tasks/components/FocusPanel').default : null;
+  const entry = entries.get(block.key);
   const [day, setDay] = useState(new Date(block.start).getDay());
   const [calendarError, setCalendarError] = useState(false);
   const title = entries.get(block.key).task.text || t('tasks.empty_text', lang);
@@ -265,7 +413,7 @@ function BlockEditor({ block, entries, schedules, saved, lang, themeColors, onCa
   const dates = plannerDates(weekStart);
   const date = dates.find(value => value.getDay() === day);
   const start = createDateAtTime(date, time)?.getTime();
-  const move = () => start != null && movePlanBlock(schedules, saved, block, start, entries);
+  const move = () => start != null && movePlanBlock(schedules, saved, block, start, entries, Date.now(), isPremium);
   const available = !!move();
   const submit = () => {
     const updated = move();
@@ -279,9 +427,13 @@ function BlockEditor({ block, entries, schedules, saved, lang, themeColors, onCa
         label={copy('add_event')} onPress={addToCalendar} />}
       <SettingsRow label={copy(block.done ? 'reopen_block' : 'finish_block')} themeColors={themeColors}
         onPress={() => patch({ done: !block.done })} />
-      {!block.done && <SettingsRow label={copy(block.pinned ? 'unpin' : 'pin')} themeColors={themeColors}
+      {isPremium && !block.done && <SettingsRow themeColors={themeColors} icon={Timer} label={t('study.focus', lang)}
+        accessibilityState={{ expanded: focus }} onPress={() => setFocus(value => !value)} />}
+      {!block.done && (isPremium || block.pinned) && <SettingsRow label={copy(block.pinned ? 'unpin' : 'pin')} themeColors={themeColors}
         onPress={() => patch({ pinned: !block.pinned })} icon={PushPin} />}
     </SettingsGroup>
+    {FocusPanel && <FocusPanel themeColors={themeColors} task={entry.task} scheduleId={entry.schedule.id} />}
+    {isPremium && !block.done && <Remaining {...{ saved, schedules, entry, lang, themeColors, onChange }} />}
     {calendarError && <Text accessibilityRole="alert" style={[styles.hint, { color: themeColors.dangerColor }]}>{copy('event_failed')}</Text>}
     {!block.done && !block.pinned && <>
       <StudyDays lang={lang} themeColors={themeColors} weekStart={weekStart} selectedDay={day} onChange={setDay} />
@@ -291,24 +443,25 @@ function BlockEditor({ block, entries, schedules, saved, lang, themeColors, onCa
       </SettingsGroup>
       {!available && <Text accessibilityRole="alert" style={[styles.hint, { color: themeColors.dangerColor }]}>{copy('unavailable')}</Text>}
       <AppButton fullWidth themeColors={themeColors} disabled={!available || start === block.start}
-        label={copy('move')} onPress={submit} />
+        label={copy(isPremium ? 'move' : 'move_free')} onPress={submit} />
     </>}
     <AppButton fullWidth themeColors={themeColors} variant="ghost" label={t('common.cancel', lang)} onPress={onCancel} />
   </SettingsScreenLayout>;
 }
 
-function PlanOptions({ saved, isPremium, entries, lang, themeColors, onChange }) {
+function PlanOptions({ schedules, saved, isPremium, entries, lang, themeColors, onChange }) {
   const { enableNotifications } = useNotificationAccess();
   const dialog = useAppDialog();
   const [error, setError] = useState(null);
   const { options, copies = [] } = saved;
+  const [viewing, setViewing] = useState(null);
   const copy = key => t('weekly_planner.' + key, lang);
   const toggle = async (key, value) => {
     if (key === 'remind' && value && !await enableNotifications(NOTIFICATION_TYPES.TASK_REMINDER)) return;
     onChange({ ...saved, options: { ...options, [key]: value } });
   };
-  async function exportCalendar() {
-    const events = weeklyPlanCalendar(saved.blocks, entries, t('tasks.empty_text', lang));
+  async function exportCalendar(plan = saved) {
+    const events = weeklyPlanCalendar(plan.blocks, entries, t('tasks.empty_text', lang));
     if (!events) {
       setError('nothing_to_export');
       return;
@@ -324,6 +477,7 @@ function PlanOptions({ saved, isPremium, entries, lang, themeColors, onChange })
   function snapshot() {
     const plan = { ...saved, copiedAt: Date.now() };
     delete plan.copies;
+    delete plan.previous;
     return plan;
   }
   async function removeCopy(item) {
@@ -342,7 +496,9 @@ function PlanOptions({ saved, isPremium, entries, lang, themeColors, onChange })
   };
   const activate = item => {
     const next = [snapshot(), ...copies.filter(value => value !== item)];
-    onChange({ ...item, usedFreePlan: saved.usedFreePlan, copies: next });
+    onChange({ ...item, usedFreePlan: saved.usedFreePlan, copies: next,
+      ...(item.options && { options: restorePlanOptions(item.options, saved.options) }),
+      freePlanResetAt: saved.freePlanResetAt ?? 0, freePlanId: saved.freePlanId ?? null });
   };
   return <>
     <SettingsGroup themeColors={themeColors}>
@@ -351,7 +507,7 @@ function PlanOptions({ saved, isPremium, entries, lang, themeColors, onChange })
           <SettingsRow key={key} themeColors={themeColors} label={copy(key)}
             rightContent={<AppSwitch themeColors={themeColors} accessibilityLabel={copy(key)}
               value={!!options[key]} onValueChange={value => toggle(key, value)} />} />)}
-      <SettingsRow themeColors={themeColors} label={copy('calendar')} onPress={exportCalendar} />
+      <SettingsRow themeColors={themeColors} label={copy('calendar')} onPress={() => exportCalendar()} />
       {isPremium && <SettingsRow themeColors={themeColors} label={copy('save_copy')} onPress={saveCopy} />}
     </SettingsGroup>
     {error && <Text accessibilityRole="alert" style={[styles.hint, { color: themeColors.dangerColor }]}>{copy(error)}</Text>}
@@ -360,18 +516,26 @@ function PlanOptions({ saved, isPremium, entries, lang, themeColors, onChange })
         label={formatOccurrenceDayLabel(item.options?.weekStart || formatLocalDateKey(item.blocks[0]?.start), lang)}
         desc={new Date(item.copiedAt).toLocaleString(getLocale(lang))}
         rightContent={<View style={styles.stepper}>
+          <AppButton themeColors={themeColors} variant="ghost" label={copy('view_copy')}
+            onPress={() => setViewing(viewing === item ? null : item)} />
           {isPremium && <AppButton themeColors={themeColors} variant="ghost" label={copy('activate')}
             onPress={() => activate(item)} />}
           <AppButton themeColors={themeColors} variant="ghost" label={t('common.delete', lang)}
             onPress={() => removeCopy(item)} />
         </View>} wrapRightContent />)}
     </SettingsGroup>}
+    {viewing && copies.includes(viewing) && <>
+      <PlanDays blocks={viewing.blocks.filter(item => entries.has(item.key))} {...{ entries, schedules, lang, themeColors }}
+        options={viewing.options} />
+      <AppButton themeColors={themeColors} variant="tinted" label={copy('calendar')} onPress={() => exportCalendar(viewing)} />
+    </>}
   </>;
 }
 
-function Planner({ userId, synced, schedules, scheduleIds, lang, themeColors, isPremium, freePlanId, refreshAccess, onShowPremium }) {
+function Planner({ trialAvailable, userId, synced, schedules, scheduleIds, lang, themeColors, isPremium, freePlanId, freePlanResetAt, refreshAccess, onShowPremium }) {
   const { toggleCompleted } = useTaskActions({ isPremium });
   const { setGlobalDraft } = useScheduleActions();
+  const [exam, setExam] = useState(false);
   const [activeBlock, setActiveBlock] = useState(null);
   const mounted = useRef(false);
   const [{ saved, base }, setPlan] = useState({});
@@ -387,7 +551,7 @@ function Planner({ userId, synced, schedules, scheduleIds, lang, themeColors, is
     let active = true;
     async function load() {
       const cloud = synced && normalizeWeeklyPlan(synced);
-      const saved = await loadWeeklyPlan(userId, freePlanId, cloud);
+      const saved = await loadWeeklyPlan(userId, freePlanId, cloud, freePlanResetAt);
       if (!active) return;
       const importing = saved !== cloud && saved.blocks.length > 0;
       setPlan(previous => ({
@@ -405,7 +569,7 @@ function Planner({ userId, synced, schedules, scheduleIds, lang, themeColors, is
       }
     });
     return () => { active = false; mounted.current = false; };
-  }, [userId, freePlanId, retry, synced, setGlobalDraft]);
+  }, [userId, freePlanId, freePlanResetAt, retry, synced, setGlobalDraft]);
 
   function change(next) {
     if (!mounted.current) return;
@@ -422,6 +586,15 @@ function Planner({ userId, synced, schedules, scheduleIds, lang, themeColors, is
     setEditingPlan(null);
   }
 
+  const resetAt = Math.max(saved?.freePlanResetAt || 0, freePlanResetAt || 0);
+  const [, refreshClock] = useState(Date.now);
+  useEffect(() => {
+    const delay = resetAt - Date.now();
+    if (delay <= 0 || isPremium) return;
+    const timer = setTimeout(() => refreshClock(Date.now()), Math.min(delay + 1, 2 ** 31 - 1));
+    return () => clearTimeout(timer);
+  }, [resetAt, isPremium]);
+
   if (!saved) {
     return <SettingsScreenLayout contentContainerStyle={styles.content} title={copy('title')}>
       {failed ? <>
@@ -432,20 +605,34 @@ function Planner({ userId, synced, schedules, scheduleIds, lang, themeColors, is
     </SettingsScreenLayout>;
   }
 
-  const canPlan = isPremium || (!saved.usedFreePlan && !freePlanId);
+  const targets = schedules.filter(item => !item.isDeleted && (!scheduleIds?.length || scheduleIds.includes(item.id)));
+  if (exam && isPremium && targets.length) {
+    const ExamPreparation = require('./ExamPreparation').default;
+    return <ExamPreparation {...{ lang, themeColors }} schedules={targets} onClose={() => setExam(false)} />;
+  }
+  const examButton = isPremium && targets.length > 0 && <AppButton themeColors={themeColors} variant="tinted"
+    label={copy('exam')} onPress={() => setExam(true)} />;
+  const canPlan = isPremium || resetAt <= Date.now();
   const blocks = saved.blocks.filter(block => entries.has(block.key));
   const progress = getPlanProgress(schedules, saved);
   const hasPlan = saved.blocks.length || saved.copies?.length || saved.options;
-  if (activeBlock && isPremium && blocks.includes(activeBlock)) {
-    return <BlockEditor {...{ entries, schedules, saved, lang, themeColors }} block={activeBlock}
-      onCancel={() => setActiveBlock(null)} onSave={blocks => change({ ...saved, blocks })} />;
+  if (activeBlock && blocks.includes(activeBlock)) {
+    return <BlockEditor onChange={change} {...{ isPremium, entries, schedules, saved, lang, themeColors }} block={activeBlock}
+      onCancel={() => setActiveBlock(null)} onSave={blocks => change({ ...saved, blocks, previous: null })} />;
   }
-  if (canPlan && entries.size > 0 && (editingPlan === saved || !hasPlan)) {
-    return <PlanEditor {...{ userId, entries, schedules, scheduleIds, saved, lang, themeColors, refreshAccess }}
-      isPremium={isPremium} onCancel={hasPlan ? () => setEditingPlan(null) : undefined} onSaved={change} />;
+  if (entries.size > 0 && (editingPlan === saved || (canPlan && !hasPlan))) {
+    return <PlanEditor {...{ examButton, canPlan, userId, entries, schedules, scheduleIds, saved, lang, themeColors, refreshAccess }}
+      isPremium={isPremium} onCancel={hasPlan || !canPlan ? () => setEditingPlan(null) : undefined} onSaved={change} />;
   }
 
+  const conflictOffer = !isPremium && trialAvailable && blocks.length > 0 &&
+    getPlanBlocksWithStatus(schedules, blocks, entries, Date.now(), saved.options)
+      .some(item => ['class_conflict', 'ended', 'busy'].includes(item.status) && !item.pinned);
   return <SettingsScreenLayout contentContainerStyle={styles.content} title={copy('title')}>
+    {examButton}
+    {conflictOffer && <SettingsGroup themeColors={themeColors}>
+      <SettingsRow themeColors={themeColors} label={copy('try_replan')} desc={copy('try_hint')} onPress={onShowPremium} />
+    </SettingsGroup>}
     {(conflict || (editingPlan && editingPlan !== saved) || (activeBlock && !blocks.includes(activeBlock))) &&
       <Text accessibilityRole="alert" style={[styles.hint, { color: themeColors.dangerColor }]}>{copy('sync_conflict')}</Text>}
     {!entries.size && <SettingsGroup themeColors={themeColors}>
@@ -460,17 +647,19 @@ function Planner({ userId, synced, schedules, scheduleIds, lang, themeColors, is
             done: formatDurationLabel(progress.done, lang), total: formatDurationLabel(progress.planned, lang),
           })} />}
       </SettingsGroup>
+      {isPremium && saved.options && <PlanReview {...{ saved, schedules, entries, blocks, lang, themeColors }}
+        onChange={change} onEdit={setActiveBlock} />}
       <PlanDays themeColors={themeColors} lang={lang} blocks={blocks} entries={entries} schedules={schedules}
-        dailyLimit={saved.options?.dailyLimit} onComplete={toggleCompleted}
-        onEdit={isPremium && saved.options ? setActiveBlock : undefined} />
-      <PlanOptions {...{ saved, isPremium, entries, lang, themeColors }} onChange={change} />
+        options={saved.options} onComplete={toggleCompleted}
+        onEdit={saved.options ? setActiveBlock : undefined} />
+      <PlanOptions {...{ schedules, saved, isPremium, entries, lang, themeColors }} onChange={change} />
     </>}
     <UnplannedTasks themeColors={themeColors} lang={lang} items={getUnplannedTasks(saved, entries)} entries={entries} />
-    {canPlan && entries.size > 0 && <AppButton themeColors={themeColors} fullWidth label={copy('replan')}
+    {entries.size > 0 && <AppButton themeColors={themeColors} fullWidth label={copy(canPlan ? 'replan' : 'preview')}
       onPress={() => { setConflict(false); setActiveBlock(null); setEditingPlan(saved); }} />}
     {!canPlan && <View style={styles.actions}>
-      <Text style={[styles.hint, { color: themeColors.textColor2 }]}>{copy('used')}</Text>
-      <AppButton fullWidth themeColors={themeColors} label={t('settings.account_settings.premium', lang)} onPress={onShowPremium} />
+      <Text style={[styles.hint, { color: themeColors.textColor2 }]}>{t('weekly_planner.used', lang, { date: new Date(resetAt).toLocaleString(getLocale(lang)) })}</Text>
+      {!conflictOffer && <AppButton fullWidth themeColors={themeColors} label={t('settings.account_settings.premium', lang)} onPress={onShowPremium} />}
     </View>}
   </SettingsScreenLayout>;
 }

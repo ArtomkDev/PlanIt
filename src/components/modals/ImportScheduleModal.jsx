@@ -6,7 +6,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
-import { CaretRight, DownloadSimple, FileArrowUp, Scan } from "phosphor-react-native";
+import { CaretLeft, CaretRight, DownloadSimple, FileArrowUp } from "phosphor-react-native";
 import { useScheduleActions, useScheduleData } from "../../context/ScheduleProvider";
 import useCoarsePointer from "../../hooks/useCoarsePointer";
 import useRecognitionSession from "../../hooks/useRecognitionSession";
@@ -14,12 +14,14 @@ import { fetchSharedSchedule, getSharedScheduleErrorKey, MIN_SHARE_CODE_LENGTH, 
 import { sanitizeImportedSchedule } from "../../utils/scheduleValidation";
 import { getScheduleCopyName } from "../../utils/scheduleDisplay";
 import { getFittedSheetSnapPoints, getSafeBottomPadding, SHEET_HANDLE_HEIGHT } from "../../config/layoutMetrics";
-import { recognitionTitleKey, showScheduleRecognition } from "../../config/scheduleRecognition";
+import { showScheduleRecognition } from "../../config/scheduleRecognition";
 import useAppTheme from "../../hooks/useAppTheme";
 import { t } from "../../utils/i18n";
 import BottomSheet, { SheetScrollView } from "../ui/BottomSheet";
 import AppButton from "../ui/AppButton";
+import { SHEET_HEADER } from "../../config/uiTokens";
 import CloseButton from "../ui/CloseButton";
+import IconButton from "../ui/IconButton";
 import AppTextInput from "../ui/AppTextInput";
 import { useBottomSheetPresentation } from "../../context/BottomSheetPresentationContext";
 import { triggerHaptic } from "../../utils/haptics";
@@ -31,9 +33,10 @@ const MAX_IMPORT_FILE_BYTES = 8 * 1024 * 1024;
 const FORM_DIALOG_HEIGHT = 470;
 
 export default function ImportScheduleModal({
-  visible, onClose, initialCode = "", initialRecognition = false, initialSources, onImported,
+  visible, onClose, onBackToPicker, initialCode = "", initialRecognition = false, initialSources, onImported, scheduleToUpdate,
 }) {
-  const { lang, user, guest, schedules = [] } = useScheduleData();
+  const { lang, user, guest, schedule: activeSchedule, schedules = [] } = useScheduleData();
+  const currentSchedule = scheduleToUpdate === undefined ? activeSchedule : scheduleToUpdate;
   const { addSchedule, followSchedule } = useScheduleActions();
   const [includeTasks, setIncludeTasks] = useState(false);
   const { usesDialogs } = useBottomSheetPresentation();
@@ -41,9 +44,7 @@ export default function ImportScheduleModal({
   const insets = useSafeAreaInsets();
   const { colors: themeColors } = useAppTheme();
 
-  const canRecognize = showScheduleRecognition && !initialCode;
-  const [recognizing, setRecognizing] = useState(false);
-  const showRecognition = canRecognize && (initialRecognition || recognizing);
+  const showRecognition = showScheduleRecognition && initialRecognition && !initialCode;
   const Recognition = visible && showRecognition ? require('../schedule/recognition/ScheduleRecognition').default : null;
   const recognitionSession = useRecognitionSession(visible && showRecognition, initialSources);
   const scroll = useRef(null);
@@ -75,7 +76,6 @@ export default function ImportScheduleModal({
     if (!visible) {
       requestIdRef.current += 1;
       setLoading(false);
-      setRecognizing(false);
       setCode('');
       setError(null);
       setFileError(null);
@@ -171,6 +171,8 @@ export default function ImportScheduleModal({
     }
   };
 
+  const ScheduleUpdate = previewData?.fromFile && !previewData.exampleOnly && !previewData.isBackup
+    && currentSchedule && !currentSchedule.liveCode && !guest ? require('../schedule/ScheduleUpdate').default : null;
   const LiveScheduleOptions = previewData?.live || (previewData?.requireSignIn && !previewData.scheduleData) ? require('../schedule/LiveScheduleOptions').default : null;
   const handleImport = async (follow = false, comment) => {
     if (!previewData || importingRef.current) return;
@@ -275,7 +277,7 @@ export default function ImportScheduleModal({
   const compactDialog = usesDialogs && !expanded;
   const scrollBottomPadding = usesDialogs ? 24 : getSafeBottomPadding(insets.bottom, 24, 16);
   const phoneEntrySizing = getFittedSheetSnapPoints({
-    contentHeight: SHEET_HANDLE_HEIGHT + 292 + (canRecognize ? 68 : 0) + (initialCode ? 0 : 108) + (error || fileError ? 32 : 0) + scrollBottomPadding,
+    contentHeight: SHEET_HANDLE_HEIGHT + 292 + (initialCode ? 0 : 108) + (error || fileError ? 32 : 0) + scrollBottomPadding,
     windowHeight: height,
     topInset: insets.top,
     minHeight: 320,
@@ -285,15 +287,26 @@ export default function ImportScheduleModal({
   const snapPoints = expanded
     ? ["72%", usesDialogs ? "94%" : "100%"]
     : compactDialog
-      ? [FORM_DIALOG_HEIGHT + (canRecognize ? 68 : 0)]
+      ? [FORM_DIALOG_HEIGHT]
       : phoneEntrySizing.snapPoints;
   const initialSnapIndex = expanded ? 1 : compactDialog ? 0 : phoneEntrySizing.initialSnapIndex;
   const importing = loading && !!previewData;
+  const backToPicker = onBackToPicker && !previewData && !recognitionSession.result?.reviewing
+    ? () => {
+      resetAndClose();
+      onBackToPicker();
+    }
+    : undefined;
 
   const title = showRecognition ? t('recognition.sheet_title', lang)
     : initialCode ? t('share.open_title', lang) : t('share.import_title', lang);
   const header = (
     <View style={[styles.header, { borderBottomColor: themeColors.borderColor }]}>
+      {backToPicker && (
+        <IconButton icon={CaretLeft} iconWeight="bold" themeColors={themeColors}
+          variant={Platform.OS === "ios" ? "glass" : "plain"}
+          accessibilityLabel={t("common.back", lang)} onPress={backToPicker} />
+      )}
       <Text accessibilityRole="header" style={[styles.title, { color: themeColors.textColor }]}>
         {title}
       </Text>
@@ -304,7 +317,7 @@ export default function ImportScheduleModal({
   return (
     <BottomSheet
       visible={visible}
-      onClose={resetAndClose}
+      onClose={backToPicker ?? resetAndClose}
       onRequestClose={importing ? () => {} : undefined}
       closeOnBackdropPress={!importing}
       enablePanDownToClose={!importing}
@@ -324,7 +337,7 @@ export default function ImportScheduleModal({
     >
             <SheetScrollView
               ref={scroll}
-              underHeader
+              underHeader={!previewData?.recognized}
               style={styles.scrollView}
               contentContainerStyle={[styles.content, { paddingBottom: scrollBottomPadding }]}
               showsVerticalScrollIndicator={false}
@@ -334,9 +347,6 @@ export default function ImportScheduleModal({
                 onPreview={data => { setPreviewData(data); scrollToTop(); }} />}
               {!previewData ? !showRecognition && (
                 <>
-                  {canRecognize && <AppButton label={t(recognitionTitleKey, lang)} variant="tinted"
-                    fullWidth size="lg" icon={Scan} themeColors={themeColors} disabled={loading}
-                    style={{ marginBottom: 18 }} onPress={() => { Keyboard.dismiss(); setRecognizing(true); scrollToTop(); }} />}
                   <Text style={[styles.label, { color: themeColors.textColor2 }]}>
                     {t("share.enter_code", lang)}
                   </Text>
@@ -471,21 +481,27 @@ export default function ImportScheduleModal({
                     {previewData.isBackup ? ` · ${t('tasks.count', lang, { count: previewData.scheduleData.tasks.length })}` : ''}
                   </Text>}
                   {!!previewData.scheduleData && <SharedSchedulePreview key={previewData.id || code} schedule={previewData.scheduleData} lang={lang} themeColors={themeColors} />}
-                  {errorText(error)}
-                  {previewData.recognized && <AppButton variant="secondary" fullWidth themeColors={themeColors}
-                    label={t('common.edit', lang)} disabled={importing} onPress={() => {
-                      setError(null);
-                      setPreviewData(null);
-                      scrollToTop();
-                    }} />}
-                  {!!previewData.scheduleData && previewData.access !== 'signin' && <AppButton
-                    variant={previewData.live ? 'secondary' : 'primary'} size="lg" fullWidth themeColors={themeColors}
-                    icon={DownloadSimple}
-                    label={previewData.live ? t('share.save_copy', lang) : previewData.recognized ? t("onboarding.create_schedule", lang) : t("share.add_to_account_btn", lang)}
-                    loading={importing}
-                    onPress={() => handleImport()}
-                    style={styles.buttonSpacing}
-                  />}
+                  <View style={previewData.scheduleData && styles.previewActions}>
+                    {ScheduleUpdate && <ScheduleUpdate current={currentSchedule} incoming={previewData.scheduleData}
+                      {...{ themeColors, lang }} disabled={importing} onApply={() => {
+                        triggerHaptic("success");
+                        resetAndClose(false);
+                      }} />}
+                    {errorText(error)}
+                    {previewData.recognized && <AppButton variant="secondary" fullWidth themeColors={themeColors}
+                      label={t('common.edit', lang)} disabled={importing} onPress={() => {
+                        setError(null);
+                        setPreviewData(null);
+                        scrollToTop();
+                      }} />}
+                    {!!previewData.scheduleData && previewData.access !== 'signin' && <AppButton
+                      variant={previewData.live ? 'secondary' : 'primary'} size="lg" fullWidth themeColors={themeColors}
+                      icon={DownloadSimple}
+                      label={previewData.live ? t('share.save_copy', lang) : previewData.recognized ? t("onboarding.create_schedule", lang) : t("share.add_to_account_btn", lang)}
+                      loading={importing}
+                      onPress={() => handleImport()}
+                    />}
+                  </View>
                 </View>
               )}
             </SheetScrollView>
@@ -495,8 +511,7 @@ export default function ImportScheduleModal({
 
 const styles = StyleSheet.create({
   scrollView: { flex: 1 },
-  header: { flexDirection: Platform.OS === "ios" ? "row-reverse" : "row", gap: Platform.OS === "ios" ? 12 : 0,
-    justifyContent: "space-between", alignItems: "center", paddingHorizontal: 20, paddingBottom: 16, borderBottomWidth: Platform.OS === "ios" ? 0 : StyleSheet.hairlineWidth },
+  header: { ...SHEET_HEADER.row, paddingHorizontal: 20, paddingBottom: 16, borderBottomWidth: Platform.OS === "ios" ? 0 : StyleSheet.hairlineWidth },
   title: { flex: 1, fontSize: 20, fontWeight: "700" },
   content: { padding: 20, paddingBottom: 40 },
   label: { fontSize: 14, fontWeight: "600", marginBottom: 12, textTransform: "uppercase", letterSpacing: 0.5 },
@@ -513,6 +528,7 @@ const styles = StyleSheet.create({
   errorText: { fontSize: 14, textAlign: "center", marginTop: 8, fontWeight: "600" },
   buttonSpacing: { marginTop: 24 },
   previewContainer: { alignItems: "center" },
+  previewActions: { width: "100%", marginTop: 20, gap: 12 },
   previewHint: { fontSize: 14, lineHeight: 21, marginVertical: 12 },
   previewCard: { width: "100%", padding: 24, borderRadius: 16, borderWidth: 1, marginBottom: 10 },
   previewLabel: { fontSize: 12, textTransform: "uppercase", fontWeight: "700", marginBottom: 6, letterSpacing: 0.5 },

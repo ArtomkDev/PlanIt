@@ -1,5 +1,5 @@
 import React, { useId } from 'react';
-import { useAnimatedProps } from 'react-native-reanimated';
+import { useAnimatedProps, useDerivedValue } from 'react-native-reanimated';
 import Svg, { Circle, Defs, Ellipse, G, LinearGradient, Path, Rect, Stop } from 'react-native-svg';
 import { MovingGroup, pose } from './OrbitVectorMotion';
 
@@ -15,25 +15,34 @@ export function Spark({ x, y, size, color }) {
     d="M0-12Q1-2 8 0Q1 2 0 12Q-1 2-8 0Q-1-2 0-12Z" />;
 }
 
-export function Star({ transform, sleeping = false }) {
+const blymEyes = {
+  open: 'M-6-2V1M6-2V1',
+  sleeping: 'M-8 0Q-6 3-4 0M4 0Q6 3 8 0',
+  joy: 'M-8 1Q-6-3-4 1M4 1Q6-3 8 1',
+};
+
+export function StarEyes({ expression }) {
+  return <Path d={blymEyes[expression]} fill="none" stroke={fur} strokeLinecap="round" strokeWidth={3} />;
+}
+
+export function Star({ transform, sleeping = false, children }) {
   return <G transform={transform}>
     <Path fill="#EE9047" d="M-20-4L20-4L13 7Q19 27 5 19L0 16L-9 20Q-17 22-13 8Z" />
     <Path fill={gold} d="M-6-10Q0-28 6-10L18-8Q25-6 18 0L11 6L13 15Q13 21 6 17L0 13L-9 17Q-16 20-13 10L-11 5L-19-2Q-24-9-15-9Z" />
-    <Path d={sleeping ? 'M-8 0Q-6 3-4 0M4 0Q6 3 8 0' : 'M-6-2V1M6-2V1'} fill="none"
-      stroke={fur} strokeLinecap="round" strokeWidth={3} />
+    {children ?? <StarEyes expression={sleeping ? 'sleeping' : 'open'} />}
     <Path d="M-12 4H-9M9 4H12" stroke="#F58159" strokeLinecap="round" strokeWidth={3} />
   </G>;
 }
 
-function PlumSmile({ open }) {
+export function PlumSmile({ open, toothTransform }) {
   if (!open) return <>
     <Path d="M-10 17Q0 25 10 17" stroke={cream} strokeLinecap="round" strokeWidth={3} fill="none" />
-    <Path d="M2 20L9 17L8 23Q7 26 5 24Z" fill={cream} />
+    <Path d="M2 20L9 17L8 23Q7 26 5 24Z" fill={cream} transform={toothTransform} />
   </>;
   return <>
     <Path d="M-12 16Q0 20 12 16C11 25 6 31 0 31S-11 25-12 16Z" fill="#100A1B" />
     <Path d="M-7 27Q-1 22 7 27Q0 34-7 27Z" fill={pink} />
-    <Path d="M2 18L9 17Q8 26 2 18Z" fill={cream} />
+    <Path d="M2 18L9 17Q8 26 2 18Z" fill={cream} transform={toothTransform} />
   </>;
 }
 
@@ -42,13 +51,12 @@ function SnorkelFace() {
     <Path d="M-50-11H50" stroke="#247D86" strokeWidth={10} />
     <Path d="M-22-25H22Q39-25 39-9V-6Q39 12 23 12H13Q6 12 0 7Q-6 12-13 12H-23Q-39 12-39-6V-9Q-39-25-22-25Z"
       fill="#BFFBFA" stroke="#247D86" strokeWidth={5} />
-    <Ellipse cx={-11} cy={-8} rx={5.5} ry={9} fill={fur} />
-    <Ellipse cx={17} cy={-8} rx={5.5} ry={9} fill={fur} />
+    <G transform="translate(3 -8)"><PlumPupils /></G>
     <Path d="M-31-9Q-30-17-22-17M26 4L31-1" stroke={cream} strokeLinecap="round" strokeWidth={4} fill="none" />
     <Path d="M-48 1L-43 3M-46 10L-41 9M43 3L48 1M41 9L46 10" stroke="#FFC6D9" strokeLinecap="round" strokeWidth={2.5} />
-    <Path d="M-15 18Q-12 23-7 23M7 23Q12 23 15 18" fill="none" stroke={cream} strokeWidth={3} strokeLinecap="round" />
-    <Path d="M6 25C39 32 61 32 61 2V-47" fill="none" stroke="#FF994B" strokeWidth={9} />
-    <Rect x={54} y={-53} width={14} height={14} rx={3} fill={pink} />
+    <Path d="M5 25H39Q66 25 66 1V-47" fill="none" stroke="#FF994B" strokeWidth={9} />
+    <Rect x={59} y={-53} width={14} height={14} rx={3} fill={pink} />
+    <Path d="M-15 17Q-11 22-7 22M7 22Q11 22 15 17" fill="none" stroke={cream} strokeWidth={3} strokeLinecap="round" />
     <Rect x={-9} y={18} width={18} height={12} rx={5} fill={gold} />
     <Path d="M-4 21H3" stroke={cream} strokeWidth={2} strokeLinecap="round" />
   </>;
@@ -58,44 +66,76 @@ export function PlumPupils() {
   return <>
     <Ellipse cx={-14} cy={0} rx={5.5} ry={9} fill={fur} />
     <Ellipse cx={14} cy={0} rx={5.5} ry={9} fill={fur} />
+    <Circle cx={-15} cy={-4} r={1.85} fill="white" />
+    <Circle cx={13} cy={-4} r={1.85} fill="white" />
   </>;
 }
 
-function PlumFace({ expression }) {
-  const tracking = expression === 'tracking';
+const closedEyes = 'M-23-7Q-15 3-7-7M7-7Q15 3 23-7';
+export function lidsVisible(closed) {
+  'worklet';
+  return closed >= .75;
+}
+
+// Move both pupils towards the lid line before switching to closed eyes.
+export function pupilPose(x, y, closed) {
+  'worklet';
+  return {
+    ...pose(x * (1 - closed), y + (-5 - y) * closed, 0, 1, 1 - .93 * closed),
+    opacity: Number(!lidsVisible(closed)),
+  };
+}
+
+export function ClosedEyes() {
+  return <Path d={closedEyes} fill="none" stroke={fur} strokeWidth={4} strokeLinecap="round" />;
+}
+
+const gazeByExpression = {
+  presenting: 'translate(6 -12)',
+  happy: 'translate(5 -9)',
+  reading: 'translate(5 -4)',
+  focused: 'translate(-5 -3)',
+};
+
+export function PlumMarkings() {
+  return <>
+    <Path d="M-44 1L-36 3M-43 9L-36 8M36 3L44 1M36 8L43 9" stroke="#FFC6D9" strokeLinecap="round" strokeWidth={2.5} />
+    <Path d="M-31 13L-25 14M25 14L31 13" stroke="#E16E89" strokeWidth={4} strokeLinecap="round" />
+  </>;
+}
+
+function PlumFace({ expression, toothTransform, markings, children }) {
+  const gaze = gazeByExpression[expression];
   const resting = expression === 'resting';
-  const focused = expression === 'focused';
-  const wink = expression === 'wink' || expression === 'winkRight';
-  const facingRight = expression === 'happy' || expression === 'winkRight';
-  const gaze = facingRight ? 5 : -5;
   return <>
     <Ellipse cx={-14} cy={-9} rx={16} ry={21} fill={cream} transform="rotate(-8 -14 -9)" />
     <Ellipse cx={14} cy={-9} rx={16} ry={21} fill={cream} transform="rotate(8 14 -9)" />
-    <Path d="M-44 1L-36 3M-43 9L-36 8M36 3L44 1M36 8L43 9" stroke="#FFC6D9" strokeLinecap="round" strokeWidth={2.5} />
-    {!tracking && expression !== 'chasing' && <>
-      {resting || wink
-        ? <Path d={resting ? 'M-23-7Q-15 3-7-7 M7-7Q15 3 23-7' : 'M-23-3Q-16-16-8-3'}
-          stroke={fur} strokeWidth={4} strokeLinecap="round" fill="none" />
-        : <Ellipse cx={-14 + gaze} cy={focused ? -2 : -10} rx={5.5} ry={9} fill={fur} />}
-      {!resting && <Ellipse cx={14 + gaze} cy={focused ? -2 : expression === 'winkRight' ? -9 : -13} rx={5.5} ry={9} fill={fur} />}
-    </>}
-    <Path d="M-31 13L-25 14M25 14L31 13" stroke="#E16E89" strokeWidth={4} strokeLinecap="round" />
-    {tracking ? <Ellipse cx={5} cy={21} rx={4.5} ry={6} fill="#180D26" /> : <PlumSmile open={!resting && !focused} />}
+    {markings && <PlumMarkings />}
+    {gaze && <G transform={gaze}><PlumPupils /></G>}
+    {resting && <ClosedEyes />}
+    {expression === 'joy' && <Path d="M-23-6Q-15-19-8-6M8-6Q15-19 23-6"
+      stroke={fur} strokeWidth={4} strokeLinecap="round" fill="none" />}
+    {children ?? <PlumSmile open={!resting && expression !== 'focused'} toothTransform={toothTransform} />}
   </>;
 }
 
-export function Plum({ expression, mirrored = false }) {
+export function Plum({ expression, mirrored = false, markings = true, children }) {
+  const detailTransform = mirrored ? 'scale(-1 1)' : undefined;
   return <>
     <Path fill={fur} d="M-48-11Q-61-56-48-54Q-39-55-23-41Q-4-49 20-42Q40-58 47-55Q56-53 48-15C66 24 39 53 0 53S-63 26-48-11Z" />
+    <Path fill="#271C30" d="M-50 5C-49 28-30 45 0 45S49 28 50 5C51 31 33 53 0 53S-51 31-50 5Z" />
+    <Path d="M-50-35Q-54-61-34-44M32-45Q52-59 49-39" fill="none" stroke={paw} strokeWidth={2} strokeLinecap="round" />
     <Path fill={pink} d="M-44-25Q-48-45-44-45Q-40-45-32-37ZM31-37Q44-49 44-44L42-26Z" />
-    <Path fill={cream} transform={mirrored ? 'scale(-1 1)' : undefined}
+    <Path fill="#FF92A8" d="M-44-25Q-42-35-36-41L-32-37Q-40-33-44-25M31-37L36-41Q42-35 42-26Q37-34 31-37" />
+    <Path fill={cream} transform={detailTransform}
       d="M-10-38Q-6-38-2-35Q4-40 11-41Q13-41 11-39Q5-35 0-30Q-2-28-4-30L-10-36Q-11-38-10-38Z" />
-    {expression === 'diving' ? <SnorkelFace /> : <PlumFace expression={expression} />}
+    {expression === 'diving' ? <SnorkelFace /> : <PlumFace expression={expression} toothTransform={detailTransform} markings={markings}>{children}</PlumFace>}
   </>;
 }
 
 export function Paw({ transform }) {
   return <G transform={transform}>
+    <Path fill="#271C30" d="M-15-1C-17 10-9 13-5 11Q1 15 7 10Q15 11 15-1Z" />
     <Path fill={paw} d="M-15-1C-14-18 15-18 15-1Q14 10 7 8Q1 13-5 9Q-15 11-15-1Z" />
     <Path d="M-6 9V6M6 8V5" stroke={fur} strokeWidth={1.5} strokeLinecap="round" />
     <Path d="M-10-5Q-8-8-4-8" stroke="#735472" strokeWidth={2} strokeLinecap="round" fill="none" />
@@ -107,18 +147,36 @@ export function Tail({ d, tip }) {
     <Path d={d} stroke="#31B8A3" strokeWidth={14} strokeLinecap="round" fill="none" />
     <Path d={d} transform="translate(0 -2)" stroke={mint} strokeWidth={10} strokeLinecap="round" fill="none" />
     <G transform={tip}>
-      <Path fill={pink} d="M-6 4C-23-15-7-23-3-29Q-5-21 2-20Q13-23 13-36C31-15 16-1 6 4Z" />
-      <Path fill="#FF8FAC" d="M-4-2Q-15-9-6-20Q-10-11-4-2" />
+      <Path fill="#D93975" d="M-12-9C-12 0-9 6-3 8Q1 10 6 7Q14 3 16-9Z" />
+      <Path fill={pink} d="M-6 4C-19-4-15-19-5-28C-7-21-2-17 3-20C10-23 13-29 12-36C26-20 22-6 12 1Q9 4 4 5L5 2Q0 7-6 4Z" />
+      <Path fill="#FF91AC" d="M-5-1Q-16-7-8-20Q-11-10-5-1" />
     </G>
   </>;
 }
 
-function FloatingPlum({ transform, expression }) {
+// Draw the shoulder, wrist and paw in the same local coordinates as the body.
+function Reach({ x, y, angle, open = false }) {
+  const side = Math.sign(x);
+  return <>
+    <Path d={`M${side * 32} 24Q${side * 51} ${Math.max(27, y + 6)} ${x} ${y}`}
+      stroke={fur} strokeWidth={19} strokeLinecap="round" fill="none" />
+    <G transform={`translate(${x} ${y}) rotate(${angle})`}>
+      {open ? <OpenPaw /> : <Paw />}
+    </G>
+  </>;
+}
+
+function PlumLegs() {
+  return <Path fill={fur} d="M-29 32C-30 49-40 67-26 70Q-11 74-9 41M9 40Q14 70 28 66Q41 62 29 32" />;
+}
+
+function FloatingPlum({ transform, expression, children }) {
   return <G transform={transform}>
-    <Tail d="M-24 32C-60 67-90 34-77 5" tip="translate(-77 5) rotate(15)" />
-    <Path fill={fur} d="M-30 36Q-37 72-22 72Q-10 72-9 40M9 42Q10 72 24 70Q36 70 29 37" />
+    <Tail d="M-24 32C-62 70-83 38-78 9" tip="translate(-78 9) rotate(10) scale(.86)" />
+    <PlumLegs />
     <Plum expression={expression} />
-    <Paw transform="translate(-32 32) rotate(25)" />
+    <Paw transform="translate(-30 31) rotate(28)" />
+    {children}
   </G>;
 }
 
@@ -162,7 +220,13 @@ export function OrbitSky({ wide }) {
   </Svg>;
 }
 
-export function OrbitPlanet() {
+export function OrbitRing() {
+  return <Path d="M-60 0C-60-7.18-33.14-13 0-13S60-7.18 60 0"
+    stroke="#FFAA63" strokeLinecap="round" strokeWidth={8} fill="none" />;
+}
+
+export function OrbitPlanet({ bandMotion, separateRing = false, children }) {
+  const band = <Path fill="#FC577D" d="M-36-4Q-4-18 36-5L36 2Q0-6-36 2Z" opacity={.52} />;
   const id = 'peach' + useId().replace(/\W/g, '');
   return <>
     <Defs>
@@ -172,17 +236,55 @@ export function OrbitPlanet() {
         <Stop offset="1" stopColor="#DB337A" />
       </LinearGradient>
     </Defs>
-    <Circle r={59} fill="#FF98B9" opacity={.09} />
-    <Circle r={48} fill="#FFE2AC" opacity={.16} />
-    <Ellipse rx={60} ry={13} stroke="#FFAA63" strokeWidth={8} fill="none" />
+    {!separateRing && <>
+      <Circle r={59} fill="#FF98B9" opacity={.09} />
+      <Circle r={48} fill="#FFE2AC" opacity={.16} />
+      <OrbitRing />
+    </>}
     <Circle r={37} fill={'url(#' + id + ')'} stroke="#FFE3A5" strokeWidth={2} />
-    <Path fill="#FC577D" d="M-36-4Q-4-18 36-5L36 2Q0-6-36 2Z" opacity={.52} />
+    {bandMotion ? <MovingGroup animatedProps={bandMotion}>{band}</MovingGroup> : band}
     <Path d="M-26-20Q-17-32-2-32" stroke="#FFF4B3" strokeWidth={4} strokeLinecap="round" fill="none" />
-    <Path d="M-60 0A60 13 0 0 0 60 0" stroke="#FFF8D3" strokeWidth={7} fill="none" />
-    <Spark x={-4} y={-12} size={15} color="#FFFCE6" />
-    <Spark x={15} y={-21} size={5} color="#FFFCE6" />
-    <Circle cx={-43} cy={-23} r={3} fill="#FFC772" />
+    <Path d="M-60 0C-60 7.18-33.14 13 0 13S60 7.18 60 0"
+      stroke="#FFF8D3" strokeLinecap="round" strokeWidth={8} fill="none" />
+    {children ?? <>
+      <Spark x={-4} y={-12} size={15} color="#FFFCE6" />
+      <Spark x={15} y={-21} size={5} color="#FFFCE6" />
+      <G transform="translate(-4 12.97)"><OrbitMoon /></G>
+    </>}
   </>;
+}
+
+export function OrbitMoon() {
+  return <>
+    <Circle r={6} fill="#FFD95D" opacity={.32} />
+    <Circle r={3.5} fill="#FFAB47" stroke="#FFF6CF" strokeWidth={1.5} />
+  </>;
+}
+
+export function MovingPlanet({ motion, separateRing }) {
+  const band = useAnimatedProps(() => {
+    const { phase } = motion.value;
+    return pose(0, 0, 9 * Math.sin(phase), 1, .84 + .16 * Math.cos(2 * phase));
+  });
+  const glint = useAnimatedProps(() => {
+    const { phase, flare } = motion.value;
+    return pose(-4 + 6 * Math.sin(phase), -12, 12 * Math.sin(phase * 2), .8 + .2 * Math.cos(phase * 3) + flare);
+  });
+  const reflection = useAnimatedProps(() => {
+    const { phase } = motion.value;
+    return pose(15, -21 + 2 * Math.sin(phase), 0, .75 - .5 * Math.cos(phase * 3));
+  });
+  const moon = useAnimatedProps(() => {
+    // Keep the whole moon on the visible half of the 60 × 13 ellipse.
+    const { phase, travel } = motion.value;
+    const x = -4 + travel * Math.sin(phase);
+    return pose(x, 13 * Math.sqrt(1 - (x / 60) ** 2), 0);
+  });
+  return <OrbitPlanet bandMotion={band} separateRing={separateRing}>
+    <MovingGroup animatedProps={glint}><Spark x={0} y={0} size={15} color="#FFFCE6" /></MovingGroup>
+    <MovingGroup animatedProps={reflection}><Spark x={0} y={0} size={5} color="#FFFCE6" /></MovingGroup>
+    <MovingGroup animatedProps={moon}><OrbitMoon /></MovingGroup>
+  </OrbitPlanet>;
 }
 
 export function OpenPaw() {
@@ -240,25 +342,23 @@ function FlyingPlum({ progress }) {
     const look = glanceUp(phase);
     const closed = blink(phase);
     const y = -12 - 5 * look - 1.5 * Math.sin(phase * 4 * Math.PI);
-    return {
-      ...pose(8 - 5 * look, y + 5 * closed, 0, 1, 1 - .93 * closed),
-      opacity: 1 - closed,
-    };
+    return pupilPose(8 - 5 * look, y, closed);
   });
-  const lids = useAnimatedProps(() => ({ opacity: blink(progress.value % 1) }));
+  const lids = useAnimatedProps(() => ({ opacity: Number(lidsVisible(blink(progress.value % 1))) }));
   return <MovingGroup animatedProps={head}>
     <Plum expression="chasing" mirrored />
     <MovingGroup animatedProps={pupils}><PlumPupils /></MovingGroup>
     <MovingGroup animatedProps={lids}>
-      <Path d="M-23-7Q-15 3-7-7M7-7Q15 3 23-7" fill="none" stroke={fur} strokeWidth={4} strokeLinecap="round" />
+      <ClosedEyes />
     </MovingGroup>
   </MovingGroup>;
 }
 
 export function OrbitFlight({ wide, progress }) {
+  const orbit = useDerivedValue(() => ({ phase: progress.value * 4 * Math.PI, travel: 48, flare: 0 }));
   const planet = useAnimatedProps(() => {
-    const t = progress.value * 4 * Math.PI;
-    return pose(279 + 3 * Math.sin(t / 2), 79 - 5 * Math.sin(t), -21 + 4 * Math.sin(t), .98);
+    const t = orbit.value.phase;
+    return pose(281 + 3 * Math.sin(t / 2), 79 - 7 * Math.sin(t), -21 + 6 * Math.sin(t), .98);
   });
   const plum = useAnimatedProps(() => {
     const t = progress.value * 4 * Math.PI;
@@ -269,6 +369,14 @@ export function OrbitFlight({ wide, progress }) {
     const t = progress.value * 6 * Math.PI;
     return pose(190 + 3 * Math.sin(progress.value * 4 * Math.PI), 27 + 4 * Math.sin(t), 11 + 12 * Math.sin(t), .84);
   });
+  // Blym answers Plum’s glance without changing the silhouette.
+  const answer = useDerivedValue(() => glanceUp((progress.value + .96) % 1));
+  const halo = useAnimatedProps(() => ({
+    ...pose(0, 0, 0, 1 + .1 * answer.value),
+    opacity: .14 + .22 * answer.value,
+  }));
+  const open = useAnimatedProps(() => ({ opacity: Number(answer.value < .5) }));
+  const joy = useAnimatedProps(() => ({ opacity: Number(answer.value >= .5) }));
   const glints = useAnimatedProps(() => ({ opacity: .68 + .32 * Math.cos(progress.value * 8 * Math.PI) }));
   const rays = useAnimatedProps(() => ({ opacity: .65 + .35 * Math.cos(progress.value * 12 * Math.PI) }));
 
@@ -295,16 +403,16 @@ export function OrbitFlight({ wide, progress }) {
       <Circle cx={313} cy={134} r={2} fill={mint} />
       <Circle cx={234} cy={172} r={1.8} fill={cream} />
       <MovingGroup animatedProps={planet}>
-        <OrbitPlanet />
+        <MovingPlanet motion={orbit} />
       </MovingGroup>
       <MovingGroup animatedProps={plum}>
         <G transform="translate(-23 30)">
           <MovingGroup animatedProps={tail}>
-            <Tail d="M0 0C-38 38-69 3-54-24" tip="translate(-54 -24) rotate(-14)" />
+            <Tail d="M0 0C-38 38-60 6-59-24" tip="translate(-59 -24) rotate(2)" />
           </MovingGroup>
         </G>
         <Path fill={fur} d="M-30 28C-30 47-53 63-39 70Q-21 80-9 34M9 34C6 59 0 77 15 74Q31 71 29 28" />
-        <Path d="M32 26Q54 25 69 3" fill="none" stroke={fur} strokeWidth={20} strokeLinecap="round" />
+        <Path d="M32 24Q53 29 71 2" fill="none" stroke={fur} strokeWidth={20} strokeLinecap="round" />
         <FlyingPlum progress={progress} />
         <Paw transform="translate(-32 34) rotate(24) scale(1.13)" />
         <G transform="translate(71 2) rotate(57) scale(1.06)">
@@ -312,8 +420,11 @@ export function OrbitFlight({ wide, progress }) {
         </G>
       </MovingGroup>
       <MovingGroup animatedProps={companion}>
-        <Circle r={25} fill="#FFE9AF" opacity={.14} />
-        <Star />
+        <MovingGroup animatedProps={halo}><Circle r={25} fill="#FFE9AF" /></MovingGroup>
+        <Star>
+          <MovingGroup animatedProps={open}><StarEyes expression="open" /></MovingGroup>
+          <MovingGroup animatedProps={joy}><StarEyes expression="joy" /></MovingGroup>
+        </Star>
       </MovingGroup>
       <MovingGroup animatedProps={rays}>
         <Path d="M199 66L202 56M206 69L212 63" stroke={cream} strokeWidth={3} strokeLinecap="round" />
@@ -330,8 +441,9 @@ export function IconArt() {
     <Star transform="translate(196 28) rotate(10) scale(.76)" />
     <Spark x={288} y={37} size={5} color={cream} />
     <Spark x={299} y={122} size={7} color={cream} />
-    <FloatingPlum transform="translate(92 77) rotate(-12) scale(.89)" expression="happy" />
-    <Paw transform="translate(135 97) rotate(-28) scale(.87)" />
+    <FloatingPlum transform="translate(90 77) rotate(-7) scale(.89)" expression="happy">
+      <Reach x={56} y={20} angle={-25} />
+    </FloatingPlum>
   </Svg>;
 }
 
@@ -345,8 +457,9 @@ export function WeeklyPlanArt() {
       <Path d="M-9 1L-3 8L11-5" stroke="#478F78" strokeWidth={4.5} strokeLinecap="round" strokeLinejoin="round" fill="none" />
     </G>
     <Path d="M248 39L258 26M257 44L268 40M241 36V27" stroke={cream} strokeWidth={4} strokeLinecap="round" />
-    <G transform="translate(176 76) rotate(7)">
-      <Tail d="M37 23Q104 68 98 0" tip="translate(98 0) rotate(-10)" />
+    <Path d="M142 91Q127 113 110 107M204 90Q215 103 225 106" stroke={fur} strokeWidth={19} strokeLinecap="round" fill="none" />
+    <G transform="translate(176 70) rotate(5)">
+      <Tail d="M37 23Q104 68 98 0" tip="translate(98 0) rotate(-5)" />
       <Plum expression="focused" />
     </G>
     <G transform="translate(96 115) rotate(-6)">
@@ -358,7 +471,7 @@ export function WeeklyPlanArt() {
       <Path d="M16 37H43M50 56H70" stroke="#3BB69F" strokeLinecap="round" strokeWidth={10} />
       <Star transform="translate(124 48) rotate(11)" />
     </G>
-    <Path d="M204 103C201 87 235 78 236 102Q236 114 226 111Q221 118 215 112Q204 115 204 103" fill={paw} />
+    <Paw transform="translate(225 106) rotate(-6) scale(1.06)" />
     <G transform="translate(74 80) rotate(-39)">
       <Rect x={-10} y={-15} width={20} height={107} rx={6} fill={gold} />
       <Path d="M1 0H10V92H1Z" fill="#FF932D" />
@@ -367,7 +480,7 @@ export function WeeklyPlanArt() {
       <Path d="M-10 92H10L0 114Z" fill="#FFE5B1" />
       <Path d="M-4 105H4L0 114Z" fill={fur} />
     </G>
-    <Path d="M126 97Q119 87 105 96Q83 111 96 119Q97 127 104 126Q111 138 129 113Z" fill={paw} />
+    <Paw transform="translate(108 108) rotate(-39) scale(1.18)" />
   </Svg>;
 }
 
@@ -376,12 +489,12 @@ export function ThemeArt({ accent, shade }) {
     <Spark x={282} y={88} size={7} color={cream} />
     <Path d="M223 16L221 8M216 22L207 18" fill="none" stroke={cream} strokeWidth={3} strokeLinecap="round" />
     <G transform="translate(143 58) rotate(-9) scale(.9)">
-      <Tail d="M-24 31C-60 67-96 34-78 4" tip="translate(-78 4) rotate(18)" />
+      <Tail d="M-24 31C-60 67-88 34-78 4" tip="translate(-78 4) rotate(18)" />
       <Plum expression="happy" />
       <Circle cx={-34} cy={-10} r={5} fill={accent} />
       <Circle cx={-40} cy={-16} r={2} fill={accent} />
     </G>
-    <Path d="M174 95Q194 100 208 84" stroke={fur} strokeWidth={15} strokeLinecap="round" fill="none" />
+    <Path d="M168 84Q188 107 207 83" stroke={fur} strokeWidth={15} strokeLinecap="round" fill="none" />
     <G transform="translate(208 80) rotate(32)">
       <Rect x={-6} y={-36} width={12} height={80} rx={6} fill="#86487A" />
       <Rect x={-9} y={-42} width={18} height={18} rx={4} fill={cream} />
@@ -389,7 +502,7 @@ export function ThemeArt({ accent, shade }) {
       <Path d="M-6-45Q-9-50-3-56" stroke="white" strokeWidth={3} strokeLinecap="round" opacity={0.7} fill="none" />
       <Paw transform="translate(0 3) rotate(-56)" />
     </G>
-    <Path d="M116 86L89 102" stroke={fur} strokeWidth={16} strokeLinecap="round" />
+    <Path d="M116 86L85 104" stroke={fur} strokeWidth={16} strokeLinecap="round" />
     <G transform="translate(119 114) rotate(18) scale(.8)">
       <Path d="M-46 8C-50-21-9-33 30-21C64-10 48 14 31 6C17-2 13 6 20 13C26 28-39 38-46 8Z" fill="#E79759" />
       <Path d="M-46 4C-50-25-9-37 30-25C64-14 48 10 31 2C17-6 13 2 20 9C26 24-39 34-46 4Z" fill={cream} />
@@ -423,11 +536,13 @@ export function FocusArt() {
   return <Svg width="100%" height="100%" viewBox="0 0 360 190">
     <Spark x={33} y={45} size={9} color={cream} />
     <Spark x={313} y={144} size={7} color={cream} />
-    <G transform="translate(146 97) rotate(-9)">
+    <G transform="translate(143 94) rotate(-6)">
       <Tail d="M-26 36C-72 62-93 30-86 7" tip="translate(-86 7) rotate(15)" />
+      <PlumLegs />
       <HeadphonePlum expression="resting" />
-      <Paw transform="translate(-34 32) rotate(25)" />
-      <Paw transform="translate(31 32) rotate(-22)" />
+      <Path d="M-32 24Q-47 26-39 37M32 24Q47 26 39 37" stroke={fur} strokeWidth={17} strokeLinecap="round" fill="none" />
+      <Paw transform="translate(-39 37) rotate(20) scale(.88)" />
+      <Paw transform="translate(39 37) rotate(-20) scale(.88)" />
     </G>
     <G transform="translate(247 125) rotate(12)">
       <Rect x={-7} y={-48} width={14} height={15} fill="#ED7740" />
@@ -451,10 +566,11 @@ function DivingPlum() {
     <G fill="none" stroke="#C5F8FF" strokeWidth={2.5}>
       <Circle cx={24} cy={33} r={10} />
       <Circle cx={39} cy={19} r={4} />
-      <Circle cx={199} cy={30} r={6} />
+      <Circle cx={195} cy={17} r={4} />
+      <Circle cx={207} cy={29} r={7} />
     </G>
     <Star transform="translate(207 78) rotate(14) scale(.78)" />
-    <G transform="translate(123 65) rotate(5) scale(.87)">
+    <G transform="translate(123 58) rotate(-3) scale(.88)">
       <Plum expression="diving" />
     </G>
   </>;
@@ -462,13 +578,13 @@ function DivingPlum() {
 
 function VinylPlum() {
   return <>
-    <Tail d="M99 94Q47 115 47 65" tip="translate(47 65) rotate(-12) scale(.82)" />
+    <Tail d="M99 94Q47 115 47 65" tip="translate(47 65) scale(.82)" />
     <G fill="#A23469" transform="translate(198 69) rotate(12)">
       <Path d="M0 13V-13L14-9V-2L4-5V13Z" />
       <Ellipse cx={-3} cy={13} rx={7} ry={5} />
     </G>
-    <G transform="translate(120 69) rotate(-9) scale(.83)">
-      <HeadphonePlum expression="wink" />
+    <G transform="translate(123 61) rotate(-6) scale(.84)">
+      <HeadphonePlum expression="joy" />
     </G>
     <Star transform="translate(197 29) rotate(16) scale(.77)" />
     <Spark x={24} y={66} size={9} color={cream} />
@@ -492,6 +608,7 @@ function SpacePlum() {
 
 export function PicturePlum({ picture }) {
   return <Svg width="100%" height="100%" viewBox="0 -7 246 109" preserveAspectRatio="xMidYMax meet">
+    <Path d="M94 82Q93 98 100 104M152 82Q153 98 146 104" stroke={fur} strokeWidth={18} strokeLinecap="round" fill="none" />
     {picture === 'vinyl' ? <VinylPlum /> : picture === 'flyingSaucer' ? <SpacePlum /> : <DivingPlum />}
   </Svg>;
 }
@@ -517,7 +634,7 @@ export function SleepingPlum() {
     <G transform="translate(180 87)">
       <Path d="M-28 30Q-68 15-64 36" stroke="#31B8A3" strokeWidth={14} fill="none" />
       <G transform="translate(-7 -1) rotate(23)"><Plum expression="resting" /></G>
-      <Tail d="M-64 36C-61 70 71 71 62 18" tip="translate(62 18) rotate(-5) scale(.88)" />
+      <Tail d="M-64 36C-61 70 71 71 62 18" tip="translate(62 18) rotate(-10) scale(.88)" />
       <Paw transform="translate(-22 42) rotate(12) scale(.87)" />
       <Paw transform="translate(0 43) rotate(-7) scale(.82)" />
       <Path d="M53-52H68L53-36H68M74-65H84L74-55H84" stroke="#6850BC" strokeWidth={4}
@@ -539,8 +656,7 @@ function CardScene({ children }) {
 
 export function ReportArt() {
   return <CardScene>
-    <FloatingPlum transform="translate(98 84) rotate(-13) scale(.9)" expression="winkRight" />
-    <G transform="translate(139 31) rotate(6)">
+    <G transform="translate(162 28) rotate(5)">
       <Rect width={135} height={101} rx={12} y={5} fill="#6850BC" opacity={0.24} />
       <Rect width={135} height={101} rx={12} fill={cream} />
       {[22, 33, 25, 43, 33, 58, 70].map((height, i) => <G key={i}>
@@ -550,9 +666,11 @@ export function ReportArt() {
       </G>)}
       <Path d="M17 34L34 23L54 32L76 13M65 13H76V24" fill="none" stroke="#8170FF"
         strokeWidth={4} strokeLinecap="round" strokeLinejoin="round" />
-      <Star transform="translate(118 -2) rotate(9)" />
+      <Star transform="translate(118 4) rotate(9)" />
     </G>
-    <Paw transform="translate(139 82) rotate(-20) scale(.87)" />
+    <FloatingPlum transform="translate(91 84) rotate(-7) scale(.9)" expression="presenting">
+      <Reach x={75} y={-5} angle={42} open />
+    </FloatingPlum>
   </CardScene>;
 }
 
@@ -560,7 +678,6 @@ export function CloudArt() {
   return <CardScene>
     <Path d="M64 117C12 111 23 55 63 53Q77-4 141 27C165-4 226 4 236 40C302 36 312 111 258 117Z"
       fill="white" opacity={0.66} />
-    <FloatingPlum transform="translate(110 81) rotate(-10) scale(.91)" expression="winkRight" />
     <G transform="translate(155 32) rotate(8)">
       <Rect width={120} height={81} y={12} rx={10} fill="#FF983D" />
       <Rect width={64} height={70} x={12} y={-3} rx={6} fill="white" transform="rotate(-10 42 30)" />
@@ -575,7 +692,9 @@ export function CloudArt() {
       <Path d="M43 71C31 71 29 55 43 54Q53 37 66 54C80 52 83 71 71 71Z" fill="white" />
     </G>
     <Star transform="translate(259 35) rotate(16) scale(.76)" />
-    <Paw transform="translate(146 93) rotate(-24) scale(.9)" />
+    <FloatingPlum transform="translate(97 77) rotate(-6) scale(.91)" expression="reading">
+      <Reach x={58} y={27} angle={-21} />
+    </FloatingPlum>
   </CardScene>;
 }
 
@@ -583,13 +702,6 @@ export function AssistantArt() {
   return <CardScene>
     <Path d="M45 32Q45 21 57 21H165Q188 21 188 42V58Q188 73 173 73H65L41 81L48 65Q45 62 45 54Z" fill="white" />
     {[70, 88, 106].map(x => <Circle key={x} cx={x} cy={46} r={5} fill="#8374F7" />)}
-    <G transform="translate(218 85) rotate(8) scale(.9)">
-      <Tail d="M20 30C77 65 87 28 83 0" tip="translate(83 0) rotate(-8)" />
-      <Ellipse cx={-21} cy={48} rx={11} ry={21} fill={fur} />
-      <Ellipse cx={21} cy={48} rx={11} ry={21} fill={fur} />
-      <Plum expression="focused" />
-      <Paw transform="translate(26 36) rotate(-20)" />
-    </G>
     <G transform="translate(45 85) rotate(-6)">
       <Rect width={121} height={60} rx={13} fill="#483983" />
       {[18, 41].map((y, i) => <G key={y} transform={`translate(20 ${y})`}>
@@ -598,15 +710,21 @@ export function AssistantArt() {
         <Rect x={15} y={-3} width={i ? 48 : 66} height={6} rx={3} fill="white" />
       </G>)}
     </G>
+    <G transform="translate(220 81) rotate(8) scale(.9)">
+      <Tail d="M20 30C77 65 87 28 83 0" tip="translate(83 0) rotate(-8)" />
+      <Ellipse cx={-21} cy={48} rx={11} ry={21} fill={fur} />
+      <Ellipse cx={21} cy={48} rx={11} ry={21} fill={fur} />
+      <Plum expression="focused" />
+      <Paw transform="translate(28 33) rotate(-20)" />
+      <Reach x={-68} y={34} angle={23} />
+    </G>
     <Star transform="translate(152 43) rotate(-8) scale(.79)" />
-    <Paw transform="translate(161 106) rotate(14) scale(.89)" />
     <Spark x={241} y={25} size={9} color={gold} />
   </CardScene>;
 }
 
 export function ScanArt() {
   return <CardScene>
-    <FloatingPlum transform="translate(99 87) rotate(-11) scale(.9)" expression="happy" />
     <G transform="translate(160 16) rotate(6)">
       <Path d="M-10 12V-8H10M91-8H111V12M111 111V131H91M10 131H-10V111"
         stroke="white" strokeWidth={4} strokeLinecap="round" fill="none" />
@@ -620,6 +738,8 @@ export function ScanArt() {
       <Path d="M83 107L90 113L101 101" fill="none" stroke="white" strokeWidth={4} strokeLinecap="round" />
     </G>
     <Star transform="translate(267 45) rotate(14) scale(.73)" />
-    <Paw transform="translate(150 92) rotate(-26) scale(.92)" />
+    <FloatingPlum transform="translate(98 80) rotate(3) scale(.9)" expression="reading">
+      <Reach x={65} y={19} angle={-32} />
+    </FloatingPlum>
   </CardScene>;
 }

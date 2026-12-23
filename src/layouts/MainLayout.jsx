@@ -80,7 +80,7 @@ export default function MainLayout({ guest, onStartupReady, onExitGuest, pending
     }
     return route?.name;
   });
-  const isBannerRoute = activeRoute === 'ScheduleTab' || activeRoute === 'TasksTab';
+  const isBannerRoute = ['ScheduleTab', 'TasksTab', 'AssistantTab'].includes(activeRoute);
   const { hasPresentedSheets } = useBottomSheetPresentation();
   const { isImagePreviewOpen } = useAttachmentImagePreview();
 

@@ -1,7 +1,6 @@
 import React, { Children, useEffect, useRef, useState } from 'react';
-import { Animated, AppState, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
-import { useIsFocused } from '@react-navigation/native';
-import { cancelAnimation, Easing, useAnimatedReaction, useScrollOffset, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
+import { Animated, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { useActiveScreen, useBannerAnimation } from '../../useBannerAnimation';
 import { ArrowRight, LockSimple } from 'phosphor-react-native';
 import { OrbitWordmark } from '../../../../components/ui/BrandIcons';
 import PaginationDots from '../../../../components/ui/PaginationDots';
@@ -11,7 +10,7 @@ import { supportsAppIcons } from '../../../../services/appIconService';
 import { taskAssistantEnabled } from '../../../../services/taskAssistantService';
 import { t } from '../../../../utils/i18n';
 import { AssistantArt, CloudArt, FocusArt, OrbitFlight, OrbitSky, orbitSkyTop, ReportArt, ScanArt, WeeklyPlanArt } from './OrbitIllustrations';
-import { glassPack, IconPreview, OrbitPreview, PalettePreview, PictureOptions, PicturePreview } from './OrbitPreviews';
+import { glassPack, IconPreview, OrbitPreview, PalettePreview, PictureOptions, PicturePreview, swatches, usePreviewCycle } from './OrbitPreviews';
 
 export const orbitColors = {
   buttonColor: '#8DEBD3', textOnButton: '#102825', hoverColor: '#FFFFFF22',
@@ -25,39 +24,8 @@ export function OrbitLogo({ wide, lang }) {
   </View>;
 }
 
-function useFlightClock(scrollRef, reduceMotion) {
-  const focused = useIsFocused();
-  const [active, setActive] = useState(AppState.currentState === 'active');
-  const progress = useSharedValue(0);
-  const bottom = useSharedValue(0);
-  const scroll = useScrollOffset(reduceMotion ? null : scrollRef);
-
-  useEffect(() => {
-    const subscription = AppState.addEventListener('change', state => setActive(state === 'active'));
-    return () => {
-      subscription.remove();
-      cancelAnimation(progress);
-    };
-  }, [progress]);
-
-  useAnimatedReaction(
-    () => focused && active && !reduceMotion && scroll.value < bottom.value,
-    (playing, previous) => {
-      if (playing === previous) return;
-      if (playing) {
-        // Resume from the paused frame and travel one complete cycle at the same speed.
-        progress.value = withRepeat(withTiming(progress.value + 1, { duration: 9600, easing: Easing.linear }), -1);
-      } else {
-        cancelAnimation(progress);
-        if (reduceMotion) progress.value = 0;
-      }
-    },
-  );
-  return { progress, bottom };
-}
-
 export function OrbitHero({ wide, lang, headerHeight, children, scrollRef, reduceMotion }) {
-  const { progress, bottom } = useFlightClock(scrollRef, reduceMotion);
+  const { progress, bottom } = useBannerAnimation(scrollRef, reduceMotion, 9600);
   const { height } = useWindowDimensions();
   const sky = <View style={StyleSheet.absoluteFill} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
     <OrbitSky wide={wide} />
@@ -106,7 +74,7 @@ function BenefitCard({ colors, children, label, desc, onPress, action, controls 
   </View>;
 }
 
-function BenefitSection({ title, colors, width, reduceMotion, children }) {
+function BenefitSection({ title, colors, width, reduceMotion, sectionRef, children }) {
   const cards = Children.toArray(children);
   const scroll = useRef(null);
   const [active, setActive] = useState(0);
@@ -128,7 +96,7 @@ function BenefitSection({ title, colors, width, reduceMotion, children }) {
     }
   }
 
-  return <View style={carousel && styles.carouselSection}>
+  return <View ref={sectionRef} collapsable={sectionRef ? false : undefined} style={carousel && styles.carouselSection}>
     <Text accessibilityRole="header" style={[styles.section, { color: colors.textColor }]}>{title}</Text>
     {carousel ? <>
       <Animated.ScrollView ref={scroll} horizontal showsHorizontalScrollIndicator={false}
@@ -156,15 +124,73 @@ function BenefitSection({ title, colors, width, reduceMotion, children }) {
   </View>;
 }
 
-export function OrbitBenefits({ navigation, lang, colors, width, isPremium, reduceMotion, children }) {
-  const [preset, setPreset] = useState('midnight');
-  const [picture, setPicture] = useState(glassPack.pictures[0]);
+function usePreviewRowVisible(frame, enabled) {
+  const [visible, setVisible] = useState(false);
+  const { height } = useWindowDimensions();
+  useEffect(() => {
+    const node = frame.current;
+    if (!enabled || !node) {
+      setVisible(false);
+      return;
+    }
+    let stopped = false;
+    if (typeof IntersectionObserver !== 'undefined') {
+      const observer = new IntersectionObserver(entries => {
+        if (!stopped) setVisible(entries[entries.length - 1].isIntersecting);
+      });
+      observer.observe(node);
+      return () => {
+        stopped = true;
+        observer.disconnect();
+      };
+    }
+    const measure = () => node.measureInWindow((_, y, width, rowHeight) => {
+      if (!stopped) setVisible(width > 0 && rowHeight > 0 && y < height && y + rowHeight > 0);
+    });
+    measure();
+    const timer = setInterval(measure, 600);
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+    };
+  }, [enabled, frame, height]);
+  return enabled && visible;
+}
+
+function StyleBenefits({ navigation, lang, isPremium, scanning, ...section }) {
+  const active = useActiveScreen() && !scanning;
+  const animate = !section.reduceMotion;
+  const theme = usePreviewCycle(swatches, 'midnight', true);
+  const { onSelect, ...picture } = usePreviewCycle(glassPack.pictures, glassPack.pictures[0]);
+  // Horizontal paging changes which card is centered, not the lifetime of either clock.
+  const sectionRef = useRef(null);
+  const playing = usePreviewRowVisible(sectionRef, active && animate && !!(theme.advance || picture.advance));
+  const { colors } = section;
+  const copy = (key, params) => t('premium.' + key, lang, params);
+  const pack = t('schedule.lesson_editor.picture_packs.' + glassPack.id, lang);
+  return <BenefitSection {...section} sectionRef={sectionRef} title={copy('features')}>
+    {supportsAppIcons && <BenefitCard colors={colors} label={copy('exclusive_app_icons')}
+      desc={copy(Platform.OS === 'web' ? 'web_app_icon_packs' : 'app_icon_packs')}
+      action={copy(isPremium ? 'change_icon' : 'preview_icons')} onPress={() => navigation.navigate('AppIcon')}>
+      <IconPreview />
+    </BenefitCard>}
+    <BenefitCard colors={colors} label={copy('themes')} desc={copy('themes_hint')}
+      action={copy('explore_themes')} onPress={() => navigation.navigate('Theme', { preset: theme.selected })}>
+      <PalettePreview lang={lang} {...theme} animate={animate} playing={playing} />
+    </BenefitCard>
+    <BenefitCard colors={colors} label={copy('compare_pictures')} desc={copy('pictures_hint', { pack })}
+      controls={<PictureOptions lang={lang} colors={colors} pack={pack} selected={picture.selected} onSelect={onSelect} />}>
+      <PicturePreview lang={lang} {...picture} animate={animate} playing={playing} />
+    </BenefitCard>
+  </BenefitSection>;
+}
+
+export function OrbitBenefits({ navigation, lang, colors, width, isPremium, reduceMotion }) {
   const [scanning, setScanning] = useState(false);
   const ImportModal = scanning ? require('../../../../components/modals/ImportScheduleModal').default : null;
   const copy = (key, params) => t('premium.' + key, lang, params);
-  const pack = t('schedule.lesson_editor.picture_packs.' + glassPack.id, lang);
   const section = { colors, width, reduceMotion };
-  const studyAction = study => isPremium ? () => navigation.getParent().navigate('TasksTab', { study }) : undefined;
+  const studyAction = study => () => navigation.getParent().navigate('TasksTab', { study });
   return <View style={styles.benefits}>
     <BenefitSection {...section} title={copy('planning_section')}>
       <BenefitCard colors={colors} label={t('weekly_planner.title', lang)}
@@ -173,15 +199,14 @@ export function OrbitBenefits({ navigation, lang, colors, width, isPremium, redu
         <OrbitPreview gradient={['#FF97AA', '#FFDBA1']}><WeeklyPlanArt /></OrbitPreview>
       </BenefitCard>
       <BenefitCard colors={colors} label={t('study.focus', lang)} desc={copy('focus_hint')}
-        action={copy(isPremium ? 'open_focus' : 'orbit_only')} onPress={studyAction('focus')}>
+        action={copy('open_focus')} onPress={studyAction('focus')}>
         <OrbitPreview gradient={['#5FC8CA', '#C1F5BA']}><FocusArt /></OrbitPreview>
       </BenefitCard>
       <BenefitCard colors={colors} label={t('study.report', lang)} desc={copy('report_hint')}
-        action={copy(isPremium ? 'open_report' : 'orbit_only')} onPress={studyAction('report')}>
+        action={copy('open_report')} onPress={studyAction('report')}>
         <OrbitPreview gradient={['#8984EF', '#E4BAFA']}><ReportArt /></OrbitPreview>
       </BenefitCard>
     </BenefitSection>
-    {children}
     <BenefitSection {...section} title={copy(taskAssistantEnabled || cloudRecognitionEnabled ? 'files_ai_section' : 'files_section')}>
       <BenefitCard colors={colors} label={copy('storage')} desc={copy('storage_limit')}
         action={copy('open_files')} onPress={() => navigation.navigate('FileLibrary')}>
@@ -197,21 +222,7 @@ export function OrbitBenefits({ navigation, lang, colors, width, isPremium, redu
         <OrbitPreview gradient={['#40BEB6', '#B7EFEC']}><ScanArt /></OrbitPreview>
       </BenefitCard>}
     </BenefitSection>
-    <BenefitSection {...section} title={copy('features')}>
-      {supportsAppIcons && <BenefitCard colors={colors} label={copy('exclusive_app_icons')}
-        desc={copy(Platform.OS === 'web' ? 'web_app_icon_packs' : 'app_icon_packs')}
-        action={copy(isPremium ? 'change_icon' : 'preview_icons')} onPress={() => navigation.navigate('AppIcon')}>
-        <IconPreview />
-      </BenefitCard>}
-      <BenefitCard colors={colors} label={copy('themes')} desc={copy('themes_hint')}
-        action={copy('explore_themes')} onPress={() => navigation.navigate('Theme', { preset })}>
-        <PalettePreview lang={lang} selected={preset} onSelect={setPreset} />
-      </BenefitCard>
-      <BenefitCard colors={colors} label={copy('compare_pictures')} desc={copy('pictures_hint', { pack })}
-        controls={<PictureOptions lang={lang} colors={colors} pack={pack} selected={picture} onSelect={setPicture} />}>
-        <PicturePreview lang={lang} selected={picture} />
-      </BenefitCard>
-    </BenefitSection>
+    <StyleBenefits {...section} navigation={navigation} lang={lang} isPremium={isPremium} scanning={scanning} />
     {ImportModal && <ImportModal visible initialRecognition onClose={() => setScanning(false)} />}
   </View>;
 }

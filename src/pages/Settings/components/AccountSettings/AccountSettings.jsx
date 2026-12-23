@@ -1,7 +1,8 @@
-import React, { useRef, useState, useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import { AppState, View, Text, StyleSheet, Platform, Pressable } from 'react-native';
-import { Camera, EnvelopeSimple, ImageSquare, LockKey, Sparkle, Trash, User } from 'phosphor-react-native';
+import { Camera, EnvelopeSimple, LockKey, Sparkle, Trash, User } from 'phosphor-react-native';
 import { useNavigation, useIsFocused } from '@react-navigation/native';
+import { useAnimatedRef } from 'react-native-reanimated';
 import Constants from 'expo-constants';
 
 import { useAccountAccess } from '../../AccountAccessContext';
@@ -14,7 +15,6 @@ import useAccountProfile, { refreshAccountProfile } from '../../../../hooks/useA
 import { getLocale, t } from '../../../../utils/i18n';
 import AppButton from '../../../../components/ui/AppButton';
 import AccountAvatar from '../../../../components/ui/AccountAvatar';
-import ContextMenu from '../../../../components/ui/ContextMenu';
 import MorphingLoader from '../../../../components/ui/MorphingLoader';
 import { AppleIcon, GoogleIcon, OrbitIcon } from '../../../../components/ui/BrandIcons';
 import SettingsScreenLayout from '../../../../layouts/SettingsScreenLayout';
@@ -30,19 +30,20 @@ import {
   unlinkProvider,
 } from '../../../../auth/authServices';
 import { getSocialAuthErrorKey, isCancelledSocialAuthError } from '../../../../auth/appleAuthUtils';
-import {
-  applyGoogleAccountAvatar, pickAccountAvatar, removeAccountAvatar, uploadAccountAvatar,
-} from '../../../../services/accountAvatarService';
+import { removeAccountAvatar } from '../../../../services/accountAvatarService';
 
 import SettingsGroup from '../../../../components/ui/SettingsKit/SettingsGroup';
 import SettingsRow from '../../../../components/ui/SettingsKit/SettingsRow';
 import PublicIdRow from './components/PublicIdRow';
 import PremiumBadge from './components/PremiumBadge';
+import ProfileBanner from './components/ProfileBanner';
+import { useAvatarColor } from './components/avatarColor';
+import AccountAvatarSheet from './components/AccountAvatarSheet';
 
 const isExpoGo = Constants.appOwnership === 'expo';
 
 export default function AccountSettings() {
-  const { user: contextUser, lang } = useScheduleData();
+  const { user: contextUser, global, lang } = useScheduleData();
   const dialog = useAppDialog();
   const navigation = useNavigation();
   const isFocused = useIsFocused();
@@ -62,11 +63,13 @@ export default function AccountSettings() {
   const activeUser = auth.currentUser?.uid === uid ? auth.currentUser : null;
   const profile = useAccountProfile();
   const current = uid && profile?.uid === uid ? profile : null;
-  const hasPhoto = !!current?.photoURL;
+  const photoURL = current?.previewURL || current?.photoURL;
+  const hasPhoto = !!photoURL;
+  const avatarColor = useAvatarColor(photoURL, themeColors.accentColor);
+  const scrollRef = useAnimatedRef();
   const linkedProviders = current?.providers ?? [];
   const [isProcessing, setIsProcessing] = useState(null);
-  const [avatarMenuVisible, setAvatarMenuVisible] = useState(false);
-  const avatarRef = useRef(null);
+  const [avatarEditorUid, setAvatarEditorUid] = useState(null);
   const [appleAvailable, setAppleAvailable] = useState(Platform.OS !== 'android');
 
   const isNativeDisabled = isExpoGo && Platform.OS !== 'web';
@@ -234,52 +237,6 @@ export default function AccountSettings() {
     }
   };
 
-  const photoErrors = {
-    rejected: 'photo_rejected',
-    avatar_blocked: 'photo_blocked',
-    too_many_requests: 'photo_limit',
-    no_google_photo: 'photo_google_missing',
-  };
-  const showPhotoError = error => dialog.alert({
-    title: t('common.error', lang),
-    message: t('settings.account_settings.' + (photoErrors[error?.message] ?? 'photo_failed'), lang),
-  });
-
-  const runAvatarChange = async (change) => {
-    if (auth.currentUser !== activeUser) return;
-    setIsProcessing('avatar');
-    try {
-      await change();
-      refreshAccountProfile();
-    } catch (error) {
-      showPhotoError(error);
-    } finally {
-      setIsProcessing(null);
-    }
-  };
-
-  const changeAvatar = async () => {
-    if (isProcessing || !activeUser) return;
-    let image;
-    try {
-      image = await pickAccountAvatar();
-    } catch (error) {
-      showPhotoError(error);
-      return;
-    }
-    if (image) await runAvatarChange(() => uploadAccountAvatar(image));
-  };
-
-  const applyGooglePhoto = async () => {
-    if (isProcessing || !activeUser) return;
-    const confirmed = await dialog.confirm({
-      title: t('settings.account_settings.photo_google_title', lang),
-      message: t('settings.account_settings.photo_google_message', lang),
-      confirmLabel: t('settings.account_settings.photo_google_confirm', lang),
-    });
-    if (confirmed) await runAvatarChange(applyGoogleAccountAvatar);
-  };
-
   const removeAvatar = async () => {
     if (isProcessing || !activeUser) return;
     const confirmed = await dialog.confirm({
@@ -287,16 +244,24 @@ export default function AccountSettings() {
       confirmLabel: t('settings.account_settings.photo_remove', lang),
       destructive: true,
     });
-    if (confirmed) await runAvatarChange(removeAccountAvatar);
+    if (!confirmed || auth.currentUser !== activeUser) return;
+    setIsProcessing('avatar');
+    try {
+      await removeAccountAvatar();
+      refreshAccountProfile();
+    } catch (error) {
+      dialog.alert({ title: t('common.error', lang),
+        message: t(error.message === 'too_many_requests' ? 'settings.account_settings.photo_limit' : 'settings.account_settings.photo_failed', lang) });
+    } finally {
+      setIsProcessing(null);
+    }
   };
 
   const openAvatar = () => {
     if (current?.avatarBlocked) {
       dialog.alert({ title: t('settings.account_settings.photo', lang), message: t('settings.account_settings.photo_blocked', lang) });
-    } else if (hasPhoto || current?.hasGooglePhoto) {
-      setAvatarMenuVisible(true);
     } else {
-      changeAvatar();
+      setAvatarEditorUid(activeUser.uid);
     }
   };
 
@@ -328,30 +293,29 @@ export default function AccountSettings() {
   const isAppleLinked = linkedProviders.includes('apple.com');
 
   return (
-    <SettingsScreenLayout contentContainerStyle={styles.contentContainer}>
-      <View style={[styles.header, embedded && styles.profileCard]}>
-        <Pressable ref={avatarRef} accessibilityRole="button" disabled={!activeUser || !!isProcessing}
+    <SettingsScreenLayout scrollRef={scrollRef} contentContainerStyle={styles.contentContainer}>
+      <View style={styles.profileCard}>
+        <ProfileBanner photoURL={global?.blur === false ? null : photoURL} color={avatarColor}
+          themeColors={themeColors} scrollRef={scrollRef} />
+        <Pressable accessibilityRole="button" disabled={!activeUser || !!isProcessing}
           accessibilityLabel={t(hasPhoto ? 'settings.account_settings.photo_change' : 'settings.account_settings.photo_add', lang)}
           accessibilityState={{ busy: isProcessing === 'avatar', disabled: !activeUser || !!isProcessing }}
-          onPress={openAvatar} style={styles.avatar}>
-          <AccountAvatar name={current?.name} photoURL={current?.photoURL} size={80} themeColors={themeColors} />
-          <View style={[styles.avatarBadge, embedded && styles.embeddedAvatarBadge]}>
+          onPress={openAvatar} style={({ pressed }) => [styles.avatar, pressed && styles.avatarPressed]}>
+          <AccountAvatar name={current?.name} photoURL={photoURL} size={88} themeColors={themeColors} />
+          <View style={styles.avatarBadge}>
             {isProcessing === 'avatar'
               ? <MorphingLoader size={18} />
               : <Camera size={16} color={themeColors.textColor} weight="bold" />}
           </View>
         </Pressable>
-        <ContextMenu visible={avatarMenuVisible} anchorRef={avatarRef} themeColors={themeColors}
-          accessibilityLabel={t('settings.account_settings.photo', lang)} onClose={() => setAvatarMenuVisible(false)}
-          items={[
-            { key: 'change', label: t(hasPhoto ? 'settings.account_settings.photo_change' : 'settings.account_settings.photo_add', lang),
-              icon: ImageSquare, onPress: changeAvatar },
-            current?.hasGooglePhoto && { key: 'google', label: t('settings.account_settings.photo_google', lang), icon: GoogleIcon, onPress: applyGooglePhoto },
-            hasPhoto && { key: 'remove', label: t('settings.account_settings.photo_remove', lang), icon: Trash, destructive: true, onPress: removeAvatar },
-          ].filter(Boolean)} />
-        <Text style={styles.userName} numberOfLines={1} ellipsizeMode="tail">{userName}</Text>
-        <Text style={styles.userEmail} numberOfLines={1} ellipsizeMode="tail">{userEmail}</Text>
-        {activeUser?.uid && <PremiumBadge lang={lang} themeColors={themeColors} />}
+        {!!activeUser && avatarEditorUid === uid && <AccountAvatarSheet key={uid} uid={uid} fileLibrary={global?.fileLibrary}
+          hasGooglePhoto={current?.hasGooglePhoto} hasPhoto={hasPhoto} previewing={!!current?.previewURL} colors={themeColors} lang={lang}
+          onClose={() => setAvatarEditorUid(null)} onRemove={removeAvatar} />}
+        <Text style={styles.userName} numberOfLines={1} ellipsizeMode="tail">{current?.name || userEmail}</Text>
+        {!!current?.name && !!current.email && (
+          <Text style={styles.userEmail} numberOfLines={1} ellipsizeMode="middle">{current.email}</Text>
+        )}
+        {activeUser?.uid && <PremiumBadge lang={lang} themeColors={themeColors} color={avatarColor} scrollRef={scrollRef} />}
       </View>
 
       <SettingsGroup
@@ -367,9 +331,6 @@ export default function AccountSettings() {
           themeColors={themeColors}
           onPress={() => navigation.navigate('ChangeName')}
         />
-        {isFocused && activeUser?.uid && (
-          <PublicIdRow key={activeUser.uid} lang={lang} themeColors={themeColors} />
-        )}
         <SettingsRow
           icon={EnvelopeSimple}
           label={t("auth.fields.email", lang)}
@@ -387,6 +348,9 @@ export default function AccountSettings() {
             }
           }}
         />
+        {activeUser?.uid && (
+          <PublicIdRow key={activeUser.uid} lang={lang} themeColors={themeColors} />
+        )}
       </SettingsGroup>
 
       <SettingsGroup
@@ -461,58 +425,52 @@ const getStyles = (themeColors) => StyleSheet.create({
     paddingHorizontal: 16,
     paddingTop: 10,
   },
-  header: {
-    alignItems: 'center',
-    marginBottom: 32,
-    paddingHorizontal: 20
-  },
   profileCard: {
+    alignItems: 'center',
+    overflow: 'hidden',
     borderRadius: themeColors.radius ?? 18,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: themeColors.borderColor,
     backgroundColor: themeColors.backgroundColor2,
-    paddingVertical: 24,
+    paddingHorizontal: 16,
+    paddingTop: 30,
+    paddingBottom: 20,
     marginBottom: 20,
   },
   avatar: {
-    width: 80,
-    height: 80,
-    borderRadius: 40,
-    backgroundColor: themeColors.accentColor,
-    marginBottom: 16,
-    shadowColor: themeColors.accentColor,
+    padding: 4,
+    borderRadius: 48,
+    backgroundColor: themeColors.backgroundColor2,
+    marginBottom: 12,
+    shadowColor: '#000',
     shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
+    shadowOpacity: 0.18,
     shadowRadius: 8,
     elevation: 5,
   },
+  avatarPressed: { transform: [{ scale: 0.97 }] },
   avatarBadge: {
     position: 'absolute',
-    right: -2,
-    bottom: -2,
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    borderWidth: 2,
-    borderColor: themeColors.backgroundColor,
-    backgroundColor: themeColors.backgroundColor2,
+    right: 0,
+    bottom: 0,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    borderWidth: 3,
+    borderColor: themeColors.backgroundColor2,
+    backgroundColor: themeColors.backgroundColor3,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  // Inside the profile card the badge cuts out of the card's surface instead of the page.
-  embeddedAvatarBadge: {
-    borderColor: themeColors.backgroundColor2,
-    backgroundColor: themeColors.backgroundColor,
   },
   userName: {
     fontSize: 22,
     fontWeight: '700',
     color: themeColors.textColor,
-    marginBottom: 4,
     textAlign: 'center',
     width: '100%'
   },
   userEmail: {
+    marginTop: 4,
     fontSize: 14,
     color: themeColors.textColor2,
     textAlign: 'center',

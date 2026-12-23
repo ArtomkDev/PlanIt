@@ -17,7 +17,7 @@ export default {
         },
         AssistantTab: {
           path: 'assistant',
-          stringify: { voiceRequest: omitFromUrl, scheduleId: omitFromUrl },
+          stringify: { voiceRequest: omitFromUrl, createRequest: omitFromUrl, scheduleId: omitFromUrl },
         },
         SettingsTab: {
           path: 'settings',
@@ -48,7 +48,7 @@ export default {
             TaskAssistant: {
               path: 'orbit/assistant',
               alias: ['premium/assistant'],
-              stringify: { fromSchedule: omitFromUrl, fromTasks: omitFromUrl, scheduleId: omitFromUrl },
+              stringify: { fromSchedule: omitFromUrl, fromTasks: omitFromUrl, scheduleId: omitFromUrl, createRequest: omitFromUrl },
             },
             Administration: 'admin',
             DeleteAccount: 'account/delete',

@@ -103,39 +103,13 @@ export function parseRealSchedule(
     }
     timeline.sort((left, right) => left.actualStart - right.actualStart || left.lessonIndex - right.lessonIndex);
 
-    let targetBreakIndex = -1;
-    if (isToday) {
-      for (let i = 0; i < timeline.length; i++) {
-        if (!timeline[i].isLesson) continue;
-
-        let nextLesson = null;
-        for (let j = i + 1; j < timeline.length; j++) {
-          if (timeline[j].isLesson) { nextLesson = timeline[j]; break; }
-        }
-
-        if (nextLesson) {
-          const realBreakStart = timeline[i].actualEnd;
-          const realBreakEnd = nextLesson.actualStart;
-          if (realBreakEnd <= realBreakStart) continue;
-          if (nowMins >= realBreakStart && nowMins < realBreakEnd) {
-            targetBreakIndex = i;
-            break;
-          } else if (nowMins < realBreakStart && targetBreakIndex === -1) {
-            targetBreakIndex = i;
-          }
-        }
-      }
-    }
-
     const items = [];
     const normalizedTimingSchedule = { ...scheduleData, start_time: formatTime(baseMins), duration };
     const intervals = buildDayTimeline(normalizedTimingSchedule, rawLessons, lessonTimes).filter((entry) => entry.type !== 'lesson');
-    const firstLesson = timeline.find((entry) => entry.isLesson);
-    const leading = firstLesson && intervals.find((entry) => entry.end === formatTime(firstLesson.actualStart));
-    if (leading && isToday && nowMins < parseTime(leading.end, 0)) {
-      items.push({ type: 'break', isFree: true, startTime: leading.start, endTime: leading.end,
-        duration: leading.duration, color: DEFAULT_WIDGET_COLOR, isCurrent: nowMins >= parseTime(leading.start, 0) });
-    }
+    const inClass = entry => isToday && entry.isLesson && nowMins >= entry.actualStart && nowMins < entry.actualEnd;
+    const showNext = timeline.some(inClass);
+    let visibleGap = isToday && intervals.find(entry =>
+      parseTime(entry.end, 0) > nowMins && (showNext || parseTime(entry.start, 0) <= nowMins));
 
     for (let i = 0; i < timeline.length; i++) {
       const tInfo = timeline[i];
@@ -177,9 +151,20 @@ export function parseRealSchedule(
       if (teacherName) detailsArray.push(teacherName);
       if (extraInfo) detailsArray.push(extraInfo);
 
-      const isCurrentLesson = isToday && nowMins >= tInfo.actualStart && nowMins < tInfo.actualEnd;
       const minutesLeft = Math.ceil(tInfo.actualEnd - nowMins);
 
+      if (visibleGap && visibleGap.end === formatTime(tInfo.actualStart)) {
+        items.push({
+          type: 'break',
+          isFree: visibleGap.type === 'free',
+          startTime: visibleGap.start,
+          endTime: visibleGap.end,
+          duration: visibleGap.duration,
+          color,
+          isCurrent: !showNext,
+        });
+        visibleGap = null;
+      }
       items.push({
         type: 'lesson',
         id: lessonData.id || subjectId || `slot-${dayIndex}-${i}`,
@@ -194,40 +179,14 @@ export function parseRealSchedule(
         ...(includeGradients && gradient ? { gradient } : {}),
         startTime: formatTime(tInfo.actualStart),
         endTime: formatTime(tInfo.actualEnd),
-        isCurrent: isCurrentLesson,
+        isCurrent: inClass(tInfo),
         minutesLeft: minutesLeft > 0 ? minutesLeft : 0,
       });
-
-      if (i === targetBreakIndex) {
-        let nextLesson = null;
-        for (let j = i + 1; j < timeline.length; j++) {
-          if (timeline[j].isLesson) { nextLesson = timeline[j]; break; }
-        }
-
-        if (nextLesson) {
-          const realBreakStart = tInfo.actualEnd;
-          const realBreakEnd = nextLesson.actualStart;
-          const realBreakDuration = realBreakEnd - realBreakStart;
-
-          if (realBreakDuration > 0) {
-            items.push({
-              type: 'break',
-              isFree: intervals.some((entry) => entry.type === 'free' && entry.start === formatTime(realBreakStart) && entry.end === formatTime(realBreakEnd)),
-              startTime: formatTime(realBreakStart),
-              endTime: formatTime(realBreakEnd),
-              duration: realBreakDuration,
-              color,
-              isCurrent: isToday && nowMins >= realBreakStart && nowMins < realBreakEnd,
-            });
-          }
-        }
-      }
     }
 
-    const leadingStart = leading ? parseTime(leading.start, null) : null;
     const nextBoundaryMinutes = isToday
       ? [
-        ...(leadingStart !== null ? [leadingStart] : []),
+        ...intervals.map(entry => parseTime(entry.start, 0)),
         ...timeline
           .filter(({ isLesson }) => isLesson)
           .flatMap(({ actualStart, actualEnd }) => [actualStart, actualEnd]),
@@ -238,6 +197,7 @@ export function parseRealSchedule(
 
     return {
       items,
+      intervals,
       currentWeekNum,
       totalWeeks,
       nextTransitionAt: nextBoundaryMinutes === undefined

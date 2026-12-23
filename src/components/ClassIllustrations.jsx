@@ -1,5 +1,11 @@
 import React from 'react';
 import { Circle, Defs, Ellipse, G, LinearGradient, Path, Rect, Stop } from 'react-native-svg';
+import { characterIllustrations } from './CharacterClassIllustrations';
+import { coastIllustrations } from './classIllustrations/Coast';
+import { woodlandIllustrations } from './classIllustrations/Woodland';
+import { cafeIllustrations } from './classIllustrations/Cafe';
+import { journeysIllustrations } from './classIllustrations/Journeys';
+import { workshopIllustrations } from './classIllustrations/Workshop';
 
 function Spark({ x, y, size, color = '#FFF8D7' }) {
   return <Path transform={`translate(${x} ${y}) scale(${size / 10})`} fill={color}
@@ -64,18 +70,18 @@ function Loop({ compact }) {
       <Path d="M2 1 C10 -3 16 6 25 1 V16 C16 21 10 12 2 16Z" fill="#FFF4CD" />
       <Path d="M2 1 Q5 0 8 .6 V5.6 Q5 5 2 6Z M14 2 Q17 3 20 2.6 V7.6 Q17 8 14 7Z M8 5.6 L14 7 V12 L8 10.6Z M20 7.6 Q23 7.4 25 6 V11 Q23 12.4 20 12.6Z M2 11 Q5 10 8 10.6 V15.6 Q5 15 2 16Z M14 12 Q17 13 20 12.6 V17.6 Q17 18 14 17Z" fill="#411C33" />
     </G>
-    <Path d="M254 68 C260 87 318 85 371 25L371 35.25 C321.07 91.15 255.9 96.22 247.85 69.03Z" fill="#FF5361" />
-    <Path d="M248 69 C256 96 321 91 371 35L371 45.25 C324.07 97.15 251.9 105.22 241.85 70.03Z" fill="#FF8A45" />
-    <Path d="M242 70 C252 105 324 97 371 45L371 55.25 C327.07 103.15 247.9 114.22 235.85 71.03Z" fill="#FFCF54" />
-    <Path d="M236 71 C248 114 327 103 371 55L371 65.25 C330.07 109.15 243.9 123.22 229.85 72.03Z" fill="#FFF0C1" />
-    <Path d="M277 68 C286 48 248 49 254 68L247.85 69.03 C239.8 43.57 294.2 42.57 283.15 69.03Z" fill="#FF5361" />
-    <Path d="M283 69 C294 42.7 240 43.7 248 69L241.85 70.03 C231.8 38.27 302.2 37.27 289.15 70.03Z" fill="#FF8A45" />
-    <Path d="M289 70 C302 37.4 232 38.4 242 70L235.85 71.03 C223.8 32.97 310.2 31.97 295.15 71.03Z" fill="#FFCF54" />
-    <Path d="M295 71 C310 32.1 224 33.1 236 71L229.85 72.03 C215.8 27.67 318.2 26.67 301.15 72.03Z" fill="#FFF0C1" />
-    <Path d="M106 112 C169 81 263 105 277 68L283.15 69.03 C268.12 108.08 169 87.15 106 118.15Z" fill="#FF5361" />
-    <Path d="M106 118 C169 87 268 108 283 69L289.15 70.03 C273.12 111.08 169 93.15 106 124.15Z" fill="#FF8A45" />
-    <Path d="M106 124 C169 93 273 111 289 70L295.15 71.03 C278.12 114.08 169 99.15 106 130.15Z" fill="#FFCF54" />
-    <Path d="M106 130 C169 99 278 114 295 71L301.15 72.03 C283.12 117.08 169 105.15 106 136.15Z" fill="#FFF0C1" />
+    <Path d="M254 68 C260 87 318 85 371 25L371 35.25 C321.07 91.15 255.9 96.22 247.85 69.03Z" fill="#FF5361" stroke="#FF5361" strokeWidth={0.65} />
+    <Path d="M248 69 C256 96 321 91 371 35L371 45.25 C324.07 97.15 251.9 105.22 241.85 70.03Z" fill="#FF8A45" stroke="#FF8A45" strokeWidth={0.65} />
+    <Path d="M242 70 C252 105 324 97 371 45L371 55.25 C327.07 103.15 247.9 114.22 235.85 71.03Z" fill="#FFCF54" stroke="#FFCF54" strokeWidth={0.65} />
+    <Path d="M236 71 C248 114 327 103 371 55L371 65.25 C330.07 109.15 243.9 123.22 229.85 72.03Z" fill="#FFF0C1" stroke="#FFF0C1" strokeWidth={0.65} />
+    <Path d="M277 68 C286 48 248 49 254 68L247.85 69.03 C239.8 43.57 294.2 42.57 283.15 69.03Z" fill="#FF5361" stroke="#FF5361" strokeWidth={0.65} />
+    <Path d="M283 69 C294 42.7 240 43.7 248 69L241.85 70.03 C231.8 38.27 302.2 37.27 289.15 70.03Z" fill="#FF8A45" stroke="#FF8A45" strokeWidth={0.65} />
+    <Path d="M289 70 C302 37.4 232 38.4 242 70L235.85 71.03 C223.8 32.97 310.2 31.97 295.15 71.03Z" fill="#FFCF54" stroke="#FFCF54" strokeWidth={0.65} />
+    <Path d="M295 71 C310 32.1 224 33.1 236 71L229.85 72.03 C215.8 27.67 318.2 26.67 301.15 72.03Z" fill="#FFF0C1" stroke="#FFF0C1" strokeWidth={0.65} />
+    <Path d="M106 112 C169 81 263 105 277 68L283.15 69.03 C268.12 108.08 169 87.15 106 118.15Z" fill="#FF5361" stroke="#FF5361" strokeWidth={0.65} />
+    <Path d="M106 118 C169 87 268 108 283 69L289.15 70.03 C273.12 111.08 169 93.15 106 124.15Z" fill="#FF8A45" stroke="#FF8A45" strokeWidth={0.65} />
+    <Path d="M106 124 C169 93 273 111 289 70L295.15 71.03 C278.12 114.08 169 99.15 106 130.15Z" fill="#FFCF54" stroke="#FFCF54" strokeWidth={0.65} />
+    <Path d="M106 130 C169 99 278 114 295 71L301.15 72.03 C283.12 117.08 169 105.15 106 136.15Z" fill="#FFF0C1" stroke="#FFF0C1" strokeWidth={0.65} />
   </>;
 }
 
@@ -110,7 +116,7 @@ function PaperBoat() {
     <Path d="M200 106 C243 91 249 77 279 87 Q308 98 334 72 Q348 60 370 66 V108Z" fill="#00868D" />
     <Path d="M218 106 Q241 88 271 93 C302 98 303 106 342 83 L363 75 V106Z" fill="#09485E" />
     <Path d="M273 104 Q304 105 328 88 Q349 72 369 84 V108Z" fill="#10B9BA" />
-    <Path d="M300 79 Q313 76 322 67 Q329 60 338 59 M275 80 L289 81 M254 95 Q265 93 272 96 M320 90 L328 85 M342 90 L355 85" fill="none" stroke="#B9FFF1" strokeWidth={1.75} />
+    <Path d="M313 77 Q326 61 338 59 M275 87 L288 88 M254 95 Q265 93 272 96 M320 90 L328 85 M342 90 L355 85" fill="none" stroke="#B9FFF1" strokeWidth={1.75} />
     <Path d="M228 41h.1 M217 54h.1 M210 61h.1 M249 37h.1 M340 50h.1 M345 41h.1 M329 63h.1 M233 69h.1 M238 65h.1 M284 94h.1 M156 27h.1 M171 82h.1" stroke="#97F6E7" strokeWidth={3} />
   </>;
 }
@@ -308,7 +314,7 @@ function Sakura() {
     <Blossom x={292} y={78} scale={1.12} />
     <Blossom x={263} y={72} scale={0.58} />
     <Blossom x={246} y={58} scale={0.85} />
-    <Blossom x={253} y={92} scale={0.7} />
+    <Blossom x={248} y={86} scale={0.7} />
     <Path d="M221 41q-18 0 -13 9q8 4 13 -9M198 74q-15 -7 -14 1q3 8 14 -1M220 15q-10 2 -6 8q6 1 6 -8M317 93q-9 -11 -13 -5q-1 7 13 5" fill="#FF99C0" />
     <Spark x={178} y={42} size={6} />
     <Spark x={230} y={28} size={7} />
@@ -341,7 +347,7 @@ function Honeybee() {
 function Headphones() {
   return <>
     <Path d="M143 103Q211 87 250 11T360 8V102Z" fill="#B06CF7" opacity={0.22} />
-    <Path d="M161 66h.1M172 54v23M183 47v36M194 58v16M205 34v60M216 51v28M227 61v9M329 61v12M340 51v33M351 45v45" stroke="#ECA7FF" strokeWidth={5} opacity={0.65} />
+    <Path d="M161 66h.1M172 54v23M183 47v36M194 58v16M205 34v60M216 51v28M227 61v9M329 61v12M340 51v33M351 45v45" stroke="#ECA7FF" strokeWidth={5} opacity={0.5} />
     <Snow />
     <Path d="M248 67C248 23 309 23 309 67" fill="none" stroke="#FF9760" strokeWidth={7} />
     <Path d="M255 65C255 34 302 34 302 65Q301 86 320 87Q308 103 294 92Q283 104 272 93Q248 109 251 89Z" fill="#FFF7DB" />
@@ -370,7 +376,7 @@ function Koi() {
       <Circle cx={212} cy={28} r={3} />
       <Circle cx={186} cy={68} r={8} />
     </G>
-    <Path d="M313 60Q304 31 335 33Q335 51 320 57Q343 52 352 72Q325 80 313 60M279 59Q249 39 275 37L293 58M256 78L276 93Q285 90 281 77" fill="#FF7951" />
+    <Path d="M313 60Q304 31 335 33Q335 51 320 57Q338 53 345 71Q325 80 313 60M279 59Q249 39 275 37L293 58M256 78L276 93Q285 90 281 77" fill="#FF7951" />
     <Path d="M236 79C242 45 294 63 316 51Q315 82 270 85Q245 87 236 79" fill="#FFF4DF" />
     <Path d="M247 62Q263 55 277 58Q280 67 269 68T261 84L252 83Q258 70 247 62M291 58L307 54Q301 67 309 68Q305 74 293 78Q280 75 286 70T291 58" fill="#FF603B" />
     <Path d="M273 75Q287 56 299 68Q288 82 273 75" fill="#FFAA65" />
@@ -386,4 +392,10 @@ export const classIllustrations = {
   hideAndSeek: HideAndSeek, loop: Loop, paperBoat: PaperBoat, fox: Fox, frog: Frog,
   jellyfish: Jellyfish, vinyl: Vinyl, flyingSaucer: FlyingSaucer, rocket: Rocket,
   sakura: Sakura, honeybee: Honeybee, headphones: Headphones, koi: Koi,
+  ...characterIllustrations,
+  ...coastIllustrations,
+  ...woodlandIllustrations,
+  ...cafeIllustrations,
+  ...journeysIllustrations,
+  ...workshopIllustrations,
 };

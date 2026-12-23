@@ -1854,16 +1854,6 @@ export default function AttachmentImagePreview({
               topChromeAnimatedStyle,
             ]}
           >
-            <TouchableOpacity
-              activeOpacity={0.72}
-              onPress={close}
-              style={styles.headerButton}
-              accessibilityRole="button"
-              accessibilityLabel={t("common.close", lang)}
-            >
-              <X size={24} color={textColor} weight="bold" />
-            </TouchableOpacity>
-
             <View style={styles.titleWrap}>
               <Text style={[styles.title, { color: textColor }]} numberOfLines={1}>
                 {activeAttachment.name || t("attachments.file", lang)}
@@ -1959,6 +1949,16 @@ export default function AttachmentImagePreview({
                 )}
               </TouchableOpacity>
             </View>
+
+            <TouchableOpacity
+              activeOpacity={0.72}
+              onPress={close}
+              style={styles.headerButton}
+              accessibilityRole="button"
+              accessibilityLabel={t("common.close", lang)}
+            >
+              <X size={24} color={textColor} weight="bold" />
+            </TouchableOpacity>
           </Animated.View>
 
           {IS_ANDROID ? (

@@ -1,6 +1,6 @@
 {
   "name": "planit",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "main": "index.js",
   "expo": {
     "autolinking": {
@@ -15,7 +15,7 @@
     "icons:check": "node scripts/generate-subject-patterns.cjs --check",
     "build": "node scripts/build-menu.cjs",
     "build:web": "npm run legal:check && node scripts/check-web.cjs --config && expo export --platform web --clear && node scripts/prepare-web.cjs && npm run check:web",
-    "build:web:dev": "npm run legal:check && cross-env NODE_ENV=development PLANIT_BUILD_PLATFORM=web EXPO_PUBLIC_PREMIUM_SANDBOX=true EXPO_PUBLIC_REVENUECAT_WEB_KEY= expo export --dev --platform web --output-dir .expo/web-dev",
+    "build:web:dev": "npm run legal:check && cross-env NODE_ENV=development PLANIT_BUILD_PLATFORM=web EXPO_PUBLIC_PREMIUM_SANDBOX=true EXPO_PUBLIC_REVENUECAT_WEB_KEY= expo export --dev --platform web --output-dir .expo/web-dev && node scripts/prepare-web.cjs --dev",
     "check:web": "node scripts/check-web.cjs",
     "test:web": "npm run test:password-reset && npm run test:native-guards && npm run test:sessions && node --test tests/webHosting.test.cjs tests/scheduleSync.test.cjs",
     "preview:web": "expo serve --port 5002",
@@ -65,6 +65,9 @@
     "ultimate:major": "npm version major --no-git-tag-version && npm run build:ultimate",
     "build:testflight": "npm run legal:sync && node scripts/build-ios.cjs testflight",
     "build:ios-store": "npm run legal:sync && node scripts/build-ios.cjs production",
+    "ios-store:patch": "npm version patch --no-git-tag-version && npm run build:ios-store",
+    "ios-store:minor": "npm version minor --no-git-tag-version && npm run build:ios-store",
+    "ios-store:major": "npm version major --no-git-tag-version && npm run build:ios-store",
     "testflight:patch": "npm version patch --no-git-tag-version && npm run build:testflight",
     "testflight:minor": "npm version minor --no-git-tag-version && npm run build:testflight",
     "testflight:major": "npm version major --no-git-tag-version && npm run build:testflight",
@@ -121,6 +124,7 @@
     "expo": "~58.1.4",
     "expo-alternate-app-icons": "^11.0.0",
     "expo-apple-authentication": "~58.0.3",
+    "expo-application": "~58.1.2",
     "expo-background-task": "~58.0.15",
     "expo-blur": "~58.0.7",
     "expo-build-properties": "~58.0.12",

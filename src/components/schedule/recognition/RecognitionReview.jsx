@@ -9,7 +9,9 @@ import { getIconComponent } from '../../../config/subjectIcons';
 import { RADIUS, TYPE } from '../../../config/uiTokens';
 import useAppTheme from '../../../hooks/useAppTheme';
 import { getLocale, t } from '../../../utils/i18n';
-import { groupRecognizedSubjects, inspectRecognition, missingRecognitionCells } from '../../../utils/scheduleRecognition';
+import {
+  groupRecognizedSubjects, hasValidRecognitionWeeks, inspectRecognition, missingRecognitionCells,
+} from '../../../utils/scheduleRecognition';
 import { recognizedSubjectStyles, subjectKey } from '../../../utils/recognizedSubjectStyle';
 import AppButton, { getInteractionStyle } from '../../ui/AppButton';
 import GradientBackground from '../../ui/GradientBackground';
@@ -108,7 +110,7 @@ export default function RecognitionReview({ draft, onChange, onPreview, sources,
     };
     return <View style={styles.stack}>
       {heading(row ? t('schedule.lesson_editor.edit', lang) : copy('add_class'))}
-      <ClassEditor initial={page.cell} sources={allowRefine ? sources : []} cloud={cloud} draft={draft} row={row} subject={subject} problem={issues.get(row?.key)} onSave={save} />
+      <ClassEditor initial={page.cell} sources={allowRefine ? sources : []} cloud={cloud} draft={draft} row={row} subject={subject} onSave={save} />
     </View>;
   }
 
@@ -133,13 +135,16 @@ export default function RecognitionReview({ draft, onChange, onPreview, sources,
             const range = row.slot ? draft.slots[row.slot - 1] : row;
             const time = range?.start && (range.end ? clock.range(range.start, range.end) : clock.time(range.start));
             const label = [time, row.slot && t('share.preview_slot', lang, { number: row.slot })].filter(Boolean).join(' · ') || copy('missing_time');
-            const weeks = draft.repeat > 1 && (row.weeks.length === draft.repeat
+            const everyWeek = row.weeks.length === draft.repeat && hasValidRecognitionWeeks(row, draft.repeat);
+            const weeks = draft.repeat > 1 && (everyWeek
               ? t('schedule.lesson_editor.repeat_every_week', lang) : row.weeks.map(weekLabel).join(', '));
             const detail = [weeks, row.type, !teacher && row.teacher, row.building, row.room, row.link].filter(Boolean).join(' · ');
             const warning = issues.get(row.key);
+            const hint = warning && copy(warning);
+            const value = hint === label ? null : hint;
             return <SettingsRow key={row.key} themeColors={colors} label={label} desc={detail}
-              value={warning && copy(warning)} valuePosition="below" danger={!!warning}
-              accessibilityLabel={[dayName, label, detail, warning && copy(warning)].filter(Boolean).join(', ')}
+              value={value} valuePosition="below" danger={!!warning}
+              accessibilityLabel={[dayName, label, detail, value].filter(Boolean).join(', ')}
               onPress={() => navigate('class', { subjectKey: subject.key, row })} />;
           })}
         </SettingsGroup>;
@@ -149,18 +154,21 @@ export default function RecognitionReview({ draft, onChange, onPreview, sources,
     </View>;
   }
 
+  const summarizeIssues = problems => {
+    if (!problems.length) return null;
+    if (problems.every(problem => problem === problems[0])) return copy(problems[0]);
+    return copy('issues', { count: problems.length });
+  };
   const timingWarning = () => {
     if (draft.slots.length && draft.slots.every(slot => !slot.start && !slot.end)) return copy('missing_bells');
-    if (needsDuration) return copy('missing_ends');
-    const count = draft.slots.filter((_, index) => issues.has('slot' + index)).length;
-    return count ? copy('issues', { count }) : null;
+    const problems = draft.slots.map((_, index) => issues.get('slot' + index)).filter(Boolean);
+    if (needsDuration && !problems.includes('missing_ends')) problems.push('missing_ends');
+    return summarizeIssues(problems);
   };
-  const subjectWarning = problems => {
-    if (problems.length === 1) return copy(problems[0]);
-    if (problems.length > 1) return copy('issues', { count: problems.length });
-  };
-  const settingsIssue = issues.get('group') || issues.get('name') || issues.get('cycle');
+  const settingsIssue = issues.get('group') || issues.get('name') || issues.get('repeat') || issues.get('cycle');
   const classCount = subjects.reduce((sum, item) => sum + item.count, 0);
+  const countMismatch = draft.printedClassCount && draft.printedClassCount !== classCount
+    && !issues.has('repeat') && rows.every(row => hasValidRecognitionWeeks(row, draft.repeat));
   const linkCount = new Set(rows.map(row => row.link).filter(Boolean)).size;
   const summary = [
     t('settings.schedule_switcher.subject_count', lang, { count: subjects.length }),
@@ -185,7 +193,7 @@ export default function RecognitionReview({ draft, onChange, onPreview, sources,
     {reused && <Text style={muted}>{copy('reused')}</Text>}
     {draft.dated && <Text style={[TYPE.caption, { color: colors.textColor2 }]}>{copy('dated')}</Text>}
     {draft.unmatchedLinks && <Text style={muted}>{copy('unmatched_links')}</Text>}
-    {draft.printedClassCount && draft.printedClassCount !== classCount
+    {countMismatch
       ? <Text accessibilityRole="alert" style={{ color: colors.dangerColor }}>
         {copy('count_mismatch', { expected: countLabel(draft.printedClassCount), actual: classCount })}
       </Text>
@@ -220,7 +228,7 @@ export default function RecognitionReview({ draft, onChange, onPreview, sources,
         {index > 0 && <View style={[styles.separator, { backgroundColor: colors.borderColor }]} />}
         <ReviewRow testID={'recognized-subject-' + index} colors={colors} label={subjectName(item)}
           detail={countLabel(item.count)} icon={mark(item)}
-          warning={subjectWarning(item.problems)}
+          warning={summarizeIssues(item.problems)}
           onPress={() => openSubject(item)} />
       </View>)}
     </View>}

@@ -1,6 +1,7 @@
 import React, { useId, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Svg, { Defs, G, LinearGradient, Rect, Stop } from 'react-native-svg';
+import CardPattern from './CardPattern';
 import { classIllustrations } from './ClassIllustrations';
 
 export function ClassPictureBackground({ picture, fullWidthText = false }) {
@@ -14,8 +15,11 @@ export function ClassPictureBackground({ picture, fullWidthText = false }) {
   </View>;
 }
 
-const ClassPicture = React.memo(function ClassPicture({ picture, ratio = 2, subdued = false, fullWidthText = false }) {
+const ClassPicture = React.memo(function ClassPicture({ picture, ratio = 2, subdued = false, fullWidthText = false, hasTimeBadge = false }) {
   const id = useId().replace(/[^a-z0-9]/gi, '');
+  if (picture.pattern) {
+    return <CardPattern pattern={picture.pattern} ratio={ratio} subdued={subdued} fullWidthText={fullWidthText} shade={picture.shade} />;
+  }
   const { colors } = picture;
   const Artwork = classIllustrations[picture.id];
   const width = Math.max(1, Math.round(120 * ratio));
@@ -39,7 +43,7 @@ const ClassPicture = React.memo(function ClassPicture({ picture, ratio = 2, subd
     <Rect width={width} height={120} fill={`url(#${id}sky)`} />
     <G transform={`translate(${width - 352 * scale} ${120 - 100 * scale}) scale(${scale})`}
       strokeLinecap="round" strokeLinejoin="round">
-      <Artwork compact={compact} task={fullWidthText} id={id} />
+      <Artwork compact={compact} task={fullWidthText} hasTimeBadge={hasTimeBadge} id={id} />
     </G>
     <Rect width={width} height={120} fill={`url(#${id}shade)`} />
     {subdued && <Rect width={width} height={120} fill={colors[0]} opacity={0.34} />}

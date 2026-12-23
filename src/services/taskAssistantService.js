@@ -1,13 +1,15 @@
 import { randomUUID } from 'expo-crypto';
 import {
-  CLASS_PICTURE_HINTS, CLASS_SCOPES, CLASS_TIME, isClassChange, TASK_ASSISTANT_CONSENT, MAX_COMMAND_LENGTH, MAX_SUBJECTS,
+  CLASS_PICTURE_HINTS, PICTURE_CATALOG_VERSION, CLASS_SCOPES, CLASS_TIME, isClassChange, TASK_ASSISTANT_CONSENT, MAX_COMMAND_LENGTH, MAX_SUBJECTS,
   MAX_SUBJECT_LENGTH, MAX_TASK_LENGTH, MAX_TASKS, COMMAND_LIMITS, containsContact, parseDemoLines, validStyleMix,
 } from '../../functions/src/taskAssistantContract.cjs';
+import { isPatternCommand, mentionsPatterns, patternWishes, validPatternRequest } from '../../functions/src/classPatternContract.cjs';
 import { icons, tones } from '../../functions/src/scheduleRecognition/contract.cjs';
 import { app, auth } from '../config/firebase';
 import { recognitionDebug, recognitionDevProject, taskAssistantEnabled } from '../config/scheduleRecognition';
 import { getAccountRequestHeaders, premiumSandboxEnabled } from './accountAccessService';
 import { describeFiles, MAX_ASSISTANT_FILES, validMessageFiles } from '../utils/assistantFiles';
+import { createTaskSubjectMatcher } from '../utils/taskSubjectMatching';
 import { formatLocalDateKey, normalizeScheduleDate } from '../utils/scheduleTime';
 
 export { taskAssistantEnabled, MAX_COMMAND_LENGTH, MAX_TASKS, COMMAND_LIMITS, premiumSandboxEnabled, parseDemoLines };
@@ -32,9 +34,12 @@ function validateDraft(item, today, demo, known) {
     if (mix !== undefined && !validStyleMix(mix)) throw new Error('unavailable');
     if (!Array.isArray(styles) || !styles.length || styles.length > MAX_SUBJECTS || styles.some(style => !validName(style?.subject)
       || !icons.includes(style.icon) || !tones.includes(style.tone)
+      || (style.pattern != null && !validPatternRequest(style.pattern))
       || (style.picture !== null && !Object.hasOwn(CLASS_PICTURE_HINTS, style.picture)))) throw new Error('unavailable');
     return { operation: item.operation, text: '', ...(mix && { mix }),
-      styles: styles.map(({ subject, icon, tone, picture }) => ({ subject: subject.trim(), icon, tone, picture })) };
+      styles: styles.map(({ subject, icon, tone, picture, pattern }) => ({
+        subject: subject.trim(), icon, tone, picture, ...(pattern && { pattern }),
+      })) };
   }
   if (typeof item?.text !== 'string' || !item.text.trim() || item.text.length > MAX_TASK_LENGTH
     || containsContact(item.text) || (item.date !== null && (typeof item.date !== 'string'
@@ -147,7 +152,9 @@ export async function requestTaskAssistant(uid, signal, command) {
       action: 'draft', today: today ?? formatLocalDateKey(), requestId: requestId ?? randomUUID(), adult,
       ...(messages ? { messages } : { text: text.trim() }), consent: TASK_ASSISTANT_CONSENT, details: true, classes: true,
       ...(mode && { mode }), ...(messages && command.appLanguage && { appLanguage: command.appLanguage }),
-      ...(subjects && mode !== 'demo' && { subjects }), ...(files && { files: describeFiles(files) }),
+      ...(subjects && mode !== 'demo' && { subjects, pictureCatalog: PICTURE_CATALOG_VERSION,
+        ...(subjects.length && messages.some(mentionsPatterns) && { patterns: true }) }),
+      ...(files && { files: describeFiles(files) }),
     });
   }
   const response = await submitCompatible(uid, signal, body);
@@ -160,9 +167,32 @@ export async function requestTaskAssistant(uid, signal, command) {
   const known = new Set(body.files?.map(file => file.ref));
   const summaries = readSummaries(response.files, known);
   if (!Array.isArray(tasks) || (!tasks.length && !summaries.length) || tasks.length > MAX_TASKS) throw new Error('unavailable');
+  const drafts = tasks.map(task => validateDraft(task, body.today, body.mode === 'demo', known));
+  const simple = (body.mode === 'demo' || response.legacyPatterns) && command.messages?.length === 1
+    && simplePatternDraft(command.messages[0], command.subjects, response.legacyPatterns ? drafts : null);
   return {
-    quota, requestId: body.requestId, tasks: tasks.map(task => validateDraft(task, body.today, body.mode === 'demo', known)),
+    quota, requestId: body.requestId, tasks: simple ? [simple] : drafts,
     ...(body.files && { files: summaries }),
+  };
+}
+
+// The demo never sends subject names. On older endpoints keep the server's selection
+// and apply only a single, unambiguous design to it.
+function simplePatternDraft(message, subjects, drafts) {
+  if (!subjects?.length || !isPatternCommand(message)
+    || /(?:крім|окрім|except|%|ікон|icons?|малюн|pictures?)/iu.test(message)) return null;
+  if (drafts && (drafts.length !== 1 || drafts[0].operation !== 'styleClasses')) return null;
+  const named = createTaskSubjectMatcher(subjects.map(label => ({ label })))(message);
+  const targets = named.length ? named.map(item => item.label) : subjects;
+  if (!named.length && !drafts && /(?:для|\bfor\b)\s/iu.test(message)) return null;
+  const candidates = drafts ? drafts[0].styles.filter(style => targets.includes(style.subject))
+    : targets.map(subject => ({ subject, icon: 'book', tone: 'blue', picture: null }));
+  if (!candidates.length) return null;
+  const pattern = patternWishes(message);
+  return {
+    operation: 'styleClasses', text: '',
+    mix: { color: 0, picture: 0, gradient: 0, pattern: 100, icons: 0 },
+    styles: candidates.map(style => ({ ...style, pattern })),
   };
 }
 
@@ -171,8 +201,17 @@ async function submitCompatible(uid, signal, body) {
     return await submit(uid, signal, body);
   } catch (error) {
     // Strict older endpoints reject unknown fields before reserving quota.
+    if (error.status !== 400 || error.message !== 'invalid' || !body.messages || signal.aborted) throw error;
+    if (body.patterns) {
+      const response = await submitCompatible(uid, signal, { ...body, patterns: undefined });
+      return { ...response, legacyPatterns: true };
+    }
+    if (body.pictureCatalog) {
+      return submitCompatible(uid, signal, { ...body, pictureCatalog: undefined, characterPictures: true });
+    }
+    if (body.characterPictures) return submitCompatible(uid, signal, { ...body, characterPictures: undefined });
     // Files need the current endpoint: a message may consist of a file alone.
-    if (error.status !== 400 || error.message !== 'invalid' || !body.messages || body.files || signal.aborted) throw error;
+    if (body.files) throw error;
     if (body.subjects) return submitCompatible(uid, signal, { ...body, subjects: undefined });
     if (body.appLanguage) return submitCompatible(uid, signal, { ...body, appLanguage: undefined });
     if (body.mode !== 'demo') throw error;

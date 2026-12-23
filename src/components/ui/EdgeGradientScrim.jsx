@@ -117,11 +117,8 @@ function getNavigationMask(width, height, navigation) {
     const plus = width - bar.margin - bar.height;
     cut(bar.margin, bar.bottom, plus - bar.gap - bar.margin, bar.height);
     cut(plus, bar.bottom, bar.height, bar.height);
-    if (native && composer?.accessory) {
-      cut(bar.margin, bar.bottom + bar.height + bar.gap, width - 2 * bar.margin, composer.height);
-    }
   }
-  if (composer && !composer.accessory) {
+  if (composer) {
     const w = Math.min(width - 2 * composer.inset, composer.maxWidth);
     cut((width - w) / 2, composer.bottom, w, composer.height, composer.radius);
   }
@@ -162,7 +159,7 @@ const NavigationBackdrop = React.memo(function NavigationBackdrop({ color, width
 
 let nativeBlur;
 
-function loadEdgeBlur() {
+export function loadEdgeBlur() {
   if (nativeBlur === undefined) {
     const { requireNativeView, requireOptionalNativeModule } = require("expo");
     const module = requireOptionalNativeModule("PlanItEdgeBlur");

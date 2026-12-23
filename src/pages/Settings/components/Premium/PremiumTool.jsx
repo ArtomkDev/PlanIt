@@ -38,12 +38,14 @@ export default function PremiumTool({ route, navigation }) {
   };
   if (route.name === 'WeeklyPlanner') {
     const WeeklyPlanner = require('./WeeklyPlanner').default;
-    return <WeeklyPlanner {...shared} freePlanId={account?.freePlanId} refreshAccess={retry}
+    return <WeeklyPlanner {...shared} trialAvailable={account?.trialAvailable} freePlanId={account?.freePlanId} freePlanResetAt={account?.freePlanResetAt} refreshAccess={retry}
       scheduleIds={fromTasks ? route.params.scheduleIds : undefined} />;
   }
 
   const TaskAssistant = require('./TaskAssistant').default;
   return <TaskAssistant {...shared} scheduleId={typeof route.params?.scheduleId === 'string' ? route.params.scheduleId : undefined}
+    createRequest={typeof route.params?.createRequest === 'number' ? route.params.createRequest : undefined}
+    onCreateHandled={() => navigation.setParams({ createRequest: undefined })}
     onShowClass={lessonRef => navigation.getParent().navigate('ScheduleTab', {
       lessonViewIntent: { requestId: 'assistant-' + Date.now(), scheduleId: lessonRef.scheduleId, lessonRef },
     })}

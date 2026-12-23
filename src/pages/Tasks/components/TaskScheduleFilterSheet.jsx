@@ -18,7 +18,7 @@ import Popover from "../../../components/ui/Popover";
 import ScheduleIcon from "../../../components/ScheduleIcon";
 import { getFittedSheetSnapPoints, getSafeBottomPadding, SHEET_HANDLE_HEIGHT } from "../../../config/layoutMetrics";
 import themes, { getTextOnAccent } from "../../../config/themes";
-import { CONTROL_HEIGHT, IOS_SHEET_HEADER, SURFACE } from "../../../config/uiTokens";
+import { CONTROL_HEIGHT, SHEET_HEADER, SURFACE } from "../../../config/uiTokens";
 import { useScheduleData } from "../../../context/ScheduleProvider";
 import { t } from "../../../utils/i18n";
 import { triggerHaptic } from "../../../utils/haptics";
@@ -126,7 +126,6 @@ export default function TaskScheduleFilterSheet({
         themeColors={themeColors}
         accessibilityLabel={t("common.close", lang)}
         onPress={handleClose}
-        style={styles.closeButton}
       />
     </View>
   );
@@ -295,8 +294,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
   },
   header: {
-    ...(Platform.OS === "ios" ? IOS_SHEET_HEADER.row : { flexDirection: "row" }),
-    alignItems: "center",
+    ...SHEET_HEADER.row,
     marginBottom: 14,
   },
   headerIcon: {
@@ -306,22 +304,18 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     alignItems: "center",
     justifyContent: "center",
-    marginRight: 10,
   },
   headerCopy: {
     flex: 1,
   },
   title: {
-    ...(Platform.OS === "ios" ? IOS_SHEET_HEADER.title : { fontSize: 22, fontWeight: "800" }),
+    ...(Platform.OS === "ios" ? SHEET_HEADER.iosTitle : SHEET_HEADER.title),
     letterSpacing: 0,
   },
   subtitle: {
     fontSize: 13,
     marginTop: 3,
     fontWeight: "500",
-  },
-  closeButton: {
-    marginLeft: Platform.OS === "ios" ? 0 : 12,
   },
   actionsRow: {
     flexDirection: "row",

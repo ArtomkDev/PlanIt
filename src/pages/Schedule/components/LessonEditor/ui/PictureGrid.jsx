@@ -80,7 +80,7 @@ export default function PictureGrid({ currentSubject, onSelect, themeColors, spl
     <SheetFlatList key={width ? maxColumns : 0} data={CLASS_PICTURE_PACKS}
       initialNumToRender={4} keyExtractor={pack => pack.id} extraData={selected}
       ListHeaderComponent={scrollPreview ? header : null}
-      initialScrollIndex={!scrollPreview && width > 0 && initialPack > 0 ? initialPack : undefined}
+      initialScrollIndex={!scrollPreview && width > 0 && offset > height && initialPack > 0 ? initialPack : undefined}
       getItemLayout={scrollPreview ? undefined : (_, index) => layouts[index]}
       contentContainerStyle={{ paddingBottom: getSafeBottomPadding(bottomInset, 24, 16) }}
       renderItem={({ item: pack, index }) => (

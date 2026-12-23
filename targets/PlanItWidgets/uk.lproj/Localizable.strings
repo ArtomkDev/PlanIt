@@ -4,6 +4,7 @@
 "schedule.header.previous_day" = "Попередній день";
 "schedule.header.next_day" = "Наступний день";
 "schedule.day_schedule.break" = "Перерва";
+"schedule.day_schedule.free_time" = "Вільний час";
 "widget.short_name" = "Коротка назва";
 "widget.now" = "Зараз";
 "widget.browse_day" = "Показати день";
@@ -14,6 +15,7 @@
 "widget.follow_app" = "Активний у PlanIt";
 "widget.classes" = "Заняття";
 "widget.time_left" = "До кінця";
+"widget.starts_in" = "Через";
 "widget.unavailable" = "Розклад недоступний";
 "widget.choose_another" = "Виберіть інший розклад у параметрах віджета.";
 "widget.preview_art" = "Мистецтво";

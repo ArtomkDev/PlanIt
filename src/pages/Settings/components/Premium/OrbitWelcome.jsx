@@ -13,17 +13,22 @@ import { requestPremiumAccess } from '../../../../services/accountAccessService'
 import { getLocale, t } from '../../../../utils/i18n';
 import OrbitCatch from './OrbitCatch';
 
-function useWelcomeReceipt(uid, id, ready) {
-  const [receipt, setReceipt] = useState(null);
+function useWelcomeActive() {
   const [active, setActive] = useState(AppState.currentState === 'active');
   const focused = useIsFocused();
-  const dialogVisible = useIsAppDialogVisible();
-  const available = ready && active && focused && !dialogVisible;
 
   useEffect(() => {
     const listener = AppState.addEventListener('change', state => setActive(state === 'active'));
     return () => listener.remove();
   }, []);
+
+  return active && focused;
+}
+
+function useWelcomeReceipt(uid, id, ready) {
+  const [receipt, setReceipt] = useState(null);
+  const dialogVisible = useIsAppDialogVisible();
+  const available = ready && !dialogVisible;
 
   useEffect(() => {
     if (!available || receipt) return;
@@ -44,7 +49,7 @@ function useWelcomeReceipt(uid, id, ready) {
     reserve();
     return () => { cancelled = true; clearTimeout(timer); };
   }, [uid, id, available, receipt]);
-  return { receipt, active: active && focused };
+  return receipt;
 }
 
 function accessSummary(account, lang) {
@@ -61,15 +66,10 @@ function accessSummary(account, lang) {
 }
 
 export default function OrbitWelcome({ uid, account, lang, ready }) {
-  const { colors } = useAppTheme();
-  const { width } = useWindowDimensions();
+  const active = useWelcomeActive();
   const reduced = useReducedMotionPreference();
-  const { receipt, active } = useWelcomeReceipt(uid, account.orbitWelcomeId, ready);
+  const receipt = useWelcomeReceipt(uid, account.orbitWelcomeId, ready && active);
   const [presented, setPresented] = useState(false);
-  const [dismissed, setDismissed] = useState(false);
-  const { mounted, progress } = usePresence(!!receipt && !dismissed, {
-    enterDuration: DURATION.page, exitDuration: EXIT_DURATION.slow, reduceMotion: reduced,
-  });
 
   // A reservation alone isn't proof that the OS actually presented the modal.
   useEffect(() => {
@@ -89,19 +89,47 @@ export default function OrbitWelcome({ uid, account, lang, ready }) {
     return () => { cancelled = true; clearTimeout(timer); };
   }, [presented, uid, receipt]);
 
+  if (!receipt) return null;
+  return <WelcomeDialog lang={lang} active={active} reduced={reduced} detail={accessSummary(account, lang)}
+    onPresented={() => setPresented(true)} />;
+}
+
+export function OrbitWelcomePreview({ lang, reduced, onClose }) {
+  const active = useWelcomeActive();
+  return <WelcomeDialog lang={lang} active={active} reduced={reduced}
+    detail={t('premium.dev_preview_detail', lang)} onClosed={onClose} />;
+}
+
+function WelcomeDialog({ lang, active, reduced, detail, onPresented, onClosed }) {
+  const { colors } = useAppTheme();
+  const { width } = useWindowDimensions();
+  const [started, setStarted] = useState(false);
+  const [dismissed, setDismissed] = useState(false);
+  const { mounted, progress } = usePresence(!dismissed, {
+    enterDuration: DURATION.page, exitDuration: EXIT_DURATION.slow, reduceMotion: reduced,
+  });
+
+  useEffect(() => {
+    if (!mounted) onClosed?.();
+  }, [mounted, onClosed]);
+
   if (!mounted) return null;
+  const show = () => {
+    setStarted(true);
+    onPresented?.();
+  };
   const dismiss = () => setDismissed(true);
   const title = t('premium.activated', lang);
-  return <Modal transparent visible animationType="none" onShow={() => setPresented(true)} onRequestClose={dismiss}
+  return <Modal transparent visible animationType="none" onShow={show} onRequestClose={dismiss}
     statusBarTranslucent navigationBarTranslucent>
     <View style={styles.root}>
       <DialogScrim progress={progress} color={colors.scrimColor} onPress={dismiss} />
       <Animated.View style={[styles.frame, getDialogMotionStyle(progress, reduced)]}>
-        <OrbitCatch started={presented && !dismissed} active={active} reduced={reduced} lang={lang} title={title}>
+        <OrbitCatch started={started && !dismissed} active={active} reduced={reduced} lang={lang} title={title}>
           <ScrollView bounces={false} style={styles.scroll}>
             <View style={styles.copy}>
               <Text style={[styles.title, width < 360 && styles.smallTitle]} accessibilityRole="header">{title}</Text>
-              <Text style={styles.detail}>{accessSummary(account, lang)}</Text>
+              <Text style={styles.detail}>{detail}</Text>
             </View>
           </ScrollView>
           <View style={styles.footer}>

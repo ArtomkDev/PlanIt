@@ -29,14 +29,14 @@ export default function ScheduleRecognition({ session, hidden, onPreview, scroll
   const exampleOnly = !cloudRecognitionEnabled && !localRecognitionEnabled;
   const { sources, changeSources, result, setResult } = session;
   const { draft, requestId, reported, reviewing } = result || {};
-  const cloud = useRecognitionQuota({ enabled: cloudRecognitionEnabled, guest, uid: user?.uid, cache: session.cache });
+  const { adult, age, isPremium } = useAccountAccess();
+  const cloud = useRecognitionQuota({ enabled: cloudRecognitionEnabled, guest, uid: user?.uid, cache: session.cache, isPremium });
   const reuseOnly = cloud.canReuse && !requestId;
   const [historyOpen, setHistoryOpen] = useState(false);
   const clock = useTimeFormat();
   const dialog = useAppDialog();
   const [editing, setEditing] = useState(null);
   const [localJob, setLocalJob] = useState(null);
-  const { adult, age } = useAccountAccess();
   const canRecognize = cloudRecognitionEnabled && adult && sources.length > 0 && (!cloud.exhausted || reuseOnly);
   const [busy, setBusy] = useState(null);
   const [error, setError] = useState(null);

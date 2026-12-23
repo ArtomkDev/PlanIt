@@ -4,6 +4,7 @@
 "schedule.header.previous_day" = "Previous day";
 "schedule.header.next_day" = "Next day";
 "schedule.day_schedule.break" = "Break";
+"schedule.day_schedule.free_time" = "Free time";
 "widget.short_name" = "Short name";
 "widget.now" = "Now";
 "widget.browse_day" = "Show day";
@@ -14,6 +15,7 @@
 "widget.follow_app" = "Active in PlanIt";
 "widget.classes" = "Classes";
 "widget.time_left" = "Time left";
+"widget.starts_in" = "Starts in";
 "widget.unavailable" = "Schedule unavailable";
 "widget.choose_another" = "Edit the widget to choose another schedule.";
 "widget.preview_art" = "Art";

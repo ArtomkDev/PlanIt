@@ -138,7 +138,7 @@ export default function PlanItSidebar({
   const tooltips = useMemo(() => ({ controller: tooltipController, activeId: tooltipId }), [tooltipController, tooltipId]);
   const { unreadCount } = useNotifications();
   const [schedulePickerVisible, setSchedulePickerVisible] = useState(false);
-  const [importVisible, setImportVisible] = useState(false);
+  const [importMode, setImportMode] = useState(null);
   const scheduleChipRef = useRef(null);
   const focusedRouteName = state.routes[state.index]?.name;
   const assistantScheduleId = focusedRouteName === 'AssistantTab' && state.routes[state.index]?.params?.scheduleId;
@@ -408,10 +408,12 @@ export default function PlanItSidebar({
         onClose={() => setSchedulePickerVisible(false)}
         onEditSchedule={(scheduleId = schedule?.id) => scheduleId && openSettingsScreen('ScheduleEditorScreen', { scheduleId })}
         onAddSchedule={() => openSettingsScreen('ScheduleEditorScreen', { isNew: true })}
-        onImportSchedule={() => setImportVisible(true)}
+        onImportSchedule={setImportMode}
         onManageSchedules={() => openSettingsScreen('ScheduleSwitcher')}
       />
-      <ImportScheduleModal visible={importVisible} onClose={() => setImportVisible(false)} />
+      <ImportScheduleModal visible={!!importMode} initialRecognition={importMode === 'recognition'}
+        onBackToPicker={() => setSchedulePickerVisible(true)}
+        onClose={() => setImportMode(null)} />
     </Animated.View>
   );
 }

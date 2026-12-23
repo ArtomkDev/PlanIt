@@ -18,9 +18,6 @@ const createContentStore = () => {
   };
 };
 
-// A lazy tab can be selected before its screen has loaded. Keep UIKit's accessory mounted during that gap.
-export const pendingTabAccessory = () => <View style={styles.fill} />;
-
 // A tab switch shows the next tab's controls at once. UIKit animates only when a screen adds or removes its row.
 function StoredContent({ store }) {
   const content = useSyncExternalStore(store.subscribe, store.get);
@@ -28,7 +25,7 @@ function StoredContent({ store }) {
 }
 
 // Keep the navigation option stable while the active screen updates the accessory contents.
-export default function NativeTabBarAccessory({ children, reserveOnBlur = false }) {
+export default function NativeTabBarAccessory({ children }) {
   const navigation = useNavigation();
   const [store] = useState(createContentStore);
   const visible = !!children;
@@ -39,8 +36,8 @@ export default function NativeTabBarAccessory({ children, reserveOnBlur = false 
 
   useLayoutEffect(() => {
     navigation.setOptions({ bottomAccessory: visible ? () => <StoredContent store={store} /> : undefined });
-    return () => navigation.setOptions({ bottomAccessory: reserveOnBlur ? pendingTabAccessory : undefined });
-  }, [navigation, reserveOnBlur, store, visible]);
+    return () => navigation.setOptions({ bottomAccessory: undefined });
+  }, [navigation, store, visible]);
 
   return null;
 }

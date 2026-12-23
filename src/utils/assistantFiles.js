@@ -2,7 +2,7 @@ import {
   FILE_KINDS, MAX_ASSISTANT_FILES, MAX_FILE_EXCERPT, MAX_FILE_NAME, MAX_TASKS, SCHEDULE_FILE_KINDS, redactContacts,
 } from '../../functions/src/taskAssistantContract.cjs';
 
-export { MAX_ASSISTANT_FILES };
+export { MAX_ASSISTANT_FILES, MAX_FILE_EXCERPT };
 
 const KIND_BY_TYPE = {
   'application/pdf': 'pdf',
@@ -34,10 +34,15 @@ export const canImportSchedule = file => SCHEDULE_FILE_KINDS.includes(file?.kind
 
 export const fileStem = name => name.replace(/\.[a-z0-9]{1,8}$/i, '').trim() || name;
 
-export function excerptOf(text) {
+export function fileExcerpt(text) {
   const clean = redactContacts(String(text || '').replace(/\r/g, '').replace(/[ \t\f\v]+/g, ' ')
     .split('\n').map(line => line.trim()).filter(Boolean).join('\n'));
-  return clean.slice(0, MAX_FILE_EXCERPT).trim() || undefined;
+  const excerpt = clean.slice(0, MAX_FILE_EXCERPT).replace(/[\uD800-\uDBFF]$/, '').trim();
+  return excerpt ? { excerpt, ...(clean.length > MAX_FILE_EXCERPT && { truncated: true }) } : {};
+}
+
+export function excerptOf(text) {
+  return fileExcerpt(text).excerpt;
 }
 
 const TIME = /(?:^|\D)(?:[01]?\d|2[0-3])[:.][0-5]\d(?!\d)/g;

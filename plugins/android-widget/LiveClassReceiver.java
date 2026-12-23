@@ -82,47 +82,54 @@ public final class LiveClassReceiver extends BroadcastReceiver {
         JSONArray classes = plan.getJSONArray("classes");
         long now = System.currentTimeMillis();
         String dismissed = prefs.getString("dismissed", null);
+        JSONObject current = null;
+        long nextStart = Long.MAX_VALUE;
         for (int i = 0; i < classes.length(); i++) {
             JSONObject item = classes.getJSONObject(i);
             long start = item.getLong("start");
             long end = item.getLong("end");
             if (end <= now || item.getString("url").equals(dismissed)) continue;
             if (start > now) {
-                manager.cancel(ID);
-                WidgetUpdateScheduler.scheduleBoundary(alarms, boundary, start);
-                return;
+                nextStart = start;
+                break;
             }
-
-            try {
-                show(context, manager, plan, item, now, start, end);
-            } catch (SecurityException revoked) {
-                manager.cancel(ID);
-                return;
-            }
-            WidgetUpdateScheduler.scheduleBoundary(alarms, boundary, end);
-            // System UI runs the countdown. Only redraw progress while the device is awake.
-            if (end - now > 60_000L) {
-                try {
-                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarms.canScheduleExactAlarms()) {
-                        alarms.setExact(AlarmManager.RTC, now + 60_000L, tick);
-                    } else {
-                        alarms.set(AlarmManager.RTC, now + 60_000L, tick);
-                    }
-                } catch (SecurityException revoked) {
-                    alarms.set(AlarmManager.RTC, now + 60_000L, tick);
-                }
-            }
+            // The plan orders ties by end and URL. A later start takes over until that class ends.
+            if (current == null || start > current.getLong("start")) current = item;
+        }
+        if (current == null) {
+            manager.cancel(ID);
+            if (nextStart == Long.MAX_VALUE) prefs.edit().clear().apply();
+            else WidgetUpdateScheduler.scheduleBoundary(alarms, boundary, nextStart);
             return;
         }
-        manager.cancel(ID);
-        prefs.edit().clear().apply();
+        long end = current.getLong("end");
+        try {
+            show(context, manager, plan, current, now, current.getLong("start"), end);
+        } catch (SecurityException revoked) {
+            manager.cancel(ID);
+            return;
+        }
+        long change = Math.min(end, nextStart);
+        WidgetUpdateScheduler.scheduleBoundary(alarms, boundary, change);
+        // System UI runs the countdown. Only redraw progress while the device is awake.
+        if (change - now > 60_000L) {
+            try {
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarms.canScheduleExactAlarms()) {
+                    alarms.setExact(AlarmManager.RTC, now + 60_000L, tick);
+                } else {
+                    alarms.set(AlarmManager.RTC, now + 60_000L, tick);
+                }
+            } catch (SecurityException revoked) {
+                alarms.set(AlarmManager.RTC, now + 60_000L, tick);
+            }
+        }
     }
 
     private static void show(Context context, NotificationManager manager, JSONObject plan,
                              JSONObject item, long now, long start, long end) throws JSONException {
         String url = item.getString("url");
         Intent open = ScheduleWidgetRenderer.lessonIntent(context).setData(Uri.parse(url));
-        Intent dismiss = new Intent(context, LiveClassReceiver.class).putExtra("dismiss", url);
+        Intent dismiss = new Intent(context, LiveClassReceiver.class).setData(Uri.parse(url)).putExtra("dismiss", url);
         long remaining = end - now;
         long base = SystemClock.elapsedRealtime() + remaining;
         int progress = (int) (remaining * 1000 / (end - start));

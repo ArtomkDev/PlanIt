@@ -41,7 +41,7 @@ export default function AccessControls({ status, ownId, busy, button, copy, lang
   const row = { themeColors, showCaret: false };
   return <View accessibilityLiveRegion="polite">
     <SettingsGroup title={copy('reviewed', { id: status.publicId })} themeColors={themeColors}>
-      <SettingsRow {...row} icon={OrbitIcon} iconColor={themeColors.accentTextColor} label={premiumLabel('')}
+      <SettingsRow {...row} icon={OrbitIcon} iconColor={themeColors.accentTextColor} label={copy('manual_access')}
         desc={timed ? premiumLabel('_until') : premiumUntil ? premiumLabel('_lifetime') : copy('inactive')} />
       <View style={styles.actions}>
         <Quantity label={copy('days')} value={days} onChange={setDays} presets={[7, 30, 90, 365]}

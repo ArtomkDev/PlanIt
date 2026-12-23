@@ -26,6 +26,7 @@ import { SCHEDULE_EXPORT_DEFAULTS, SCHEDULE_EXPORT_CHOICES, SCHEDULE_EXPORT_CALE
   getSavedScheduleExportOptions, getScheduleExportCalendarRange, buildScheduleWeekCalendar } from "../../utils/scheduleExport";
 import BottomSheet, { SheetScrollView } from "../ui/BottomSheet";
 import AppButton from "../ui/AppButton";
+import { SHEET_HEADER } from "../../config/uiTokens";
 import CloseButton from "../ui/CloseButton";
 import { CurrentAccountIcon } from "../ui/AccountAvatar";
 import SelectionButton from "../ui/SelectionButton";
@@ -618,7 +619,7 @@ export default function ShareScheduleModal({ visible, onClose, scheduleToShare, 
 
 const styles = StyleSheet.create({
   scrollView: { flex: 1 },
-  header: { flexDirection: Platform.OS === "ios" ? "row-reverse" : "row", alignItems: "center", paddingHorizontal: 20, paddingBottom: 12, borderBottomWidth: Platform.OS === "ios" ? 0 : StyleSheet.hairlineWidth, gap: 12 },
+  header: { ...SHEET_HEADER.row, paddingHorizontal: 20, paddingBottom: 12, borderBottomWidth: Platform.OS === "ios" ? 0 : StyleSheet.hairlineWidth },
   heading: { flex: 1 },
   title: { fontSize: 20, fontWeight: "700" },
   subtitle: { fontSize: 14, marginTop: 4 },

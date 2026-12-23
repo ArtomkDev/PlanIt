@@ -1,5 +1,5 @@
 import React, { useId } from 'react';
-import Svg, { Circle, Defs, G, LinearGradient, Path, Stop } from 'react-native-svg';
+import Svg, { Circle, Defs, G, LinearGradient, Mask, Path, Rect, Stop } from 'react-native-svg';
 import tinycolor from 'tinycolor2';
 
 // Third-party brand marks. Brand guidelines forbid recoloring them, so every icon except
@@ -99,8 +99,10 @@ export function OrbitIcon({ size = 22, color }) {
   </Svg>;
 }
 
-export function OrbitWordmark({ width }) {
-  return <Svg width={width} height={width / 4} viewBox="0 0 440 110">
+export function OrbitWordmark({ width, renderGradient }) {
+  const gradientId = `orbitWordmark-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
+  const maskId = `${gradientId}-mask`;
+  const mark = <>
     <OrbitSymbol fill="#FFFFFF" />
     <G transform="matrix(1 0 -0.23 1 24 3)">
       <Path fill="#FFFFFF" fillRule="evenodd" d="M151 16C173 16 186 29 186 50S173 84 151 84S116 71 116 50S129 16 151 16Z
@@ -111,5 +113,16 @@ export function OrbitWordmark({ width }) {
         M280 33V44H290Q296 44 296 38.5T290 33ZM280 56V67H292Q298 67 298 61.5T292 56Z
         M326 18H349V82H326Z M354 18H415L409 37H394V82H371V37H354Z" />
     </G>
+  </>;
+  return <Svg width={width} height={width / 4} viewBox="0 0 440 110">
+    {renderGradient ? <>
+      <Defs>
+        {renderGradient(gradientId)}
+        <Mask id={maskId} maskType="alpha" maskUnits="userSpaceOnUse" x={0} y={0} width={440} height={110}>
+          {mark}
+        </Mask>
+      </Defs>
+      <Rect width={440} height={110} fill={`url(#${gradientId})`} mask={`url(#${maskId})`} />
+    </> : mark}
   </Svg>;
 }

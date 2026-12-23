@@ -19,7 +19,7 @@ import { useTimeFormat } from '../../../context/TimeFormatContext';
 import { t } from '../../../utils/i18n';
 import useWindowClass from '../../../hooks/useWindowClass';
 import { getFittedSheetSnapPoints, getSafeBottomPadding, isWindowAtLeast, SHEET_HANDLE_HEIGHT } from '../../../config/layoutMetrics';
-import { SURFACE } from '../../../config/uiTokens';
+import { SHEET_HEADER, SURFACE } from '../../../config/uiTokens';
 import LessonScopeSelector from './LessonScopeSelector';
 import WeekdayChoice from './WeekdayChoice';
 
@@ -129,7 +129,7 @@ export default function LessonMoveSheet({ draft, schedule, themeColors, lang, on
       initialSnapIndex={split ? 1 : phoneSizing.initialSnapIndex}
       maxWidth={split ? SURFACE.dialogWidth.xl : SURFACE.dialogWidth.lg}
       backgroundColor={themeColors.backgroundColor2} handleColor={themeColors.textColor3} accessibilityLabel={t('schedule.scope.move_title', lang)}
-      header={<View style={{ flexDirection: Platform.OS === 'ios' ? 'row-reverse' : 'row', alignItems: 'center', padding: 16, gap: 12 }}>
+      header={<View style={[SHEET_HEADER.row, { padding: 16 }]}>
         <View style={{ flex: 1 }}>
           <Text accessibilityRole="header" style={{ fontSize: 20, fontWeight: '600', color: themeColors.textColor }}>{t('schedule.scope.move_title', lang)}</Text>
           <Text style={{ color: themeColors.textColor2, marginTop: 4 }}>{schedule.subjects?.find(subject => subject.id === source.lesson.subjectId)?.name}</Text>

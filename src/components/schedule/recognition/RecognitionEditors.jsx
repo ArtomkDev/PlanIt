@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Check } from 'phosphor-react-native';
 import { icons, tones } from '../../../../functions/src/scheduleRecognition/contract.cjs';
@@ -9,7 +9,7 @@ import useAppTheme from '../../../hooks/useAppTheme';
 import { getLocale, t } from '../../../utils/i18n';
 import { generateId } from '../../../utils/idGenerator';
 import { getLastMondayISODate, getScheduleWeekNumbers } from '../../../utils/scheduleTime';
-import { mondayForCycleWeek, recognitionGroups } from '../../../utils/scheduleRecognition';
+import { hasValidRecognitionWeeks, inspectRecognition, mondayForCycleWeek, recognitionGroups } from '../../../utils/scheduleRecognition';
 import { recognizedSubjectStyle, subjectKey } from '../../../utils/recognizedSubjectStyle';
 import ScheduleCycleEditor from '../../ScheduleCycleEditor';
 import AppButton from '../../ui/AppButton';
@@ -85,7 +85,7 @@ export function SubjectEditor({ subject, appearance, draft, onChange, onDone }) 
   </View>;
 }
 
-export function ClassEditor({ draft, row, subject, problem, onSave, initial, sources, cloud }) {
+export function ClassEditor({ draft, row, subject, onSave, initial, sources, cloud }) {
   const { lang } = useScheduleData();
   const { colors } = useAppTheme();
   const weeks = getScheduleWeekNumbers(draft.repeat);
@@ -96,6 +96,12 @@ export function ClassEditor({ draft, row, subject, problem, onSave, initial, sou
       teacher: subject?.teacher, ...initial,
     };
   });
+  const problem = useMemo(() => {
+    if (!row) return;
+    const lessons = draft.lessons.map(item => item === row ? { ...value, link: value.link?.trim() } : item);
+    const issue = inspectRecognition({ ...draft, lessons }).issues.get(row.key);
+    return issue === 'uncertain' ? 'confirm_class' : issue;
+  }, [draft, row, value]);
   const canRead = sources?.some(source => source.photo || source.type === 'application/pdf');
   const FragmentReader = canRead && require('./RecognitionFragment').default;
   const change = patch => setValue(current => ({ ...current, ...patch }));
@@ -121,7 +127,7 @@ export function ClassEditor({ draft, row, subject, problem, onSave, initial, sou
       <View style={styles.wrap}>
         {weeks.map(week => <Choice key={week} label={t('common.week', lang, { week })} selected={value.weeks.includes(week)}
           onPress={() => {
-            const selected = value.weeks.filter(item => item <= weeks.length);
+            const selected = value.weeks.filter(item => weeks.includes(item));
             change({ weeks: selected.includes(week) ? selected.filter(item => item !== week) : [...selected, week] });
           }} />)}
       </View>
@@ -134,7 +140,8 @@ export function ClassEditor({ draft, row, subject, problem, onSave, initial, sou
         <Choice label={t('share.preview_custom_time', lang)} selected={!value.slot}
           onPress={() => {
             const slot = draft.slots[value.slot - 1];
-            if (slot) change({ slot: null, start: slot.start, end: slot.end });
+            if (value.start || value.end) change({ slot: null });
+            else if (slot) change({ slot: null, start: slot.start, end: slot.end });
           }} />
       </View>
     </>}
@@ -150,7 +157,7 @@ export function ClassEditor({ draft, row, subject, problem, onSave, initial, sou
     {field('link', 'common.link', 1024)}
     {field('type', 'common.class_type')}
     <AppButton themeColors={colors} fullWidth label={t('common.done', lang)} onPress={save}
-      disabled={!value.subject?.trim() || !value.day || !value.weeks.length} />
+      disabled={!value.subject?.trim() || !value.day || !hasValidRecognitionWeeks(value, draft.repeat)} />
     {row && <AppButton themeColors={colors} variant="dangerSoft" fullWidth label={t('common.delete', lang)} onPress={() => onSave(null)} />}
   </View>;
 }
@@ -160,6 +167,10 @@ export function ScheduleEditor({ draft, issues, onChange, onDone }) {
   const { colors } = useAppTheme();
   const groups = recognitionGroups(draft);
   const patch = values => onChange({ ...draft, ...values });
+  const done = () => {
+    if (draft.confirmCycle) patch({ confirmCycle: false });
+    onDone();
+  };
   const problem = key => issues.has(key) && <Text style={{ color: colors.dangerColor }}>
     {t('recognition.' + issues.get(key), lang)}
   </Text>;
@@ -172,23 +183,24 @@ export function ScheduleEditor({ draft, issues, onChange, onDone }) {
         onPress={() => patch({ group })} />)}</View>
       {problem('group')}
     </>}
+    {problem('repeat')}
     {problem('cycle')}
-    {draft.repeat > 1 && issues.has('cycle') && <View style={styles.wrap}>
+    {issues.has('cycle') && <View style={styles.wrap}>
       {getScheduleWeekNumbers(draft.repeat).map(week => <Choice key={week} label={t('common.week', lang, { week })}
-        selected={false} onPress={() => patch({ starting_week: mondayForCycleWeek(week), confirmCycle: false })} />)}
+        selected={false} onPress={() => patch({ starting_week: mondayForCycleWeek(week) })} />)}
     </View>}
     <ScheduleCycleEditor lang={lang} themeColors={colors}
       value={{ repeat: draft.repeat, starting_week: draft.starting_week || (draft.repeat === 1 ? getLastMondayISODate() : null) }}
       onChange={value => {
         const repeat = Number(value.repeat);
         if (repeat === draft.repeat) {
-          patch({ starting_week: getLastMondayISODate(value.starting_week), confirmCycle: false });
+          patch({ starting_week: getLastMondayISODate(value.starting_week) });
         } else {
-          patch({ repeat, confirmCycle: false, starting_week: null,
+          patch({ repeat, confirmCycle: false,
             lessons: draft.lessons.map(row => ({ ...row, weeks: repeat === 1 ? [1] : row.weeks.filter(week => week <= repeat) })) });
         }
       }} />
-    <AppButton themeColors={colors} fullWidth label={t('common.done', lang)} onPress={onDone} />
+    <AppButton themeColors={colors} fullWidth label={t('common.done', lang)} onPress={done} />
   </View>;
 }
 

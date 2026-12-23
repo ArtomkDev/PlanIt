@@ -42,13 +42,16 @@ export function buildWidgetCycle(schedule, lang) {
   const days = Array.from({ length: dayCount }, (_, offset) => {
     const date = new Date(anchor);
     date.setDate(date.getDate() + offset);
-    const { items } = parseRealSchedule(schedule, date, offset, anchor, lang, { includeGradients: true });
+    const { items, intervals = [] } = parseRealSchedule(schedule, date, offset, anchor, lang, { includeGradients: true });
+    const freeBefore = new Map(intervals.filter(gap => gap.type === 'free')
+      .map(gap => [gap.end, parseTimeToMinutes(gap.start)]));
     return items.filter(item => item.type === 'lesson').map(item => ({
       index: item.lessonIndex,
       subject: String(item.subject),
       ...(typeof item.icon === 'string' && item.icon ? { icon: item.icon } : {}),
       location: String(item.location),
       color: item.color,
+      ...(freeBefore.has(item.startTime) && { freeFrom: freeBefore.get(item.startTime) }),
       ...(item.gradient ? { gradientIndex: gradientIndex(item.gradient) } : {}),
       start: parseTimeToMinutes(item.startTime),
       end: parseTimeToMinutes(item.endTime),

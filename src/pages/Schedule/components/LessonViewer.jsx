@@ -34,7 +34,7 @@ import themes from "../../../config/themes";
 import { getSafeBottomPadding, getSheetUsableHeight, SHEET_HANDLE_HEIGHT } from "../../../config/layoutMetrics";
 import CloseButton from "../../../components/ui/CloseButton";
 import GradientBackground from "../../../components/ui/GradientBackground";
-import { getClassPicture } from "../../../config/classPictures";
+import { getClassArtwork } from "../../../config/classPictures";
 import { ClassPictureBackground } from "../../../components/ClassPicture";
 import { getIconComponent } from "../../../config/subjectIcons";
 import {
@@ -178,8 +178,8 @@ function LessonViewerContent({
     || fullSubject.color
     || themeColors.accentColor;
 
-  const picture = getClassPicture(fullSubject.picture, premiumAppearance);
-  const headerForeground = picture ? '#ffffff' : getReadableForeground(headerGradient || headerColor);
+  const picture = getClassArtwork(fullSubject, premiumAppearance);
+  const headerForeground = picture ? picture.foreground || '#ffffff' : getReadableForeground(headerGradient || headerColor);
   const actionForeground = getReadableForeground(themeColors.accentColor);
   const headerControlColor = colorWithAlpha(headerForeground, 0.14);
   const hasPrimaryAction = !!(onAddTask || onGoToLesson);
@@ -755,7 +755,7 @@ function LessonViewerContent({
 
 const styles = StyleSheet.create({
   headerContent: {
-    flexDirection: Platform.OS === 'ios' ? 'row-reverse' : 'row',
+    flexDirection: 'row',
     alignItems: 'flex-start',
     gap: 12,
     paddingHorizontal: 20,

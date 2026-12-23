@@ -19,7 +19,7 @@ import { DIFFICULTIES, PRIORITIES, REMINDER_MINUTES, REPEAT_DAYS } from "../../.
 import { getTaskDeadline } from "../../../utils/taskViewFilter";
 import FocusPanel from "./FocusPanel";
 
-function TaskReminders({ lessonRef, offsets, onChange, lang, themeColors }) {
+function TaskReminders({ isPremium, lessonRef, offsets, onChange, lang, themeColors }) {
   const { global, schedule, schedules } = useScheduleData();
   const preferences = global?.notificationPreferences;
   const enabled = isNotificationTypeEnabled(preferences, NOTIFICATION_TYPES.TASK_REMINDER);
@@ -46,7 +46,8 @@ function TaskReminders({ lessonRef, offsets, onChange, lang, themeColors }) {
       onChange(offsets.filter(value => value !== minutes));
       return;
     }
-    onChange([...offsets, minutes]);
+    if (!isPremium && offsets.length > 1) return;
+    onChange(isPremium ? [...offsets, minutes] : [minutes]);
     if (native && !passed(minutes) && permission !== "granted" && permission !== "denied") {
       request();
     }
@@ -59,11 +60,12 @@ function TaskReminders({ lessonRef, offsets, onChange, lang, themeColors }) {
   else if (permission === "error" || permission === "unsupported") hint = "settings.notifications.permission_desc";
   else if (Platform.OS === "web") hint = "settings.notifications.web_hint";
   return <SettingsGroup title={t("study.remind", lang)} themeColors={themeColors}>
+    {!isPremium && <SettingsRow label={t("study.one_reminder", lang)} themeColors={themeColors} />}
     {REMINDER_MINUTES.map(minutes => {
       const selected = offsets.includes(minutes);
       return <SettingsRow key={minutes} themeColors={themeColors}
         label={formatDurationLabel(minutes, lang)} showCaret={false} accessibilityRole="checkbox"
-        accessibilityState={{ checked: selected }} icon={selected ? CheckSquare : Square}
+        disabled={!isPremium && !selected && offsets.length > 1} accessibilityState={{ checked: selected }} icon={selected ? CheckSquare : Square}
         onPress={() => toggle(minutes)} />;
     })}
     {!!offsets.length && hint && <SettingsRow label={t(hint, lang)} themeColors={themeColors} />}
@@ -74,7 +76,7 @@ function TaskReminders({ lessonRef, offsets, onChange, lang, themeColors }) {
   </SettingsGroup>;
 }
 
-export default function TaskDetailsEditor({ task, scheduleId, lessonRef, details, onChange, lang, themeColors }) {
+export default function TaskDetailsEditor({ isPremium, task, scheduleId, lessonRef, details, onChange, lang, themeColors }) {
   const [expanded, setExpanded] = useState(!!details.subtasks?.length);
   const [focus, setFocus] = useState(false);
   const { subtasks = [], reminderMinutes = [] } = details;
@@ -128,13 +130,13 @@ export default function TaskDetailsEditor({ task, scheduleId, lessonRef, details
       </SettingsGroup>
       <SettingsGroup themeColors={themeColors}>
         {choice("priority", PRIORITIES)}
-        {choice("difficulty", DIFFICULTIES)}
+        {isPremium && choice("difficulty", DIFFICULTIES)}
         {field("estimatedMinutes", t("study.estimate", lang), 5, true)}
-        {field("actualMinutes", t("study.manual_time", lang), 5, true)}
-        {field("category", t("study.category", lang), 80)}
-        {field("tags", t("study.tags", lang), 400)}
+        {isPremium && field("actualMinutes", t("study.manual_time", lang), 5, true)}
+        {isPremium && field("category", t("study.category", lang), 80)}
+        {isPremium && field("tags", t("study.tags", lang), 400)}
       </SettingsGroup>
-      <SettingsGroup title={t("study.repeat", lang)} themeColors={themeColors}>
+      {isPremium && <SettingsGroup title={t("study.repeat", lang)} themeColors={themeColors}>
         <View style={styles.choices}>
           {REPEAT_DAYS.map(days => <AppButton key={days} size="sm" themeColors={themeColors}
             variant={(details.repeatDays ?? 0) === days ? "primary" : "tinted"}
@@ -144,8 +146,8 @@ export default function TaskDetailsEditor({ task, scheduleId, lessonRef, details
           <AppSwitch themeColors={themeColors} accessibilityLabel={templateLabel}
             value={!!details.template} onValueChange={template => update({ template })} />
         } />
-      </SettingsGroup>
-      <TaskReminders lessonRef={lessonRef} offsets={reminderMinutes} onChange={value => update({ reminderMinutes: value })}
+      </SettingsGroup>}
+      <TaskReminders isPremium={isPremium} lessonRef={lessonRef} offsets={reminderMinutes} onChange={value => update({ reminderMinutes: value })}
         lang={lang} themeColors={themeColors} />
     </>}
   </>;

@@ -4,7 +4,13 @@ import * as FileSystem from 'expo-file-system/legacy';
 import { WebView } from '@expo/dom-webview';
 import { MAX_BYTES, MAX_FILES } from '../../../functions/src/scheduleRecognition/contract.cjs';
 import { encodeSource } from '../scheduleRecognitionService';
-import workerSource from './workerSource.generated';
+
+// Keep the flags inline so Metro can drop both dependencies before collecting assets.
+const reader = __DEV__ || process.env.EXPO_PUBLIC_SCHEDULE_RECOGNITION === 'true'
+  || process.env.EXPO_PUBLIC_SCHEDULE_RECOGNITION === 'local'
+  || process.env.EXPO_PUBLIC_TASK_ASSISTANT === 'true'
+  ? { worker: require('./workerSource.generated').default, archive: require('./recognition.zip') }
+  : null;
 
 // No navigation, network or Expo module access. Only the packaged worker runs code.
 // Document bytes are chunked to stay below native message size limits.
@@ -12,7 +18,7 @@ const policy = "default-src 'none'; worker-src blob:; script-src 'wasm-unsafe-ev
 const source = { uri: 'data:text/html;charset=utf-8,' + encodeURIComponent(
   '<!doctype html><meta http-equiv="Content-Security-Policy" content="' + policy + '">') };
 const initialize = `
-  const worker = new Worker(URL.createObjectURL(new Blob([${JSON.stringify(workerSource)}],
+  const worker = new Worker(URL.createObjectURL(new Blob([${JSON.stringify(reader?.worker)}],
     { type: 'text/javascript' })));
   const files = [];
   let parts = [];
@@ -53,7 +59,7 @@ export function LocalReader({ job }) {
   const start = async () => {
     if (started.current) return;
     started.current = true;
-    const asset = await Asset.fromModule(require('./recognition.zip')).downloadAsync();
+    const asset = await Asset.fromModule(reader.archive).downloadAsync();
     await transfer(await FileSystem.readAsStringAsync(asset.localUri, { encoding: FileSystem.EncodingType.Base64 }), null);
     let total = 0;
     for (const item of job.sources) {
@@ -79,7 +85,7 @@ export function LocalReader({ job }) {
 
 export async function readLocalSchedule(sources, signal, setJob, preview = null, textOnly = false) {
   if (!sources.length || sources.length > MAX_FILES) throw new Error('size');
-  if (signal.aborted) throw new Error('unavailable');
+  if (!reader || signal.aborted) throw new Error('unavailable');
   let abort;
   try {
     return await new Promise((resolve, reject) => {

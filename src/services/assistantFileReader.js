@@ -3,7 +3,7 @@ import { File as NativeFile, FileMode } from 'expo-file-system';
 import * as FileSystem from 'expo-file-system/legacy';
 import { unzipSync } from 'fflate';
 import { MAX_BYTES } from '../../functions/src/scheduleRecognition/contract.cjs';
-import { assistantFileKind, excerptOf, looksLikeTimetable } from '../utils/assistantFiles';
+import { assistantFileKind, fileExcerpt, looksLikeTimetable } from '../utils/assistantFiles';
 import { ensureLocalAttachment } from './attachmentService';
 
 const TEXT_BYTES = 64 * 1024;
@@ -154,8 +154,7 @@ export async function analyzeAssistantFile(draft, { signal, setJob }) {
   const scope = limited(signal);
   try {
     const { text, pages, duration } = await readContent(draft, kind, scope.signal, setJob);
-    const excerpt = excerptOf(text);
-    if (excerpt) info.excerpt = excerpt;
+    Object.assign(info, fileExcerpt(text));
     if (Number.isInteger(pages) && pages > 0) info.pages = pages;
     if (duration >= 1) info.duration = Math.min(86_400, Math.round(duration));
     if (['image', 'pdf', 'document'].includes(kind) && looksLikeTimetable(text, draft.name)) info.timetable = true;

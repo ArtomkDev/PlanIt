@@ -255,7 +255,7 @@ function CalendarSheetContent({
 
   const content = (
     <>
-      <View style={[styles.header, popover && styles.popoverHeader, Platform.OS === "ios" && !embedded && !popover && styles.iosHeader]}>
+      <View style={[styles.header, popover && styles.popoverHeader]}>
         {embedded && (
           <IconButton
             icon={CaretLeft}
@@ -423,8 +423,7 @@ const styles = StyleSheet.create({
     fontWeight: "800",
     letterSpacing: 0,
   },
-  iosHeader: { flexDirection: "row-reverse", justifyContent: "flex-end", gap: 12 },
-  closeButton: { marginLeft: Platform.OS === "ios" ? 0 : "auto" },
+  closeButton: { marginLeft: "auto" },
   body: { height: CALENDAR_GRID_HEIGHT, justifyContent: "center" },
   monthsGrid: {
     flexDirection: "row",

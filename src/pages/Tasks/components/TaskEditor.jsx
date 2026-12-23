@@ -14,12 +14,10 @@ import {
   CaretLeft,
   Check,
   CheckCircle,
-  CircleIcon,
   Clock,
   Link as LinkIcon,
   NotePencil,
   Trash,
-  X,
   XCircle,
 } from "phosphor-react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -32,8 +30,10 @@ import AppButton from "../../../components/ui/AppButton";
 import AttachmentManager from "../../../components/attachments/AttachmentManager";
 import BottomSheet, { SheetFlatList, SheetScrollView } from "../../../components/ui/BottomSheet";
 import { ClassPictureBackground } from "../../../components/ClassPicture";
-import { getClassPicture } from "../../../config/classPictures";
+import { getClassArtwork } from "../../../config/classPictures";
+import { SHEET_HEADER } from "../../../config/uiTokens";
 import GradientBackground from "../../../components/ui/GradientBackground";
+import CloseButton from "../../../components/ui/CloseButton";
 import IconButton from "../../../components/ui/IconButton";
 import SidePanel from "../../../components/ui/SidePanel";
 import SettingsActionRow from "../../../components/ui/SettingsKit/SettingsActionRow";
@@ -669,7 +669,7 @@ export default function TaskEditor({
 }) {
   const { global, schedule, schedules, lang, user, premiumAppearance } = useScheduleData();
   const { isPremium } = useAccountAccess();
-  const TaskDetailsEditor = isPremium ? require("./TaskDetailsEditor").default : null;
+  const TaskDetailsEditor = require("./TaskDetailsEditor").default;
   const clock = useTimeFormat();
   const { setGlobalDraft } = useScheduleActions();
   const dialog = useAppDialog();
@@ -921,19 +921,21 @@ export default function TaskEditor({
     const next = resolve({ text });
     return next.fields.lessonRef.lessonIndex != null ? next : null;
   }, [activeLessonRef, linkedLessonInfo?.subjectId, targetSchedule, task, text]);
-  const linkedPicture = getClassPicture(linkedLessonInfo?.subject?.picture, premiumAppearance);
+  const linkedPicture = getClassArtwork(linkedLessonInfo?.subject, premiumAppearance);
   const linkedLessonPalette = useMemo(() => {
     if (linkedPicture) return {
-      accentColor: "#ffffff",
+      accentColor: linkedPicture.foreground || "#ffffff",
       gradient: null,
       panelBackground: linkedPicture.colors[0],
       panelBorder: "rgba(255,255,255,0.24)",
-      iconBackground: "rgba(0,0,0,0.35)",
+      iconBackground: linkedPicture.foreground === "#111827" ? "rgba(255,255,255,0.6)" : "rgba(0,0,0,0.35)",
     };
     return getSubjectPalette(linkedLessonInfo?.subject, linkedLessonInfo?.schedule, themeColors);
   }, [linkedPicture, linkedLessonInfo?.schedule, linkedLessonInfo?.subject, themeColors]);
   const linkColors = linkedPicture
-    ? { ...themeColors, textColor: "#ffffff", textColor2: "rgba(255,255,255,0.92)", backgroundColor3: "rgba(0,0,0,0.48)" }
+    ? { ...themeColors, textColor: linkedLessonPalette.accentColor,
+        textColor2: colorWithAlpha(linkedLessonPalette.accentColor, 0.92),
+        backgroundColor3: linkedPicture.foreground === "#111827" ? "rgba(255,255,255,0.7)" : "rgba(0,0,0,0.48)" }
     : themeColors;
   const linkedScheduleBadgePalette = useMemo(() => {
     if (!linkedLessonInfo?.scheduleLabel) return null;
@@ -1074,7 +1076,7 @@ export default function TaskEditor({
     const persistedAttachments = normalizeAttachmentDraftList(draftAttachments);
     const nextTask = {
       ...(task || {}),
-      ...(isPremium && savedTaskDetails(details)),
+      ...savedTaskDetails(details, isPremium, task),
       id: taskId,
       subjectId: resolvedSubjectId,
       text: trimmedText,
@@ -1387,38 +1389,37 @@ export default function TaskEditor({
   const saveLabel = t(attachmentUploadState.uploading ? "attachments.uploading" : "common.save", lang);
   const renderHeader = () => (
     <View style={[styles.header, { borderBottomColor: themeColors.borderColor }]}>
-      {iosSheet ? (
-        <IconButton icon={showCancel ? X : CaretLeft} variant="glass" iconWeight="bold" themeColors={themeColors}
-          onPress={showCancel ? handleCancel : goBack} accessibilityLabel={t(showCancel ? "common.cancel" : "common.back", lang)} />
-      ) : showCancel ? (
-        <TouchableOpacity onPress={handleCancel} hitSlop={15} accessibilityRole="button" accessibilityLabel={t("common.cancel", lang)}>
-          <Text style={{ color: themeColors.accentTextColor, fontSize: 17 }}>{t("common.cancel", lang)}</Text>
-        </TouchableOpacity>
+      {!showCancel && (iosSheet ? (
+        <IconButton icon={CaretLeft} variant="glass" iconWeight="bold" themeColors={themeColors}
+          onPress={goBack} accessibilityLabel={t("common.back", lang)} />
       ) : (
         <TouchableOpacity onPress={goBack} style={styles.backButton} hitSlop={15} accessibilityRole="button" accessibilityLabel={t("common.back", lang)}>
           <CaretLeft size={24} color={themeColors.accentTextColor} weight="bold" />
           <Text style={{ color: themeColors.accentTextColor, fontSize: 17 }}>{t("common.back", lang)}</Text>
         </TouchableOpacity>
-      )}
+      ))}
 
-      <Text accessibilityRole="header" accessibilityLabel={getScreenTitle()} style={[styles.headerTitle, { color: themeColors.textColor }]} numberOfLines={iosSheet ? 2 : 1}>
+      <Text accessibilityRole="header" accessibilityLabel={getScreenTitle()} style={[styles.headerTitle, !showCancel && styles.stepTitle, { color: themeColors.textColor }]} numberOfLines={iosSheet ? 2 : 1}>
         {currentScreen === 'main' ? t('tasks.editor.short_title', lang) : getScreenTitle()}
       </Text>
 
-      <View style={iosSheet ? styles.iosHeaderRight : styles.headerRight}>
-        {currentScreen === "main" && (iosSheet ? (
-          <IconButton icon={Check} iconWeight="bold" themeColors={themeColors} accessibilityLabel={saveLabel}
-            onPress={handleSave} disabled={!canSave} loading={attachmentUploadState.uploading}
-            iconColor={canSave && !isSaveMuted ? themeColors.textOnAccent : themeColors.textColor}
-            style={[styles.iosSave, { backgroundColor: canSave && !isSaveMuted ? themeColors.accentColor : themeColors.backgroundColor3 }]} />
-        ) : (
-          <TouchableOpacity onPress={handleSave} disabled={!canSave} hitSlop={15} accessibilityRole="button" accessibilityLabel={saveLabel} accessibilityState={{ disabled: !canSave, busy: attachmentUploadState.uploading }} aria-disabled={!canSave} aria-busy={attachmentUploadState.uploading}>
-            <Text style={{ color: canSave && !isSaveMuted ? themeColors.accentTextColor : themeColors.textColor2, fontSize: 17, fontWeight: "600" }}>
-              {saveLabel}
-            </Text>
-          </TouchableOpacity>
-        ))}
-      </View>
+      {currentScreen === "main" && (iosSheet ? (
+        <IconButton icon={Check} iconWeight="bold" themeColors={themeColors} accessibilityLabel={saveLabel}
+          onPress={handleSave} disabled={!canSave} loading={attachmentUploadState.uploading}
+          iconColor={canSave && !isSaveMuted ? themeColors.textOnAccent : themeColors.textColor}
+          style={[styles.iosSave, { backgroundColor: canSave && !isSaveMuted ? themeColors.accentColor : themeColors.backgroundColor3 }]} />
+      ) : (
+        <TouchableOpacity onPress={handleSave} disabled={!canSave} hitSlop={{ top: 15, bottom: 15, left: 8, right: 6 }} accessibilityRole="button" accessibilityLabel={saveLabel} accessibilityState={{ disabled: !canSave, busy: attachmentUploadState.uploading }} aria-disabled={!canSave} aria-busy={attachmentUploadState.uploading}>
+          <Text style={{ color: canSave && !isSaveMuted ? themeColors.accentTextColor : themeColors.textColor2, fontSize: 17, fontWeight: "600" }}>
+            {saveLabel}
+          </Text>
+        </TouchableOpacity>
+      ))}
+      {showCancel ? (
+        <CloseButton themeColors={themeColors} onPress={handleCancel} accessibilityLabel={t("common.cancel", lang)} />
+      ) : (
+        <View style={iosSheet ? styles.iosHeaderRight : styles.headerRight} />
+      )}
     </View>
   );
 
@@ -1631,14 +1632,8 @@ export default function TaskEditor({
           {renderLessonLinkControl()}
         </SettingsGroup>
 
-        {!isPremium && !!details.subtasks?.length && (
-          <SettingsGroup title={t("study.checklist", lang)} themeColors={themeColors}>
-            {details.subtasks.map(item => <SettingsRow key={item.id} label={item.title}
-              icon={item.completed ? CheckCircle : CircleIcon} themeColors={themeColors} />)}
-          </SettingsGroup>
-        )}
-        {TaskDetailsEditor && <TaskDetailsEditor key={editorSessionKey} task={task} scheduleId={sourceSchedule?.id}
-          lessonRef={activeLessonRef} themeColors={themeColors} lang={lang} details={details} onChange={setDetails} />}
+        <TaskDetailsEditor isPremium={isPremium} key={editorSessionKey} task={task} scheduleId={sourceSchedule?.id}
+          lessonRef={activeLessonRef} themeColors={themeColors} lang={lang} details={details} onChange={setDetails} />
 
         <SettingsGroup themeColors={themeColors} title={t("attachments.title", lang)}>
           <AttachmentManager
@@ -1917,10 +1912,7 @@ const styles = StyleSheet.create({
   panelFooterSpacer: { flex: 1 },
   mutedSaveButton: { opacity: 0.45 },
   header: {
-    gap: 12,
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
+    ...SHEET_HEADER.row,
     paddingHorizontal: 16,
     paddingBottom: 15,
     borderBottomWidth: Platform.OS === "ios" ? 0 : StyleSheet.hairlineWidth,
@@ -1929,17 +1921,14 @@ const styles = StyleSheet.create({
     fontSize: 17,
     fontWeight: "600",
     flex: 1,
-    textAlign: "center",
   },
+  stepTitle: { textAlign: "center" },
   backButton: {
     flexDirection: "row",
     alignItems: "center",
     marginLeft: -8,
   },
-  headerRight: {
-    minWidth: 60,
-    alignItems: "flex-end",
-  },
+  headerRight: { width: 60 },
   iosHeaderRight: { width: 44 },
   iosSave: { borderRadius: 22 },
   scrollContent: {

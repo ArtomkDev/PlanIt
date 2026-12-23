@@ -35,6 +35,7 @@ import ScheduleTimeEditor from "../../../components/ScheduleTimeEditor";
 import MinimizedEditorBar from "../../../components/ui/MinimizedEditorBar";
 
 import LessonEditorMainScreen from "./LessonEditor/screens/MainScreen";
+import { toggleSavedPattern } from "../../../config/classPatterns";
 import LessonEditorSubjectColorScreen from "./LessonEditor/screens/ColorScreen";
 import LessonEditorGradientEditScreen from "./LessonEditor/screens/GradientScreen";
 import LessonEditorPickerScreen from "./LessonEditor/screens/PickerScreen";
@@ -1087,7 +1088,7 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
       return { ...prev, gradients: grads };
     });
 
-    handleUpdateSubject({ colorGradient: newGradient.id, typeColor: "gradient", ...(currentSubject.picture && { picture: null }) });
+    handleUpdateSubject({ colorGradient: newGradient.id, typeColor: "gradient", ...(currentSubject.picture && { picture: null }), ...(currentSubject.pattern && { pattern: null }) });
     goToScreen("main");
   };
 
@@ -1450,7 +1451,7 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
   const changes = hasUnsavedChanges ? { save: saveDraft, reset: lesson?.subjectId ? resetDraft : undefined } : null;
   const savedSubject = initialDraft.current?.[4]?.subjects?.find(subject => subject.id === selectedSubjectId) || {};
   const sharedFields = [
-    { fields: ['name', 'fullName', 'color', 'typeColor', 'colorGradient', 'picture', 'icon', 'reminder'], label: 'common.subject' },
+    { fields: ['name', 'fullName', 'color', 'typeColor', 'colorGradient', 'picture', 'pattern', 'icon', 'reminder'], label: 'common.subject' },
     { fields: ['type'], label: 'common.class_type' },
     { fields: ['room', 'building'], label: 'schedule.main_screen.location' },
     { fields: ['teachers', 'teacher'], label: 'schedule.main_screen.people' },
@@ -1464,14 +1465,12 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
 
   const renderHeader = () => {
     const closesEditor = splitEditor || currentScreen === 'main' || choosingFirstSubject;
-    const headerAction = closesEditor
-      ? <CloseButton themeColors={themeColors} onPress={() => requestClose()} showEscHint={dialogLayout}
-          size={iosSheet ? CONTROL_HEIGHT.md : undefined} />
-      : <IconButton icon={CaretLeft} iconSize={22} variant={iosSheet ? 'glass' : 'plain'} themeColors={themeColors}
-          onPress={handleBack} accessibilityLabel={t('common.back', lang)} />;
     return (
       <View style={[styles.header, dialogLayout ? styles.dialogHeader : styles.sheetHeader, { borderBottomColor: themeColors.borderColor }]}>
-        {(iosSheet || !closesEditor) && headerAction}
+        {!closesEditor && (
+          <IconButton icon={CaretLeft} iconSize={22} variant={iosSheet ? 'glass' : 'plain'} themeColors={themeColors}
+            onPress={handleBack} accessibilityLabel={t('common.back', lang)} />
+        )}
         <View style={styles.headerText}>
           <Text accessibilityRole="header" style={[styles.headerTitle, { color: themeColors.textColor }]}>
             {splitEditor || choosingFirstSubject ? editorTitle : getHeaderTitle()}
@@ -1482,7 +1481,10 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
             </Text>
           )}
         </View>
-        {!iosSheet && closesEditor && headerAction}
+        {closesEditor && (
+          <CloseButton themeColors={themeColors} onPress={() => requestClose()} showEscHint={dialogLayout}
+            size={iosSheet ? CONTROL_HEIGHT.md : undefined} />
+        )}
       </View>
     );
   };
@@ -1518,7 +1520,7 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
           })
           : null;
         const editorSnapPoints = dialogLayout ? ['86%']
-          : inputSheetSizing?.snapPoints ?? (currentScreen === 'gradientEdit' ? ['100%'] : ['62%', '100%']);
+          : inputSheetSizing?.snapPoints ?? (['gradientEdit', 'subjectColor'].includes(currentScreen) ? ['100%'] : ['62%', '100%']);
         return <BottomSheet
         ref={sheetRef}
         visible={!isMinimized}
@@ -1636,13 +1638,17 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
 
             {currentScreen === "subjectColor" && (
               <LessonEditorSubjectColorScreen
+                  key={selectedSubjectId}
+                  onToggleSavedPattern={pattern => setGlobalDraft(prev => ({
+                      savedPatterns: toggleSavedPattern(prev.savedPatterns, pattern),
+                  }))}
                   split={splitEditor}
                   themeColors={themeColors}
                   currentSubject={currentSubject}
                   gradients={localData.gradients}
                   onSelect={(updates) => {
                       handleUpdateSubject(updates);
-                      if (!splitEditor) goToScreen("main");
+                      if (!splitEditor || updates.pattern) goToScreen("main");
                   }}
                   onOpenColorPicker={openAdvancedColorPicker}
                   onEditGradient={(grad) => {
