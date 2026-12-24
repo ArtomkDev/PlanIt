@@ -256,6 +256,7 @@ function LoadedSchedule({ route, navigation }) {
   const handledLessonViewIntentRef = useRef(null);
   const requestedLessonScheduleSwitchRef = useRef(null);
   const lessonOpenFrameRef = useRef(null);
+  const openedWhileInactiveRef = useRef(false);
   useEffect(() => () => {
     if (lessonOpenFrameRef.current !== null) cancelAnimationFrame(lessonOpenFrameRef.current);
   }, []);
@@ -341,8 +342,12 @@ function LoadedSchedule({ route, navigation }) {
   useEffect(() => {
     let previousState = AppState.currentState;
     const subscription = AppState.addEventListener('change', (state) => {
-      if (state === 'active' && previousState !== 'active' && autoSelectLessonDay) {
-        goToDate(initialScheduleDay(schedule, true, weeklyPlan), false);
+      if (state === 'active' && previousState !== 'active') {
+        // A widget or notification link can choose its day just before the app becomes active.
+        if (autoSelectLessonDay && !openedWhileInactiveRef.current) {
+          goToDate(initialScheduleDay(schedule, true, weeklyPlan), false);
+        }
+        openedWhileInactiveRef.current = false;
       }
       previousState = state;
     });
@@ -589,6 +594,7 @@ function LoadedSchedule({ route, navigation }) {
     const occurrence = resolveOccurrenceFromLessonRef(schedule, lessonRef);
     if (!occurrence) return false;
 
+    openedWhileInactiveRef.current = AppState.currentState !== 'active';
     setCalendarVisible(false);
     setEditorVisible(false);
     handleDateChange(targetDate);

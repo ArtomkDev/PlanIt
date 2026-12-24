@@ -9,6 +9,7 @@ import { t } from '../../utils/i18n';
 
 export default function SharedScheduleAccessSheet({ following, restrictedCopy, visible, onClose, onContinue, needsAcceptance, busy, errorText, colors, lang, onOpenDocument }) {
   const [accepted, setAccepted] = useState(false);
+  const [chosen, setChosen] = useState(null);
   const { height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   useEffect(() => { if (!visible) setAccepted(false); }, [visible]);
@@ -37,7 +38,8 @@ export default function SharedScheduleAccessSheet({ following, restrictedCopy, v
         colors={colors} lang={lang} onOpenDocument={onOpenDocument} />}
       {!!errorText && <Text accessibilityRole="alert" style={[styles.description, { color: colors.dangerColor }]}>{errorText}</Text>}
       {choices.map(([mode, label], index) => <AppButton key={mode} variant={index === 0 ? 'primary' : 'secondary'} size="lg" fullWidth
-        themeColors={colors} disabled={disabled} onPress={() => onContinue(mode, accepted)} label={t(busy ? 'share.preparing' : label, lang)} />)}
+        themeColors={colors} disabled={disabled} loading={busy && chosen === mode} label={t(label, lang)}
+        onPress={() => { setChosen(mode); onContinue(mode, accepted); }} />)}
       <AppButton variant="ghost" size="lg" fullWidth themeColors={colors} disabled={busy} onPress={onClose}
         label={t('share.back_to_preview', lang)} />
     </SheetScrollView>

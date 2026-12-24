@@ -328,7 +328,7 @@ export default function WebTimePicker({ label, value, themeColors, lang, onChang
           }}
         >
           <span>{clock.time(value) || '—'}</span>
-          <Clock size={16} aria-hidden="true" />
+          <Clock size={16} color={themeColors.textColor2} aria-hidden="true" />
         </button>
       )}
       {open && (

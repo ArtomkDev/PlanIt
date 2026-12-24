@@ -849,6 +849,7 @@ async function mountNavigator(t, platform = 'android', { placement = 'bottom', a
     '../components/ui/MorphingLoader': 'Loader', './PlanItTabBar': 'Bar', './PlanItSidebar': 'Sidebar',
     '../components/ui/MenuItem': { formatBadge },
     '../components/ui/Popover': 'Popover',
+    '../components/ErrorBoundary': { ScreenErrorBoundary: 'ScreenErrorBoundary' },
     '../components/ui/FocusReveal': { __esModule: true, default: 'FocusReveal', supportsFocusBlur: () => focusBlur },
     '../hooks/useNavigationPlacement': { __esModule: true, default: () => environment.placement },
     '../hooks/useWindowClass': { __esModule: true, default: () => ({ supportsWideLayout: environment.placement !== 'bottom', windowClass: environment.windowClass }) },
@@ -1442,6 +1443,26 @@ for (const platform of ['ios', 'web']) {
     assert.equal(tabs.root.findAllByProps({ testID: 'system-navigation-background' }).length, 0);
   });
 }
+
+test('every tab and settings page has its own error screen', async t => {
+  for (const platform of ['ios', 'android']) {
+    const { tabs, update } = await mountNavigator(t, platform);
+    await update({ navigationStyle: 'liquidGlass' });
+    const navigator = tabs.root.findByType(platform === 'ios' ? 'NativeTabs' : 'Tabs');
+    const boundary = layout => {
+      let page;
+      act(() => { page = create(layout); });
+      return page.root.findByType('ScreenErrorBoundary').props;
+    };
+    const tab = boundary(navigator.props.screenLayout({ route: { name: 'TasksTab' }, children: 'page' }));
+    assert.deepEqual([tab.name, tab.children], ['TasksTab', 'page']);
+    const Settings = tabs.root.findAll(node => node.props.name === 'SettingsTab')[0].props.component;
+    let settings;
+    await act(async () => { settings = create(React.createElement(Settings, { route: {}, navigation: {} })); });
+    const page = boundary(settings.root.findByType('Stack').props.screenLayout({ route: { name: 'Theme' }, children: 'page' }));
+    assert.deepEqual([page.name, page.children], ['Theme', 'page']);
+  }
+});
 
 test('the AI tab opens dictation only on a long press and targets the current schedule on entry', async t => {
   const { tabs } = await mountNavigator(t);

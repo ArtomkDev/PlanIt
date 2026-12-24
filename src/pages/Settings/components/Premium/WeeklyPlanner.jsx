@@ -601,7 +601,7 @@ function Planner({ trialAvailable, userId, synced, schedules, scheduleIds, lang,
         <Text accessibilityRole="alert" style={[styles.hint, { color: themeColors.dangerColor }]}>{copy('load_error')}</Text>
         <AppButton fullWidth themeColors={themeColors} label={t('common.retry', lang)}
           onPress={() => { setFailed(false); setRetry(retry + 1); }} />
-      </> : <MorphingLoader size={36} style={styles.loader} />}
+      </> : <MorphingLoader size={36} color={themeColors.textColor2} style={styles.loader} />}
     </SettingsScreenLayout>;
   }
 
@@ -610,7 +610,7 @@ function Planner({ trialAvailable, userId, synced, schedules, scheduleIds, lang,
     const ExamPreparation = require('./ExamPreparation').default;
     return <ExamPreparation {...{ lang, themeColors }} schedules={targets} onClose={() => setExam(false)} />;
   }
-  const examButton = isPremium && targets.length > 0 && <AppButton themeColors={themeColors} variant="tinted"
+  const examButton = isPremium && targets.length > 0 && <AppButton themeColors={themeColors} variant="tinted" style={styles.exam}
     label={copy('exam')} onPress={() => setExam(true)} />;
   const canPlan = isPremium || resetAt <= Date.now();
   const blocks = saved.blocks.filter(block => entries.has(block.key));
@@ -682,4 +682,5 @@ const styles = StyleSheet.create({
   content: { paddingHorizontal: SPACE.lg },
   hint: { ...TYPE.body, marginBottom: SPACE.lg },
   actions: { marginTop: SPACE.lg },
+  exam: { marginBottom: SPACE.lg },
 });

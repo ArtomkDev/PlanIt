@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Animated, Dimensions, Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BlurTargetView, BlurView } from 'expo-blur';
@@ -44,9 +44,15 @@ function ChatLayout({ title, scope, scopeSummary, children, composer, menu, mete
   const [keyboardInset, setKeyboardInset] = useState(0);
   const [stageHeight, setStageHeight] = useState(0);
   const [header, setHeader] = useState({ height: 64 });
+  const headerRef = useRef(null);
   const [composerHeight, setComposerHeight] = useState(BAR_HEIGHT);
   const target = useRef(null);
   const ios = Platform.OS === 'ios';
+  useLayoutEffect(() => {
+    // Web onLayout fires after paint. The messages start below the header, so measure it before the first frame.
+    const { offsetLeft: x, offsetTop: y, offsetWidth: width, offsetHeight: height } = headerRef.current ?? {};
+    if (Platform.OS === 'web' && height > 0) setHeader({ x, y, width, height });
+  }, [!scope, !meter]);
   useEffect(() => {
     if (Platform.OS === 'web') {
       const visible = window.visualViewport;
@@ -145,7 +151,7 @@ function ChatLayout({ title, scope, scopeSummary, children, composer, menu, mete
           },
         }}
         height={bottom} barHeight={bottom} intensity="subtle" blurOpacity={edges?.bottom} style={styles.iosEdge} />}
-      {!hideHeader && <View style={[getSettingsColumnStyle(), styles.bar, !ios && styles.inset, styles.header, { top: headerTop }]}
+      {!hideHeader && <View ref={headerRef} style={[getSettingsColumnStyle(), styles.bar, !ios && styles.inset, styles.header, { top: headerTop }]}
         onLayout={event => setHeader(event.nativeEvent.layout)}>
         <ChatMaterial {...material} />
         <View style={styles.headerRow}>

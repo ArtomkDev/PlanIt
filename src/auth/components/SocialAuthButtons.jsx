@@ -208,7 +208,7 @@ const SocialAuthButtons = ({ onAuthSuccess, onAuthError, onBeforeAuth, disabled 
         >
           {loadingProvider === 'google' ? (
             <>
-              <MorphingLoader size={24} />
+              <MorphingLoader size={24} color={isDark ? '#e3e3e3' : '#1f1f1f'} />
               <Text style={[styles.socialButtonText, { color: isDark ? '#e3e3e3' : '#1f1f1f' }]}>Google</Text>
             </>
           ) : (
@@ -236,7 +236,7 @@ const SocialAuthButtons = ({ onAuthSuccess, onAuthError, onBeforeAuth, disabled 
           >
             {loadingProvider === 'apple' ? (
               <>
-                <MorphingLoader size={24} />
+                <MorphingLoader size={24} color={isDark ? '#000' : '#fff'} />
                 <Text style={[styles.socialButtonText, { color: isDark ? '#000' : '#fff' }]}>Apple</Text>
               </>
             ) : (

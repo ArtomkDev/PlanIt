@@ -1,16 +1,26 @@
 import { useEffect, useState } from 'react';
-import { AppState } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import { useIsFocused } from '@react-navigation/native';
 import { cancelAnimation, Easing, useAnimatedReaction, useScrollOffset, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
+import { useAmbientClocks } from './useAmbientClocks';
 
 export function useActiveScreen() {
   const focused = useIsFocused();
   const [active, setActive] = useState(AppState.currentState === 'active');
+  const [windowFocused, setWindowFocused] = useState(true);
   useEffect(() => {
     const subscription = AppState.addEventListener('change', state => setActive(state === 'active'));
-    return () => subscription.remove();
+    // An Android dialog owns the window while the underlying screen stays active.
+    const blur = Platform.OS === 'android' && AppState.addEventListener('blur', () => setWindowFocused(false));
+    const focus = Platform.OS === 'android' && AppState.addEventListener('focus', () => setWindowFocused(true));
+    return () => {
+      subscription.remove();
+      if (blur) blur.remove();
+      if (focus) focus.remove();
+    };
   }, []);
-  return focused && active;
+  return focused && active && windowFocused;
 }
 
 export function useBannerAnimation(scrollRef, reduceMotion, duration) {
@@ -35,4 +45,20 @@ export function useBannerAnimation(scrollRef, reduceMotion, duration) {
     },
   );
   return { progress, bottom };
+}
+
+// For banners drawn with AmbientView. React only hears about the scroll when the banner leaves or returns.
+export function useBannerClocks(scrollRef, reduceMotion, durations) {
+  const active = useActiveScreen();
+  const [inView, setInView] = useState(true);
+  const bottom = useSharedValue(Number.MAX_VALUE);
+  const scroll = useScrollOffset(reduceMotion ? null : scrollRef);
+
+  useAnimatedReaction(
+    () => scroll.value < bottom.value,
+    (visible, previous) => {
+      if (visible !== (previous ?? true)) scheduleOnRN(setInView, visible);
+    },
+  );
+  return { clocks: useAmbientClocks(durations, active && inView && !reduceMotion), bottom };
 }

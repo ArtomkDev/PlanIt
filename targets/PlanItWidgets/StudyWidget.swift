@@ -16,7 +16,8 @@ struct WidgetSurface: View {
                 ? [Color(red: 0.32, green: 0.14, blue: 0.27), Color(red: 0.14, green: 0.10, blue: 0.19)]
                 : [Color(red: 1, green: 0.85, blue: 0.93), Color(red: 0.97, green: 0.94, blue: 1)]
         default:
-            return [scheme == .dark ? Color(red: 0.020, green: 0.024, blue: 0.039) : .white]
+            // iOS lightens dark widgets with the same gradient as dark icons, so only pure black matches them.
+            return [scheme == .dark ? .black : .white]
         }
     }
 

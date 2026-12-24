@@ -79,7 +79,7 @@ export default function AppButton({
   const hoverTip = useHoverTip({ label: tooltip, shortcut, themeColors, disabled: disabled || loading });
   const colors = getButtonColors(variant, themeColors, color);
   const hasGlass = Platform.OS === 'ios' && variant === 'glass';
-  const icon = Icon && <Icon size={metrics.iconSize} color={colors.icon || colors.text} weight="bold" />;
+  const icon = Icon && <Icon size={metrics.iconSize} color={colors.icon || colors.text} weight="bold" style={styles.icon} />;
   const press = () => {
     if (haptic) triggerHaptic(haptic);
     onPress?.();
@@ -120,7 +120,7 @@ export default function AppButton({
       </View>
       {loading && (
         <View pointerEvents="none" style={styles.loader}>
-          <MorphingLoader size={LOADER_SIZE} />
+          <MorphingLoader size={LOADER_SIZE} color={colors.text} />
         </View>
       )}
       {hoverTip.tip}
@@ -141,6 +141,7 @@ const styles = StyleSheet.create({
   fullWidth: { alignSelf: 'stretch' },
   content: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: SPACE.sm },
   hidden: { opacity: 0 },
+  icon: { flexShrink: 0 },
   label: { flexShrink: 1, textAlign: 'center' },
   loader: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center' },
 });

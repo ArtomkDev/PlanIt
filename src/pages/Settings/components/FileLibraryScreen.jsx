@@ -27,6 +27,7 @@ import {
 
 import SettingsScreenLayout from "../../../layouts/SettingsScreenLayout";
 import { useSettingsPresentation } from "../../../layouts/SettingsPresentationContext";
+import useAttachmentOpening from "../../../hooks/useAttachmentOpening";
 import useWindowClass from "../../../hooks/useWindowClass";
 import SettingsGroup from "../../../components/ui/SettingsKit/SettingsGroup";
 import StagedAttachmentImage from "../../../components/attachments/StagedAttachmentImage";
@@ -34,6 +35,7 @@ import TabSwitcher from "../../../components/ui/TabSwitcher";
 import AppButton from "../../../components/ui/AppButton";
 import SelectionButton from "../../../components/ui/SelectionButton";
 import IconButton from "../../../components/ui/IconButton";
+import MorphingLoader from "../../../components/ui/MorphingLoader";
 import { useScheduleActions, useScheduleData, useScheduleSync } from "../../../context/ScheduleProvider";
 import { useAttachmentImagePreview } from "../../../context/AttachmentImagePreviewContext";
 import { useAppDialog } from "../../../context/AppDialogContext";
@@ -210,6 +212,7 @@ export default function FileLibraryScreen({ navigation }) {
   const [mode, accent] = global?.theme || ["light", "blue"];
   const themeColors = themes.getColors(mode, accent);
   const [busyFileId, setBusyFileId] = useState(null);
+  const { openingIds, trackOpening } = useAttachmentOpening();
   const [error, setError] = useState("");
   const [renamingFileId, setRenamingFileId] = useState(null);
   const [renameValue, setRenameValue] = useState("");
@@ -484,7 +487,7 @@ export default function FileLibraryScreen({ navigation }) {
         });
         return;
       }
-      await openAttachment(file, { download });
+      await trackOpening(file.id, () => openAttachment(file, { download }));
     } catch (openError) {
       setFileError(formatAttachmentError(openError, lang));
     }
@@ -494,7 +497,7 @@ export default function FileLibraryScreen({ navigation }) {
     try {
       triggerHaptic("open");
       setError("");
-      await shareAttachment(file);
+      await trackOpening(file.id, () => shareAttachment(file));
     } catch (shareError) {
       setFileError(formatAttachmentError(shareError, lang));
     }
@@ -672,9 +675,10 @@ export default function FileLibraryScreen({ navigation }) {
         fullWidth
         icon={Icon}
         themeColors={themeColors}
-        label={isAdding ? t("settings.files.adding_file", lang) : label}
+        label={label}
         accessibilityLabel={label}
         disabled={isDisabled}
+        loading={isAdding}
         onPress={() => handleAddLibraryFiles(picker, id, fallbackTab)}
         style={styles.addLibraryButton}
       />
@@ -877,6 +881,7 @@ export default function FileLibraryScreen({ navigation }) {
   const renderFileRow = (file) => {
     const Icon = getAttachmentIcon(file?.mimeType);
     const isBusy = !!busyFileId || !!addingSource;
+    const isWorking = busyFileId === file.id || openingIds.includes(file.id);
     const isRenaming = renamingFileId === file.id;
     const modeLabel = getFileLocationLabel(file);
     const details = [
@@ -891,12 +896,13 @@ export default function FileLibraryScreen({ navigation }) {
           styles.fileRow,
           {
             borderBottomColor: themeColors.borderColor,
-            opacity: isBusy ? 0.58 : 1,
+            opacity: isBusy && !isWorking ? 0.58 : 1,
           },
         ]}
       >
         <View style={[styles.fileIcon, { backgroundColor: themeColors.accentColor + "18" }]}>
-          <Icon size={20} color={themeColors.accentColor} weight="bold" />
+          {isWorking ? <MorphingLoader size={18} color={themeColors.accentColor} />
+            : <Icon size={20} color={themeColors.accentColor} weight="bold" />}
         </View>
 
         {isRenaming ? (
@@ -932,7 +938,7 @@ export default function FileLibraryScreen({ navigation }) {
             accessibilityRole="button"
             accessibilityLabel={`${file.name || t("attachments.file", lang)}${details ? `. ${details}` : ""}`}
             accessibilityHint={getAttachmentOpenHint(file, lang)}
-            accessibilityState={{ disabled: isBusy, busy: isBusy }} aria-disabled={isBusy} aria-busy={isBusy}
+            accessibilityState={{ disabled: isBusy, busy: isWorking }} aria-disabled={isBusy} aria-busy={isWorking}
             activeOpacity={0.72}
             style={styles.fileBody}
             disabled={isBusy}
@@ -1015,6 +1021,7 @@ export default function FileLibraryScreen({ navigation }) {
 
   const renderPhotoRow = (file) => {
     const isBusy = !!busyFileId || !!addingSource;
+    const isWorking = busyFileId === file.id || openingIds.includes(file.id);
     const isRenaming = renamingFileId === file.id;
     const previewUri = getAttachmentPreviewUri(file);
     const modeLabel = getFileLocationLabel(file);
@@ -1030,14 +1037,14 @@ export default function FileLibraryScreen({ navigation }) {
           styles.photoRow,
           {
             borderBottomColor: themeColors.borderColor,
-            opacity: isBusy ? 0.58 : 1,
+            opacity: isBusy && !isWorking ? 0.58 : 1,
           },
         ]}
       >
         <TouchableOpacity
           accessibilityRole="button"
           accessibilityLabel={`${file.name || t("attachments.file", lang)} ${t("attachments.open", lang)}`}
-          accessibilityState={{ disabled: isBusy, busy: isBusy }} aria-disabled={isBusy} aria-busy={isBusy}
+          accessibilityState={{ disabled: isBusy, busy: isWorking }} aria-disabled={isBusy} aria-busy={isWorking}
           activeOpacity={0.74}
           disabled={isBusy}
           onPress={() => handleOpen(file)}
@@ -1053,6 +1060,9 @@ export default function FileLibraryScreen({ navigation }) {
             baseColor={themeColors.backgroundColor3}
             style={styles.photoThumbImage}
           />
+          {isWorking && <View style={[styles.photoThumbLoader, { backgroundColor: themeColors.scrimColor }]}>
+            <MorphingLoader size={28} color="#FFFFFF" />
+          </View>}
         </TouchableOpacity>
 
         <View style={styles.photoSide}>
@@ -1087,7 +1097,7 @@ export default function FileLibraryScreen({ navigation }) {
             <TouchableOpacity
               accessibilityRole="button"
               accessibilityLabel={`${file.name || t("attachments.file", lang)}${details ? `. ${details}` : ""}`}
-              accessibilityState={{ disabled: isBusy, busy: isBusy }} aria-disabled={isBusy} aria-busy={isBusy}
+              accessibilityState={{ disabled: isBusy, busy: isWorking }} aria-disabled={isBusy} aria-busy={isWorking}
               activeOpacity={0.72}
               disabled={isBusy}
               onPress={() => handleOpen(file)}
@@ -1281,7 +1291,7 @@ export default function FileLibraryScreen({ navigation }) {
         onTabPress={(value) => { if (!addingSource) setStorageMode(value); }}
         themeColors={themeColors}
       />}
-      <Text style={[styles.emptyText, { color: themeColors.textColor2 }]}>
+      <Text style={[styles.emptyText, styles.uploadHint, { color: themeColors.textColor2 }]}>
         {t(user?.uid && !isOnline ? "attachments.offline_hint" : storageMode === "local" ? "attachments.local_hint"
           : cloudUsage >= storageLimitBytes ? "attachments.cloud_full_hint" : "attachments.cloud_hint", lang)}
       </Text>
@@ -1307,7 +1317,8 @@ export default function FileLibraryScreen({ navigation }) {
               { backgroundColor: webDropActive ? themeColors.accentColor : themeColors.accentColor + "18" },
             ]}
           >
-            <CloudArrowUp size={24} color={webDropActive ? themeColors.textOnAccent : themeColors.accentColor} weight="bold" />
+            {addingSource === "drop" ? <MorphingLoader size={22} color={themeColors.accentColor} />
+              : <CloudArrowUp size={24} color={webDropActive ? themeColors.textOnAccent : themeColors.accentColor} weight="bold" />}
           </View>
           <View style={[styles.webUploadTextBlock, isCompact && styles.webUploadTextBlockCompact]}>
             <Text style={[styles.webUploadTitle, { color: themeColors.textColor }]} numberOfLines={1}>
@@ -1392,8 +1403,11 @@ export default function FileLibraryScreen({ navigation }) {
           : t("settings.files.other_files_tab", lang)}
       >
         {cleanup ? <View style={styles.storagePanel}>
-          {scanning || visibleFiles.length === 0 ? <Text style={{ color: themeColors.textColor2 }}>
-            {t(scanning ? "settings.files.scanning" : "settings.files.no_matches", lang)}
+          {scanning ? <View accessibilityRole="progressbar" accessibilityLabel={t("settings.files.scanning", lang)} style={styles.scanning}>
+            <MorphingLoader size={22} color={themeColors.textColor2} />
+            <Text style={{ color: themeColors.textColor2 }}>{t("settings.files.scanning", lang)}</Text>
+          </View> : visibleFiles.length === 0 ? <Text style={{ color: themeColors.textColor2 }}>
+            {t("settings.files.no_matches", lang)}
           </Text> : <>
             <View style={styles.filters}>
               <AppButton variant="secondary" themeColors={themeColors} disabled={!!busyFileId}
@@ -1404,7 +1418,7 @@ export default function FileLibraryScreen({ navigation }) {
               {cleanup === "duplicates" && <AppButton variant="secondary" themeColors={themeColors}
                 label={t("settings.files.select_copies", lang)} disabled={!!busyFileId || !extraCopies.length}
                 onPress={() => setChecked(new Map(extraCopies.map(file => [file.id, false])))} />}
-              <AppButton variant="dangerSoft" themeColors={themeColors} disabled={!selection.length || !!busyFileId}
+              <AppButton variant="dangerSoft" themeColors={themeColors} disabled={!selection.length || !!busyFileId} loading={!!busyFileId}
                 label={t("settings.files.bulk_remove", lang, { size: formatFileSize(getAttachmentLibraryUsage(selection), lang, true) })}
                 onPress={confirmCleanup} />
             </View>
@@ -1492,6 +1506,7 @@ export default function FileLibraryScreen({ navigation }) {
 
 const styles = StyleSheet.create({
   filters: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  scanning: { flexDirection: "row", alignItems: "center", gap: 10 },
   cleanupRow: { flexDirection: "row", alignItems: "center", padding: 12, gap: 8, borderRadius: 12 },
   fileSplit: { flexDirection: 'row', alignItems: 'flex-start', padding: 12, gap: 12 },
   fileTable: { flex: 2, minWidth: 0 },
@@ -1673,6 +1688,7 @@ const styles = StyleSheet.create({
     lineHeight: 21,
     fontWeight: "800",
   },
+  uploadHint: { marginBottom: 12 },
   emptyText: {
     marginTop: 4,
     fontSize: 13,
@@ -1750,6 +1766,7 @@ const styles = StyleSheet.create({
     width: "100%",
     height: "100%",
   },
+  photoThumbLoader: { ...StyleSheet.absoluteFill, alignItems: "center", justifyContent: "center" },
   photoSide: {
     flex: 1,
     minWidth: 0,

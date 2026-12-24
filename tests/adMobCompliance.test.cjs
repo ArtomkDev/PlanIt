@@ -600,6 +600,7 @@ test(`MainLayout scopes screen safe areas without reserving a missing banner on 
       Platform: { OS: platform },
       StyleSheet: { create: value => value, absoluteFill: {} },
       AppState: appState,
+      Easing: { in: () => {} },
       Animated: {
         Value: AnimatedValue,
         View: 'Overlay',
@@ -641,7 +642,7 @@ test(`MainLayout scopes screen safe areas without reserving a missing banner on 
   for (const relative of [
     '../components/NetworkStatusToast', '../navigation/TabNavigator',
     '../components/modals/MigrationModal', '../components/ui/AppBlur',
-    '../components/ui/MorphingLoader', '../pages/SyncConflict/SyncConflictScreen',
+    '../components/ui/BlymLoader', '../pages/SyncConflict/SyncConflictScreen',
     '../pages/Onboarding/OnboardingWizard', '../components/modals/ImportScheduleModal',
     '../pages/Schedule/components/SchedulePickerSheet',
   ]) mocks[relative] = () => relative.split('/').at(-1);

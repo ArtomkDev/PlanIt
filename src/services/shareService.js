@@ -2,6 +2,7 @@ import { doc, getDocFromServer, onSnapshot, collection, query, where, getDocs, w
 import { changeLiveSchedule, isLiveCode, previewLiveSchedule, readLiveSchedule, watchLiveSchedule } from './liveScheduleService';
 import * as Crypto from "expo-crypto";
 import { auth, db } from "../config/firebase";
+import { ANDROID_PACKAGE_NAME, GOOGLE_PLAY_URL } from "../config/storeLinks.cjs";
 import { WEB_APP_URL } from "../config/website.cjs";
 import { sanitizeSharedScheduleForPreview } from "../utils/scheduleValidation";
 import { timestampToMs } from "../utils/scheduleTime";
@@ -16,8 +17,6 @@ const SHARE_CODE_ATTEMPTS_PER_LENGTH = 5;
 const SHARE_CODE_RE = /^[A-Z0-9]{5,32}$/;
 const IMPORT_INTENT_KEY = 'planit_shared_schedule_import_v1';
 const IMPORT_INTENT_LIFETIME = 24 * 60 * 60 * 1000;
-const ANDROID_PACKAGE_NAME = 'com.artomk.planit';
-const GOOGLE_PLAY_URL = `https://play.google.com/store/apps/details?id=${ANDROID_PACKAGE_NAME}`;
 
 export const readSharedScheduleImport = async () => {
   const raw = await AsyncStorage.getItem(IMPORT_INTENT_KEY);

@@ -2,7 +2,7 @@ import { getTimeFormat } from "../utils/timeFormat";
 import { Platform, Share } from "react-native";
 import * as FileSystem from "expo-file-system/legacy";
 import * as Sharing from "expo-sharing";
-import { buildScheduleExport, getScheduleExportRows, getScheduleExportContent, getScheduleExportCombinedRows, scheduleExportToCsv, scheduleExportToText } from "../utils/scheduleExport";
+import { buildScheduleExport, getScheduleExportRows, getScheduleExportContent, getScheduleExportCombinedRows, scheduleExportToCalendar, scheduleExportToCsv, scheduleExportToText } from "../utils/scheduleExport";
 import { createScheduleSpreadsheet } from "../utils/scheduleSpreadsheet";
 import { t } from "../utils/i18n";
 import { generateId } from "../utils/idGenerator";
@@ -172,7 +172,7 @@ const shareScheduleFile = async (content, name, mimeType, uti, binary = false) =
 };
 
 export const exportSchedule = async (schedule, format, lang, options = {}) => {
-  if (!["pdf", "docx", "xlsx", "csv", "text", "json"].includes(format)) throw new Error("unsupported_export_format");
+  if (!["pdf", "docx", "xlsx", "csv", "ics", "text", "json"].includes(format)) throw new Error("unsupported_export_format");
   if (format === 'json') {
     const backup = createScheduleBackup(schedule);
     const content = JSON.stringify(backup, null, 2);
@@ -192,11 +192,15 @@ export const exportSchedule = async (schedule, format, lang, options = {}) => {
     } else await Share.share({ message, title: document.title });
     return;
   }
-  const prefix = document.settings.showBranding || format === "csv" ? "PlanIt-" : "";
+  const prefix = document.settings.showBranding || format === "csv" || format === "ics" ? "PlanIt-" : "";
   const safeBaseName = document.title.replace(/[<>:"/\\|?*\u0000-\u001f]/g, "_").replace(/^\.+/, "_").slice(0, 80) || "schedule";
   const fileName = `${prefix}${safeBaseName}.${format}`;
   if (format === "pdf") {
     await exportSchedulePdf(document, fileName);
+    return;
+  }
+  if (format === "ics") {
+    await exportPlanCalendar(scheduleExportToCalendar(schedule, document, options), fileName);
     return;
   }
   if (Platform.OS !== "web" && !(await Sharing.isAvailableAsync())) throw new Error("sharing_unavailable");
@@ -213,8 +217,7 @@ export const exportSchedule = async (schedule, format, lang, options = {}) => {
     : format === 'xlsx' ? 'org.openxmlformats.spreadsheetml.sheet' : 'public.comma-separated-values-text', binaryFormat);
 };
 
-export const exportPlanCalendar = async (content) => {
-  const name = 'PlanIt.ics';
+export const exportPlanCalendar = async (content, name = 'PlanIt.ics') => {
   if (Platform.OS === 'web') {
     downloadWebFile(content, name, 'text/calendar;charset=utf-8');
     return;

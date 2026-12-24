@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Animated, AppState, Modal, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useIsFocused } from '@react-navigation/native';
 import AppButton from '../../../../components/ui/AppButton';
@@ -27,6 +27,7 @@ function useWelcomeActive() {
 
 function useWelcomeReceipt(uid, id, ready) {
   const [receipt, setReceipt] = useState(null);
+  const reservation = useRef(null);
   const dialogVisible = useIsAppDialogVisible();
   const available = ready && !dialogVisible;
 
@@ -36,12 +37,23 @@ function useWelcomeReceipt(uid, id, ready) {
     let timer;
     async function reserve() {
       try {
-        const result = await requestPremiumAccess(uid, 'reserveOrbitWelcome', id);
+        // The server holds a grant for 60s. Reuse it across checkout refreshes and focus changes.
+        const now = Date.now();
+        if (!reservation.current || reservation.current.expires <= now) {
+          reservation.current = {
+            expires: now + 60000,
+            request: requestPremiumAccess(uid, 'reserveOrbitWelcome', id),
+          };
+        }
+        const result = await reservation.current.request;
         if (cancelled) return;
+        reservation.current = null;
         if (result.receipt) setReceipt(result.receipt);
         else if (result.retryAfterMs) timer = setTimeout(reserve, result.retryAfterMs + 250);
       } catch (error) {
-        if (!cancelled && error.message !== 'account_changed' && ![401, 403].includes(error.status)) {
+        if (cancelled) return;
+        reservation.current = null;
+        if (error.message !== 'account_changed' && ![401, 403].includes(error.status)) {
           timer = setTimeout(reserve, 30000);
         }
       }
@@ -120,7 +132,7 @@ function WelcomeDialog({ lang, active, reduced, detail, onPresented, onClosed })
   };
   const dismiss = () => setDismissed(true);
   const title = t('premium.activated', lang);
-  return <Modal transparent visible animationType="none" onShow={show} onRequestClose={dismiss}
+  return <Modal transparent visible hardwareAccelerated animationType="none" onShow={show} onRequestClose={dismiss}
     statusBarTranslucent navigationBarTranslucent>
     <View style={styles.root}>
       <DialogScrim progress={progress} color={colors.scrimColor} onPress={dismiss} />

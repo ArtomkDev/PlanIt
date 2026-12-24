@@ -34,11 +34,11 @@ for (const name of ['handleSignIn', 'handleSignUp']) {
   test(`${name} waits for agreement persistence and cannot authenticate if it fails`, async () => {
     const calls = [];
     const context = { isLoading: false, getFormErrors: () => ({}), configureAuthLayoutAnimation() {}, reduceMotion: false,
-      setFieldErrors() {}, setIsLoading: value => calls.push(value), beforeAuth: async () => false,
+      setFieldErrors() {}, setPendingAction: value => calls.push(value), beforeAuth: async () => false,
       setManualLogin: () => calls.push('manual'), signInWithEmailAndPassword: () => calls.push('signin'),
       createUserWithEmailAndPassword: () => calls.push('signup') };
     await authHandler(name, context)();
-    assert.deepEqual(calls, [true, false]);
+    assert.deepEqual(calls, ['submit', null]);
   });
 }
 

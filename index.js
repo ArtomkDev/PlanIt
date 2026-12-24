@@ -1,6 +1,9 @@
 import { registerRootComponent, isRunningInExpoGo } from 'expo';
 import { Platform } from 'react-native';
 import { createElement } from 'react';
+import { installAppLog } from './src/utils/appLog';
+
+installAppLog();
 
 // Headless updates load the UI and cloud services only when they are needed.
 function PlanItApp(props) {

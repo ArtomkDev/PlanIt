@@ -1,7 +1,7 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { AppState, Platform, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
 import Animated, {
-  cancelAnimation, Easing, interpolate, useAnimatedProps, useAnimatedStyle,
+  cancelAnimation, Easing, interpolate, useAnimatedStyle,
   useDerivedValue, useSharedValue, withRepeat, withTiming,
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
@@ -14,7 +14,7 @@ import {
   ClosedEyes, flightTransform, MovingPlanet, OpenPaw, OrbitRing, Paw, Plum, PlumMarkings, PlumPupils, PlumSmile,
   lidsVisible, pupilPose, Spark, Star, StarEyes, Tail,
 } from './OrbitIllustrations';
-import { MovingGroup, pose } from './OrbitVectorMotion';
+import { FlightArt, FlightLayer, flightPose, layeredFlight, useFlightMotion } from './OrbitVectorMotion';
 import { CATCH_MS, END_MS, frames } from './orbitCatchFrames';
 
 const times = frames.map(frame => frame.ms);
@@ -30,18 +30,19 @@ function curve(clock, input, output) {
   return interpolate(clock.value, input, output, 'clamp');
 }
 
-function Track({ clock, part, children }) {
+function Track({ clock, part, radius, children }) {
   const channels = React.useMemo(() => frames[0][part].map((_, index) =>
     frames.map(frame => frame[part][index])), [part]);
-  const motion = useAnimatedProps(() => {
+  const motion = useFlightMotion(() => {
+    'worklet';
     const x = curve(clock, times, channels[0]);
     const y = curve(clock, times, channels[1]);
     const angle = curve(clock, times, channels[2]);
     const sx = channels[3] ? curve(clock, times, channels[3]) : 1;
     const sy = channels[4] ? curve(clock, times, channels[4]) : sx;
-    return pose(x, y, angle, sx, sy);
+    return flightPose(x, y, angle, sx, sy);
   });
-  return <MovingGroup animatedProps={motion}>{children}</MovingGroup>;
+  return <FlightLayer motion={motion} radius={radius}>{children}</FlightLayer>;
 }
 
 function ArrivalStreaks({ clock }) {
@@ -136,13 +137,16 @@ function Galaxy({ clock, idle }) {
 }
 
 function MascotTail({ clock, idle }) {
-  const swish = useAnimatedProps(() => pose(0, 0,
-    curve(clock, [0, 530, 890, 1310, 1680, 2110, 2530, 2890, END_MS], [-28, 12, -16, 10, -22, 13, -10, 14, 8])
-      - 7 * Math.sin(idle.value * 2 * Math.PI)));
+  const swish = useFlightMotion(() => {
+    'worklet';
+    return flightPose(0, 0,
+      curve(clock, [0, 530, 890, 1310, 1680, 2110, 2530, 2890, END_MS], [-28, 12, -16, 10, -22, 13, -10, 14, 8])
+        - 7 * Math.sin(idle.value * 2 * Math.PI));
+  });
   return <Track clock={clock} part="body">
-    <MovingGroup animatedProps={swish}>
+    <FlightLayer motion={swish} radius={106}>
       <Tail d="M-23 30C-61 68-83 36-82 6" tip="translate(-82 6) rotate(2)" />
-    </MovingGroup>
+    </FlightLayer>
   </Track>;
 }
 
@@ -157,13 +161,26 @@ function eyelids(clock, idle) {
 }
 
 function Mascot({ clock, idle, children }) {
-  const surprise = useAnimatedProps(() => ({ opacity: Number(clock.value < 2470) }));
-  const grin = useAnimatedProps(() => ({ opacity: Number(clock.value >= 2710) }));
-  const smile = useAnimatedProps(() => ({ opacity: Number(clock.value >= 2470 && clock.value < 2710) }));
-  const lids = useAnimatedProps(() => ({
-    opacity: Number(lidsVisible(eyelids(clock, idle))),
-  }));
-  const pupils = useAnimatedProps(() => {
+  const surprise = useFlightMotion(() => {
+    'worklet';
+    return { opacity: Number(clock.value < 2470) };
+  });
+  const grin = useFlightMotion(() => {
+    'worklet';
+    return { opacity: Number(clock.value >= 2710) };
+  });
+  const smile = useFlightMotion(() => {
+    'worklet';
+    return { opacity: Number(clock.value >= 2470 && clock.value < 2710) };
+  });
+  const lids = useFlightMotion(() => {
+    'worklet';
+    return {
+      opacity: Number(lidsVisible(eyelids(clock, idle))),
+    };
+  });
+  const pupils = useFlightMotion(() => {
+    'worklet';
     const gaze = [0, 460, 820, 1350, 1870, 2030, 2240, 2450, 2780];
     const x = curve(clock, gaze, [7, 8, 8, 6, 5, 8, 7, 3, 0]);
     const y = curve(clock, gaze, [-14, -11, -13, -16, -17, -13, -6, -2, -3]);
@@ -173,32 +190,35 @@ function Mascot({ clock, idle, children }) {
     const dy = curve(idle, glance, [0, -3, -3, -6, -6, 0, 0, 0]);
     return pupilPose(x + dx, y + dy, closed);
   });
-  const nod = useAnimatedProps(() => {
+  const nod = useFlightMotion(() => {
+    'worklet';
     const lean = curve(idle, [.22, .32, .4, .55, .72, .82, 1], [0, 1, 1, 0, 0, -.45, 0]);
     const lift = 1.5 * (1 - Math.cos(idle.value * 4 * Math.PI));
-    return pose(1.8 * lean, 1.1 * eyelids(clock, idle) - lift, 4 * lean);
+    return flightPose(1.8 * lean, 1.1 * eyelids(clock, idle) - lift, 4 * lean);
   });
-  const kick = useAnimatedProps(() => pose(0, 0,
-    curve(clock, [0, 510, 920, 1350, 1700, 2000, 2300, 2600, END_MS], [18, -9, 4, 19, -12, 28, 8, -6, 0])));
+  const kick = useFlightMotion(() => {
+    'worklet';
+    return flightPose(0, 0,
+      curve(clock, [0, 510, 920, 1350, 1700, 2000, 2300, 2600, END_MS], [18, -9, 4, 19, -12, 28, 8, -6, 0]));
+  });
   return <>
     <Track clock={clock} part="body">
-      <MovingGroup animatedProps={kick}>
+      <FlightLayer motion={kick} radius={76}>
         <Path fill="#332236" d="M-30 28Q-37 72-22 72Q-10 72-9 34M9 34Q10 72 24 70Q36 70 29 28" />
-      </MovingGroup>
-      <MovingGroup animatedProps={nod}>
-        <Plum mirrored markings={false}>
-          <MovingGroup animatedProps={pupils}><PlumPupils /></MovingGroup>
-          <MovingGroup animatedProps={lids}><ClosedEyes /></MovingGroup>
-          <MovingGroup animatedProps={surprise}><Ellipse cx={5} cy={21} rx={4.5} ry={6} fill="#180D26" /></MovingGroup>
-          <MovingGroup animatedProps={smile}><PlumSmile toothTransform="scale(-1 1)" /></MovingGroup>
-          <MovingGroup animatedProps={grin}><PlumSmile open toothTransform="scale(-1 1)" /></MovingGroup>
-        </Plum>
-      </MovingGroup>
+      </FlightLayer>
+      <FlightLayer motion={nod}>
+        <FlightArt radius={60}><Plum mirrored markings={false}>{false}</Plum></FlightArt>
+        <FlightLayer motion={pupils} radius={22}><PlumPupils /></FlightLayer>
+        <FlightLayer motion={lids} radius={27}><ClosedEyes /></FlightLayer>
+        <FlightLayer motion={surprise} radius={29}><Ellipse cx={5} cy={21} rx={4.5} ry={6} fill="#180D26" /></FlightLayer>
+        <FlightLayer motion={smile} radius={30}><PlumSmile toothTransform="scale(-1 1)" /></FlightLayer>
+        <FlightLayer motion={grin} radius={34}><PlumSmile open toothTransform="scale(-1 1)" /></FlightLayer>
+      </FlightLayer>
     </Track>
     {children}
     {/* Keep the markings above the upper arms but behind the gripping paws. */}
     <Track clock={clock} part="body">
-      <MovingGroup animatedProps={nod}><PlumMarkings /></MovingGroup>
+      <FlightLayer motion={nod} radius={48}><PlumMarkings /></FlightLayer>
     </Track>
   </>;
 }
@@ -211,31 +231,41 @@ function FlyingStar({ clock, idle }) {
       || (idle.value >= .696 && idle.value < .726)) return 'sleeping';
     return 'open';
   });
-  const awake = useAnimatedProps(() => ({ opacity: Number(expression.value === 'open') }));
-  const sleepy = useAnimatedProps(() => ({ opacity: Number(expression.value === 'sleeping') }));
-  const joy = useAnimatedProps(() => ({ opacity: Number(expression.value === 'joy') }));
-  const halo = useAnimatedProps(() => {
+  const awake = useFlightMotion(() => {
+    'worklet';
+    return { opacity: Number(expression.value === 'open') };
+  });
+  const sleepy = useFlightMotion(() => {
+    'worklet';
+    return { opacity: Number(expression.value === 'sleeping') };
+  });
+  const joy = useFlightMotion(() => {
+    'worklet';
+    return { opacity: Number(expression.value === 'joy') };
+  });
+  const halo = useFlightMotion(() => {
+    'worklet';
     // Ready, jump and celebrate. Only the light pulses, never Blym.
     const signal = curve(clock, [1230, 1380, 1540, JUMP_MS, 1880, 2540, 2730, 3050],
       [0, .72, 0, 1, 0, 0, 1, 0]);
-    return { ...pose(0, 0, 0, 1 + .18 * signal), opacity: .38 + .62 * signal };
+    return { ...flightPose(0, 0, 0, 1 + .18 * signal), opacity: .38 + .62 * signal };
   });
-  const float = useAnimatedProps(() => {
+  const float = useFlightMotion(() => {
+    'worklet';
     const t = idle.value * 2 * Math.PI;
-    return pose(4 * (1 - Math.cos(t)), 5 * (Math.cos(t * 2) - 1), 12 * Math.sin(t * 2));
+    return flightPose(4 * (1 - Math.cos(t)), 5 * (Math.cos(t * 2) - 1), 12 * Math.sin(t * 2));
   });
   return <Track clock={clock} part="star">
-    <MovingGroup animatedProps={float}>
-      <MovingGroup animatedProps={halo}>
+    <FlightLayer motion={float}>
+      <FlightLayer motion={halo} radius={34}>
         <Circle r={32} fill="#FFDF73" opacity={.24} />
         <Circle r={25} fill="#FFEA96" opacity={.37} />
-      </MovingGroup>
-      <Star>
-        <MovingGroup animatedProps={awake}><StarEyes expression="open" /></MovingGroup>
-        <MovingGroup animatedProps={sleepy}><StarEyes expression="sleeping" /></MovingGroup>
-        <MovingGroup animatedProps={joy}><StarEyes expression="joy" /></MovingGroup>
-      </Star>
-    </MovingGroup>
+      </FlightLayer>
+      <FlightArt radius={24}><Star>{false}</Star></FlightArt>
+      <FlightLayer motion={awake} radius={11}><StarEyes expression="open" /></FlightLayer>
+      <FlightLayer motion={sleepy} radius={11}><StarEyes expression="sleeping" /></FlightLayer>
+      <FlightLayer motion={joy} radius={11}><StarEyes expression="joy" /></FlightLayer>
+    </FlightLayer>
   </Track>;
 }
 
@@ -243,11 +273,14 @@ function StarTrail({ clock, delay, size }) {
   const path = times.map(ms => ms + delay);
   const x = frames.map(frame => frame.star[0]);
   const y = frames.map(frame => frame.star[1]);
-  const trail = useAnimatedProps(() => ({
-    ...pose(curve(clock, path, x), curve(clock, path, y), 0),
-    opacity: curve(clock, [340, 580, 900, 1060, 1360, 1720, 1920, 2490, 2820], [0, 1, .55, 0, 1, 0, 1, 1, 0]),
-  }));
-  return <MovingGroup animatedProps={trail}><Spark x={0} y={0} size={size} color="#FFF2B4" /></MovingGroup>;
+  const trail = useFlightMotion(() => {
+    'worklet';
+    return {
+      ...flightPose(curve(clock, path, x), curve(clock, path, y), 0),
+      opacity: curve(clock, [340, 580, 900, 1060, 1360, 1720, 1920, 2490, 2820], [0, 1, .55, 0, 1, 0, 1, 1, 0]),
+    };
+  });
+  return <FlightLayer motion={trail} radius={9}><Spark x={0} y={0} size={size} color="#FFF2B4" /></FlightLayer>;
 }
 
 function StarSpray({ clock, bottom }) {
@@ -301,17 +334,20 @@ function OrbitAura({ clock }) {
 }
 
 function Burst({ clock, at, x, y, size }) {
-  const burst = useAnimatedProps(() => ({
-    ...pose(x, y, 0, size * curve(clock, [at, at + 95, at + 235, at + 525], [.36, .78, 1.08, 1.28])),
-    opacity: curve(clock, [at, at + 65, at + 240, at + 525], [0, 1, .86, 0]),
-  }));
-  return <MovingGroup animatedProps={burst}>
+  const burst = useFlightMotion(() => {
+    'worklet';
+    return {
+      ...flightPose(x, y, 0, size * curve(clock, [at, at + 95, at + 235, at + 525], [.36, .78, 1.08, 1.28])),
+      opacity: curve(clock, [at, at + 65, at + 240, at + 525], [0, 1, .86, 0]),
+    };
+  });
+  return <FlightLayer motion={burst} radius={112}>
     <Circle r={73} fill="none" stroke="#FFF2D7" strokeWidth={2} opacity={.65} />
     {[0, 45, 90, 135, 180, 225, 270, 315].map(angle => <G key={angle} transform={'rotate(' + angle + ')'}>
       <Spark x={0} y={-93} size={angle % 90 ? 10 : 16} color={angle % 90 ? '#98FFDD' : '#FFF3AC'} />
       <Path d="M23-73L32-94" stroke="#FFF3D9" strokeWidth={3} strokeLinecap="round" />
     </G>)}
-  </MovingGroup>;
+  </FlightLayer>;
 }
 
 // Two revolutions on approach, then one per idle loop. Both clocks meet at the same angle.
@@ -322,12 +358,13 @@ function orbitAngle(clock, idle) {
 
 function PlanetLight({ clock, idle }) {
   const id = 'sunrise' + useId().replace(/\W/g, '');
-  const glow = useAnimatedProps(() => {
+  const glow = useFlightMotion(() => {
+    'worklet';
     const pulse = 1 - Math.cos(2 * orbitAngle(clock, idle));
     const flash = curve(clock, [CATCH_MS, CATCH_MS + 90, 2360, 2540, 2710, END_MS], [0, 1, 0, 0, .55, 0]);
-    return { ...pose(0, 0, 0, 1 + .06 * pulse + .4 * flash), opacity: .6 + .1 * pulse + .2 * flash };
+    return { ...flightPose(0, 0, 0, 1 + .06 * pulse + .4 * flash), opacity: .6 + .1 * pulse + .2 * flash };
   });
-  return <>
+  return <FlightLayer motion={glow} radius={80}>
     <Defs>
       <RadialGradient id={id} cx="50%" cy="50%" r="50%">
         <Stop offset={.4} stopColor="#FFE5A0" stopOpacity={.95} />
@@ -335,36 +372,46 @@ function PlanetLight({ clock, idle }) {
         <Stop offset={1} stopColor="#FF679A" stopOpacity={0} />
       </RadialGradient>
     </Defs>
-    <MovingGroup animatedProps={glow}><Circle r={78} fill={'url(#' + id + ')'} /></MovingGroup>
-  </>;
+    <Circle r={78} fill={'url(#' + id + ')'} />
+  </FlightLayer>;
 }
 
 function PlanetLayer({ clock, idle, motion, back = false }) {
-  const tilt = useAnimatedProps(() => pose(0, 0, 4 * Math.sin(motion.value.phase)));
+  const tilt = useFlightMotion(() => {
+    'worklet';
+    return flightPose(0, 0, 4 * Math.sin(motion.value.phase));
+  });
   return <Track clock={clock} part="planet">
-    <MovingGroup animatedProps={tilt}>
+    <FlightLayer motion={tilt}>
       {back ? <>
         <PlanetLight clock={clock} idle={idle} />
-        <OrbitRing />
-      </> : <MovingPlanet motion={motion} separateRing />}
-    </MovingGroup>
+        <FlightArt radius={66}><OrbitRing /></FlightArt>
+      </> : <MovingPlanet motion={motion} />}
+    </FlightLayer>
   </Track>;
 }
 
 function ReachingPaw({ clock }) {
   // Close the fingers at the narrowest point. Crossfading would let the ring show through the paw.
-  const stretch = useAnimatedProps(() => {
+  const stretch = useFlightMotion(() => {
+    'worklet';
     const pinch = curve(clock, [810, 865, 935, 1430, 1495, 1560, 1700, 1750, 1800, CATCH_MS, CATCH_MS + 30, CATCH_MS + 115],
       [0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0]);
-    return pose(0, 0, 0, 1 - .13 * pinch, 1 + .07 * pinch);
+    return flightPose(0, 0, 0, 1 - .13 * pinch, 1 + .07 * pinch);
   });
-  const reach = useAnimatedProps(() => ({ opacity: Number(openPaw(clock.value)) }));
-  const grip = useAnimatedProps(() => ({ opacity: Number(!openPaw(clock.value)) }));
+  const reach = useFlightMotion(() => {
+    'worklet';
+    return { opacity: Number(openPaw(clock.value)) };
+  });
+  const grip = useFlightMotion(() => {
+    'worklet';
+    return { opacity: Number(!openPaw(clock.value)) };
+  });
   return <Track clock={clock} part="right">
-    <MovingGroup animatedProps={stretch}>
-      <MovingGroup animatedProps={grip}><Paw transform={GRIP_SCALE} /></MovingGroup>
-      <MovingGroup animatedProps={reach}><G transform="rotate(122)"><OpenPaw /></G></MovingGroup>
-    </MovingGroup>
+    <FlightLayer motion={stretch}>
+      <FlightLayer motion={grip} radius={22}><Paw transform={GRIP_SCALE} /></FlightLayer>
+      <FlightLayer motion={reach} radius={27}><G transform="rotate(122)"><OpenPaw /></G></FlightLayer>
+    </FlightLayer>
   </Track>;
 }
 
@@ -374,7 +421,7 @@ function openPaw(ms) {
 }
 
 function Arm({ clock, part }) {
-  return <Track clock={clock} part={part}>
+  return <Track clock={clock} part={part} radius={16}>
     <Path d="M-10-7C-5-16 5-16 10-7C13-1 12 9 9 8Q0 4-9 8C-12 9-13-1-10-7Z" fill="#332236" />
   </Track>;
 }
@@ -386,44 +433,51 @@ const CatchScene = React.memo(function CatchScene({ clock, idle, scale }) {
     travel: curve(clock, [CATCH_MS + 90, 2400], [42, 10]),
     flare: curve(clock, [CATCH_MS, CATCH_MS + 90, 2310], [0, .45, 0]),
   }));
-  const streak = useAnimatedProps(() => ({
-    ...pose(curve(clock, [JUMP_MS, 2100], [30, -44]), 0, 0),
-    opacity: curve(clock, [JUMP_MS, 1820, CATCH_MS, 2110], [0, 1, 1, 0]),
-  }));
-  const camera = useAnimatedProps(() => {
+  const streak = useFlightMotion(() => {
+    'worklet';
+    return {
+      ...flightPose(curve(clock, [JUMP_MS, 2100], [88, 14]), 158, 0),
+      opacity: curve(clock, [JUMP_MS, 1820, CATCH_MS, 2110], [0, 1, 1, 0]),
+    };
+  });
+  const camera = useFlightMotion(() => {
+    'worklet';
     const zoom = curve(clock, [0, 400, 1260, 1650, CATCH_MS, 2060, 2330, 2620, 2820],
       [1.08, 1, 1.045, .98, 1.075, 1.10, 1, 1.025, 1]);
     const lift = curve(clock, [0, 2100, 2390, 2650, 2850], [ENTRY_LIFT, ENTRY_LIFT, ENTRY_LIFT / 2, -3, 0]) / scale;
     const bob = 3.5 * (Math.cos(idle.value * 2 * Math.PI) - 1);
     // Leave room for the tail as Plum winds up for each leap.
     const pan = curve(clock, [0, 420, 690, 850, 1120, 1450, 1650, 1840], [0, 14, 12, 20, 0, 0, 7, 0]);
-    return pose(180 * (1 - zoom) + pan, 130 * (1 - zoom) + lift + bob, 0, zoom);
+    return flightPose(180 * (1 - zoom) + pan, 130 * (1 - zoom) + lift + bob, 0, zoom);
   });
   // The entrance moves by a fixed number of points even when the artwork shrinks in landscape.
   const canvasHeight = 310 * scale + ENTRY_LIFT;
+  const scene = <FlightLayer motion={camera}>
+    <FlightLayer motion={streak} radius={66}>
+      <Path transform="translate(-58 -158)" d="M27 187l43-20M41 193l17-8M65 220l46-21M5 130l50-23M41 98l16-7"
+        stroke="#B3FFF8" strokeWidth={3} strokeLinecap="round" opacity={.84} />
+    </FlightLayer>
+    <Burst clock={clock} at={CATCH_MS} x={269} y={86} size={1} />
+    <Burst clock={clock} at={2540} x={180} y={141} size={.83} />
+    <PlanetLayer clock={clock} idle={idle} motion={orbit} back />
+    <FlyingStar clock={clock} idle={idle} />
+    <MascotTail clock={clock} idle={idle} />
+    <StarTrail clock={clock} delay={210} size={4} />
+    <StarTrail clock={clock} delay={110} size={7} />
+    <Mascot clock={clock} idle={idle}>
+      <PlanetLayer clock={clock} idle={idle} motion={orbit} />
+      <Arm clock={clock} part="rightArm" />
+      <Arm clock={clock} part="leftArm" />
+    </Mascot>
+    <ReachingPaw clock={clock} />
+    <Track clock={clock} part="left" radius={22}><Paw transform={GRIP_SCALE} /></Track>
+  </FlightLayer>;
+  if (layeredFlight) return <View style={[styles.stage, { width: 360, height: canvasHeight / scale,
+    transformOrigin: 'center top', transform: [{ scaleX: -scale }, { scaleY: scale }] }]}>
+    {scene}
+  </View>;
   return <Svg style={styles.stage} width="100%" height={canvasHeight} viewBox={`0 0 360 ${canvasHeight / scale}`}>
-    <G transform={flightTransform}>
-      <MovingGroup animatedProps={camera}>
-        <MovingGroup animatedProps={streak}>
-          <Path d="M27 187l43-20M41 193l17-8M65 220l46-21M5 130l50-23M41 98l16-7"
-            stroke="#B3FFF8" strokeWidth={3} strokeLinecap="round" opacity={.84} />
-        </MovingGroup>
-        <Burst clock={clock} at={CATCH_MS} x={269} y={86} size={1} />
-        <Burst clock={clock} at={2540} x={180} y={141} size={.83} />
-        <PlanetLayer clock={clock} idle={idle} motion={orbit} back />
-        <FlyingStar clock={clock} idle={idle} />
-        <MascotTail clock={clock} idle={idle} />
-        <StarTrail clock={clock} delay={210} size={4} />
-        <StarTrail clock={clock} delay={110} size={7} />
-        <Mascot clock={clock} idle={idle}>
-          <PlanetLayer clock={clock} idle={idle} motion={orbit} />
-          <Arm clock={clock} part="rightArm" />
-          <Arm clock={clock} part="leftArm" />
-        </Mascot>
-        <ReachingPaw clock={clock} />
-        <Track clock={clock} part="left"><Paw transform={GRIP_SCALE} /></Track>
-      </MovingGroup>
-    </G>
+    <G transform={flightTransform}>{scene}</G>
   </Svg>;
 });
 

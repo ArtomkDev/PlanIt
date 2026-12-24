@@ -496,7 +496,7 @@ export default function NotificationInboxPanel({ backgroundColor, compact = fals
   const listEmptyComponent = useMemo(() => (
     loading && notifications.length === 0 ? (
       <View style={styles.emptyState}>
-        <MorphingLoader size={42} />
+        <MorphingLoader size={36} color={themeColors.textColor2} />
       </View>
     ) : (
       <View style={styles.emptyState}>
@@ -534,6 +534,8 @@ export default function NotificationInboxPanel({ backgroundColor, compact = fals
             accessibilityRole="header"
             style={[styles.title, compact && styles.titleCompact, { color: themeColors.textColor }]}
             numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.8}
           >
             {t("settings.menu.notifications.title", lang)}
           </Text>
@@ -740,17 +742,18 @@ const styles = StyleSheet.create({
     minWidth: 0,
     flexDirection: "row",
     alignItems: "center",
-    gap: 9,
-    paddingRight: 12,
+    gap: SPACE.sm,
+    paddingRight: SPACE.xs,
   },
   headerActions: {
     flexDirection: "row",
     alignItems: "center",
     gap: SPACE.xs,
   },
+  // Beside the unread count and both actions, a drawer on a phone leaves the title about 125 px.
   title: {
     flexShrink: 1,
-    fontSize: 28,
+    fontSize: 20,
     fontWeight: "800",
     letterSpacing: 0,
   },

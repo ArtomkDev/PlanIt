@@ -85,6 +85,7 @@ async function mountTasks(t, platform = 'android', {
     '../../../components/ui/ContextMenu': props => props.visible ? React.createElement('PlanningMenu', props) : null,
     '../../../config/scheduleRecognition': { taskAssistantEnabled: assistantEnabled },
     '../../components/ui/AppButton': { __esModule: true, default: props => React.createElement('AppButton', props), getInteractionStyle: ({ hovered }) => (hovered ? { hovered: true } : null), WEB_TRANSITION: null },
+    '../../components/ui/MorphingLoader': 'Loader',
     '../../components/ui/IconButton': { __esModule: true, default: props => React.createElement('Button', props) },
     '../../components/ui/SidePanel': {
       __esModule: true,
@@ -936,6 +937,7 @@ test('the linked class preview keeps its popover mounted so it can fade out', as
   const popover = desktop.tree.root.findByType('Popover');
   assert.equal(popover.props.visible, false);
   assert.equal(popover.props.children, null);
+  assert.equal(popover.props.width, PANEL_WIDTHS.view.large, 'the popover is as wide as the class panel in it');
   const phone = await mountTasks(t, 'web');
   assert.equal(phone.tree.root.findAllByType('Popover').length, 0);
 });

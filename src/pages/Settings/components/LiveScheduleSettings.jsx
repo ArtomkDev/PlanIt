@@ -31,16 +31,16 @@ export default function LiveScheduleSettings({ schedule, headerProps }) {
   const { embedded } = useSettingsPresentation();
   const { colors: themeColors } = useAppTheme();
   const dialog = useAppDialog();
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(null);
   const busyRef = useRef(false);
   const { name } = getScheduleListLabels(schedule, lang);
   const color = resolveScheduleColor(schedule, themeColors.accentColor);
   const loaded = !!schedule.version;
 
-  const run = async (operation) => {
+  const run = async (action, operation) => {
     if (busyRef.current) return;
     busyRef.current = true;
-    setBusy(true);
+    setBusy(action);
     try {
       await operation();
     } catch {
@@ -48,19 +48,19 @@ export default function LiveScheduleSettings({ schedule, headerProps }) {
       dialog.alert({ title: t('common.error', lang), message: t('common.action_failed', lang) });
     } finally {
       busyRef.current = false;
-      setBusy(false);
+      setBusy(null);
     }
   };
 
   // The copy becomes the current schedule, so this page turns into its editor.
-  const saveCopy = () => run(async () => {
+  const saveCopy = () => run('copy', async () => {
     const copy = await copyLiveSchedule(schedule.id);
     if (!copy) return;
     triggerHaptic('success');
     if (route.params?.scheduleId) navigation.setParams({ scheduleId: copy.id });
   });
 
-  const toggleTasks = () => run(() => followSchedule(schedule.liveCode, !schedule.includeTasks, { select: false }));
+  const toggleTasks = () => run('tasks', () => followSchedule(schedule.liveCode, !schedule.includeTasks, { select: false }));
 
   const unfollow = async () => {
     if (busyRef.current) return;
@@ -71,7 +71,7 @@ export default function LiveScheduleSettings({ schedule, headerProps }) {
       destructive: true,
     });
     if (!confirmed) return;
-    await run(async () => {
+    await run('unfollow', async () => {
       await unfollowSchedule(schedule.id);
       triggerHaptic('success');
       // A stacked editor is replaced so going back cannot land on the schedule that is gone.
@@ -101,18 +101,18 @@ export default function LiveScheduleSettings({ schedule, headerProps }) {
         <Text style={[styles.hint, { color: themeColors.textColor2 }]}>{t('share.live_hint', lang)}</Text>
         <SettingsGroup themeColors={themeColors}>
           <SettingsRow icon={Copy} label={t('settings.schedule_switcher.create_copy', lang)} themeColors={themeColors}
-            showCaret={false} disabled={busy || !loaded} onPress={saveCopy} />
+            showCaret={false} disabled={!!busy || !loaded} loading={busy === 'copy'} onPress={saveCopy} />
           {schedule.allowTasks && <SettingsRow icon={DownloadSimple} themeColors={themeColors}
-            label={t('share.follow_tasks', lang)} showCaret={false} disabled={busy}
-            accessibilityRole="switch" accessibilityState={{ checked: !!schedule.includeTasks, disabled: busy }}
+            label={t('share.follow_tasks', lang)} showCaret={false} disabled={!!busy} loading={busy === 'tasks'}
+            accessibilityRole="switch" accessibilityState={{ checked: !!schedule.includeTasks, disabled: !!busy }}
             aria-checked={!!schedule.includeTasks} rightContentPointerEvents="none" onPress={toggleTasks}
-            rightContent={<AppSwitch interactive={false} themeColors={themeColors} disabled={busy} value={!!schedule.includeTasks} />} />}
+            rightContent={<AppSwitch interactive={false} themeColors={themeColors} disabled={!!busy} value={!!schedule.includeTasks} />} />}
           <SettingsRow icon={CalendarBlank} label={t('settings.layer.schedules', lang)} themeColors={themeColors}
-            disabled={busy} onPress={() => navigation.navigate('ScheduleSwitcher')} />
+            disabled={!!busy} onPress={() => navigation.navigate('ScheduleSwitcher')} />
         </SettingsGroup>
         <SettingsGroup themeColors={themeColors}>
           <SettingsRow icon={Trash} label={t('share.unfollow', lang)} danger themeColors={themeColors}
-            showCaret={false} disabled={busy} onPress={unfollow} />
+            showCaret={false} disabled={!!busy} loading={busy === 'unfollow'} onPress={unfollow} />
         </SettingsGroup>
       </ScrollView>
     </View>

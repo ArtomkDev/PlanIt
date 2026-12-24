@@ -66,7 +66,6 @@ const HARDCODED_RED_ALLOWANCE = {
   'src/auth/passwordPolicy.js': 1,
   'src/components/ui/AppDialog.jsx': 1,
   'src/components/ui/ContextMenu.jsx': 1,
-  'src/components/ui/MorphingLoader.jsx': 2,
   'src/pages/Schedule/components/LessonViewer.jsx': 2,
   'src/utils/contactData.js': 1,
 };

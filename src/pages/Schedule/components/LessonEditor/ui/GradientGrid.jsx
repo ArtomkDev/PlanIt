@@ -39,7 +39,7 @@ export default function GradientGrid({ gradients, selected, onSelect, onEdit, on
     }} />;
 }
 const styles = StyleSheet.create({
-  list: { paddingBottom: 32 }, add: { marginBottom: 16 },
+  list: { paddingBottom: 32 }, add: { marginHorizontal: SPACE.xs, marginBottom: 16 },
   cell: { width: '50%', padding: 4 }, card: { borderWidth: 1.5, borderRadius: 18, overflow: 'hidden' },
   preview: { height: 108, padding: 12, alignItems: 'flex-end' }, check: { width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: '#fff' },
   edit: { position: 'absolute', right: SPACE.sm, bottom: SPACE.sm, borderWidth: StyleSheet.hairlineWidth },

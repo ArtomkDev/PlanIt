@@ -150,7 +150,7 @@ async function mountRoot(t, options = {}) {
   };
 }
 
-function loadMainLayout(getState, getSync = () => 'synced', retryInitialization = () => {}) {
+function loadMainLayout(getState, getSync = () => 'synced', retryInitialization = () => {}, onFade = finish => finish?.({ finished: true })) {
   const noop = () => {};
   const insets = { top: 0, right: 0, bottom: 0, left: 0 };
   class Value { stopAnimation() {} }
@@ -164,8 +164,9 @@ function loadMainLayout(getState, getSync = () => 'synced', retryInitialization 
     'react-native': {
       View: 'View', Text: 'Text', TouchableOpacity: 'Button', Platform: { OS: 'web' },
       StyleSheet: { create: value => value },
-      Animated: { Value, View: 'Overlay', timing: () => ({ start: callback => callback?.({ finished: true }) }) },
+      Animated: { Value, View: 'Overlay', timing: () => ({ start: onFade }) },
       AppState: { addEventListener: () => ({ remove: noop }) },
+      Easing: { in: noop },
     },
     '@react-navigation/native-stack': { createNativeStackNavigator: () => ({
       Navigator: 'Stack', Screen: ({ children }) => children(),
@@ -192,7 +193,7 @@ function loadMainLayout(getState, getSync = () => 'synced', retryInitialization 
     '../utils/iosGlass': { getIOSBlurTint: () => 'systemThickMaterialLight' },
     '../components/modals/ImportScheduleModal': 'ImportSheet',
     '../components/ui/AppBlur': 'Blur',
-    '../components/ui/MorphingLoader': 'Loader',
+    '../components/ui/BlymLoader': 'Loader',
     '../components/AdBanner/AdBanner': 'Banner',
     '../context/BottomSheetPresentationContext': { useBottomSheetPresentation: () => ({ hasPresentedSheets: false }) },
     '../context/AttachmentImagePreviewContext': { useAttachmentImagePreview: () => ({ isImagePreviewOpen: false }) },
@@ -233,6 +234,22 @@ test('startup waits for the actual initial screen and releases recovery even wit
   assert.equal(tree.root.findByType('Overlay').props.accessibilityLabel, 'main_layout.fatal_title');
   await act(async () => tree.root.findByType('Button').props.onPress());
   assert.equal(retries, 1);
+});
+
+test('the loader smiles while the finished wait fades out, not before', async t => {
+  let state = { user: { uid: 'owner' }, schedules: [], isLoading: true, lang: 'uk' }, finish, tree;
+  const Layout = loadMainLayout(() => state, undefined, undefined, callback => { finish = callback; });
+  await act(async () => { tree = create(React.createElement(Layout, { guest: false })); });
+  t.after(() => act(async () => tree.unmount()));
+  const loaders = () => tree.root.findAllByType('Loader');
+  assert.equal(loaders()[0].props.done, false);
+  const schedule = { id: 'own' };
+  state = { ...state, schedules: [schedule], schedule, isLoading: false };
+  await act(async () => tree.update(React.createElement(Layout, { guest: false })));
+  await act(async () => tree.root.findByType('Tabs').props.onLayout());
+  assert.equal(loaders()[0].props.done, true);
+  await act(async () => finish({ finished: true }));
+  assert.equal(loaders().length, 0);
 });
 
 test('main layout renders a loaded schedule and retains the manual onboarding import', async t => {

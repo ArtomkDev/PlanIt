@@ -8,6 +8,7 @@ const test = require('node:test');
 const { runEasBuildPreInstall } = require('../scripts/eas-build-pre-install.cjs');
 const {
   ensureIosFirebaseConfigured,
+  ensureIosSourceMap,
   patchIosFirebaseConfigScript,
   stripUnusedIosBackgroundFetch,
 } = require('../plugins/withIosAppStoreCompliance.js');
@@ -173,6 +174,24 @@ test('the iOS Firebase build script reads Hosting config from a file instead of 
   assert.match(patched, /getFirebaseJsonKeyValue "app_data_collection_default_enabled"/);
   assert.match(patched, /python3 -c .*sys\.argv\[1\].*"\$_SEARCH_RESULT"/);
   assert.equal(patchIosFirebaseConfigScript(patched), patched);
+});
+
+test('iPhone release builds keep the JavaScript source map with the archive', () => {
+  const template = 'export NODE_BINARY=$(command -v node)\n';
+  const xcodeEnv = ensureIosSourceMap(template);
+  assert.equal(ensureIosSourceMap(xcodeEnv), xcodeEnv);
+  const [binary, sourceMap] = execFileSync('bash', ['-c', `${xcodeEnv}printf '%s\n' "$NODE_BINARY" "$SOURCEMAP_FILE"`], {
+    env: { ...process.env, SRCROOT: '/build/my app/ios' }, encoding: 'utf8',
+  }).split('\n');
+  assert.ok(binary);
+  assert.equal(sourceMap, '/build/my app/ios/main.jsbundle.map');
+
+  const { build } = require('../eas.json');
+  for (const profile of ['testflight', 'production']) {
+    assert.deepEqual(build[profile].ios.buildArtifactPaths, ['ios/main.jsbundle.map']);
+  }
+  const codemagic = fs.readFileSync(path.resolve(__dirname, '../codemagic.yaml'), 'utf8');
+  assert.match(codemagic.slice(codemagic.indexOf('planit-ios-testflight:')), /artifacts:\s+- build\/ios\/ipa\/\*\.ipa\s+- ios\/main\.jsbundle\.map/);
 });
 
 test('Expo generates an iOS AdMob plist with delayed measurement, attribution and no ATT prompt', async t => {

@@ -1379,6 +1379,36 @@ test('all browser export formats handle a new schedule without a lesson grid', a
   assert.match(await downloads[4].blob.text(), /Тиждень 1/);
 });
 
+test('calendar export places every class on its real dates across the cycle, one-time days and the autumn clock change', async t => {
+  const input = { ...schedule(), id: 'calendar', starting_week: '2026-08-31', dateLessons: [
+    { date: '2026-10-21', lessons: [{ subjectId: 's', timeMode: 'custom', startTime: '12:00', endTime: '13:00', type: 'lecture' }] },
+    { date: '2026-11-02', lessons: [] },
+  ] };
+  const options = { calendarFrom: '2026-10-19', calendarTo: '2026-11-09' };
+  const calendar = overrides => exportsUtil.scheduleExportToCalendar(input, exportsUtil.buildScheduleExport(input, 'uk', { ...options, ...overrides }), options)
+    .replaceAll('\r\n ', '');
+  const file = calendar();
+  const starts = [...file.matchAll(/DTSTART:(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z/g)].map(([, ...parts]) => Date.UTC(parts[0], parts[1] - 1, ...parts.slice(2)));
+  assert.deepEqual(starts, [
+    new Date(2026, 9, 19, 8, 30), new Date(2026, 9, 21, 12), new Date(2026, 9, 26, 7), new Date(2026, 9, 26, 9, 25), new Date(2026, 10, 9, 7), new Date(2026, 10, 9, 9, 25),
+  ].map(Number));
+  assert.equal(new Set(file.match(/UID:.+/g)).size, starts.length);
+  assert.ok(file.includes('SUMMARY:Математика · Лекція'));
+  assert.ok(file.includes('LOCATION:204'));
+  assert.ok(file.includes('DESCRIPTION:Олена\\nexample.org: https://example.org/class'));
+  assert.doesNotMatch(file, /Private note|PRIVATE/);
+  assert.doesNotMatch(calendar({ shareTeachers: false, shareLinks: false, shareLocations: false }), /LOCATION|DESCRIPTION/);
+  assert.equal(calendar({ selectedWeeks: [2] }).match(/BEGIN:VEVENT/g).length, 2);
+
+  const { service, downloads } = webExportEnvironment(t);
+  await service.exportSchedule(input, 'ics', 'uk', options);
+  assert.equal(downloads[0].name, 'PlanIt-Розклад _науки_.ics');
+  assert.equal(downloads[0].blob.type, 'text/calendar;charset=utf-8');
+  assert.match(await downloads[0].blob.text(), /^BEGIN:VCALENDAR\r\n[\s\S]+END:VCALENDAR\r\n$/);
+  await assert.rejects(service.exportSchedule(input, 'ics', 'uk', { calendarFrom: '2026-10-22', calendarTo: '2026-10-23' }), /no_calendar_classes/);
+  await assert.rejects(service.exportSchedule({ ...input, starting_week: null }, 'ics', 'uk', options), /week_calendar_missing_anchor/);
+});
+
 test('browser text export downloads a file when system sharing is denied', async t => {
   const { service, downloads } = webExportEnvironment(t, {
     share: async () => { throw new DOMException('Permission denied', 'NotAllowedError'); },
@@ -2119,6 +2149,7 @@ const uiMocks = {
     useWindowDimensions: () => ({ width: 390, height: 844 }), Dimensions: { get: () => ({ width: 390, height: 844 }) } },
   'phosphor-react-native': new Proxy({}, { get: (_, name) => name === '__esModule' ? false : name }),
   '../../../components/ui/AppButton': 'Button', '../../../components/ui/IconButton': 'Button',
+  '../../../components/ui/MorphingLoader': 'Loader', '../ui/MorphingLoader': 'Loader', '../MorphingLoader': 'Loader',
 };
 
 test('web settings rows expose radio and expanded states to assistive technology', async t => {
@@ -2273,6 +2304,41 @@ test('guest share UI exports Word without creating a public schedule and explain
   await act(async () => tree.root.findByType('TabSwitcher').props.onTabPress('code'));
   assert.equal(tree.root.findAllByType('Text').some(text => text.props.children === i18n.t('share.code_auth_hint', 'uk')), true);
   assert.equal(tree.root.findAllByType('Button').some(button => button.findAllByType('Text').some(text => text.props.children === 'Згенерувати код')), false);
+});
+
+test('calendar export starts today, asks only for what a calendar can hold and explains a missing cycle start', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 11, 24, 15) });
+  const { Modal, exported } = shareUIEnvironment();
+  let tree;
+  const render = input => React.createElement(Modal, { visible: true, scheduleToShare: input, onClose() {} });
+  await act(async () => { tree = create(render({ ...schedule(), id: 'calendar', starting_week: '2026-08-31' })); });
+  t.after(async () => { await act(async () => tree.unmount()); });
+  const row = label => tree.root.findAllByType('Row').find(item => item.props.label === label);
+  const submit = () => tree.root.findAllByType('Button').find(item => item.props.loading !== undefined);
+  const chooseCalendar = async () => {
+    await act(async () => row('Формат файлу').props.onPress());
+    await act(async () => row('Календар (.ics)').props.onPress());
+  };
+  await chooseCalendar();
+  assert.equal(row('Графік тижнів'), undefined);
+  assert.match(row('Дати занять').props.value, /^24 грудня 2026.+14 квітня 2027/);
+  await act(async () => row('Дати занять').props.onPress());
+  await act(async () => tree.root.findAllByType('Button').find(item => item.props.accessibilityLabel === '4 тижні').props.onPress());
+  await act(async () => submit().props.onPress());
+  assert.equal(exported.at(-1)[1], 'ics');
+  assert.deepEqual([exported.at(-1)[3].calendarFrom, exported.at(-1)[3].calendarTo], ['2026-12-24', '2027-01-20']);
+  assert.equal(exported.at(-1)[3].includeWeekCalendar, false);
+  await act(async () => row(i18n.t('share.document_content', 'uk')).props.onPress());
+  assert.ok(row('Імена викладачів'));
+  for (const key of ['show_numbers', 'show_empty_days', 'show_cycle_start']) assert.equal(row(i18n.t('share.' + key, 'uk')), undefined, key);
+
+  await act(async () => tree.update(render({ ...schedule(), id: 'future', starting_week: '2027-02-01' })));
+  await chooseCalendar();
+  assert.match(row('Дати занять').props.value, /^1 лютого 2027/);
+  await act(async () => tree.update(render({ ...schedule(), id: 'no-anchor' })));
+  await chooseCalendar();
+  assert.equal(submit().props.disabled, true);
+  assert.ok(tree.root.findAllByType('Text').some(item => item.props.children === i18n.t('share.calendar_missing_anchor', 'uk')));
 });
 
 test('guest code sharing offers sign-in with the selected schedule and can return to document export', async t => {
@@ -2979,6 +3045,7 @@ test('cleanup protects linked copies and rechecks the current schedules after co
     schedule: [{ week1: [{ attachments: [{ id: 'old-link', storagePath: fileLibrary[2].storagePath }] }] }] };
   let current = { global: { fileLibrary }, schedules: [original, deleted] };
   const cleared = [];
+  const searching = Promise.withResolvers();
   let confirm = async () => true;
   const { default: Library } = load('src/pages/Settings/components/FileLibraryScreen.jsx', {
     ...uiMocks,
@@ -3002,7 +3069,7 @@ test('cleanup protects linked copies and rechecks the current schedules after co
     '../../../utils/haptics': { triggerHaptic() {} },
     '../../../services/attachmentService': {
       ...env.attachments(),
-      findCloudDuplicates: async () => [['a', 'b', 'c'], ['d', 'e']],
+      findCloudDuplicates: async () => { await searching.promise; return [['a', 'b', 'c'], ['d', 'e']]; },
       deleteLocalAttachmentCaches: async items => cleared.push(...items.map(item => item.id)),
     },
   });
@@ -3028,7 +3095,10 @@ test('cleanup protects linked copies and rechecks the current schedules after co
   assert.deepEqual(cleared, []);
   assert.ok(tree.root.findAllByType('Text').some(node => node.props.children === i18n.t('attachments.errors.library_changed', 'en')));
 
-  await act(async () => button('duplicates').props.onPress());
+  await act(async () => { button('duplicates').props.onPress(); });
+  assert.equal(tree.root.findAllByType('Loader').length, 1);
+  await act(async () => searching.resolve());
+  assert.equal(tree.root.findAllByType('Loader').length, 0);
   await act(async () => button('select_copies').props.onPress());
   assert.deepEqual(selected(), ['a', 'e']);
   const linkedAgain = { ...linked, subjects: [{ attachments: [{ fileId: 'a' }, { fileId: 'f' }] }] };

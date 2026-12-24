@@ -111,8 +111,8 @@ private struct AgendaView: View {
             WidgetSurface(style: entry.widgetStyle)
             if let fill {
                 fill.frame(height: focusHeight(proxy.size.height))
-            } else if usesLessonColor, entry.widgetStyle == nil, let first = entry.classes.first {
-                first.wash(in: scheme)
+            } else if scheme == .light, usesLessonColor, entry.widgetStyle == nil, let first = entry.classes.first {
+                first.wash
             }
         }
         .animation(nil, value: displayedDay)

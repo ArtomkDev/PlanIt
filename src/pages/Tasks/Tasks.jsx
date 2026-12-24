@@ -48,6 +48,7 @@ import AppToolbar from "../../components/ui/AppToolbar";
 import EdgeGradientScrim, { HEADER_FADE_EXTENT } from "../../components/ui/EdgeGradientScrim";
 import GradientBackground from "../../components/ui/GradientBackground";
 import IconButton from "../../components/ui/IconButton";
+import MorphingLoader from "../../components/ui/MorphingLoader";
 import SelectionButton from "../../components/ui/SelectionButton";
 import Popover from "../../components/ui/Popover";
 import SidePanel, { getSidePanelWidth } from "../../components/ui/SidePanel";
@@ -113,6 +114,7 @@ import { CONTROL_HEIGHT, RADIUS, SPACE } from "../../config/uiTokens";
 import PlanningButton from "./components/PlanningButton";
 import TaskScheduleFilterSheet from "./components/TaskScheduleFilterSheet";
 import { triggerHaptic } from "../../utils/haptics";
+import useAttachmentOpening from "../../hooks/useAttachmentOpening";
 import useReducedMotionPreference from "../../hooks/useReducedMotionPreference";
 import useScrollEdgeBlur from "../../hooks/useScrollEdgeBlur";
 import useNavigationPlacement from "../../hooks/useNavigationPlacement";
@@ -585,6 +587,7 @@ const TaskCard = React.memo(function TaskCard({
   const completed = task?.completed === true;
   const previousCompleted = useRef(completed);
   const { openImagePreview } = useAttachmentImagePreview();
+  const { openingIds, trackOpening } = useAttachmentOpening();
   const dialog = useAppDialog();
   const completionProgress = useRef(new Animated.Value(completed ? 1 : 0)).current;
   const normalizedLessonRef = normalizeLessonRef(task?.lessonRef, scheduleId);
@@ -699,7 +702,7 @@ const TaskCard = React.memo(function TaskCard({
         });
         return;
       }
-      await openAttachment(attachment);
+      await trackOpening(attachment.id, () => openAttachment(attachment));
     } catch (error) {
       triggerHaptic("error");
       dialog.alert({ title: t("common.error", lang), message: t("attachments.errors.open_failed", lang) });
@@ -836,9 +839,10 @@ const TaskCard = React.memo(function TaskCard({
                 },
               ]}
             >
-              <Clock size={13} color={textOnCard} weight="bold" />
-              <Text style={[styles.lessonTimeText, { color: textOnCard }]} numberOfLines={1}>
-                {lessonTimeLabel}
+              <Clock size={13} color={textOnCard} weight="bold" style={styles.lessonTimeIcon} />
+              <Text style={[styles.lessonTimeText, { color: textOnCard }]} numberOfLines={2}>
+                {/* A narrow card breaks the range at its dash, not before AM or PM. */}
+                {lessonTimeLabel.replace(/ (?=[AP]M)/g, "\u00a0")}
               </Text>
             </TouchableOpacity>
           )}
@@ -904,10 +908,12 @@ const TaskCard = React.memo(function TaskCard({
 
           {attachments.length > 0 && (
             <View style={styles.linksWrap}>
-              {attachments.map((attachment) => (
-                <TouchableOpacity
+              {attachments.map((attachment) => {
+                const opening = openingIds.includes(attachment.id);
+                return <TouchableOpacity
                   key={attachment.id}
                   accessibilityRole="button"
+                  accessibilityState={{ busy: opening }} aria-busy={opening}
                   accessibilityLabel={`${t('attachments.open', lang)}: ${attachment.name || t('attachments.file', lang)}`}
                   activeOpacity={0.75}
                   onPress={(event) => {
@@ -916,13 +922,14 @@ const TaskCard = React.memo(function TaskCard({
                   }}
                   style={[styles.linkChip, { backgroundColor: chipBackground }]}
                 >
-                  <Paperclip size={14} color={textOnCard} weight="bold" />
+                  {opening ? <MorphingLoader size={14} color={textOnCard} style={styles.chipLoader} />
+                    : <Paperclip size={14} color={textOnCard} weight="bold" />}
                   <Text style={[styles.linkText, { color: textOnCard }]} numberOfLines={1}>
                     {[attachment.name, formatFileSize(attachment.size, lang)].filter(Boolean).join(" - ")}
                   </Text>
                   <ArrowUpRight size={13} color={mutedTextOnCard} weight="bold" />
-                </TouchableOpacity>
-              ))}
+                </TouchableOpacity>;
+              })}
             </View>
           )}
         </View>
@@ -1892,6 +1899,7 @@ export default function Tasks({ route, navigation }) {
     <LessonViewer
       visible
       presentation={sideNavigation ? "panel" : "sheet"}
+      windowClass={windowClass}
       lesson={preview.lesson}
       relatedTasks={preview.entry?.task ? [preview.entry.task] : []}
       sourceSchedule={preview.sourceSchedule}
@@ -2240,9 +2248,9 @@ export default function Tasks({ route, navigation }) {
       )}
 
       {sideNavigation ? (
-        <Popover visible={!!linkedLessonPreview} anchorRef={preview?.anchorRef} width={Math.min(width - 24, 420)} height={500}
+        <Popover visible={!!linkedLessonPreview} anchorRef={preview?.anchorRef} width={Math.min(width - 24, getSidePanelWidth("view", windowClass))} height={500}
           onClose={() => setLinkedLessonPreview(null)} themeColors={themeColors} accessibilityLabel={t("common.class", lang)}>
-          {lessonPreview}
+          {lessonPreview && <View style={styles.lessonPreview}>{lessonPreview}</View>}
         </Popover>
       ) : lessonPreview}
 
@@ -2730,7 +2738,7 @@ const styles = StyleSheet.create({
   lessonTimeButton: {
     marginLeft: "auto",
     minHeight: 44,
-    maxWidth: 126,
+    maxWidth: "55%",
     borderRadius: 9,
     borderWidth: StyleSheet.hairlineWidth,
     paddingHorizontal: 8,
@@ -2738,6 +2746,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 5,
   },
+  lessonTimeIcon: { flexShrink: 0 },
   lessonTimeText: {
     flexShrink: 1,
     fontSize: 12,
@@ -2781,6 +2790,10 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 6,
   },
+  // A docked panel takes its height from a row, so its text scrolls above the footer.
+  lessonPreview: { flex: 1, flexDirection: "row" },
+  // Takes the same width as the paperclip it replaces, so the chips do not rewrap.
+  chipLoader: { marginHorizontal: -3 },
   linkText: {
     maxWidth: 190,
     fontSize: 13,

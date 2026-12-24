@@ -133,7 +133,10 @@ test('startup mounts header and pager only after hydration, already on the chose
     '../../config/themes': { __esModule: true, default: { getColors: () => ({}) } },
     '../../utils/scheduleTime': time,
     '../../utils/oneTimeClasses': { hasOneTimeDay: () => false, restoreRegularDay: schedule => schedule },
-    '../../utils/taskLessonLinking': {},
+    '../../utils/taskLessonLinking': {
+      normalizeLessonRef: ref => ref,
+      resolveOccurrenceFromLessonRef: () => ({ subjectId: 'math', lessonIndex: 0 }),
+    },
     '../../utils/haptics': { triggerHaptic() {} },
     '../../utils/i18n': { t: key => key },
     '../../navigation/navigationMetrics': { usesFloatingBottomNavigation: () => false, getFloatingActionGap: () => 16, usesNativeTabBar: () => false },
@@ -167,6 +170,25 @@ test('startup mounts header and pager only after hydration, already on the chose
   await act(async () => tree.root.findByType('Pager').props.onDateChange(date(29)));
   await act(async () => { for (const fn of listeners) { fn('background'); fn('active'); } });
   assert.equal(+tree.root.findByType('Pager').props.date, +date(28));
+
+  const frames = [];
+  global.requestAnimationFrame = callback => frames.push(callback);
+  global.cancelAnimationFrame = () => {};
+  t.after(() => { delete global.requestAnimationFrame; delete global.cancelAnimationFrame; });
+  const setAppState = async next => {
+    native.AppState.currentState = next;
+    await act(async () => { for (const fn of [...listeners]) fn(next); });
+  };
+  await setAppState('background');
+  await act(async () => tree.update(React.createElement(Schedule, { route: { params: { lessonViewIntent: {
+    requestId: 'widget-1', scheduleId: state.schedule.id, lessonRef: { scheduleId: state.schedule.id, date: '2026-09-29', lessonIndex: 0 },
+  } } } })));
+  await setAppState('active');
+  await act(async () => frames.splice(0).forEach(callback => callback()));
+  assert.equal(+tree.root.findByType('Pager').props.date, +date(29), 'resuming keeps the day of the class opened from the widget');
+  await setAppState('background');
+  await setAppState('active');
+  assert.equal(+tree.root.findByType('Pager').props.date, +date(28), 'the next resume selects the day again');
   state = { ...state, global: { autoSelectLessonDay: false } };
   await act(async () => tree.update(React.createElement(Schedule)));
   await act(async () => tree.root.findByType('Pager').props.onDateChange(date(29)));

@@ -73,7 +73,7 @@ test('space and nature icons remain visible when Premium expires, but only membe
   const chosen = [];
   const mocks = {
     'phosphor-react-native': icons,
-    'react-native': { StyleSheet: { create: x => x }, Text: 'Text', View: 'View' },
+    'react-native': { Platform: { OS: 'web' }, StyleSheet: { create: x => x }, Text: 'Text', View: 'View' },
     '../../context/ScheduleProvider': { useScheduleData: () => ({ lang: 'uk' }) },
     '../../pages/Settings/AccountAccessContext': { useAccountAccess: () => ({ isPremium }) },
     './SelectionButton': 'Radio',
@@ -100,9 +100,10 @@ test('space and nature icons remain visible when Premium expires, but only membe
     themeColors: {}, selectedIcon: 'rocket', iconKeys: ['math', 'rocket', 'leaf'], onSelect: key => chosen.push(key),
   });
   let tree;
-  await act(async () => { tree = create(screen()); });
+  await act(async () => { tree = create(screen(), { createNodeMock: () => ({ offsetWidth: 350 }) }); });
   t.after(() => act(async () => tree.unmount()));
   const rows = () => tree.root.findAllByType('Radio');
+  assert.equal(Object.assign({}, ...rows()[0].props.style).width, 62, 'the web grid is sized before its layout event');
   assert.deepEqual(rows().map(row => row.props.disabled), [false, false, true, true]);
   assert.equal(rows()[2].props.accessibilityState.checked, true);
   assert.equal(rows()[2].props.onPress, undefined);

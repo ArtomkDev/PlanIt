@@ -4,10 +4,10 @@ const { tmpdir } = require('node:os');
 const path = require('node:path');
 const yaml = require('js-yaml');
 const { APP_ICONS } = require('../src/config/appIcons.cjs');
+const { REPOSITORY_URL: repository } = require('./build-info.cjs');
 const { FIREBASE_DEVELOPMENT_PROJECT_ID } = require('../src/config/firebaseProjects.cjs');
 
 const root = path.resolve(__dirname, '..');
-const repository = 'https://github.com/ArtomkDev/PlanIt';
 const appId = '6b21359760c98ebb5ef3bf15';
 const appUrl = 'https://codemagic.io/app/' + appId;
 const workflow = 'planit-ios-dev';
@@ -59,7 +59,7 @@ function prepare(branch) {
     if (sha !== head(branch)) throw new Error('Гілка змінилася. Повторіть підготовку.');
     const sources = ['app.config.js', 'package.json', 'package-lock.json', 'codemagic.yaml', 'react-native.config.js',
       'plugins', 'modules', 'targets', 'assets', 'src/locales/native', 'src/config/*.cjs', 'scripts/patch-apple-targets.cjs',
-      'scripts/patch-react-native-screens.cjs'];
+      'scripts/patch-react-native-screens.cjs', 'scripts/build-info.cjs'];
     const diff = git(['--work-tree=' + root, 'diff', '--name-status', '--no-ext-diff', 'HEAD', '--', ...sources], dir);
     const added = git(['--work-tree=' + root, 'ls-files', '--others', '--exclude-standard', '--', ...sources], dir);
     console.log(branch, sha, '\nОкрема копія гілки GitHub у', dir);

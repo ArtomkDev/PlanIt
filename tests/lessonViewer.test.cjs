@@ -83,6 +83,7 @@ async function renderViewer(t, {
       default: (buttonProps) => React.createElement('Button', { ...buttonProps, accessibilityLabel: buttonProps.accessibilityLabel || buttonProps.label }),
     },
     '../../../components/ui/CloseButton': buttonProps => React.createElement('Button', buttonProps),
+    '../../../components/ui/MorphingLoader': 'Loader',
     '../../../components/ui/IconButton': { __esModule: true, default: (buttonProps) => React.createElement('Button', buttonProps) },
     '../../../context/AttachmentImagePreviewContext': { useAttachmentImagePreview: () => ({}) },
     '../../../context/AppDialogContext': { useAppDialog: () => dialog },
@@ -216,10 +217,12 @@ test('height fits class details up to the safe top inset', async (t) => {
 });
 
 test('read-only previews retain navigation but omit editing and deletion', async (t) => {
-  const viewer = await renderViewer(t, { readOnly: true, onGoToLesson() {} });
-  assert.ok(viewer.buttons().includes('schedule.lesson_viewer.go_to_lesson'));
-  assert.ok(!viewer.buttons().includes('common.delete'));
-  assert.ok(!viewer.buttons().includes('common.edit'));
+  for (const presentation of ['sheet', 'panel']) {
+    const viewer = await renderViewer(t, { presentation, readOnly: true, onGoToLesson() {} });
+    assert.ok(viewer.buttons().includes('schedule.lesson_viewer.go_to_lesson'), presentation);
+    assert.ok(!viewer.buttons().includes('common.delete'));
+    assert.ok(!viewer.buttons().includes('common.edit'));
+  }
 });
 
 test('the panel shows the same details and actions beside the week without a sheet', async (t) => {

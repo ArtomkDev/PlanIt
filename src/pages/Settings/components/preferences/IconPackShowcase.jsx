@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { AppState, Platform, StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useMemo, useState } from 'react';
+import { Platform, StyleSheet, Text, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import {
   CompassTool,
@@ -14,7 +14,8 @@ import {
 } from 'phosphor-react-native';
 import Svg, { Circle, Defs, G, Line, LinearGradient as SvgGradient, Path, Stop } from 'react-native-svg';
 import { RADIUS, SPACE, TYPE } from '../../../../config/uiTokens';
-import { AmbientView, createAmbientClocks } from './IconPackMotion';
+import { AmbientView } from '../../ambientMotion';
+import { cycle } from '../../useAmbientClocks';
 
 const CONTINUOUS_CURVE = Platform.OS === 'ios' ? { borderCurve: 'continuous' } : null;
 const DEFAULT_CARD_SIZE = Object.freeze({ width: 356, height: 220 });
@@ -25,33 +26,6 @@ export const CLOCK_DURATIONS = Object.freeze({
   mid: 10400,
   fast: 6800,
 });
-
-export function useAmbientClocks(shouldAnimate) {
-  const [{ clocks, update }] = useState(() => createAmbientClocks(
-    CLOCK_DURATIONS, shouldAnimate && AppState.currentState === 'active',
-  ));
-
-  useEffect(() => {
-    if (!shouldAnimate) return undefined;
-    update(AppState.currentState);
-    const subscription = AppState.addEventListener('change', update);
-    return () => {
-      subscription?.remove();
-      update('background');
-    };
-  }, [shouldAnimate, update]);
-
-  return clocks;
-}
-
-// Sample once for both native interpolation and browser keyframes.
-const CYCLE = Array.from({ length: 25 }, (_, i) => i / 24);
-export function cycle(clock, sample) {
-  return clock.interpolate({
-    inputRange: CYCLE,
-    outputRange: CYCLE.map(t => sample(t === 1 ? 0 : t * 2 * Math.PI)),
-  });
-}
 
 const PACK_PARTICLES = Object.freeze({
   standard: {
@@ -907,9 +881,9 @@ const PackVectorScenery = React.memo(function PackVectorScenery({
 
     return (
       <>
-        <Svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} style={styles.scenerySvg}>
+        <Svg width={w * 0.62} height={54} viewBox={`0 0 ${w * 0.62} 54`} style={styles.bottomEdge}>
           <Path
-            d={`M -16 ${h - 10} Q ${w * 0.28} ${h - 54}, ${w * 0.62} ${h + 8}`}
+            d={`M -16 44 Q ${w * 0.28} 0, ${w * 0.62} 62`}
             fill="none"
             stroke={palette.sceneryStroke}
             strokeWidth={1}

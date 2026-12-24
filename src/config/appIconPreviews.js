@@ -1,28 +1,8 @@
+import { ORBIT_DARK_PREVIEWS, ORBIT_PREVIEWS } from './orbitIconPreviews';
+import { ORBIT_DARK_VECTORS, ORBIT_VECTORS } from './orbitIconVectors';
+
 const PREVIEWS = {
-  opal: require('../../assets/app-icons/svg/opal.svg'),
-  jade: require('../../assets/app-icons/svg/jade.svg'),
-  garnet: require('../../assets/app-icons/svg/garnet.svg'),
-  sapphire: require('../../assets/app-icons/svg/sapphire.svg'),
-  amethyst: require('../../assets/app-icons/svg/amethyst.svg'),
-  citrine: require('../../assets/app-icons/svg/citrine.svg'),
-  aquamarine: require('../../assets/app-icons/svg/aquamarine.svg'),
-  tourmaline: require('../../assets/app-icons/svg/tourmaline.svg'),
-  prism: require('../../assets/app-icons/svg/prism.svg'),
-  crystal: require('../../assets/app-icons/svg/crystal.svg'),
-  breeze: require('../../assets/app-icons/svg/breeze.svg'),
-  petal: require('../../assets/app-icons/svg/petal.svg'),
-  dew: require('../../assets/app-icons/svg/dew.svg'),
-  honey: require('../../assets/app-icons/svg/honey.svg'),
-  indigo: require('../../assets/app-icons/svg/indigo.svg'),
-  duet: require('../../assets/app-icons/svg/duet.svg'),
-  carpathians: require('../../assets/app-icons/svg/carpathians.svg'),
-  dunes: require('../../assets/app-icons/svg/dunes.svg'),
-  tide: require('../../assets/app-icons/svg/tide.svg'),
-  fuji: require('../../assets/app-icons/svg/fuji.svg'),
-  lights: require('../../assets/app-icons/svg/lights.svg'),
-  metropolis: require('../../assets/app-icons/svg/metropolis.svg'),
-  flight: require('../../assets/app-icons/svg/flight.svg'),
-  jungle: require('../../assets/app-icons/svg/jungle.svg'),
+  ...ORBIT_PREVIEWS,
   classic: require('../../assets/app-icons/preview/classic.png'),
   sunset: require('../../assets/app-icons/preview/sunset.png'),
   aurora: require('../../assets/app-icons/preview/aurora.png'),
@@ -58,30 +38,7 @@ const PREVIEWS = {
 };
 
 const DARK_PREVIEWS = {
-  opal: require('../../assets/app-icons/svg/opal-dark.svg'),
-  jade: require('../../assets/app-icons/svg/jade-dark.svg'),
-  garnet: require('../../assets/app-icons/svg/garnet-dark.svg'),
-  sapphire: require('../../assets/app-icons/svg/sapphire-dark.svg'),
-  amethyst: require('../../assets/app-icons/svg/amethyst-dark.svg'),
-  citrine: require('../../assets/app-icons/svg/citrine-dark.svg'),
-  aquamarine: require('../../assets/app-icons/svg/aquamarine-dark.svg'),
-  tourmaline: require('../../assets/app-icons/svg/tourmaline-dark.svg'),
-  prism: require('../../assets/app-icons/svg/prism-dark.svg'),
-  crystal: require('../../assets/app-icons/svg/crystal-dark.svg'),
-  breeze: require('../../assets/app-icons/svg/breeze-dark.svg'),
-  petal: require('../../assets/app-icons/svg/petal-dark.svg'),
-  dew: require('../../assets/app-icons/svg/dew-dark.svg'),
-  honey: require('../../assets/app-icons/svg/honey-dark.svg'),
-  indigo: require('../../assets/app-icons/svg/indigo-dark.svg'),
-  duet: require('../../assets/app-icons/svg/duet-dark.svg'),
-  carpathians: require('../../assets/app-icons/svg/carpathians-dark.svg'),
-  dunes: require('../../assets/app-icons/svg/dunes-dark.svg'),
-  tide: require('../../assets/app-icons/svg/tide-dark.svg'),
-  fuji: require('../../assets/app-icons/svg/fuji-dark.svg'),
-  lights: require('../../assets/app-icons/svg/lights-dark.svg'),
-  metropolis: require('../../assets/app-icons/svg/metropolis-dark.svg'),
-  flight: require('../../assets/app-icons/svg/flight-dark.svg'),
-  jungle: require('../../assets/app-icons/svg/jungle-dark.svg'),
+  ...ORBIT_DARK_PREVIEWS,
   ivory: require('../../assets/app-icons/preview/ivory-dark.png'),
   blueprint: require('../../assets/app-icons/preview/blueprint-dark.png'),
   notebook: require('../../assets/app-icons/preview/notebook-dark.png'),
@@ -100,4 +57,9 @@ const DARK_PREVIEWS = {
 
 export const getPreviewSource = (id, previewDark) => (
   (previewDark && DARK_PREVIEWS[id]) || PREVIEWS[id]
+);
+
+// The Orbit sheet shows its icon still and larger than the pictures in the list.
+export const getOrbitIconVector = (id, previewDark) => (
+  (previewDark ? ORBIT_DARK_VECTORS : ORBIT_VECTORS)[id]
 );

@@ -116,6 +116,9 @@ test('release AAB build archives and validates its matching R8 mapping', () => {
   assert.ok(buildScript.indexOf('$env:ANDROID_HOME =') < buildScript.indexOf('& npx expo prebuild'));
   assert.match(buildScript, /Copy-Item[^\r\n]+\$mappingSource[^\r\n]+\$mappingDest/);
   assert.match(buildScript, /com\.android\.tools\.build\.obfuscation\/proguard\.map/);
+  assert.match(buildScript, /generated\\sourcemaps\\react\\release\\index\.android\.bundle\.map/);
+  assert.match(buildScript, /Copy-Item[^\r\n]+\$sourceMapSource[^\r\n]+\$sourceMapDest/);
+  assert.match(buildScript, /Get-Sha256 -Path \$sourceMapDest/);
   assert.match(buildScript, /System\.Security\.Cryptography\.SHA256/);
   assert.match(buildScript, /Get-Sha256 -Path \$aabDest/);
   assert.match(buildScript, /Get-Sha256 -Path \$mappingDest/);

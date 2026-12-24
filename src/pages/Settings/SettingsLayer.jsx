@@ -235,7 +235,7 @@ function SettingsMenu({ navigation, active, screenProps, leaveGuard, onClose: cl
         ))}
         {isLoggingOut && (
           <View style={styles.group} accessibilityLiveRegion="polite">
-            <MorphingLoader size={28} />
+            <MorphingLoader size={28} color={themeColors.textColor2} />
             <Text style={[styles.label, { color: themeColors.textColor2 }]}>{t('settings.alerts.cloud_saving_warning', lang)}</Text>
           </View>
         )}

@@ -51,6 +51,7 @@ export default function ImportScheduleModal({
   const scrollToTop = () => scroll.current?.scrollTo?.({ y: 0, animated: false });
   const [code, setCode] = useState(initialCode);
   const [loading, setLoading] = useState(false);
+  const [following, setFollowing] = useState(false);
   const [error, setError] = useState(null);
   const [fileError, setFileError] = useState(null);
   const [previewData, setPreviewData] = useState(null);
@@ -178,6 +179,7 @@ export default function ImportScheduleModal({
     if (!previewData || importingRef.current) return;
     importingRef.current = true;
     const requestId = ++requestIdRef.current;
+    setFollowing(follow);
     setLoading(true);
     setError(null);
     try {
@@ -470,9 +472,9 @@ export default function ImportScheduleModal({
                   {!previewData.scheduleData && <ShareAuthor share={previewData} lang={lang} themeColors={themeColors} />}
 
                   {LiveScheduleOptions ? <LiveScheduleOptions key={`${user?.uid}:${previewData.id}:${previewData.access}`}
-                    lang={lang} themeColors={themeColors} disabled={importing}
+                    lang={lang} themeColors={themeColors} disabled={importing} loading={importing && following}
                     share={previewData} includeTasks={includeTasks}
-                    onRefresh={() => fetchSchedulePreview(previewData.id, { dismissKeyboard: false })}
+                    onRefresh={() => { setFollowing(true); fetchSchedulePreview(previewData.id, { dismissKeyboard: false }); }}
                     onChange={value => { importCopyRef.current = null; setIncludeTasks(value); }}
                     onFollow={comment => handleImport(true, comment)} /> : <Text style={[styles.previewHint, { color: themeColors.textColor2 }]}>
                     {t(previewData.recognized
@@ -498,7 +500,8 @@ export default function ImportScheduleModal({
                       variant={previewData.live ? 'secondary' : 'primary'} size="lg" fullWidth themeColors={themeColors}
                       icon={DownloadSimple}
                       label={previewData.live ? t('share.save_copy', lang) : previewData.recognized ? t("onboarding.create_schedule", lang) : t("share.add_to_account_btn", lang)}
-                      loading={importing}
+                      disabled={importing}
+                      loading={importing && !following}
                       onPress={() => handleImport()}
                     />}
                   </View>

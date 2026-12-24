@@ -1403,12 +1403,13 @@ test('recognized preview keeps actions separate from the last class and scrolls 
 test('live code import hides content and copy actions until the owner grants access', async t => {
   const code = 'LIVE' + 'A'.repeat(28);
   const calls = [];
+  const requesting = Promise.withResolvers();
   let access = 'request';
   const modal = await mountImport(t, async () => ({
     live: true, id: code, access, requireApproval: true, allowTasks: true,
   }), code, 'android', false, {
     user: { uid: 'follower', emailVerified: true },
-    follow: async (...args) => { calls.push(args); return { access: 'pending' }; },
+    follow: async (...args) => { calls.push(args); await requesting.promise; return { access: 'pending' }; },
   });
   assert.equal(modal.root().findAllByType('SharedSchedulePreview').length, 0);
   assert.equal(button(modal.root(), 'share.save_copy'), undefined);
@@ -1417,7 +1418,9 @@ test('live code import hides content and copy actions until the owner grants acc
   assert.equal(field.props.maxLength, 300);
   await act(async () => field.props.onChangeText('  Олена Коваль, КН-21  '));
   await act(async () => modal.root().findByType('Row').props.onPress());
-  await act(async () => button(modal.root(), 'share.request_access').props.onPress());
+  await act(async () => { button(modal.root(), 'share.request_access').props.onPress(); });
+  assert.equal(button(modal.root(), 'share.request_access').props.loading, true);
+  await act(async () => requesting.resolve());
   assert.deepEqual(calls, [[code, true, { comment: 'Олена Коваль, КН-21' }]]);
   assert.equal(modal.root().findAllByType('Input').length, 0);
   assert.equal(modal.closed(), 0);
@@ -2384,6 +2387,7 @@ test('scanning from the editor uses the open schedule and protects unsaved edits
 
 test('settings of a followed schedule offer a copy, its tasks, the schedule list and leaving it', async t => {
   const calls = { copied: [], followed: [], unfollowed: [], params: [], navigated: [], confirms: [] };
+  const copying = Promise.withResolvers();
   const live = { id: 'live', name: 'Курс', version: 2, liveCode: 'LIVE', allowTasks: true, includeTasks: false };
   const Component = loadScheduleEditor({
     navigation: {
@@ -2394,7 +2398,7 @@ test('settings of a followed schedule offer a copy, its tasks, the schedule list
     dialog: { confirm: async options => { calls.confirms.push(options); return true; }, alert: async () => { throw new Error('no action should fail'); } },
     schedules: [live, { id: 'own', name: 'Робота' }],
     actions: {
-      copyLiveSchedule: async id => { calls.copied.push(id); return { id: 'copy' }; },
+      copyLiveSchedule: async id => { calls.copied.push(id); await copying.promise; return { id: 'copy' }; },
       followSchedule: async (...args) => calls.followed.push(args),
       unfollowSchedule: async id => calls.unfollowed.push(id),
     },
@@ -2409,7 +2413,10 @@ test('settings of a followed schedule offer a copy, its tasks, the schedule list
   ]);
   assert.equal(tree.root.findAllByType('Input').length, 0, 'a followed schedule has nothing to edit');
 
-  await act(async () => row('settings.schedule_switcher.create_copy').props.onPress());
+  await act(async () => { row('settings.schedule_switcher.create_copy').props.onPress(); });
+  assert.deepEqual(tree.root.findAllByType('Row').map(node => !!node.props.loading), [true, false, false, false], 'only the pressed row is loading');
+  await act(async () => copying.resolve());
+  assert.ok(!tree.root.findAllByType('Row').some(node => node.props.loading));
   assert.deepEqual(calls.copied, ['live']);
   assert.deepEqual(calls.params, [{ scheduleId: 'copy' }], 'the copy opens in the editor');
 

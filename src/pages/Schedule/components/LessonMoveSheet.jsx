@@ -116,7 +116,7 @@ export default function LessonMoveSheet({ draft, schedule, themeColors, lang, on
   </SettingsGroup>;
   const footerBottomPadding = split ? 16 : getSafeBottomPadding(insets.bottom, 16, 10);
   const phoneSizing = getFittedSheetSnapPoints({
-    contentHeight: SHEET_HANDLE_HEIGHT + 476 + (context.selection.weeks.length > 1 ? 86 : 0) + (slotsVisible ? 200 : 0) + (pickerField ? 170 : 0) + footerBottomPadding,
+    contentHeight: SHEET_HANDLE_HEIGHT + 472 + (context.selection.weeks.length > 1 ? 86 : cycle ? 44 : 0) + (slotsVisible ? 200 : 0) + (pickerField ? 170 : 0) + footerBottomPadding,
     windowHeight,
     topInset: insets.top,
     minHeight: 420,
@@ -145,7 +145,7 @@ export default function LessonMoveSheet({ draft, schedule, themeColors, lang, on
           {cycle && <SettingsRow label={t('schedule.scope.date', lang)} value={dateLabel} icon={CalendarBlank} onPress={() => setCalendarVisible(true)} themeColors={themeColors} />}
           <View style={{ padding: 12 }}>
             <TabSwitcher tabs={[{ id: 'slot', label: t('schedule.lesson_editor.time_default', lang) }, { id: 'custom', label: t('schedule.lesson_editor.time_custom', lang) }]}
-              activeTab={timeMode} themeColors={themeColors} onTabPress={mode => { setTimeMode(mode); setSlotsVisible(false); setPickerField(null); }} />
+              activeTab={timeMode} themeColors={themeColors} style={styles.timeMode} onTabPress={mode => { setTimeMode(mode); setSlotsVisible(false); setPickerField(null); }} />
           </View>
           {timeMode === 'slot' ? <>
           <SettingsRow label={t('schedule.scope.time', lang)} value={selectedChoice?.label} valuePosition="below" accessibilityState={{ expanded: slotsVisible }}
@@ -205,7 +205,8 @@ const styles = StyleSheet.create({
   columns: { flexDirection: 'row' },
   column: { flex: 1, minWidth: 0 },
   scrollContent: { padding: 16, paddingBottom: 24 },
-  days: { paddingHorizontal: 12, paddingTop: 12 },
+  days: { padding: 12 },
+  timeMode: { marginBottom: 0 },
   timeFields: { flexDirection: 'row', gap: 12, padding: 12 },
   timeField: { flex: 1, minWidth: 0, gap: 6 },
   previewLine: { padding: 16, fontSize: 14, lineHeight: 21 },

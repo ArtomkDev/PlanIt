@@ -324,7 +324,7 @@ export default function DeleteAccountScreen() {
         >
           {loading ? (
             <View style={styles.appleLoadingOverlay}>
-              <MorphingLoader size={24} />
+              <MorphingLoader size={24} color={themeColors.textColor} />
             </View>
           ) : (
             <AppleAuthentication.AppleAuthenticationButton

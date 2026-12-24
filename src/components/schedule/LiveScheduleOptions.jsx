@@ -8,7 +8,7 @@ import { t } from '../../utils/i18n';
 import useGuestSignIn from '../../hooks/useGuestSignIn';
 import { prepareSharedScheduleImport } from '../../services/shareService';
 
-export default function LiveScheduleOptions({ share, includeTasks, onChange, onFollow, onSignIn, onRefresh, disabled, lang, themeColors }) {
+export default function LiveScheduleOptions({ share, includeTasks, onChange, onFollow, onSignIn, onRefresh, disabled, loading, lang, themeColors }) {
   const guestSignIn = useGuestSignIn();
   const [signInError, setSignInError] = useState(false);
   const [comment, setComment] = useState('');
@@ -26,7 +26,7 @@ export default function LiveScheduleOptions({ share, includeTasks, onChange, onF
   const message = key => <Text accessibilityLiveRegion="polite"
     style={{ color: themeColors.textColor2, fontSize: 15, lineHeight: 21 }}>{t(key, lang)}</Text>;
   const button = (key, onPress) => <AppButton fullWidth label={t(key, lang)} themeColors={themeColors}
-    disabled={disabled || !onPress} onPress={onPress} />;
+    disabled={disabled || !onPress} loading={loading} onPress={onPress} />;
   const request = requireApproval && (access === 'request' || access === 'declined');
   const follow = () => onFollow(request ? comment.trim() || undefined : undefined);
   return <View style={{ alignSelf: 'stretch', gap: 12 }}>

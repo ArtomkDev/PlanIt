@@ -41,6 +41,7 @@ private struct MotionTrack: Record {
     case "rotate": return "transform.rotation.z"
     case "scale": return "transform.scale"
     case "scaleX": return "transform.scale.x"
+    case "scaleY": return "transform.scale.y"
     default: return nil
     }
   }
@@ -50,6 +51,23 @@ private final class IconMotionView: ExpoView {
   var playback = Playback() { didSet { needsUpdate = true } }
   private var needsUpdate = false
   private var animations: [String: CAKeyframeAnimation] = [:]
+
+  required init(appContext: AppContext? = nil) {
+    super.init(appContext: appContext)
+    layer.allowsGroupOpacity = false
+  }
+
+  // Fading several overlapping children needs an offscreen pass on every frame. A single one does not.
+  override func didAddSubview(_ subview: UIView) {
+    super.didAddSubview(subview)
+    layer.allowsGroupOpacity = subviews.count > 1
+  }
+
+  override func willRemoveSubview(_ subview: UIView) {
+    super.willRemoveSubview(subview)
+    // The removed view is still in the list at this point.
+    layer.allowsGroupOpacity = subviews.count > 2
+  }
 
   func setTracks(_ tracks: [MotionTrack]) {
     for key in animations.keys { layer.removeAnimation(forKey: key) }
@@ -63,6 +81,8 @@ private final class IconMotionView: ExpoView {
       animation.duration = track.duration / 1000
       animation.calculationMode = .linear
       animation.repeatCount = .infinity
+      // Slow decoration needs no more than 60 frames per second on a ProMotion display.
+      animation.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
       animations["planit.icon." + path] = animation
     }
     needsUpdate = true

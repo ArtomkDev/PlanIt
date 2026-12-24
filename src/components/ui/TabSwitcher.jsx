@@ -53,6 +53,7 @@ export default function TabSwitcher({
   activeTextColor,
   withShadow = false,
   size = "default",
+  borderRadius = size === "toolbar" ? RADIUS.card : RADIUS.button,
   style,
 }) {
   const scheduleData = useOptionalScheduleData();
@@ -65,6 +66,7 @@ export default function TabSwitcher({
   const toolbar = size === "toolbar";
   const reduceMotion = useReducedMotionPreference();
   const position = useSharedValue(0);
+  const indicatorWidth = useSharedValue(0);
   // The selection grows while it is held or dragged, like the system segmented control.
   const lift = useSharedValue(0);
   const touchStart = useSharedValue({ x: 0, y: 0, dragging: false });
@@ -94,13 +96,14 @@ export default function TabSwitcher({
       return;
     }
     previousLayout.current = { id: activeTab, key: tabsKey, ...activeLayout };
-    if (reduceMotion || !previous || previous.key !== tabsKey
-      || previous.id === activeTab || previous.width !== activeLayout.width) {
+    if (reduceMotion || !previous || previous.key !== tabsKey || previous.id === activeTab) {
       position.value = activeLayout.x;
+      indicatorWidth.value = activeLayout.width;
       return;
     }
+    if (previous.width !== activeLayout.width) indicatorWidth.value = withTiming(activeLayout.width, SLIDE);
     position.value = withTiming(activeLayout.x, SLIDE);
-  }, [activeTab, activeLayout?.x, activeLayout?.width, tabsKey, reduceMotion, position]);
+  }, [activeTab, activeLayout?.x, activeLayout?.width, tabsKey, reduceMotion, position, indicatorWidth]);
 
   const handlePress = useCallback((id) => {
     if (activeTab !== id) {
@@ -183,6 +186,7 @@ export default function TabSwitcher({
   }, [slotsKey, activeTab, reduceMotion, position, lift, touchStart, dragTarget, highlightDragTarget, finishDrag]);
 
   const indicatorMotion = useAnimatedStyle(() => ({
+    width: indicatorWidth.value,
     transform: [
       { translateX: position.value },
       { scaleX: 1 + lift.value * 0.08 },
@@ -222,7 +226,7 @@ export default function TabSwitcher({
   const glassTrackColor = useGlass ? tinycolor(bgColorContainer).setAlpha(0.66).toRgbString() : null;
   const glassPlaceholderColor = useGlass ? tinycolor(themeColors.textColor).setAlpha(0.13).toRgbString() : null;
   const AppGlass = useGlass ? require("./AppGlass").default : null;
-  const pillRadius = useGlass ? RADIUS.pill : (toolbar ? RADIUS.control : RADIUS.small);
+  const pillRadius = useGlass ? RADIUS.pill : borderRadius - CONTAINER_PADDING;
   return (
     <GestureDetector gesture={dragGesture} touchAction="pan-y">
       <View accessibilityRole="tablist" style={[
@@ -230,6 +234,7 @@ export default function TabSwitcher({
         IOS_CURVE,
         {
           backgroundColor: glassTrackColor ?? bgColorContainer,
+          borderRadius,
           padding: CONTAINER_PADDING,
           borderWidth: containerBorderColor ? StyleSheet.hairlineWidth : 0,
           borderColor: containerBorderColor,
@@ -249,7 +254,6 @@ export default function TabSwitcher({
               IOS_CURVE,
               {
                 backgroundColor: useGlass ? "transparent" : bgColorActive,
-                width: activeLayout.width,
                 borderRadius: pillRadius,
               },
               !useGlass && (IOS_CURVE ? [styles.iosShadow, { shadowOpacity: iosShadowOpacity }] : withShadow && styles.shadow),
@@ -277,7 +281,7 @@ export default function TabSwitcher({
                 compactTabs && styles.compactTab,
                 IOS_CURVE,
                 toolbar && styles.toolbarTab,
-                useGlass && styles.glassCapsule,
+                { borderRadius: pillRadius },
                 isActive && !activeLayout && { backgroundColor: glassPlaceholderColor ?? bgColorActive },
               ]}
               onPress={() => handlePress(tab.id)}
@@ -322,13 +326,11 @@ export default function TabSwitcher({
 const styles = StyleSheet.create({
   container: {
     flexDirection: "row",
-    borderRadius: 12,
     marginBottom: 16,
     position: 'relative',
   },
   toolbarContainer: {
     height: CONTROL_HEIGHT.md,
-    borderRadius: RADIUS.card,
     marginBottom: 0,
   },
   glassCapsule: {
@@ -343,7 +345,6 @@ const styles = StyleSheet.create({
   tab: {
     flex: 1,
     minWidth: 0,
-    borderRadius: 8,
     paddingHorizontal: 8,
     paddingVertical: 10,
     minHeight: 44,
@@ -353,16 +354,18 @@ const styles = StyleSheet.create({
     // Dragging the selection across the labels must not select their text.
     ...(Platform.OS === "web" && { userSelect: "none" }),
   },
+  // Four labels rarely fit equal shares of a phone's width, so a long one takes room from the short ones.
   compactTab: {
-    paddingHorizontal: 4,
+    flexBasis: "auto",
+    paddingHorizontal: 2,
   },
   toolbarTab: {
     minHeight: CONTROL_HEIGHT.compact,
     paddingVertical: 8,
-    borderRadius: RADIUS.control,
   },
   pressedTab: { opacity: 0.9 },
   tabContent: {
+    maxWidth: "100%",
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",

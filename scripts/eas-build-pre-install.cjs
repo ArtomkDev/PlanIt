@@ -1,5 +1,6 @@
 const fs = require('node:fs');
 const path = require('node:path');
+const { fetchHistory } = require('./build-info.cjs');
 
 const copyIfConfigured = (sourceEnvValue, targetRelativePath, projectRoot) => {
   const sourceValue = typeof sourceEnvValue === 'string' ? sourceEnvValue.trim() : '';
@@ -43,6 +44,7 @@ const runEasBuildPreInstall = ({
 
 if (require.main === module) {
   runEasBuildPreInstall();
+  fetchHistory();
 }
 
 module.exports = { runEasBuildPreInstall };

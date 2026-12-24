@@ -48,7 +48,7 @@ function motionMocks(calls = {}) {
     'react-native-reanimated': {
       __esModule: true, default: { View: 'AnimatedView' }, Easing: { out: x => x, cubic: 1 }, runOnJS: fn => fn,
       useSharedValue: initial => React.useState(() => ({ value: initial }))[0],
-      useAnimatedStyle: style => ({ get transform() { return style().transform; } }),
+      useAnimatedStyle: style => ({ get width() { return style().width; }, get transform() { return style().transform; } }),
       withTiming: animate('timing'), withSpring: animate('spring'),
     },
     'react-native-gesture-handler': {
@@ -194,6 +194,19 @@ test('tab motion slides for 180ms; resizing snaps without a width animation', as
   assert.equal(ui.calls.animations.length, 2);
   const style = Object.assign({}, ...ui.indicator()[0].props.style);
   assert.deepEqual([style.width, style.transform[0].translateX], [160, 164]);
+});
+
+test('four tabs take their width from their labels, and the selection resizes while it slides', async t => {
+  const tabs = ['Усі', 'Непрочитані', 'Розклад', 'Акаунт'].map((label, id) => ({ id, label }));
+  const ui = await renderTabs(t, { tabs, activeTab: 0 });
+  const style = Object.assign({}, ...ui.tree.root.findAllByType('Button')[1].props.style({ pressed: false })[0].filter(Boolean));
+  assert.deepEqual([style.flex, style.flexBasis, style.minWidth], [1, 'auto', 0]);
+  await ui.measure(0, 4, 40);
+  await ui.measure(1, 44, 90);
+  await ui.update({ activeTab: 1 });
+  assert.deepEqual(ui.calls.animations.map(a => [a.kind, a.toValue, a.duration]), [['timing', 90, 180], ['timing', 44, 180]]);
+  const indicator = Object.assign({}, ...ui.indicator()[0].props.style);
+  assert.deepEqual([indicator.width, indicator.transform[0].translateX], [90, 44]);
 });
 
 test('custom values, dynamic tabs, transparent colors and reduced motion remain supported', async t => {

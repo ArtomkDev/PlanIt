@@ -29,9 +29,9 @@ export default function useSharedScheduleActions({ userId, shareCode, lang, onDe
   const run = async (item, action) => {
     if (!userId || item.ownerId !== userId || scopeRef.current !== scope || busyRef.current) return;
     busyRef.current = true;
-    setPending({ code: item.id, action });
     setError(null);
     const isCurrent = () => scopeRef.current === scope;
+    const begin = () => setPending({ code: item.id, action });
     try {
       if (action === 'delete') {
         const active = getSharedScheduleStatus(item) === 'active';
@@ -41,9 +41,11 @@ export default function useSharedScheduleActions({ userId, shareCode, lang, onDe
           confirmLabel: t(active ? 'share.deactivate_btn' : 'share.manager_remove', lang), destructive: true,
         });
         if (!confirmed || !isCurrent()) return;
+        begin();
         await deleteSharedSchedule(item.id, item);
         if (isCurrent()) { onDeleted(item.id); triggerHaptic('success'); }
       } else {
+        begin();
         if (getSharedScheduleStatus(item) !== 'active') throw new Error('expired');
         const url = createSharedScheduleLink(item.id);
         if (action === 'share') {

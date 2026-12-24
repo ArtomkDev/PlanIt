@@ -45,7 +45,7 @@ function LibraryPhoto({ file, colors, busy, loading, onPress }) {
       <ImageSquare size={24} color={colors.textColor2} />
       {!!uri && <Image source={{ uri }} contentFit="cover" style={StyleSheet.absoluteFill} />}
       {loading && <View style={[StyleSheet.absoluteFill, styles.loading, { backgroundColor: colors.scrimColor }]}>
-        <MorphingLoader size={28} />
+        <MorphingLoader size={28} color="#FFFFFF" />
       </View>}
     </View>
     <Text numberOfLines={1} ellipsizeMode="middle" style={[TYPE.caption, { color: colors.textColor }]}>{file.name}</Text>
@@ -132,8 +132,7 @@ export default function AccountAvatarSheet({ uid, fileLibrary, hasGooglePhoto, h
     <CloseButton themeColors={colors} variant="plain" disabled={saving} onPress={dismiss} />
   </View>;
   const option = (key, label, icon, onPress) => <SettingsRow label={copy(label)} icon={icon} themeColors={colors}
-    iconBgColor={key === 'google' ? 'transparent' : undefined} disabled={!!busy} accessibilityState={{ busy: busy === key }}
-    showCaret={busy !== key} rightContent={busy === key ? <MorphingLoader size={20} /> : undefined} onPress={onPress} />;
+    iconBgColor={key === 'google' ? 'transparent' : undefined} disabled={!!busy} loading={busy === key} onPress={onPress} />;
 
   return <BottomSheet ref={sheet} onClose={handleClose} onRequestClose={() => { if (!saving) dismiss(); }}
     enablePanDownToClose={!saving} closeOnBackdropPress={!saving} header={header} accessibilityLabel={title}

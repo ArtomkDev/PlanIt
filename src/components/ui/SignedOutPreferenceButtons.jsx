@@ -23,6 +23,7 @@ export function LanguageSwitcher({ lang, onChange, themeColors }) {
       activeTextColor={themeColors.accentTextColor}
       containerBorderColor={themeColors.borderColor}
       size="toolbar"
+      borderRadius={22}
       style={styles.languagePill}
     />
   );
@@ -55,5 +56,5 @@ export default function SignedOutPreferenceButtons({ style }) {
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   solidButton: { borderWidth: 1, borderRadius: 22 },
-  languagePill: { width: 98, borderRadius: 22 },
+  languagePill: { width: 98 },
 });

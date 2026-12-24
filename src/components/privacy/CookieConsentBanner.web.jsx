@@ -368,10 +368,11 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     gap: 8,
   },
-  // The border keeps the muted fill readable on the white card of the website palette.
+  // The border keeps the muted fill readable on the white card of the website palette. Labels that do not fit
+  // side by side put the buttons on separate lines.
   choiceButton: {
     flexGrow: 1,
-    flexBasis: 140,
+    paddingHorizontal: 12,
     borderWidth: 1,
   },
   policyLink: {

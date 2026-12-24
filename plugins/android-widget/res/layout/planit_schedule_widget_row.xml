@@ -9,11 +9,13 @@
         android:layout_height="wrap_content"
         android:gravity="center_vertical"
         android:importantForAccessibility="yes">
-        <FrameLayout
+        <ImageView
             android:id="@+id/planit_widget_strip"
             android:layout_width="4dp"
             android:layout_height="28dp"
-            android:layout_marginStart="8dp" />
+            android:layout_marginStart="10dp"
+            android:importantForAccessibility="no"
+            android:scaleType="fitXY" />
         <LinearLayout
             android:id="@+id/planit_widget_row_content"
             android:layout_width="0dp"
@@ -32,7 +34,7 @@
                     android:maxLines="1"
                     android:includeFontPadding="false"
                     android:ellipsize="end"
-                    android:textColor="#FFFFFF"
+                    android:textColor="@color/planit_widget_text"
                     android:textSize="15sp"
                     android:textStyle="bold" />
                 <TextView
@@ -46,7 +48,7 @@
                     android:paddingBottom="2dp"
                     android:maxLines="1"
                     android:background="@drawable/planit_widget_badge"
-                    android:textColor="#32D74B"
+                    android:textColor="@color/planit_widget_now"
                     android:textSize="12sp"
                     android:textStyle="bold"
                     android:visibility="gone" />
@@ -59,7 +61,7 @@
                 android:maxLines="1"
                 android:fontFeatureSettings="tnum"
                 android:textSize="11sp"
-                android:textColor="#FFFFFF"
+                android:textColor="@color/planit_widget_text"
                 android:visibility="gone" />
             <TextView
                 android:id="@+id/planit_widget_row_subtitle"
@@ -68,7 +70,7 @@
                 android:maxLines="1"
                 android:includeFontPadding="false"
                 android:ellipsize="end"
-                android:textColor="#8E8E93"
+                android:textColor="@color/planit_widget_text_secondary"
                 android:textSize="11sp" />
         </LinearLayout>
     </LinearLayout>

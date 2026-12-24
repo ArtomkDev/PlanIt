@@ -5,8 +5,9 @@ import { Snowflake, Sparkle } from 'phosphor-react-native';
 import Svg, { Defs, LinearGradient as SvgLinearGradient, Path, Stop } from 'react-native-svg';
 import { RADIUS, SPACE, TYPE } from '../../../../config/uiTokens';
 import themes from '../../../../config/themes';
-import { AmbientView } from './IconPackMotion';
-import { AmbientParticleLayer, cycle, getPackTheme } from './IconPackShowcase';
+import { AmbientView } from '../../ambientMotion';
+import { cycle } from '../../useAmbientClocks';
+import { AmbientParticleLayer, getPackTheme } from './IconPackShowcase';
 
 const CONTINUOUS_CURVE = Platform.OS === 'ios' ? { borderCurve: 'continuous' } : null;
 const DEFAULT_CARD_SIZE = Object.freeze({ width: 356, height: 320 });

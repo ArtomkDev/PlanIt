@@ -16,6 +16,8 @@ import MorphingLoader from "../../../../components/ui/MorphingLoader";
 import SectionLabel from "../../../../components/ui/SectionLabel";
 import { formatDeviceActivity, getDeviceActivity, getDevicePresentation } from "../../../../utils/devicePresentation";
 
+const SERVER_WAIT_MS = 3000;
+
 export default function DeviceManager() {
   const { user, lang } = useScheduleData();
   const { setData } = useScheduleActions();
@@ -39,6 +41,7 @@ export default function DeviceManager() {
   useEffect(() => {
     let active = true;
     let unsubscribe;
+    let offline;
     setLoading(true);
     setError(null);
     setDevices([]);
@@ -55,16 +58,22 @@ export default function DeviceManager() {
     getDeviceId().then((id) => {
       if (!active) return;
       setCurrentDeviceId(id);
-      unsubscribe = onSnapshot(collection(db, "users", user.uid, "devices"), (snap) => {
+      unsubscribe = onSnapshot(collection(db, "users", user.uid, "devices"), { includeMetadataChanges: true }, (snap) => {
         if (!active) return;
         setDevices(snap.docs.map((doc) => ({ ...doc.data(), id: doc.id }))
           .filter((device) => (device.status || "active") === "active"));
-        setLoading(false);
+        // The cache knows only this device. Wait for the others, or their list would push the sign-out button down.
+        if (snap.metadata.fromCache) offline ??= setTimeout(() => setLoading(false), SERVER_WAIT_MS);
+        else {
+          clearTimeout(offline);
+          setLoading(false);
+        }
         setError((previous) => previous === "load_error" ? null : previous);
       }, fail);
     }).catch(fail);
     return () => {
       active = false;
+      clearTimeout(offline);
       unsubscribe?.();
     };
   }, [user?.uid, retry]);
@@ -212,7 +221,7 @@ export default function DeviceManager() {
         <Text style={[styles.intro, { color: colors.textColor2 }]}>{label("description")}</Text>
         {loading ? (
           <View style={styles.loadingContainer}>
-            <MorphingLoader size={48} />
+            <MorphingLoader size={36} color={colors.textColor2} />
             <Text style={[styles.metadata, { color: colors.textColor2 }]}>{label("loading")}</Text>
           </View>
         ) : (

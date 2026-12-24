@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, useRef, useCallback, useId } from "react";
+import React, { useState, useMemo, useEffect, useLayoutEffect, useRef, useCallback, useId } from "react";
 import { StyleSheet, Text, TouchableOpacity, View, Animated, Platform } from "react-native";
 import Svg, { Defs, G, Use, LinearGradient, Mask, Rect, Stop } from "react-native-svg";
 import { cancelAnimation, createAnimatedComponent, Easing, runOnJS, useAnimatedProps, useAnimatedReaction, useSharedValue, withDelay, withTiming } from "react-native-reanimated";
@@ -349,6 +349,7 @@ export const LessonCardPure = React.memo(({
 
   // A week card's pattern is centred in its frame and only grows, so a column narrowing beside a panel renders no card
   // again; its lines and footer follow its height. A day card's pattern is laid out for its exact width.
+  const cardRef = useRef(null);
   const pendingLayout = useRef(null);
   const measured = useRef(null);
   const applyCardLayout = useCallback(({ width, height }) => {
@@ -364,6 +365,13 @@ export const LessonCardPure = React.memo(({
       return previous.width === next.width && previous.height === next.height ? previous : next;
     });
   }, [compact, picture]);
+  useLayoutEffect(() => {
+    // Web onLayout fires after paint. Measure a week card before its first frame, so its text and footer do not jump.
+    // The grid sizes its rows in that same commit, which also turns their decorations on.
+    if (Platform.OS !== 'web' || !compact || resizeGate?.active) return;
+    const { offsetWidth: width, offsetHeight: height } = cardRef.current ?? {};
+    if (width > 0 && height > 0) applyCardLayout({ width, height });
+  }, [compact, decorationsReady, resizeGate, applyCardLayout]);
   useEffect(() => {
     // Unlocking or selecting a picture can change the sizing rule without a new layout event.
     if (picture && measured.current) applyCardLayout(measured.current);
@@ -414,6 +422,7 @@ export const LessonCardPure = React.memo(({
 
   return (
     <GradientBackground
+      ref={cardRef}
       component={onPress ? TouchableOpacity : View}
       accessibilityRole={onPress ? "button" : undefined}
       gradient={activeGrad}

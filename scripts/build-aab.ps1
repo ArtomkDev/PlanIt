@@ -63,6 +63,7 @@ try {
         throw "Invalid Android app version."
     }
     $versionCode = [int]$versionCode
+    $buildNumber = (& node scripts/build-info.cjs | ConvertFrom-Json).number
     $date = Get-Date -Format "yyyy-MM-dd_HH-mm-ss"
     $buildsDir = Join-Path $projectRoot "builds"
     $sourceKey = Join-Path $projectRoot "credentials\my-release-key.keystore"
@@ -178,6 +179,7 @@ try {
         apk = Join-Path $projectRoot "android\app\build\outputs\apk\release\app-release.apk"
     }
     $mappingSource = Join-Path $projectRoot "android\app\build\outputs\mapping\release\mapping.txt"
+    $sourceMapSource = Join-Path $projectRoot "android\app\build\generated\sourcemaps\react\release\index.android.bundle.map"
 
     foreach ($type in $artifactTypes) {
         if (!(Test-Path -LiteralPath $artifactSources[$type])) {
@@ -186,6 +188,9 @@ try {
     }
     if (!(Test-Path -LiteralPath $mappingSource)) {
         throw "Build failed: R8 mapping.txt was not generated at '$mappingSource'."
+    }
+    if (!(Test-Path -LiteralPath $sourceMapSource)) {
+        throw "Build failed: the JavaScript source map was not generated at '$sourceMapSource'."
     }
 
     $mappingHeader = (Get-Content -LiteralPath $mappingSource -TotalCount 20) -join "`n"
@@ -203,10 +208,12 @@ try {
 
         $aabDest = Join-Path $artifactDir "$artifactBaseName.$type"
         $mappingDest = Join-Path $artifactDir "$artifactBaseName-mapping.txt"
+        $sourceMapDest = Join-Path $artifactDir "$artifactBaseName-javascript.map"
         $releaseManifestDest = Join-Path $artifactDir "$artifactBaseName.release.json"
 
         Copy-Item -LiteralPath $artifactSources[$type] -Destination $aabDest -Force
         Copy-Item -LiteralPath $mappingSource -Destination $mappingDest -Force
+        Copy-Item -LiteralPath $sourceMapSource -Destination $sourceMapDest -Force
 
         $bundleArchive = [System.IO.Compression.ZipFile]::OpenRead($aabDest)
         try {
@@ -219,6 +226,7 @@ try {
         $releaseManifest = [ordered]@{
             appVersion = $version
             versionCode = $versionCode
+            buildNumber = $buildNumber
             artifactType = $type
             adsMode = $AdsMode
             builtAtUtc = (Get-Date).ToUniversalTime().ToString('o')
@@ -232,6 +240,10 @@ try {
                 file = Split-Path -Leaf $mappingDest
                 sha256 = Get-Sha256 -Path $mappingDest
             }
+            javascriptSourceMap = [ordered]@{
+                file = Split-Path -Leaf $sourceMapDest
+                sha256 = Get-Sha256 -Path $sourceMapDest
+            }
         }
         $releaseManifest | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $releaseManifestDest -Encoding UTF8
 
@@ -239,6 +251,7 @@ try {
         Write-Host "  Folder:   $artifactDir" -ForegroundColor Green
         Write-Host "  Bundle:   $(Split-Path -Leaf $aabDest)" -ForegroundColor Green
         Write-Host "  R8 map:   $(Split-Path -Leaf $mappingDest)" -ForegroundColor Green
+        Write-Host "  JS map:   $(Split-Path -Leaf $sourceMapDest)" -ForegroundColor Green
         Write-Host "  Manifest: $(Split-Path -Leaf $releaseManifestDest)" -ForegroundColor Green
 
         if ($type -eq "apk") {

@@ -26,6 +26,7 @@
       "autoIncrement": true,
       "ios": {
         "buildConfiguration": "Release",
+        "buildArtifactPaths": ["ios/main.jsbundle.map"],
         "env": {
           "USE_FRAMEWORKS": "static"
         }
@@ -75,6 +76,7 @@
       "ios": {
         "autoIncrement": true,
         "buildConfiguration": "Release",
+        "buildArtifactPaths": ["ios/main.jsbundle.map"],
         "env": {
           "USE_FRAMEWORKS": "static",
           "APPLE_TEAM_ID": "RSVLQSAJ7B",

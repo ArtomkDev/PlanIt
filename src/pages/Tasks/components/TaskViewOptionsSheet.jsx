@@ -206,7 +206,7 @@ export default function TaskViewOptionsSheet({
         <Faders size={23} color={themeColors.accentTextColor} weight="bold" />
       </View>
       <View style={styles.headerCopy}>
-        <Text accessibilityRole="header" style={[styles.title, { color: themeColors.textColor }]} numberOfLines={1}>
+        <Text accessibilityRole="header" style={[styles.title, { color: themeColors.textColor }]} numberOfLines={2}>
           {t("tasks.view.title", lang)}
         </Text>
         <Text style={[styles.subtitle, { color: themeColors.textColor2 }]} numberOfLines={1}>

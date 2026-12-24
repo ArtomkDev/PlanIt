@@ -121,7 +121,7 @@ async function mount(t, options = {}) {
     '../context/ScheduleProvider': { useScheduleTheme: () => ({ theme: state.global.theme }) },
     '../context/AppDialogContext': { useAppDialog: () => ({ confirm: async value => { confirmations.push(value); return options.confirm ? options.confirm(value) : true; } }) },
     '../../../services/shareService': service, '../services/shareService': service,
-    '../../../layouts/SettingsScreenLayout': 'Layout', '../../../components/ui/MorphingLoader': 'Loader',
+    '../../../layouts/SettingsScreenLayout': 'Layout', '../../../components/ui/BlymLoader': 'Loader',
     '../../../components/ui/AppButton': props => React.createElement('Button', props, React.createElement('Text', null, props.label)),
     '../../../components/ui/IconButton': 'Button',
     '../../../components/ui/TabSwitcher': 'Tabs', '../../../components/ui/SettingsKit/SettingsGroup': 'Group',
@@ -284,6 +284,19 @@ test('duplicate revoke presses open one confirmation and cancellation preserves 
   assert.equal(env.tree.root.findAllByType('Preview').length, 1);
 });
 
+test('deleting a link shows the loader once it is confirmed, not behind the question', async t => {
+  const confirmation = gate(), deleting = gate();
+  const env = await mount(t, { detail: true, confirm: () => confirmation.promise, delete: () => deleting.promise });
+  const row = () => env.rows().find(item => item.props.label === 'share.deactivate_btn').props;
+  let revoking;
+  await act(async () => { revoking = row().onPress(); });
+  assert.equal(row().loading, false);
+  await act(async () => confirmation.resolve(true));
+  assert.equal(row().loading, true);
+  await act(async () => { deleting.resolve(); await revoking; });
+  assert.equal(row().loading, false);
+});
+
 test('a revoke confirmed after switching accounts cannot delete the old account share', async t => {
   const confirmation = gate();
   const env = await mount(t, { detail: true, confirm: () => confirmation.promise,
@@ -408,7 +421,7 @@ test('concurrent and split mounts share one list fetch and deleting updates the 
     '../context/AppDialogContext': { useAppDialog: () => ({ confirm: async () => true }) },
     '../../../layouts/SettingsPresentationContext': { useSettingsPresentation: () => ({ embedded: true, split: true }) },
     '../../../services/shareService': service, '../services/shareService': service,
-    '../../../layouts/SettingsScreenLayout': 'Layout', '../../../components/ui/MorphingLoader': 'Loader',
+    '../../../layouts/SettingsScreenLayout': 'Layout', '../../../components/ui/BlymLoader': 'Loader',
     '../../../components/ui/AppButton': props => React.createElement('Button', props, React.createElement('Text', null, props.label)),
     '../../../components/ui/IconButton': 'Button',
     '../../../components/ui/TabSwitcher': 'Tabs', '../../../components/ui/SettingsKit/SettingsGroup': 'Group',
@@ -475,7 +488,7 @@ test('concurrent and split mounts share one list fetch and deleting updates the 
 
 function membersHarness(code, { confirmed = () => false } = {}) {
   const operations = [];
-  const env = { operations, deliver: null };
+  const env = { operations, deliver: null, saving: null };
   const Row = props => React.createElement('Row', props, props.rightContent);
   env.Row = Row;
   env.Members = load('src/components/schedule/LiveScheduleMembers.jsx', {
@@ -483,6 +496,7 @@ function membersHarness(code, { confirmed = () => false } = {}) {
     'phosphor-react-native': { Check: 'Check', Prohibit: 'Prohibit', UserMinus: 'UserMinus', X: 'X' },
     '../../context/AppDialogContext': { useAppDialog: () => ({ confirm: async () => confirmed() }) },
     '../ui/AppButton': 'Button', '../ui/IconButton': 'IconButton', '../ui/TabSwitcher': 'Tabs', '../ui/AppSwitch': 'Switch',
+    '../ui/MorphingLoader': 'Loader',
     '../ui/SettingsKit/SettingsGroup': 'Group', '../ui/SettingsKit/SettingsRow': Row, '../ui/AccountAvatar': 'Avatar',
     './ReportPhotoButton': 'ReportPhoto',
     '../../services/liveScheduleService': {
@@ -494,6 +508,7 @@ function membersHarness(code, { confirmed = () => false } = {}) {
       changeLiveSchedule: async (uid, operation) => {
         assert.equal(uid, 'owner');
         operations.push(operation);
+        await env.saving;
         return operation;
       },
     },
@@ -540,6 +555,27 @@ test('owners can review requests, change approval and remove, block or unblock a
   await press('Розблокувати');
   assert.deepEqual(operations.map(op => op.action), ['policy', 'decline', 'approve', 'remove', 'block', 'unblock']);
   assert.deepEqual(operations[4], { code, scheduleId: 'group', action: 'block', memberId: 'reader', revision: 'active' });
+});
+
+test('the follower list and each access switch show a loader while they wait', async t => {
+  const code = 'LIVE' + '7'.repeat(28);
+  const env = membersHarness(code), saving = gate();
+  env.saving = saving.promise;
+  let tree;
+  await act(async () => { tree = create(React.createElement(env.Members, {
+    uid: 'owner', scheduleId: 'group', code, requireSignIn: true, requireApproval: false, themeColors: {}, lang: 'uk',
+  })); });
+  t.after(async () => act(async () => tree.unmount()));
+  assert.equal(tree.root.findAllByType('Loader').length, 1);
+  await act(async () => env.deliver([]));
+  assert.equal(tree.root.findAllByType('Loader').length, 0);
+  const switches = () => tree.root.findAllByType(env.Row).slice(0, 2);
+  const loading = () => switches().map(row => row.props.loading);
+  assert.deepEqual(loading(), [false, false]);
+  await act(async () => { switches()[1].props.onPress(); });
+  assert.deepEqual(loading(), [false, true]);
+  await act(async () => { saving.resolve(); });
+  assert.deepEqual(loading(), [false, false]);
 });
 
 test('owners see people sorted into tabs and can approve every request at once', async t => {

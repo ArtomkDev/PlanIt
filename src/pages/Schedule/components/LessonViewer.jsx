@@ -29,6 +29,7 @@ import {
 import { useTimeFormat } from "../../../context/TimeFormatContext";
 import { useScheduleData } from "../../../context/ScheduleProvider";
 import { useOptionalDaySchedule } from "../../../context/DayScheduleProvider";
+import useAttachmentOpening from "../../../hooks/useAttachmentOpening";
 import useLessonDeletion from "../../../hooks/useLessonDeletion";
 import themes from "../../../config/themes";
 import { getSafeBottomPadding, getSheetUsableHeight, SHEET_HANDLE_HEIGHT } from "../../../config/layoutMetrics";
@@ -55,6 +56,7 @@ import { buildScheduleSlots, getLessonSlotNumber, calculateScheduleWeek, getSche
 import BottomSheet, { SheetScrollView } from "../../../components/ui/BottomSheet";
 import AppButton from "../../../components/ui/AppButton";
 import IconButton from "../../../components/ui/IconButton";
+import MorphingLoader from "../../../components/ui/MorphingLoader";
 import SidePanel from "../../../components/ui/SidePanel";
 import { useAttachmentImagePreview } from "../../../context/AttachmentImagePreviewContext";
 import { useAppDialog } from "../../../context/AppDialogContext";
@@ -113,6 +115,7 @@ function LessonViewerContent({
   const daySchedule = useOptionalDaySchedule();
   const insets = useSafeAreaInsets();
   const { openImagePreview } = useAttachmentImagePreview();
+  const { openingIds, trackOpening } = useAttachmentOpening();
   const dialog = useAppDialog();
   const deleteLesson = useLessonDeletion();
   const suppressedContactPressRef = useRef(null);
@@ -254,7 +257,7 @@ function LessonViewerContent({
         });
         return;
       }
-      await openAttachment(attachment, { download });
+      await trackOpening(attachment.id, () => openAttachment(attachment, { download }));
     } catch (error) {
       triggerHaptic("error");
       dialog.alert({ title: t('common.error', lang), message: t('attachments.errors.open_failed', lang) });
@@ -264,7 +267,7 @@ function LessonViewerContent({
   const handleAttachmentShare = async (attachment) => {
     try {
       triggerHaptic("open");
-      await shareAttachment(attachment);
+      await trackOpening(attachment.id, () => shareAttachment(attachment));
     } catch (error) {
       triggerHaptic("error");
       dialog.alert({ title: t('common.error', lang), message: formatAttachmentError(error, lang) });
@@ -292,6 +295,11 @@ function LessonViewerContent({
     onClose();
     onEdit({ ...lesson, subject: fullSubject, data: instanceData });
   };
+  const goToLesson = () => {
+    triggerHaptic("open");
+    onGoToLesson(lesson);
+  };
+
   const Container = isPanel ? SidePanel : BottomSheet;
   const ContentScroll = isPanel ? ScrollView : SheetScrollView;
   const containerProps = isPanel
@@ -309,7 +317,10 @@ function LessonViewerContent({
       onClose: handleClose,
       closeAccessibilityLabel: t('common.close', lang),
       closeShortcut: readOnly ? undefined : 'Esc',
-      footer: !readOnly && (
+      footer: readOnly ? !!onGoToLesson && (
+        <AppButton label={t('schedule.lesson_viewer.go_to_lesson', lang)} themeColors={themeColors} onPress={goToLesson}
+          style={styles.panelAction} />
+      ) : (
         <>
           {!!onEdit && (
             <AppButton label={t('common.edit', lang)} themeColors={themeColors} shortcut="E" onPress={editLesson}
@@ -548,20 +559,23 @@ function LessonViewerContent({
                 <Text style={[styles.sectionTitle, { color: themeColors.textColor2 }]}>
                   {t('attachments.title', lang)}
                 </Text>
-                {displayAttachments.map((attachment) => (
-                  <View
+                {displayAttachments.map((attachment) => {
+                  const opening = openingIds.includes(attachment.id);
+                  return <View
                     key={attachment.id}
                     style={[styles.rowCard, { backgroundColor: themeColors.backgroundColor2 }]}
                   >
                     <TouchableOpacity
                       accessibilityRole="button"
+                      accessibilityState={{ busy: opening }} aria-busy={opening}
                       accessibilityLabel={`${attachment.name || t('attachments.file', lang)} ${formatFileSize(attachment.size, lang)}`}
                       style={styles.attachmentRowMain}
                       onPress={() => handleAttachmentPress(attachment)}
                       activeOpacity={0.76}
                     >
                       <View style={[styles.rowIcon, { backgroundColor: themeColors.backgroundColor3 }]}>
-                        <Paperclip size={18} color={themeColors.accentTextColor} weight="bold" />
+                        {opening ? <MorphingLoader size={18} color={themeColors.accentTextColor} />
+                          : <Paperclip size={18} color={themeColors.accentTextColor} weight="bold" />}
                       </View>
                       <View style={{ flex: 1, minWidth: 0 }}>
                         <Text style={[styles.rowTitle, { color: themeColors.textColor }]} numberOfLines={1}>
@@ -591,8 +605,8 @@ function LessonViewerContent({
                       </TouchableOpacity>
                     )}
                     <ArrowUpRight size={20} color={themeColors.textColor2} weight="regular" />
-                  </View>
-                ))}
+                  </View>;
+                })}
               </View>
             )}
 
@@ -682,10 +696,7 @@ function LessonViewerContent({
             {!!onGoToLesson && (
               <TouchableOpacity
                   style={[styles.actionButton, styles.goToLessonButton, { backgroundColor: themeColors.accentColor }]}
-                  onPress={() => {
-                    triggerHaptic("open");
-                    onGoToLesson(lesson);
-                  }}
+                  onPress={goToLesson}
                   accessibilityRole="button"
                   accessibilityLabel={t('schedule.lesson_viewer.go_to_lesson', lang)}
               >

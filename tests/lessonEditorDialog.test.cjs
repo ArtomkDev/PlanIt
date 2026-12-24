@@ -59,6 +59,7 @@ function baseMocks(os = 'ios') {
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ bottom: 24 }) },
     '@react-native-community/datetimepicker': 'TimePicker',
     './MorphingLoader': 'Loader',
+    '../MorphingLoader': 'Loader',
     './AppGlass': { __esModule: true, default: props => React.createElement('AppGlass', props, props.children) },
     '../../utils/haptics': { triggerHaptic },
     '../../../utils/haptics': { triggerHaptic },

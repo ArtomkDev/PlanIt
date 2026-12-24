@@ -28,6 +28,7 @@ export const SETTINGS_PARENT_SECTIONS = Object.freeze({
   WeeklyPlanner: 'Premium',
   TaskAssistant: 'Premium',
   LegalDocument: 'AboutApp',
+  Diagnostics: 'AboutApp',
   SharedScheduleDetails: 'SharedSchedulesManager',
 });
 
@@ -46,6 +47,7 @@ const SETTINGS_ROUTE_TITLE_KEYS = Object.freeze({
   KeyboardShortcuts: 'settings.layer.keyboard',
   ResetDB: 'settings.menu.reset_db.title',
   DeviceManagement: 'settings.menu.devices.title',
+  Diagnostics: 'settings.diagnostics.title',
   Premium: 'premium.title',
   WeeklyPlanner: 'weekly_planner.title',
   TaskAssistant: 'task_assistant.title',

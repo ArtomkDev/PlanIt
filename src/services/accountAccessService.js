@@ -12,9 +12,8 @@ const subscriptionLinks = {
 
 export function subscriptionManagementUrl(account) {
   if (account?.subscriptionStore !== platformStore) return;
-  const link = subscriptionLinks[account?.subscriptionStore];
-  if (account?.subscriptionStore !== 'play_store' || !account.subscriptionProductId) return link;
-  return link + '?sku=' + encodeURIComponent(account.subscriptionProductId) + '&package=com.artomk.planit';
+  // Play's product-specific screen can dead-end when the active store account differs.
+  return subscriptionLinks[account?.subscriptionStore];
 }
 
 export const premiumSandboxEnabled = process.env.EXPO_PUBLIC_PREMIUM_SANDBOX === 'true'

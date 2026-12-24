@@ -35,6 +35,7 @@ import SignedOutHeader, { SIGNED_OUT_HEADER_HEIGHT } from '../components/ui/Sign
 import useReducedMotionPreference from '../hooks/useReducedMotionPreference';
 import useScrollEdgeBlur from '../hooks/useScrollEdgeBlur';
 import { t } from '../utils/i18n';
+import BlymLoader from '../components/ui/BlymLoader';
 import MorphingLoader from '../components/ui/MorphingLoader';
 import TermsCheckbox from '../components/privacy/TermsCheckbox';
 import PlanItWordmark from '../components/ui/PlanItWordmark';
@@ -340,44 +341,6 @@ const InputField = ({
   );
 };
 
-const AuthMorphingLoader = ({ compact }) => {
-  const reduceMotion = useReducedMotionPreference();
-  const targetScale = compact ? 0.58 : 1;
-  const scale = useRef(new Animated.Value(targetScale)).current;
-  const opacity = useRef(new Animated.Value(reduceMotion ? 1 : 0)).current;
-  const useNativeDriver = Platform.OS !== 'web';
-
-  useEffect(() => {
-    if (reduceMotion) {
-      scale.setValue(targetScale);
-      opacity.setValue(1);
-      return undefined;
-    }
-    const animation = Animated.parallel([
-      Animated.spring(scale, {
-        toValue: targetScale,
-        friction: 9,
-        tension: 72,
-        useNativeDriver,
-      }),
-      Animated.timing(opacity, {
-        toValue: 1,
-        duration: 180,
-        easing: Easing.out(Easing.quad),
-        useNativeDriver,
-      }),
-    ]);
-    animation.start();
-    return () => animation.stop();
-  }, [opacity, reduceMotion, scale, targetScale, useNativeDriver]);
-
-  return (
-    <Animated.View style={[styles.authLoaderMotion, { opacity, transform: [{ scale }] }]}>
-      <MorphingLoader size={70} />
-    </Animated.View>
-  );
-};
-
 const PendingImportNotice = ({ following, colors, lang, onBack, onSkip, disabled }) => (
   <View style={[styles.importNotice, { backgroundColor: colors.accentColorLight, borderColor: colors.accentColor + '33' }]}>
     <View style={[styles.importNoticeIcon, { backgroundColor: colors.accentColor }]}>
@@ -513,7 +476,8 @@ const AuthScreen = ({ onGuestLogin, onReturnToGuest, navigation, route }) => {
   const [pendingImport, setPendingImport] = useState(null);
   const [entryBusy, setEntryBusy] = useState(false);
   const entryBusyRef = useRef(false);
-  const [isLoading, setIsLoading] = useState(false);
+  const [pendingAction, setPendingAction] = useState(null);
+  const isLoading = pendingAction !== null;
   const [resendCooldown, setResendCooldown] = useState(0);
   const [passwordResetCooldown, setPasswordResetCooldown] = useState(0);
   
@@ -751,7 +715,7 @@ const AuthScreen = ({ onGuestLogin, onReturnToGuest, navigation, route }) => {
 
     configureAuthLayoutAnimation(reduceMotion);
     setFieldErrors({});
-    setIsLoading(true);
+    setPendingAction('submit');
     try {
       if (!await beforeAuth()) return;
       setManualLogin(true);
@@ -769,7 +733,7 @@ const AuthScreen = ({ onGuestLogin, onReturnToGuest, navigation, route }) => {
       setFormError(errorKey);
     } finally {
       configureAuthLayoutAnimation(reduceMotion);
-      setIsLoading(false);
+      setPendingAction(null);
     }
   };
 
@@ -780,7 +744,7 @@ const AuthScreen = ({ onGuestLogin, onReturnToGuest, navigation, route }) => {
 
     configureAuthLayoutAnimation(reduceMotion);
     setFieldErrors({});
-    setIsLoading(true);
+    setPendingAction('submit');
     try {
       if (!await beforeAuth()) return;
       const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
@@ -810,7 +774,7 @@ const AuthScreen = ({ onGuestLogin, onReturnToGuest, navigation, route }) => {
       setFormError(errorKey);
     } finally {
       configureAuthLayoutAnimation(reduceMotion);
-      setIsLoading(false);
+      setPendingAction(null);
     }
   };
 
@@ -828,7 +792,7 @@ const AuthScreen = ({ onGuestLogin, onReturnToGuest, navigation, route }) => {
       return;
     }
 
-    setIsLoading(true);
+    setPendingAction('reset');
     setFormError('');
     setSuccessMessage('');
     try {
@@ -848,7 +812,7 @@ const AuthScreen = ({ onGuestLogin, onReturnToGuest, navigation, route }) => {
       }
       setFormError(isRateLimited ? 'auth.errors.too_many_requests' : 'auth.errors.reset_failed');
     } finally {
-      setIsLoading(false);
+      setPendingAction(null);
     }
   };
 
@@ -860,7 +824,7 @@ const AuthScreen = ({ onGuestLogin, onReturnToGuest, navigation, route }) => {
 
   const handleCancelVerification = async () => {
     if (isLoading) return;
-    setIsLoading(true);
+    setPendingAction('cancel');
     triggerHaptic("warning");
     try {
       if (auth.currentUser) {
@@ -875,7 +839,7 @@ const AuthScreen = ({ onGuestLogin, onReturnToGuest, navigation, route }) => {
     } catch {
       setFormError('common.action_failed');
     } finally {
-      setIsLoading(false);
+      setPendingAction(null);
     }
   };
 
@@ -885,7 +849,7 @@ const AuthScreen = ({ onGuestLogin, onReturnToGuest, navigation, route }) => {
       return;
     }
     if (auth.currentUser) {
-      setIsLoading(true);
+      setPendingAction('resend');
       setFormError('');
       try {
         await requestEmailVerification({ user: auth.currentUser, lang });
@@ -900,7 +864,7 @@ const AuthScreen = ({ onGuestLogin, onReturnToGuest, navigation, route }) => {
           ? 'auth.errors.too_many_requests'
           : 'common.action_failed');
       } finally {
-        setIsLoading(false);
+        setPendingAction(null);
       }
     }
   };
@@ -931,7 +895,7 @@ const AuthScreen = ({ onGuestLogin, onReturnToGuest, navigation, route }) => {
     if (currentView === 'verify') {
       elements.push(
         <View key="loader" style={styles.verifyLoaderContainer}>
-          <AuthMorphingLoader compact={false} />
+          <BlymLoader />
         </View>
       );
       elements.push(
@@ -957,6 +921,7 @@ const AuthScreen = ({ onGuestLogin, onReturnToGuest, navigation, route }) => {
             size="lg"
             fullWidth
             disabled={isLoading || resendCooldown > 0}
+            loading={pendingAction === 'resend'}
             style={styles.resendButton}
             onPress={handleResendEmail}
           />
@@ -1065,16 +1030,17 @@ const AuthScreen = ({ onGuestLogin, onReturnToGuest, navigation, route }) => {
               style={styles.forgotPassword}
               accessibilityRole="button"
               accessibilityLabel={t('auth.signin.forgot_password', lang)}
-              accessibilityState={{ disabled: isLoading || passwordResetCooldown > 0 }} aria-disabled={isLoading || passwordResetCooldown > 0}
+              accessibilityState={{ disabled: isLoading || passwordResetCooldown > 0, busy: pendingAction === 'reset' }} aria-disabled={isLoading || passwordResetCooldown > 0} aria-busy={pendingAction === 'reset'}
               hitSlop={8}
               onPress={handleForgotPassword}
               disabled={isLoading || passwordResetCooldown > 0}
             >
-              <Text style={[styles.forgotPasswordText, { color: colors.accentTextColor, opacity: passwordResetCooldown > 0 ? 0.6 : 1 }]}>
-                {passwordResetCooldown > 0
-                  ? `${t('auth.signin.forgot_password', lang)} (${passwordResetCooldown})`
-                  : t('auth.signin.forgot_password', lang)}
-              </Text>
+              {pendingAction === 'reset' ? <MorphingLoader size={18} color={colors.accentTextColor} />
+                : <Text style={[styles.forgotPasswordText, { color: colors.accentTextColor, opacity: passwordResetCooldown > 0 ? 0.6 : 1 }]}>
+                  {passwordResetCooldown > 0
+                    ? `${t('auth.signin.forgot_password', lang)} (${passwordResetCooldown})`
+                    : t('auth.signin.forgot_password', lang)}
+                </Text>}
             </TouchableOpacity>
           )}
 
@@ -1104,7 +1070,8 @@ const AuthScreen = ({ onGuestLogin, onReturnToGuest, navigation, route }) => {
           themeColors={colors}
           size="lg"
           fullWidth
-          loading={isLoading}
+          disabled={isLoading}
+          loading={pendingAction === 'submit'}
           style={[styles.submitButton, submitDimmed && styles.dimmed]}
           onPress={currentView === 'signin' ? handleSignIn : handleSignUp}
         />
@@ -1138,7 +1105,7 @@ const AuthScreen = ({ onGuestLogin, onReturnToGuest, navigation, route }) => {
     return (
       <View style={[styles.loadingWrapper, { backgroundColor: colors.backgroundColor }]}>
         {statusBar}
-        <MorphingLoader size={70} />
+        <BlymLoader />
       </View>
     );
   }
@@ -1249,7 +1216,7 @@ const styles = StyleSheet.create({
   inputContainer: { flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderRadius: 14, paddingHorizontal: 14, height: 54 },
   inputIcon: { marginRight: 10 },
   // The container border already shows focus; drop the browser's inner outline.
-  input: { flex: 1, height: '100%', fontSize: 16, ...Platform.select({ web: { outlineStyle: 'none' } }) },
+  input: { flex: 1, minWidth: 0, height: '100%', fontSize: 16, ...Platform.select({ web: { outlineStyle: 'none' } }) },
   // Pulls the 44px button into the field padding so the eye sits as far from the right edge as the lock icon does from the left.
   eyeButton: { marginRight: -12 },
   fieldError: { fontSize: 13, lineHeight: 18, fontWeight: '500', marginTop: 6, marginHorizontal: 4 },
@@ -1259,7 +1226,6 @@ const styles = StyleSheet.create({
   footer: { flexDirection: 'row', justifyContent: 'center', marginTop: 24 },
   footerText: { fontSize: 14 },
   footerLink: { fontSize: 14, fontWeight: '600' },
-  authLoaderMotion: { width: 70, height: 70, alignItems: 'center', justifyContent: 'center' },
   verifyLoaderContainer: { minHeight: 86, alignItems: 'center', justifyContent: 'center', alignSelf: 'stretch', marginBottom: 24 },
   verifyTextContainer: { alignItems: 'center', width: '100%' },
   socialGroup: { marginTop: 14 },

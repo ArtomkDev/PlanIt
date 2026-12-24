@@ -9,6 +9,7 @@ import { GOOGLE_DEMO_APP_IDS, isProductionAppId, isIosAdMobPair } from './src/co
 import skAdNetworkIds from './src/config/skAdNetworkIds.cjs';
 import splash from './src/config/splash.cjs';
 import { APP_ICONS } from './src/config/appIcons.cjs';
+import { getBuildInfo } from './scripts/build-info.cjs';
 
 const versionCode = getAndroidVersionCode(pkg.version);
 
@@ -249,7 +250,8 @@ export default {
     extra: {
       eas: {
         projectId: "c405e09d-0c69-44bd-859a-d6123086964f"
-      }
+      },
+      build: getBuildInfo(),
     },
     owner: "artomk",
     // Native configuration changes must not share an OTA runtime with older

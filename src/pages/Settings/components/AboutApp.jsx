@@ -2,9 +2,9 @@ import React from 'react';
 import { View, Text, StyleSheet, Linking, Share, Platform } from 'react-native';
 import { 
   Certificate, Cookie, EnvelopeSimple, FileText, Globe, Heart, ShareNetwork,
-  ShieldCheck, Trash,
+  ShieldCheck, Star, Trash,
 } from 'phosphor-react-native';
-import Constants from 'expo-constants';
+import * as Device from 'expo-device';
 import { useNavigation } from '@react-navigation/native';
 
 import SettingsScreenLayout from '../../../layouts/SettingsScreenLayout';
@@ -15,11 +15,16 @@ import themes from '../../../config/themes';
 import { WEBSITE_URL } from '../../../config/website.cjs';
 import { createSupportEmailLink } from '../../../config/support';
 import { DONATION_OPTIONS } from '../../../config/donation';
+import { APP_STORE_REVIEW_URL, GOOGLE_PLAY_URL } from '../../../config/storeLinks.cjs';
 import { t } from '../../../utils/i18n';
+import { APP_NAME, APP_VERSION_LABEL, PLATFORM_NAME } from '../../../utils/appInfo';
 
 import SettingsGroup from '../../../components/ui/SettingsKit/SettingsGroup';
 import SettingsRow from '../../../components/ui/SettingsKit/SettingsRow';
 import PlanItWordmark from '../../../components/ui/PlanItWordmark';
+
+const STORE_REVIEW_URL = Platform.select({ android: GOOGLE_PLAY_URL, ios: APP_STORE_REVIEW_URL });
+const SUPPORT_EMAIL_BODY = `\n\n${[APP_NAME, APP_VERSION_LABEL, PLATFORM_NAME, Device.osVersion].filter(Boolean).join(' ')}`;
 
 export default function AboutApp() {
   const { embedded } = useSettingsPresentation();
@@ -29,16 +34,6 @@ export default function AboutApp() {
   const theme = global?.theme || ['light', 'blue'];
   const [mode, accent] = theme;
   const themeColors = themes.getColors(mode, accent);
-
-  const appVersion = Constants.expoConfig?.version;
-  const appName = Constants.expoConfig?.name || 'PlanIt';
-  
-  const platformName = Platform.select({
-    ios: 'iOS',
-    android: 'Android',
-    web: 'Web',
-    default: 'Unknown'
-  });
 
   const openLink = (url) => Linking.openURL(url).catch(() => {
     dialog.alert({ title: t('common.error', lang), message: t('settings.about_screen.link_open_failed', lang) });
@@ -58,7 +53,7 @@ export default function AboutApp() {
   const handleShare = async () => {
     try {
       await Share.share({
-        message: t('settings.about_screen.share_message', lang, { appName: appName, url: WEBSITE_URL }),
+        message: t('settings.about_screen.share_message', lang, { appName: APP_NAME, url: WEBSITE_URL }),
         url: WEBSITE_URL,
       });
     } catch (error) {
@@ -78,17 +73,22 @@ export default function AboutApp() {
         </View>
 
         <SettingsGroup themeColors={themeColors}>
-          {appVersion && (
+          {APP_VERSION_LABEL && (
             <SettingsRow
               label={t('settings.about_screen.version', lang)}
-              value={appVersion}
+              value={APP_VERSION_LABEL}
               themeColors={themeColors}
             />
           )}
           <SettingsRow 
             label={t('settings.about_screen.platform', lang)} 
-            value={platformName} 
+            value={PLATFORM_NAME}
             themeColors={themeColors} 
+          />
+          <SettingsRow
+            label={t('settings.diagnostics.title', lang)}
+            onPress={() => navigation.navigate('Diagnostics')}
+            themeColors={themeColors}
           />
         </SettingsGroup>
 
@@ -105,9 +105,17 @@ export default function AboutApp() {
           <SettingsRow 
             label={t('settings.about_screen.contact_support', lang)} 
             icon={EnvelopeSimple} 
-            onPress={() => openLink(createSupportEmailLink(`${appName} Support`))}
+            onPress={() => openLink(createSupportEmailLink(`${APP_NAME} Support`, SUPPORT_EMAIL_BODY))}
             themeColors={themeColors} 
           />
+          {STORE_REVIEW_URL && (
+            <SettingsRow
+              label={t('settings.about_screen.rate_app', lang)}
+              icon={Star}
+              onPress={() => openLink(STORE_REVIEW_URL)}
+              themeColors={themeColors}
+            />
+          )}
           {canShare && (
             <SettingsRow
               label={t('settings.about_screen.share_app', lang)}

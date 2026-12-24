@@ -624,13 +624,14 @@ test('the fragment reader shows the shared quota and never treats an age check a
       return { adult, age: { pending: false, setConfirmed: setAdult, guest: true } };
     } },
     'phosphor-react-native': {}, '../../ui/AppButton': 'Button', '../../privacy/AiAgeConfirmation': ageConfirmation,
-    './RecognitionCrop': 'Crop', './RecognitionQuota': 'Quota',
+    './RecognitionCrop': 'Crop', './RecognitionQuota': 'Quota', '../../ui/MorphingLoader': 'Loader',
     '../../../context/ScheduleProvider': { useScheduleData: () => ({ lang: 'en', guest: true }) },
     '../../../hooks/useAppTheme': () => ({ colors: {} }),
     '../../../utils/i18n': { t: key => key },
     '../../../services/scheduleRecognitionService': { releaseSource: async () => {} },
   }).default;
-  const recognize = t.mock.fn(async () => ({ draft: { lessons: [] }, requestId: randomUUID() }));
+  const reading = Promise.withResolvers();
+  const recognize = t.mock.fn(() => reading.promise);
   const render = exhausted => React.createElement(Fragment, {
     sources: [{ photo: true }], value: {}, cloud: { recognize, exhausted, canReuse: exhausted },
   });
@@ -648,7 +649,9 @@ test('the fragment reader shows the shared quota and never treats an age check a
   assert.equal(button('send_fragment').disabled, false);
   assert.ok(tree.root.findByProps({ children: 'recognition.fragment_consent' }));
   assert.equal(recognize.mock.callCount(), 0);
-  await act(async () => button('send_fragment').onPress());
+  await act(async () => { button('send_fragment').onPress(); });
+  assert.equal(button('send_fragment').loading, true);
+  await act(async () => reading.resolve({ draft: { lessons: [] }, requestId: randomUUID() }));
   assert.equal(recognize.mock.calls[0].arguments[1].consent, true);
   assert.equal(tree.root.findByType('Quota').props.compact, true);
 });

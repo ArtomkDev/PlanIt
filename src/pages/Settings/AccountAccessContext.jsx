@@ -21,6 +21,14 @@ function leaseUntil(expires, now, limit) {
   return Number.isSafeInteger(expires) && expires > now ? Math.min(limit, expires) : 0;
 }
 
+function verifiedLease(value, uid, sessionStart) {
+  const lease = typeof value === 'string' ? readLease(value) : value;
+  return lease?.uid === uid && lease.sessionStart === sessionStart
+    && Number.isSafeInteger(lease.verifiedAt) && lease.verifiedAt <= Date.now()
+    && Number.isSafeInteger(lease.until) && lease.until > lease.verifiedAt
+    && lease.until - lease.verifiedAt <= DAY && Number.isSafeInteger(lease.revision) ? lease : null;
+}
+
 // An age declaration is a device preference. Permission to send content is never persisted.
 function useAiAge(uid) {
   const [state, setState] = useState(null);
@@ -137,15 +145,11 @@ export function AccountAccessProvider({ children, uid, isOnline, change, session
           manualUntil = null;
           saveLease(0);
         }
-        const cached = lease ?? (sessionStart ? readLease(await AsyncStorage.getItem(key).catch(() => null)) : null);
+        const cached = verifiedLease(lease ?? (sessionStart ? await AsyncStorage.getItem(key).catch(() => null) : null), uid, sessionStart);
         if (controller !== request) return;
         const now = Date.now();
-        const valid = cached?.uid === uid && cached.sessionStart === sessionStart
-          && Number.isSafeInteger(cached.verifiedAt) && cached.verifiedAt <= now
-          && Number.isSafeInteger(cached.until) && cached.until > cached.verifiedAt
-          && cached.until - cached.verifiedAt <= DAY && Number.isSafeInteger(cached.revision);
-        setResult({ uid, sessionStart, failed: true, until: valid && cached.until > now ? cached.until : 0,
-          revision: valid ? cached.revision : undefined, offlineExpired: valid && cached.until <= now });
+        setResult({ uid, sessionStart, failed: true, until: cached?.until > now ? cached.until : 0,
+          revision: cached?.revision, offlineExpired: cached?.until <= now });
       } finally {
         clearTimeout(timer);
       }
@@ -171,6 +175,12 @@ export function AccountAccessProvider({ children, uid, isOnline, change, session
       },
     };
     load();
+    // A returning member opens Orbit screens in their own layout while the server confirms access.
+    if (sessionStart) AsyncStorage.getItem(key).then(value => {
+      const saved = verifiedLease(value, uid, sessionStart);
+      if (!controller || lease || !(saved?.until > Date.now())) return;
+      setResult(previous => previous ?? { uid, sessionStart, until: saved.until, revision: saved.revision, checking: true });
+    }).catch(() => {});
     const subscription = AppState.addEventListener('change', state => {
       foreground = state === 'active';
       if (foreground) {
@@ -196,9 +206,9 @@ export function AccountAccessProvider({ children, uid, isOnline, change, session
     if (!uid || change?.uid !== uid) return;
     const previous = lastChange.current;
     if (previous === change || !current) return;
-    // Compare the first snapshot to the initial response, then handle each signal once.
+    // A checkout refresh can already include the revision that Firestore delivers next.
     lastChange.current = change;
-    const revision = previous?.uid === uid ? previous.revision : current.revision ?? 0;
+    const revision = Math.max(previous?.uid === uid ? previous.revision : 0, current.revision ?? 0);
     if (revision < change.revision) requests.current?.invalidate();
     else if (previous?.uid === uid && previous.restrictedUntil !== change.restrictedUntil) retry();
   }, [uid, change, retry, current]);

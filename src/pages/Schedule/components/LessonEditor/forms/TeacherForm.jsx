@@ -69,6 +69,11 @@ export default function TeacherEditor({
   const nameInputRef = useRef(null);
   const initialForm = useRef(null);
 
+  // The sheet is still sliding in, and a browser that scrolls to the field would leave its header cut off.
+  useEffect(() => {
+    if (Platform.OS === "web") nameInputRef.current?.focus({ preventScroll: true });
+  }, []);
+
   useEffect(() => {
     if (!localTeacherData) return;
     const normalizedContacts = normalizeTeacherContacts(localTeacherData, createLocalContactId);
@@ -391,7 +396,6 @@ export default function TeacherEditor({
                 setName(next);
                 if (nameError && next.trim()) setNameError(false);
               }}
-              autoFocus={Platform.OS === "web"}
               textContentType="name"
               autoComplete="name"
             />

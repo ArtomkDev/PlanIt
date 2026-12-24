@@ -51,7 +51,7 @@ export default React.memo(function CardPattern({ pattern, ratio = 3, shade = 0, 
   const { line } = motifs[kind];
   const color = paint(ink, id + 'ink');
   const transform = `translate(${width / 2} 50) rotate(${rotation}) scale(${scale}) translate(${dx} ${dy})`;
-  return <Svg width="100%" height="100%" viewBox={`0 0 ${width} 100`} preserveAspectRatio="none" accessible={false}>
+  return <Svg width="100%" height="100%" viewBox={`0 0 ${width} 100`} preserveAspectRatio="none">
     <Defs>
       <FillGradient id={id + 'base'} fill={base} width={width} height={height} x={width / 2} y={50} />
       <FillGradient id={id + 'ink'} fill={ink} width={width} height={height} rotation={angle} scale={scale} x={-dx} y={-dy} />

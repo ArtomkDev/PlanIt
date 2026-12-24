@@ -54,6 +54,7 @@ export default function BackgroundPhotoEditor({ colors, lang, guard }) {
   const [photos, setPhotos] = useState({});
   const [live, setLive] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [choosing, setChoosing] = useState(false);
   const [error, setError] = useState(false);
   const [wide, setWide] = useState(false);
   const mounted = useRef(false);
@@ -93,12 +94,17 @@ export default function BackgroundPhotoEditor({ colors, lang, guard }) {
   };
 
   const choose = key => guard(() => run(async () => {
-    const uri = await pickStudyBackground();
-    if (!uri || !mounted.current) return;
-    await store(key, uri);
-    const background = Date.now();
-    setAppearance(previous => key === 'all' ? { ...previous, background }
-      : withScreen(previous, key, { ...screenStudyBackground(previous, key), source: 'own', background }));
+    setChoosing(true);
+    try {
+      const uri = await pickStudyBackground();
+      if (!uri || !mounted.current) return;
+      await store(key, uri);
+      const background = Date.now();
+      setAppearance(previous => key === 'all' ? { ...previous, background }
+        : withScreen(previous, key, { ...screenStudyBackground(previous, key), source: 'own', background }));
+    } finally {
+      if (mounted.current) setChoosing(false);
+    }
   }));
   const removeShared = () => guard(() => run(async () => {
     await store('all', null);
@@ -168,7 +174,7 @@ export default function BackgroundPhotoEditor({ colors, lang, guard }) {
       <View style={[styles.controls, wide && styles.controlsWide]}>
         {shared ? <SettingsGroup themeColors={colors}>
           <SettingsRow icon={ImageSquare} label={copy(photos.all ? 'photo_change' : 'photo')} themeColors={colors}
-            disabled={busy} accessibilityState={{ busy }} onPress={() => choose('all')} />
+            disabled={busy} loading={choosing} onPress={() => choose('all')} />
           {!!appearance?.background && <SettingsRow icon={Trash} label={copy('no_photo')} themeColors={colors}
             showCaret={false} disabled={busy} onPress={removeShared} />}
         </SettingsGroup> : <SettingsGroup themeColors={colors}>
@@ -177,8 +183,8 @@ export default function BackgroundPhotoEditor({ colors, lang, guard }) {
             rightContentPointerEvents="none" onPress={() => toggleSeparate(!own)}
             rightContent={<AppSwitch accessibilityLabel={separate} value={!!own} onValueChange={toggleSeparate}
               themeColors={colors} interactive={false} />} />
-          {own?.source === 'own' && <SettingsRow icon={ImageSquare} label={copy(photos[slot] ? 'photo_change' : 'photo')}
-            themeColors={colors} disabled={busy} accessibilityState={{ busy }} onPress={() => choose(slot)} />}
+          {(own?.source === 'own' || (own && choosing)) && <SettingsRow icon={ImageSquare} label={copy(photos[slot] ? 'photo_change' : 'photo')}
+            themeColors={colors} disabled={busy} loading={choosing} onPress={() => choose(slot)} />}
         </SettingsGroup>}
 
         {(!!own || adjustable) && <ChoicePanel colors={colors}>

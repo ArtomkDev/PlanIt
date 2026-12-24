@@ -1,6 +1,6 @@
 import React, { Children, useEffect, useRef, useState } from 'react';
 import { Animated, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
-import { useActiveScreen, useBannerAnimation } from '../../useBannerAnimation';
+import { useActiveScreen, useBannerClocks } from '../../useBannerAnimation';
 import { ArrowRight, LockSimple } from 'phosphor-react-native';
 import { OrbitWordmark } from '../../../../components/ui/BrandIcons';
 import PaginationDots from '../../../../components/ui/PaginationDots';
@@ -9,7 +9,9 @@ import { RADIUS, SPACE, TYPE } from '../../../../config/uiTokens';
 import { supportsAppIcons } from '../../../../services/appIconService';
 import { taskAssistantEnabled } from '../../../../services/taskAssistantService';
 import { t } from '../../../../utils/i18n';
-import { AssistantArt, CloudArt, FocusArt, OrbitFlight, OrbitSky, orbitSkyTop, ReportArt, ScanArt, WeeklyPlanArt } from './OrbitIllustrations';
+import { OrbitArt } from './OrbitArt';
+import OrbitFlight, { FLIGHT_CLOCKS } from './OrbitFlight';
+import { OrbitSky, orbitSkyTop } from './OrbitIllustrations';
 import { glassPack, IconPreview, OrbitPreview, PalettePreview, PictureOptions, PicturePreview, swatches, usePreviewCycle } from './OrbitPreviews';
 
 export const orbitColors = {
@@ -25,7 +27,7 @@ export function OrbitLogo({ wide, lang }) {
 }
 
 export function OrbitHero({ wide, lang, headerHeight, children, scrollRef, reduceMotion }) {
-  const { progress, bottom } = useBannerAnimation(scrollRef, reduceMotion, 9600);
+  const { clocks, bottom } = useBannerClocks(scrollRef, reduceMotion, FLIGHT_CLOCKS);
   const { height } = useWindowDimensions();
   const sky = <View style={StyleSheet.absoluteFill} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
     <OrbitSky wide={wide} />
@@ -34,7 +36,7 @@ export function OrbitHero({ wide, lang, headerHeight, children, scrollRef, reduc
   const flight = <View key="flight" style={wide ? styles.panorama : styles.sky} pointerEvents="none"
     onLayout={({ nativeEvent: { layout } }) => { bottom.value = layout.y + layout.height; }}
     accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-    <OrbitFlight wide={wide} progress={progress} />
+    <OrbitFlight wide={wide} clock={clocks.flight} />
   </View>;
   if (wide) return <View style={styles.banner}>
     {sky}
@@ -196,30 +198,30 @@ export function OrbitBenefits({ navigation, lang, colors, width, isPremium, redu
       <BenefitCard colors={colors} label={t('weekly_planner.title', lang)}
         desc={copy(isPremium ? 'plan_active' : 'plan_free')} action={copy('open_plan')}
         onPress={() => navigation.navigate('WeeklyPlanner')}>
-        <OrbitPreview gradient={['#FF97AA', '#FFDBA1']}><WeeklyPlanArt /></OrbitPreview>
+        <OrbitPreview gradient={['#FF97AA', '#FFDBA1']}><OrbitArt name="plan" /></OrbitPreview>
       </BenefitCard>
       <BenefitCard colors={colors} label={t('study.focus', lang)} desc={copy('focus_hint')}
         action={copy('open_focus')} onPress={studyAction('focus')}>
-        <OrbitPreview gradient={['#5FC8CA', '#C1F5BA']}><FocusArt /></OrbitPreview>
+        <OrbitPreview gradient={['#5FC8CA', '#C1F5BA']}><OrbitArt name="focus" /></OrbitPreview>
       </BenefitCard>
       <BenefitCard colors={colors} label={t('study.report', lang)} desc={copy('report_hint')}
         action={copy('open_report')} onPress={studyAction('report')}>
-        <OrbitPreview gradient={['#8984EF', '#E4BAFA']}><ReportArt /></OrbitPreview>
+        <OrbitPreview gradient={['#8984EF', '#E4BAFA']}><OrbitArt name="report" /></OrbitPreview>
       </BenefitCard>
     </BenefitSection>
     <BenefitSection {...section} title={copy(taskAssistantEnabled || cloudRecognitionEnabled ? 'files_ai_section' : 'files_section')}>
       <BenefitCard colors={colors} label={copy('storage')} desc={copy('storage_limit')}
         action={copy('open_files')} onPress={() => navigation.navigate('FileLibrary')}>
-        <OrbitPreview gradient={['#70ACFF', '#ACEDFF']}><CloudArt /></OrbitPreview>
+        <OrbitPreview gradient={['#70ACFF', '#ACEDFF']}><OrbitArt name="cloud" /></OrbitPreview>
       </BenefitCard>
       {taskAssistantEnabled && <BenefitCard colors={colors} label={copy('assistant_title')}
         desc={copy('assistant_hint')} action={copy('open_assistant')}
         onPress={() => navigation.getParent().navigate('AssistantTab')}>
-        <OrbitPreview gradient={['#AA8AF9', '#FABEEA']}><AssistantArt /></OrbitPreview>
+        <OrbitPreview gradient={['#AA8AF9', '#FABEEA']}><OrbitArt name="assistant" /></OrbitPreview>
       </BenefitCard>}
       {cloudRecognitionEnabled && <BenefitCard colors={colors} label={copy('scan_title')}
         desc={copy('scan_hint')} action={copy('open_scan')} onPress={() => setScanning(true)}>
-        <OrbitPreview gradient={['#40BEB6', '#B7EFEC']}><ScanArt /></OrbitPreview>
+        <OrbitPreview gradient={['#40BEB6', '#B7EFEC']}><OrbitArt name="scan" /></OrbitPreview>
       </BenefitCard>}
     </BenefitSection>
     <StyleBenefits {...section} navigation={navigation} lang={lang} isPremium={isPremium} scanning={scanning} />

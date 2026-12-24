@@ -70,7 +70,12 @@ test('device screen groups sessions and preserves the current device; subscripti
     react: React,
     'react-native': { View: 'View', Text: 'Text', Pressable: 'Button', Platform: { OS: 'web' }, ActivityIndicator: 'Spinner', StyleSheet: { create: (s) => s, hairlineWidth: 1 } },
     'phosphor-react-native': { Monitor: 'Monitor', DeviceMobile: 'DeviceMobile', SignOut: 'SignOut', X: 'X' },
-    'firebase/firestore': { collection() {}, onSnapshot(_, next, error) { receive = next; fail = error; return () => {}; } },
+    'firebase/firestore': { collection() {}, onSnapshot(_, options, next, error) {
+      assert.equal(options.includeMetadataChanges, true, 'a list equal to the cached one still reports that the server confirmed it');
+      receive = (snapshot, fromCache = false) => next({ ...snapshot, metadata: { fromCache } });
+      fail = error;
+      return () => {};
+    } },
     '../../../../utils/deviceService': {
       getDeviceId: async () => 'current',
       removeDevice: async (...args) => removed.push(args),
@@ -105,6 +110,11 @@ test('device screen groups sessions and preserves the current device; subscripti
   let tree;
   try {
     await act(async () => { tree = create(React.createElement(loaded.exports.default)); });
+    await act(async () => receive({ docs: [
+      { id: 'current', data: () => ({ platform: 'iOS', lastIpAddress: '192.0.2.1' }) },
+    ] }, true));
+    assert.equal(tree.root.findAllByType('Loader').length, 1, 'the cached device alone does not end loading');
+    assert.equal(tree.root.findAllByType('Button').length, 0);
     await act(async () => receive({ docs: [
       { id: 'current', data: () => ({ platform: 'iOS', lastIpAddress: '192.0.2.1' }) },
       { id: 'pc', data: () => ({ platform: 'Web', name: 'Windows Chrome/120', lastSeenAt: Date.now() }) },

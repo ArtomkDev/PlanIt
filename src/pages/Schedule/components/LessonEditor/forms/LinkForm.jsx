@@ -45,7 +45,13 @@ export default function LinkEditor({
   const [color, setColor] = useState(getContactTypeColor("website"));
   const [appearanceEdited, setAppearanceEdited] = useState(false);
   const [errorKey, setErrorKey] = useState("");
+  const nameInputRef = useRef(null);
   const initialForm = useRef(null);
+
+  // The sheet is still sliding in, and a browser that scrolls to the field would leave its header cut off.
+  useEffect(() => {
+    if (Platform.OS === "web") nameInputRef.current?.focus({ preventScroll: true });
+  }, []);
 
   useEffect(() => {
     if (!localLinkData) return;
@@ -121,13 +127,13 @@ export default function LinkEditor({
           <View dataSet={{ planitField: "true" }} style={[styles.inputContainer, { backgroundColor: themeColors.backgroundColor2 }]}>
             <TextT size={20} color={themeColors.textColor2} weight="bold" style={styles.inputIcon} />
             <TextInput
+              ref={nameInputRef}
               style={[styles.input, { color: themeColors.textColor }]}
               accessibilityLabel={t("schedule.lesson_editor.link_name_label", lang)}
               placeholder={t("schedule.lesson_editor.link_name_placeholder", lang)}
               placeholderTextColor={themeColors.textColor2}
               value={name}
               onChangeText={setName}
-              autoFocus={Platform.OS === "web"}
             />
           </View>
         </View>

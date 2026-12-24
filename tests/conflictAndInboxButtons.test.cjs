@@ -276,7 +276,7 @@ test('the compact inbox takes the shared title role and 16px side spacing, the d
   assert.deepEqual([content.paddingLeft, content.paddingRight], [tokens.SPACE.lg, tokens.SPACE.lg], 'the title lines up with the cards');
 
   const drawer = await mountInbox(t, { compact: false });
-  assert.equal(flat(drawer.title().props.style).fontSize, 28);
+  assert.equal(flat(drawer.title().props.style).fontSize, 20);
   assert.equal(flat(drawer.topBar().props.style).paddingLeft, 10 + 24 + 4);
 });
 

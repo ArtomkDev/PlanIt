@@ -27,6 +27,6 @@ export default function Administration() {
     {allowed ? <OwnerPanel key={user.uid} uid={user.uid} ownId={account.publicId} stage={account.administration}
       lang={lang} themeColors={colors} /> : failed
       ? <AppButton label={t('common.retry', lang)} themeColors={colors} onPress={retry} />
-      : <MorphingLoader size={32} />}
+      : <MorphingLoader size={32} color={colors.textColor2} />}
   </SettingsScreenLayout>;
 }

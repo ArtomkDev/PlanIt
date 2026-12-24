@@ -14,7 +14,7 @@ import SettingsGroup from '../../../components/ui/SettingsKit/SettingsGroup';
 import SettingsRow from '../../../components/ui/SettingsKit/SettingsRow';
 import SharedSchedulePreview from '../../../components/schedule/SharedSchedulePreview';
 import AppButton from '../../../components/ui/AppButton';
-import MorphingLoader from '../../../components/ui/MorphingLoader';
+import BlymLoader from '../../../components/ui/BlymLoader';
 import themes from '../../../config/themes';
 import { getLocale, t } from '../../../utils/i18n';
 
@@ -73,7 +73,7 @@ export default function SharedScheduleDetails({ navigation, route }) {
         : current && result.error ? <View style={styles.state}>
           <Text accessibilityRole="alert" style={[styles.message, { color: colors.textColor }]}>{t(result.error, lang)}</Text>
           <AppButton variant="ghost" themeColors={colors} label={t('common.retry', lang)} onPress={() => setAttempt(value => value + 1)} />
-        </View> : !item ? <View accessibilityRole="progressbar" accessibilityLabel={t('schedule.loading', lang)} style={styles.state}><MorphingLoader size={58} /></View> : <>
+        </View> : !item ? <View accessibilityRole="progressbar" accessibilityLabel={t('schedule.loading', lang)} style={styles.state}><BlymLoader /></View> : <>
           <View style={styles.heading}>
             <Text accessibilityRole="header" style={[styles.name, { color: colors.textColor }]}>{item.scheduleName || t('share.open_title', lang)}</Text>
             <View style={[styles.badge, { backgroundColor: active ? colors.accentColor + '18' : colors.backgroundColor3 }]}>
@@ -117,7 +117,7 @@ export default function SharedScheduleDetails({ navigation, route }) {
             : <SharedSchedulePreview key={item.id} schedule={item.scheduleData} lang={lang} themeColors={colors} />}
           <SettingsGroup themeColors={colors}>
             <SettingsRow label={t(active ? 'share.deactivate_btn' : 'share.manager_remove', lang)} desc={t(item.live ? 'share.stop_hint' : active ? 'share.deactivate_desc' : 'share.manager_remove_desc', lang)}
-              danger icon={Trash} themeColors={colors} disabled={actionsDisabled} accessibilityState={{ busy: actions.pending?.action === 'delete' }} aria-busy={actions.pending?.action === 'delete'}
+              danger icon={Trash} themeColors={colors} disabled={actionsDisabled} loading={actions.pending?.action === 'delete'}
               onPress={() => actions.remove(item)} showCaret={false} />
           </SettingsGroup>
         </>}

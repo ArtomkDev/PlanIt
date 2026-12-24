@@ -949,7 +949,7 @@ export default function TaskAssistant({ lang, themeColors, isPremium, onShowPrem
 }
 
 const styles = StyleSheet.create({
-  content: { paddingHorizontal: SPACE.lg },
+  content: { paddingHorizontal: SPACE.lg, gap: SPACE.md },
   stack: { gap: SPACE.md },
   languages: { gap: SPACE.sm, padding: SPACE.md },
   search: { ...TYPE.body, minHeight: 44 },

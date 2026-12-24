@@ -19,7 +19,7 @@ import { useScheduleActions, useScheduleData } from '../../context/ScheduleProvi
 import useAppTheme from '../../hooks/useAppTheme';
 import useScrollEdgeBlur from '../../hooks/useScrollEdgeBlur';
 import AppButton from '../../components/ui/AppButton';
-import MorphingLoader from '../../components/ui/MorphingLoader';
+import BlymLoader from '../../components/ui/BlymLoader';
 import { sanitizeImportedSchedule } from '../../utils/scheduleValidation';
 import { getLocale, t } from '../../utils/i18n';
 import { getLegalDocumentBrowserUrl } from '../../utils/legalDocumentLinks';
@@ -48,7 +48,7 @@ export default function SharedScheduleScreen({ route, navigation, fallbackRoute,
   const [result, setResult] = useState(null);
   const [errorKey, setErrorKey] = useState(null);
   const [attempt, setAttempt] = useState(0);
-  const [saving, setSaving] = useState(false);
+  const [saving, setSaving] = useState(null);
   const [footerHeight, setFooterHeight] = useState(0);
   const [saved, setSaved] = useState(false);
   const [saveError, setSaveError] = useState(false);
@@ -71,7 +71,7 @@ export default function SharedScheduleScreen({ route, navigation, fallbackRoute,
     scopeRef.current = scope;
     resumeAttemptRef.current = null;
     busyRef.current = false;
-    setSaving(false);
+    setSaving(null);
     setSaved(false);
     setFollowing(false);
     setTaskChoice(null);
@@ -144,7 +144,7 @@ export default function SharedScheduleScreen({ route, navigation, fallbackRoute,
   const saveCopy = async (follow = false, tasks = includeTasks, comment) => {
     if (!shared || busyRef.current || saved || scopeRef.current !== scope || ((user || guest) && isLoading)) return;
     busyRef.current = true;
-    setSaving(true);
+    setSaving(follow ? 'follow' : 'copy');
     setSaveError(false);
     const savingScope = scope;
     try {
@@ -204,7 +204,7 @@ export default function SharedScheduleScreen({ route, navigation, fallbackRoute,
     } finally {
       if (scopeRef.current === savingScope) {
         busyRef.current = false;
-        setSaving(false);
+        setSaving(null);
       }
     }
   };
@@ -230,7 +230,7 @@ export default function SharedScheduleScreen({ route, navigation, fallbackRoute,
   const continueAccess = async (mode, accepted) => {
     if (((shared?.live || shared?.requireSignIn) && mode === 'guest') || user || guest || busyRef.current || scopeRef.current !== scope || (needsAcceptance && !accepted)) return;
     busyRef.current = true;
-    setSaving(true);
+    setSaving('access');
     setSaveError(false);
     const continuingScope = scope;
     try {
@@ -249,7 +249,7 @@ export default function SharedScheduleScreen({ route, navigation, fallbackRoute,
         navigation.navigate('Auth', { share: intent.code });
       }
     } catch { setSaveError('common.action_failed'); }
-    finally { if (scopeRef.current === continuingScope) { busyRef.current = false; setSaving(false); } }
+    finally { if (scopeRef.current === continuingScope) { busyRef.current = false; setSaving(null); } }
   };
 
   const closeAccess = async () => {
@@ -288,9 +288,9 @@ export default function SharedScheduleScreen({ route, navigation, fallbackRoute,
   };
 
   const LiveScheduleOptions = shared?.live || (shared?.requireSignIn && !shared.scheduleData) ? require('../../components/schedule/LiveScheduleOptions').default : null;
-  const saveLabel = t(saved ? 'share.copy_saved' : saving ? 'share.preparing' : 'share.save_copy', lang);
-  const saveButton = shared && (!shared.scheduleData || shared.access === 'signin') ? null : <AppButton variant={shared?.live ? 'secondary' : 'primary'} size="md" themeColors={colors} icon={DownloadSimple} label={saveLabel} accessibilityLabel={saveLabel}
-    disabled={saving || saved || !shared || (!!(user || guest) && isLoading)} onPress={() => saveCopy()} />;
+  const saveLabel = t(saved ? 'share.copy_saved' : 'share.save_copy', lang);
+  const saveButton = shared && (!shared.scheduleData || shared.access === 'signin') ? null : <AppButton variant={shared?.live ? 'secondary' : 'primary'} size="md" themeColors={colors} icon={DownloadSimple} label={saveLabel} accessibilityLabel={saveLabel} fullWidth={!desktop}
+    disabled={!!saving || saved || !shared || (!!(user || guest) && isLoading)} loading={saving === 'copy'} onPress={() => saveCopy()} />;
   const DetailCaret = detailsVisible ? CaretUp : CaretDown;
   const isDark = colorScheme === 'dark';
   const androidIntentUrl = useMemo(() => {
@@ -305,7 +305,7 @@ export default function SharedScheduleScreen({ route, navigation, fallbackRoute,
   const header = (
     <SignedOutHeader style={[pageWidth && { maxWidth: pageWidth }, SOFT_EDGES && { marginTop: insets.top }]} actions={desktop && saveButton}>
       <TouchableOpacity accessibilityRole="button" accessibilityLabel={t('share.back_to_planit', lang)}
-        disabled={saving} onPress={closePreview} style={styles.backButton}>
+        disabled={!!saving} onPress={closePreview} style={styles.backButton}>
         {Platform.OS !== 'web' && <ArrowLeft size={20} color={colors.textColor2} />}
         <PlanItWordmark fontSize={24} color={colors.textColor} isDark={isDark} />
       </TouchableOpacity>
@@ -342,13 +342,13 @@ export default function SharedScheduleScreen({ route, navigation, fallbackRoute,
       {errorKey ? <View style={styles.state}>
         <Text accessibilityRole="alert" style={[styles.meta, { color: colors.dangerColor }]}>{t(errorKey, lang)}</Text>
         <AppButton variant="secondary" size="md" themeColors={colors} label={t('common.retry', lang)} accessibilityLabel={t('common.retry', lang)}
-          onPress={() => setAttempt(value => value + 1)} />
+          style={styles.retry} onPress={() => setAttempt(value => value + 1)} />
       </View> : !shared ? <View accessibilityRole="progressbar" accessibilityLabel={t('schedule.loading', lang)} style={styles.state}>
-        <MorphingLoader size={58} />
+        <BlymLoader />
       </View> : <>
         {LiveScheduleOptions && <LiveScheduleOptions key={`${scope}:${shared.access}`} share={shared} includeTasks={includeTasks}
           onSignIn={() => saveCopy(true)} onRefresh={() => setAttempt(value => value + 1)}
-          onChange={setTaskChoice} disabled={saving || saved || (!!(user || guest) && isLoading)}
+          onChange={setTaskChoice} disabled={!!saving || saved || (!!(user || guest) && isLoading)} loading={saving === 'follow'}
           onFollow={comment => saveCopy(true, includeTasks, comment)} themeColors={colors} lang={lang} />}
         {!!shared.scheduleData && <><View style={styles.previewActions}>
           <TouchableOpacity accessibilityRole="button" accessibilityState={{ expanded: detailsVisible }} aria-expanded={detailsVisible}
@@ -410,7 +410,7 @@ export default function SharedScheduleScreen({ route, navigation, fallbackRoute,
       <View style={[styles.footer, { paddingBottom: insets.bottom + 12, backgroundColor: colors.backgroundColor, borderColor: colors.borderColor }]}>{saveButton}</View>
     ))}
     <SharedScheduleAccessSheet following={following} restrictedCopy={shared?.requireSignIn && !shared.live} visible={accessVisible && !user && !guest} onClose={closeAccess} onContinue={continueAccess}
-      needsAcceptance={needsAcceptance} busy={saving} errorText={saveError ? t(saveError, lang) : null}
+      needsAcceptance={needsAcceptance} busy={!!saving} errorText={saveError ? t(saveError, lang) : null}
       colors={colors} lang={lang} onOpenDocument={openLegalDocument} />
   </View>;
 }
@@ -432,7 +432,9 @@ const styles = StyleSheet.create({
   info: { gap: 8, padding: 16, borderWidth: 1, borderRadius: 16 },
   appBanner: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 12, padding: 16, borderWidth: 1, borderRadius: 16 },
   appBannerText: { flexGrow: 1, flexBasis: 200, gap: 4 },
-  state: { alignItems: 'center', paddingVertical: 40, gap: 20 },
+  // As tall as the loader, so the links below stay in place when an error replaces it.
+  state: { minHeight: 184, alignItems: 'center', justifyContent: 'center', paddingVertical: 40, gap: 20 },
+  retry: { alignSelf: 'center' },
   legalLinks: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 20, borderTopWidth: StyleSheet.hairlineWidth, marginTop: 12 },
   legalLink: { minHeight: 44, justifyContent: 'center', paddingVertical: 10 },
   reportEmailLink: { alignSelf: 'flex-start' },

@@ -32,6 +32,7 @@ workflows:
         name: Generate and install iOS project
         script: |
           : "${APPLE_TEAM_ID:?Set APPLE_TEAM_ID in the workflow environment}"
+          node scripts/build-info.cjs --fetch-history
           npm ci --include=dev --legacy-peer-deps
           npm run legal:sync
           npx --no-install expo prebuild --platform ios --no-install
@@ -133,3 +134,4 @@ workflows:
           test "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.developer.devicecheck.appattest-environment' "$check_dir/entitlements.plist")" = production
     artifacts:
       - build/ios/ipa/*.ipa
+      - ios/main.jsbundle.map

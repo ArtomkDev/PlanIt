@@ -138,7 +138,7 @@ test('loading navigation defers secondary screens and every lazy route resolves 
       assert.ok(babel.parseSync(fs.readFileSync(target, 'utf8'), options).program.body.some(node => node.type === 'ExportDefaultDeclaration'), target);
     },
   });
-  assert.equal(routes.length, 28);
+  assert.equal(routes.length, 29);
   assert.ok(routes.includes('../pages/Assistant/Assistant'));
 });
 

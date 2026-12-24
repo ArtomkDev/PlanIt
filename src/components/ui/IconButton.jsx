@@ -73,7 +73,7 @@ const IconButton = React.forwardRef(function IconButton({
       {hasGlass && <ButtonGlassBackground borderRadius={size / 2} themeColors={themeColors}
         solidColor={colors.background} interactive={!disabled && !loading} />}
       {loading
-        ? <View pointerEvents="none"><MorphingLoader size={LOADER_SIZE} /></View>
+        ? <View pointerEvents="none"><MorphingLoader size={LOADER_SIZE} color={iconColor || colors.icon} /></View>
         : hasGlass ? <View pointerEvents="none" style={getInteractionStyle({ disabled })}>{icon}</View> : icon}
       {!loading && children}
       {hoverTip.tip}

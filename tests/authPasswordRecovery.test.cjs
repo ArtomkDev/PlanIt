@@ -21,7 +21,7 @@ babel.traverse(ast, {
 });
 
 const createRecoveryHandler = (request) => {
-  const state = { error: 'previous error', success: 'previous success', loading: false, cooldown: 0 };
+  const state = { error: 'previous error', success: 'previous success', loading: null, cooldown: 0 };
   const handler = vm.runInNewContext('(' + handlerSource + ')', {
     email: ' person@example.com ',
     lang: 'uk',
@@ -30,7 +30,7 @@ const createRecoveryHandler = (request) => {
     validateEmail: () => true,
     triggerHaptic: () => {},
     t: (key) => key,
-    setIsLoading: (value) => { state.loading = value; },
+    setPendingAction: (value) => { state.loading = value; },
     setFormError: (value) => { state.error = value; },
     setSuccessMessage: (value) => { state.success = value; },
     setPasswordResetCooldown: (value) => { state.cooldown = value; },
@@ -43,14 +43,14 @@ test('a successful password recovery retry clears the previous error before requ
   const { state, handler } = createRecoveryHandler(async (current, options) => {
     assert.equal(current.error, '');
     assert.equal(current.success, '');
-    assert.equal(current.loading, true);
+    assert.equal(current.loading, 'reset');
     assert.equal(options.email, 'person@example.com');
   });
   await handler();
   assert.equal(state.error, '');
   assert.equal(state.success, 'auth.forgot_password.success_msg');
   assert.equal(state.cooldown, 60);
-  assert.equal(state.loading, false);
+  assert.equal(state.loading, null);
 });
 
 test('a failed password recovery retry cannot retain a previous success message', async () => {
@@ -60,5 +60,5 @@ test('a failed password recovery retry cannot retain a previous success message'
   await handler();
   assert.equal(state.error, 'auth.errors.reset_failed');
   assert.equal(state.success, '');
-  assert.equal(state.loading, false);
+  assert.equal(state.loading, null);
 });

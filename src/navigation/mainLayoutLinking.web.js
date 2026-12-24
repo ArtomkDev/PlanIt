@@ -34,6 +34,7 @@ export default {
             KeyboardShortcuts: 'keyboard',
             ResetDB: 'reset',
             AboutApp: 'about',
+            Diagnostics: 'about/diagnostics',
             LegalDocument: 'legal/:documentType',
             DeviceManagement: 'devices',
             NotificationsScreen: 'notifications',

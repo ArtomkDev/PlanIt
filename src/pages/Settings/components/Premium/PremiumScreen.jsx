@@ -8,7 +8,7 @@ import MorphingLoader from '../../../../components/ui/MorphingLoader';
 import SettingsGroup from '../../../../components/ui/SettingsKit/SettingsGroup';
 import SettingsRow from '../../../../components/ui/SettingsKit/SettingsRow';
 import { getSettingsHeaderHeight } from '../../../../config/layoutMetrics';
-import { RADIUS, SPACE, TYPE } from '../../../../config/uiTokens';
+import { CONTROL_HEIGHT, RADIUS, SPACE, TYPE } from '../../../../config/uiTokens';
 import { useScheduleData } from '../../../../context/ScheduleProvider';
 import useAppTheme from '../../../../hooks/useAppTheme';
 import useGuestSignIn from '../../../../hooks/useGuestSignIn';
@@ -94,7 +94,7 @@ function AppleTestPurchase({ uid, copy, hint, lang, palette }) {
   const canRetry = ['failed', 'unavailable', 'pending', 'no_offer', 'price_error'].includes(status);
   return <>
     <Text style={hint}>{copy('apple_test_hint')}</Text>
-    {status === 'loading' && <MorphingLoader size={26} />}
+    {status === 'loading' && <MorphingLoader size={26} color={palette.textColor2} />}
     {['ready', 'cancelled', 'processing'].includes(status) && <AppButton themeColors={palette} fullWidth
       label={copy('apple_test_buy', { price })} loading={status === 'processing'} disabled={status === 'processing'}
       onPress={purchase} />}
@@ -298,8 +298,7 @@ function Membership({ uid, colors, lang, onPrice, width, headerHeight, legal, sc
   const hint = [TYPE.caption, !wide && styles.center, { color: palette.textColor2 }];
   const paymentRow = (action, icon, label, desc) => <SettingsRow themeColors={colors} icon={icon}
     label={copy(label)} desc={copy(desc)} accessibilityHint={copy(desc)} disabled={!!busy || checkingAccess}
-    accessibilityState={{ busy: busy === action }} rightContent={busy === action && <MorphingLoader size={20} />}
-    onPress={() => act(action)} />;
+    loading={busy === action} onPress={() => act(action)} />;
   const manageLabel = paddle ? (account.renewing ? 'web_cancel' : 'web_manage')
     : account?.subscriptionStore === 'app_store' ? 'manage_apple' : 'manage_google';
   const pendingLabel = account?.webCheckoutUntil > now && error !== 'pending'
@@ -338,7 +337,7 @@ function Membership({ uid, colors, lang, onPrice, width, headerHeight, legal, sc
         <Text style={hint}>{copy('web_only')}</Text>}
       {!uid && <AppButton fullWidth size="lg" icon={ArrowRight} iconPosition="end" label={copy('sign_in')} themeColors={palette}
         onPress={() => signIn()} />}
-      {loading && <MorphingLoader size={26} />}
+      {loading && <View style={styles.loading}><MorphingLoader size={26} color={palette.textColor2} /></View>}
       {verifying && verification === 'failed' && <>
         <Text accessibilityRole="alert" style={hint}>{copy('access_error')}</Text>
         <AppButton fullWidth themeColors={palette} variant="tinted" label={t('common.retry', lang)}
@@ -369,7 +368,7 @@ function Membership({ uid, colors, lang, onPrice, width, headerHeight, legal, sc
           </Pressable>)}
         </View>}
       </>}
-      {!web && loadingPrice && <MorphingLoader size={26} />}
+      {!web && loadingPrice && <MorphingLoader size={26} color={palette.textColor2} />}
       {testApple && <AppleTestPurchase key={uid} uid={uid} copy={copy} hint={hint} lang={lang} palette={palette} />}
       {account && !sandbox && canStart && !trial && !showOffer && !testApple && <Text style={hint}>
         {copy(!web && account.webBillingAvailable && !account.billingAvailable ? 'mobile_signup_unavailable' : 'unavailable')}
@@ -448,7 +447,7 @@ export default function PremiumScreen({ navigation }) {
     }}>
       <Membership key={user?.uid || 'guest'} uid={user?.uid} lang={lang} colors={colors} onPrice={setPrice}
         width={width} headerHeight={headerHeight} legal={legal} scrollRef={scrollRef} reduceMotion={reduceMotion} />
-      {!isPremium && <PremiumDemo lang={lang} colors={colors} />}
+      {!isPremium && <View style={styles.demo}><PremiumDemo lang={lang} colors={colors} /></View>}
       {!isPremium && comparison}
       <OrbitBenefits navigation={navigation} lang={lang} colors={colors} width={width}
         isPremium={isPremium} reduceMotion={reduceMotion} />
@@ -503,6 +502,9 @@ const styles = StyleSheet.create({
   sandbox: { marginTop: SPACE.lg, borderWidth: StyleSheet.hairlineWidth, borderRadius: RADIUS.surface, overflow: 'hidden' },
   testActions: { gap: SPACE.sm, padding: SPACE.md },
   center: { textAlign: 'center' },
+  // As tall as the trial button with its hint, so the page below stays put when they replace the loader.
+  loading: { minHeight: CONTROL_HEIGHT.lg + SPACE.sm + TYPE.caption.lineHeight, justifyContent: 'center' },
+  demo: { marginTop: SPACE.xl },
   payment: { marginTop: SPACE.xl },
   memberComparison: { marginBottom: SPACE.xl },
   billingNotice: { padding: SPACE.lg, gap: SPACE.md },

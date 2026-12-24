@@ -101,6 +101,6 @@ const styles = StyleSheet.create({
   options: { gap: SPACE.sm },
   answers: { flexDirection: 'row', flexWrap: 'wrap', gap: SPACE.sm },
   alias: { flexDirection: 'row', alignItems: 'center', gap: SPACE.sm },
-  input: { ...TYPE.body, minHeight: 44, flex: 1 },
+  input: { ...TYPE.body, minHeight: 44, flex: 1, minWidth: 0 },
   pages: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
 });

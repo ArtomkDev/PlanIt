@@ -515,7 +515,7 @@ const ScheduleSwitcher = () => {
           {operationError && <Text accessibilityRole="alert" style={[styles.description, { color: themeColors.dangerColor }]}>{label('operation_error')}</Text>}
           <Animated.View style={[{ opacity: listOpacity }, embedded && displaySchedules.length > 0 && styles.cardGrid]}>
             {!isAccountTab && localLoading ? (
-              <View style={styles.emptyState}><MorphingLoader size={36} /></View>
+              <View style={styles.emptyState}><MorphingLoader size={36} color={themeColors.textColor2} /></View>
             ) : !isAccountTab && localError ? (
               <View style={styles.emptyState}>
                 <Text accessibilityRole="alert" style={[styles.emptyDescription, { color: themeColors.dangerColor }]}>{label('load_error')}</Text>

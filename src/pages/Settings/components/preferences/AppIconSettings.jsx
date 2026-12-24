@@ -6,7 +6,7 @@ import { FullWindowOverlay } from 'react-native-screens';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Check, LockSimple, Moon, Sun } from 'phosphor-react-native';
 import AppGlass from '../../../../components/ui/AppGlass';
-import MorphingLoader from '../../../../components/ui/MorphingLoader';
+import BlymLoader from '../../../../components/ui/BlymLoader';
 import { useAccountAccess } from '../../AccountAccessContext';
 import SettingsScreenLayout from '../../../../layouts/SettingsScreenLayout';
 import SelectionButton from '../../../../components/ui/SelectionButton';
@@ -15,21 +15,22 @@ import OrbitGem, { GemSheen } from './GemstoneShowcase';
 import GlassOrbs, { GlassReflection } from './LiquidGlassShowcase';
 import Balloon, { Fireflies } from './MicroworldsShowcase';
 import OrbitIconSheet from './OrbitIconSheet';
-import { clipsNativeMotion } from './IconPackMotion';
+import { clipsNativeMotion, detachesHiddenCards } from '../../ambientMotion';
+import { useAmbientClocks } from '../../useAmbientClocks';
 import PackShowcaseCard, {
+  CLOCK_DURATIONS,
   DEFAULT_HERO_SIZE,
   HeroPackBackdrop,
   HeroPackForeground,
   getPackHeaderIcon,
   getPackTheme,
-  useAmbientClocks,
 } from './IconPackShowcase';
 import WinterIconShowcase, { WinterBottomLandscape, WinterCardRoofCap, WinterIconCap } from './WinterIconShowcase';
 import { useScheduleData } from '../../../../context/ScheduleProvider';
 import { useAppDialog } from '../../../../context/AppDialogContext';
 import useAppTheme from '../../../../hooks/useAppTheme';
 import useReducedMotionPreference from '../../../../hooks/useReducedMotionPreference';
-import { getPreviewSource } from '../../../../config/appIconPreviews';
+import { getOrbitIconVector, getPreviewSource } from '../../../../config/appIconPreviews';
 import { APP_ICON_PACKS, APP_ICONS } from '../../../../config/appIcons.cjs';
 import { CONTROL_HEIGHT, PRESSED_OPACITY, RADIUS, SHADOW, SPACE, TYPE } from '../../../../config/uiTokens';
 import * as appIcons from '../../../../services/appIconService';
@@ -244,7 +245,7 @@ export default function AppIconSettings({ navigation }) {
   const [heroScale] = useState(() => new Animated.Value(1));
   const [heroRipple] = useState(() => new Animated.Value(0));
   const prevSelectedRef = useRef(selectedId);
-  const clocks = useAmbientClocks(!reduceMotion && isFocused);
+  const clocks = useAmbientClocks(CLOCK_DURATIONS, !reduceMotion && isFocused);
   const showHeroArt = clipsNativeMotion || visiblePacks.length === 0 || visiblePacks.includes(APP_ICON_PACKS[0].id);
   const onViewableItemsChanged = useCallback(({ viewableItems }) => {
     setVisiblePacks(viewableItems.flatMap(({ item }) => item.map(pack => pack.id)));
@@ -253,7 +254,7 @@ export default function AppIconSettings({ navigation }) {
   const showIosAppearanceToggle = Platform.OS === 'ios';
   const previewAppearance = previewOverride ?? (isDarkTheme ? 'dark' : 'light');
   const previewDark = Platform.OS === 'web' ? isDarkTheme : showIosAppearanceToggle && previewAppearance === 'dark';
-  const previewSource = useCallback(id => getPreviewSource(id, previewDark), [previewDark]);
+  const orbitIconSource = useCallback(id => getOrbitIconVector(id, previewDark), [previewDark]);
 
   const selectedMeta = useMemo(() => {
     for (const pack of APP_ICON_PACKS) {
@@ -443,9 +444,8 @@ export default function AppIconSettings({ navigation }) {
         ),
         initialNumToRender: 2,
         maxToRenderPerBatch: 1,
-        ...(clipsNativeMotion
-          ? { removeClippedSubviews: true, windowSize: 3 }
-          : { onViewableItemsChanged }),
+        // Native cards stay mounted, because rebuilding their SVG views stalls scrolling.
+        ...(clipsNativeMotion ? { removeClippedSubviews: detachesHiddenCards } : { onViewableItemsChanged }),
         ListFooterComponent: (
           <View style={styles.footer}>
             {Platform.OS === 'android' && (
@@ -641,7 +641,7 @@ export default function AppIconSettings({ navigation }) {
         <OrbitIconSheet
           icon={previewIcon}
           icons={previewPack?.icons}
-          getSource={previewSource}
+          getSource={orbitIconSource}
           lang={lang}
           onClose={() => setPreviewPack(null)}
           onShowPremium={() => navigation.navigate('Premium', undefined, { pop: true })}
@@ -658,7 +658,7 @@ export default function AppIconSettings({ navigation }) {
             style={[styles.switchOverlay, { backgroundColor: themeColors.scrimColor }]}
           >
             <AppGlass variant="prominent" borderRadius={36} elevated style={styles.switchCard}>
-              <MorphingLoader size={60} />
+              <BlymLoader size={88} />
               <Text style={[styles.switchLabel, { color: themeColors.textColor }]}>{progressLabel}</Text>
             </AppGlass>
           </View>

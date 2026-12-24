@@ -18,7 +18,12 @@ function load(file, mocks) {
   const mod = new Module(filename, module);
   mod.filename = filename;
   mod.require = name => {
-    if (name.endsWith('/appIconPreviews')) return load('../src/config/appIconPreviews.js', {});
+    if (name.endsWith('/appIconPreviews')) return load('../src/config/appIconPreviews.js', mocks);
+    if (name === './orbitIconVectors') return load('../src/config/orbitIconVectors.js', {});
+    if (name === './orbitIconPreviews') {
+      const native = ['ios', 'android'].includes(mocks['react-native']?.Platform.OS);
+      return load(`../src/config/orbitIconPreviews${native ? '.native' : ''}.js`, {});
+    }
     if (name.endsWith('/appIcons.cjs')) return { APP_ICONS, APP_ICON_PACKS };
     if (/\.(png|svg)$/.test(name)) return require.resolve(path.resolve(path.dirname(filename), name));
     assert.ok(name in mocks, name);
@@ -185,7 +190,7 @@ function loadScreen({
     Path: 'Path',
     Stop: 'Stop',
   };
-  const motion = load('../src/pages/Settings/components/preferences/IconPackMotion.native.js', {
+  const motion = load('../src/pages/Settings/ambientMotion.native.js', {
     react: React,
     expo: {
       requireOptionalNativeModule: name => name === 'PlanItIconMotion' ? motionModule : null,
@@ -196,9 +201,13 @@ function loadScreen({
     },
     'react-native': reactNativeMock,
   });
+  const ambientClocks = load('../src/pages/Settings/useAmbientClocks.js', {
+    react: React, 'react-native': reactNativeMock, './ambientMotion': motion,
+  });
   const iconPackShowcase = load('../src/pages/Settings/components/preferences/IconPackShowcase.jsx', {
     react: React,
-    './IconPackMotion': motion,
+    '../../ambientMotion': motion,
+    '../../useAmbientClocks': ambientClocks,
     'react-native': reactNativeMock,
     'expo-linear-gradient': { LinearGradient: 'LinearGradient' },
     'phosphor-react-native': phosphorMock,
@@ -207,7 +216,8 @@ function loadScreen({
   });
   const gemstoneShowcase = load('../src/pages/Settings/components/preferences/GemstoneShowcase.jsx', {
     react: React,
-    './IconPackMotion': motion,
+    '../../ambientMotion': motion,
+    '../../useAmbientClocks': ambientClocks,
     'react-native': reactNativeMock,
     'expo-linear-gradient': { LinearGradient: 'LinearGradient' },
     'react-native-svg': svgMock,
@@ -215,14 +225,16 @@ function loadScreen({
   });
   const glassShowcase = load('../src/pages/Settings/components/preferences/LiquidGlassShowcase.jsx', {
     react: React,
-    './IconPackMotion': motion,
+    '../../ambientMotion': motion,
+    '../../useAmbientClocks': ambientClocks,
     'react-native': reactNativeMock,
     'react-native-svg': svgMock,
     './IconPackShowcase': iconPackShowcase,
   });
   const microworldsShowcase = load('../src/pages/Settings/components/preferences/MicroworldsShowcase.jsx', {
     react: React,
-    './IconPackMotion': motion,
+    '../../ambientMotion': motion,
+    '../../useAmbientClocks': ambientClocks,
     'react-native': reactNativeMock,
     'react-native-svg': svgMock,
     './IconPackShowcase': iconPackShowcase,
@@ -256,7 +268,8 @@ function loadScreen({
   });
   const winterShowcase = load('../src/pages/Settings/components/preferences/WinterIconShowcase.jsx', {
     react: React,
-    './IconPackMotion': motion,
+    '../../ambientMotion': motion,
+    '../../useAmbientClocks': ambientClocks,
     'react-native': reactNativeMock,
     'expo-linear-gradient': { LinearGradient: 'LinearGradient' },
     'phosphor-react-native': phosphorMock,
@@ -287,7 +300,8 @@ function loadScreen({
       LinearGradient: 'LinearGradient',
     },
     'phosphor-react-native': phosphorMock,
-    './IconPackMotion': motion,
+    '../../ambientMotion': motion,
+    '../../useAmbientClocks': ambientClocks,
     './IconPackShowcase': iconPackShowcase,
     './GemstoneShowcase': gemstoneShowcase,
     './LiquidGlassShowcase': glassShowcase,
@@ -296,7 +310,7 @@ function loadScreen({
     './WinterIconShowcase': winterShowcase,
     '../../../../layouts/SettingsScreenLayout': Layout,
     '../../../../components/ui/AppGlass': 'AppGlass',
-    '../../../../components/ui/MorphingLoader': 'MorphingLoader',
+    '../../../../components/ui/BlymLoader': 'BlymLoader',
     '../../AccountAccessContext': { useAccountAccess: () => access },
     '../../../../components/ui/SelectionButton': 'SelectionButton',
     '../../../../components/ui/TabSwitcher': 'TabSwitcher',
@@ -786,8 +800,9 @@ test('all packs render with themed winter block, matching previews and revert af
   }
   assert.ok(tree.root.findByProps({ testID: 'app-icon-winter-card' }));
   assert.equal(tree.root.findAllByProps({ testID: 'app-icon-catalog-preview' }).length, 0);
-  for (const { id, premium } of APP_ICONS) {
-    assert.equal(path.basename(tile(id).findByType('Image').props.source), id + (premium ? '.svg' : '.png'));
+  // Android redraws vector previews whenever a decoration moves above them.
+  for (const { id } of APP_ICONS) {
+    assert.equal(path.basename(tile(id).findByType('Image').props.source), id + '.png');
   }
   native.setAlternateAppIcon = async name => name;
   await act(async () => tile('santa').props.onPress());
@@ -924,7 +939,7 @@ test('iOS blocks the whole window and back navigation from the first tap through
   assert.ok(glass.props.style.width > 0 && glass.props.borderRadius > 0);
   assert.equal(glass.props.style.backgroundColor, undefined);
   assert.deepEqual(glass.findByType('Text').children, ['Змінюємо іконку…']);
-  assert.equal(glass.findAllByType('MorphingLoader').length, 1);
+  assert.equal(glass.findAllByType('BlymLoader').length, 1);
   native.setAlternateAppIcon = name => new Promise(resolve => { finish = () => resolve(apply(name)); });
   await act(async () => t.mock.timers.tick(500));
   assert.equal(overlays().length, 1);
@@ -1058,11 +1073,14 @@ test('native icon motion preserves every curve, including mixed clocks, and paus
 
   let now = 1000;
   const motionModule = { now: () => now };
-  for (const os of ['ios', 'android']) {
+  // Android redraws every SVG that returns after a detach, so newer clients keep the cards attached.
+  for (const [os, skipsOffscreen] of [['ios'], ['android'], ['android', true]]) {
+    motionModule.skipsOffscreen = skipsOffscreen;
     const Screen = loadScreen({ os, service, motionModule, appState, animSpy: spy });
     await act(async () => { tree = create(React.createElement(Screen)); });
     const { listProps } = tree.root.findByType('Layout').props;
-    assert.equal(listProps.removeClippedSubviews, true);
+    assert.equal(listProps.removeClippedSubviews, !skipsOffscreen);
+    assert.equal(listProps.windowSize, undefined, 'cards stay mounted while scrolling');
     assert.equal(listProps.onViewableItemsChanged, undefined);
     const views = tree.root.findAllByType('MotionView');
     assert.deepEqual(views.map(view => view.props.tracks), expected);
@@ -1316,36 +1334,60 @@ test('web decorations share browser time across scroll and pause, then cancel on
     if (original === undefined) delete global.document;
     else global.document = original;
   });
-  const { createAmbientClocks, AmbientView } = load('../src/pages/Settings/components/preferences/IconPackMotion.web.jsx', {
+  const { createAmbientClocks, AmbientView } = load('../src/pages/Settings/ambientMotion.web.jsx', {
     react: React,
-    'react-native': { View: 'View', StyleSheet: { flatten: style => style } },
+    'react-native': { View: 'View', StyleSheet: { create: styles => styles, flatten: style => style } },
   });
   const { clocks, update } = createAmbientClocks({ slow: 15600, fast: 6800 });
   const animations = [];
-  const element = {
-    animate(frames, options) {
-      const animation = { frames, options, pause() { this.paused = true; }, cancel() { this.cancelled = true; } };
-      animations.push(animation);
-      return animation;
-    },
+  const createNodeMock = () => {
+    const element = {
+      animate(frames, options) {
+        const animation = { element, frames, options, pause() { this.paused = true; }, cancel() { this.cancelled = true; } };
+        animations.push(animation);
+        return animation;
+      },
+    };
+    return element;
   };
   const style = {
+    width: 40,
     opacity: clocks.fast.interpolate({ inputRange: [0, 0.5, 1], outputRange: [0, 1, 0] }),
     transform: [
       { translateY: clocks.fast.interpolate({ inputRange: [0, 1], outputRange: [-5, 5] }) },
+      { scale: clocks.fast.interpolate({ inputRange: [0, 0.25, 1], outputRange: [1, 2, 1] }) },
       { rotate: clocks.slow.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] }) },
     ],
   };
-  const card = key => React.createElement(AmbientView, { key, style });
+  const card = key => React.createElement(AmbientView, { key, style }, 'petal');
+  const playing = property => animations.filter(a => !a.cancelled && property in a.frames[0]);
   let tree;
-  await act(async () => { tree = create(card('first'), { createNodeMock: () => element }); });
+  await act(async () => { tree = create(card('first'), { createNodeMock }); });
   assert.ok(animations.every(a => a.paused && a.currentTime === 0));
   update('active');
-  assert.deepEqual(animations.map(a => a.options.duration), [6800, 6800, 15600]);
-  assert.deepEqual(animations.map(a => a.options.composite), ['replace', 'add', 'add']);
-  assert.deepEqual(animations[0].frames[1], { offset: 0.5, opacity: 1 });
-  assert.equal(animations[1].frames[0].transform, 'translateY(-5px)');
-  assert.equal(animations[2].frames[1].transform, 'rotate(360deg)');
+  assert.ok(animations.every(a => a.startTime === 100));
+
+  // The compositor runs one transform animation per element, so every clock moves its own view.
+  const [fade] = playing('opacity');
+  assert.deepEqual(fade.frames, [{ offset: 0, opacity: 0 }, { offset: 0.5, opacity: 1 }, { offset: 1, opacity: 0 }]);
+  const moves = playing('transform');
+  const fast = moves.find(a => a.options.duration === 6800);
+  const slow = moves.find(a => a.options.duration === 15600);
+  assert.equal(animations.length, 3);
+  assert.equal(fade.element, fast.element);
+  assert.notEqual(slow.element, fast.element);
+  assert.ok(animations.every(a => !a.options.composite && a.options.iterations === Infinity));
+  // Moves on one clock share their key frames without changing either curve.
+  assert.deepEqual(fast.frames, [
+    { offset: 0, transform: 'translateY(-5px) scale(1)' },
+    { offset: 0.25, transform: 'translateY(-2.5px) scale(2)' },
+    { offset: 1, transform: 'translateY(5px) scale(1)' },
+  ]);
+  assert.deepEqual(slow.frames.map(frame => frame.transform), ['rotate(0deg)', 'rotate(360deg)']);
+  const [outer, inner] = tree.root.findAllByType('View');
+  assert.equal(outer.props.style.width, 40);
+  assert.deepEqual(inner.children, ['petal']);
+
   timeline.currentTime = 400;
   update('background');
   await act(async () => tree.update(card('next')));
@@ -1595,7 +1637,7 @@ test('Orbit previews are free, switching requires Premium and all 32 existing ic
   await act(async () => tile('dew').props.onPress());
   assert.equal(tree.root.findAllByType('BottomSheet').length, 0);
   assert.equal(tile('dew').props.accessibilityState.checked, true);
-  assert.equal(path.basename(tile('hero-preview').props.source), 'dew.svg');
+  assert.equal(path.basename(tile('hero-preview').props.source), 'dew.png');
   assert.equal(gemTint('scenery-orbit-gems'), tints.get('tourmaline'));
   assert.equal(glassTint('hero-glass'), glassTint('scenery-glass'));
   const dew = glassTint('hero-glass');
@@ -1606,7 +1648,7 @@ test('Orbit previews are free, switching requires Premium and all 32 existing ic
   await act(async () => tile('fuji').props.onPress());
   assert.equal(tile('fuji').props.accessibilityState.checked, true);
   assert.equal(balloonTint('hero-microworlds'), tints.get('fuji'));
-  assert.equal(path.basename(tile('hero-preview').props.source), 'fuji.svg');
+  assert.equal(path.basename(tile('hero-preview').props.source), 'fuji.png');
   assert.equal(calls.at(-1), 'Fuji');
   await act(async () => tree.unmount());
 });

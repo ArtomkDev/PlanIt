@@ -449,23 +449,24 @@ test('the back button runs a page override and is hidden at the top of a section
   assert.equal(flat(withoutWidth.toolbar().props.style).maxWidth, undefined);
 });
 
-test('the phone header keeps its title symmetrically centered regardless of left or right controls', async t => {
+test('the phone header centers its title and gives a long one the free space beside the narrower control', async t => {
+  const insets = tree => {
+    const container = tree.root.findAllByType('View').find(node => node.props.pointerEvents === 'none');
+    const { position, left, right } = flat(container.props.style);
+    assert.equal(position, 'absolute');
+    const [before, titles, after] = container.children.map(node => flat(node.props.style));
+    assert.deepEqual([before.flexShrink, titles.flexShrink, after.flexShrink, titles.maxWidth], [1, 0, 1, '100%'], 'the spacers give way before the title is cut');
+    return { left, right, centered: [left + before.width, right + after.width] };
+  };
   const ui = await mountHeader(t, { embedded: false, title: 'About PlanIt', rightButton: undefined });
-  const titleContainer = () => ui.tree.root.findAllByType('View').find(node => node.props.pointerEvents === 'none');
-  const styleBefore = flat(titleContainer().props.style);
-  assert.equal(styleBefore.position, 'absolute');
-  assert.equal(styleBefore.left, styleBefore.right, 'back-only header balances left and right insets');
-  assert.equal(styleBefore.left, 56);
+  assert.deepEqual(insets(ui.tree), { left: 56, right: 12, centered: [56, 56] });
 
   const right = React.createElement('Save');
   const withWideRight = await mountHeader(t, { embedded: false, title: 'Schedule', rightButton: right });
   const slots = withWideRight.tree.root.findAllByType('View').filter(node => typeof node.props.onLayout === 'function');
   assert.equal(slots.length, 2);
   await act(async () => slots[1].props.onLayout({ nativeEvent: { layout: { width: 92 } } }));
-  const wideTitle = withWideRight.tree.root.findAllByType('View').find(node => node.props.pointerEvents === 'none');
-  const wideStyle = flat(wideTitle.props.style);
-  assert.equal(wideStyle.left, wideStyle.right, 'a wider right action keeps the title centered without overlap');
-  assert.equal(wideStyle.left, 104);
+  assert.deepEqual(insets(withWideRight.tree), { left: 56, right: 104, centered: [104, 104] }, 'a wider right action is never overlapped');
 });
 
 test('administration opens with a passkey, confirms each change and clears the reviewed account on edit', async ctx => {
@@ -1050,6 +1051,7 @@ test('the profile banner only blurs published avatars and stops moving when focu
       },
     },
     'expo-image': { Image: 'Image' }, 'phosphor-react-native': {},
+    'react-native-worklets': {}, './useAmbientClocks': {},
     '../../hooks/useAccountProfile': () => null, '../../hooks/useAppTheme': () => ({}),
     '../../../../../hooks/useReducedMotionPreference': () => reduced,
   }).default;
@@ -1688,4 +1690,32 @@ test('settings screens settle in where no stack animation runs: the dialog, and 
   assert.deepEqual(runs, [1]);
   assert.equal(dialog.opacity(), 1);
   await dialog.unmount();
+});
+
+test('the About screen opens the review page of the store this app came from, and the web app offers none', async () => {
+  for (const [os, url] of [
+    ['android', 'https://play.google.com/store/apps/details?id=com.artomk.planit'],
+    ['ios', 'https://apps.apple.com/app/id6844766017?action=write-review'],
+    ['web', null],
+  ]) {
+    const opened = [];
+    const About = load('src/pages/Settings/components/AboutApp.jsx', {
+      'react-native': { View: 'View', Text: 'Text', StyleSheet: { create: value => value }, Share: {},
+        Linking: { openURL: async link => { opened.push(link); } }, Platform: { OS: os, select: options => options[os] ?? options.default } },
+      'phosphor-react-native': new Proxy({}, { get: (_, name) => name === '__esModule' ? false : name }),
+      'expo-device': {}, '@react-navigation/native': { useNavigation: () => ({}) },
+      '../../../layouts/SettingsScreenLayout': 'Layout', '../../../context/AppDialogContext': { useAppDialog: () => ({}) },
+      '../../../context/ScheduleProvider': { useScheduleData: () => ({ lang: 'uk' }) },
+      '../../../utils/appInfo': { APP_NAME: 'PlanIt' }, '../../../config/donation': { DONATION_OPTIONS: [] },
+      '../../../components/ui/SettingsKit/SettingsGroup': 'Group', '../../../components/ui/SettingsKit/SettingsRow': 'Row',
+      '../../../components/ui/PlanItWordmark': 'Wordmark',
+    }).default;
+    let tree;
+    await act(async () => { tree = create(React.createElement(About)); });
+    const row = tree.root.findAllByType('Row').find(node => node.props.label === 'Оцінити застосунок');
+    assert.equal(!!row, !!url, os);
+    if (row) await act(async () => row.props.onPress());
+    assert.deepEqual(opened, url ? [url] : []);
+    await act(async () => tree.unmount());
+  }
 });

@@ -15,13 +15,14 @@ import { avatarGradient } from './avatarColor';
 const AnimatedGradient = createAnimatedComponent(LinearGradient);
 
 export default function PremiumBadge({ lang, themeColors, color, scrollRef }) {
-  const { account, offlineUntil } = useAccountAccess();
+  const { account, isPremium, offlineUntil } = useAccountAccess();
   const until = account?.premiumUntil;
   if (offlineUntil > Date.now()) return <Text style={[styles.offline, { color: themeColors.textColor2 }]}>
     {t('premium.offline_until', lang, { time: new Date(offlineUntil).toLocaleString(getLocale(lang)) })}
   </Text>;
-  if (until !== 'lifetime' && !(Number.isSafeInteger(until) && until > Date.now())) return null;
-  const term = until === 'lifetime'
+  const checking = isPremium && !account;
+  if (!checking && until !== 'lifetime' && !(Number.isSafeInteger(until) && until > Date.now())) return null;
+  const term = checking ? t('premium.checking_access', lang) : until === 'lifetime'
     ? t('settings.account_settings.premium_lifetime', lang)
     : t('settings.account_settings.premium_until', lang, {
       time: new Date(until).toLocaleString(getLocale(lang), { dateStyle: 'medium', timeStyle: 'short' }),

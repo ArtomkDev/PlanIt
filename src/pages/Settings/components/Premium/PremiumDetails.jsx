@@ -4,6 +4,7 @@ import { useIsFocused } from '@react-navigation/native';
 import { CheckCircleIcon, CircleIcon } from 'phosphor-react-native';
 import { RECOGNITION_LIMITS } from '../../../../../functions/src/scheduleRecognition/contract.cjs';
 import RecognitionQuota from '../../../../components/schedule/recognition/RecognitionQuota';
+import MorphingLoader from '../../../../components/ui/MorphingLoader';
 import SelectionButton from '../../../../components/ui/SelectionButton';
 import SettingsGroup from '../../../../components/ui/SettingsKit/SettingsGroup';
 import SettingsRow from '../../../../components/ui/SettingsKit/SettingsRow';
@@ -41,16 +42,16 @@ const details = [
   ...(Platform.OS !== 'web' ? [['reminders'], ['widgets']] : []),
 ];
 
-function Meter({ label, value, used, limit, colors, warning, hint, progress = false }) {
+function Meter({ label, value, used = 0, limit = 1, colors, warning, hint, progress = false, loading = false }) {
   const ratio = Math.min(1, used / limit);
   const color = !progress && ratio >= 0.9 ? colors.dangerColor : colors.accentTextColor;
   return <View style={styles.meter}>
     <View style={styles.line}>
       <Text style={[TYPE.subtitle, styles.feature, { color: colors.textColor }]}>{label}</Text>
-      <Text style={[TYPE.caption, { color }]}>{value}</Text>
+      {loading ? <MorphingLoader size={18} color={colors.textColor2} /> : <Text style={[TYPE.caption, { color }]}>{value}</Text>}
     </View>
-    <View accessibilityRole="progressbar" accessibilityLabel={label}
-      accessibilityValue={{ min: 0, max: limit, now: Math.min(used, limit), text: value }}
+    <View accessibilityRole="progressbar" accessibilityLabel={label} accessibilityState={{ busy: loading }} aria-busy={loading}
+      accessibilityValue={loading ? undefined : { min: 0, max: limit, now: Math.min(used, limit), text: value }}
       style={[styles.track, { backgroundColor: colors.backgroundColor3 }]}>
       <View style={[styles.fill, { width: (ratio * 100) + '%', backgroundColor: color }]} />
     </View>
@@ -166,7 +167,8 @@ export function PremiumUsage({ uid, library, lang, isPremium, colors, navigation
     {taskAssistantEnabled && (!isOnline || failed) ? <SettingsRow label={t('task_assistant.title', lang)}
       desc={isOnline ? copy('quota_error') : t('connectivity.offline', lang)}
       themeColors={colors} onPress={() => navigation.getParent().navigate('AssistantTab')} />
-      : quota && quotaMeter(t('task_assistant.title', lang), quota, copy(isPremium || (quota.limits && quota.limits.premium <= quota.limits.free) ? 'quota_exhausted' : 'quota_upgrade'))}
+      : quota ? quotaMeter(t('task_assistant.title', lang), quota, copy(isPremium || (quota.limits && quota.limits.premium <= quota.limits.free) ? 'quota_exhausted' : 'quota_upgrade'))
+        : taskAssistantEnabled && <Meter loading label={t('task_assistant.title', lang)} colors={colors} />}
     {cloudRecognitionEnabled && recognitionUsage()}
   </SettingsGroup>;
 }

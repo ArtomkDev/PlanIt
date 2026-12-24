@@ -31,6 +31,7 @@ import { TaskScheduleFilterProvider, useTaskScheduleFilter } from '../context/Ta
 import { ScheduleDateProvider } from '../context/ScheduleDateContext';
 import { StudyBackgroundContext } from '../context/StudyBackgroundContext';
 import { formatBadge } from '../components/ui/MenuItem';
+import { ScreenErrorBoundary } from '../components/ErrorBoundary';
 import PlanItTabBar from './PlanItTabBar';
 import PlanItSidebar from './PlanItSidebar';
 import useGuestSignIn from '../hooks/useGuestSignIn';
@@ -76,6 +77,9 @@ const getNativeTabIcon = (name, selectedName = name) => ({ focused }) => ({
   name: focused ? selectedName : name,
 });
 const EmptyScreen = () => null;
+const settingsScreenLayout = ({ route, children }) => (
+  <ScreenErrorBoundary name={route.name}>{children}</ScreenErrorBoundary>
+);
 
 function NativeAssistantGesture({ state, navigation, children }) {
   const index = state.routes.findIndex(route => route.name === 'AssistantTab');
@@ -109,6 +113,7 @@ function SettingsStack({ screenProps, navigation, route }) {
     <SettingsLayer navigation={navigation} route={route} screenProps={screenProps} themeColors={themeColors} embedded={embedded}
       seeThrough={seeThrough} lang={lang}>
       <Stack.Navigator
+        screenLayout={settingsScreenLayout}
         screenOptions={{
           headerShown: false,
           gestureEnabled: true,
@@ -136,6 +141,7 @@ function SettingsStack({ screenProps, navigation, route }) {
         {supportsWideLayout && Platform.OS === 'web' && <Stack.Screen name="KeyboardShortcuts" getComponent={() => require('../pages/Settings/components/preferences/KeyboardShortcutsSettings').default} />}
         <Stack.Screen name="ResetDB" getComponent={() => require('../pages/Settings/components/ResetDB').default} />
         <Stack.Screen name="AboutApp" getComponent={() => require('../pages/Settings/components/AboutApp').default} />
+        <Stack.Screen name="Diagnostics" getComponent={() => require('../pages/Settings/components/Diagnostics').default} />
         <Stack.Screen name="LegalDocument" getComponent={() => require('../pages/Settings/components/LegalDocumentScreen').default} />
         <Stack.Screen name="DeviceManagement" getComponent={() => require('../pages/Settings/components/managers/DeviceManagement').default} />
         <Stack.Screen name="NotificationsScreen" getComponent={() => require('../pages/Settings/components/NotificationsScreen').default} />
@@ -188,7 +194,7 @@ function AppTabs({ screenProps, onNotificationsPopoverVisibilityChange, onLayout
   const StudyBackdrop = photoTabs ? require('../components/StudyBackground').StudyBackdrop : null;
   const tabLayout = useCallback(({ route, children }) => (
     <StudyBackgroundContext.Provider value={!!resolveStudyBackground(globalSettings?.appearance, TAB_BACKGROUNDS[route.name])}>
-      {children}
+      <ScreenErrorBoundary name={route.name}>{children}</ScreenErrorBoundary>
     </StudyBackgroundContext.Provider>
   ), [globalSettings?.appearance]);
   const animatesTabs = !reduceMotion && globalSettings?.navigationAnimations !== false;

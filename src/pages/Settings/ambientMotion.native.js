@@ -7,6 +7,8 @@ const MotionView = motion && requireNativeView('PlanItIconMotion');
 
 export const AmbientView = MotionView ? NativeAmbientView : Animated.View;
 export const clipsNativeMotion = !!MotionView;
+// Android SVG views redraw their bitmaps after a detach. Newer clients skip off-screen frames instead.
+export const detachesHiddenCards = !motion?.skipsOffscreen;
 
 // The native monotonic clock is shared by cards mounted at different points in a loop.
 // React only publishes a new time when playback pauses or resumes.

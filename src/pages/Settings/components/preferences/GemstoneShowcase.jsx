@@ -2,8 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Platform, StyleSheet, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import Svg, { Path } from 'react-native-svg';
-import { AmbientView } from './IconPackMotion';
-import { cycle } from './IconPackShowcase';
+import { AmbientView } from '../../ambientMotion';
+import { cycle } from '../../useAmbientClocks';
 
 const FRAME = { width: 76, height: 72, viewBox: '0 0 76 72' };
 const OUTLINE = 'M7 29 L19 16 L29 12 H47 L57 16 L69 29 L38 60Z';

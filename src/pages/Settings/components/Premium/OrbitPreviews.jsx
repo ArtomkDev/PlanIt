@@ -1,28 +1,25 @@
-import React, { memo, startTransition, useCallback, useEffect, useRef, useState } from 'react';
+import React, { memo, startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, Platform, StyleSheet, Text, View } from 'react-native';
 import Animated, { cancelAnimation, Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
-import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
-import Svg from 'react-native-svg';
 import { Check } from 'phosphor-react-native';
 import ClassPicture, { ClassPictureBackground } from '../../../../components/ClassPicture';
 import SelectionButton from '../../../../components/ui/SelectionButton';
-import { getPreviewSource } from '../../../../config/appIconPreviews';
 import { CLASS_PICTURE_PACKS } from '../../../../config/classPictures';
 import { CURVES } from '../../../../config/motion';
 import { premiumThemes } from '../../../../config/themes';
 import { RADIUS, SPACE, TYPE } from '../../../../config/uiTokens';
 import { t } from '../../../../utils/i18n';
+import { AmbientView } from '../../ambientMotion';
+import { useAmbientClocks } from '../../useAmbientClocks';
+import { OrbitArt, OrbitBackdrop, OrbitIcons } from './OrbitArt';
 import { pictureScenes, themeScenes } from './OrbitBackdrops';
-import { IconArt, PicturePaws, PicturePlum, ThemeArt } from './OrbitIllustrations';
 
-export function OrbitPreview({ children, gradient, Backdrop, palette = false }) {
+export function OrbitPreview({ children, gradient, backdrop, palette = false }) {
   return <LinearGradient colors={gradient} start={{ x: 0.35, y: 0 }} end={{ x: 0.65, y: 1 }} style={styles.stage}>
-    {Backdrop && <View style={StyleSheet.absoluteFill} pointerEvents="none"
+    {backdrop && <View style={StyleSheet.absoluteFill} pointerEvents="none"
       accessibilityElementsHidden importantForAccessibility="no-hide-descendants" aria-hidden>
-      <Svg width="100%" height="100%" viewBox="0 0 320 160" preserveAspectRatio="none">
-        <Backdrop />
-      </Svg>
+      <OrbitBackdrop name={backdrop} />
     </View>}
     <View style={[styles.art, palette && styles.paletteArt]} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" aria-hidden>
       {children}
@@ -32,12 +29,7 @@ export function OrbitPreview({ children, gradient, Backdrop, palette = false }) 
 
 export const IconPreview = memo(function IconPreview() {
   return <OrbitPreview gradient={['#9683FF', '#C9A6FF', '#FFB3C7']}>
-    <View style={styles.icons}>
-      <Image source={getPreviewSource('jade')} style={[styles.icon, styles.jade]} />
-      <Image source={getPreviewSource('fuji')} style={[styles.icon, styles.fuji]} />
-      <Image source={getPreviewSource('prism')} style={[styles.icon, styles.prism]} />
-      <IconArt />
-    </View>
+    <OrbitIcons />
   </OrbitPreview>;
 });
 
@@ -58,8 +50,18 @@ export function usePreviewCycle(items, initial, stagger = false) {
   };
 }
 
+// Finish filling slightly early in the loop, so a late switch keeps the bar full instead of restarting it.
+const FULL = .9;
+
+function CountdownFill({ duration, playing }) {
+  const { fill } = useAmbientClocks({ fill: duration / FULL }, playing);
+  const motion = useMemo(() => ({
+    transform: [{ scaleX: fill.interpolate({ inputRange: [0, FULL, 1], outputRange: [0, 1, 1] }) }],
+  }), [fill]);
+  return <AmbientView testID="orbit-countdown" style={[styles.fill, motion]} />;
+}
+
 function Countdown({ selected, duration, advance, playing }) {
-  const progress = useSharedValue(0);
   const remaining = useRef(duration);
   useEffect(() => {
     remaining.current = duration;
@@ -67,24 +69,19 @@ function Countdown({ selected, duration, advance, playing }) {
 
   useEffect(() => {
     if (!playing) return;
-    // Native writes are queued. Reading the fill back here can return the previous cycle's 100%.
     const delay = remaining.current;
     const started = performance.now();
-    progress.value = 1 - delay / duration;
-    progress.value = withTiming(1, { duration: delay, easing: Easing.linear });
     const timer = setTimeout(() => {
       if (AppState.currentState === 'active') advance();
     }, delay);
     return () => {
       clearTimeout(timer);
-      cancelAnimation(progress);
       remaining.current = Math.max(1, delay - (performance.now() - started));
     };
-  }, [progress, selected, duration, advance, playing]);
-  const fill = useAnimatedStyle(() => ({ transform: [{ scaleX: progress.value }] }));
+  }, [selected, duration, advance, playing]);
   return <View style={styles.rail} pointerEvents="none" accessibilityElementsHidden
     importantForAccessibility="no-hide-descendants" aria-hidden>
-    <Animated.View style={[styles.fill, fill]} />
+    <CountdownFill key={selected.id ?? selected} duration={duration} playing={playing} />
   </View>;
 }
 
@@ -145,9 +142,8 @@ function PreviewStage({ selected, animate, playing, advance, duration, lang, sli
 }
 
 const ThemeScene = memo(function ThemeScene({ id }) {
-  const { surface, accent } = premiumThemes[id];
-  return <OrbitPreview {...themeScenes[id]} palette>
-    <ThemeArt accent={accent} shade={surface.backgroundColor2} />
+  return <OrbitPreview gradient={themeScenes[id].gradient} backdrop={id} palette>
+    <OrbitArt name={'theme-' + id} />
   </OrbitPreview>;
 });
 
@@ -176,15 +172,15 @@ export const PicturePreview = memo(function PicturePreview(props) {
 });
 
 function PictureScene({ lang, selected }) {
-  return <OrbitPreview {...pictureScenes[selected.id]}>
-    <View style={styles.mascot}><PicturePlum picture={selected.id} /></View>
+  return <OrbitPreview gradient={pictureScenes[selected.id].gradient} backdrop={selected.id}>
+    <View style={styles.mascot}><OrbitArt name={'picture-' + selected.id} /></View>
     <View style={styles.sample}>
       <View style={styles.example}>
         <ClassPictureBackground picture={selected} />
         <Text maxFontSizeMultiplier={1.25} style={[TYPE.subtitle, styles.subject]}>{t('premium.sample_class', lang)}</Text>
         <Text maxFontSizeMultiplier={1.25} style={[TYPE.caption, styles.room]}>{t('common.room_short', lang, { value: 204 })}</Text>
       </View>
-      <View style={styles.paws}><PicturePaws /></View>
+      <View style={styles.paws}><OrbitArt name="paws" /></View>
     </View>
   </OrbitPreview>;
 }
@@ -210,13 +206,9 @@ const styles = StyleSheet.create({
   fade: Platform.OS === 'web' ? { willChange: 'opacity' } : {},
   rail: { position: 'absolute', zIndex: 2, left: SPACE.sm, right: SPACE.sm, bottom: 3, height: 3,
     overflow: 'hidden', borderRadius: RADIUS.pill, backgroundColor: '#17122A66' },
-  fill: { flex: 1, backgroundColor: '#FFFFFF', transformOrigin: 'left center', borderRadius: RADIUS.pill },
+  // The centre of the bar sits on the left end of the rail, so scaling grows it to the right.
+  fill: { position: 'absolute', top: 0, bottom: 0, left: '-100%', width: '200%', backgroundColor: '#FFFFFF', borderRadius: RADIUS.pill },
   art: { width: '100%', flex: 1 },
-  icons: { width: '100%', aspectRatio: 2, marginVertical: 'auto' },
-  icon: { position: 'absolute', width: '22%', height: '44%', top: '29%', borderRadius: RADIUS.card },
-  jade: { left: '42%', transform: [{ rotate: '-14deg' }] },
-  fuji: { left: '68%', transform: [{ rotate: '14deg' }] },
-  prism: { left: '54%', top: '36%', width: '25%', height: '50%' },
   paletteArt: { marginBottom: 44 + SPACE.sm },
   strip: { position: 'absolute', zIndex: 2, bottom: SPACE.sm, flexDirection: 'row', borderRadius: RADIUS.pill, width: '94%', maxWidth: 224, paddingHorizontal: 2 },
   target: { flex: 1, height: 44, alignItems: 'center', justifyContent: 'center' },

@@ -2,11 +2,14 @@ import React, { forwardRef } from "react";
 import { TouchableOpacity, Text, StyleSheet, View, Platform } from "react-native";
 import { CaretRight } from "phosphor-react-native";
 import { triggerHaptic } from "../../../utils/haptics";
+import MorphingLoader from "../MorphingLoader";
 import SelectionButton, { isSelectionRole } from "../SelectionButton";
 
 const isAndroid = Platform.OS === "android";
+const LOADER_SIZE = 22;
 
-// The ref lets a popover open next to the row that triggered it.
+// The ref lets a popover open next to the row that triggered it. While `loading`, a loader covers the content on the
+// right, which keeps its place so the text does not reflow.
 const SettingsRow = forwardRef(function SettingsRow({
   label,
   desc,
@@ -21,6 +24,7 @@ const SettingsRow = forwardRef(function SettingsRow({
   danger = false,
   showCaret = true,
   disabled = false,
+  loading = false,
   iconColor,
   iconBgColor,
   iconWeight,
@@ -41,18 +45,18 @@ const SettingsRow = forwardRef(function SettingsRow({
   const calculatedIconBgColor = iconBgColor || (danger ? themeColors.dangerSoft : themeColors.accentColor + '15');
   const resolvedAccessibilityLabel = accessibilityLabel || [label, typeof value === "string" ? value : null].filter(Boolean).join(", ");
   const resolvedAccessibilityRole = accessibilityRole || (onPress ? "button" : undefined);
-  const resolvedAccessibilityState = onPress
-    ? { disabled, ...(accessibilityState || {}) }
+  const resolvedAccessibilityState = onPress || loading
+    ? { disabled, ...(accessibilityState || {}), ...(loading && { disabled: true, busy: true }) }
     : accessibilityState;
 
   const handlePress = () => {
-    if (!onPress || disabled) return;
+    if (!onPress || disabled || loading) return;
     if (!skipHaptic) triggerHaptic(danger ? "warning" : "selection");
     onPress();
   };
 
   const handleLongPress = () => {
-    if (!onLongPress || disabled) return;
+    if (!onLongPress || disabled || loading) return;
     triggerHaptic("longPress");
     onLongPress();
   };
@@ -75,19 +79,19 @@ const SettingsRow = forwardRef(function SettingsRow({
         "aria-expanded": resolvedAccessibilityState?.expanded,
         "aria-disabled": resolvedAccessibilityState?.disabled,
         "aria-busy": resolvedAccessibilityState?.busy,
-        dataSet: onPress && !disabled ? { planitHover: "row" } : undefined,
+        dataSet: onPress && !disabled && !loading ? { planitHover: "row" } : undefined,
       } : {})}
       style={[
         styles.row,
         wrapRightContent && styles.wrappingRow,
-        disabled && styles.disabled,
+        disabled && !loading && styles.disabled,
         trailingAction ? styles.rowWithAction : platformStyle,
       ]}
       onPress={onPress ? handlePress : undefined}
       onLongPress={onLongPress ? handleLongPress : undefined}
       delayLongPress={350}
       activeOpacity={Component === TouchableOpacity ? 0.7 : undefined}
-      disabled={disabled}
+      disabled={disabled || loading}
     >
       <View style={[styles.left, wrapRightContent && styles.wrappingLabel]}>
         {leading ? <View style={styles.leading}>{leading}</View> : Icon && (
@@ -103,12 +107,13 @@ const SettingsRow = forwardRef(function SettingsRow({
       </View>
 
       <View
-        style={[styles.right, wrapRightContent && styles.wrappingControls]}
+        style={[styles.right, wrapRightContent && styles.wrappingControls, loading && styles.covered]}
         pointerEvents={
           Platform.OS === "ios"
           && rightContentPointerEvents === "none"
           && accessibilityRole === "switch"
           && !disabled
+          && !loading
           && require("../../../utils/iosGlass").isIOSLiquidGlassRuntimeSupported()
             ? "auto"
             : rightContentPointerEvents
@@ -118,6 +123,9 @@ const SettingsRow = forwardRef(function SettingsRow({
         {showCaret && !!onPress && <CaretRight size={18} color={themeColors.textColor3 || "#aaa"} weight="bold"
           style={[styles.caret, resolvedAccessibilityState?.expanded && styles.caretExpanded]} />}
       </View>
+      {loading && <View pointerEvents="none" style={styles.loader}>
+        <MorphingLoader size={LOADER_SIZE} color={danger ? themeColors.dangerColor : themeColors.textColor2} />
+      </View>}
     </Component>
   );
   if (!trailingAction) return row;
@@ -157,7 +165,9 @@ const styles = StyleSheet.create({
   desc: { fontSize: 13, marginTop: 2 },
   detail: { fontSize: 14, lineHeight: 20, marginTop: 2 },
   value: { flexShrink: 1, fontSize: 16, textAlign: 'right' },
-  caret: { marginLeft: 6 },
+  caret: { flexShrink: 0, marginLeft: 6 },
   caretExpanded: { transform: [{ rotate: "90deg" }] },
-  disabled: { opacity: 0.5 }
+  disabled: { opacity: 0.5 },
+  covered: { minWidth: 32, opacity: 0 },
+  loader: { position: "absolute", top: 0, bottom: 0, right: 16, justifyContent: "center" },
 });

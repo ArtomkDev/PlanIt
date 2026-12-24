@@ -46,7 +46,7 @@ class AnimatedValue {
 }
 const animation = () => ({ start() {}, stop() {} });
 
-function mountAuth(t, { onGuestLogin = () => {}, signIn = async () => ({ user: { emailVerified: true } }), lang = 'uk', translate = key => key, os = 'android', reduceMotion = true } = {}) {
+function mountAuth(t, { onGuestLogin = () => {}, sendReset = async () => {}, signIn = async () => ({ user: { emailVerified: true } }), lang = 'uk', translate = key => key, os = 'android', reduceMotion = true } = {}) {
   const state = { guestEntries: 0, signIns: [], recorded: [], announcements: [], lang, layoutAnimations: 0 };
   const auth = { currentUser: null };
   const Component = load('src/auth/AuthScreen.jsx', {
@@ -84,7 +84,8 @@ function mountAuth(t, { onGuestLogin = () => {}, signIn = async () => ({ user: {
     '../hooks/useScrollEdgeBlur': () => null,
     '../hooks/useReducedMotionPreference': () => reduceMotion,
     '../utils/i18n': { t: translate },
-    '../components/ui/MorphingLoader': 'Loader',
+    '../components/ui/BlymLoader': 'Loader',
+    '../components/ui/MorphingLoader': 'SmallLoader',
     '../components/privacy/TermsCheckbox': 'Terms',
     '../components/ui/PlanItWordmark': 'Wordmark',
     '../utils/authFlags': { setManualLogin() {} },
@@ -95,7 +96,7 @@ function mountAuth(t, { onGuestLogin = () => {}, signIn = async () => ({ user: {
       readSharedScheduleImport: async () => null, clearSharedScheduleImport: async () => {},
       prepareSharedScheduleImport: async () => ({}), normalizeShareCodeInput: value => value,
     },
-    './accountEmailService': { requestEmailVerification: async () => {}, requestPasswordResetEmailForEmail: async () => {} },
+    './accountEmailService': { requestEmailVerification: async () => {}, requestPasswordResetEmailForEmail: sendReset },
     './components/PasswordStrengthBar': 'Strength',
   }).default;
   const element = () => React.createElement(Component, { onGuestLogin: () => { state.guestEntries++; onGuestLogin(); }, navigation: {}, route: {} });
@@ -314,6 +315,24 @@ test('the sign-in form keeps the back and password buttons and shows request pro
   assert.deepEqual(state.signIns, [['person@example.com', 'secret']]);
   await act(async () => { release(); });
   assert.equal(submit().props.loading, false);
+});
+
+test('sending a password reset email shows the loader on its own link, not on the sign-in button', async t => {
+  let release;
+  const { tree } = await mountAuth(t, { sendReset: () => new Promise(resolve => { release = resolve; }) });
+  await act(async () => tree.root.findByType('Terms').props.onToggle());
+  await act(async () => byLabel('AppButton', 'auth.signin.submit')(tree).props.onPress());
+  const emailInput = tree.root.findAll(node => node.type === 'Input' && node.props.accessibilityLabel === 'auth.fields.email')[0];
+  await act(async () => emailInput.props.onChangeText('person@example.com'));
+  const link = () => byLabel('Touchable', 'auth.signin.forgot_password')(tree);
+  const submit = () => byLabel('AppButton', 'auth.signin.submit')(tree);
+  await act(async () => { link().props.onPress(); });
+  assert.equal(link().findAllByType('SmallLoader').length, 1);
+  assert.equal(link().props.accessibilityState.busy, true);
+  assert.deepEqual([submit().props.loading, submit().props.disabled], [false, true]);
+  await act(async () => { release(); });
+  assert.equal(link().findAllByType('SmallLoader').length, 0);
+  assert.deepEqual([submit().props.loading, submit().props.disabled], [false, false]);
 });
 
 test('a failed sign-in is reported in the theme danger colors', async t => {

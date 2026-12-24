@@ -2,14 +2,14 @@ import React, { useRef, useState, useEffect } from 'react';
 import { View, Text, StyleSheet, Animated, Platform } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Constants from 'expo-constants';
 import { useScheduleData, useScheduleLayout } from '../../context/ScheduleProvider';
 import SettingsHeader from '../../components/ui/SettingsHeader';
 import EdgeGradientScrim from '../../components/ui/EdgeGradientScrim';
 import useScrollEdgeBlur from '../../hooks/useScrollEdgeBlur';
 import useSettingsScreenEnter from '../../hooks/useSettingsScreenEnter';
 import { t } from '../../utils/i18n';
-import MorphingLoader from '../../components/ui/MorphingLoader';
+import { APP_NAME, APP_VERSION_LABEL, PLATFORM_NAME } from '../../utils/appInfo';
+import BlymLoader from '../../components/ui/BlymLoader';
 import SettingsGroup from '../../components/ui/SettingsKit/SettingsGroup';
 import SettingsRow from '../../components/ui/SettingsKit/SettingsRow';
 import { getSettingsHeaderHeight, getTabBarHeight, READING_MAX_WIDTH } from '../../config/layoutMetrics';
@@ -47,27 +47,7 @@ function CompactSettings({ guest, onExitGuest }) {
   const edges = useScrollEdgeBlur({ scrollY, bottomGap, enabled: globalSettings?.blur !== false });
   const enterStyle = useSettingsScreenEnter();
 
-  const appVersion = Constants.expoConfig?.version;
-  const buildNumber = Constants.nativeBuildVersion;
-  const appName = Constants.expoConfig?.name;
-
-  const platformLabel = Platform.select({
-    ios: 'iOS',
-    android: 'Android',
-    web: 'Web'
-  });
-
-  const versionParts = [];
-  if (appVersion) versionParts.push(appVersion);
-  if (buildNumber) versionParts.push(`(${buildNumber})`);
-  const versionString = versionParts.join(' ');
-
-  const infoParts = [];
-  if (appName) infoParts.push(appName);
-  if (versionString) infoParts.push(versionString);
-  infoParts.push(platformLabel);
-
-  const infoString = infoParts.join(' • ');
+  const infoString = [APP_NAME, APP_VERSION_LABEL, PLATFORM_NAME].filter(Boolean).join(' • ');
   // The tab navigator draws the photo behind the see-through overview.
   const photo = !!resolveStudyBackground(globalSettings?.appearance, 'settings');
 
@@ -96,7 +76,7 @@ function CompactSettings({ guest, onExitGuest }) {
       <Animated.View style={[{ flex: 1 }, enterStyle]}>
       {isLoggingOut && (
         <View style={[StyleSheet.absoluteFill, styles.loadingOverlay]}>
-          <MorphingLoader size={60} />
+          <BlymLoader />
           <Text style={styles.loadingText}>
             {t('settings.alerts.cloud_saving_warning', lang)}
           </Text>

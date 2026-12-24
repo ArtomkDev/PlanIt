@@ -42,6 +42,7 @@ import {
 import { setHapticsEnabled } from "../utils/haptics";
 import { deleteCloudAttachmentObject, isCloudAttachmentReferenced, setAttachmentNetworkAvailable } from '../services/attachmentService';
 import { logCrashlyticsError } from '../utils/analytics/crashlytics';
+import { recordLog } from '../utils/appLog';
 import {
   resolveCloudNavigationStyle,
   resolveInitialDeviceNavigationStyle,
@@ -118,6 +119,8 @@ const ScheduleSyncContext = createContext(null);
 const ScheduleLayoutContext = createContext(null);
 
 const logSyncDiagnostic = (event, details = {}) => {
+  const { userId: _userId, schedules: _schedules, local: _local, ...summary } = details;
+  recordLog('info', `Sync ${event}`, summary);
   if (typeof __DEV__ !== 'undefined' && __DEV__) {
     console.info(`[PlanIt Sync] ${event}`, details);
   }
@@ -1016,15 +1019,18 @@ export const ScheduleProvider = ({ children, guest = false, user = null, isOnlin
     if (Platform.OS === 'web') return undefined;
     const style = ['ocean', 'plum'].includes(mergedGlobal.widgetStyle) ? mergedGlobal.widgetStyle : undefined;
     const assistant = taskAssistantEnabled && !guest && user?.emailVerified ? t('task_assistant.title', lang) : undefined;
-    if (weeklyPlan?.options?.widget !== true) return style || assistant ? { style, assistant } : undefined;
+    const autoSelectDay = mergedGlobal.autoSelectLessonDay === false ? false : undefined;
+    if (weeklyPlan?.options?.widget !== true) {
+      return style || assistant || autoSelectDay === false ? { style, assistant, autoSelectDay } : undefined;
+    }
     const { getStudyBlocks } = require('../utils/weeklyPlanner');
     const study = activeSchedules.flatMap(item => getStudyBlocks(item, weeklyPlan))
       .sort((a, b) => a.start - b.start)
       .map(({ start, end, task }) => ({
         start, end, title: String(task.text || t('tasks.empty_text', lang)).slice(0, 100),
       }));
-    return { style, study, assistant };
-  }, [activeSchedules, weeklyPlan, mergedGlobal.widgetStyle, lang, guest, user?.emailVerified]);
+    return { style, study, assistant, autoSelectDay };
+  }, [activeSchedules, weeklyPlan, mergedGlobal.widgetStyle, mergedGlobal.autoSelectLessonDay, lang, guest, user?.emailVerified]);
 
   const previousWidget = useRef(null);
   const widgetSchedules = Platform.OS === 'ios' ? activeSchedules : undefined;

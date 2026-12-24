@@ -6,7 +6,12 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.LinearGradient;
+import android.graphics.Paint;
+import android.graphics.Shader;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -268,12 +273,13 @@ public final class ScheduleWidgetRenderer {
         views.setOnClickPendingIntent(selector, click(context, widgetId, "OPEN_SCHEDULE_SELECTOR"));
         boolean today = model.optBoolean("isTodayActive");
         String dayButton = label(labels, "today");
-        if (compact && !today) dayButton = model.optString("headerText") + "\n↩ " + dayButton;
+        if (compact) dayButton = model.optString("headerText") + (today ? "" : "\n↩ " + dayButton);
         views.setTextViewText(R.id.planit_widget_today, dayButton);
         views.setContentDescription(R.id.planit_widget_today, compact
             ? model.optString("headerText") + ", " + model.optString("dateInfo") + (today ? "" : ", " + label(labels, "today"))
             : dayButton);
-        views.setTextColor(R.id.planit_widget_today, Color.parseColor(today && !compact ? "#8E8E93" : "#FFFFFF"));
+        setTextColor(context, views, R.id.planit_widget_today,
+            today && !compact ? R.color.planit_widget_text_secondary : R.color.planit_widget_text);
         views.setOnClickPendingIntent(R.id.planit_widget_previous, click(context, widgetId, "PREV_DAY"));
         views.setOnClickPendingIntent(R.id.planit_widget_next, click(context, widgetId, "NEXT_DAY"));
         views.setOnClickPendingIntent(R.id.planit_widget_today, today ? null : click(context, widgetId, "TODAY"));
@@ -308,13 +314,14 @@ public final class ScheduleWidgetRenderer {
         boolean lesson = "lesson".equals(item.optString("type"));
         boolean current = item.optBoolean("isCurrent");
         String style = model.optString("widgetStyle");
-        String rowColor = "ocean".equals(style) ? (current ? "#22576B" : "#123747")
-            : "plum".equals(style) ? (current ? "#703864" : "#42203D")
-            : current ? "#2C2C2E" : lesson || task ? "#1C1C1E" : "#121214";
-        int color = parseColor(item.optString("color"));
-        row.setInt(R.id.planit_widget_row, "setBackgroundColor",
-            Color.parseColor(rowColor));
-        row.setInt(R.id.planit_widget_strip, "setBackgroundColor", lesson || task || current ? color : Color.parseColor("#48484A"));
+        int background = "ocean".equals(style)
+            ? (current ? R.drawable.planit_widget_ocean_row_current : R.drawable.planit_widget_ocean_row)
+            : "plum".equals(style)
+            ? (current ? R.drawable.planit_widget_plum_row_current : R.drawable.planit_widget_plum_row)
+            : current ? R.drawable.planit_widget_row_current
+            : lesson || task ? R.drawable.planit_widget_row : R.drawable.planit_widget_row_break;
+        row.setInt(R.id.planit_widget_row, "setBackgroundResource", background);
+        row.setImageViewBitmap(R.id.planit_widget_strip, stripe(context, item, lesson || task || current));
         long remaining = item.optLong("startsAt") - System.currentTimeMillis();
         boolean countdown = remaining > 0;
         boolean twoLines = countdown && context.getResources().getConfiguration().fontScale <= 1.2f;
@@ -331,7 +338,8 @@ public final class ScheduleWidgetRenderer {
             row.setChronometer(R.id.planit_widget_countdown, SystemClock.elapsedRealtime() + remaining,
                 item.optString("startsIn") + " %s", true);
         }
-        row.setTextColor(R.id.planit_widget_row_title, Color.parseColor(lesson || task || current ? "#FFFFFF" : "#8E8E93"));
+        setTextColor(context, row, R.id.planit_widget_row_title,
+            lesson || task || current ? R.color.planit_widget_text : R.color.planit_widget_text_secondary);
         row.setTextViewText(R.id.planit_widget_row_subtitle, item.optString("subtitle"));
         row.setTextViewTextSize(R.id.planit_widget_row_subtitle, TypedValue.COMPLEX_UNIT_SP, compact ? 10 : 12);
         row.setViewVisibility(R.id.planit_widget_now, current && !compact ? View.VISIBLE : View.GONE);
@@ -388,6 +396,51 @@ public final class ScheduleWidgetRenderer {
 
     private static String label(JSONObject labels, String key) {
         return labels == null ? "" : labels.optString(key);
+    }
+
+    private static void setTextColor(Context context, RemoteViews views, int viewId, int color) {
+        // Android 12+ resolves the resource in the launcher, so it follows a light or dark theme change.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) views.setColor(viewId, "setTextColor", color);
+        else views.setTextColor(viewId, context.getColor(color));
+    }
+
+    private static Bitmap stripe(Context context, JSONObject item, boolean colored) {
+        // The launcher scales the image; a capped size keeps a long day within the RemoteViews limit.
+        float density = Math.min(3, context.getResources().getDisplayMetrics().density);
+        int width = Math.round(4 * density);
+        int height = Math.round(28 * density);
+        JSONArray stops = colored ? item.optJSONArray("gradient") : null;
+        int[] colors;
+        float[] positions = null;
+        if (stops != null && stops.length() > 1) {
+            colors = new int[stops.length()];
+            positions = new float[stops.length()];
+            for (int index = 0; index < colors.length; index++) {
+                JSONObject stop = stops.optJSONObject(index);
+                colors[index] = parseColor(stop == null ? "" : stop.optString("color"));
+                positions[index] = stop == null ? 0 : (float) stop.optDouble("position", 0);
+            }
+        } else {
+            int color = colored ? parseColor(item.optString("color")) : Color.parseColor("#8E8E93");
+            colors = new int[] { shade(color, 0.86f, 0.14f), shade(color, 0.72f, 0) };
+        }
+        Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        paint.setShader(new LinearGradient(0, 0, 0, height, colors, positions, Shader.TileMode.CLAMP));
+        Bitmap bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+        new Canvas(bitmap).drawRoundRect(0, 0, width, height, width / 2f, width / 2f, paint);
+        return bitmap;
+    }
+
+    // Matches the solid stripe of the iOS widget, which is shaded in linear RGB.
+    private static int shade(int color, float scale, float lift) {
+        return Color.rgb(shadeChannel(Color.red(color), scale, lift),
+            shadeChannel(Color.green(color), scale, lift), shadeChannel(Color.blue(color), scale, lift));
+    }
+
+    private static int shadeChannel(int channel, float scale, float lift) {
+        double value = channel / 255d;
+        double linear = (value <= 0.04045 ? value / 12.92 : Math.pow((value + 0.055) / 1.055, 2.4)) * scale + lift;
+        return (int) Math.round(255 * (linear <= 0.0031308 ? linear * 12.92 : 1.055 * Math.pow(linear, 1 / 2.4) - 0.055));
     }
 
     private static int parseColor(String color) {

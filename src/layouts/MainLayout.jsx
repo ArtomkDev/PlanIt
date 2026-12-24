@@ -2,7 +2,7 @@ import { StatusBar } from 'expo-status-bar';
 import { requireOptionalNativeModule } from 'expo';
 import * as SystemUI from 'expo-system-ui';
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
-import { StyleSheet, View, Text, Animated, AppState, Appearance, Platform } from 'react-native';
+import { StyleSheet, View, Text, Animated, AppState, Easing, Appearance, Platform } from 'react-native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { useNavigation, useNavigationState } from '@react-navigation/native';
 import { SafeAreaInsetsContext, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -20,7 +20,7 @@ import MigrationModal from '../components/modals/MigrationModal';
 import ImportScheduleModal from '../components/modals/ImportScheduleModal';
 import AppBlur from '../components/ui/AppBlur';
 import AppButton from '../components/ui/AppButton';
-import MorphingLoader from '../components/ui/MorphingLoader';
+import BlymLoader, { BLYM_FINISH_MS } from '../components/ui/BlymLoader';
 import AdBanner from '../components/AdBanner/AdBanner';
 import { useBottomSheetPresentation } from '../context/BottomSheetPresentationContext';
 import { useAttachmentImagePreview } from '../context/AttachmentImagePreviewContext';
@@ -202,7 +202,8 @@ export default function MainLayout({ guest, onStartupReady, onExitGuest, pending
       }
       Animated.timing(overlayOpacity, {
         toValue: 0,
-        duration: reduceMotion ? 0 : 180,
+        duration: reduceMotion ? 0 : BLYM_FINISH_MS,
+        easing: Easing.in(Easing.cubic),
         useNativeDriver: Platform.OS !== 'web',
       }).start(({ finished }) => {
         if (finished) setShowOverlay(false);
@@ -367,7 +368,7 @@ export default function MainLayout({ guest, onStartupReady, onExitGuest, pending
               </View>
             </>
           ) : (
-            <MorphingLoader size={80} />
+            <BlymLoader done={!isBlocking && hasContentLayout} />
           )}
         </Animated.View>
       )}

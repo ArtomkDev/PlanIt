@@ -1,11 +1,15 @@
 import { t, getLocale, normalizeLanguage } from '../utils/i18n';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { NativeModules, Platform } from 'react-native';
+import tinycolor from 'tinycolor2';
 import { parseRealSchedule } from './scheduleCore';
+import { normalizeGradientStops } from '../utils/gradientColors';
 import { formatDurationLabel } from '../utils/scheduleDisplay';
 import { isSyncEntityDirty } from '../utils/scheduleSync';
 import { getTimeFormat } from '../utils/timeFormat';
-import { createDateAtTime, formatCalendarDate } from '../utils/scheduleTime';
+import {
+  createDateAtTime, formatCalendarDate, getInitialScheduleDate, normalizeScheduleDate,
+} from '../utils/scheduleTime';
 
 export const SCHEDULE_WIDGET_NAME = 'ScheduleWidget';
 export const WIDGET_SELECTED_SCHEDULE_ID_KEY = 'widget_selected_schedule_id';
@@ -18,6 +22,7 @@ const INTENT_KEY = 'widget_intent';
 const SNAPSHOT_FORMAT = 'planit/widget/v1';
 export const WIDGET_CLOUD_CHECK_KEY = 'widget_cloud_check';
 const BOUNDARY_GRACE_MS = 750;
+const DAY_MS = 24 * 60 * 60 * 1000;
 const NAVIGATION_CACHE_DAYS = 14;
 const WIDGET_DETAIL_LIMIT = 128;
 
@@ -58,10 +63,28 @@ const detailPreview = (details) => {
     ? details : characters.slice(0, WIDGET_DETAIL_LIMIT - 1).join('') + '…';
 };
 
+const stripeGradient = (gradient) => {
+  const stops = normalizeGradientStops(gradient);
+  return stops.length > 1
+    ? stops.map(({ color, position }) => ({ color: tinycolor(color).toHexString(), position })) : undefined;
+};
+
+// The day the app's schedule opens on, as a number of days from today.
+function getHomeOffset(schedule, presentation, now) {
+  const autoSelect = presentation?.autoSelectDay !== false;
+  if (!schedule || !autoSelect) return 0;
+  const today = normalizeScheduleDate(now);
+  let home = getInitialScheduleDate(schedule, now);
+  const block = presentation?.study?.find(item => item.end > now);
+  if (block && block.start < home) home = normalizeScheduleDate(new Date(Math.max(block.start, now)));
+  return Math.round((home - today) / DAY_MS);
+}
+
 export function buildScheduleWidgetModel({
   schedule,
   presentation,
   dateOffset = 0,
+  homeOffset = 0,
   lang = 'en',
   is24Hour,
   now: nowInput = new Date(),
@@ -78,7 +101,7 @@ export function buildScheduleWidgetModel({
     currentWeekNum,
     totalWeeks,
     nextTransitionAt,
-  } = parseRealSchedule(schedule, targetDate, normalizedOffset, now, lang);
+  } = parseRealSchedule(schedule, targetDate, normalizedOffset, now, lang, { includeGradients: true });
   const remaining = normalizedOffset === 0 ? items.filter(item => item.type !== 'lesson' || item.minutesLeft > 0) : items;
   // Once the day is over, keep the full day available for review.
   const agenda = remaining.length ? remaining : items;
@@ -93,7 +116,8 @@ export function buildScheduleWidgetModel({
     ? `${dateLabel} • ${t('common.week', lang, { week: currentWeekNum })}`
     : dateLabel;
 
-  const nextTask = normalizedOffset === 0 && schedule
+  const isHomeDay = normalizedOffset === homeOffset;
+  const nextTask = isHomeDay && schedule
     ? presentation?.study?.find(block => block.end > now) : null;
   const rows = agenda.map(item => ({
     type: item.type,
@@ -103,6 +127,7 @@ export function buildScheduleWidgetModel({
     endTime: item.endTime,
     isCurrent: item.isCurrent,
     color: item.color,
+    gradient: stripeGradient(item.gradient),
     title: item.type === 'lesson'
       ? `${item.slotNumber ? `${item.slotNumber}. ` : ''}${item.subject}`
       : `${t(item.isFree ? 'schedule.day_schedule.free_time' : 'schedule.day_schedule.break', lang)} · ${formatDurationLabel(item.duration, lang)}`,
@@ -127,6 +152,7 @@ export function buildScheduleWidgetModel({
     type: 'lesson',
     lessonIndex: upcoming.lessonIndex,
     color: upcoming.color,
+    gradient: stripeGradient(upcoming.gradient),
     title: upcoming.subject,
     subtitle: clock.range(upcoming.startTime, upcoming.endTime, '–'),
     startsAt,
@@ -160,7 +186,7 @@ export function buildScheduleWidgetModel({
     },
     headerText,
     dateInfo,
-    isTodayActive: normalizedOffset === 0,
+    isTodayActive: isHomeDay,
     targetDateStr: formatCalendarDate(targetDate),
     targetDateIso: targetDate.toISOString(),
     nextRefreshAt,
@@ -200,7 +226,9 @@ export async function readWidgetState() {
 
 export function buildScheduleWidgetSnapshot({ now: nowInput = new Date(), ...state }) {
   const now = new Date(nowInput);
+  // The stored offset counts from the home day, so Today follows it once today's classes end.
   const offset = normalizeOffset(state.dateOffset);
+  const homeOffset = getHomeOffset(state.schedule, state.presentation, now);
   const offsets = new Set([0, offset]);
   if (state.schedule) {
     for (let day = offset - NAVIGATION_CACHE_DAYS; day <= offset + NAVIGATION_CACHE_DAYS; day++) {
@@ -209,7 +237,9 @@ export function buildScheduleWidgetSnapshot({ now: nowInput = new Date(), ...sta
   }
   const dayModels = {};
   for (const dateOffset of offsets) {
-    dayModels[dateOffset] = buildScheduleWidgetModel({ ...state, dateOffset, now });
+    dayModels[dateOffset] = buildScheduleWidgetModel({
+      ...state, dateOffset: homeOffset + dateOffset, homeOffset, now,
+    });
   }
   const boundaries = [dayModels[0].nextRefreshAt, dayModels[offset].nextRefreshAt]
     .filter(Number.isFinite);
@@ -219,7 +249,7 @@ export function buildScheduleWidgetSnapshot({ now: nowInput = new Date(), ...sta
     nextRefreshAt,
     dateOffset: offset,
     dayModels,
-    baseDate: dayModels[0].targetDateStr,
+    baseDate: formatCalendarDate(now),
     utcOffsetMinutes: -now.getTimezoneOffset(),
     cacheExpiresAt: nextRefreshAt,
     cacheGeneration: state.nativeCacheGeneration,

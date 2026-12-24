@@ -62,13 +62,15 @@ export function AddTile({ label, colors, style, onPress, active }) {
     <View style={style}>
       <TileFrame accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ expanded: active }}
         aria-expanded={active} colors={colors} highlighted={active} dashed onPress={onPress}>
-        <View style={styles.add}>
-          <View style={[styles.addIcon, { backgroundColor: colors.accentSoft }]}>
-            <Plus size={20} weight="bold" color={colors.accentTextColor} />
+        <View style={styles.addBody}>
+          <View style={styles.add}>
+            <View style={[styles.addIcon, { backgroundColor: colors.accentSoft }]}>
+              <Plus size={20} weight="bold" color={colors.accentTextColor} />
+            </View>
           </View>
-        </View>
-        <View style={styles.labelRow}>
-          <Text numberOfLines={1} style={[styles.label, { color: colors.textColor }]}>{label}</Text>
+          <View style={styles.labelRow}>
+            <Text numberOfLines={2} style={[styles.label, { color: colors.textColor }]}>{label}</Text>
+          </View>
         </View>
       </TileFrame>
     </View>
@@ -94,7 +96,9 @@ const styles = StyleSheet.create({
   radio: { width: 16, height: 16, borderWidth: 1.5, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
   radioDot: { width: 8, height: 8, borderRadius: 4 },
   menu: { position: 'absolute', right: 6, bottom: 6 },
-  add: { height: 92, alignItems: 'center', justifyContent: 'center' },
+  // As tall as a theme's sample with its label. A second line of text takes its height from the icon area.
+  addBody: { minHeight: 125 },
+  add: { flexGrow: 1, alignItems: 'center', justifyContent: 'center' },
   addIcon: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
 });
 

@@ -27,7 +27,7 @@ const ClassPicture = React.memo(function ClassPicture({ picture, ratio = 2, subd
   const scale = Math.min(fullWidthText ? 0.8 : 1.2, width / 215);
   const compact = width < 210;
   const week = compact && !fullWidthText;
-  return <Svg width="100%" height="100%" viewBox={`0 0 ${width} 120`} preserveAspectRatio="none" accessible={false}>
+  return <Svg width="100%" height="100%" viewBox={`0 0 ${width} 120`} preserveAspectRatio="none">
     <Defs>
       <LinearGradient id={id + 'sky'} x1="0%" y1="0%" x2="100%" y2="25%">
         <Stop offset="0%" stopColor={colors[0]} />

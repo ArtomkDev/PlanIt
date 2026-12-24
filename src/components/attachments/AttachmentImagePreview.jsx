@@ -1927,7 +1927,7 @@ export default function AttachmentImagePreview({
                   accessibilityLabel={getAttachmentShareLabel(lang)}
                 >
                   {state.sharing ? (
-                    <MorphingLoader size={24} />
+                    <MorphingLoader size={24} color={textColor} />
                   ) : (
                     <ShareNetwork size={23} color={textColor} weight="bold" />
                   )}
@@ -1943,7 +1943,7 @@ export default function AttachmentImagePreview({
                 accessibilityLabel={t("attachments.download", lang)}
               >
                 {state.saving ? (
-                  <MorphingLoader size={24} />
+                  <MorphingLoader size={24} color={textColor} />
                 ) : (
                   <DownloadSimple size={23} color={textColor} weight="bold" />
                 )}

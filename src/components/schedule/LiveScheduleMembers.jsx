@@ -7,6 +7,7 @@ import { t } from '../../utils/i18n';
 import AccountAvatar from '../ui/AccountAvatar';
 import AppButton from '../ui/AppButton';
 import IconButton from '../ui/IconButton';
+import MorphingLoader from '../ui/MorphingLoader';
 import TabSwitcher from '../ui/TabSwitcher';
 import ReportPhotoButton from './ReportPhotoButton';
 import ScheduleAccessSettings from './ScheduleAccessSettings';
@@ -71,7 +72,7 @@ export default function LiveScheduleMembers({ uid, scheduleId, code, requireSign
   const approveAll = () => perform('approve:all', async () => {
     for (const member of pending) await decide('approve', member);
   });
-  const changePolicy = next => perform('policy', async () => {
+  const changePolicy = next => perform(next.requireApproval === policy.requireApproval ? 'require_sign_in' : 'approval', async () => {
     const result = await changeLiveSchedule(uid, { action: 'policy', code, scheduleId, ...next });
     setPolicy({ requireSignIn: result.requireSignIn, requireApproval: result.requireApproval });
   });
@@ -108,13 +109,15 @@ export default function LiveScheduleMembers({ uid, scheduleId, code, requireSign
   const single = tabs.length === 1;
 
   return <View style={styles.container}>
-    <ScheduleAccessSettings {...policy} lang={lang} themeColors={themeColors} disabled={busy} onChange={changePolicy} />
+    <ScheduleAccessSettings {...policy} lang={lang} themeColors={themeColors} disabled={busy} pending={working} onChange={changePolicy} />
     {failed && <View style={styles.state}>
       <Text accessibilityRole="alert" style={{ color: themeColors.dangerColor }}>{t('common.action_failed', lang)}</Text>
       <AppButton themeColors={themeColors} label={t('common.retry', lang)} variant="secondary"
         onPress={() => { setFailed(false); setAttempt(value => value + 1); }} />
     </View>}
-    {!failed && !members && <Text style={{ color: themeColors.textColor2 }}>{t('schedule.loading', lang)}</Text>}
+    {!failed && !members && <View accessibilityRole="progressbar" accessibilityLabel={t('schedule.loading', lang)} style={styles.loading}>
+      <MorphingLoader size={28} color={themeColors.textColor2} />
+    </View>}
     {members && tabs.length > 0 && <>
       {!single && <TabSwitcher tabs={tabs} activeTab={tab} onTabPress={setChosenTab} themeColors={themeColors}
         containerBackgroundColor={themeColors.backgroundColor2} containerBorderColor={themeColors.borderColor} />}
@@ -141,6 +144,7 @@ export default function LiveScheduleMembers({ uid, scheduleId, code, requireSign
 const styles = StyleSheet.create({
   container: { gap: 12 },
   state: { gap: 8 },
+  loading: { alignItems: 'center', paddingVertical: 12 },
   controls: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   empty: { fontSize: 14, lineHeight: 20, paddingHorizontal: 16, paddingVertical: 12 },
 });

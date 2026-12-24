@@ -1408,13 +1408,68 @@ test('native navigation caches nearby days and expires on the next today boundar
   assert.equal(snapshot.dayModels[1].isTodayActive, false);
 });
 
+test('Today and the automatic day move to the next day with classes once today is over', () => {
+  const { core } = createWidgetHarness();
+  const schedule = cleanSchedule();
+  const evening = new Date(2026, 2, 30, 22);
+  const home = scheduleTime.getInitialScheduleDate(schedule, evening);
+  const homeKey = scheduleTime.formatCalendarDate(home);
+  assert.notEqual(homeKey, '2026-03-30');
+  const snapshot = core.buildScheduleWidgetSnapshot({ schedule, now: evening, lang: 'uk' });
+  assert.equal(snapshot.targetDateStr, homeKey);
+  assert.equal(snapshot.isTodayActive, true);
+  assert.ok(snapshot.items.some(item => item.type === 'lesson'));
+  assert.equal(snapshot.baseDate, '2026-03-30', 'the native cache is still checked against the real date');
+  assert.equal(snapshot.nextRefreshAt, new Date(2026, 2, 31).getTime() + 750);
+  const previous = new Date(home);
+  previous.setDate(previous.getDate() - 1);
+  assert.equal(snapshot.dayModels[-1].targetDateStr, scheduleTime.formatCalendarDate(previous));
+  assert.equal(snapshot.dayModels[-1].isTodayActive, false);
+
+  const fixed = core.buildScheduleWidgetSnapshot({ schedule, now: evening, presentation: { autoSelectDay: false } });
+  assert.equal(fixed.targetDateStr, '2026-03-30');
+  const block = { title: 'Lab', start: evening.getTime() + 60000, end: evening.getTime() + 1800000 };
+  const working = core.buildScheduleWidgetSnapshot({ schedule, now: evening, presentation: { study: [block] } });
+  assert.equal(working.targetDateStr, '2026-03-30');
+  assert.ok(working.items.some(item => item.title === 'Lab'));
+});
+
+test('Android stripes carry the class gradient from top to bottom and stay solid without one', () => {
+  const { core } = createWidgetHarness();
+  const schedule = cleanSchedule();
+  const now = new Date(2026, 2, 30, 8);
+  const [plain] = core.buildScheduleWidgetModel({ schedule, now }).items;
+  assert.equal(plain.gradient, undefined);
+  schedule.schedule[0].week2[0] = {
+    ...schedule.schedule[0].week2[0], color: undefined,
+    gradient: { colors: [{ color: '#ff0000', position: 0 }, { color: '#0000ff', position: 1 }] },
+  };
+  const [row] = core.buildScheduleWidgetModel({ schedule, now }).items;
+  assert.deepEqual(row.gradient, [{ color: '#ff0000', position: 0 }, { color: '#0000ff', position: 1 }]);
+});
+
+test('Android widget colors exist for both light and dark themes', () => {
+  const res = path.resolve(__dirname, '../plugins/android-widget/res');
+  const names = folder => [...fs.readFileSync(path.join(res, folder, 'planit_widget_colors.xml'), 'utf8')
+    .matchAll(/<color name="(\w+)">/g)].map(match => match[1]);
+  const light = names('values');
+  assert.deepEqual(names('values-night'), light);
+  const sources = ['layout/planit_schedule_widget.xml', 'layout/planit_schedule_widget_row.xml',
+    ...fs.readdirSync(path.join(res, 'drawable')).map(file => 'drawable/' + file)]
+    .map(file => fs.readFileSync(path.join(res, file), 'utf8'));
+  for (const source of sources) {
+    for (const [, name] of source.matchAll(/@color\/(planit_\w+)/g)) assert.ok(light.includes(name), name);
+  }
+});
+
 test('native navigation uses calendar days across DST and always includes a return to today', () => {
   const { core } = createWidgetHarness();
   const snapshot = core.buildScheduleWidgetSnapshot({
     schedule: cleanSchedule(), dateOffset: 40, lang: 'en', now: new Date(2026, 2, 28, 12),
   });
   assert.equal(Object.keys(snapshot.dayModels).length, 30);
-  assert.equal(new Date(snapshot.dayModels[40].targetDateIso).getDate(), 7);
+  assert.equal(snapshot.dayModels[0].targetDateStr, '2026-03-30', 'a weekend without classes opens on Monday');
+  assert.equal(new Date(snapshot.dayModels[40].targetDateIso).getDate(), 9);
   assert.equal(snapshot.dayModels[0].isTodayActive, true);
   const dst = core.buildScheduleWidgetSnapshot({ schedule: cleanSchedule(), now: new Date(2026, 2, 28, 12) });
   assert.equal(new Date(dst.dayModels[1].targetDateIso).getHours(), 12);

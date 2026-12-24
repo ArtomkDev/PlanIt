@@ -23,7 +23,7 @@ import { useBottomSheetPresentation } from "../../context/BottomSheetPresentatio
 import { SUPPORTED_LANGUAGES, getLocale, t } from "../../utils/i18n";
 import { getScheduleWeekNumbers } from "../../utils/scheduleTime";
 import { SCHEDULE_EXPORT_DEFAULTS, SCHEDULE_EXPORT_CHOICES, SCHEDULE_EXPORT_CALENDAR_PRESETS,
-  getSavedScheduleExportOptions, getScheduleExportCalendarRange, buildScheduleWeekCalendar } from "../../utils/scheduleExport";
+  getSavedScheduleExportOptions, getScheduleExportCalendarRange, parseScheduleExportRange, buildScheduleWeekCalendar } from "../../utils/scheduleExport";
 import BottomSheet, { SheetScrollView } from "../ui/BottomSheet";
 import AppButton from "../ui/AppButton";
 import { SHEET_HEADER } from "../../config/uiTokens";
@@ -34,7 +34,7 @@ import { triggerHaptic } from "../../utils/haptics";
 import { logCrashlyticsError } from "../../utils/analytics/crashlytics";
 import useGuestSignIn from "../../hooks/useGuestSignIn";
 
-const FORMATS = [{ id: "pdf", icon: FilePdf }, { id: "docx", icon: FileDoc }, { id: "xlsx", icon: Table }, { id: "csv", icon: Table }, { id: "text", icon: ChatText }, { id: 'json', icon: FileArrowDown }];
+const FORMATS = [{ id: "pdf", icon: FilePdf }, { id: "docx", icon: FileDoc }, { id: "xlsx", icon: Table }, { id: "csv", icon: Table }, { id: "ics", icon: CalendarBlank }, { id: "text", icon: ChatText }, { id: 'json', icon: FileArrowDown }];
 const LAYOUT_ICONS = { combined: Stack, grid: SquaresFour, agenda: ListBullets };
 
 function ExportChoice({ label, choices, value, onChange, disabled, themeColors, tiles = false, showLabel = true }) {
@@ -241,10 +241,11 @@ export default function ShareScheduleModal({ visible, onClose, scheduleToShare, 
       }
       triggerHaptic("success");
     } catch (error) {
-      logCrashlyticsError(error, method === "document" ? "schedule-export" : "schedule-share");
+      const emptyCalendar = error.message === "no_calendar_classes";
+      if (!emptyCalendar) logCrashlyticsError(error, method === "document" ? "schedule-export" : "schedule-share");
       if (session !== sessionRef.current) return;
       triggerHaptic("error");
-      setErrorMessage(t(method === "document" ? "share.export_failed" : "common.action_failed", lang));
+      setErrorMessage(t(emptyCalendar ? "share.calendar_empty" : method === "document" ? "share.export_failed" : "common.action_failed", lang));
     } finally {
       busyRef.current = false;
       setLoading(false);
@@ -290,7 +291,8 @@ export default function ShareScheduleModal({ visible, onClose, scheduleToShare, 
   const format = preferences.format || "pdf";
   const exportLanguage = preferences.language || "auto";
   const calendarPreset = preferences.calendarPreset || "16";
-  const defaultRange = getScheduleExportCalendarRange(scheduleToShare, Number(calendarPreset) || 16, preferences.calendarFrom);
+  const calendarFile = preferencesReady && method === "document" && format === "ics";
+  const defaultRange = getScheduleExportCalendarRange(scheduleToShare, Number(calendarPreset) || 16, preferences.calendarFrom, calendarFile);
   const documentOptions = { ...SCHEDULE_EXPORT_DEFAULTS, includeWeekCalendar: cycle,
     ...preferences, calendarFrom: defaultRange.calendarFrom, calendarTo: preferences.calendarTo || defaultRange.calendarTo };
   if (!cycle && documentOptions.layout === "combined") documentOptions.layout = "grid";
@@ -304,13 +306,18 @@ export default function ShareScheduleModal({ visible, onClose, scheduleToShare, 
   const calendarAvailable = preferencesReady && cycle && method === "document" && formattedFile;
   let calendarPreview = null;
   let calendarError = "";
-  if (calendarAvailable && documentOptions.includeWeekCalendar) {
-    try { calendarPreview = buildScheduleWeekCalendar(scheduleToShare, lang, documentOptions); }
-    catch (error) { calendarError = t(error.message === "week_calendar_missing_anchor" ? "share.week_calendar_missing_anchor" : "share.week_calendar_invalid_range", lang); }
+  if (calendarFile || (calendarAvailable && documentOptions.includeWeekCalendar)) {
+    try {
+      if (calendarFile) parseScheduleExportRange(scheduleToShare, documentOptions);
+      else calendarPreview = buildScheduleWeekCalendar(scheduleToShare, lang, documentOptions);
+    } catch (error) {
+      calendarError = t(error.message !== "week_calendar_missing_anchor" ? "share.week_calendar_invalid_range"
+        : calendarFile ? "share.calendar_missing_anchor" : "share.week_calendar_missing_anchor", lang);
+    }
   }
   const calendarDateLabel = value => new Intl.DateTimeFormat(getLocale(lang), { dateStyle: "long" }).format(new Date(`${value}T12:00:00`));
   const selectedFormat = FORMATS.find(item => item.id === format);
-  const calendarRangeLabel = calendarAvailable
+  const calendarRangeLabel = calendarAvailable || calendarFile
     ? `${calendarDateLabel(documentOptions.calendarFrom)} — ${calendarDateLabel(documentOptions.calendarTo)}` : "";
   const handleCalendarDate = date => {
     const { calendarFrom } = getScheduleExportCalendarRange(scheduleToShare, undefined, date);
@@ -417,17 +424,17 @@ export default function ShareScheduleModal({ visible, onClose, scheduleToShare, 
                 value={documentOptions.layout} onChange={value => updateDocumentOption("layout", value)} disabled={loading} themeColors={themeColors} showLabel={false} />
               <Text style={[styles.fieldHint, { color: themeColors.textColor2 }]}>{t("share.layout_" + documentOptions.layout + "_hint", lang)}</Text>
             </ExportSection>}
-            {calendarAvailable && <>
+            {(calendarAvailable || calendarFile) && <>
               <SettingsGroup themeColors={themeColors}>
-                {documentOptionRow("week_calendar_title", "includeWeekCalendar",
+                {!calendarFile && documentOptionRow("week_calendar_title", "includeWeekCalendar",
                   { icon: CalendarBlank, desc: t("share.week_calendar_toggle_hint", lang) })}
-                {documentOptions.includeWeekCalendar && <View style={styles.calendarDetails}>
-                  <SettingsRow label={t("share.week_calendar_length", lang)} value={calendarRangeLabel}
+                {(calendarFile || documentOptions.includeWeekCalendar) && <View style={styles.calendarDetails}>
+                  <SettingsRow label={t(calendarFile ? "share.calendar_dates" : "share.week_calendar_length", lang)} value={calendarRangeLabel}
                     valuePosition="below" themeColors={themeColors} showCaret={false} disabled={loading} onPress={sectionProps("calendar").onPress}
                     accessibilityState={{ expanded: expandedSection === "calendar", disabled: loading }} aria-expanded={expandedSection === "calendar"} aria-disabled={loading}
                     rightContent={expandedSection === "calendar" ? <CaretUp size={18} color={themeColors.textColor2} /> : <CaretDown size={18} color={themeColors.textColor2} />} />
                   {expandedSection === "calendar" && <View style={styles.sectionContent}>
-                    <ExportChoice label={t("share.week_calendar_preset", lang)} choices={SCHEDULE_EXPORT_CALENDAR_PRESETS.map(id => ({
+                    <ExportChoice label={t(calendarFile ? "share.calendar_preset" : "share.week_calendar_preset", lang)} choices={SCHEDULE_EXPORT_CALENDAR_PRESETS.map(id => ({
                       id, label: id === "custom" ? t("share.week_calendar_custom", lang) : t("share.week_calendar_weeks", lang, { count: Number(id) }),
                     }))} value={calendarPreset} onChange={value => updatePreferences({
                       calendarPreset: value, calendarTo: value === "custom" ? documentOptions.calendarTo : null,
@@ -436,7 +443,7 @@ export default function ShareScheduleModal({ visible, onClose, scheduleToShare, 
                     {["from", "to"].map(field => <SettingsRow key={field} label={t("share.week_calendar_" + field, lang)}
                       value={calendarDateLabel(documentOptions[field === "from" ? "calendarFrom" : "calendarTo"])}
                       valuePosition="below" disabled={loading} themeColors={themeColors} onPress={() => setCalendarField(field)} />)}
-                    <Text style={[styles.fieldHint, { color: themeColors.textColor2 }]}>{t("share.week_calendar_hint", lang)}</Text>
+                    <Text style={[styles.fieldHint, { color: themeColors.textColor2 }]}>{t(calendarFile ? "share.calendar_hint" : "share.week_calendar_hint", lang)}</Text>
                     {calendarPreview && <View style={styles.calendarPreview}>
                       {calendarPreview.rows.slice(0, 3).map(row => <View key={row.from} style={[styles.previewRow, { borderBottomColor: themeColors.borderColor }]}>
                         <Text style={[styles.previewWeek, { color: themeColors.accentTextColor }]}>{row.weekTitle}</Text>
@@ -505,11 +512,11 @@ export default function ShareScheduleModal({ visible, onClose, scheduleToShare, 
                 {documentOptionRow("include_types", "shareTypes")}
                 {documentOptionRow("include_links", "shareLinks")}
                 {documentOptionRow("include_notes", "shareNotes")}
-                {documentOptionRow("show_numbers", "showNumbers")}
+                {!calendarFile && documentOptionRow("show_numbers", "showNumbers")}
                 {styledDocument && documentOptionRow("show_class_count", "showClassCount")}
-                {!spreadsheet && documentOptionRow("show_empty_days", "showEmptyDays")}
-                {format !== "csv" && documentOptionRow("show_cycle_start", "showCycleStart")}
-                {!!user?.displayName && format !== "csv" && documentOptionRow("include_author", "shareAuthorName")}
+                {!spreadsheet && !calendarFile && documentOptionRow("show_empty_days", "showEmptyDays")}
+                {format !== "csv" && !calendarFile && documentOptionRow("show_cycle_start", "showCycleStart")}
+                {!!user?.displayName && format !== "csv" && !calendarFile && documentOptionRow("include_author", "shareAuthorName")}
               </> : <>
                 {optionRow("share.include_teachers", shareTeachers, setShareTeachers)}
                 {optionRow("share.include_links", shareLinks, setShareLinks)}
@@ -610,7 +617,7 @@ export default function ShareScheduleModal({ visible, onClose, scheduleToShare, 
           label={actionLabel} />}
       </View>}
     </BottomSheet>
-    {calendarField && calendarAvailable && <CalendarSheet visible={visible} onClose={() => setCalendarField(null)}
+    {calendarField && (calendarAvailable || calendarFile) && <CalendarSheet visible={visible} onClose={() => setCalendarField(null)}
       currentDate={new Date(`${documentOptions[calendarField === "from" ? "calendarFrom" : "calendarTo"]}T12:00:00`)}
       customSchedule={scheduleToShare} onDateSelect={handleCalendarDate} />}
     </>

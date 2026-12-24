@@ -1,8 +1,8 @@
 import React, { useMemo } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Svg, { Circle, Defs, LinearGradient, Path, RadialGradient, Stop } from 'react-native-svg';
-import { AmbientView } from './IconPackMotion';
-import { cycle } from './IconPackShowcase';
+import { AmbientView } from '../../ambientMotion';
+import { cycle } from '../../useAmbientClocks';
 
 function Droplet({ id, size, tint, reflection }) {
   return (

@@ -11,7 +11,7 @@ import SettingsScreenLayout from '../../../layouts/SettingsScreenLayout';
 import { useSettingsPresentation } from '../../../layouts/SettingsPresentationContext';
 import AppButton from '../../../components/ui/AppButton';
 import IconButton from '../../../components/ui/IconButton';
-import MorphingLoader from '../../../components/ui/MorphingLoader';
+import BlymLoader from '../../../components/ui/BlymLoader';
 import useAppTheme from '../../../hooks/useAppTheme';
 import { t, getLocale } from '../../../utils/i18n';
 
@@ -211,6 +211,7 @@ export default function SharedSchedulesManager({ navigation, selectedCode, detai
   const visibleItems = activeItems.slice(currentPage * PAGE_SIZE, (currentPage + 1) * PAGE_SIZE)
     .map(item => item.live ? { ...item, scheduleName: schedules.find(source => source.id === item.scheduleId)?.name } : item);
   const loading = !current || result.loading;
+  const counted = items.length > 0 || (!loading && !result.error);
   const dateLabel = value => {
     const timestamp = getSharedScheduleTimestamp(value);
     return timestamp === null ? t('share.manager_unknown_date', lang) : clock.dateTime(timestamp, getLocale(lang));
@@ -226,9 +227,10 @@ export default function SharedSchedulesManager({ navigation, selectedCode, detai
   const list = (
     <View style={styles.content}>
       <View style={styles.intro}>
-        <View style={[styles.heroIcon, { backgroundColor: colors.accentColor + '18' }]}><ShareNetwork size={26} color={colors.accentTextColor} accessible={false} /></View>
+        <View style={[styles.heroIcon, { backgroundColor: colors.accentColor + '18' }]}><ShareNetwork size={26} color={colors.accentTextColor} /></View>
         <View style={styles.introText}>
-          <Text accessibilityRole="header" style={[styles.title, { color: colors.textColor }]}>{t('share.manager_summary', lang, { count: activeItems.length })}</Text>
+          <Text accessibilityRole="header" style={[styles.title, { color: colors.textColor }]}>{counted
+            ? t('share.manager_summary', lang, { count: activeItems.length }) : t('settings.menu.shared_schedules.title', lang)}</Text>
           <Text style={[styles.meta, { color: colors.textColor2 }]}>{t('share.manager_hint', lang)}</Text>
         </View>
         <IconButton icon={ArrowClockwise} iconSize={22} iconColor={colors.accentTextColor} themeColors={colors}
@@ -241,10 +243,10 @@ export default function SharedSchedulesManager({ navigation, selectedCode, detai
           <AppButton variant="ghost" themeColors={colors} label={t('common.retry', lang)} disabled={loading}
             onPress={() => setAttempt(value => value + 1)} />
         </View>}
-        {loading && !items.length ? <View accessibilityRole="progressbar" accessibilityLabel={t('schedule.loading', lang)} style={styles.empty}><MorphingLoader size={58} /></View>
+        {loading && !items.length ? <View accessibilityRole="progressbar" accessibilityLabel={t('schedule.loading', lang)} style={styles.empty}><BlymLoader /></View>
           : !activeItems.length && !result.error ? <View style={styles.empty}>
             <Text style={[styles.emptyTitle, { color: colors.textColor }]}>{t('share.manager_empty', lang)}</Text>
-            <Text style={[styles.meta, { color: colors.textColor2 }]}>{t('share.manager_empty_hint', lang)}</Text>
+            <Text style={[styles.meta, styles.emptyHint, { color: colors.textColor2 }]}>{t('share.manager_empty_hint', lang)}</Text>
           </View> : split ? (
             <View accessibilityRole="table" style={styles.table}>
               <View accessibilityRole="row" style={[styles.tableRow, styles.tableHead]}>
@@ -356,6 +358,7 @@ const styles = StyleSheet.create({
   feedback: { gap: 8, padding: 16 },
   empty: { alignItems: 'center', paddingVertical: 48, gap: 12 },
   emptyTitle: { fontSize: 17, fontWeight: '600', textAlign: 'center' },
+  emptyHint: { textAlign: 'center' },
   card: { borderRadius: 18, borderWidth: 1, padding: 18, gap: 14 },
   cardHeader: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' },
   name: { flex: 1, minWidth: 130, fontSize: 18, fontWeight: '700', lineHeight: 25 },

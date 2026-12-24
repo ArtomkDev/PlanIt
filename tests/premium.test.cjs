@@ -1,4 +1,6 @@
 const assert = require('node:assert/strict');
+const { execFileSync } = require('node:child_process');
+const fs = require('node:fs');
 const Module = require('node:module');
 const path = require('node:path');
 const test = require('node:test');
@@ -254,6 +256,22 @@ async function mountAccountAccess(t, service, cache = new Map(), platform = 'and
   };
 }
 
+test('a late purchase signal keeps the verified welcome but a newer revocation still wins', async t => {
+  let account = { accessRevision: 1 };
+  const requestAccountAccess = t.mock.fn(async () => account);
+  const view = await mountAccountAccess(t, { requestAccountAccess });
+  await view.signal(1);
+  account = { accessRevision: 2, premiumUntil: 'lifetime', orbitWelcomeId: 'purchase' };
+  await act(async () => view.access.refreshMembership());
+  await view.signal(2);
+  assert.equal(requestAccountAccess.mock.callCount(), 2);
+  assert.equal(view.access.account.orbitWelcomeId, 'purchase');
+  account = { accessRevision: 3 };
+  await view.signal(3);
+  assert.equal(view.access.isPremium, false);
+  assert.equal(view.access.account.orbitWelcomeId, undefined);
+});
+
 test('an offline lease requires the same sign-in and a bounded verification window', async t => {
   const now = Date.now();
   const key = 'planit_premium_until:first';
@@ -269,6 +287,24 @@ test('an offline lease requires the same sign-in and a bounded verification wind
     const reopened = await mountAccountAccess(t, service, cache);
     assert.equal(reopened.access.isPremium, false);
   }
+});
+
+test('a saved lease opens Orbit while the first check is pending, and the answer replaces it', async t => {
+  const now = Date.now();
+  const key = 'planit_premium_until:first';
+  const saved = JSON.stringify({ uid: 'first', sessionStart: 'login', verifiedAt: now, until: now + 60000, revision: 4 });
+  let answer;
+  const service = { requestAccountAccess: () => new Promise(resolve => { answer = resolve; }) };
+  const other = await mountAccountAccess(t, service, new Map([[key, saved]]), 'android', 'new login');
+  assert.equal(other.access.isPremium, false);
+  const cache = new Map([[key, saved]]);
+  const view = await mountAccountAccess(t, service, cache);
+  assert.equal(view.access.isPremium, true);
+  assert.equal(view.access.checkingAccess, true);
+  await act(async () => answer({ accessRevision: 5 }));
+  assert.equal(view.access.isPremium, false);
+  assert.equal(view.access.checkingAccess, false);
+  assert.equal(view.cached, null);
 });
 
 test('a late access signal refreshes an older free response once even if the server is still behind', async t => {
@@ -752,6 +788,45 @@ test('native offers require the monthly package, the right account and server co
   assert.equal(web.storeAvailable, false);
 });
 
+// Keep every curve readable, so tests can look at any phase of a loop.
+function ambientEngine() {
+  const timelines = [];
+  return {
+    timelines,
+    motion: {
+      AmbientView: ({ style, children, ...props }) =>
+        React.createElement('Ambient', { ...props, style: Object.assign({}, ...[style].flat()) }, children),
+      createAmbientClocks(durations, running) {
+        const timeline = { durations, running };
+        timelines.push(timeline);
+        return {
+          clocks: Object.fromEntries(Object.entries(durations).map(([name, duration]) => (
+            [name, { interpolate: ranges => ({ ...ranges, duration }) }]
+          ))),
+          update: state => { timeline.running = state === 'active'; },
+        };
+      },
+    },
+  };
+}
+
+function valueAt(curve, phase) {
+  if (typeof curve !== 'object') return curve;
+  const { inputRange, outputRange } = curve;
+  const next = Math.max(1, inputRange.findIndex(input => input >= phase));
+  const [from, to] = [next - 1, next].map(index => parseFloat(outputRange[index]));
+  return from + (to - from) * (phase - inputRange[next - 1]) / (inputRange[next] - inputRange[next - 1]);
+}
+
+const poseAt = ({ opacity = 1, transform = [] }, phase) => Object.fromEntries(
+  Object.entries(Object.assign({ opacity }, ...transform)).map(([property, curve]) => [property, valueAt(curve, phase)]),
+);
+
+const orbitImages = fs.readFileSync(path.resolve(__dirname, '../src/pages/Settings/components/Premium/orbitArtImages.js'), 'utf8');
+const [orbitArt, orbitBackdrops] = orbitImages.split('export const ').slice(1).map(block => (
+  Object.fromEntries([...block.matchAll(/'([^']+)': require\('([^']+)'\)/g)].map(([, name, file]) => [name, file]))
+));
+
 async function mountPremiumScreen(t, access, services = {}, platform = 'android', user = { uid: 'owner' }, flags = {}) {
   const calls = [];
   const navigation = { navigate: (...args) => calls.push(args), getParent: () => navigation };
@@ -767,19 +842,15 @@ async function mountPremiumScreen(t, access, services = {}, platform = 'android'
     useSharedValue: value => React.useRef({ value }).current,
     useScrollOffset: () => flags.offset ?? { value: 0 },
     useAnimatedReaction: (prepare, react) => { flags.updateFlight?.(prepare, react); },
-    withTiming: (to, options, finish) => {
-      if (flags.countdown && to === 1 && options.easing === reanimated.Easing.linear) {
-        flags.countdown(options.duration, finish);
-        return to;
-      }
-      return { to, ...options };
-    },
+    withTiming: (to, options) => ({ to, ...options }),
     withRepeat: (animation, repeat) => ({ ...animation, repeat }),
     cancelAnimation: () => {},
     Easing: { linear: x => x, bezier: (...points) => points },
   };
+  const engine = ambientEngine();
   const shared = {
     'react-native-reanimated': reanimated,
+    'react-native-worklets': { scheduleOnRN: (fn, ...args) => fn(...args) },
     '@react-navigation/native': { useIsFocused: () => flags.focused ?? true },
     'react-native': {
       View: 'View', Text: 'Text', Image: 'Image', Pressable: 'Pressable',
@@ -794,30 +865,44 @@ async function mountPremiumScreen(t, access, services = {}, platform = 'android'
     },
     'phosphor-react-native': { ArrowRight: 'Arrow', LockSimple: 'Lock', Check: 'Check' },
     'expo-linear-gradient': { LinearGradient: 'Gradient' },
-    '../../../../config/uiTokens': { TYPE: {}, RADIUS: {}, SPACE: { sm: 8, md: 12, lg: 16, xxl: 32 } },
+    '../../../../config/uiTokens': { TYPE: { caption: { lineHeight: 18 } }, CONTROL_HEIGHT: { lg: 52 }, RADIUS: {}, SPACE: { sm: 8, md: 12, lg: 16, xxl: 32 } },
     '../../../../utils/i18n': flags.i18n ?? { getLocale: () => 'uk-UA', t: (key, _, params) => params?.price || key },
   };
+  shared['./ambientMotion'] = shared['../../ambientMotion'] = engine.motion;
+  shared['./useAmbientClocks'] = shared['../../useAmbientClocks'] = load('pages/Settings/useAmbientClocks.js', shared);
   const svg = { __esModule: true, default: 'Svg', G: 'G', Circle: 'Circle', Ellipse: 'Ellipse', Rect: 'Rect',
     Path: 'Path', Defs: 'Defs', LinearGradient: 'SvgGradient', Stop: 'Stop' };
-  const artwork = { ...shared, 'react-native-svg': svg };
+  const artwork = { ...shared, 'react-native-svg': svg,
+    '../../../../components/ui/blymShape': load('components/ui/blymShape.js', {}) };
   artwork['./OrbitVectorMotion'] = load('pages/Settings/components/Premium/OrbitVectorMotion.jsx', artwork);
   const illustrations = load('pages/Settings/components/Premium/OrbitIllustrations.jsx', artwork);
+  Object.assign(artwork, {
+    'expo-image': { Image: 'Image' },
+    './OrbitIllustrations': illustrations,
+    './orbitArtImages': { orbitArt, orbitBackdrops },
+    '../../../../config/appIconPreviews': { getPreviewSource: id => id },
+    '../../../../config/themes': load('config/themes.js', {}),
+  });
+  artwork['./OrbitBackdrops'] = load('pages/Settings/components/Premium/OrbitBackdrops.jsx', artwork);
+  artwork['./OrbitScenes'] = load('pages/Settings/components/Premium/OrbitScenes.jsx', artwork);
+  const { orbitScenes } = artwork['./OrbitScenes'];
+  const art = load(`pages/Settings/components/Premium/OrbitArt.${platform === 'web' ? 'web' : 'native'}.jsx`, artwork);
+  const flightModule = load('pages/Settings/components/Premium/OrbitFlight.jsx', artwork);
   const previews = load('pages/Settings/components/Premium/OrbitPreviews.jsx', {
     ...shared,
     '../../../../config/motion': load('config/motion.js', {}),
-    'expo-image': { Image: 'Image' },
-    'react-native-svg': svg,
-    './OrbitBackdrops': load('pages/Settings/components/Premium/OrbitBackdrops.jsx', { 'react-native-svg': svg, './OrbitIllustrations': illustrations }),
-    './OrbitIllustrations': illustrations,
+    './OrbitArt': art,
+    './OrbitBackdrops': artwork['./OrbitBackdrops'],
     '../../../../components/ClassPicture': { __esModule: true, default: 'ClassPicture', ClassPictureBackground: 'PictureBackground' },
     '../../../../components/ui/SelectionButton': 'Selection',
-    '../../../../config/appIconPreviews': { getPreviewSource: id => id },
     '../../../../config/classPictures': require('../src/config/classPictures.js'),
-    '../../../../config/themes': load('config/themes.js', {}),
+    '../../../../config/themes': artwork['../../../../config/themes'],
   });
   const showcase = load('pages/Settings/components/Premium/OrbitShowcase.jsx', {
     ...shared,
     '../../useBannerAnimation': load('pages/Settings/useBannerAnimation.js', shared),
+    './OrbitArt': art,
+    './OrbitFlight': flightModule,
     './OrbitPreviews': previews,
     '../../../../components/ui/PaginationDots': load('components/ui/PaginationDots.jsx', {
       ...shared, '../../config/uiTokens': load('config/uiTokens.js', {}),
@@ -894,7 +979,13 @@ async function mountPremiumScreen(t, access, services = {}, platform = 'android'
   if (!flags.paneWidth) await resize(358);
   const buttons = () => tree.root.findAllByType('Button').map(button => button.props);
   const button = label => buttons().find(props => props.label === label);
-  return { calls, tree, render, buttons, button, resize, illustrations };
+  const flight = () => tree.root.findByType(flightModule.default.type);
+  // The poster draws nothing until it knows its size.
+  const layoutFlight = layout => act(async () => flight().findAllByType('View')[0].props.onLayout({ nativeEvent: { layout } }));
+  const fills = () => engine.timelines.filter(({ durations }) => durations.fill)
+    .map(({ durations, running }) => ({ duration: Math.round(durations.fill * .9), running }));
+  const flightClock = () => engine.timelines.find(({ durations }) => durations.flight);
+  return { calls, tree, render, buttons, button, resize, illustrations, orbitScenes, flight, layoutFlight, fills, flightClock };
 }
 
 test('only an enabled TestFlight module can verify a sandbox payment without touching production access', async () => {
@@ -1135,8 +1226,8 @@ test('Orbit hides unavailable previews and shows a single file card without pagi
 });
 
 test('Plum looks at the chart with both eyes and reaches from the body in Orbit cards', async t => {
-  const { tree, illustrations: art } = await mountPremiumScreen(t, () => ({}), {}, 'web', null);
-  for (const Card of [art.ReportArt, art.CloudArt, art.ScanArt, art.AssistantArt]) {
+  const { tree, illustrations: art, orbitScenes } = await mountPremiumScreen(t, () => ({}), {}, 'web', null);
+  for (const Card of [orbitScenes.report, orbitScenes.cloud, orbitScenes.scan, orbitScenes.assistant]) {
     const card = tree.root.findByType(Card);
     const plum = card.findByType(art.Plum);
     const pupils = plum.findByType(art.PlumPupils).findAllByType('Ellipse');
@@ -1144,7 +1235,7 @@ test('Plum looks at the chart with both eyes and reaches from the body in Orbit 
     assert.equal(pupils[0].props.cy, pupils[1].props.cy);
     const body = plum.parent;
     const open = body.findAllByType(art.OpenPaw);
-    assert.equal(open.length, Card === art.ReportArt ? 1 : 0);
+    assert.equal(open.length, Card === orbitScenes.report ? 1 : 0);
     assert.equal(body.findAllByType(art.Paw).length + open.length, 2);
     const arm = body.find(node => node.type === 'Path' && /^M-?32 24Q/.test(node.props.d));
     const [x, y] = arm.props.d.split(' ').slice(-2);
@@ -1153,16 +1244,17 @@ test('Plum looks at the chart with both eyes and reaches from the body in Orbit 
 });
 
 test('both Orbit posters show one planet, the reaching paw and the star, with the satellites on their orbit', async t => {
-  const { tree, resize, illustrations } = await mountPremiumScreen(t, () => ({}), {}, 'web', null);
-  function checkPoster() {
-    const flight = tree.root.findByType(illustrations.OrbitFlight);
-    const stage = flight.findByType('Svg').findByProps({ transform: 'translate(360 0) scale(-1 1)' });
+  const { tree, resize, illustrations, flight, layoutFlight } = await mountPremiumScreen(t, () => ({}), {}, 'web', null);
+  async function checkPoster(layout) {
+    await layoutFlight(layout);
+    const stage = flight().find(node => node.type === 'View' && [node.props.style].flat().some(style => style?.transform));
+    assert.deepEqual(Object.assign({}, ...stage.props.style).transform, [{ scaleX: -1 }]);
     assert.equal(stage.findByType(illustrations.Plum).props.mirrored, true);
     assert.equal(stage.findByProps({ d: 'M2 18L9 17Q8 26 2 18Z' }).props.transform, 'scale(-1 1)');
-    assert.equal(stage.findAllByType(illustrations.OrbitPlanet).length, 1);
-    assert.equal(flight.findAllByType(illustrations.OpenPaw).length, 1);
-    assert.equal(flight.findAllByType(illustrations.Star).length, 1);
-    const orbit = flight.find(node => node.type === 'G'
+    for (const part of ['PlanetDisk', 'PlanetBand', 'PlanetFront', 'OrbitMoon', 'OpenPaw', 'Star']) {
+      assert.equal(stage.findAllByType(illustrations[part]).length, 1, part);
+    }
+    const orbit = stage.find(node => node.type === 'G'
       && node.children.some(child => child.type === 'Ellipse') && node.children.some(child => child.type === 'Circle'));
     const { rx, ry } = orbit.findByType('Ellipse').props;
     const markers = orbit.findAllByType('Circle');
@@ -1171,87 +1263,148 @@ test('both Orbit posters show one planet, the reaching paw and the star, with th
       assert.ok(Math.abs((cx / rx) ** 2 + (cy / ry) ** 2 - 1) < 1e-6);
     }
   }
-  checkPoster();
+  assert.equal(flight().findAllByType('Svg').length, 0, 'The poster waits for its size');
+  await checkPoster({ width: 390, height: 186 });
   const compactOffer = tree.root.findByProps({ children: 'premium.pitch' }).parent;
   await resize(780);
-  checkPoster();
-  const widePoster = tree.root.findByType(illustrations.OrbitFlight).parent;
-  assert.ok(widePoster !== compactOffer, 'The wide poster must mount its own web layout observer');
+  await checkPoster({ width: 437, height: 264 });
+  assert.ok(flight().parent !== compactOffer, 'The wide poster must mount its own web layout observer');
+});
+
+test('an Android modal pauses the banner behind it until the app window regains focus', async t => {
+  const listeners = new Map();
+  const { useActiveScreen } = load('pages/Settings/useBannerAnimation.js', {
+    'react-native': { Platform: { OS: 'android' }, AppState: {
+      currentState: 'active',
+      addEventListener(event, fn) {
+        listeners.set(event, fn);
+        return { remove: () => listeners.delete(event) };
+      },
+    } },
+    '@react-navigation/native': { useIsFocused: () => true },
+    'react-native-reanimated': {},
+    'react-native-worklets': {},
+    './useAmbientClocks': {},
+  });
+  function Banner() {
+    return useActiveScreen() ? 'playing' : 'paused';
+  }
+  let tree;
+  await act(async () => { tree = create(React.createElement(Banner)); });
+  t.after(() => act(async () => tree.unmount()));
+  assert.equal(tree.toJSON(), 'playing');
+  await act(async () => listeners.get('blur')());
+  assert.equal(tree.toJSON(), 'paused');
+  await act(async () => listeners.get('focus')());
+  assert.equal(tree.toJSON(), 'playing');
+  await act(async () => listeners.get('change')('background'));
+  await act(async () => listeners.get('focus')());
+  assert.equal(tree.toJSON(), 'paused');
 });
 
 test('Orbit flight loops smoothly, pauses below the poster and respects reduced motion', async t => {
   const offset = { value: 0 };
   let update;
-  let playing = null;
+  let visible = null;
   const flags = {
     offset, reduceMotion: false,
     updateFlight(prepare, react) {
-      update = () => {
-        const visible = prepare();
-        react(visible, playing);
-        playing = visible;
-      };
+      update = () => act(async () => {
+        const next = prepare();
+        react(next, visible);
+        visible = next;
+      });
     },
   };
-  const { tree, render, resize, illustrations } = await mountPremiumScreen(t, () => ({}), {}, 'ios', null, flags);
-  const flight = () => tree.root.findByType(illustrations.OrbitFlight);
-  const eyes = () => flight().findByType(illustrations.PlumPupils).parent.props;
-  const { progress } = flight().props;
-  const measure = () => flight().parent.props.onLayout({ nativeEvent: { layout: { y: 100, height: 200 } } });
-  const frame = async phase => {
-    progress.value = phase;
-    await act(async () => tree.update(render()));
-    return flight().findAllByType('G').map(group => group.props)
-      .filter(props => Array.isArray(props.transform))
-      .map(({ transform, opacity = 1 }) => [...transform, opacity].map(value => Math.abs(value) < 1e-6 ? 0 : Number(value.toFixed(6))));
+  const { tree, render, resize, illustrations, flight, layoutFlight, flightClock } =
+    await mountPremiumScreen(t, () => ({}), {}, 'ios', null, flags);
+  const poseOf = (part, phase) => {
+    let node = flight().findByType(illustrations[part]);
+    while (node.type !== 'Ambient') node = node.parent;
+    return poseAt(node.props.style, phase);
   };
-  for (const width of [358, 780]) {
+  assert.deepEqual(flightClock().durations, { flight: 9600 });
+  // One design unit is one point here: 360 × 190 on a phone, 360 × 218 on a wide screen.
+  for (const [width, height] of [[358, 190], [780, 218]]) {
     await resize(width);
-    measure();
-    const start = await frame(0);
-    const moon = () => flight().findByType(illustrations.OrbitMoon).parent.props.transform;
-    const initialMoon = moon()[4];
-    const band = () => flight().findByType(illustrations.OrbitPlanet).props.bandMotion().matrix;
-    const initialBand = band();
-    const forward = eyes().transform;
-    assert.equal(eyes().opacity, 1);
-    await frame(.09);
-    assert.equal(eyes().opacity, 0);
-    const middle = await frame(.17);
-    assert.equal(eyes().opacity, 1);
-    assert.ok(eyes().transform[5] < forward[5], 'Plum looks up as the meteor passes');
-    assert.ok(start.length >= 5 && start.flat().every(Number.isFinite));
-    assert.notDeepEqual(start, middle);
-    assert.notDeepEqual(band(), initialBand);
-    assert.ok(Math.abs(initialMoon - moon()[4]) > 30);
-    assertMoonOnRing(moon());
-    assert.ok(middle.some(row => row[6] > .99 && row[4] === 59));
-    const expression = () => flight().findAllByType(illustrations.StarEyes)
-      .filter(eyes => eyes.parent.props.opacity === 1).map(eyes => eyes.props.expression);
-    assert.deepEqual(expression(), ['open']);
-    for (const phase of [.21, .74]) {
-      await frame(phase);
-      assert.deepEqual(expression(), ['joy']);
+    await layoutFlight({ width: 360, height });
+    const curves = flight().findAllByType('Ambient').flatMap(({ props: { style: { opacity, transform = [] } } }) =>
+      Object.entries(Object.assign({ opacity }, ...transform)).filter(([, curve]) => typeof curve === 'object'));
+    assert.ok(curves.length > 40);
+    for (const [property, { inputRange, outputRange, duration }] of curves) {
+      assert.equal(duration, 9600);
+      assert.equal(inputRange[0], 0);
+      assert.equal(inputRange.at(-1), 1);
+      assert.ok(inputRange.every((phase, i) => !i || phase > inputRange[i - 1]), property);
+      const values = outputRange.map(parseFloat);
+      assert.ok(values.every(Number.isFinite), property);
+      assert.equal(values.at(-1), values[0], property + ' closes the loop');
     }
-    assert.deepEqual(await frame(1), start);
-    assert.deepEqual(expression(), ['open']);
+
+    for (const [phase, open] of [[0, 1], [.09, 0], [.17, 1], [.4, 0], [.435, 0], [.6, 1], [.83, 0]]) {
+      assert.equal(poseOf('PlumPupils', phase).opacity, open);
+      assert.equal(poseOf('ClosedEyes', phase).opacity, 1 - open);
+    }
+    assert.ok(poseOf('PlumPupils', .17).translateY < poseOf('PlumPupils', 0).translateY, 'Plum looks up as the meteor passes');
+    assert.notEqual(poseOf('PlanetBand', .17).rotate, poseOf('PlanetBand', 0).rotate);
+    assert.ok(Math.abs(poseOf('OrbitMoon', 0).translateX - poseOf('OrbitMoon', .125).translateX) > 30);
+    for (let i = 0; i <= 96; i++) {
+      const { translateX, translateY } = poseOf('OrbitMoon', Math.round(i / 96 * 1e4) / 1e4);
+      assertMoonOnRing([1, 0, 0, 1, translateX / .98, translateY / .98]);
+    }
+    const meteors = flight().findAllByType('Ambient').map(node => poseAt(node.props.style, .17));
+    assert.ok(meteors.some(({ opacity, translateX }) => opacity > .99 && Math.abs(translateX - 55) < 1e-6));
+    const expression = phase => flight().findAllByType(illustrations.StarEyes).filter(node => {
+      let view = node;
+      while (view.type !== 'Ambient') view = view.parent;
+      return poseAt(view.props.style, phase).opacity === 1;
+    }).map(node => node.props.expression);
+    for (const [phase, face] of [[0, 'open'], [.17, 'open'], [.21, 'joy'], [.5, 'open'], [.74, 'joy'], [1, 'open']]) {
+      assert.deepEqual(expression(phase), [face], String(phase));
+    }
   }
-  progress.value = 0;
-  update();
-  assert.equal(progress.value.repeat, -1);
-  assert.equal(progress.value.to, 1);
-  progress.value = .35;
+
+  flight().parent.props.onLayout({ nativeEvent: { layout: { y: 100, height: 200 } } });
+  await update();
+  assert.equal(flightClock().running, true);
   offset.value = 301;
-  update();
-  assert.equal(playing, false);
-  assert.equal(progress.value, .35);
+  await update();
+  assert.equal(flightClock().running, false);
   offset.value = 0;
-  update();
-  assert.equal(progress.value.to, 1.35);
+  await update();
+  assert.equal(flightClock().running, true);
   flags.reduceMotion = true;
   await act(async () => tree.update(render()));
-  update();
-  assert.equal(progress.value, 0);
+  assert.equal(flightClock().running, false);
+});
+
+test('the bundled Orbit pictures follow the current vector scenes', () => {
+  const script = path.resolve(__dirname, '../scripts/generate-orbit-art.cjs');
+  assert.match(execFileSync(process.execPath, [script, '--check'], { encoding: 'utf8' }), /^Checked 16 Orbit scenes/);
+});
+
+test('the apps show a bundled picture for every Orbit scene instead of live vectors', async t => {
+  for (const platform of ['ios', 'android']) {
+    const { tree, orbitScenes } = await mountPremiumScreen(t, () => ({}), {}, platform);
+    assert.deepEqual(Object.keys(orbitArt), Object.keys(orbitScenes));
+    for (const file of Object.values({ ...orbitArt, ...orbitBackdrops })) {
+      const density = path.resolve(__dirname, '../src/pages/Settings/components/Premium', file.replace('.png', '@3x.png'));
+      assert.ok(fs.existsSync(density), file);
+    }
+    const pictures = {
+      'weekly_planner.title': ['plan'], 'study.focus': ['focus'], 'study.report': ['report'],
+      'premium.storage': ['cloud'], 'premium.assistant_title': ['assistant'], 'premium.scan_title': ['scan'],
+      'premium.exclusive_app_icons': ['icons'], 'premium.themes': ['theme-midnight'],
+      'premium.compare_pictures': ['picture-jellyfish', 'paws'],
+    };
+    for (const [label, names] of Object.entries(pictures)) {
+      const card = tree.root.findByProps({ label });
+      assert.equal(card.findAllByType('Svg').length, 0, label);
+      const backdrops = names.map(name => orbitBackdrops[name.split('-')[1]]).filter(Boolean);
+      assert.deepEqual(card.findAllByType('Image').map(image => image.props.source),
+        [...backdrops, ...names.map(name => orbitArt[name])], label);
+    }
+  }
 });
 
 function mockPreviewClock(t) {
@@ -1260,13 +1413,11 @@ function mockPreviewClock(t) {
   return ms => act(async () => t.mock.timers.tick(ms));
 }
 
-test('iOS Orbit never advances early when the next fill finishes immediately after the first countdown', async t => {
+test('iOS Orbit advances only when a countdown ends and starts one fresh fill for each preview', async t => {
   const tick = mockPreviewClock(t);
-  const fills = [];
-  const { tree } = await mountPremiumScreen(t, () => ({}), {}, 'ios', null, {
+  const { tree, fills } = await mountPremiumScreen(t, () => ({}), {}, 'ios', null, {
     reduceMotion: false,
     measure: callback => callback(10, 100, 300, 150),
-    countdown: (duration, finish) => fills.push({ duration, finish }),
   });
   const themes = ['midnight', 'sakura', 'linen', 'lagoon', 'pine'];
   const pictures = ['jellyfish', 'vinyl', 'flyingSaucer'];
@@ -1278,18 +1429,16 @@ test('iOS Orbit never advances early when the next fill finishes immediately aft
       pictures[Math.floor(step / 2) % pictures.length],
     ]);
   };
-  assert.deepEqual(fills.map(fill => fill.duration), [2500, 5000]);
+  assert.deepEqual(fills(), [{ duration: 2500, running: true }, { duration: 5000, running: true }]);
   for (let step = 1; step <= 12; step++) {
     await tick(2499);
     check(step - 1);
+    assert.equal(fills().length, step + 1);
     await tick(1);
-    if (step === 1) await act(async () => fills[0].finish?.(true));
     check(step);
-    assert.equal(fills.length, step + 2);
-    assert.equal(fills.at(-1).duration, 5000);
-    // Native timing can report completion immediately if its target is already visible.
-    await act(async () => fills.at(-1).finish?.(true));
-    check(step);
+    assert.equal(fills().length, step + 2);
+    assert.deepEqual(fills().at(-1), { duration: 5000, running: true });
+    assert.equal(fills().filter(fill => fill.running).length, 2, 'The previous fill stops');
   }
   // A stalled JS thread must not replay every missed switch.
   await tick(30000);
@@ -1298,6 +1447,11 @@ test('iOS Orbit never advances early when the next fill finishes immediately aft
   check(14);
   await tick(1);
   check(16);
+  // The bar fills by the switch and stays full if the switch is late.
+  const fill = tree.root.findAllByProps({ testID: 'orbit-countdown' }).find(node => node.type === 'Ambient').props.style;
+  assert.equal(fill.left, '-100%');
+  assert.equal(fill.width, '200%');
+  assert.deepEqual([0, .45, .9, 1].map(phase => poseAt(fill, phase).scaleX), [0, .5, 1, 1]);
 });
 
 test('Orbit switches on countdown completion, reuses scenes and pins manual choices', async t => {
@@ -1310,8 +1464,7 @@ test('Orbit switches on countdown completion, reuses scenes and pins manual choi
   const { tree, render, calls } = await mountPremiumScreen(t, () => ({}), {}, 'web', null, flags);
   const selected = () => tree.root.findAllByType('Selection').filter(node => node.props['aria-checked'])
     .map(node => node.props.accessibilityLabel.split('.').at(-1));
-  const bars = () => tree.root.findAllByType('AnimatedView').filter(node =>
-    node.props.style[0]?.transformOrigin === 'left center');
+  const bars = () => tree.root.findAll(node => node.type === 'Ambient' && node.props.testID === 'orbit-countdown');
   const layers = () => tree.root.findAllByType('AnimatedView').filter(node => node.props.pointerEvents === 'none');
   assert.equal(bars().length, 2);
   assert.deepEqual(selected(), ['midnight', 'jellyfish']);
@@ -1352,70 +1505,69 @@ test('Orbit switches on countdown completion, reuses scenes and pins manual choi
 test('iOS keeps both Orbit clocks mounted while swiping and resumes the remaining time after scrolling away', async t => {
   const tick = mockPreviewClock(t);
   let measured;
-  const countdowns = [];
   const flags = {
     reduceMotion: false,
     measure: callback => { measured = callback; },
-    countdown: duration => countdowns.push(duration),
   };
-  const { tree } = await mountPremiumScreen(t, () => ({}), {}, 'ios', null, flags);
+  const { tree, fills } = await mountPremiumScreen(t, () => ({}), {}, 'ios', null, flags);
   const row = tree.root.findAllByType('Scroll').at(-1);
-  const bars = () => row.findAllByType('AnimatedView').filter(node =>
-    node.props.style[0]?.transformOrigin === 'left center');
-  const initial = bars();
-  const checkBars = () => {
+  const bars = () => row.findAll(node => node.type === 'Ambient' && node.props.testID === 'orbit-countdown');
+  const rails = () => bars().map(bar => {
+    while (bar.type !== 'View') bar = bar.parent;
+    return bar;
+  });
+  const initial = rails();
+  const checkBars = (running, mounted = 2) => {
     assert.equal(bars().length, 2);
-    assert.equal(bars()[0], initial[0]);
-    assert.equal(bars()[1], initial[1]);
+    assert.equal(rails()[0], initial[0]);
+    assert.equal(rails()[1], initial[1]);
+    assert.equal(fills().length, mounted, 'Only a switch starts a new fill');
+    assert.deepEqual(fills().slice(-2).map(fill => fill.running), [running, running]);
   };
   const measure = y => act(async () => measured(0, y, 358, 400));
   await measure(920);
-  checkBars();
-  assert.equal(countdowns.length, 0);
+  checkBars(false);
   await tick(600);
   await measure(150);
   for (const page of [1, 1.4, 1.6, 2, 1, 2]) {
     await act(async () => row.props.onScroll({ nativeEvent: { contentOffset: { x: page * row.props.snapToInterval } } }));
     await tick(200);
-    checkBars();
+    checkBars(true);
   }
-  assert.deepEqual(countdowns, [2500, 5000]);
+  assert.deepEqual(fills().map(fill => fill.duration), [2500, 5000]);
   await measure(-420);
-  checkBars();
+  checkBars(false);
   await tick(12000);
   assert.equal(tree.root.findByProps({ accessibilityLabel: 'premium.midnight' }).props['aria-checked'], true);
   await measure(-20);
-  checkBars();
-  assert.deepEqual(countdowns, [2500, 5000, 1300, 3800]);
+  checkBars(true);
   await tick(1299);
   assert.equal(tree.root.findByProps({ accessibilityLabel: 'premium.midnight' }).props['aria-checked'], true);
   await tick(1);
-  checkBars();
+  checkBars(true, 3);
   assert.equal(tree.root.findByProps({ accessibilityLabel: 'premium.sakura' }).props['aria-checked'], true);
-  assert.equal(countdowns.at(-1), 5000);
+  assert.equal(fills().at(-1).duration, 5000);
   await tick(2499);
   assert.equal(tree.root.findByProps({ accessibilityLabel: 'schedule.lesson_editor.pictures.jellyfish' }).props['aria-checked'], true);
   await tick(1);
-  checkBars();
+  checkBars(true, 4);
   assert.equal(tree.root.findByProps({ accessibilityLabel: 'schedule.lesson_editor.pictures.vinyl' }).props['aria-checked'], true);
 });
 
 test('a late Orbit row measurement cannot restart a manually pinned picture', async t => {
   const tick = mockPreviewClock(t);
   let measured;
-  const countdowns = [];
   const flags = {
     reduceMotion: false,
     measure: callback => { measured = callback; },
-    countdown: duration => countdowns.push(duration),
   };
-  const { tree } = await mountPremiumScreen(t, () => ({}), {}, 'android', null, flags);
+  const { tree, fills } = await mountPremiumScreen(t, () => ({}), {}, 'android', null, flags);
   const options = () => tree.root.findByProps({ accessibilityLabel: 'schedule.lesson_editor.picture_packs.glass' })
     .findAllByType('Selection');
   assert.ok(options()[0].props['aria-checked']);
   await act(async () => options()[1].props.onPress());
   await act(async () => measured(10, 100, 300, 150));
-  assert.deepEqual(countdowns, [2500]);
+  assert.deepEqual(fills().filter(fill => fill.running), [{ duration: 2500, running: true }]);
   await tick(2500);
   assert.equal(tree.root.findByProps({ accessibilityLabel: 'premium.sakura' }).props['aria-checked'], true);
   await tick(2500);
@@ -1447,7 +1599,7 @@ test('guests can preview the Orbit picture pack without leaving the page or losi
     scenes.add(preview.findByProps({ preserveAspectRatio: 'none' }).children[0].type);
     assert.equal(preview.findAllByType(illustrations.OrbitPlanet).length, picture.id === 'flyingSaucer' ? 1 : 0);
     const sample = preview.findByType('PictureBackground').parent.parent;
-    const paws = sample.findByType('Svg').parent.parent.props.style;
+    const paws = sample.findByType('Svg').parent.parent.parent.props.style;
     assert.equal(paws.position, 'absolute');
     assert.equal(paws.top + paws.height / 2, 0);
   }
@@ -1506,6 +1658,7 @@ function loadPremiumDetails({ focused = () => true, online = () => true, request
       '../services/scheduleRecognitionService': { getRecognitionQuota },
       '../utils/storage': { getRecognitionHistory: () => assert.fail('Usage meters must not load history') },
     }),
+    '../../../../components/ui/MorphingLoader': 'Loader',
     '../../../../components/ui/SelectionButton': 'Selection',
     '../../../../components/ui/SettingsKit/SettingsGroup': 'Group',
     '../../../../components/ui/SettingsKit/SettingsRow': 'Row',
@@ -1617,6 +1770,21 @@ test('sample plan measures completed minutes like the weekly planner and exclude
   await toggle(1);
   await toggle(2);
   assert.equal(progress().text, '100%');
+});
+
+test('the assistant limit keeps its place with a loader until the server answers', async t => {
+  const answer = Promise.withResolvers();
+  const { PremiumUsage } = loadPremiumDetails({ cloudRecognitionEnabled: false, requestTaskAssistant: () => answer.promise });
+  let tree;
+  await act(async () => { tree = create(React.createElement(PremiumUsage, { uid: 'me', colors: {}, lang: 'uk', onLimits() {} })); });
+  t.after(() => act(async () => tree.unmount()));
+  const meters = () => tree.root.findAllByProps({ accessibilityRole: 'progressbar' });
+  assert.equal(meters().length, 2);
+  assert.equal(tree.root.findAllByType('Loader').length, 1);
+  assert.equal(meters()[1].props.accessibilityState.busy, true);
+  await act(async () => answer.resolve({ quota: { used: 1, limit: 4, resetAt: null } }));
+  assert.equal(meters().length, 2);
+  assert.equal(tree.root.findAllByType('Loader').length, 0);
 });
 
 test('the Premium usage meters refresh on reset, focus and reconnect without sending a task or file', async t => {
@@ -2075,8 +2243,9 @@ function assertMoonOnRing(matrix) {
 }
 
 function checkCatchMotion(flight, art, MovingGroup, catchMs) {
-  const layers = flight.findAll(node => [art.OrbitRing, art.Plum, art.OrbitPlanet, art.PlumMarkings, art.Paw].includes(node.type));
-  assert.deepEqual(layers.map(node => node.type), [art.OrbitRing, art.Plum, art.OrbitPlanet, art.PlumMarkings, art.Paw, art.Paw]);
+  const planet = [art.PlanetDisk, art.PlanetBand, art.PlanetFront];
+  const layers = flight.findAll(node => [art.OrbitRing, art.Plum, ...planet, art.PlumMarkings, art.Paw].includes(node.type));
+  assert.deepEqual(layers.map(node => node.type), [art.OrbitRing, art.Plum, ...planet, art.PlumMarkings, art.Paw, art.Paw]);
   const glow = flight.findByType('RadialGradient');
   const drawing = flight.findAll(node => node.type === 'Circle' || node.type === art.Plum);
   const light = drawing.findIndex(node => node.props.fill === 'url(#' + glow.props.id + ')');
@@ -2131,7 +2300,7 @@ function checkCatchMotion(flight, art, MovingGroup, catchMs) {
     return groups.map(group => group.props.animatedProps());
   };
   const start = sample(0);
-  const band = flight.findByType(art.OrbitPlanet).props.bandMotion;
+  const band = groups.find(group => group.props.children?.type === art.PlanetBand).props.animatedProps;
   const initialTilt = band().matrix;
   let blinks = 0;
   let closed = false;
@@ -2157,6 +2326,7 @@ function checkCatchMotion(flight, art, MovingGroup, catchMs) {
 
 test('Orbit waits for a verified grant and a foreground screen, then confirms only the displayed welcome', async t => {
   const calls = [];
+  const firstReservation = Promise.withResolvers();
   let change;
   let dialogVisible = true;
   const access = { isPremium: true, account: { premiumUntil: 'lifetime' } };
@@ -2219,10 +2389,12 @@ test('Orbit waits for a verified grant and a foreground screen, then confirms on
     '../../../../hooks/useReducedMotionPreference': () => reduced,
     '../../../../services/accountAccessService': { requestPremiumAccess: async (...args) => {
       calls.push(args);
+      if (args[2] === 'grant') return firstReservation.promise;
       return { receipt: 'receipt' };
     } },
     '../../../../utils/haptics': { triggerHaptic: event => calls.push(event) },
     './orbitCatchFrames': load('pages/Settings/components/Premium/orbitCatchFrames.js', {}),
+    '../../../../components/ui/blymShape': load('components/ui/blymShape.js', {}),
     'react-native-svg': { __esModule: true, default: 'Svg', G: 'G', Defs: 'Defs', Stop: 'Stop', Circle: 'Circle',
       Ellipse: 'Ellipse', LinearGradient: 'Gradient', RadialGradient: 'RadialGradient', Path: 'Path' },
   };
@@ -2251,6 +2423,17 @@ test('Orbit waits for a verified grant and a foreground screen, then confirms on
   assert.deepEqual(calls, []);
   await act(async () => tree.update(render(true)));
   assert.deepEqual(calls, [['owner', 'reserveOrbitWelcome', 'grant']]);
+  const verified = { ...access.account };
+  Object.assign(access, { checkingAccess: true, account: undefined, isPremium: false });
+  await act(async () => tree.update(render(true)));
+  await act(async () => firstReservation.resolve({ receipt: 'receipt' }));
+  assert.equal(tree.toJSON(), null);
+  await act(async () => change('background'));
+  Object.assign(access, { checkingAccess: false, account: verified, isPremium: true });
+  await act(async () => tree.update(render(true)));
+  assert.equal(tree.toJSON(), null);
+  await act(async () => change('active'));
+  assert.deepEqual(calls, [['owner', 'reserveOrbitWelcome', 'grant']]);
   assert.equal(tree.root.findAllByType('Pressable').length, 0);
   assert.equal(tree.root.findAllByType('Text')[1].props.children, 'premium.lifetime');
   const scene = tree.root.findAllByType('Svg').find(svg => svg.findAllByType(art.Plum).length);
@@ -2261,7 +2444,7 @@ test('Orbit waits for a verified grant and a foreground screen, then confirms on
   for (const tooth of ['M2 18L9 17Q8 26 2 18Z', 'M2 20L9 17L8 23Q7 26 5 24Z']) {
     assert.equal(flight.findByProps({ d: tooth }).props.transform, 'scale(-1 1)', 'Keep Plum’s left tooth on the same side as the cards');
   }
-  assert.equal(flight.findAllByType(art.OrbitPlanet).length, 1);
+  assert.equal(flight.findAllByType(art.PlanetDisk).length, 1);
   assert.equal(scene.findAllByType(art.OpenPaw).length, 1);
   assert.equal(scene.findAllByType('Animated').length, 0);
   checkCatchMotion(flight, art, mocks['./OrbitVectorMotion'].MovingGroup, mocks['./orbitCatchFrames'].CATCH_MS);
@@ -2273,7 +2456,11 @@ test('Orbit waits for a verified grant and a foreground screen, then confirms on
     assert.ok(poses.some(matrix => matrix[4] === x && matrix[5] === y), part);
   }
   await act(async () => tree.root.findByType('Modal').props.onShow());
+  access.account = { premiumUntil: 'lifetime' };
+  await act(async () => tree.update(render(true)));
+  assert.equal(tree.root.findAllByType('Modal').length, 1, 'Confirmation must not interrupt the dialog');
   await act(async () => tree.root.findByType('Button').props.onPress());
+  access.account = verified;
   await act(async () => tree.update(render(true)));
   assert.equal(tree.toJSON(), null);
   assert.deepEqual(calls, [['owner', 'reserveOrbitWelcome', 'grant'], 'success', ['owner', 'confirmOrbitWelcome', 'receipt']]);
@@ -2356,6 +2543,26 @@ test('Orbit waits for a verified grant and a foreground screen, then confirms on
   assert.equal(loops.at(-1).stopped, true);
   assert.equal(stages.length, count);
   assert.deepEqual(calls.slice(normal), ['open', 'swipe', 'success']);
+
+  mocks['react-native'].Platform.OS = 'android';
+  mocks['./OrbitVectorMotion'] = load('pages/Settings/components/Premium/OrbitVectorMotion.jsx', mocks);
+  const androidArt = load('pages/Settings/components/Premium/OrbitIllustrations.jsx', mocks);
+  const Catch = load('pages/Settings/components/Premium/OrbitCatch.jsx', { ...mocks, './OrbitIllustrations': androidArt }).default;
+  await act(async () => tree.update(React.createElement(Catch, { reduced: true, lang: 'uk' })));
+  const { FlightLayer, MovingGroup } = mocks['./OrbitVectorMotion'];
+  assert.equal(tree.root.findAllByType(MovingGroup).length, 0, 'No per-frame SVG updates in the Android scene');
+  for (const part of [androidArt.Plum, androidArt.Star, androidArt.OrbitMoon, androidArt.OrbitRing]) {
+    assert.equal(tree.root.findAllByType('Svg').filter(svg => svg.findAllByType(part).length).length, 1);
+  }
+  const layers = tree.root.findAllByType(FlightLayer);
+  for (const part of ['body', 'planet', 'star', 'right', 'left']) {
+    const [x, y, angle, sx = 1, sy = sx] = final[part];
+    const layer = layers.find(node => node.props.motion.transform?.[0].translateX === x
+      && node.props.motion.transform[1].translateY === y);
+    assert.deepEqual(layer.props.motion.transform, [
+      { translateX: x }, { translateY: y }, { rotate: angle + 'deg' }, { scaleX: sx }, { scaleY: sy },
+    ], part);
+  }
 });
 
 test('background photos stay on the device and only generated cache files are deleted', async () => {
@@ -3082,7 +3289,7 @@ test('store management and checkout are scoped to the purchase platform', async 
   });
   const { subscriptionManagementUrl } = service('android');
   assert.equal(subscriptionManagementUrl({ subscriptionStore: 'play_store', subscriptionProductId: 'planit_premium' }),
-    'https://play.google.com/store/account/subscriptions?sku=planit_premium&package=com.artomk.planit');
+    'https://play.google.com/store/account/subscriptions');
   assert.equal(service('ios').subscriptionManagementUrl({ subscriptionStore: 'app_store' }), 'https://apps.apple.com/account/subscriptions');
   assert.equal(subscriptionManagementUrl({ subscriptionStore: 'app_store' }), undefined);
   assert.equal(service('ios').subscriptionManagementUrl({ subscriptionStore: 'play_store' }), undefined);
@@ -3233,11 +3440,12 @@ test('a background photo can be shared by every screen or chosen per screen with
   const tasksPhoto = 'data:image/jpeg;base64,tasks';
   const photos = { all: shared };
   const state = { global: { theme: ['light', 'blue'], appearance: { background: 1, photoLevel: 'high', lesson: 'plain' } } };
+  let picking = Promise.resolve();
   const { themes, component } = loadThemeEditor('BackgroundPhotoEditor.jsx', state, {
     '../../../../components/StudyBackground': { StudyBackgroundImage: 'Photo' },
     '../../../../components/ui/AppSlider': 'Slider', '../../../../components/ui/AppSwitch': 'Switch',
     '../../../../services/studyBackground': {
-      pickStudyBackground: async () => tasksPhoto,
+      pickStudyBackground: async () => { await picking; return tasksPhoto; },
       readStudyBackground: async (uid, slot) => photos[slot] ?? null,
       saveStudyBackground: async (uid, slot, uri) => { photos[slot] = uri; },
     },
@@ -3286,7 +3494,13 @@ test('a background photo can be shared by every screen or chosen per screen with
   assert.equal(own().opacity, 0.8);
   assert.deepEqual(state.global.appearance.backgroundStyle, { opacity: 0.5, saturation: 0 }, 'a screen keeps its changes to itself');
 
-  await press(selection('premium.photo_source, premium.photo_source_own'));
+  const compressing = Promise.withResolvers();
+  picking = compressing.promise;
+  await act(async () => { selection('premium.photo_source, premium.photo_source_own').props.onPress(); });
+  assert.equal(tree.root.findAllByType('Row').filter(node => node.props.loading).length, 1, 'the photo row waits for the photo');
+  await act(async () => compressing.resolve());
+  await rerender();
+  assert.ok(!tree.root.findAllByType('Row').some(node => node.props.loading));
   assert.equal(photos.tasks, tasksPhoto);
   assert.equal(own().source, 'own');
   assert.equal(typeof own().background, 'number');

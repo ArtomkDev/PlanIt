@@ -22,6 +22,7 @@ npm run locales:check
 npm run legal:check
 npm run config:check
 npm run icons:check
+npm run orbit:check
 ```
 
 | Сценарій | Що перевіряють тести |

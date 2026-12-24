@@ -1,4 +1,4 @@
-import React, { startTransition, useEffect, useRef, useState } from 'react';
+import React, { startTransition, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Animated, Easing, Keyboard, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { Plus } from 'phosphor-react-native';
 import { useScheduleData } from '../context/ScheduleProvider';
@@ -347,6 +347,12 @@ export default function PlanItTabBar({ state, descriptors, navigation, insets, o
     const hide = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide', () => setKeyboardVisible(false));
     return () => { show.remove(); hide.remove(); };
   }, []);
+  const root = useRef(null);
+  useLayoutEffect(() => {
+    // Web onLayout fires after paint. Report the height at once, so a screen opened by its address is not laid out twice.
+    const height = root.current?.offsetHeight;
+    if (Platform.OS === 'web' && height > 0) onLayout?.({ nativeEvent: { layout: { height } } });
+  }, [onLayout]);
   const { global } = useScheduleData();
   const { width } = useWindowDimensions();
   const reduceMotion = useReducedMotionPreference();
@@ -422,6 +428,7 @@ export default function PlanItTabBar({ state, descriptors, navigation, insets, o
   return (
     <View
       key={`tabbar-${configKey}`}
+      ref={root}
       onLayout={onLayout}
       style={[styles.root, {
         paddingLeft: insets.left + margin,

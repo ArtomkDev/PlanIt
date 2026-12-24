@@ -48,7 +48,9 @@ import {
   upsertAttachmentLibraryFiles,
   storeAttachmentDrafts,
 } from "../../services/attachmentService";
+import MorphingLoader from "../ui/MorphingLoader";
 import TabSwitcher from "../ui/TabSwitcher";
+import useAttachmentOpening from "../../hooks/useAttachmentOpening";
 import { t, formatText as interpolate } from "../../utils/i18n";
 import { triggerHaptic } from "../../utils/haptics";
 import { useScheduleSync } from "../../context/ScheduleProvider";
@@ -96,6 +98,7 @@ export default function AttachmentManager({
   const storageMode = userId && isOnline ? preferredStorageMode : "local";
   const [dropActive, setDropActive] = useState(false);
   const pickerBusyRef = useRef(false);
+  const { openingIds, trackOpening } = useAttachmentOpening();
   const { openImagePreview } = useAttachmentImagePreview();
   const activeUploadState = uploadState || internalUploadState;
   const normalizedAttachments = useMemo(
@@ -376,7 +379,7 @@ export default function AttachmentManager({
         });
         return;
       }
-      await openAttachment(attachment, { download });
+      await trackOpening(attachment.id, () => openAttachment(attachment, { download }));
       await refreshAttachmentCacheState(attachment);
     } catch (error) {
       triggerHaptic("error");
@@ -387,7 +390,7 @@ export default function AttachmentManager({
   const handleShare = async (attachment) => {
     try {
       triggerHaptic("open");
-      await shareAttachment(attachment);
+      await trackOpening(attachment.id, () => shareAttachment(attachment));
       await refreshAttachmentCacheState(attachment);
     } catch (error) {
       triggerHaptic("error");
@@ -428,6 +431,7 @@ export default function AttachmentManager({
     const attachmentProgress = activeUploadState?.attachmentProgress?.[attachment.id]
       ?? (activeUploadState?.attachmentId === attachment.id ? activeUploadState.progress : undefined);
     const isUploading = activeUploadState?.uploading && attachmentProgress !== undefined;
+    const isOpening = openingIds.includes(attachment.id);
     const isRenaming = renamingAttachmentId === attachment.id;
     const progress = Math.round((attachmentProgress || 0) * 100);
     const cacheState = cacheStates[attachment.id]?.status;
@@ -452,7 +456,8 @@ export default function AttachmentManager({
         ]}
       >
         <View style={[styles.fileIcon, { backgroundColor: themeColors.accentColor + "15" }]}>
-          <Icon size={20} color={themeColors.accentTextColor} weight="bold" />
+          {isOpening ? <MorphingLoader size={18} color={themeColors.accentTextColor} />
+            : <Icon size={20} color={themeColors.accentTextColor} weight="bold" />}
         </View>
 
         {isRenaming ? (
@@ -488,7 +493,7 @@ export default function AttachmentManager({
             accessibilityRole="button"
             accessibilityLabel={`${attachment.name || t("attachments.file", lang)}${details ? `. ${details}` : ""}`}
             accessibilityHint={getAttachmentOpenHint(attachment, lang)}
-            accessibilityState={{ disabled: isUploading, busy: isUploading }} aria-disabled={isUploading} aria-busy={isUploading}
+            accessibilityState={{ disabled: isUploading, busy: isUploading || isOpening }} aria-disabled={isUploading} aria-busy={isUploading || isOpening}
             activeOpacity={0.72}
             style={styles.attachmentBody}
             onPress={() => handleOpen(attachment)}
@@ -631,7 +636,7 @@ export default function AttachmentManager({
         />
       )}
       {!!userId && (
-        <Text style={[styles.hintText, { color: themeColors.textColor2 }]}>
+        <Text style={[styles.hintText, styles.storageHint, { color: themeColors.textColor2 }]}>
           {t(!isOnline ? "attachments.offline_hint" : storageMode === "local" ? "attachments.local_hint" : "attachments.cloud_hint", lang)}
         </Text>
       )}
@@ -729,7 +734,7 @@ export default function AttachmentManager({
           <Text style={[styles.hintText, { color: themeColors.textColor3 || themeColors.textColor2 }]}>
             {onFileLibraryChange && userId && storageMode === "cloud"
               ? interpolate(t("attachments.storage_hint", lang), {
-                used: formatFileSize(cloudStorageUsed, lang),
+                used: formatFileSize(cloudStorageUsed, lang, true),
                 limit: formatFileSize(storageLimitBytes, lang),
               })
               : interpolate(t("attachments.size_hint", lang), {
@@ -791,6 +796,9 @@ const styles = StyleSheet.create({
     lineHeight: 16,
     fontWeight: "600",
     marginTop: 3,
+  },
+  storageHint: {
+    marginBottom: 10,
   },
   list: {
     gap: 8,

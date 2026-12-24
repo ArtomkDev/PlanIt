@@ -48,6 +48,7 @@ const mocks = {
   '../../../../../utils/haptics': { triggerHaptic() {} },
   '../../utils/haptics': { triggerHaptic() {} },
   './MorphingLoader': 'Loader',
+  '../MorphingLoader': 'Loader',
   '../../../../../components/ui/BottomSheet': {
     SheetScrollView: 'Scroll',
     SheetFlatList: props => React.createElement('List', {}, props.data.length ? props.data.map((item, index) => React.createElement(React.Fragment, { key: item.key }, props.renderItem({ item, index }))) : props.ListEmptyComponent, props.ListFooterComponent),

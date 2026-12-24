@@ -73,6 +73,11 @@ const patchIosFirebaseConfigScript = (script) => {
       `$1_JSON_OUTPUT_BASE64=$(python3 -c '${encodeConfig}' "$_SEARCH_RESULT" || echo "e30=")`);
 };
 
+// React Native's bundling script writes a source map only when this path is set. Release workflows save it with the archive.
+const ensureIosSourceMap = (xcodeEnv) => (xcodeEnv.includes('SOURCEMAP_FILE=')
+  ? xcodeEnv
+  : `${xcodeEnv.trimEnd()}\nexport SOURCEMAP_FILE="$SRCROOT/main.jsbundle.map"\n`);
+
 const withIosAppStoreCompliance = (config) => {
   config = withXcodeProject(config, (modConfig) => {
     const project = modConfig.modResults;
@@ -97,7 +102,9 @@ const withIosAppStoreCompliance = (config) => {
     return modConfig;
   });
   config = withDangerousMod(config, ['ios', (modConfig) => {
-    const { projectRoot } = modConfig.modRequest;
+    const { projectRoot, platformProjectRoot } = modConfig.modRequest;
+    const xcodeEnvPath = path.join(platformProjectRoot, '.xcode.env');
+    fs.writeFileSync(xcodeEnvPath, ensureIosSourceMap(fs.readFileSync(xcodeEnvPath, 'utf8')));
     const firebasePackage = require.resolve('@react-native-firebase/app/package.json', { paths: [projectRoot] });
     const scriptPath = path.join(path.dirname(firebasePackage), 'ios_config.sh');
     const script = fs.readFileSync(scriptPath, 'utf8');
@@ -129,4 +136,5 @@ const withIosAppStoreCompliance = (config) => {
 module.exports = withIosAppStoreCompliance;
 module.exports.stripUnusedIosBackgroundFetch = stripUnusedIosBackgroundFetch;
 module.exports.ensureIosFirebaseConfigured = ensureIosFirebaseConfigured;
+module.exports.ensureIosSourceMap = ensureIosSourceMap;
 module.exports.patchIosFirebaseConfigScript = patchIosFirebaseConfigScript;

@@ -267,7 +267,7 @@ export default function AccountSettings() {
 
   const renderProviderStatus = (isLinked, providerId, onLink) => {
     if (isProcessing === providerId) {
-      return <View style={styles.providerAction}><MorphingLoader size={24} /></View>;
+      return <View style={styles.providerAction}><MorphingLoader size={24} color={themeColors.textColor2} /></View>;
     }
 
     const busy = Boolean(isProcessing);
@@ -304,7 +304,7 @@ export default function AccountSettings() {
           <AccountAvatar name={current?.name} photoURL={photoURL} size={88} themeColors={themeColors} />
           <View style={styles.avatarBadge}>
             {isProcessing === 'avatar'
-              ? <MorphingLoader size={18} />
+              ? <MorphingLoader size={14} color={themeColors.textColor} />
               : <Camera size={16} color={themeColors.textColor} weight="bold" />}
           </View>
         </Pressable>

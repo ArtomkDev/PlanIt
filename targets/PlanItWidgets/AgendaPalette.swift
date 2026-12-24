@@ -42,9 +42,9 @@ extension ScheduledClass {
         return base.color(scale: base.luminance > 0.15 ? 0.15 / base.luminance : 1)
     }
 
-    func wash(in scheme: ColorScheme) -> LinearGradient {
+    var wash: LinearGradient {
         let color = LinearRGB(hex: paintStops[0].color).color()
-        return LinearGradient(colors: [color.opacity(scheme == .dark ? 0.10 : 0.08), .clear],
+        return LinearGradient(colors: [color.opacity(0.08), .clear],
                               startPoint: .topLeading, endPoint: .bottom)
     }
 

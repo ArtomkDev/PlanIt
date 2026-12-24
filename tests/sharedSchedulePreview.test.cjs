@@ -187,7 +187,7 @@ async function mountScreen(t, options = {}) {
     '../../hooks/useAppTheme': () => ({ colors: {}, colorScheme: 'light' }),
     '../../hooks/useReducedMotionPreference': () => true,
     '../../utils/haptics': { triggerHaptic() {} },
-    '../../components/ui/MorphingLoader': 'Loader',
+    '../../components/ui/BlymLoader': 'Loader',
     '../../components/schedule/SharedSchedulePreview': 'Preview',
     '../../components/schedule/ShareAuthor': 'ShareAuthor',
     '../../services/shareService': {
@@ -253,6 +253,26 @@ test('live links require sign-in, then explicit consent to send a request with a
   await env.emit({ ...live, access: 'blocked' });
   assert.equal(env.save(), undefined);
   assert.equal(env.tree.root.findAllByType('Preview').length, 0);
+});
+
+test('saving a copy and following a schedule each show the loader on their own button', async t => {
+  const code = 'LIVE' + 'D'.repeat(28);
+  const following = Promise.withResolvers();
+  const env = await mountScreen(t, { followSchedule: () => following.promise, state: { user: { uid: 'reader', emailVerified: true } } });
+  await env.update(code);
+  await env.emit({ ...payload(), id: code, live: true, access: 'none', expiresAt: undefined });
+  const options = () => env.tree.root.findByType('LiveOptions').props;
+  assert.deepEqual([options().loading, env.save().props.loading], [false, false]);
+  await act(async () => { options().onFollow(); });
+  assert.deepEqual([options().loading, env.save().props.loading, env.save().props.disabled], [true, false, true]);
+  await act(async () => following.resolve({ access: 'pending' }));
+
+  const persisting = Promise.withResolvers();
+  const copy = await mountScreen(t, { persist: () => persisting.promise, state: { user: { uid: 'reader', emailVerified: true } } });
+  await copy.emit();
+  await act(async () => { copy.save().props.onPress(); });
+  assert.equal(copy.save().props.loading, true);
+  await act(async () => persisting.resolve());
 });
 
 test('reopening a live link preserves the existing task choice', async t => {
@@ -641,6 +661,8 @@ test('all session choices stay disabled until the legal checkbox is explicitly s
   assert.ok(choices().every(node => !node.props.disabled));
   await act(async () => choices()[0].props.onPress());
   assert.deepEqual(calls, [['guest', true]]);
+  await act(async () => tree.update(React.createElement(Component, { visible: true, busy: true, colors: {}, lang: 'en' })));
+  assert.deepEqual(choices().map(node => node.props.loading), [true, false, false], 'only the chosen way in is loading');
   await act(async () => tree.update(React.createElement(Component, { visible: true, following: true, colors: {}, lang: 'en' })));
   assert.deepEqual(choices().map(node => node.props.label), ['auth.signin.submit', 'auth.signup.title'].map(key => translate(key, 'en')));
 });

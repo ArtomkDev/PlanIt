@@ -1,5 +1,5 @@
-import React, { useState } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import React, { useLayoutEffect, useRef, useState } from "react";
+import { Platform, StyleSheet, Text, View } from "react-native";
 import { LockSimple, X } from "phosphor-react-native";
 
 import { ICON_CATEGORIES, getIconComponent } from "../../config/subjectIcons";
@@ -31,7 +31,12 @@ export default function AppIconPickerGrid({
 }) {
   const { lang } = useScheduleData();
   const { isPremium } = useAccountAccess();
+  const gridRef = useRef(null);
   const [gridWidth, setGridWidth] = useState(0);
+  useLayoutEffect(() => {
+    // Web onLayout fires after paint. Size the icons before the first frame, so the sections below do not move.
+    if (Platform.OS === "web" && gridRef.current?.offsetWidth) setGridWidth(gridRef.current.offsetWidth);
+  }, []);
   const allowedIcons = Array.isArray(iconKeys) ? new Set(iconKeys) : null;
   const columns = gridWidth >= LARGE_SCREEN_BREAKPOINT
     ? LARGE_SCREEN_COLUMNS
@@ -98,6 +103,7 @@ export default function AppIconPickerGrid({
 
   return (
     <View
+      ref={gridRef}
       onLayout={(event) => {
         const nextWidth = Math.round(event.nativeEvent.layout.width);
         setGridWidth((currentWidth) => (

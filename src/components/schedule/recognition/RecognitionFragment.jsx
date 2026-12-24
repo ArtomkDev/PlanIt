@@ -8,6 +8,7 @@ import { getLocale, t } from '../../../utils/i18n';
 import { recognitionSuggestion } from '../../../utils/scheduleRecognition';
 import { releaseSource, reportRecognition } from '../../../services/scheduleRecognitionService';
 import AppButton from '../../ui/AppButton';
+import MorphingLoader from '../../ui/MorphingLoader';
 import AiAgeConfirmation from '../../privacy/AiAgeConfirmation';
 import RecognitionCrop from './RecognitionCrop';
 import RecognitionQuota from './RecognitionQuota';
@@ -90,7 +91,10 @@ export default function RecognitionFragment({ sources, value, onChange, cloud })
   const LocalReader = localJob && require('../../../services/recognition/localSchedule').LocalReader;
   return <View style={{ gap: 12 }}>
     {!!LocalReader && <LocalReader job={localJob} />}
-    {busy && <Text accessibilityLiveRegion="polite" style={{ color: colors.textColor2 }}>{copy('scanning')}</Text>}
+    {busy && <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+      {!crop && <MorphingLoader size={22} color={colors.textColor2} />}
+      <Text accessibilityLiveRegion="polite" style={{ color: colors.textColor2 }}>{copy('scanning')}</Text>
+    </View>}
     {error && !(error === 'limit' && cloud.exhausted)
       && <Text accessibilityRole="alert" style={{ color: colors.dangerColor }}>{copy(error)}</Text>}
     {!crop && !busy && source && <>
@@ -110,7 +114,7 @@ export default function RecognitionFragment({ sources, value, onChange, cloud })
       </>}
       {!adult && <AiAgeConfirmation age={age} colors={colors} lang={lang} disabled={busy} />}
       {!cloud.canReuse && <Text style={{ color: colors.textColor2 }}>{copy('fragment_consent')}</Text>}
-      <AppButton {...button} variant="primary" disabled={busy || !adult}
+      <AppButton {...button} variant="primary" disabled={busy || !adult} loading={busy}
         label={copy(cloud.canReuse ? 'check_cache' : 'send_fragment')} onPress={read} />
     </>}
     {response && <>
@@ -120,7 +124,7 @@ export default function RecognitionFragment({ sources, value, onChange, cloud })
         : copy('no_suggestion')}</Text>
       {patch && <AppButton {...button} variant="primary" label={copy('fill_empty')}
         onPress={() => { onChange(patch); cancel(); }} />}
-      <AppButton {...button} variant="ghost" disabled={busy || response.reported}
+      <AppButton {...button} variant="ghost" disabled={busy || response.reported} loading={busy}
         label={copy(response.reported ? 'reported' : 'report')} onPress={report} />
     </>}
     {(crop || !source) && <AppButton {...button} variant="ghost" label={t('common.cancel', lang)} onPress={cancel} />}

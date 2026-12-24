@@ -125,7 +125,8 @@ export default function SettingsHeader({
 
   const effectiveLeftWidth = shouldShowBack ? Math.max(leftWidth, 44) : 0;
   const effectiveRightWidth = rightButton ? Math.max(rightWidth, 44) : 0;
-  const titleSideInset = Math.max(effectiveLeftWidth, effectiveRightWidth) + 12;
+  // Centres the title in the bar. A title too long for that takes the free space beside the narrower control.
+  const titleOffset = effectiveRightWidth - effectiveLeftWidth;
 
   const animateBackPress = (pressed) => {
     if (!isIos || reduceMotion) {
@@ -246,30 +247,33 @@ export default function SettingsHeader({
           pointerEvents="none"
           style={[
             styles.titleContainer,
-            { left: titleSideInset, right: titleSideInset },
-            !subTitle && { paddingBottom: 0, paddingTop: 0 },
+            { left: effectiveLeftWidth + 12, right: effectiveRightWidth + 12 },
           ]}
         >
-          {cover?.title ?? <Text accessibilityRole="header" adjustsFontSizeToFit={isIos} minimumFontScale={0.8}
-            style={[styles.mainTitle, { color: themeColors.textColor, marginBottom: subTitle ? 2 : 0 }]} numberOfLines={1}>
-            {title}
-          </Text>}
+          <View style={[styles.titleSpacer, { width: Math.max(0, titleOffset) }]} />
+          <View style={styles.titles}>
+            {cover?.title ?? <Text accessibilityRole="header" adjustsFontSizeToFit={isIos} minimumFontScale={0.8}
+              style={[styles.mainTitle, { color: themeColors.textColor, marginBottom: subTitle ? 2 : 0 }]} numberOfLines={1}>
+              {title}
+            </Text>}
 
-          {!!subTitle && (
-            <Animated.Text 
-              style={[
-                styles.subTitle,
-                { 
-                  color: themeColors.accentTextColor,
-                  opacity: combinedOpacity,
-                  transform: [{ translateY: combinedTranslateY }]
-                }
-              ]} 
-              numberOfLines={1}
-            >
-              {displayedSubTitle}
-            </Animated.Text>
-          )}
+            {!!subTitle && (
+              <Animated.Text
+                style={[
+                  styles.subTitle,
+                  {
+                    color: themeColors.accentTextColor,
+                    opacity: combinedOpacity,
+                    transform: [{ translateY: combinedTranslateY }]
+                  }
+                ]}
+                numberOfLines={1}
+              >
+                {displayedSubTitle}
+              </Animated.Text>
+            )}
+          </View>
+          <View style={[styles.titleSpacer, { width: Math.max(0, -titleOffset) }]} />
         </View>
 
         <View
@@ -326,9 +330,11 @@ const styles = StyleSheet.create({
     bottom: 0,
     paddingHorizontal: 4,
     alignItems: 'center',
-    justifyContent: 'center',
-    flexDirection: 'column', 
+    flexDirection: 'row',
   },
+  // The titles never shrink next to a spacer: even a fraction of a pixel would cut the last letters.
+  titleSpacer: { flexShrink: 1 },
+  titles: { flexGrow: 1, flexShrink: 0, maxWidth: '100%', alignItems: 'center' },
   mainTitle: {
     fontSize: 17,
     fontWeight: '600',
