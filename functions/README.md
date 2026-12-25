@@ -359,14 +359,13 @@ subscription wins. A lifetime grant remains active indefinitely. The
 device can use an unexpired cached grant for at most 24 hours for local
 features. The server checks cloud permissions on each request.
 
-For the web launch set `PLANIT_TRIAL_WEB_ONLY=true` in production. This
-limits new trial offers and starts to requests from the web app origin.
-The verified account keeps access on all platforms. Origin selects the
-channel only. Identity and one-trial eligibility are checked on the server.
-
-Set `PLANIT_PREMIUM_TRIAL_ENABLED=true` for `getAccountPublicId` and
-`premiumAccess` to offer one seven-day trial per verified account.
-Starting it requires an explicit request. It never starts a paid subscription.
+Set `PLANIT_PREMIUM_TRIAL_ENABLED=true` for both `getAccountPublicId` and
+`premiumAccess`. Remove the legacy `PLANIT_TRIAL_WEB_ONLY` setting from both
+functions. Android, iOS and the web offer one seven-day trial per eligible
+verified PlanIt account. Activation requires an explicit request. It does
+not create a paid subscription. The Firestore transaction checks the account
+and records the original expiry. Keep that value after expiry so subsequent
+requests from any device cannot start another trial.
 On the web the buyer may separately authorize a paid month during the trial.
 Billing starts immediately. The trial keeps its original end date, including
 after a canceled checkout or refund, and never extends the paid period.

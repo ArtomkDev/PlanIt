@@ -41,9 +41,11 @@ import { BottomSheetSurfaceContext } from "../../context/BottomSheetSurfaceConte
 import { useScheduleTheme } from "../../context/ScheduleProvider";
 import { t } from "../../utils/i18n";
 import useAppTheme from "../../hooks/useAppTheme";
+import { getKeyboardInset } from "../../hooks/useKeyboardInset";
 import usePresence from "../../hooks/usePresence";
 import useReducedMotionPreference from "../../hooks/useReducedMotionPreference";
 import { BlurSurface } from "./AppBlur";
+import { revealFocusedField } from "./AppTextInput";
 import EdgeGradientScrim, { HEADER_FADE_EXTENT } from "./EdgeGradientScrim";
 import DialogCard, { DIALOG_WINDOW_MARGIN, DialogScrim, getDialogMotionStyle } from "./DialogCard";
 import { getPopoverFrame, getPopoverMotion, getPopoverMotionStyle, popoverSurfaceStyle } from "./Popover";
@@ -221,8 +223,7 @@ const BottomSheet = forwardRef(function BottomSheet(
     const showEvent = Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow";
     const hideEvent = Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide";
     const onShow = (event) => {
-      const nextHeight = Math.max(0, Math.round(event?.endCoordinates?.height || 0));
-      setKeyboardHeight(nextHeight);
+      setKeyboardHeight(Math.round(getKeyboardInset(event.endCoordinates)));
     };
     const onHide = () => setKeyboardHeight(0);
     const subscriptions = [
@@ -276,6 +277,8 @@ const BottomSheet = forwardRef(function BottomSheet(
         if (node?.inert) node.inert = false;
       });
     }
+    // A sheet reacts only to a keyboard that opens after it; one left open by the page below would cover the sheet.
+    if (Platform.OS !== "web") Keyboard.dismiss();
     phaseRef.current = "presented";
     dismissReasonRef.current = null;
     currentSnapIndexRef.current = openIndex;
@@ -401,6 +404,8 @@ const BottomSheet = forwardRef(function BottomSheet(
     // Clamp the opening prop when detents disappear. Only the retry below can move to a new index
     // once Gorhom's UI-thread detents have caught up.
     modalOpenIndexRef.current = Math.min(modalOpenIndexRef.current, resolvedSnapPoints.length - 1);
+    // Gorhom keeps a sheet lifted above the keyboard through new detents; snapping would drop it behind the keyboard.
+    if (!indexChanged && keyboardHeight > 0) return undefined;
     const targetIndex = indexChanged
       ? openIndex
       : Math.max(0, Math.min(currentSnapIndexRef.current, resolvedSnapPoints.length - 1));
@@ -608,8 +613,7 @@ const BottomSheet = forwardRef(function BottomSheet(
   );
 
   const dialogWidth = Math.min(maxWidth, Math.max(320, width - 32));
-  const iosDialogKeyboardInset = Platform.OS === "ios" ? keyboardHeight : 0;
-  const availableDialogHeight = Math.max(220, height - iosDialogKeyboardInset);
+  const availableDialogHeight = Math.max(220, height - keyboardHeight);
   const dialogHeight = getDialogHeight(resolvedSnapPoints[openIndex], availableDialogHeight);
   const popoverFrame = popoverAnchor && getPopoverFrame(
     popoverAnchor,
@@ -672,8 +676,8 @@ const BottomSheet = forwardRef(function BottomSheet(
       {/* Android delivers gestures inside a Modal only to a root of its own. */}
       <GestureHandlerRootView style={popoverFrame
         ? styles.popoverRoot
-        : iosDialogKeyboardInset > 0
-          ? [styles.dialogRoot, { paddingBottom: iosDialogKeyboardInset + DIALOG_WINDOW_MARGIN }]
+        : keyboardHeight > 0
+          ? [styles.dialogRoot, { paddingBottom: keyboardHeight + DIALOG_WINDOW_MARGIN }]
           : styles.dialogRoot}>
         <DialogScrim
           progress={dialogPresence.progress}
@@ -782,7 +786,8 @@ const BottomSheet = forwardRef(function BottomSheet(
         keyboardBehavior={keyboardBehavior}
         keyboardBlurBehavior="restore"
         enableBlurKeyboardOnGesture
-        android_keyboardInputMode="adjustResize"
+        // The Android window is edge to edge and never shrinks for the keyboard, so the sheet has to move by itself.
+        android_keyboardInputMode="adjustPan"
         maxDynamicContentSize={maxDynamicContentSize}
         topInset={getSheetTopInset(insets.top)}
         animationConfigs={animationConfigs}
@@ -822,8 +827,8 @@ function useUnderSheetHeader(underHeader, { style, contentContainerStyle, scroll
 }
 
 // On iOS, content scrolled past either end of a sheet fades into the sheet instead of stopping at a hard line.
-// A floating header already fades the top.
-function useSoftScrollEdges(underHeader, { horizontal, onScroll, onLayout, onContentSizeChange }) {
+// A floating header already fades the top. `scrollRef` keeps the focused field in view as the keyboard shortens the sheet.
+function useSoftScrollEdges(underHeader, { horizontal, onScroll, onLayout, onContentSizeChange }, scrollRef) {
   const { backgroundColor } = useContext(BottomSheetSurfaceContext);
   const metrics = useRef({ offset: 0, height: 0, content: 0 });
   const [edges, setEdges] = useState({ top: false, bottom: false });
@@ -845,7 +850,9 @@ function useSoftScrollEdges(underHeader, { horizontal, onScroll, onLayout, onCon
         onScroll?.(event);
       },
       onLayout: (event) => {
-        metrics.current.height = event.nativeEvent.layout.height;
+        const { height } = event.nativeEvent.layout;
+        if (scrollRef && height < metrics.current.height) revealFocusedField(scrollRef.current, metrics.current.offset, height);
+        metrics.current.height = height;
         update();
         onLayout?.(event);
       },
@@ -879,15 +886,21 @@ export const SheetScrollView = forwardRef(function SheetScrollView(
   { bounces = false, overScrollMode = "never", nestedScrollEnabled = true, keyboardShouldPersistTaps = "handled", underHeader = false, ...props },
   ref
 ) {
+  const scrollRef = useRef(null);
+  const attachScroll = useCallback((node) => {
+    scrollRef.current = node;
+    if (typeof ref === "function") ref(node);
+    else if (ref) ref.current = node;
+  }, [ref]);
   const underHeaderProps = useUnderSheetHeader(underHeader, props);
-  const soft = useSoftScrollEdges(underHeader, props);
+  const soft = useSoftScrollEdges(underHeader, props, scrollRef);
   return (
     <SoftScrollFrame
       soft={soft}
       style={underHeaderProps?.style ?? props.style}
       renderScroll={(style) => (
         <ScrollView
-          ref={ref}
+          ref={attachScroll}
           bounces={bounces}
           overScrollMode={overScrollMode}
           nestedScrollEnabled={nestedScrollEnabled}

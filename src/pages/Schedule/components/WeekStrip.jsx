@@ -97,24 +97,21 @@ const DayButton = React.memo(({ number, name, locale, today, selected, hasClasse
   );
 });
 
-const WeekRow = React.memo(({ week, offset, camera, width, progress, weekTransition, weekProgress, names, locale, today, selectedOffset, hasClassesOn, colors, onSelect, active, rowSize }) => {
+const WeekRow = React.memo(({ week, offset, camera, progress, weekTransition, weekProgress, names, locale, today, selectedOffset, hasClassesOn, colors, onSelect, active, rowSize }) => {
   const firstDay = week * 7 + offset;
-  // Days and the accent share the measured width, so a resize cannot put the accent under another day.
-  // Resting buffer weeks stay hidden while that width catches up with the layout.
+  // Weeks and the accent move in percentages, so the layout itself resizes them with the strip
+  // instead of waiting for a measured width to come back.
   const rowStyle = useAnimatedStyle(() => ({
-    width: width.value > 0 ? width.value : "100%",
-    opacity: Math.abs(week - camera.value) < 1 && (width.value > 0 || week === Math.round(camera.value)) ? 1 : 0,
-    transform: [{ translateX: (week - camera.value) * width.value }],
+    opacity: Math.abs(week - camera.value) < 1 ? 1 : 0,
+    transform: [{ translateX: `${(week - camera.value) * 100}%` }],
   }));
   const accentStyle = useAnimatedStyle(() => {
     const transition = weekTransition?.value;
     const day = transition?.active ? ((transition.origin - offset) % 7 + 7) % 7 : progress.value - firstDay;
-    const cell = width.value / 7;
     const scale = transition?.active ? selectionAmount(firstDay + day, progress.value, transition, weekProgress.value) : 1;
     return {
-      width: Math.max(0, cell - 2),
       opacity: transition?.active ? scale : Math.max(0, Math.min(1, day + 1, 7 - day)),
-      transform: [{ translateX: Math.max(0, Math.min(6, day)) * cell + 1 }, { scale }],
+      transform: [{ translateX: `${Math.max(0, Math.min(6, day)) * 100}%` }, { scale }],
     };
   });
   return (
@@ -127,7 +124,9 @@ const WeekRow = React.memo(({ week, offset, camera, width, progress, weekTransit
       aria-hidden={!active}
       {...(Platform.OS === "web" ? { inert: !active } : {})}
     >
-      <Reanimated.View pointerEvents="none" style={[styles.accent, { backgroundColor: colors.accentColor }, accentStyle]} />
+      <Reanimated.View pointerEvents="none" style={[styles.accentCell, accentStyle]}>
+        <View style={[styles.accent, { backgroundColor: colors.accentColor }]} />
+      </Reanimated.View>
       {names.map((name, index) => (
         <DayButton key={index} number={firstDay + index} name={name} locale={locale} today={today} selected={selectedOffset === index} hasClasses={hasClassesOn(firstDay + index)} progress={progress} weekTransition={weekTransition} weekProgress={weekProgress} colors={colors} onSelect={onSelect} />
       ))}
@@ -401,7 +400,7 @@ const WeekStrip = React.memo(({ currentDate, onSelectDate, dayProgress, weekTran
           ? selected - firstDay
           : -1;
         return (
-          <WeekRow key={week} week={week} offset={offset} camera={camera} width={width} progress={progress} weekTransition={weekTransition} weekProgress={weekProgress} names={names} locale={locale} today={today} selectedOffset={selectedOffset} hasClassesOn={hasClassesOn} colors={themeColors} onSelect={selectDay} active={relative === 0} rowSize={rowSize} />
+          <WeekRow key={week} week={week} offset={offset} camera={camera} progress={progress} weekTransition={weekTransition} weekProgress={weekProgress} names={names} locale={locale} today={today} selectedOffset={selectedOffset} hasClassesOn={hasClassesOn} colors={themeColors} onSelect={selectDay} active={relative === 0} rowSize={rowSize} />
         );
       })}
     </View>
@@ -460,10 +459,9 @@ const styles = StyleSheet.create({
   row: { width: "100%", height: 40, flexShrink: 0, flexDirection: "row" },
   currentRow: { position: "relative" },
   bufferRow: { position: "absolute", top: 0, left: 0 },
+  accentCell: { position: "absolute", top: 0, bottom: 0, left: 0, width: `${100 / 7}%`, paddingHorizontal: 1 },
   accent: {
-    position: "absolute",
-    top: 0,
-    bottom: 0,
+    flex: 1,
     borderRadius: Platform.OS === "ios" ? 13 : 12,
     ...(Platform.OS === "ios" ? {
       borderCurve: "continuous",

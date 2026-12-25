@@ -109,7 +109,9 @@ test('legal browser links follow the configured website origin and normalized do
     '../config/legalDocuments.generated': documents, './i18n': { normalizeLanguage },
     '../config/website.cjs': { WEBSITE_URL: 'https://new.example.com' },
   });
-  for (const type of Object.keys(documents.LEGAL_DOCUMENTS)) {
+  assert.equal(Object.hasOwn(documents.LEGAL_DOCUMENTS, 'provider'), false);
+  assert.equal(Object.hasOwn(documents.LEGAL_DOCUMENTS_UK, 'provider'), false);
+  for (const type of [...Object.keys(documents.LEGAL_DOCUMENTS), 'provider']) {
     assert.equal(links.getLegalDocumentBrowserUrl(type, 'uk-UA'), `https://new.example.com/uk/wiki/${type}`);
     assert.equal(links.getLegalDocumentBrowserUrl(type, 'pl'), `https://new.example.com/en/wiki/${type}`);
   }
@@ -250,6 +252,11 @@ async function mountLegalDocument(context, documentType = 'privacy') {
       const [button] = header().findAllByProps({ accessibilityRole: 'button', accessibilityLabel: LEGAL_LANGUAGE_NAMES[language] });
       if (button) await act(async () => button.props.onPress());
     },
+    async openProvider() {
+      const links = tree.root.findAllByType('TouchableOpacity').filter(node => node.props.accessibilityRole === 'link');
+      assert.equal(links.length, documentType === 'privacy' ? 2 : 1);
+      for (const link of links) await act(async () => link.props.onPress());
+    },
     async openBrowser() {
       const button = tree.root.findAllByProps({ accessibilityRole: 'button' })
         .find(item => browserLabels.includes(item.props.accessibilityLabel));
@@ -336,3 +343,17 @@ test('browser failures use the explicitly selected legal language', async contex
     });
   }
 });
+
+for (const type of ['privacy', 'terms']) {
+  test(`${type} opens provider details in the reader language and handles a missing browser`, async context => {
+    const ui = await mountLegalDocument(context, type);
+    for (const lang of ['en', 'uk']) {
+      await ui.select(lang);
+      await ui.openProvider();
+      assert.equal(ui.state.openedUrls.at(-1), ui.browserUrl('provider', lang));
+    }
+    ui.state.failLink = true;
+    await ui.openProvider();
+    assert.equal(ui.state.alerts.at(-1).message, t('settings.about_screen.link_open_failed', 'uk'));
+  });
+}

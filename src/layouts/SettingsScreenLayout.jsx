@@ -1,6 +1,6 @@
 import { StatusBar } from 'expo-status-bar';
 import React, { useRef } from 'react';
-import { Animated, KeyboardAvoidingView, Modal, Platform, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { Animated, Modal, Platform, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useIsFocused, useNavigation, useRoute } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useScheduleData, useScheduleLayout } from '../context/ScheduleProvider';
@@ -9,6 +9,7 @@ import useScrollEdgeBlur from '../hooks/useScrollEdgeBlur';
 import SettingsHeader from '../components/ui/SettingsHeader';
 import EdgeGradientScrim from '../components/ui/EdgeGradientScrim';
 import DialogCard, { getDialogMotionStyle } from '../components/ui/DialogCard';
+import KeyboardAvoidingView from '../components/ui/KeyboardAvoidingView';
 import { usesFloatingBottomNavigation } from '../navigation/navigationMetrics';
 import { t } from '../utils/i18n';
 import { DURATION, EXIT_DURATION } from '../config/motion';
@@ -37,7 +38,7 @@ export default function SettingsScreenLayout({ children, contentContainerStyle, 
   const enterStyle = useSettingsScreenEnter();
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
-  const { embedded, contentMaxWidth } = useSettingsPresentation();
+  const { embedded, dialog, contentMaxWidth } = useSettingsPresentation();
   
   const { colors: themeColors, colorScheme } = useAppTheme();
 
@@ -45,6 +46,8 @@ export default function SettingsScreenLayout({ children, contentContainerStyle, 
   const title = titleOverride || (routeTitleKey && t(routeTitleKey, lang)) || route.name;
   const parentSection = SETTINGS_PARENT_SECTIONS[route.name];
   const accountForm = embedded && parentSection === 'AccountSettings';
+  // A dialog rises above the keyboard as a whole. On iOS the scroll view makes the room and follows the field itself.
+  const inDialog = accountForm || dialog;
   const parentTitleKey = parentSection === 'SharedSchedulesManager'
     ? 'settings.menu.shared_schedules.title'
     : getSettingsRouteTitleKey(parentSection, embedded);
@@ -73,7 +76,7 @@ export default function SettingsScreenLayout({ children, contentContainerStyle, 
     <Animated.View style={[styles.container, accountForm && styles.dialogContent, { backgroundColor: themeColors.backgroundColor, paddingLeft: insets.left, paddingRight: insets.right }, !accountForm && enterStyle]}>
       <StatusBar style={coverHeader || colorScheme === 'dark' ? 'light' : 'dark'} />
       {Background && <Background {...background} />}
-      <KeyboardAvoidingView style={[styles.container, accountForm && styles.dialogContent]} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <KeyboardAvoidingView style={[styles.container, accountForm && styles.dialogContent]} enabled={!inDialog && (panes || Platform.OS !== 'ios')}>
         {(embedded || Platform.OS !== 'ios') && (
           <SettingsHeader title={title} cover={coverHeader} scrollY={scrollY} embedded={embedded} parentTitle={parent}
             contentMaxWidth={accountForm ? undefined : column.maxWidth}
@@ -97,6 +100,7 @@ export default function SettingsScreenLayout({ children, contentContainerStyle, 
           ]}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
+          automaticallyAdjustKeyboardInsets={!inDialog}
           onScroll={Animated.event(
             [{ nativeEvent: { contentOffset: { y: scrollY } } }],
             { useNativeDriver: Platform.OS !== 'web' }
@@ -125,7 +129,7 @@ export default function SettingsScreenLayout({ children, contentContainerStyle, 
   // The settings dialog underneath already dims the app, so the form adds no scrim of its own.
   return (
     <Modal transparent visible={mounted} animationType="none" aria-label={title} onRequestClose={closeForm}>
-      <KeyboardAvoidingView style={styles.dialogBackdrop} behavior="padding" enabled={Platform.OS === 'ios'}>
+      <KeyboardAvoidingView style={styles.dialogBackdrop}>
         <DialogCard
           as={Animated.View}
           surface
@@ -146,6 +150,6 @@ export default function SettingsScreenLayout({ children, contentContainerStyle, 
 const styles = StyleSheet.create({
   container: { flex: 1 },
   dialogBackdrop: { flex: 1, padding: DIALOG_PADDING, justifyContent: 'center', alignItems: 'center' },
-  dialog: { width: '100%', maxWidth: SURFACE.dialogWidth.md },
+  dialog: { flexShrink: 1, width: '100%', maxWidth: SURFACE.dialogWidth.md },
   dialogContent: { flexBasis: 'auto', flexShrink: 1, minHeight: 0 },
 });

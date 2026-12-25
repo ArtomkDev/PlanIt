@@ -10,7 +10,10 @@ import { formatLocalDateKey } from '../utils/scheduleTime';
 import { prepareTaskDraft } from '../utils/taskDraftReview';
 
 const deliveries = new Map();
-const errors = ['rejected', 'busy', 'empty', 'restricted', 'verification', 'dev_app_check', 'exhausted', 'demo_limit', 'invalid', 'incomplete'];
+const interruptions = ['unavailable', 'verification', 'dev_app_check', 'app_check'];
+const errors = [...interruptions, 'rejected', 'busy', 'empty', 'restricted', 'exhausted', 'demo_limit', 'invalid', 'incomplete'];
+
+export const isAssistantInterrupted = error => interruptions.includes(error);
 
 function createRequest(messages, today, mode, scheduleIds, appLanguage, subjects, files) {
   return {
@@ -198,7 +201,7 @@ function failure(session, item, error) {
   if (error.message === 'empty') return closeAssistantRequest(session, item, 'empty');
   const code = errors.includes(error.message) ? error.message : 'unavailable';
   const retryAt = code === 'exhausted' ? error.quota?.resetAt
-    : ['unavailable', 'busy', 'verification', 'dev_app_check'].includes(code) && item.attempts < 6
+    : (isAssistantInterrupted(code) || code === 'busy') && item.attempts < 6
       ? Date.now() + Math.min(300_000, 5000 * 2 ** (item.attempts - 1)) : null;
   return { queue: queue.map(entry => entry.id === item.id ? { ...item, error: code, retryAt } : entry) };
 }

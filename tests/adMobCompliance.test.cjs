@@ -116,7 +116,7 @@ const mountBanner = async (t, options = {}) => {
   let tree;
   const spaces = [];
   const onSpaceChange = value => spaces.push(value);
-  const element = () => React.createElement(Component, { visible, reserveSpace, onSpaceChange });
+  const element = () => React.createElement(Component, { visible, reserveSpace, showWithKeyboard: options.showWithKeyboard, onSpaceChange });
   await act(async () => { tree = create(element()); });
   t.after(async () => {
     await act(async () => tree.unmount());
@@ -404,6 +404,22 @@ test('hides the native banner in a stable measured slot, collapses the slot off 
   assert.equal(flattenStyle(wrapper.props.style).opacity, 1);
   assert.equal(slot.props.pointerEvents, 'box-none');
   assert.equal(banner.occupiesTop(), true);
+  assert.deepEqual(banner.counts(), { imports: 1, mounts: 1, unmounts: 0 });
+});
+
+test('the Android chat keeps its top ad while typing and still hides it under overlays', async t => {
+  const banner = await mountBanner(t, { platform: 'android', reserveSpace: true, showWithKeyboard: true });
+  await act(async () => banner.tree.root.findByType('BannerAd').props.onAdLoaded());
+  const [slot, wrapper] = banner.tree.root.findAllByType('AnimatedView');
+  const height = flattenStyle(slot.props.style).height;
+  await banner.emit('keyboardDidShow');
+  assert.equal(flattenStyle(wrapper.props.style).opacity, 1);
+  assert.equal(flattenStyle(slot.props.style).height, height);
+  await banner.update({ isDialogVisible: true });
+  assert.equal(flattenStyle(wrapper.props.style).display, 'none');
+  await banner.update({ isDialogVisible: false });
+  assert.equal(flattenStyle(wrapper.props.style).opacity, 1);
+  await banner.emit('keyboardDidHide');
   assert.deepEqual(banner.counts(), { imports: 1, mounts: 1, unmounts: 0 });
 });
 
@@ -702,6 +718,7 @@ test(`MainLayout scopes screen safe areas without reserving a missing banner on 
     await update();
     assert.equal(props().visible, true, name);
     assert.equal(props().reserveSpace, true, name);
+    assert.equal(props().showWithKeyboard, platform === 'android' && name === 'AssistantTab', name);
   }
   conflictQueue = [{}];
   await update();

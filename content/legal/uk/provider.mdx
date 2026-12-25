@@ -1,0 +1,56 @@
+export const legalMetadata = {
+  "slug": "provider",
+  "title": "Реквізити надавача послуг",
+  "navigationTitle": "Реквізити надавача послуг",
+  "summary": "Надавач послуг PlanIt",
+  "effectiveDateLabel": "Оновлено",
+  "effectiveDate": "2026-12-25",
+  "effectiveDateDisplay": "25 грудня 2026 року",
+  "version": "1.0",
+  "translationSourceHash": "d8f1c21b6d2c88c6e8ce391d96aa63734f73f38402aa31eba3977dfb96503144"
+};
+
+<div className="summary">
+  <strong>{legalMetadata.summary}</strong>
+  <p>Коваль Артем Ярославович</p>
+  <p>Фізична особа — підприємець (ФОП) в Україні. Надає послуги PlanIt під назвою Artomk.</p>
+</div>
+
+<section id="registration">
+  <h2>1. Реєстрація та адреси</h2>
+  <dl>
+    <dt>Дата державної реєстрації</dt>
+    <dd>22 грудня 2026 року</dd>
+    <dt>Номер запису про реєстрацію в Єдиному державному реєстрі (ЄДР)</dt>
+    <dd>{provider.entry}</dd>
+    <dt>Реєстраційний номер облікової картки платника податків (РНОКПП)</dt>
+    <dd>{provider.taxId}</dd>
+    <dt>Коди КВЕД</dt>
+    <dd>58.29 (основний), 63.11, 62.01</dd>
+    <dt>Місцезнаходження ФОП за ЄДР</dt>
+    <dd>22115, Україна, Вінницька область, Хмільницький район, селище Бродецьке, вул. Гірська, буд. 2</dd>
+    <dt>Фактичне місце проживання</dt>
+    <dd>{provider.residence}</dd>
+  </dl>
+</section>
+
+<section id="contact">
+  <h2>2. Контакти</h2>
+  <dl>
+    <dt>Підтримка, претензії та юридичні повідомлення</dt>
+    <dd><a href="mailto:planit.app.support@gmail.com">planit.app.support@gmail.com</a></dd>
+    <dt>Електронна пошта ФОП у ЄДР</dt>
+    <dd><a href="mailto:{provider.email}">{provider.email}</a></dd>
+    <dt>Телефон ФОП</dt>
+    <dd><a href="tel:{provider.phoneDigits}">{provider.phone}</a></dd>
+    <dt>Вебсайт</dt>
+    <dd><a href="https://planitflow.com">https://planitflow.com</a></dd>
+  </dl>
+  <p>У претензії опишіть проблему й зазначте свою вимогу. Якщо звернення стосується оплати, вкажіть продавця, дату покупки й номер транзакції. Не надсилайте паролів або повних реквізитів картки.</p>
+</section>
+
+<section id="orbit">
+  <h2>3. Оплата підписки Orbit</h2>
+  <p>У вебверсії підписку Orbit продає Paddle. За наявності пропозиції її можна оформити в App Store на iOS або в Google Play на Android. Залежно від країни й платформи податки можуть входити в ціну або додаватися під час оформлення. Перед оплатою перевірте підсумкову суму, валюту й умови автоматичного поновлення. Доступ до Orbit надається в електронній формі без плати за доставку.</p>
+  <p><a href="./terms">Умови користування</a></p>
+</section>

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, Easing, KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Animated, Easing, Modal, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { CommonActions, useIsFocused, useNavigationState } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CaretLeft } from 'phosphor-react-native';
@@ -16,6 +16,7 @@ import { RADIUS, SPACE, TYPE } from '../../config/uiTokens';
 import CloseButton from '../../components/ui/CloseButton';
 import AppButton from "../../components/ui/AppButton";
 import DialogCard, { DIALOG_WINDOW_MARGIN, DialogScrim, getDialogMotionStyle } from '../../components/ui/DialogCard';
+import KeyboardAvoidingView from '../../components/ui/KeyboardAvoidingView';
 import MenuItem from '../../components/ui/MenuItem';
 import MorphingLoader from '../../components/ui/MorphingLoader';
 import SectionLabel from '../../components/ui/SectionLabel';
@@ -140,7 +141,7 @@ export default function SettingsLayer({ children, navigation, route, screenProps
     <Modal transparent visible={mounted} animationType="none"
       aria-modal={Platform.OS === 'web' ? true : undefined} aria-label={t('common.settings', lang)}
       onRequestClose={Platform.OS === 'web' ? undefined : close}>
-      <KeyboardAvoidingView style={styles.dialogBackdrop} behavior="padding" enabled={Platform.OS === 'ios'}>
+      <KeyboardAvoidingView style={styles.dialogBackdrop}>
         <DialogScrim progress={progress} color={themeColors.scrimColor} onPress={close} />
         {content}
       </KeyboardAvoidingView>

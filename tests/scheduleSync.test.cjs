@@ -79,6 +79,8 @@ test('new public shares start with 26-character random codes and do not expose t
   assert.equal(writes[0].value.ownerName, 'User');
   assert.equal(writes[0].value.publicProjection, true);
   assert.equal(writes[1].reference, `public_shared_schedules/${code}`);
+  assert.equal(writes[0].value.expiresAt.getTime(), writes[0].value.createdAt + 7 * 86400000);
+  assert.equal(writes[1].value.expiresAt.getTime(), writes[0].value.expiresAt.getTime());
   assert.equal('ownerId' in writes[1].value, false);
   assert.equal('ownerName' in writes[1].value, false);
   assert.equal(JSON.stringify(writes[0].value).includes('private@example.com'), false);
@@ -87,6 +89,7 @@ test('new public shares start with 26-character random codes and do not expose t
   assert.equal(writes[2].value.requireSignIn, true);
   assert.equal(writes[2].value.scheduleName, 'Secret');
   assert.deepEqual(Object.keys(writes[3].value).sort(), ['expiresAt', 'id', 'isActive', 'requireApproval', 'requireSignIn']);
+  assert.equal(writes[3].value.expiresAt.getTime(), writes[2].value.expiresAt.getTime());
   assert.equal(writes[3].value.requireApproval, true);
   await service.createSharedSchedule({ uid: 'owner' }, { name: 'Signed' }, 7, {
     author: { name: ' Olena ', photoURL: 'https://example.com/a.jpg', uid: 'owner' },

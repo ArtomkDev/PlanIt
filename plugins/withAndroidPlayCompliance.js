@@ -125,6 +125,10 @@ const withAndroidPlayCompliance = (config) => {
       OPTIMIZED_RESOURCE_SHRINKING,
       'true',
     );
+    // R8 full mode obfuscates and optimizes the whole release graph far more
+    // aggressively than compat mode (class/member renaming, repackaging,
+    // vertical/horizontal merging), shrinking the AAB rather than growing it.
+    upsertGradleProperty(gradleConfig.modResults, 'android.enableR8.fullMode', 'true');
     upsertGradleProperty(gradleConfig.modResults, 'AsyncStorage_db_size_in_MB', '64');
     // R8 processes the complete release graph and needs more metaspace than
     // Expo's default on this app. Keep this generated and reproducible.

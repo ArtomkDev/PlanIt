@@ -1,14 +1,13 @@
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeBottomTabNavigator } from '@react-navigation/bottom-tabs/unstable';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import { ThemeProvider, useTheme } from '@react-navigation/native';
+import { ThemeProvider, useIsFocused, useTheme } from '@react-navigation/native';
 import React, { useCallback, useMemo, useRef, useEffect, useState } from 'react';
 import {
   PanResponder,
   Platform,
   StyleSheet,
   TouchableOpacity,
-  useWindowDimensions,
   View,
 } from 'react-native';
 import { CalendarDots, CheckSquare, GearSix, Sparkle } from 'phosphor-react-native';
@@ -32,6 +31,7 @@ import { ScheduleDateProvider } from '../context/ScheduleDateContext';
 import { StudyBackgroundContext } from '../context/StudyBackgroundContext';
 import { formatBadge } from '../components/ui/MenuItem';
 import { ScreenErrorBoundary } from '../components/ErrorBoundary';
+import DeferredWindow from '../components/DeferredWindow';
 import PlanItTabBar from './PlanItTabBar';
 import PlanItSidebar from './PlanItSidebar';
 import useGuestSignIn from '../hooks/useGuestSignIn';
@@ -80,6 +80,8 @@ const EmptyScreen = () => null;
 const settingsScreenLayout = ({ route, children }) => (
   <ScreenErrorBoundary name={route.name}>{children}</ScreenErrorBoundary>
 );
+
+const TabWindow = ({ children }) => <DeferredWindow hidden={!useIsFocused()}>{children}</DeferredWindow>;
 
 function NativeAssistantGesture({ state, navigation, children }) {
   const index = state.routes.findIndex(route => route.name === 'AssistantTab');
@@ -174,9 +176,8 @@ function AppTabs({ screenProps, onNotificationsPopoverVisibilityChange, onLayout
   const assistantCount = Object.values(assistantPending).reduce((sum, count) => sum + count, 0);
   const { setTabBarHeight } = useScheduleLayout();
   const guestSignIn = useGuestSignIn(screenProps?.onExitGuest);
-  const { windowClass } = useWindowClass();
+  const { width: screenWidth, height: screenHeight, windowClass } = useWindowClass();
   const reduceMotion = useReducedMotionPreference();
-  const { width: screenWidth, height: screenHeight } = useWindowDimensions();
   const navigationPlacement = useNavigationPlacement();
   const usesSideNavigation = navigationPlacement !== 'bottom';
   const settingsDialog = isSettingsDialog(usesSideNavigation, windowClass);
@@ -194,7 +195,7 @@ function AppTabs({ screenProps, onNotificationsPopoverVisibilityChange, onLayout
   const StudyBackdrop = photoTabs ? require('../components/StudyBackground').StudyBackdrop : null;
   const tabLayout = useCallback(({ route, children }) => (
     <StudyBackgroundContext.Provider value={!!resolveStudyBackground(globalSettings?.appearance, TAB_BACKGROUNDS[route.name])}>
-      <ScreenErrorBoundary name={route.name}>{children}</ScreenErrorBoundary>
+      <TabWindow><ScreenErrorBoundary name={route.name}>{children}</ScreenErrorBoundary></TabWindow>
     </StudyBackgroundContext.Provider>
   ), [globalSettings?.appearance]);
   const animatesTabs = !reduceMotion && globalSettings?.navigationAnimations !== false;

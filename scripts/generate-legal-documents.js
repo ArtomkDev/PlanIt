@@ -19,6 +19,7 @@ const DOCUMENTS = [
   { type: "cookies", file: "cookies.mdx" },
   { type: "delete", file: "delete.mdx" },
   { type: "licenses", file: "licenses.mdx" },
+  { type: "provider", file: "provider.mdx", websiteOnly: true },
 ];
 
 const HTML_ENTITIES = {
@@ -185,6 +186,11 @@ function parseBlocks(fragment, metadata) {
       continue;
     }
 
+    if (tagName === "p" && /^<a href="\.\/provider">[^<]+<\/a>$/.test(innerHtml.trim())) {
+      blocks.push({ type: "link", documentType: "provider", text });
+      continue;
+    }
+
     switch (tagName.toLowerCase()) {
       case "h3":
       case "strong":
@@ -280,7 +286,7 @@ function validateTranslation(original, translated, config) {
     }
     section.blocks.forEach((block, blockIndex) => {
       const target = translation.blocks[blockIndex];
-      if (block.type !== target.type || (block.cells && block.cells.length !== target.cells?.length)) {
+      if (block.type !== target.type || block.documentType !== target.documentType || (block.cells && block.cells.length !== target.cells?.length)) {
         throw new Error("Legal block mismatch: " + config.file + " section " + index);
       }
       for (const key of ["text", "term"]) {
@@ -386,7 +392,8 @@ function main() {
     validateTranslation(documents[index], translated, config);
     return translated;
   });
-  const generatedSource = buildGeneratedSource(documents, ukrainianDocuments);
+  const inApp = (_, index) => !DOCUMENTS[index].websiteOnly;
+  const generatedSource = buildGeneratedSource(documents.filter(inApp), ukrainianDocuments.filter(inApp));
 
   if (checkOnly) {
     const currentSource = fs.existsSync(OUTPUT_FILE) ? fs.readFileSync(OUTPUT_FILE, "utf8") : "";

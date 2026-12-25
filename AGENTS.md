@@ -56,6 +56,7 @@ PlanIt is an Expo/React Native application targeting Android, iOS, and React Nat
 
 ## Verification
 
+- Every release build ships hardened by default — this is a standing rule, not a per-build choice, and there is no plaintext build variant. Keep all of it intact: R8 full mode plus minify, resource shrinking, and the obfuscation ProGuard rules (`app.config.js` and `plugins/withAndroidPlayCompliance.js`), Hermes bytecode on native, Metro console stripping (`metro.config.js`), and no web source maps (`scripts/prepare-web.cjs`). `scripts/build-aab.ps1` aborts the AAB build when an R8 property is missing, and `tests/releaseHardening.test.cjs` (part of `npm test`) guards these invariants — run it after touching build config and never weaken it. Client code can be obfuscated but never truly encrypted; do not claim or promise otherwise.
 - For PlanIt iOS Dev Client builds on Codemagic, follow [the iOS Dev runbook](docs/IOS_DEV_CODEMAGIC.md). Start with `npm run ios:dev`. Use the reviewed Dev branch and commit, keep local changes separate, and check for an existing build before starting one. `build:ios-dev` uses EAS.
 
 - For local Android development and widget work, build and install a development client with `npm.cmd run build:dev -- -Install -DeviceSerial <serial>` and run Metro with `npm.cmd run dev-start`. Keep Fast Refresh available; do not replace the development client with a release, preview, or standalone APK unless the user explicitly requests that build type.

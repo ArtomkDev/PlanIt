@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   Animated,
   Easing,
@@ -27,6 +27,7 @@ import {
 } from "../../../utils/scheduleColors";
 import useNotifications from "../../../hooks/useNotifications";
 import useReducedMotionPreference from "../../../hooks/useReducedMotionPreference";
+import useWindowClass from "../../../hooks/useWindowClass";
 import ScheduleIcon from "../../../components/ScheduleIcon";
 import AppButton from "../../../components/ui/AppButton";
 import AppGlass, { AppGlassGroup } from "../../../components/ui/AppGlass";
@@ -112,6 +113,7 @@ export default function Header({
   const { openNotifications, drawerProgress } = useNotificationDrawer();
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
+  const { width: windowWidth } = useWindowClass();
   const [schedulePickerVisible, setSchedulePickerVisible] = useState(false);
   const [importMode, setImportMode] = useState(null);
   const reduceMotion = useReducedMotionPreference();
@@ -119,7 +121,13 @@ export default function Header({
   const bellPulse = useRef(new Animated.Value(0)).current;
   const seenUnreadIdsRef = useRef(new Set());
   const didLoadNotificationsRef = useRef(false);
+  const topRowRef = useRef(null);
   const [topRowWidth, setTopRowWidth] = useState(0);
+  // The layout event comes after the turned screen is already drawn, so the schedule name would appear a moment later.
+  useLayoutEffect(() => {
+    const width = topRowRef.current?.getBoundingClientRect?.().width;
+    if (width > 0) setTopRowWidth(Math.floor(width));
+  }, [windowWidth, insets.left, insets.right]);
   const [scheduleNameMeasurement, setScheduleNameMeasurement] = useState({
     value: null,
     width: 0,
@@ -372,13 +380,9 @@ export default function Header({
     <>
       <View style={[styles.header, isIos && styles.iosHeader, { paddingTop: Math.max(insets.top, 8) + 2 }]}>
         <View
+          ref={topRowRef}
           style={styles.topRow}
-          onLayout={(event) => {
-            const nextWidth = Math.floor(event.nativeEvent.layout.width);
-            setTopRowWidth((currentWidth) => (
-              currentWidth === nextWidth ? currentWidth : nextWidth
-            ));
-          }}
+          onLayout={(event) => setTopRowWidth(Math.floor(event.nativeEvent.layout.width))}
         >
           <ScaleTouchable
             accessibilityRole="button"
@@ -474,7 +478,10 @@ export default function Header({
                 style={styles.dateButton}
               >
                 <View style={styles.dateTitle}>
+                  {/* Android never grows a text back after shrinking it to fit, so the date starts over
+                      when the schedule name makes room for it. */}
                   <Text
+                    key={isScheduleCompact ? "compact" : "full"}
                     numberOfLines={1}
                     adjustsFontSizeToFit
                     minimumFontScale={MIN_DATE_FONT_SCALE}

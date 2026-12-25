@@ -428,7 +428,7 @@ test('settings group separators and Android cards include independently clickabl
       '../../../hooks/useReducedMotionPreference': () => true,
       'react-native-reanimated': {
         __esModule: true, default: { View: 'AnimatedView' },
-        LinearTransition: { duration: () => ({ easing() {} }) }, Easing: { out() {} },
+        LinearTransition: { duration: () => ({ easing() { return this; } }) }, Easing: { out() {} },
       },
     }).default;
     const row = (label, extra = {}) => React.createElement(Row, {

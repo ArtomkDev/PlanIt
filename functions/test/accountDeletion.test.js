@@ -97,10 +97,13 @@ test('markers from older app versions retain their client cleanup workflow', asy
 test('the receipt remains available for local cleanup after Auth and data are gone', async () => {
   const receiptId = '8c5b0314-755e-4d4f-97d0-2ff726575d95';
   const { run, written, state } = setup(receiptId);
+  const start = Date.now();
   await run();
   const receipt = written.get('account_deletion_receipts/' + receiptId);
   assert.equal(receipt.accepted, true);
-  assert.ok(receipt.expiresAt > Date.now());
+  const retention = 400 * 24 * 60 * 60 * 1000;
+  assert.ok(receipt.expiresAt >= start + retention);
+  assert.ok(receipt.expiresAt <= Date.now() + retention);
   assert.deepEqual(Object.keys(receipt).sort(), ['accepted', 'expiresAt']);
   assert.equal(state.completedAt, 'completed');
 });

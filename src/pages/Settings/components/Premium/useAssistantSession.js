@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import { AppState } from 'react-native';
 import { assistantSession } from '../../../../services/taskAssistantStorage';
-import { deliverNext, nextAssistantRequest } from '../../../../services/taskAssistantQueue';
+import { deliverNext, isAssistantInterrupted, nextAssistantRequest } from '../../../../services/taskAssistantQueue';
 
 export default function useAssistantSession(uid, schedule, lang, enabled, schedules) {
   const store = useMemo(() => assistantSession(uid, schedule.id), [uid, schedule.id]);
@@ -18,7 +18,7 @@ export default function useAssistantSession(uid, schedule, lang, enabled, schedu
     }
     if (sending || storageError || !queue?.length) return;
     if (resumed && store.snapshot().session.queue === queue) {
-      const interrupted = item => ['unavailable', 'verification', 'dev_app_check'].includes(item.error);
+      const interrupted = item => isAssistantInterrupted(item.error);
       if (queue.some(interrupted)) {
         store.change({ queue: queue.map(item => interrupted(item) ? { ...item, error: null, retryAt: null } : item) });
         return;

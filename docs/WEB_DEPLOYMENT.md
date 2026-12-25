@@ -49,7 +49,9 @@ continue to work, including planner and assistant links.
 After editing its inline script, update its SHA-256 in the dedicated
 `/pay` Hosting policy and run `npm run test:web`.
 Enable the seven-day trial and web checkout on production Functions.
-Keep `PLANIT_TRIAL_WEB_ONLY=true` during the native rollout.
+Enable trials on both `getAccountPublicId` and `premiumAccess` without
+`PLANIT_TRIAL_WEB_ONLY`. Verify that Android, iOS and the web share one
+seven-day trial per verified PlanIt account, including after expiry.
 Google Play uses `PLANIT_BILLING_ENABLED=true` with `planit_premium:monthly`.
 Apple uses [its own sales flag and public SDK key](../functions/README.md#app-store-and-google-play-subscriptions).
 The publishing check requires the same store settings across all four billing

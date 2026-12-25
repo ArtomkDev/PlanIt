@@ -88,7 +88,7 @@ test('web publication requires matching live prices, trial, verification and web
   const services = ['getAccountPublicId', 'premiumAccess', 'premiumWebhook', 'reconcilePremium', 'finishRefundedOrbit'].map(id => ({
     id, region: 'europe-west1', project: 'planit-hub',
     environmentVariables: {
-      PLANIT_WEB_BILLING_ENABLED: 'true', PLANIT_PREMIUM_TRIAL_ENABLED: 'true', PLANIT_TRIAL_WEB_ONLY: 'true',
+      PLANIT_WEB_BILLING_ENABLED: 'true', PLANIT_PREMIUM_TRIAL_ENABLED: 'true',
       PLANIT_PADDLE_PRICE_IDS: 'pri_01hv8y5ehszzq0yv20ttx3166y', PLANIT_ORBIT_REFUND_NOTIFICATIONS: 'true',
       PLANIT_ORBIT_AUTO_REFUNDS: 'true', PLANIT_ORBIT_CANCEL_REFUNDED: 'true',
     },
@@ -162,7 +162,9 @@ test('web publication requires matching live prices, trial, verification and web
     [2, { secretEnvironmentVariables: [{ key: 'REVENUECAT_API_KEY' }] }, /webhook secret/],
     [0, { environmentVariables: { PLANIT_PREMIUM_TRIAL_ENABLED: 'false' } }, /trials/],
     [1, { environmentVariables: { PLANIT_WEB_BILLING_ENABLED: 'false' } }, /sales/],
-    [0, { environmentVariables: { PLANIT_TRIAL_WEB_ONLY: 'false' } }, /web-only/],
+    [0, { environmentVariables: { PLANIT_TRIAL_WEB_ONLY: 'true' } }, /web-only/],
+    [1, { environmentVariables: { PLANIT_TRIAL_WEB_ONLY: 'true' } }, /web-only/],
+    [1, { environmentVariables: { PLANIT_PREMIUM_TRIAL_ENABLED: 'false' } }, /trials/],
     [1, { environmentVariables: { PLANIT_BILLING_ENABLED: 'true' } }, /same Google Play sales/],
     [2, { environmentVariables: { PLANIT_PREMIUM_SANDBOX: 'true' } }, /live Paddle/],
     [3, { environmentVariables: { PLANIT_PADDLE_PRICE_IDS: 'pri_01hv8y5ehszzq0yv20ttx3166z' } }, /same current/],

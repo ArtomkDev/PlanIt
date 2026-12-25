@@ -4,18 +4,16 @@ export const legalMetadata = {
   "navigationTitle": "Account Deletion",
   "summary": "Choose the path that matches your situation",
   "effectiveDateLabel": "Effective and last updated:",
-  "effectiveDate": "2026-12-23",
-  "effectiveDateDisplay": "December 23, 2026",
-  "version": "2.5"
+  "effectiveDate": "2026-12-25",
+  "effectiveDateDisplay": "December 25, 2026",
+  "version": "2.7"
 };
 
 <div className="summary">
   <strong>{legalMetadata.summary}</strong>
   <ul>
     <li>Deleting your PlanIt account does not cancel Orbit billing. To stop charges for a web subscription, cancel renewal in the Paddle portal. Open it from PlanIt Orbit before deleting your account. You can still reach the portal through your Paddle subscription confirmation email after deletion. If you subscribed through the App Store or Google Play, cancel in that store.</li>
-    <li><strong>Without the app (on this website):</strong> sign in to your PlanIt account in the deletion form
-      above using email and password, Google, or Apple, then confirm permanent deletion. If Apple is linked,
-      Apple verification is required so its authorization can be revoked.</li>
+    <li><strong>On the website</strong>, open planitflow.com/delete, sign in and confirm permanent deletion. If Apple is linked, the website requires Apple verification. If that option is unavailable, use the app or contact support.</li>
     <li><strong>Inside the PlanIt app:</strong> open Settings, Account Settings, and Delete Account while signed
       in, verify with your linked sign-in method, and confirm permanent deletion.</li>
     <li><strong>Guest Mode only:</strong> there is no cloud account to delete. Clear PlanIt data from every
@@ -32,12 +30,10 @@ export const legalMetadata = {
 <section id="on-website">
   <h2>1. Delete an account on the website</h2>
   <ol className="steps">
-    <li>Open the account deletion page at <strong>planitflow.com/delete</strong> in any browser — the PlanIt app
-      does not need to be installed.</li>
+    <li>Open <a href="https://planitflow.com/delete" target="_blank" rel="noopener noreferrer">the PlanIt deletion form</a> in a browser with JavaScript enabled. You do not need the app.</li>
     <li>Sign in to the account you want to delete with your email and password, Google account, or Apple
       account. If you forgot your password, use the password reset option on the sign-in form first.</li>
-    <li>If you were already signed in earlier or have Sign in with Apple linked, complete the recent
-      verification prompt.</li>
+    <li>If Apple is linked, verify with Apple when prompted. If verification has expired, sign in again.</li>
     <li>Review the warning, check the confirmation box, and select <strong>Delete account permanently</strong>.</li>
   </ol>
   <p>Website deletion uses the same server-side deletion pipeline as the app and requires recent Firebase
@@ -64,16 +60,8 @@ export const legalMetadata = {
 
   <div className="notice">
     <strong>How automatic server-side deletion works</strong>
-    <p>After verification on the website or in the app, PlanIt creates a minimal irreversible deletion marker to
-      block account access immediately and start server-side cleanup. The server revokes active sessions and
-      removes Firestore account data, owned shared schedules, Android restore credentials, and files under the
-      account's Firebase Storage attachment path. The Firebase Authentication account is deleted after the
-      required cloud steps succeed. The server automatically retries any failed cloud steps after you close the
-      page or app.</p>
-    <p>When started from the app, PlanIt also attempts to clear the current device's signed-in schedule cache,
-      attachment cache, scheduled notifications, and widget schedule snapshot. Deletion does not remotely erase
-      Guest Mode content, downloaded/exported files, another device's local storage, or recipient-controlled
-      copies.</p>
+    <p>After you verify your identity and confirm deletion, the server records the request and blocks normal account access. Acceptance is irreversible. The receipt confirms that the request was accepted. Cleanup continues after you close the app or website. The server revokes sessions and removes account records, schedules, owned shares, memberships, photos, cloud attachments and Android restore credentials before deleting the Firebase Authentication user. Failed operations can be retried automatically. Completion time can vary. Contact support if the status remains unclear. If the website cannot confirm receipt, select <strong>Check request status</strong> before trying again. For help, email <a href="mailto:planit.app.support@gmail.com">planit.app.support@gmail.com</a>.</p>
+    <p>When deletion starts in the app, PlanIt also tries to clear the current account’s local schedules, attachment cache, recognition history, assistant chats, queued requests, weekly plans, settings, reminders and widget data on this device. If interrupted, cleanup can resume when the app starts and confirms the receipt. The website cannot clear app data. Guest schedules are separate.</p>
   </div>
 
   <div className="warning">
@@ -95,15 +83,11 @@ export const legalMetadata = {
     <li>cloud schedules, tasks embedded in schedule data, settings, themes, reminders, and synchronization
       records stored in PlanIt's Firestore account paths;</li>
     <li>registered-device records, public-IP login history, push tokens, and stored account notifications;</li>
-    <li>cloud attachments and related Firebase Storage metadata stored under the account; and</li>
-    <li>active, expired, or stored shared-schedule records owned by the account.</li>
+    <li>cloud attachments, profile photos, associated file metadata, Android restore keys, widget sessions and private subscription settings, and</li>
+    <li>shared copies still linked to your account, live schedule links, membership and access request records associated with your account.</li>
   </ul>
-  <p>PlanIt retains an irreversible deletion-prevention marker containing the Firebase user ID and request
-    timestamp, but no email address, schedule, attachment, or profile content. This narrow record prevents old
-    authenticated sessions from recreating data after deletion and documents the security state of the
-    deleted identifier.</p>
-  <p>Deleting an account leaves the separate security log of admin access requests and actions involving
-    the account intact. We keep those records to detect and investigate abuse.</p>
+  <p>The deletion record contains the Firebase user ID, request time, server-processing flag, random receipt ID if issued and completion time once recorded. It contains no email, profile, schedules or files. It has no scheduled expiry and prevents old sessions from restoring deleted data. A separate receipt confirms acceptance. The server sets the receipt to expire 400 days after cleanup finishes. Firestore removes expired receipts automatically. Removal may take additional time. The public ID remains reserved without an active account link.</p>
+  <p>Administrator audit logs survive deletion for security investigations. Separate refund files, support messages, store and payment records can also remain. Deletion does not remove reports stored with someone else’s profile photo, notifications already delivered to others, or short-lived abuse prevention and AI request records. See <a href="./privacy#retention">section 9 of the Privacy Policy</a> for retention periods.</p>
   <p>We may retain the minimum information needed to comply with law, resolve or defend legal claims, prevent
     fraud or repeated abuse, and document compliance with applicable privacy laws. Such retained data will not
     be used to continue the deleted account.</p>
@@ -124,6 +108,8 @@ export const legalMetadata = {
     <li><strong>De-identified or aggregated statistics:</strong> information that can no longer reasonably be
       linked to you may be retained.</li>
   </ul>
+  <p>When a shared link expires, access ends. Firestore then removes the owner’s sharing record and the separate copy displayed through the link. These deletions can finish at different times. The stored copy may remain after the account is deleted until automatic cleanup finishes. This process cannot erase copies that recipients saved elsewhere.</p>
+  <p>Under our current settings, Firestore keeps previous record versions for seven days and each scheduled backup for seven days from its creation. Files and photos deleted from Cloud Storage remain recoverable at the storage level for seven days after removal. These copies support disaster recovery. You cannot use them to restore a deleted account through the app.</p>
   <p>Firebase states that Crashlytics crash traces and associated identifiers are retained for 90 days before
     removal begins. Google Analytics user/event-level retention follows the configured property setting, while
     aggregated reports may remain longer. Account deletion does not automatically identify every Analytics
@@ -143,8 +129,7 @@ export const legalMetadata = {
   <h3>Web</h3>
   <ol>
     <li>Sign out and close all PlanIt tabs.</li>
-    <li>Use the browser's site-data controls to clear storage for the PlanIt web origin, including local storage,
-      IndexedDB, cache, and cookies/storage created by providers.</li>
+    <li>Clear site data separately for app.planitflow.com and planitflow.com, including local storage, IndexedDB, cookies and cache. Repeat this in each browser profile you used.</li>
     <li>Review the <a href="./cookies">Cookie &amp; Similar Technologies Policy</a> and use PlanIt's
       Cookie settings control if you only want to change optional web Analytics consent.</li>
     <li>Delete downloaded or exported files separately.</li>

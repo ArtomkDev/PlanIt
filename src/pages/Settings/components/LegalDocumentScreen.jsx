@@ -56,13 +56,9 @@ export default function LegalDocumentScreen() {
     scrollY.setValue(0);
   }, [documentType, scrollY]));
 
-  const openInBrowser = () => {
-    if (!browserUrl) {
-      return;
-    }
-
+  const openInBrowser = (url) => {
     triggerHaptic("open");
-    Linking.openURL(browserUrl).catch(() => {
+    Linking.openURL(url).catch(() => {
       dialog.alert({
         title: t("common.error", documentLanguage),
         message: t("settings.about_screen.link_open_failed", documentLanguage),
@@ -73,6 +69,17 @@ export default function LegalDocumentScreen() {
 
   const renderBlock = (section, block, index) => {
     const key = `${section.title}-${block.type}-${index}`;
+
+    if (block.type === "link") {
+      return (
+        <TouchableOpacity key={key} accessibilityRole="link"
+          onPress={() => openInBrowser(getLegalDocumentBrowserUrl(block.documentType, documentLanguage))}>
+          <Text style={[styles.paragraph, { color: themeColors.accentTextColor, textDecorationLine: "underline" }]}>
+            {block.text}
+          </Text>
+        </TouchableOpacity>
+      );
+    }
 
     if (block.type === "subheading") {
       return (
@@ -211,7 +218,7 @@ export default function LegalDocumentScreen() {
           icon={Globe}
           themeColors={themeColors}
           label={t("settings.about_screen.open_in_browser", documentLanguage)}
-          onPress={openInBrowser}
+          onPress={() => openInBrowser(browserUrl)}
           style={styles.browserButton}
         />
 

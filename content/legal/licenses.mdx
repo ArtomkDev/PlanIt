@@ -4,9 +4,9 @@ export const legalMetadata = {
   "navigationTitle": "Third-Party Notices",
   "summary": "Third-party software notices at a glance",
   "effectiveDateLabel": "Effective and last updated:",
-  "effectiveDate": "2026-12-16",
-  "effectiveDateDisplay": "December 16, 2026",
-  "version": "1.5"
+  "effectiveDate": "2026-12-25",
+  "effectiveDateDisplay": "December 25, 2026",
+  "version": "1.6"
 };
 
 <div className="summary">
@@ -14,9 +14,7 @@ export const legalMetadata = {
   <ul>
     <li>PlanIt incorporates third-party software components. Copyright and other rights in those components
       remain with their respective authors, contributors, and other rightsholders.</li>
-    <li>This inventory covers all 68 direct production dependencies declared in PlanIt's root
-      <code>package.json</code>, using the exact versions resolved by <code>package-lock.json</code> on the date
-      above.</li>
+    <li>This inventory covers all 70 packages listed under <code>dependencies</code> in PlanIt’s root <code>package.json</code>. Versions correspond to <code>package-lock.json</code> for PlanIt 0.3.9.</li>
     <li>Each component remains governed by its own license. Nothing in this notice transfers ownership of a
       third-party component to PlanIt or changes the terms of its applicable license.</li>
     <li>Development-only and transitive dependencies are outside this direct-dependency inventory. The scope
@@ -47,9 +45,7 @@ export const legalMetadata = {
   <p>PlanIt's proprietary, closed-source software, branding, and content remain separately protected as
     described in the <a href="./terms">Terms &amp; Conditions</a>. Third-party components retain all notices and
     rights granted or reserved by their respective rightsholders.</p>
-  <p>The Phosphor icon library is used under its listed software license. Recognizable third-party service
-    names and brand-shaped glyphs remain subject to the rights of their respective owners and are used only to
-    identify a link destination or communication service, without suggesting affiliation or endorsement.</p>
+  <p>The Phosphor icon library is covered by its own license. Brand names and logos identify services, stores and destinations. The rights to each mark belong to its owner. Use of a mark does not imply endorsement.</p>
   <p>Nothing in this notice grants access to PlanIt's original source code or permission to copy, modify,
     redistribute, or create derivative works from PlanIt's original software.</p>
 </section>
@@ -62,7 +58,7 @@ export const legalMetadata = {
 
   <div className="table-scroll">
     <table>
-      <caption>Direct production dependencies for PlanIt 0.3.0</caption>
+      <caption>Direct dependencies of PlanIt 0.3.9</caption>
       <thead>
         <tr>
           <th scope="col">Package</th>
@@ -89,7 +85,7 @@ export const legalMetadata = {
         <tr>
           <td><a href="https://www.npmjs.com/package/@expo/ui" target="_blank"
               rel="noopener noreferrer"><code>@expo/ui</code></a></td>
-          <td><code>58.1.2</code></td>
+          <td><code>58.2.1</code></td>
           <td>MIT</td>
           <td>Provides native interface controls.</td>
         </tr>
@@ -140,7 +136,7 @@ export const legalMetadata = {
               rel="noopener noreferrer"><code>@react-native-firebase/app-check</code></a></td>
           <td><code>24.1.1</code></td>
           <td>Apache-2.0</td>
-          <td>Checks requests to the recognition service.</td>
+          <td>Verifies app requests for recognition, the assistant and administrator access.</td>
         </tr>
         <tr>
           <td><a href="https://www.npmjs.com/package/@react-native-firebase/crashlytics" target="_blank"
@@ -194,7 +190,7 @@ export const legalMetadata = {
         <tr>
           <td><a href="https://www.npmjs.com/package/expo" target="_blank"
               rel="noopener noreferrer"><code>expo</code></a></td>
-          <td><code>58.1.3</code></td>
+          <td><code>58.1.5</code></td>
           <td>MIT</td>
           <td>Supplies the Expo application runtime, module system, and root-component registration.</td>
         </tr>
@@ -213,16 +209,22 @@ export const legalMetadata = {
           <td>Supports Sign in with Apple, account linking, reauthentication, and deletion authorization.</td>
         </tr>
         <tr>
+          <td><a href="https://www.npmjs.com/package/expo-application" target="_blank" rel="noopener noreferrer"><code>expo-application</code></a></td>
+          <td><code>58.1.2</code></td>
+          <td>MIT</td>
+          <td>Reads the app version, build number and installation time.</td>
+        </tr>
+        <tr>
           <td><a href="https://www.npmjs.com/package/expo-background-task" target="_blank"
               rel="noopener noreferrer"><code>expo-background-task</code></a></td>
-          <td><code>58.0.14</code></td>
+          <td><code>58.0.16</code></td>
           <td>MIT</td>
           <td>Schedules background updates.</td>
         </tr>
         <tr>
           <td><a href="https://www.npmjs.com/package/expo-blur" target="_blank"
               rel="noopener noreferrer"><code>expo-blur</code></a></td>
-          <td><code>58.0.6</code></td>
+          <td><code>58.0.7</code></td>
           <td>MIT</td>
           <td>Renders blurred interface surfaces where the platform supports them.</td>
         </tr>
@@ -335,7 +337,7 @@ export const legalMetadata = {
         <tr>
           <td><a href="https://www.npmjs.com/package/expo-linking" target="_blank"
               rel="noopener noreferrer"><code>expo-linking</code></a></td>
-          <td><code>58.0.17</code></td>
+          <td><code>58.0.18</code></td>
           <td>MIT</td>
           <td>Creates and handles deep links, shared links, and widget navigation targets.</td>
         </tr>
@@ -356,7 +358,7 @@ export const legalMetadata = {
         <tr>
           <td><a href="https://www.npmjs.com/package/expo-notifications" target="_blank"
               rel="noopener noreferrer"><code>expo-notifications</code></a></td>
-          <td><code>58.1.11</code></td>
+          <td><code>58.1.12</code></td>
           <td>MIT</td>
           <td>Schedules local reminders and handles enabled push-notification features.</td>
         </tr>
@@ -370,14 +372,14 @@ export const legalMetadata = {
         <tr>
           <td><a href="https://www.npmjs.com/package/expo-sharing" target="_blank"
               rel="noopener noreferrer"><code>expo-sharing</code></a></td>
-          <td><code>58.0.24</code></td>
+          <td><code>58.0.25</code></td>
           <td>MIT</td>
           <td>Opens the operating system's share interface for user-selected files.</td>
         </tr>
         <tr>
           <td><a href="https://www.npmjs.com/package/expo-splash-screen" target="_blank"
               rel="noopener noreferrer"><code>expo-splash-screen</code></a></td>
-          <td><code>58.0.15</code></td>
+          <td><code>58.0.16</code></td>
           <td>MIT</td>
           <td>Controls the native splash screen while application startup completes.</td>
         </tr>
@@ -398,16 +400,22 @@ export const legalMetadata = {
         <tr>
           <td><a href="https://www.npmjs.com/package/expo-task-manager" target="_blank"
               rel="noopener noreferrer"><code>expo-task-manager</code></a></td>
-          <td><code>58.0.15</code></td>
+          <td><code>58.0.17</code></td>
           <td>MIT</td>
           <td>Registers background tasks.</td>
         </tr>
         <tr>
           <td><a href="https://www.npmjs.com/package/expo-updates" target="_blank"
               rel="noopener noreferrer"><code>expo-updates</code></a></td>
-          <td><code>58.0.23</code></td>
+          <td><code>58.0.25</code></td>
           <td>MIT</td>
           <td>Fetches and manages EAS-hosted application updates and related assets.</td>
+        </tr>
+        <tr>
+          <td><a href="https://www.npmjs.com/package/expo-video-thumbnails" target="_blank" rel="noopener noreferrer"><code>expo-video-thumbnails</code></a></td>
+          <td><code>58.0.3</code></td>
+          <td>MIT</td>
+          <td>Extracts a video frame for local text recognition in the assistant.</td>
         </tr>
         <tr>
           <td><a href="https://www.npmjs.com/package/firebase" target="_blank"
@@ -538,7 +546,7 @@ export const legalMetadata = {
         <tr>
           <td><a href="https://www.npmjs.com/package/react-native-worklets" target="_blank"
               rel="noopener noreferrer"><code>react-native-worklets</code></a></td>
-          <td><code>0.13.0</code></td>
+          <td><code>0.13.3</code></td>
           <td>MIT</td>
           <td>Provides the worklet runtime and build integration used by React Native Reanimated.</td>
         </tr>
@@ -556,7 +564,7 @@ export const legalMetadata = {
 
 <section id="notes">
   <h2>3. License Notes</h2>
-  <p>61 packages list MIT and six list Apache-2.0. The table identifies each package and its license.</p>
+  <p>Of the 70 packages, 63 list MIT and six list Apache-2.0. JSZip offers the license choice described below.</p>
   <p>The on-device schedule reader bundles PDFium through @hyzyla/pdfium, Tesseract.js,
     tesseract.js-core, English and Ukrainian language data, fflate, saxes and xmlchars.
     The <code>licenses</code> directory in <code>recognition.zip</code> includes package notices
@@ -577,11 +585,7 @@ export const legalMetadata = {
 
 <section id="exclusions">
   <h2>4. Exclusions and maintenance</h2>
-  <p>This direct-dependency inventory intentionally excludes the development-only dependencies
-    <code>@babel/core</code> and <code>cross-env</code>. They are declared under <code>devDependencies</code>,
-    serve build or local command execution, and are not application runtime features. The direct dependency
-    <code>expo-dev-client</code> is included because the project currently declares it under
-    <code>dependencies</code>, notwithstanding its development-oriented purpose.</p>
+  <p>The table follows the root manifest. It excludes <code>devDependencies</code>, including build tools and packages used to prepare the recognition bundle described above. The list includes <code>expo-dev-client</code> because it is declared in <code>dependencies</code>. The inventory does not cover the separate website and Firebase Functions packages.</p>
   <p>Transitive npm dependencies, generated native dependency trees such as Gradle or CocoaPods components,
     operating-system libraries, hosted services, and app-store software are outside this document's stated
     scope. Their exclusion does not mean that they lack license or notice obligations.</p>
@@ -592,10 +596,7 @@ export const legalMetadata = {
 
 <section id="contact">
   <h2>5. Contact</h2>
-  <p><strong>Service Provider:</strong> Artomk, independent developer of PlanIt, Ukraine<br />
-    <strong>Email:</strong>
-    <a href="mailto:planit.app.support@gmail.com?subject=PlanIt%20Third-Party%20Software%20License%20Question">planit.app.support@gmail.com</a><br />
-    <strong>Suggested subject:</strong> “PlanIt Third-Party Software License Question”</p>
+  <p><strong>Service provider</strong> — Artem Yaroslavovych Koval, a sole proprietor registered in Ukraine, trading as Artomk. Contact <a href="mailto:planit.app.support@gmail.com">planit.app.support@gmail.com</a>. See <a href="./terms#contact">registration details</a>.</p>
   <p className="small">This notice is provided for attribution and transparency. It does not modify any
     third-party license or limit any non-waivable right or obligation under applicable law.</p>
 </section>

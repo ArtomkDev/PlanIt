@@ -8,6 +8,7 @@ import SettingsGroup from '../../../../components/ui/SettingsKit/SettingsGroup';
 import SettingsRow from '../../../../components/ui/SettingsKit/SettingsRow';
 import { RADIUS, SPACE, TYPE } from '../../../../config/uiTokens';
 import { useTimeFormat } from '../../../../context/TimeFormatContext';
+import { isAssistantInterrupted } from '../../../../services/taskAssistantQueue';
 import { chatTitle, loadAssistantPage } from '../../../../services/taskAssistantStorage';
 import { getLocale, t } from '../../../../utils/i18n';
 import { normalizeScheduleDate } from '../../../../utils/scheduleTime';
@@ -216,7 +217,7 @@ export default function AssistantConversation({
             {!!status && <Text accessibilityLiveRegion="polite" style={[TYPE.body, { color: themeColors.textColor }]}>
               {t('task_assistant.' + message, lang)}
             </Text>}
-            {onRetry && ['invalid', 'unavailable', 'verification', 'dev_app_check', 'busy'].includes(error)
+            {onRetry && (isAssistantInterrupted(error) || error === 'invalid' || error === 'busy')
               && <AppButton themeColors={themeColors} variant="tinted" style={styles.toggle}
                 label={t('common.retry', lang)} onPress={() => onRetry(item.id)} />}
             {waiting && <AppButton themeColors={themeColors} variant="tinted" style={styles.toggle}

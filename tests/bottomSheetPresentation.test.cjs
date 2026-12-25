@@ -36,6 +36,7 @@ function runtime({
   const backHandlers = new Set();
   const keys = new Set();
   const keyboardListeners = new Map();
+  const keyboard = { dismissed: 0, focused: null };
   // Dialog animations finish as soon as they start unless the test finishes them by hand.
   const animations = [];
   class AnimatedValue {
@@ -83,6 +84,7 @@ function runtime({
   }
   const native = {
     View: 'View', ScrollView: 'ScrollView', FlatList: 'FlatList', Pressable: 'Pressable', Modal: DialogModal,
+    TextInput: { State: { currentlyFocusedInput: () => keyboard.focused } },
     Animated, Easing: { bezier: (...points) => points },
     StyleSheet: {
       create: (styles) => styles, absoluteFill: { position: 'absolute' }, hairlineWidth: 1,
@@ -92,7 +94,7 @@ function runtime({
     useWindowDimensions: () => ({ width, height }),
     Dimensions: { get: () => screen || { width, height } },
     Keyboard: {
-      dismiss: () => {},
+      dismiss: () => { keyboard.dismissed++; },
       addListener: (event, fn) => {
         const set = keyboardListeners.get(event) || new Set();
         set.add(fn);
@@ -156,7 +158,9 @@ function runtime({
   };
   const provider = load('src/context/BottomSheetPresentationContext.jsx', {
     ...mocks, '../hooks/useReducedMotionPreference': () => reduceMotion,
-    '../hooks/useWindowClass': load('src/hooks/useWindowClass.js', { 'react-native': native }),
+    '../hooks/useWindowClass': load('src/hooks/useWindowClass.js', {
+      'react-native': native, 'react-native-safe-area-context': { useSafeAreaFrame: native.useWindowDimensions },
+    }),
   });
   const presence = load('src/hooks/usePresence.js', { 'react-native': native });
   const sheetModule = load('src/components/ui/BottomSheet.jsx', {
@@ -168,6 +172,8 @@ function runtime({
     '../../hooks/useAppTheme': () => ({ colors: THEME }),
     '../../hooks/usePresence': presence,
     '../../hooks/useReducedMotionPreference': () => reduceMotion,
+    '../../hooks/useKeyboardInset': load('src/hooks/useKeyboardInset.js', { 'react-native': native }),
+    './AppTextInput': load('src/components/ui/AppTextInput.jsx', { 'react-native': native, '../../hooks/useAppTheme': () => ({ colors: THEME }) }),
     './EdgeGradientScrim': { __esModule: true, default: 'EdgeGradientScrim', HEADER_FADE_EXTENT: 48 },
     './DialogCard': load('src/components/ui/DialogCard.jsx', { 'react-native': native }),
     './Popover': load('src/components/ui/Popover.jsx', {
@@ -188,6 +194,7 @@ function runtime({
   return {
     modals,
     panCalls,
+    keyboard,
     SheetScrollView: sheetModule.SheetScrollView,
     SheetFlatList: sheetModule.SheetFlatList,
     root: () => renderer.root,
@@ -1009,6 +1016,64 @@ test('keyboard resize keeps Android tablet dialogs mounted and lifts iPad dialog
   const afterCard = ipad.root().findByProps({ testID: 'ipad-editor-dialog' });
   const afterHeight = Object.assign({}, ...[].concat(afterCard.props.style).flat(Infinity).filter(Boolean)).height;
   assert.ok(afterHeight < beforeHeight, 'iPad dialog shrinks to stay above the keyboard');
+});
+
+test('an Android sheet rises above a keyboard drawn over the window and stays there while its content changes', async (t) => {
+  const app = runtime({ platform: 'android' });
+  t.after(() => app.cleanup());
+  await app.render([{ testID: 'import', visible: true, snapPoints: [420] }]);
+  await app.frame();
+  const modal = app.modals.get('import');
+  assert.equal(modal.props.android_keyboardInputMode, 'adjustPan', 'the window never shrinks, so Gorhom has to move the sheet');
+  assert.equal(app.keyboard.dismissed, 1, 'a keyboard left open by the page closes before the sheet opens');
+  await app.emitKeyboard('keyboardDidShow', { endCoordinates: { screenY: 508, height: 304 } });
+  await app.render([{ testID: 'import', visible: true, snapPoints: [460] }]);
+  await app.frame();
+  assert.deepEqual(modal.snaps, [], 'an error under the field does not drop the sheet behind the keyboard');
+  await app.emitKeyboard('keyboardDidHide');
+  await app.render([{ testID: 'import', visible: true, snapPoints: [420] }]);
+  await app.frame();
+  assert.deepEqual(modal.snaps, [0]);
+});
+
+test('an Android tablet dialog shrinks to the part of the window above the keyboard', async (t) => {
+  const app = runtime({ platform: 'android', width: 1280, height: 800 });
+  t.after(() => app.cleanup());
+  await app.render([{ testID: 'editor', visible: true, snapPoints: ['86%'] }]);
+  const flatten = style => Object.assign({}, ...[style].flat(Infinity).filter(Boolean));
+  const card = () => app.root().findByProps({ testID: 'editor-dialog' });
+  const root = () => app.dialogs()[0].findAllByType('View')[0];
+  const before = flatten(card().props.style).height;
+  await app.emitKeyboard('keyboardDidShow', { endCoordinates: { screenY: 440, height: 312 } });
+  const { height } = flatten(card().props.style);
+  const { paddingTop = 24, paddingBottom } = flatten(root().props.style);
+  assert.ok(height < before);
+  assert.equal(paddingBottom, 360 + 24, 'the card is centred above the keyboard and the navigation bar under it');
+  assert.ok(height <= 800 - paddingTop - paddingBottom);
+  await app.emitKeyboard('keyboardDidHide');
+  assert.equal(flatten(card().props.style).height, before);
+});
+
+test('an iPhone sheet scrolls to the focused field when the keyboard shortens it', async (t) => {
+  const app = runtime({ platform: 'ios' });
+  t.after(() => app.cleanup());
+  const scrolls = [];
+  const content = {};
+  app.nodes.set('form', { getInnerViewRef: () => content, scrollTo: options => scrolls.push(options) });
+  const outer = React.createRef();
+  const children = React.createElement(app.SheetScrollView, { testID: 'form', ref: outer });
+  await app.render([{ testID: 'editor', children }]);
+  assert.equal(outer.current, app.nodes.get('form'), 'the caller keeps its own ref');
+  const form = () => app.root().findByType('ScrollView').props;
+  const layout = height => act(async () => form().onLayout({ nativeEvent: { layout: { height } } }));
+  app.keyboard.focused = { measureLayout: (relative, onSuccess) => relative === content && onSuccess(0, 500, 300, 44) };
+  await layout(700);
+  assert.deepEqual(scrolls, []);
+  await layout(340);
+  assert.deepEqual(scrolls, [{ y: 220, animated: false }]);
+  await act(async () => form().onScroll({ nativeEvent: { contentOffset: { y: 220 } } }));
+  await layout(700);
+  assert.equal(scrolls.length, 1, 'closing the keyboard leaves the scroll position alone');
 });
 
 test('scaled background clears the status bar on every iOS and Android device and switches to a light status bar', async (t) => {

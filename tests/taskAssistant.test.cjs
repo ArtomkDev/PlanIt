@@ -29,7 +29,10 @@ function load(relative, mocks) {
   return mod.exports;
 }
 
-const ResultCode = { Success: -1, Canceled: 0 };
+function nativeSpeech(dictateWithContext) {
+  const speech = { dictateWithContext, addListener: () => ({ remove() {} }), cancel() {} };
+  return { requireOptionalNativeModule: name => name === 'PlanItSpeech' ? speech : null };
+}
 const quota = { limit: 3, used: 0, resetAt: null };
 const drafts = [{ text: 'Read chapter two', date: '2026-12-18' }, { text: 'Finish lab', date: null }];
 const authUser = { uid: 'user', emailVerified: true, getIdToken: async () => 'identity' };
@@ -543,6 +546,37 @@ test('a delayed quota refresh cannot overwrite a newer reply, and a failed check
   const failed = await renderAssistant(t, true, 'studio', { loadQuota: async () => { throw Error('unavailable'); } });
   assert.ok(failed.tree.root.findByProps({ children: 'Couldn’t check your limit. Try refreshing.' }));
   assert.equal(failed.tree.root.findAllByProps({ accessibilityRole: 'progressbar' }).length, 0);
+});
+
+test('App Check failures keep the draft retryable and a quota refresh never resends it', async t => {
+  let verified = false;
+  const storage = sessionStorage();
+  const chat = await renderAssistant(t, true, 'studio', { os: 'android', confirmed: true, storage,
+    loadQuota: async () => {
+      if (!verified) throw Error('app_check');
+      return { quota, sandbox: true };
+    },
+    respond: async ({ requestId }) => {
+      if (!verified) throw Error('app_check');
+      return { requestId, quota, tasks: drafts };
+    },
+  });
+  const errors = () => chat.tree.root.findAllByProps({ children: 'Couldn’t verify PlanIt on this device. Try again later.' });
+  assert.equal(errors().length, 1);
+  await sendMessage(chat, 'Read chapter two');
+  assert.equal(errors().length, 2);
+  const [item] = storage.current().queue;
+  assert.equal(item.error, 'app_check');
+  assert.ok(item.retryAt > Date.now());
+  verified = true;
+  await act(async () => chat.button('Refresh AI usage').onPress());
+  assert.equal(errors().length, 1);
+  assert.ok(chat.tree.root.findByProps({ children: 'Responses left · 3 of 3' }));
+  assert.equal(chat.requests.filter(Boolean).length, 1);
+  await act(async () => chat.button('Try again').onPress());
+  assert.deepEqual(chat.requests.filter(Boolean).map(command => command.requestId), [item.id, item.id]);
+  assert.equal(errors().length, 0);
+  assert.deepEqual(storage.current().queue, []);
 });
 
 test('tapping a suggestion fills the composer without sending or overwriting edits', async t => {
@@ -1892,9 +1926,9 @@ test('stored files survive a restart, while malformed files or orphan file messa
   await assert.rejects(loadAssistantSession('user', 'studio'), /invalid-queue/, 'a message without text needs its file');
 });
 
-test('iOS builds without native speech offer keyboard dictation without sending a request', async t => {
+for (const os of ['ios', 'android']) test(`${os} builds without native speech offer keyboard dictation without sending a request`, async t => {
   const form = await renderAssistant(t, true, 'studio', {
-    os: 'ios', mocks: { expo: { requireOptionalNativeModule: () => null } },
+    os, mocks: { expo: { requireOptionalNativeModule: () => null } },
   });
   await act(async () => form.button('Dictate').onPress());
   assert.ok(form.tree.root.findByProps({ children: 'Tap the microphone on your keyboard to dictate.' }));
@@ -1934,29 +1968,29 @@ test('the native AI gesture only listens while the tab is mounted', t => {
   assert.deepEqual(speech.setAssistantTab.mock.calls.map(call => call.arguments), [[2], [null]]);
 });
 
-test('Android prefers offline speech and shows the first dictation in the only composer', async t => {
-  const startActivityAsync = t.mock.fn(async () => ({ resultCode: ResultCode.Success, extra: { 'android.speech.extra.RESULTS': ['Draft essay'] } }));
+test('Android shows the first dictation in the only composer and discards cancelled results', async t => {
+  const recognize = t.mock.fn(async () => ({ results: ['Draft essay'] }));
   const { requests, input, button } = await renderAssistant(t, true, 'studio', {
-    os: 'android', mocks: { 'expo-intent-launcher': { ResultCode, startActivityAsync } },
+    os: 'android', mocks: { expo: nativeSpeech(recognize) },
   });
   await act(async () => button('Dictate').onPress());
-  const [intent, options] = startActivityAsync.mock.calls[0].arguments;
-  assert.equal(intent, 'android.speech.action.RECOGNIZE_SPEECH');
-  assert.equal(options.extra['android.speech.extra.PREFER_OFFLINE'], true);
+  assert.equal(recognize.mock.calls[0].arguments[0], 'en-US');
   assert.equal(input().value, 'Draft essay');
   assert.equal(button('Send to Firebase').disabled, true);
   await act(async () => input().onChangeText('Draft essay tomorrow'));
   assert.equal(input().value, 'Draft essay tomorrow');
   await act(async () => button('Cancel').onPress());
-  startActivityAsync.mock.mockImplementation(async () => ({
-    resultCode: ResultCode.Canceled, extra: { 'android.speech.extra.RESULTS': ['Cancelled words'] },
-  }));
-  await act(async () => button('Dictate').onPress());
+  const late = Promise.withResolvers();
+  recognize.mock.mockImplementation(() => late.promise);
+  let capture;
+  await act(async () => { capture = button('Dictate').onPress(); });
+  await act(async () => button('Cancel').onPress());
+  await act(async () => { late.resolve({ results: ['Cancelled words'] }); await capture; });
   assert.equal(input().value, '');
   assert.deepEqual(requests, [undefined]);
 });
 
-test('Android streams dictation into the composer and falls back to the system dialog without the microphone', async t => {
+test('Android streams into the composer and keeps recognition failures in PlanIt', async t => {
   t.mock.timers.enable({ apis: ['setInterval'] });
   const listeners = {};
   let pending;
@@ -1969,9 +2003,9 @@ test('Android streams dictation into the composer and falls back to the system d
     stop: () => pending.resolve({ results: ['Read chapter 3'], partial: false }),
     cancel: t.mock.fn(),
   };
-  const startActivityAsync = t.mock.fn(async () => ({ resultCode: ResultCode.Success, extra: { 'android.speech.extra.RESULTS': ['Draft essay'] } }));
+  const startActivityAsync = t.mock.fn();
   const form = await renderAssistant(t, true, 'studio', { os: 'android', mocks: {
-    expo: { requireOptionalNativeModule: () => speech }, 'expo-intent-launcher': { ResultCode, startActivityAsync },
+    expo: { requireOptionalNativeModule: () => speech }, 'expo-intent-launcher': { startActivityAsync },
   } });
   let capture;
   await act(async () => { capture = form.button('Dictate').onPress(); });
@@ -1987,27 +2021,33 @@ test('Android streams dictation into the composer and falls back to the system d
   assert.equal(form.input().value, 'Read chapter 3');
   assert.equal(startActivityAsync.mock.callCount(), 0);
   await act(async () => form.button('Cancel').onPress());
-  await act(async () => { capture = form.button('Dictate').onPress(); });
-  await act(async () => { pending.reject(Object.assign(Error('voice'), { code: 'ERR_DICTATION_UNAVAILABLE' })); await capture; });
-  assert.equal(startActivityAsync.mock.callCount(), 1);
-  assert.equal(form.input().value, 'Draft essay');
+  await act(async () => form.input().onChangeText('Unsent'));
+  for (const [code, message] of [
+    ['ERR_DICTATION_UNAVAILABLE', 'Dictation didn’t start. Check microphone access or use the keyboard.'],
+    ['ERR_DICTATION_PERMISSION', 'Allow PlanIt to use the microphone in your device settings.'],
+    ['ERR_DICTATION_LANGUAGE', 'This language is unavailable. Choose another dictation language in chat settings.'],
+  ]) {
+    await act(async () => { capture = form.button('Dictate').onPress(); });
+    await act(async () => { pending.reject(Object.assign(Error('voice'), { code })); await capture; });
+    assert.ok(form.tree.root.findByProps({ children: message }));
+    assert.deepEqual(Object.keys(listeners), []);
+    assert.equal(form.input().value, 'Unsent');
+    assert.equal(startActivityAsync.mock.callCount(), 0);
+  }
   assert.deepEqual(form.requests, [undefined]);
 });
 
 test('dictation follows the device, supports an independent language per chat and offers a matching alternative', async t => {
   const storage = sessionStorage();
   let results = ['Prepare report'];
-  const startActivityAsync = t.mock.fn(async () => ({ resultCode: ResultCode.Success, extra: { 'android.speech.extra.RESULTS': results } }));
+  const recognize = t.mock.fn(async () => ({ results }));
   const options = { os: 'android', studio, storage, confirmed: true, isOnline: false, mocks: {
-    'expo-intent-launcher': { ResultCode, startActivityAsync },
+    expo: nativeSpeech(recognize),
     'expo-localization': { getLocales: () => [{ languageTag: 'pt-BR' }] },
   } };
   const first = await renderAssistant(t, true, 'studio', options);
   await act(async () => first.button('Dictate').onPress());
-  const extras = startActivityAsync.mock.calls[0].arguments[1].extra;
-  assert.equal(extras['android.speech.extra.LANGUAGE'], 'pt-BR');
-  assert.equal(extras['android.speech.extra.MAX_RESULTS'], 3);
-  assert.doesNotMatch(JSON.stringify(extras), /Math|Фізика/);
+  assert.deepEqual(recognize.mock.calls[0].arguments, ['pt-BR', ['Фізика', 'Math']]);
   await act(async () => first.button('Cancel').onPress());
   await act(async () => first.button('Chat settings').onPress());
   await act(async () => first.button('Dictation language').onPress());
@@ -2020,7 +2060,7 @@ test('dictation follows the device, supports an independent language per chat an
 
   const next = await renderAssistant(t, true, 'studio', options);
   await act(async () => next.button('Dictate').onPress());
-  assert.equal(startActivityAsync.mock.calls[1].arguments[1].extra['android.speech.extra.LANGUAGE'], 'uk-UA');
+  assert.equal(recognize.mock.calls[1].arguments[0], 'uk-UA');
   await act(async () => next.button('Send to Firebase').onPress());
   results = ['Звіт з лірики на завтра', 'Звіт з фізики на завтра'];
   await act(async () => next.button('Dictate and send').onPress());
@@ -2031,7 +2071,7 @@ test('dictation follows the device, supports an independent language per chat an
   assert.deepEqual(storage.current().queue[0].messages, ['Prepare report']);
   const other = await renderAssistant(t, true, 'school', options);
   await act(async () => other.button('Dictate').onPress());
-  assert.equal(startActivityAsync.mock.calls.at(-1).arguments[1].extra['android.speech.extra.LANGUAGE'], 'pt-BR');
+  assert.equal(recognize.mock.calls.at(-1).arguments[0], 'pt-BR');
   assert.equal(other.tree.root.findAllByProps({ label: 'Use “Звіт з фізики на завтра”' }).length, 0);
 });
 
@@ -2039,7 +2079,7 @@ test('spoken initials offer a correction only for a unique subject and keep surr
   let phrase;
   const { dictate, voiceLocales } = load('services/assistantDictation.js', {
     'expo-localization': {}, 'react-native': { Platform: { OS: 'android' } },
-    'expo-intent-launcher': { ResultCode, startActivityAsync: async () => ({ resultCode: ResultCode.Success, extra: { 'android.speech.extra.RESULTS': [phrase] } }) },
+    expo: nativeSpeech(async () => ({ results: [phrase] })),
   });
   for (const lang of ['en', 'uk']) {
     const labels = load('locales/' + lang + '.js', {}).default.task_assistant.voice_locales;
@@ -2048,7 +2088,8 @@ test('spoken initials offer a correction only for a unique subject and keep surr
   const subjects = [{ id: 'db', name: 'Бази даних' }, { id: 'ons', name: 'ОНС' }, { id: 'cs', name: 'Computer Science' }];
   const recognize = text => {
     phrase = text;
-    return dictate({ locale: 'uk-UA', groups: [{ entry: { subjects }, aliases: [] }], signal: new AbortController().signal });
+    return dictate({ locale: 'uk-UA', groups: [{ entry: { subjects }, aliases: [] }], signal: new AbortController().signal,
+      onStopReady() {} });
   };
   assert.equal((await recognize('Здати лабу 3 з бе де до 14:20')).suggestion, 'Здати лабу 3 з БД до 14:20');
   assert.equal((await recognize('Вправа 4 з о ен ес')).suggestion, 'Вправа 4 з ОНС');
@@ -2111,20 +2152,24 @@ test('iOS streams only to the composer, scopes hints to selected schedules and r
   assert.equal(storage.current().transcript, null);
 });
 
-test('new speech fades independently while repeated, revised and shortened results keep the same prefix', async t => {
+for (const os of ['ios', 'android']) test(`${os} fades new speech independently and keeps the prefix on revisions`, async t => {
   t.mock.timers.enable({ apis: ['Date'] });
-  const themeColors = load('config/themes.js', {}).default.getColors('dark', 'blue');
-  let partial;
-  const form = await renderAssistant(t, true, 'studio', { os: 'ios', themeColors, mocks: {
-    '../../../../services/assistantDictation': {
-      hasDictation: () => true, voiceLocales: [], deviceVoiceLocale: () => 'uk-UA',
-      dictate: ({ onPartial, signal }) => new Promise(resolve => {
-        partial = onPartial;
-        signal.addEventListener('abort', () => resolve({ text: '' }));
-      }),
+  const themeColors = load('config/themes.js', {}).default.getColors(os === 'ios' ? 'dark' : 'light', 'blue');
+  const listeners = {};
+  const captureResult = Promise.withResolvers();
+  const speech = {
+    addListener(name, callback) {
+      listeners[name] = callback;
+      return { remove: () => { delete listeners[name]; } };
     },
+    dictateWithContext: () => captureResult.promise,
+    cancel: () => captureResult.resolve({ results: [] }),
+  };
+  const form = await renderAssistant(t, true, 'studio', { os, themeColors, mocks: {
+    expo: { requireOptionalNativeModule: () => speech },
+    'expo-localization': { getLocales: () => [{ languageTag: 'uk-UA' }] },
   } });
-  const speak = text => act(async () => partial(text));
+  const speak = text => act(async () => listeners.onPartial({ text, finished: false }));
   const spans = () => form.tree.root.findAllByType('AnimatedText');
   let capture;
   await act(async () => { capture = form.button('Dictate').onPress(); });
@@ -2134,6 +2179,7 @@ test('new speech fades independently while repeated, revised and shortened resul
   t.mock.timers.tick(300);
   await speak('Додай пару');
   assert.equal(spans()[0], first);
+  assert.equal(first.props.style.color, themeColors.textColor);
   assert.equal(spans()[1].props.style.color, themeColors.accentTextColor);
   assert.equal(spans().map(span => span.props.children).join(''), 'Додай пару');
   const second = spans()[1];
@@ -2156,6 +2202,7 @@ test('new speech fades independently while repeated, revised and shortened resul
   assert.deepEqual(spans().map(span => span.props.children), [' пару', ' сьогодні', ' о 1', '2']);
   await act(async () => { form.button('Cancel').onPress(); await capture; });
   assert.equal(spans().length, 0);
+  assert.deepEqual(Object.keys(listeners), []);
 });
 
 test('web combines final segments with revised interim speech and discards cancelled results', async t => {
@@ -2381,7 +2428,7 @@ test('voice previews and pending questions return only for their own account and
   const storage = sessionStorage();
   const service = load('services/taskAssistantStorage.js', { '@react-native-async-storage/async-storage': storage });
   const options = { storage, os: 'android', studio, mocks: {
-    'expo-intent-launcher': { ResultCode, startActivityAsync: async () => ({ resultCode: ResultCode.Success, extra: { 'android.speech.extra.RESULTS': ['Add a Math class tomorrow'] } }) },
+    expo: nativeSpeech(async () => ({ results: ['Add a Math class tomorrow'] })),
   }, items: [{ operation: 'addClass', text: 'Math', date: '2026-12-17', start: null, end: null, room: null, previousStart: null }] };
   const first = await renderAssistant(t, true, 'studio', options);
   await act(async () => first.button('Dictate').onPress());
@@ -2652,12 +2699,10 @@ test('above native tabs the composer stays in the screen instead of the animated
   assert.equal(setOptions.mock.callCount(), 0);
 });
 
-test('the iPhone chat keeps glass inside the safe area and shows each repeated request with its own reply', async t => {
+async function loadChatLayout(t, os, insets, usesNativeTabBar) {
   const keyboard = {};
-  const insets = { top: 47, bottom: 34, left: 0, right: 0 };
-  const Platform = { OS: 'ios' };
+  const Platform = { OS: os };
   const scheduleLayoutAnimation = t.mock.fn();
-  let nativeTabs = false;
   const { getFloatingBarLayout } = load('navigation/navigationMetrics.js', {
     'expo-constants': { ExecutionEnvironment: {} }, 'react-native': { Platform },
   });
@@ -2665,7 +2710,7 @@ test('the iPhone chat keeps glass inside the safe area and shows each repeated r
     'react-native': {
       Platform, Dimensions: { get: () => ({ width: 390, height: 844 }) }, Pressable: 'Pressable', ScrollView: 'Scroll', View: 'View', Text: 'Text',
       Animated: { ...require('react-native-web').Animated, ScrollView: 'Scroll' },
-      Keyboard: { isVisible: () => false, scheduleLayoutAnimation, addListener: (key, fn) => {
+      Keyboard: { isVisible: () => false, metrics: () => keyboard.metrics, scheduleLayoutAnimation, addListener: (key, fn) => {
         keyboard[key] = fn;
         return { remove() { delete keyboard[key]; } };
       } },
@@ -2682,7 +2727,7 @@ test('the iPhone chat keeps glass inside the safe area and shows each repeated r
       useScheduleLayout: () => ({ tabBarHeight: 98 }), useScheduleData: () => ({ lang: 'en' }),
     },
     '../../hooks/useAppTheme': () => ({ colors: { backgroundColor: '#121214' } }),
-    '../../navigation/navigationMetrics': { usesNativeTabBar: () => nativeTabs, getFloatingBarLayout },
+    '../../navigation/navigationMetrics': { usesNativeTabBar, getFloatingBarLayout },
     '../Settings/AccountAccessContext': { useAccountAccess: () => ({ isPremium: false }) },
     '../Settings/components/Premium/TaskAssistant': 'Chat',
   }).default;
@@ -2690,6 +2735,40 @@ test('the iPhone chat keeps glass inside the safe area and shows each repeated r
   await act(async () => { wrapper = create(React.createElement(Chat, { route: {} })); });
   const { Layout } = wrapper.root.findByType('Chat').props;
   await act(async () => wrapper.unmount());
+  return { Layout, keyboard, scheduleLayoutAnimation };
+}
+
+test('Android keeps the composer above the keyboard without double insets when the window resizes', async t => {
+  const { Layout, keyboard } = await loadChatLayout(t, 'android', { top: 0, bottom: 32, left: 0, right: 0 }, () => false);
+  let bottom = 844;
+  let tree;
+  await act(async () => {
+    tree = create(React.createElement(Layout, { composer: () => React.createElement('Input') }), {
+      createNodeMock: () => ({ getBoundingClientRect: () => ({ bottom }) }),
+    });
+  });
+  const page = () => tree.root.findAllByType('View')[0].props;
+  const padding = () => page().style.at(-1).paddingBottom;
+  assert.equal(padding(), 0);
+  keyboard.metrics = { screenY: 508, height: 304 };
+  await act(async () => keyboard.keyboardDidShow({ endCoordinates: keyboard.metrics }));
+  assert.equal(padding(), 336);
+  bottom = 508;
+  await act(async () => page().onLayout());
+  assert.equal(padding(), 0);
+  keyboard.metrics = { screenY: 450, height: 362 };
+  await act(async () => keyboard.keyboardDidShow({ endCoordinates: keyboard.metrics }));
+  assert.equal(padding(), 58);
+  keyboard.metrics = null;
+  await act(async () => keyboard.keyboardDidHide());
+  assert.equal(padding(), 0);
+  await act(async () => tree.unmount());
+});
+
+test('the iPhone chat keeps glass inside the safe area and shows each repeated request with its own reply', async t => {
+  let nativeTabs = false;
+  const { Layout, keyboard, scheduleLayoutAnimation } = await loadChatLayout(t, 'ios',
+    { top: 47, bottom: 34, left: 0, right: 0 }, () => nativeTabs);
   global.requestAnimationFrame = setImmediate;
   global.cancelAnimationFrame = clearImmediate;
   t.after(() => { delete global.requestAnimationFrame; delete global.cancelAnimationFrame; });
@@ -2883,14 +2962,12 @@ test('a second hold adds to an unsent dictation for review, even when quick send
   await storage.setItem('task_assistant:user:studio', JSON.stringify({
     launch: 'first-launch', voiceIntro: 'task-drafts-v1', text: 'Typed draft', transcript: 'Earlier words',
   }));
-  const startActivityAsync = t.mock.fn(async () => ({
-    resultCode: ResultCode.Success, extra: { 'android.speech.extra.RESULTS': ['More words'] },
-  }));
+  const recognize = t.mock.fn(async () => ({ results: ['More words'] }));
   const chat = await renderAssistant(t, true, 'studio', {
     storage, confirmed: true, os: 'android', voiceRequest: 3, onVoiceHandled() {},
-    mocks: { 'expo-intent-launcher': { ResultCode, startActivityAsync } },
+    mocks: { expo: nativeSpeech(recognize) },
   });
-  assert.equal(startActivityAsync.mock.callCount(), 1);
+  assert.equal(recognize.mock.callCount(), 1);
   assert.equal(chat.input().value, 'Earlier words More words');
   assert.deepEqual(chat.requests, [undefined]);
   await act(async () => chat.button('Cancel').onPress());
@@ -3358,7 +3435,7 @@ test('a failed local App Check is distinguishable from a rejected Firebase accou
       './recognitionAppCheck': { getRecognitionToken: async () => { throw new Error('failed'); } },
     });
     await assert.rejects(requestTaskAssistant('user', new AbortController().signal),
-      { message: recognitionDebug ? 'dev_app_check' : 'verification' });
+      { message: recognitionDebug ? 'dev_app_check' : 'app_check' });
   }
   assert.equal(fetch.mock.callCount(), 0);
 });

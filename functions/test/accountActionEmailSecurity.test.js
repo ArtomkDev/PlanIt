@@ -674,35 +674,49 @@ test('account settings only expose the enrollment state to the mapped owner and 
   assert.deepEqual(await read(), expected);
 });
 
-test('a web-only trial can only be started in the production web channel and stays on the account', async t => {
+test('one trial per verified account is shared by native and web clients in either activation order', async t => {
   const previous = process.env.PLANIT_PREMIUM_TRIAL_ENABLED;
   process.env.PLANIT_PREMIUM_TRIAL_ENABLED = 'true';
   t.after(() => {
     if (previous === undefined) delete process.env.PLANIT_PREMIUM_TRIAL_ENABLED;
     else process.env.PLANIT_PREMIUM_TRIAL_ENABLED = previous;
   });
-  const billingEnv = { PLANIT_PREMIUM_TRIAL_ENABLED: 'true', PLANIT_TRIAL_WEB_ONLY: 'true' };
+  const billingEnv = { PLANIT_PREMIUM_TRIAL_ENABLED: 'true' };
   const { invoke } = loadHandlers({ billingEnv, tokenClaims: { email_verified: true } });
   const auth = { authorization: 'Bearer valid-token' };
-  const trial = headers => invoke('premiumAccess', { ...auth, headers, body: { action: 'trial' } });
-  const account = headers => invoke('getAccountPublicId', { ...auth, headers, body: {} });
-  for (const headers of [{}, { origin: 'https://planitflow-dev.firebaseapp.com' }]) {
-    assert.equal((await account(headers)).body.trialAvailable, undefined);
-    assert.equal((await trial(headers)).status, 409);
-  }
+  const native = {};
   const web = { origin: 'https://app.planitflow.com' };
-  assert.equal((await account(web)).body.trialAvailable, true);
-  assert.equal((await trial(web)).status, 200);
-  assert.equal((await trial(web)).status, 409);
-  assert.ok((await account({})).body.trialUntil > Date.now());
-  const id = (await account({})).body.orbitWelcomeId;
+  const body = { action: 'trial' };
+  assert.equal((await invoke('premiumAccess', { body })).status, 401);
+  assert.equal((await loadHandlers({ billingEnv }).invoke('premiumAccess', { ...auth, body })).status, 403);
+  assert.equal((await invoke('premiumAccess', { ...auth, body: { ...body, uid: 'other' } })).status, 400);
+  const disabled = loadHandlers({ tokenClaims: { email_verified: true } });
+  assert.equal((await disabled.invoke('premiumAccess', { ...auth, body })).status, 409);
+
+  const second = loadHandlers({ billingEnv, tokenClaims: { email_verified: true } });
+  for (const [request, first, other] of [[invoke, native, web], [second.invoke, web, native]]) {
+    const account = async headers => (await request('getAccountPublicId', { ...auth, headers, body: {} })).body;
+    const trial = headers => request('premiumAccess', { ...auth, headers, body });
+    assert.equal((await account(first)).trialAvailable, true);
+    assert.equal((await account(other)).trialAvailable, true);
+    assert.equal((await trial(first)).status, 200);
+    const active = await account(other);
+    assert.ok(active.trialUntil > Date.now());
+    assert.equal(active.premiumUntil, active.trialUntil);
+    assert.equal(active.trialAvailable, undefined);
+    assert.equal((await trial(other)).status, 409);
+    assert.equal((await trial(first)).status, 409);
+    assert.equal((await account(first)).trialUntil, active.trialUntil);
+  }
+  const account = async () => (await invoke('getAccountPublicId', { ...auth, body: {} })).body;
+  const id = (await account()).orbitWelcomeId;
   const reserve = { action: 'reserveOrbitWelcome', id };
   assert.equal((await invoke('premiumAccess', { body: reserve })).status, 401);
   assert.equal((await invoke('premiumAccess', { ...auth, body: { ...reserve, uid: 'other' } })).status, 400);
   const { receipt } = (await invoke('premiumAccess', { ...auth, body: reserve })).body;
   assert.ok(receipt);
   assert.equal((await invoke('premiumAccess', { ...auth, body: { action: 'confirmOrbitWelcome', id: receipt } })).status, 200);
-  assert.equal((await account({})).body.orbitWelcomeId, undefined);
+  assert.equal((await account()).orbitWelcomeId, undefined);
 });
 
 test('web-only billing authenticates the owner and refuses client identities, prices, and mobile checkout', async () => {

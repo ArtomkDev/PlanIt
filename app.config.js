@@ -284,7 +284,23 @@ export default {
           "android": {
             "kotlinVersion": "2.3.20",
             "enableMinifyInReleaseBuilds": true,
-            "enableShrinkResourcesInReleaseBuilds": true
+            "enableShrinkResourcesInReleaseBuilds": true,
+            "extraProguardRules": [
+              "# Flatten obfuscated classes into the root package and let R8 widen",
+              "# member access so more identifiers can be renamed, merged and inlined.",
+              "-allowaccessmodification",
+              "-repackageclasses ''",
+              "# Keep crash lines mappable (mapping.txt is uploaded to Crashlytics)",
+              "# while hiding the real source file names.",
+              "-keepattributes SourceFile,LineNumberTable",
+              "-renamesourcefileattribute SourceFile",
+              "# Drop verbose native logging from the release binary.",
+              "-assumenosideeffects class android.util.Log {",
+              "    public static *** v(...);",
+              "    public static *** d(...);",
+              "    public static *** i(...);",
+              "}"
+            ].join("\n")
           }
         }
       ],

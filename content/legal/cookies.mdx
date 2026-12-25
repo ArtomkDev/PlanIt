@@ -4,9 +4,9 @@ export const legalMetadata = {
   "navigationTitle": "Cookie Policy",
   "summary": "Your choices at a glance",
   "effectiveDateLabel": "Effective and last updated:",
-  "effectiveDate": "2026-12-17",
-  "effectiveDateDisplay": "December 17, 2026",
-  "version": "1.6"
+  "effectiveDate": "2026-12-25",
+  "effectiveDateDisplay": "December 25, 2026",
+  "version": "1.8"
 };
 
 <div className="summary">
@@ -18,13 +18,12 @@ export const legalMetadata = {
       <strong>Accept analytics</strong>.</li>
     <li>Selecting <strong>Reject analytics</strong> does not prevent access to PlanIt's core features. Accept
       and reject controls are presented together without a preselected analytics choice.</li>
-    <li>Your analytics choice is stored without a unique consent identifier for up to 12 months. You can change
+    <li>Your analytics choice is stored without a unique consent identifier for up to 365 days. You can change
       it at any time through the persistent <strong>Cookie settings</strong> control in the web app.</li>
     <li>The PlanIt website at planitflow.com asks separately. Its Firebase Analytics runs only on the English and
       Ukrainian home pages after you select <strong>Accept analytics</strong> there, and you can change that choice
       through <strong>Cookie preferences</strong> in the website footer.</li>
-    <li>These hosted legal pages do not include a Firebase Analytics script. They may still be opened in a
-      browser profile that already contains PlanIt storage from the web app.</li>
+    <li>PlanIt does not enable Analytics on its legal pages. The account deletion form uses Firebase and temporary browser storage to verify your identity and check whether your request was accepted.</li>
   </ul>
 </div>
 
@@ -50,13 +49,8 @@ export const legalMetadata = {
     technologies that store information on, or access information from, a browser or device. Related
     technologies include local storage, session storage, IndexedDB, browser cache, SDK identifiers, and
     temporary authentication state.</p>
-  <p>PlanIt-hosted pages include the PlanIt website at <strong>planitflow.com</strong> and the web app at
-    <strong>app.planitflow.com</strong>. Browsers keep storage separately for each of these origins, so the website
-    and the web app each keep their own analytics choice.</p>
-  <p>The Service is operated by the independent developer publishing under the name
-    <strong>Artomk</strong>, based in Ukraine (<strong>“PlanIt,” “we,” “us,”</strong> or
-    <strong>“Controller”</strong>). Contact:
-    <a href="mailto:planit.app.support@gmail.com">planit.app.support@gmail.com</a>.</p>
+  <p>The website at <strong>planitflow.com</strong> and the web app at <strong>app.planitflow.com</strong> keep separate choices in local storage. Cookies set for the parent domain may also be available on its subdomains. A choice on one site does not enable analytics on the other.</p>
+  <p>The controller is Artem Yaroslavovych Koval, a sole proprietor registered in Ukraine, trading as Artomk. Contact <a href="mailto:planit.app.support@gmail.com">planit.app.support@gmail.com</a>.</p>
   <p>This Policy supplements the <a href="./privacy">Privacy Policy</a>. The Privacy Policy explains the
     personal data processed through PlanIt, purposes and legal bases, recipients, international transfers,
     retention, security, and your rights. Server-side databases, hosting logs, and files stored in Firebase are
@@ -88,10 +82,7 @@ export const legalMetadata = {
     a notice offers <strong>Reject analytics</strong> and <strong>Accept analytics</strong> at the same level.
     Merely scrolling, closing a browser tab, or continuing to use PlanIt is not treated as analytics consent.
     There is no preselected analytics option.</p>
-  <p>If you accept, PlanIt initializes Firebase Analytics and permits analytics storage. Advertising storage,
-    advertising user data, and ad personalization remain denied in the web Analytics consent configuration.
-    If you reject, PlanIt does not initialize Firebase Analytics or intentionally send web Analytics events.
-    Strictly necessary storage continues because it supports functionality or security you request.</p>
+  <p>If you accept, PlanIt enables Firebase Analytics and analytics storage. Advertising storage, advertising user data and ad personalization remain disabled in the web consent settings. If you decline at first use, PlanIt does not initialize Analytics. If you withdraw consent later, PlanIt disables collection for that site. Storage needed for the features you request continues to work.</p>
   <p>Where EU ePrivacy rules or the UK Privacy and Electronic Communications Regulations apply, PlanIt relies
     on consent before using or accessing optional Analytics technologies. Where Analytics also processes
     personal data under the GDPR or UK GDPR, the corresponding legal basis is consent. Strictly necessary
@@ -99,8 +90,8 @@ export const legalMetadata = {
     provide the requested Service, protect the Service and users, or meet legal obligations, as described in
     the Privacy Policy. Accepting PlanIt's Terms, creating an account, or choosing Guest Mode is not Analytics
     consent.</p>
-  <p>PlanIt stores the choice in <code>planit_cookie_consent_v1</code> for up to 12 months. The record contains
-    only the policy version, whether analytics was accepted or rejected, the time of the choice, and its expiry;
+  <p>PlanIt stores the choice in <code>planit_cookie_consent_v1</code> for up to 365 days. The record contains
+    only the record format version, whether analytics was accepted or rejected, the time of the choice, and its expiry;
     it does not contain an account ID, email address, random consent ID, or advertising identifier. If browser
     storage is unavailable, the choice may apply only to the current page and may need to be made again.</p>
   <p>You can withdraw or grant analytics consent at any time through
@@ -110,7 +101,7 @@ export const legalMetadata = {
     and objection rights.</p>
   <p>The PlanIt website shows a similar notice on its English and Ukrainian home pages, with
     <strong>Reject analytics</strong> and <strong>Accept analytics</strong> at the same level and no preselected
-    option. It stores the choice in <code>planit-cookie-consent</code> for up to 12 months; the record contains only
+    option. It stores the choice in <code>planit-cookie-consent</code> for up to 365 days; the record contains only
     whether analytics was accepted or rejected, a format version, and the time of the choice. You can change it at
     any time through <strong>Cookie preferences</strong> in the website footer. Withdrawal disables future website
     Analytics collection; it does not retroactively erase records already held by Google.</p>
@@ -138,7 +129,7 @@ export const legalMetadata = {
           <td><code>planit_cookie_consent_v1</code></td>
           <td>Local storage; first party</td>
           <td>Remembers acceptance or rejection so PlanIt respects the choice and does not repeatedly ask.</td>
-          <td>Up to 12 months, or until changed or browser site data is cleared.</td>
+          <td>Up to 365 days, or until changed or browser site data is cleared.</td>
         </tr>
         <tr>
           <td><code>firebase:authUser:*</code>, <code>firebaseLocalStorageDb</code> /
@@ -149,13 +140,10 @@ export const legalMetadata = {
           <td>Until explicit sign-out, account deletion, SDK invalidation, or clearing browser site data.</td>
         </tr>
         <tr>
-          <td><code>guest_schedule</code>, <code>user_schedule_&lt;uid&gt;</code>,
-            <code>app_device_settings</code>, and feature-specific PlanIt keys</td>
-          <td>Local storage through AsyncStorage; first party</td>
-          <td>Saves a requested guest/account schedule cache, language, theme and device preferences, local
-            notification state, and similar functional settings.</td>
-          <td>Until replaced, reset, signed-out cleanup where applicable, account deletion on the current
-            device, or clearing browser site data.</td>
+          <td><code>guest_schedule</code>, <code>user_schedule_&lt;uid&gt;</code>, <code>app_device_settings</code>, <code>planit.appIcon</code></td>
+          <td>Local storage, web app</td>
+          <td>Schedules, pending edits, recovery copies, recognition history, language, theme and icon.</td>
+          <td>Until replaced, removed by the relevant cleanup or cleared in browser settings. Signing out can leave local copies.</td>
         </tr>
         <tr>
           <td><code>planit_attachment_cache_v1</code> / <code>attachments</code></td>
@@ -185,19 +173,49 @@ export const legalMetadata = {
           <td><code>planit-cookie-consent</code></td>
           <td>Local storage; first party (website)</td>
           <td>Remembers the website analytics choice so the website respects it and does not repeatedly ask.</td>
-          <td>Up to 12 months, or until changed or browser site data is cleared.</td>
+          <td>Up to 365 days, or until changed or browser site data is cleared.</td>
         </tr>
         <tr>
           <td><code>theme</code>, <code>planit:locale</code>, and the <code>NEXT_LOCALE</code> cookie</td>
           <td>Local storage and first-party cookie (website)</td>
           <td>Remember the website colour theme and language you choose.</td>
-          <td>Until changed or browser site data is cleared; <code>NEXT_LOCALE</code> lasts up to 12 months.</td>
+          <td>Until changed or browser site data is cleared; <code>NEXT_LOCALE</code> lasts up to 365 days.</td>
         </tr>
         <tr>
-          <td><code>planit:legal-loading:v3:*</code></td>
-          <td>Local storage; first party (website)</td>
-          <td>Caches the outline of a legal document so it can be shown while the document loads.</td>
-          <td>Until replaced by a newer document version or browser site data is cleared.</td>
+          <td><code>planit_installation_id_v1</code></td>
+          <td>Local storage, web app</td>
+          <td>A random identifier for device registration and session security.</td>
+          <td>Until app storage is cleared or the identifier is replaced. It can survive sign-out.</td>
+        </tr>
+        <tr>
+          <td><code>planit_legal_acceptance_v1:*</code></td>
+          <td>Local storage, web app</td>
+          <td>Versions of the Terms and Privacy Policy, language and acknowledgement time.</td>
+          <td>An entry receipt is valid for 24 hours. Account and guest records can remain until replaced or cleared.</td>
+        </tr>
+        <tr>
+          <td><code>planit_shared_schedule_import_v1</code></td>
+          <td>Local storage, web app</td>
+          <td>Share code, import stage and choices needed to resume import after sign-in.</td>
+          <td>Valid for 24 hours. Removed on completion, cancellation, detection of expiry or cleanup.</td>
+        </tr>
+        <tr>
+          <td><code>planit-web-auth-redirect</code>, <code>planit.ownerSession</code></td>
+          <td>Session storage, web app</td>
+          <td>Resume a sign-in redirect or track the account and sign-in time for administrator access.</td>
+          <td>Until cleared by the flow or the tab session ends.</td>
+        </tr>
+        <tr>
+          <td><code>planit-delete-redirect</code>, <code>planit-delete-receipt</code></td>
+          <td>Session storage, website</td>
+          <td>Return time marker and random receipt to check a deletion request. The deletion form keeps the Firebase sign-in session in memory.</td>
+          <td>The redirect is valid for 10 minutes. A pending receipt may remain until resolved, cleared or the tab session ends.</td>
+        </tr>
+        <tr>
+          <td><code>planit_orbit_refund_return</code></td>
+          <td>Session storage, web app</td>
+          <td>An expiry time to reopen the refund form after a visit to Paddle.</td>
+          <td>Valid for 30 minutes. Removed when read or when the tab session ends.</td>
         </tr>
         <tr>
           <td>Static asset and network cache</td>
@@ -211,26 +229,16 @@ export const legalMetadata = {
 
   <p>PlanIt configures Cloud Firestore with an in-memory cache on the web; it does not enable Firestore's
     persistent offline cache. Separate PlanIt schedule and attachment storage is described in the table above.</p>
-  <p>For AI features, PlanIt records the date and time you confirm that you are 18 or older and each time you withdraw that confirmation. You can withdraw it and view the history in account settings. The history stays on this device, separately for each account, until you clear local app or browser data or delete the account on this device. For guests, it lasts only for the current session. Each time you choose to send content to OpenAI, you give permission for that request only.</p>
-  <p>PlanIt uses local storage for weekly plans, assistant chats and drafts, shortcuts, background photos and purchase verification. Offline Orbit access and pending purchase checks have a validity period of up to 24 hours. You can clear this storage in the browser or device settings.</p>
+  <p>For cloud recognition and the assistant, the device records when you confirm you are at least 18 and when you withdraw that confirmation. You can review this history and withdraw confirmation in account settings. History is separate for each account and stays until local cleanup. For guests, the age choice lasts for the session. Request records on the server have separate retention periods. Withdrawing age confirmation does not recall content already sent.</p>
+  <p>Local storage also holds weekly plans (<code>weekly_plan:*</code>), assistant messages, drafts and queued requests (<code>task_assistant:*</code>), age history (<code>planit_ai_adult_v1:*</code>), background photos, export preferences and pending account cleanup receipts (<code>planit_pending_account_cleanup:*</code>). These can remain until the relevant cleanup, replacement or manual removal. Offline Orbit access and pending purchase checks can be valid for up to 24 hours. Expiry does not necessarily erase the value.</p>
   <p>PlanIt automatically keeps the last 10 cloud recognition results on this device, separately for each account and Guest Mode. History excludes source files. You can delete individual results in the recognition screen. Older results are replaced as new ones arrive.</p>
-  <p>When you request AI recognition, PlanIt stores a random identifier (<code>planit_recognition_installation</code>) on this device until app or browser data is cleared. It limits repeated requests. Firebase App Check uses Google reCAPTCHA Enterprise on the web to check for abuse. Google may use security cookies and browser signals. These checks are separate from optional analytics.</p>
+  <p>Cloud recognition uses a separate random installation ID (<code>planit_recognition_installation</code>) for request limits. It can persist until you clear site data. Firebase App Check uses Google reCAPTCHA Enterprise in the browser to verify recognition, assistant and administrative requests. Checking a quota can initiate verification before you submit content. Google may use browser signals and security cookies independently of your analytics choice.</p>
 </section>
 
 <section id="analytics">
   <h2>5. Optional Firebase Analytics</h2>
-  <p>After analytics consent, PlanIt initializes Firebase Analytics for the web and records screen-view events.
-    Google Analytics may also automatically process session, engagement, browser/device, timestamp, referring
-    page, approximate location derived from IP address, and technical identifiers. PlanIt's current custom web
-    event call sends the route/screen name; it is not designed to send schedule text, attachment contents,
-    passwords, or authentication tokens.</p>
-  <p>On the PlanIt website, Firebase Analytics is initialized only on the English and Ukrainian home pages after
-    website analytics consent. In addition to the page views Analytics records automatically, the website records
-    three events: <code>cta_click</code> (which web app or Google Play button was used and in which part of the
-    page), <code>demo_interaction</code> (which interactive demo was used), and <code>faq_open</code> (which question
-    was opened). Their parameters are limited to fixed values; the website does not send text typed into demos,
-    codes, URLs, or account data. Legal documents and account-action pages on the website do not collect
-    Analytics. The storage listed below may also be set for the website origin.</p>
+  <p>After consent the web app sends screen names to Firebase Analytics. PlanIt disables the automatic initial page view, sets the reported page address to the web app’s base address and leaves the referrer blank. Screen events do not include schedule text, share codes, files, passwords or authentication tokens. Google can also process session and engagement data, browser and device information, timestamps, identifiers and approximate location derived from the IP address.</p>
+  <p>On the website, Analytics runs only on the English and Ukrainian home pages with website consent. Automatic page views can include the page URL, query parameters and referrer. Three custom events record the destination and placement of a web, Android or iOS button (<code>cta_click</code>), the demo used (<code>demo_interaction</code>) and the FAQ item opened (<code>faq_open</code>). Only preset values are permitted in these events. They exclude text entered into a demo. PlanIt does not enable Analytics on website legal or account action pages.</p>
 
   <div className="table-scroll">
     <table>
@@ -276,7 +284,7 @@ export const legalMetadata = {
 
 <section id="providers">
   <h2>6. Provider-controlled technologies and third-party pages</h2>
-  <p>PlanIt uses RevenueCat to display prices and start web checkout. We disable RevenueCat analytics and automatic collection of campaign tags (UTM parameters) on the web. When you open Paddle checkout or the customer portal, Paddle may use its own cookies and similar technologies to process the payment and secure the session. Your PlanIt analytics choice does not control those technologies. See the <a href="https://www.paddle.com/legal/privacy" target="_blank" rel="noopener noreferrer">Paddle Privacy Policy</a>.</p>
+  <p>To show an Orbit price, the website can request a price preview from Paddle without sending cookies or a referrer. Paddle sees the IP address, price identifier and quantity. The website can reuse the price in memory for five minutes. The web app uses RevenueCat for offers and checkout. It disables RevenueCat analytics events and automatic collection of campaign tags. Paddle may use its own cookies for payment and portal security. These functions operate independently of optional Analytics. See the <a href="https://www.paddle.com/legal/privacy" target="_blank" rel="noopener noreferrer">Paddle Privacy Policy</a>.</p>
   <p>When you actively open Google or Apple sign-in, the provider's domain may read or set its own cookies or
     similar technologies to authenticate you, prevent fraud, remember provider-level settings, and secure the
     session. PlanIt cannot list or control every cookie already present in your Google or Apple account
@@ -334,8 +342,8 @@ export const legalMetadata = {
   <h2>8. Native Android and iOS apps</h2>
   <p>Native PlanIt apps do not use browser cookies in the same way as the web app. They use app storage, secure
     authentication state, Firebase app-instance or installation identifiers, local notification data, cached
-    attachments, and—where applicable—mobile advertising identifiers or provider SDK storage. Both apps use
-    Firebase Analytics. Both apps may request non-personalized AdMob banners outside Expo Go. Before an
+    attachments, and—where applicable—mobile advertising identifiers or provider SDK storage. In builds with <strong>Settings → About PlanIt → App analytics</strong>, analytics is off until you turn it on. PlanIt stores your permission on this device under <code>planit_mobile_analytics_v1</code>. Firebase also remembers its collection setting. Turning the switch off removes the permission and stops future analytics collection. Older builds without this switch may collect analytics automatically.</p>
+  <p>Both apps may request non-personalized AdMob banners outside Expo Go. Before an
     ad request, Google's User Messaging Platform refreshes applicable privacy requirements and presents a
     Google-rendered message when required; the app does not request a banner unless the platform permits it.
     The <a href="./privacy">Privacy Policy</a> describes that processing and the available native advertising
@@ -356,10 +364,7 @@ export const legalMetadata = {
 
 <section id="contact">
   <h2>10. Contact and privacy rights</h2>
-  <p><strong>Controller:</strong> Artomk, independent developer of PlanIt, Ukraine<br />
-    <strong>Email:</strong>
-    <a href="mailto:planit.app.support@gmail.com?subject=PlanIt%20Cookie%20Policy%20Question">planit.app.support@gmail.com</a><br />
-    <strong>Suggested subject:</strong> “PlanIt Cookie Policy Question”</p>
+  <p><strong>Controller</strong> — Artem Yaroslavovych Koval, a sole proprietor registered in Ukraine, trading as Artomk. Contact <a href="mailto:planit.app.support@gmail.com">planit.app.support@gmail.com</a>. See <a href="./terms#contact">registration details</a>.</p>
   <p>You may ask about the technologies used, withdraw consent, object where applicable, or exercise the rights
     described in the <a href="./privacy#rights">Privacy Policy</a>. You may also complain to the competent
     data-protection authority. Contacting us is not a prerequisite to using the Cookie settings control or

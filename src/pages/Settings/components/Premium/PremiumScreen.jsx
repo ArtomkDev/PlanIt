@@ -2,13 +2,14 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AppState, Linking, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useAnimatedRef } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowRight, ArrowUp, CheckSquare, CreditCard, FileText, ListChecks, Prohibit, Receipt, Shapes, ShieldCheck, SquaresFour, Wallet } from 'phosphor-react-native';
+import { ArrowRight, ArrowUp, CheckSquare, CreditCard, FileText, IdentificationCard, ListChecks, Prohibit, Receipt, Shapes, ShieldCheck, SquaresFour, Wallet } from 'phosphor-react-native';
 import AppButton from '../../../../components/ui/AppButton';
 import MorphingLoader from '../../../../components/ui/MorphingLoader';
 import SettingsGroup from '../../../../components/ui/SettingsKit/SettingsGroup';
 import SettingsRow from '../../../../components/ui/SettingsKit/SettingsRow';
 import { getSettingsHeaderHeight } from '../../../../config/layoutMetrics';
 import { CONTROL_HEIGHT, RADIUS, SPACE, TYPE } from '../../../../config/uiTokens';
+import { useAppDialog } from '../../../../context/AppDialogContext';
 import { useScheduleData } from '../../../../context/ScheduleProvider';
 import useAppTheme from '../../../../hooks/useAppTheme';
 import useGuestSignIn from '../../../../hooks/useGuestSignIn';
@@ -17,6 +18,7 @@ import { useSettingsPresentation } from '../../../../layouts/SettingsPresentatio
 import SettingsScreenLayout from '../../../../layouts/SettingsScreenLayout';
 import { manageWebSubscription, platformStore, premiumSandboxEnabled, requestPremiumAccess, subscriptionManagementUrl, takeRefundReturn } from '../../../../services/accountAccessService';
 import * as store from '../../../../services/premiumStore';
+import { getLegalDocumentBrowserUrl } from '../../../../utils/legalDocumentLinks';
 import { getLocale, t } from '../../../../utils/i18n';
 import { useAccountAccess } from '../../AccountAccessContext';
 import OrbitRefundSheet from './OrbitRefundSheet';
@@ -25,6 +27,11 @@ import { OrbitBenefits, OrbitHero, OrbitLogo, orbitColors } from './OrbitShowcas
 import { PlanComparison, PremiumDemo, PremiumDetails, PremiumUsage } from './PremiumDetails';
 
 const WIDE_LAYOUT = 660;
+const legalLabels = {
+  terms: 'settings.about_screen.terms_of_use',
+  privacy: 'settings.about_screen.privacy_policy',
+  provider: 'settings.about_screen.provider_details',
+};
 
 function TestSubscription({ account, monthly, button, colors, lang, restored, busy, reduceMotion }) {
   const [expanded, setExpanded] = useState(false);
@@ -342,8 +349,7 @@ function Membership({ uid, colors, lang, onPrice, width, headerHeight, legal, sc
       {paid && !subscriptionProvidesAccess && <Text style={hint}>
         {copy(subscriptionStatus, { date: date(account.subscriptionUntil) })}
       </Text>}
-      {web && realStore && !account?.billingAvailable && (!uid || trial || showOffer) &&
-        <Text style={hint}>{copy('web_only')}</Text>}
+      {(!uid || trial) && <Text style={hint}>{copy('trial_account')}</Text>}
       {!uid && <AppButton fullWidth size="lg" icon={ArrowRight} iconPosition="end" label={copy('sign_in')} themeColors={palette}
         onPress={() => signIn()} />}
       {loading && <View style={styles.loading}><MorphingLoader size={26} color={palette.textColor2} /></View>}
@@ -368,20 +374,20 @@ function Membership({ uid, colors, lang, onPrice, width, headerHeight, legal, sc
         {upgrade && <Text style={hint}>{copy('web_upgrade')}</Text>}
         {button('buy', offer ? copy('buy', { price: offer.price }) : copy('web_price_loading'), trial ? 'tinted' : 'primary')}
         <Text style={hint}>{copy(web ? 'web_renewal' : Platform.OS === 'ios' ? 'apple_renewal' : 'google_renewal')}</Text>
-        {(web || Platform.OS === 'ios') && <View style={[styles.legalLinks, !wide && styles.centerLinks]}>
-          {['terms', 'privacy'].map(type => <Pressable key={type} accessibilityRole="link" onPress={() => legal(type)}
+        <View style={[styles.legalLinks, !wide && styles.centerLinks]}>
+          {Object.entries(legalLabels).map(([type, label]) => <Pressable key={type} accessibilityRole="link" onPress={() => legal(type)}
             style={styles.legalLink}>
             <Text style={[TYPE.caption, styles.underline, { color: palette.accentTextColor }]}>
-              {t(type === 'terms' ? 'settings.about_screen.terms_of_use' : 'settings.about_screen.privacy_policy', lang)}
+              {t(label, lang)}
             </Text>
           </Pressable>)}
-        </View>}
+        </View>
       </>}
       {!web && loadingPrice && <MorphingLoader size={26} color={palette.textColor2} />}
       {testApple && <AppleTestPurchase key={uid} uid={uid} copy={copy} hint={hint} lang={lang} palette={palette} />}
       {account && !sandbox && canStart && !trial && !showOffer && !testApple && <Text style={hint}>
         {copy(Platform.OS === 'android' && productId === null && canRestore ? 'google_sales_paused'
-          : !web && account.webBillingAvailable && !account.billingAvailable ? 'mobile_signup_unavailable' : 'unavailable')}
+          : !web && account.webBillingAvailable && !account.billingAvailable ? 'mobile_purchase_unavailable' : 'unavailable')}
       </Text>}
       {realStore && billing && (managedHere
         ? button('manage', copy(manageLabel), 'tinted')
@@ -446,7 +452,13 @@ export default function PremiumScreen({ navigation }) {
   const { colors } = useAppTheme();
   const { isPremium } = useAccountAccess();
   const copy = key => t(`premium.${key}`, lang);
-  const legal = documentType => navigation.navigate('LegalDocument', { documentType });
+  const dialog = useAppDialog();
+  const legal = documentType => {
+    if (documentType !== 'provider') return navigation.navigate('LegalDocument', { documentType });
+    return Linking.openURL(getLegalDocumentBrowserUrl(documentType, lang)).catch(() => {
+      dialog.alert({ title: t('common.error', lang), message: t('settings.about_screen.link_open_failed', lang) });
+    });
+  };
   const comparison = <PlanComparison lang={lang} colors={colors} price={price} limits={limits} />;
   const coverHeader = headerHeight ? { title: <OrbitLogo lang={lang} />, backgroundColor: '#211D3C' } : undefined;
   return <SettingsScreenLayout title={copy('subscription')} scrollRef={scrollRef} wideContent
@@ -488,11 +500,13 @@ export default function PremiumScreen({ navigation }) {
       {(!user?.uid || price) && <AppButton label={copy('back_to_offer')}
         icon={ArrowUp} iconPosition="end" fullWidth size="lg" themeColors={colors} color="#3F50D9"
         style={styles.backToOffer} onPress={() => scrollRef.current?.scrollTo({ y: 0, animated: !reduceMotion })} />}
-      {(Platform.OS === 'android' || !price) && <SettingsGroup themeColors={colors}>
-        <SettingsRow themeColors={colors} label={t('settings.about_screen.terms_of_use', lang)}
+      {!price && <SettingsGroup themeColors={colors}>
+        <SettingsRow themeColors={colors} label={t(legalLabels.terms, lang)}
           icon={FileText} onPress={() => legal('terms')} />
-        <SettingsRow themeColors={colors} label={t('settings.about_screen.privacy_policy', lang)}
+        <SettingsRow themeColors={colors} label={t(legalLabels.privacy, lang)}
           icon={ShieldCheck} onPress={() => legal('privacy')} />
+        <SettingsRow themeColors={colors} label={t(legalLabels.provider, lang)}
+          icon={IdentificationCard} accessibilityRole="link" onPress={() => legal('provider')} />
       </SettingsGroup>}
       <View style={styles.footerArt} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
         <SleepingPlum />

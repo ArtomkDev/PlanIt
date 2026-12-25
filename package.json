@@ -1,6 +1,6 @@
 {
   "name": "planit",
-  "version": "0.3.8",
+  "version": "0.3.9",
   "main": "index.js",
   "expo": {
     "autolinking": {
@@ -37,6 +37,7 @@
     "test": "node --test tests/*.test.cjs",
     "test:sessions": "node --test tests/sessionLifecycle.test.cjs tests/restoreCredentialService.test.cjs",
     "test:notifications": "node --test tests/deviceNotificationData.test.cjs",
+    "check:firestore-ttl": "npx --prefer-offline --yes --package=firebase-tools@15.34.1 -- node scripts/check-firestore-ttl.cjs",
     "test:rules": "npm run live:sync && npx --yes --package=firebase-tools@15.34.1 -- node scripts/test-firebase-rules.cjs",
     "test:release": "npm run config:check && npm run legal:check && npm run locales:check && npm test && npm --prefix functions run check && npm --prefix functions test && expo install --check",
     "release:check": "npm run test:release && npm run test:rules && npm audit --omit=dev && npm --prefix functions audit --omit=dev",

@@ -91,7 +91,7 @@ async function checkDeployedBilling(functions, key) {
     if (id === 'getAccountPublicId' || id === 'premiumAccess') {
       assert.ok(access.webPriceId, 'Enable Orbit web sales for ' + id + ' after Paddle approval.');
       assert.ok(env.PLANIT_PREMIUM_TRIAL_ENABLED === 'true', 'Enable Orbit trials for ' + id + '.');
-      assert.ok(env.PLANIT_TRIAL_WEB_ONLY === 'true', 'Keep Orbit trial activation web-only for ' + id + '.');
+      assert.notEqual(env.PLANIT_TRIAL_WEB_ONLY, 'true', 'Remove the legacy web-only trial restriction on ' + id + '.');
     }
     const secrets = service.secretEnvironmentVariables || [];
     const cancellation = id === 'finishRefundedOrbit';

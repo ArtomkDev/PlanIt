@@ -188,6 +188,7 @@ async function mountScreen(t, options = {}) {
     '../../hooks/useReducedMotionPreference': () => true,
     '../../utils/haptics': { triggerHaptic() {} },
     '../../components/ui/BlymLoader': 'Loader',
+    '../../components/ui/KeyboardAvoidingView': 'Keyboard',
     '../../components/schedule/SharedSchedulePreview': 'Preview',
     '../../components/schedule/ShareAuthor': 'ShareAuthor',
     '../../services/shareService': {

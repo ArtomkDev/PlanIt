@@ -156,13 +156,14 @@ async function mountDay(t, options = {}) {
   const transition = name => ({ duration: duration => ({ name, duration, easing() { return this; } }) });
   const schedule = { start_time: '08:30', duration: 80, breaks: [10, 20], subjects: [], ...options.schedule };
   const Day = load('src/pages/Schedule/components/DaySchedule.jsx', {
-    'react-native': { View: 'View', Text: 'Text', TouchableOpacity: 'TouchableOpacity', ScrollView: 'ScrollView', StyleSheet: { create: x => x }, useWindowDimensions: () => ({ height: 800 }),
+    'react-native': { View: 'View', Text: 'Text', TouchableOpacity: 'TouchableOpacity', ScrollView: 'ScrollView', StyleSheet: { create: x => x },
       Platform: { OS: 'ios' }, Animated: { ...require('react-native-web').Animated, ScrollView: 'ScrollView' } },
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) },
     'react-native-reanimated': { __esModule: true, default: { View: 'TimelineRow' }, Easing: { out: x => x, cubic: x => x }, LinearTransition: transition('layout'), FadeIn: transition('enter'), FadeOut: transition('exit') },
     '../../../context/ScheduleProvider': { useScheduleData: () => ({ schedule, global: { theme: ['dark', 'blue'] }, lang: 'uk' }), useScheduleLayout: () => ({ tabBarHeight: 60 }) },
     '../../../hooks/useNowTick': { useNowTick: () => now },
     '../../../hooks/useReducedMotionPreference': { __esModule: true, default: () => reduceMotion },
+    '../../../hooks/useWindowClass': { __esModule: true, default: () => ({ width: 390, height: 800 }) },
     '../../../utils/devicePerformance': { isLowEndDevice: false },
     '../../../config/layoutMetrics': { ...layoutMetrics, APP_HEADER_CONTENT_GAP: 8, getScheduleHeaderHeight: () => 100 },
     '../../../utils/haptics': { triggerHaptic() {} },

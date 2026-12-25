@@ -3,11 +3,12 @@ import { View, Text, StyleSheet, Platform } from "react-native";
 import Animated, { FadeIn, LinearTransition, Easing } from "react-native-reanimated";
 import { TYPE } from "../../../config/uiTokens";
 import useReducedMotionPreference from "../../../hooks/useReducedMotionPreference";
+import { keepStillOnResize } from "../../../utils/layoutTransition";
 import SettingsRow from "./SettingsRow";
 
 const isAndroid = Platform.OS === "android";
 const isWeb = Platform.OS === "web";
-const customLayoutTransition = isWeb ? undefined : LinearTransition.duration(200).easing(Easing.out(Easing.quad));
+const customLayoutTransition = isWeb ? undefined : keepStillOnResize(LinearTransition.duration(200).easing(Easing.out(Easing.quad)));
 
 export default function SettingsGroup({ 
   title, 

@@ -68,6 +68,7 @@ test('release manifest blocks permissions PlanIt does not use', () => {
   );
   assert.match(speechManifest, /<uses-feature\s+android:name="android\.hardware\.microphone"\s+android:required="false"/,
     'Google Play must allow installation without a microphone');
+  assert.match(speechManifest, /android\.speech\.RecognitionService/);
   assert.match(blocked, /"android\.permission\.SYSTEM_ALERT_WINDOW"/);
 
   const attachmentService = fs.readFileSync(
@@ -77,6 +78,15 @@ test('release manifest blocks permissions PlanIt does not use', () => {
   const mediaTypes = [...attachmentService.matchAll(/mediaTypes:\s*(\[[^\]]*\])/g)].map(match => match[1]);
   assert.ok(mediaTypes.length > 0);
   for (const types of mediaTypes) assert.equal(types, '["images"]');
+});
+
+test('Android dictation requests live text without requiring an installed offline language pack', () => {
+  const speech = fs.readFileSync(path.resolve(__dirname,
+    '../modules/planit-speech/android/src/main/java/com/planit/speech/PlanItSpeechModule.kt'), 'utf8');
+  assert.match(speech, /SpeechRecognizer\.createSpeechRecognizer\(context\)/);
+  assert.match(speech, /putExtra\(RecognizerIntent\.EXTRA_PARTIAL_RESULTS, true\)/);
+  assert.match(speech, /putExtra\(RecognizerIntent\.EXTRA_MAX_RESULTS, 3\)/);
+  assert.doesNotMatch(speech, /EXTRA_PREFER_OFFLINE, true|startActivity\(/);
 });
 
 test('production hardening fails loudly for an unsupported Gradle template', () => {

@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import {
   View, Text, TouchableOpacity, StyleSheet, ScrollView,
-  Animated, Easing, KeyboardAvoidingView, Platform,
+  Animated, Easing, Platform,
   PanResponder, BackHandler, Keyboard, AccessibilityInfo
 } from 'react-native';
 import GradientBackground from '../../components/ui/GradientBackground';
@@ -14,6 +14,7 @@ import {
 import { useScheduleActions, useScheduleData } from '../../context/ScheduleProvider';
 import { useAppDialog } from '../../context/AppDialogContext';
 import useGuestSignIn from '../../hooks/useGuestSignIn';
+import useKeyboardInset from '../../hooks/useKeyboardInset';
 import { t } from '../../utils/i18n';
 import { DEFAULT_SCHEDULE_NAME_KEY, getScheduleDisplayName } from '../../utils/scheduleDisplay';
 import useAppTheme from '../../hooks/useAppTheme';
@@ -24,6 +25,7 @@ import AppBlur from '../../components/ui/AppBlur';
 import EdgeGradientScrim, { HEADER_FADE_EXTENT } from '../../components/ui/EdgeGradientScrim';
 import ScrollEdgeBackground from '../../components/ui/ScrollEdgeBackground';
 import AppButton from '../../components/ui/AppButton';
+import { revealFocusedField } from '../../components/ui/AppTextInput';
 import PaginationDots, { paginationWidth } from '../../components/ui/PaginationDots';
 import SectionLabel from '../../components/ui/SectionLabel';
 import TabSwitcher from '../../components/ui/TabSwitcher';
@@ -115,6 +117,8 @@ export default function OnboardingWizard({ onImportSchedule, onRecognizeSchedule
 
   const scrollY = useRef(new Animated.Value(0)).current;
   const scrollViewRef = useRef(null);
+  const scrollMetrics = useRef({ offset: 0, height: 0 }).current;
+  const keyboard = useKeyboardInset();
   const position = useRef(new Animated.Value(0)).current;
   const currentPosRef = useRef(0);
   const swipeStartPos = useRef(0);
@@ -151,6 +155,7 @@ export default function OnboardingWizard({ onImportSchedule, onRecognizeSchedule
 
   // The first step offers its own choices, so the Back/Next bar comes in from the second.
   const showNavButtons = step > 0;
+  const navBottomPadding = getSafeBottomPadding(keyboard.visible ? 0 : insets.bottom, 16, 10);
   const [navHeight, setNavHeight] = useState(0);
   const nextLabelKey = step === 1 ? 'onboarding.create_schedule' : step === TOTAL_STEPS - 1 ? 'common.done' : 'onboarding.next';
   const navAnim = useRef(new Animated.Value(0)).current;
@@ -532,11 +537,13 @@ export default function OnboardingWizard({ onImportSchedule, onRecognizeSchedule
   const stepLabels = ['onboarding.welcome_badge', ...STEP_TITLE_KEYS.slice(1)];
 
   return (
-    <KeyboardAvoidingView
-      style={[styles.container, { backgroundColor: themeColors.backgroundColor, paddingLeft: insets.left, paddingRight: insets.right }]}
-      onLayout={onLayout}
-      behavior="padding"
-      enabled={Platform.OS === 'ios'}
+    <View
+      ref={keyboard.ref}
+      style={[styles.container, { backgroundColor: themeColors.backgroundColor, paddingLeft: insets.left, paddingRight: insets.right, paddingBottom: keyboard.inset }]}
+      onLayout={(event) => {
+        keyboard.onLayout?.();
+        onLayout?.(event);
+      }}
       {...panResponder.panHandlers}
     >
       <Animated.View style={[styles.columns, { opacity: exitOpacity, transform: [{ scale: exitScale }, { translateY: exitTranslateY }] }]}>
@@ -544,13 +551,23 @@ export default function OnboardingWizard({ onImportSchedule, onRecognizeSchedule
         
         <Animated.ScrollView
           ref={scrollViewRef}
+          // The buttons stay above the keyboard, so the fields need the room they take.
+          style={keyboard.visible && showNavButtons && { marginBottom: navHeight + 16 + navBottomPadding }}
           contentContainerStyle={[styles.scrollContent, { paddingBottom: showNavButtons ? Math.max(navHeight + 16 + getSafeBottomPadding(insets.bottom, 16, 10) + 12, 118 + insets.bottom) : getSafeBottomPadding(insets.bottom, 24, 16) }]}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode={Platform.OS === 'web' ? 'none' : 'on-drag'}
           scrollEventThrottle={Platform.OS === 'android' ? 32 : 16}
           removeClippedSubviews={Platform.OS === 'android'}
-          onScroll={Animated.event([{ nativeEvent: { contentOffset: { y: scrollY } } }], { useNativeDriver: false })}
+          onScroll={Animated.event([{ nativeEvent: { contentOffset: { y: scrollY } } }], {
+            useNativeDriver: false,
+            listener: (event) => { scrollMetrics.offset = event.nativeEvent.contentOffset.y; },
+          })}
+          onLayout={Platform.OS === 'ios' ? (event) => {
+            const { height } = event.nativeEvent.layout;
+            if (height < scrollMetrics.height) revealFocusedField(scrollViewRef.current, scrollMetrics.offset, height);
+            scrollMetrics.height = height;
+          } : undefined}
         >
           <Animated.View style={{ height: contentTopSpacerHeight }} />
           {wide && (
@@ -676,7 +693,7 @@ export default function OnboardingWizard({ onImportSchedule, onRecognizeSchedule
             SOFT_EDGES && styles.softBottomNav,
             { 
               borderTopColor: themeColors.borderColor,
-              paddingBottom: getSafeBottomPadding(insets.bottom, 16, 10),
+              paddingBottom: navBottomPadding,
               opacity: navOpacity,
               transform: [{ translateY: navTranslateY }]
             }
@@ -745,7 +762,7 @@ export default function OnboardingWizard({ onImportSchedule, onRecognizeSchedule
       )}
       </Animated.View>
 
-    </KeyboardAvoidingView>
+    </View>
   );
 }
 

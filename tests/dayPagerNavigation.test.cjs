@@ -186,6 +186,7 @@ const mountPager = async (initialDay = 7, reducedMotion = false, initialLayout =
     'react-native': { Platform: { OS: platform }, View: 'View', StyleSheet: { create: (x) => x, absoluteFill: {} } },
     'react-native-gesture-handler': { Gesture: runtime.Gesture, GestureDetector: 'GestureDetector', State: gestureStates },
     'react-native-reanimated': runtime.reanimated,
+    '../../../components/DeferredWindow': { __esModule: true, default: ({ children }) => children },
     '../../../hooks/useReducedMotionPreference': { __esModule: true, default: () => reducedMotion },
     '../../../utils/devicePerformance': { isLowEndDevice: lowEndDevice },
     '../dayNavigation': model,
@@ -331,7 +332,7 @@ test('week strip follows live days and animates week gestures and distant jumps'
   let renderer;
   await act(async () => { renderer = create(React.createElement(WeekStrip, { currentDate: day(7), dayProgress: progress, onSelectDate: (date) => selected.push(date) })); });
   const rows = () => renderer.root.findAllByType('AnimatedView').filter((node) => node.props['aria-hidden'] !== undefined);
-  const x = (row) => row.props.style.find((style) => style?.readStyle).readStyle().transform[0].translateX;
+  const x = (row) => parseFloat(row.props.style.find((style) => style?.readStyle).readStyle().transform[0].translateX);
   try {
     await act(async () => renderer.root.findAllByType('View').find((node) => node.props.onLayout).props.onLayout({ nativeEvent: { layout: { width: 350 } } }));
     await runtime.flush();
@@ -353,15 +354,15 @@ test('week strip follows live days and animates week gestures and distant jumps'
     await runtime.flush();
     assert.equal(selected.length, beforeCancel);
     assert.equal(x(rows()[1]), 0);
-    const accents = () => renderer.root.findAllByType('AnimatedView').filter((node) => node.props['aria-hidden'] === undefined && Array.isArray(node.props.style) && node.props.style[2]?.readStyle?.().width !== undefined);
+    const accents = () => rows().map((row) => row.findAllByType('AnimatedView').find((node) => node !== row));
     progress.value += 0.5;
     runtime.ui();
-    assert.equal(accents()[1].props.style[2].readStyle().transform[0].translateX, 26);
+    assert.equal(accents()[1].props.style.at(-1).readStyle().transform[0].translateX, '50%');
     assert.equal(selected.length, 0);
     progress.value = model.getCalendarDayNumber(day(14));
     runtime.ui();
     runtime.animate(0.5);
-    assert.ok(x(rows()[1]) < 0 && x(rows()[1]) > -350);
+    assert.ok(x(rows()[1]) < 0 && x(rows()[1]) > -100);
     runtime.animate();
     await runtime.flush();
     assert.equal(x(rows()[1]), 0);
@@ -402,8 +403,8 @@ test('week accents shrink and grow at gesture progress, including hold, reversal
   await act(async () => { renderer = create(React.createElement(App)); });
   const scales = () => renderer.root.findAllByType('AnimatedView')
     .filter((node) => node.props['aria-hidden'] === undefined)
-    .map((node) => node.props.style?.[2]?.readStyle?.())
-    .filter((style) => style?.width !== undefined)
+    .map((node) => node.props.style?.at?.(-1)?.readStyle?.())
+    .filter((style) => style?.transform?.length === 2)
     .map((style) => style.transform[1].scale).filter((scale) => scale > 0).sort();
   try {
     await act(async () => renderer.root.findAllByType('View').find((node) => node.props.onLayout)
@@ -533,7 +534,7 @@ test('week input survives delayed commits and can reverse an unfinished transiti
   } finally { await act(async () => renderer.unmount()); }
 });
 
-test('week strip resizes its days and accent together and settles a running slide without motion', async () => {
+test('week strip resizes with its layout, before any measured width, and settles a running slide without motion', async () => {
   const runtime = createRuntime();
   const WeekStrip = compileWeekStrip(runtime);
   const progress = { mockShared: true, value: model.getCalendarDayNumber(day(9)) };
@@ -545,25 +546,23 @@ test('week strip resizes its days and accent together and settles a running slid
   const accentStyle = (row) => row.findAll((node) => node.type === 'AnimatedView' && node.props['aria-hidden'] === undefined)[0].props.style.at(-1).readStyle();
   const layout = (width) => act(async () => renderer.root.findAllByType('View').find((node) => node.props.onLayout)
     .props.onLayout({ nativeEvent: { layout: { width } } }));
-  const assertAligned = (width) => {
-    assert.equal(rowStyle(rows()[1]).width, width);
-    assert.equal(accentStyle(rows()[1]).width, width / 7 - 2);
+  // Every size and offset is a share of the strip, so a turn of the device needs no answer from JavaScript.
+  const assertResting = () => {
+    assert.deepEqual(rows().map((row) => rowStyle(row).transform[0].translateX), ['-100%', '0%', '100%']);
+    assert.equal(accentStyle(rows()[1]).transform[0].translateX, '200%');
+    for (const row of rows()) assert.ok(!('width' in rowStyle(row)) && !('width' in accentStyle(row)));
   };
   try {
-    assert.equal(rowStyle(rows()[1]).width, '100%', 'the current week fills the strip before it is measured');
+    assertResting();
     assert.deepEqual(rows().map((row) => rowStyle(row).opacity), [0, 1, 0]);
     await layout(350);
     await runtime.flush();
-    assertAligned(350);
-    const restingColumn = (accentStyle(rows()[1]).transform[0].translateX - 1) / 50;
-    assert.ok(Number.isInteger(restingColumn));
+    assertResting();
     assert.deepEqual(rows().map((row) => rowStyle(row).opacity), [0, 1, 0], 'resting buffer weeks stay hidden');
     await layout(700);
-    assert.equal(accentStyle(rows()[1]).transform[0].translateX, restingColumn * 50 + 1, 'days and accent wait for the same width');
-    assert.equal(rowStyle(rows()[1]).width, 350);
+    assertResting();
     await runtime.flush();
-    assertAligned(700);
-    assert.equal(accentStyle(rows()[1]).transform[0].translateX, restingColumn * 100 + 1);
+    assertResting();
     progress.value = model.getCalendarDayNumber(day(16));
     await act(async () => renderer.update(element(day(16))));
     await runtime.flush();
@@ -572,10 +571,8 @@ test('week strip resizes its days and accent together and settles a running slid
     assert.equal(runtime.pendingAnimations(), 1);
     await layout(1050);
     await runtime.flush();
-    assert.equal(rowStyle(rows()[1]).transform[0].translateX, 0, 'a resize settles the slide before any animation frame');
     assert.deepEqual(rows().map((row) => rowStyle(row).opacity), [0, 1, 0]);
-    assertAligned(1050);
-    assert.equal(accentStyle(rows()[1]).transform[0].translateX, restingColumn * 150 + 1);
+    assertResting();
   } finally { await act(async () => renderer.unmount()); }
 });
 

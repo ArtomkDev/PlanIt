@@ -20,6 +20,7 @@ import useAppTheme from '../../hooks/useAppTheme';
 import useScrollEdgeBlur from '../../hooks/useScrollEdgeBlur';
 import AppButton from '../../components/ui/AppButton';
 import BlymLoader from '../../components/ui/BlymLoader';
+import KeyboardAvoidingView from '../../components/ui/KeyboardAvoidingView';
 import { sanitizeImportedSchedule } from '../../utils/scheduleValidation';
 import { getLocale, t } from '../../utils/i18n';
 import { getLegalDocumentBrowserUrl } from '../../utils/legalDocumentLinks';
@@ -313,7 +314,8 @@ export default function SharedScheduleScreen({ route, navigation, fallbackRoute,
   );
 
   // On iOS the page scrolls beneath the header and the save button, fading out under them instead of stopping at a line.
-  return <View style={[styles.screen, { backgroundColor: colors.backgroundColor, paddingTop: SOFT_EDGES ? 0 : insets.top }]}>
+  return <KeyboardAvoidingView enabled={!SOFT_EDGES}
+    style={[styles.screen, { backgroundColor: colors.backgroundColor, paddingTop: SOFT_EDGES ? 0 : insets.top }]}>
     <StatusBar style={isDark ? 'light' : 'dark'} />
     {!SOFT_EDGES && <View style={[styles.topBar, { borderColor: colors.borderColor }]}>{header}</View>}
     <Scroll {...edges?.scrollProps} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={[
@@ -412,7 +414,7 @@ export default function SharedScheduleScreen({ route, navigation, fallbackRoute,
     <SharedScheduleAccessSheet following={following} restrictedCopy={shared?.requireSignIn && !shared.live} visible={accessVisible && !user && !guest} onClose={closeAccess} onContinue={continueAccess}
       needsAcceptance={needsAcceptance} busy={!!saving} errorText={saveError ? t(saveError, lang) : null}
       colors={colors} lang={lang} onOpenDocument={openLegalDocument} />
-  </View>;
+  </KeyboardAvoidingView>;
 }
 
 const styles = StyleSheet.create({

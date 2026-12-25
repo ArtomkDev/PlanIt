@@ -30,6 +30,18 @@ const nativeDependencyBuilds = new RegExp(
 );
 
 const config = getDefaultConfig(projectRoot);
+
+// Release bundles strip developer logging. Minification only runs for production
+// (Hermes bytecode on native, minified JS on web), so dev logs stay intact while
+// debugging. warn/error survive so Crashlytics and web consoles still see faults.
+config.transformer.minifierConfig = {
+  ...config.transformer.minifierConfig,
+  compress: {
+    ...config.transformer.minifierConfig?.compress,
+    pure_funcs: ['console.log', 'console.info', 'console.debug', 'console.trace'],
+  },
+};
+
 const purchasesEntry = path.join('node_modules', 'react-native-purchases', 'dist', 'purchases.js');
 config.resolver.blockList = [config.resolver.blockList, ...localOnlyBlockList, nativeDependencyBuilds].flat();
 config.resolver.resolveRequest = (context, moduleName, platform) => {

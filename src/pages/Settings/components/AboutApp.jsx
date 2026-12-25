@@ -1,7 +1,7 @@
-import React from 'react';
+import React, { useSyncExternalStore } from 'react';
 import { View, Text, StyleSheet, Linking, Share, Platform } from 'react-native';
 import { 
-  Certificate, Cookie, EnvelopeSimple, FileText, Globe, Heart, ShareNetwork,
+  Certificate, ChartBar, Cookie, EnvelopeSimple, FileText, Globe, Heart, IdentificationCard, ShareNetwork,
   ShieldCheck, Star, Trash,
 } from 'phosphor-react-native';
 import * as Device from 'expo-device';
@@ -17,14 +17,53 @@ import { createSupportEmailLink } from '../../../config/support';
 import { DONATION_OPTIONS } from '../../../config/donation';
 import { APP_STORE_REVIEW_URL, GOOGLE_PLAY_URL } from '../../../config/storeLinks.cjs';
 import { t } from '../../../utils/i18n';
+import { getLegalDocumentBrowserUrl } from '../../../utils/legalDocumentLinks';
+import { mobileAnalytics } from '../../../utils/analytics/analytics';
 import { APP_NAME, APP_VERSION_LABEL, PLATFORM_NAME } from '../../../utils/appInfo';
 
 import SettingsGroup from '../../../components/ui/SettingsKit/SettingsGroup';
 import SettingsRow from '../../../components/ui/SettingsKit/SettingsRow';
+import AppSwitch from '../../../components/ui/AppSwitch';
 import PlanItWordmark from '../../../components/ui/PlanItWordmark';
 
 const STORE_REVIEW_URL = Platform.select({ android: GOOGLE_PLAY_URL, ios: APP_STORE_REVIEW_URL });
 const SUPPORT_EMAIL_BODY = `\n\n${[APP_NAME, APP_VERSION_LABEL, PLATFORM_NAME, Device.osVersion].filter(Boolean).join(' ')}`;
+
+function AnalyticsSetting({ lang, themeColors }) {
+  const dialog = useAppDialog();
+  const status = useSyncExternalStore(mobileAnalytics.subscribe, mobileAnalytics.getStatus);
+  const enabled = status === 'on';
+  const failed = status === 'error';
+  const description = t(failed ? 'settings.about_screen.analytics_retry' : 'settings.about_screen.analytics_desc', lang);
+
+  const changeConsent = async () => {
+    try {
+      await mobileAnalytics.setEnabled(status === 'off');
+    } catch {
+      dialog.alert({
+        title: t('common.error', lang),
+        message: t('settings.about_screen.analytics_failed', lang),
+      });
+    }
+  };
+
+  return (
+    <SettingsRow
+      label={t('settings.about_screen.analytics', lang)}
+      desc={description}
+      icon={ChartBar}
+      themeColors={themeColors}
+      onPress={changeConsent}
+      loading={status === 'loading' || status === 'saving'}
+      accessibilityHint={description}
+      accessibilityRole={failed ? 'button' : 'switch'}
+      accessibilityState={failed ? undefined : { checked: enabled }}
+      showCaret={false}
+      rightContentPointerEvents="none"
+      rightContent={!failed && <AppSwitch interactive={false} themeColors={themeColors} value={enabled} onValueChange={changeConsent} />}
+    />
+  );
+}
 
 export default function AboutApp() {
   const { embedded } = useSettingsPresentation();
@@ -159,12 +198,21 @@ export default function AboutApp() {
             onPress={() => openLegalDocument('privacy')}
             themeColors={themeColors} 
           />
+          {mobileAnalytics && <AnalyticsSetting lang={lang} themeColors={themeColors} />}
           <SettingsRow 
             label={t('settings.about_screen.terms_of_use', lang)} 
             icon={FileText} 
             iconWeight="bold"
             onPress={() => openLegalDocument('terms')}
             themeColors={themeColors} 
+          />
+          <SettingsRow
+            label={t('settings.about_screen.provider_details', lang)}
+            icon={IdentificationCard}
+            iconWeight="bold"
+            accessibilityRole="link"
+            onPress={() => openLink(getLegalDocumentBrowserUrl('provider', lang))}
+            themeColors={themeColors}
           />
           <SettingsRow
             label={t('settings.about_screen.cookie_policy', lang)}

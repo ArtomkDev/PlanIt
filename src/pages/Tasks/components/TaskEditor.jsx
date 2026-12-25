@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
-  KeyboardAvoidingView,
   Platform,
   StyleSheet,
   Text,
@@ -36,6 +35,7 @@ import { SHEET_HEADER } from "../../../config/uiTokens";
 import GradientBackground from "../../../components/ui/GradientBackground";
 import CloseButton from "../../../components/ui/CloseButton";
 import IconButton from "../../../components/ui/IconButton";
+import KeyboardAvoidingView from "../../../components/ui/KeyboardAvoidingView";
 import SidePanel from "../../../components/ui/SidePanel";
 import SettingsActionRow from "../../../components/ui/SettingsKit/SettingsActionRow";
 import SettingsGroup from "../../../components/ui/SettingsKit/SettingsGroup";
@@ -1579,112 +1579,106 @@ export default function TaskEditor({
   };
 
   const renderMain = () => (
-    <KeyboardAvoidingView
-      style={{ flex: 1 }}
-      behavior="padding"
-      enabled={Platform.OS === "ios" && presentation === "panel"}
+    <SheetScrollView
+      underHeader
+      contentContainerStyle={styles.scrollContent}
+      keyboardShouldPersistTaps="handled"
+      showsVerticalScrollIndicator={false}
     >
-      <SheetScrollView
-        underHeader
-        contentContainerStyle={styles.scrollContent}
-        keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}
-      >
-        <SettingsGroup themeColors={themeColors} title={t("tasks.editor.task_text", lang)}>
-          <View dataSet={{ planitField: "true" }} style={[styles.textAreaWrap, { backgroundColor: themeColors.backgroundColor2 }]}>
-            <NotePencil size={22} color={themeColors.textColor2} weight="bold" style={styles.textAreaIcon} />
-            <TextInput
-              ref={textRef}
-              value={text}
-              maxLength={10000}
-              accessibilityLabel={t("tasks.editor.task_text", lang)}
-              onChangeText={setText}
-              placeholder={t("tasks.editor.task_text_placeholder", lang)}
-              placeholderTextColor={themeColors.textColor2 + "80"}
-              style={[styles.textArea, { color: themeColors.textColor }]}
-              multiline
-              textAlignVertical="top"
-            />
-          </View>
-        </SettingsGroup>
-
-        <SettingsGroup
-          themeColors={themeColors}
-          title={t("common.class", lang)}
-          contentStyle={styles.lessonLinkGroupContent}
-        >
-          {suggestedLesson && (
-            <SettingsRow
-              label={t("tasks.editor.link_suggested_class", lang)}
-              value={[suggestedLesson.group.label, suggestedLesson.type,
-                formatTaskLessonRefLabel(suggestedLesson.fields.lessonRef, lang, clock)].filter(Boolean).join(" · ")}
-              valuePosition="below"
-              icon={Clock}
-              themeColors={themeColors}
-              onPress={() => {
-                const { subjectId, lessonRef, links } = suggestedLesson.fields;
-                applyLessonDraft(targetSchedule, { subjectId, lessonRef, linkIds: links });
-              }}
-            />
-          )}
-          {renderLessonLinkControl()}
-        </SettingsGroup>
-
-        <TaskDetailsEditor isPremium={isPremium} key={editorSessionKey} task={task} scheduleId={sourceSchedule?.id}
-          lessonRef={activeLessonRef} themeColors={themeColors} lang={lang} details={details} onChange={setDetails} />
-
-        <SettingsGroup themeColors={themeColors} title={t("attachments.title", lang)}>
-          <AttachmentManager
-            attachments={attachments}
-            onChange={handleAttachmentsChange}
-            onRemoveStoredAttachment={handleRemoveStoredAttachment}
-            onUploadStateChange={setAttachmentUploadState}
-            fileLibrary={fileLibrary}
-            onFileLibraryChange={handleFileLibraryChange}
-            userId={user?.uid}
-            disabled={attachmentUploadState.uploading}
-            uploadState={attachmentUploadState}
-            themeColors={themeColors}
-            lang={lang}
-            enableFileDrop={Platform.OS === "web"}
+      <SettingsGroup themeColors={themeColors} title={t("tasks.editor.task_text", lang)}>
+        <View dataSet={{ planitField: "true" }} style={[styles.textAreaWrap, { backgroundColor: themeColors.backgroundColor2 }]}>
+          <NotePencil size={22} color={themeColors.textColor2} weight="bold" style={styles.textAreaIcon} />
+          <TextInput
+            ref={textRef}
+            value={text}
+            maxLength={10000}
+            accessibilityLabel={t("tasks.editor.task_text", lang)}
+            onChangeText={setText}
+            placeholder={t("tasks.editor.task_text_placeholder", lang)}
+            placeholderTextColor={themeColors.textColor2 + "80"}
+            style={[styles.textArea, { color: themeColors.textColor }]}
+            multiline
+            textAlignVertical="top"
           />
-        </SettingsGroup>
+        </View>
+      </SettingsGroup>
 
-        <SettingsGroup themeColors={themeColors} title={t("common.links", lang)}>
+      <SettingsGroup
+        themeColors={themeColors}
+        title={t("common.class", lang)}
+        contentStyle={styles.lessonLinkGroupContent}
+      >
+        {suggestedLesson && (
           <SettingsRow
-            label={t("tasks.editor.attach_links", lang)}
-            value={renderLinksValue()}
-            onPress={() => setCurrentScreen("linkPicker")}
+            label={t("tasks.editor.link_suggested_class", lang)}
+            value={[suggestedLesson.group.label, suggestedLesson.type,
+              formatTaskLessonRefLabel(suggestedLesson.fields.lessonRef, lang, clock)].filter(Boolean).join(" · ")}
+            valuePosition="below"
+            icon={Clock}
+            themeColors={themeColors}
+            onPress={() => {
+              const { subjectId, lessonRef, links } = suggestedLesson.fields;
+              applyLessonDraft(targetSchedule, { subjectId, lessonRef, linkIds: links });
+            }}
+          />
+        )}
+        {renderLessonLinkControl()}
+      </SettingsGroup>
+
+      <TaskDetailsEditor isPremium={isPremium} key={editorSessionKey} task={task} scheduleId={sourceSchedule?.id}
+        lessonRef={activeLessonRef} themeColors={themeColors} lang={lang} details={details} onChange={setDetails} />
+
+      <SettingsGroup themeColors={themeColors} title={t("attachments.title", lang)}>
+        <AttachmentManager
+          attachments={attachments}
+          onChange={handleAttachmentsChange}
+          onRemoveStoredAttachment={handleRemoveStoredAttachment}
+          onUploadStateChange={setAttachmentUploadState}
+          fileLibrary={fileLibrary}
+          onFileLibraryChange={handleFileLibraryChange}
+          userId={user?.uid}
+          disabled={attachmentUploadState.uploading}
+          uploadState={attachmentUploadState}
+          themeColors={themeColors}
+          lang={lang}
+          enableFileDrop={Platform.OS === "web"}
+        />
+      </SettingsGroup>
+
+      <SettingsGroup themeColors={themeColors} title={t("common.links", lang)}>
+        <SettingsRow
+          label={t("tasks.editor.attach_links", lang)}
+          value={renderLinksValue()}
+          onPress={() => setCurrentScreen("linkPicker")}
+          themeColors={themeColors}
+          icon={LinkIcon}
+        />
+
+        {selectedLinkObjects.map((link) => (
+          <SettingsRow
+            key={link.id}
+            label={link.name || t("common.link", lang)}
+            desc={link.url}
+            onPress={() => {
+              setEditingLinkId(link.id);
+              setCurrentScreen("linkEditor");
+            }}
             themeColors={themeColors}
             icon={LinkIcon}
           />
+        ))}
+      </SettingsGroup>
 
-          {selectedLinkObjects.map((link) => (
-            <SettingsRow
-              key={link.id}
-              label={link.name || t("common.link", lang)}
-              desc={link.url}
-              onPress={() => {
-                setEditingLinkId(link.id);
-                setCurrentScreen("linkEditor");
-              }}
-              themeColors={themeColors}
-              icon={LinkIcon}
-            />
-          ))}
-        </SettingsGroup>
-
-        {!panel && task?.id && (
-          <SettingsActionRow
-            icon={Trash}
-            label={t("tasks.editor.delete_task", lang)}
-            onPress={handleDelete}
-            danger
-            themeColors={themeColors}
-          />
-        )}
-      </SheetScrollView>
-    </KeyboardAvoidingView>
+      {!panel && task?.id && (
+        <SettingsActionRow
+          icon={Trash}
+          label={t("tasks.editor.delete_task", lang)}
+          onPress={handleDelete}
+          danger
+          themeColors={themeColors}
+        />
+      )}
+    </SheetScrollView>
   );
 
   const minimizedTitle = task?.id ? t("tasks.editor.edit_task", lang) : t("tasks.editor.new_task", lang);
@@ -1713,7 +1707,7 @@ export default function TaskEditor({
   };
 
   const content = (
-    <View style={{ flex: 1 }}>
+    <KeyboardAvoidingView style={{ flex: 1 }} enabled={panel}>
       {currentScreen === "main" && renderMain()}
 
       {currentScreen === "lessonPicker" && (
@@ -1775,7 +1769,7 @@ export default function TaskEditor({
           themeColors={themeColors}
         />
       )}
-    </View>
+    </KeyboardAvoidingView>
   );
   const calendar = lessonCalendarVisible ? (
     <CalendarSheet

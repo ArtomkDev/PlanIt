@@ -4,17 +4,17 @@ export const legalMetadata = {
   "navigationTitle": "Стороннє програмне забезпечення",
   "summary": "Повідомлення про стороннє програмне забезпечення коротко",
   "effectiveDateLabel": "Дата набрання чинності та останнього оновлення:",
-  "effectiveDate": "2026-12-16",
-  "effectiveDateDisplay": "16 грудня 2026 року",
-  "version": "1.5",
-  "translationSourceHash": "ab83d5bc7ce9cee35ea635b38f3a6c7ed8820d8e29eb9993b70825f05f1a4e9f"
+  "effectiveDate": "2026-12-25",
+  "effectiveDateDisplay": "25 грудня 2026 року",
+  "version": "1.6",
+  "translationSourceHash": "c3f4a7f8d86374f85e6bc6591cf64cc6ede061f5621133367502a25ed76411cb"
 };
 
 <div className="summary">
   <strong>{legalMetadata.summary}</strong>
   <ul>
     <li>PlanIt містить сторонні програмні компоненти. Авторські та інші права на них залишаються у відповідних авторів, учасників розробки й інших правовласників.</li>
-    <li>Цей перелік охоплює всі 68 прямих залежностей робочої версії, оголошених у кореневому <code>package.json</code> PlanIt, з точними версіями, визначеними <code>package-lock.json</code> на зазначену вище дату.</li>
+    <li>Перелік охоплює всі 70 пакетів із розділу <code>dependencies</code> у кореневому файлі <code>package.json</code> PlanIt. Версії відповідають файлу <code>package-lock.json</code> для PlanIt 0.3.9.</li>
     <li>Кожен компонент регулюється власною ліцензією. Це повідомлення не передає PlanIt право власності на сторонній компонент і не змінює умов відповідної ліцензії.</li>
     <li>Залежності лише для розробки та транзитивні залежності не входять до цього переліку прямих залежностей. Межі й винятки пояснено нижче.</li>
   </ul>
@@ -36,7 +36,7 @@ export const legalMetadata = {
   <p>Це повідомлення визначає прямі JavaScript-залежності робочої версії, які використовуються в мобільному та вебзастосунку PlanIt. Назви пакетів узято з кореневого <code>package.json</code>; версії — із записів прямих пакетів у <code>package-lock.json</code>; ідентифікатори ліцензій перевірено за метаданими відповідних установлених пакетів.</p>
   <p>Описи нижче узагальнюють поточну технічну роль кожного компонента в PlanIt. Вони не означають спонсорства, схвалення, пов’язаності або власності. Дозволи, умови й обмеження використання визначає ліцензія пакета, а не цей опис.</p>
   <p>Пропрієтарне програмне забезпечення PlanIt із закритим вихідним кодом, його брендинг і вміст захищені окремо відповідно до <a href="./terms">Умов користування</a>. За сторонніми компонентами зберігаються всі повідомлення та права, надані або застережені їхніми правовласниками.</p>
-  <p>Бібліотека іконок Phosphor використовується за вказаною ліцензією. Впізнавані назви сторонніх сервісів та іконки у формі брендів залишаються предметом прав відповідних власників і використовуються лише для визначення призначення посилання чи сервісу спілкування, без припущення про пов’язаність або схвалення.</p>
+  <p>Бібліотека іконок Phosphor має власну ліцензію. Назви й логотипи позначають сервіси, магазини й адресатів посилань. Права на торговельні марки належать їхнім власникам. Використання марки не означає схвалення з боку власника.</p>
   <p>Це повідомлення не надає доступу до оригінального вихідного коду PlanIt чи дозволу копіювати, змінювати, повторно поширювати або створювати похідні твори з оригінального програмного забезпечення PlanIt.</p>
 </section>
 
@@ -46,7 +46,7 @@ export const legalMetadata = {
 
   <div className="table-scroll">
     <table>
-      <caption>Прямі залежності робочої версії PlanIt 0.3.0</caption>
+      <caption>Прямі залежності PlanIt 0.3.9</caption>
       <thead>
         <tr>
           <th scope="col">Пакет</th>
@@ -73,7 +73,7 @@ export const legalMetadata = {
         <tr>
           <td><a href="https://www.npmjs.com/package/@expo/ui" target="_blank"
               rel="noopener noreferrer"><code>@expo/ui</code></a></td>
-          <td><code>58.1.2</code></td>
+          <td><code>58.2.1</code></td>
           <td>MIT</td>
           <td>Надає нативні елементи інтерфейсу.</td>
         </tr>
@@ -124,7 +124,7 @@ export const legalMetadata = {
               rel="noopener noreferrer"><code>@react-native-firebase/app-check</code></a></td>
           <td><code>24.1.1</code></td>
           <td>Apache-2.0</td>
-          <td>Перевіряє запити до сервісу розпізнавання.</td>
+          <td>Перевіряє запити на розпізнавання, звернення до помічника й адміністративні дії.</td>
         </tr>
         <tr>
           <td><a href="https://www.npmjs.com/package/@react-native-firebase/crashlytics" target="_blank"
@@ -138,7 +138,7 @@ export const legalMetadata = {
               rel="noopener noreferrer"><code>@react-native-google-signin/google-signin</code></a></td>
           <td><code>16.1.5</code></td>
           <td>MIT</td>
-          <td>Забезпечує автентифікацію Google та приєднання облікових записів у нативних збірках.</td>
+          <td>Забезпечує автентифікацію Google та приєднання акаунтів у нативних збірках.</td>
         </tr>
         <tr>
           <td><a href="https://www.npmjs.com/package/@react-navigation/bottom-tabs" target="_blank"
@@ -178,7 +178,7 @@ export const legalMetadata = {
         <tr>
           <td><a href="https://www.npmjs.com/package/expo" target="_blank"
               rel="noopener noreferrer"><code>expo</code></a></td>
-          <td><code>58.1.3</code></td>
+          <td><code>58.1.5</code></td>
           <td>MIT</td>
           <td>Надає середовище виконання Expo, систему модулів і реєстрацію кореневого компонента.</td>
         </tr>
@@ -194,19 +194,25 @@ export const legalMetadata = {
               rel="noopener noreferrer"><code>expo-apple-authentication</code></a></td>
           <td><code>58.0.3</code></td>
           <td>MIT</td>
-          <td>Підтримує вхід з Apple, приєднання облікового запису, повторну автентифікацію та дозвіл на видалення.</td>
+          <td>Підтримує вхід з Apple, приєднання акаунта, повторну автентифікацію та дозвіл на видалення.</td>
+        </tr>
+        <tr>
+          <td><a href="https://www.npmjs.com/package/expo-application" target="_blank" rel="noopener noreferrer"><code>expo-application</code></a></td>
+          <td><code>58.1.2</code></td>
+          <td>MIT</td>
+          <td>Визначає версію застосунку, номер збірки й час встановлення.</td>
         </tr>
         <tr>
           <td><a href="https://www.npmjs.com/package/expo-background-task" target="_blank"
               rel="noopener noreferrer"><code>expo-background-task</code></a></td>
-          <td><code>58.0.14</code></td>
+          <td><code>58.0.16</code></td>
           <td>MIT</td>
           <td>Планує фонові оновлення.</td>
         </tr>
         <tr>
           <td><a href="https://www.npmjs.com/package/expo-blur" target="_blank"
               rel="noopener noreferrer"><code>expo-blur</code></a></td>
-          <td><code>58.0.6</code></td>
+          <td><code>58.0.7</code></td>
           <td>MIT</td>
           <td>Відображає розмиті поверхні інтерфейсу на підтримуваних платформах.</td>
         </tr>
@@ -236,7 +242,7 @@ export const legalMetadata = {
               rel="noopener noreferrer"><code>expo-crypto</code></a></td>
           <td><code>58.0.9</code></td>
           <td>MIT</td>
-          <td>Генерує криптографічно стійкі ідентифікатори й випадкові значення для локальних функцій та облікового запису.</td>
+          <td>Генерує криптографічно стійкі ідентифікатори й випадкові значення для локальних функцій та акаунта.</td>
         </tr>
         <tr>
           <td><a href="https://www.npmjs.com/package/expo-dev-client" target="_blank"
@@ -250,7 +256,7 @@ export const legalMetadata = {
               rel="noopener noreferrer"><code>expo-device</code></a></td>
           <td><code>58.0.5</code></td>
           <td>MIT</td>
-          <td>Надає характеристики пристрою для реєстрації та записів безпеки облікового запису.</td>
+          <td>Надає характеристики пристрою для реєстрації та записів безпеки акаунта.</td>
         </tr>
         <tr>
           <td><a href="https://www.npmjs.com/package/expo-document-picker" target="_blank"
@@ -318,7 +324,7 @@ export const legalMetadata = {
         <tr>
           <td><a href="https://www.npmjs.com/package/expo-linking" target="_blank"
               rel="noopener noreferrer"><code>expo-linking</code></a></td>
-          <td><code>58.0.17</code></td>
+          <td><code>58.0.18</code></td>
           <td>MIT</td>
           <td>Створює й обробляє глибокі посилання, посилання поширення та переходи з віджета.</td>
         </tr>
@@ -339,7 +345,7 @@ export const legalMetadata = {
         <tr>
           <td><a href="https://www.npmjs.com/package/expo-notifications" target="_blank"
               rel="noopener noreferrer"><code>expo-notifications</code></a></td>
-          <td><code>58.1.11</code></td>
+          <td><code>58.1.12</code></td>
           <td>MIT</td>
           <td>Планує локальні нагадування та обробляє ввімкнені push-сповіщення.</td>
         </tr>
@@ -353,14 +359,14 @@ export const legalMetadata = {
         <tr>
           <td><a href="https://www.npmjs.com/package/expo-sharing" target="_blank"
               rel="noopener noreferrer"><code>expo-sharing</code></a></td>
-          <td><code>58.0.24</code></td>
+          <td><code>58.0.25</code></td>
           <td>MIT</td>
           <td>Відкриває системне меню поширення для вибраних файлів.</td>
         </tr>
         <tr>
           <td><a href="https://www.npmjs.com/package/expo-splash-screen" target="_blank"
               rel="noopener noreferrer"><code>expo-splash-screen</code></a></td>
-          <td><code>58.0.15</code></td>
+          <td><code>58.0.16</code></td>
           <td>MIT</td>
           <td>Керує нативною заставкою під час запуску застосунку.</td>
         </tr>
@@ -381,16 +387,22 @@ export const legalMetadata = {
         <tr>
           <td><a href="https://www.npmjs.com/package/expo-task-manager" target="_blank"
               rel="noopener noreferrer"><code>expo-task-manager</code></a></td>
-          <td><code>58.0.15</code></td>
+          <td><code>58.0.17</code></td>
           <td>MIT</td>
           <td>Реєструє фонові завдання.</td>
         </tr>
         <tr>
           <td><a href="https://www.npmjs.com/package/expo-updates" target="_blank"
               rel="noopener noreferrer"><code>expo-updates</code></a></td>
-          <td><code>58.0.23</code></td>
+          <td><code>58.0.25</code></td>
           <td>MIT</td>
           <td>Отримує й керує оновленнями застосунку та ресурсами, розміщеними в EAS.</td>
+        </tr>
+        <tr>
+          <td><a href="https://www.npmjs.com/package/expo-video-thumbnails" target="_blank" rel="noopener noreferrer"><code>expo-video-thumbnails</code></a></td>
+          <td><code>58.0.3</code></td>
+          <td>MIT</td>
+          <td>Виділяє кадр відео для локального розпізнавання тексту в помічнику.</td>
         </tr>
         <tr>
           <td><a href="https://www.npmjs.com/package/firebase" target="_blank"
@@ -521,7 +533,7 @@ export const legalMetadata = {
         <tr>
           <td><a href="https://www.npmjs.com/package/react-native-worklets" target="_blank"
               rel="noopener noreferrer"><code>react-native-worklets</code></a></td>
-          <td><code>0.13.0</code></td>
+          <td><code>0.13.3</code></td>
           <td>MIT</td>
           <td>Надає середовище worklet та інтеграцію збирання для React Native Reanimated.</td>
         </tr>
@@ -539,7 +551,7 @@ export const legalMetadata = {
 
 <section id="notes">
   <h2>3. Примітки щодо ліцензій</h2>
-  <p>Для 61 пакета указано ліцензію MIT, для шести — Apache-2.0. Ліцензію кожного пакета наведено в таблиці.</p>
+  <p>Із 70 пакетів 63 мають ліцензію MIT, а шість — Apache-2.0. Для JSZip можна вибрати одну з двох ліцензій, зазначених нижче.</p>
   <p>Для розпізнавання розкладу на пристрої PlanIt містить PDFium через @hyzyla/pdfium, Tesseract.js,
     tesseract.js-core, дані української й англійської мов, fflate, saxes та xmlchars.
     У каталозі <code>licenses</code> архіву <code>recognition.zip</code> є повідомлення про пакети
@@ -554,15 +566,13 @@ export const legalMetadata = {
 
 <section id="exclusions">
   <h2>4. Винятки та підтримка актуальності</h2>
-  <p>Цей перелік прямих залежностей свідомо не охоплює <code>@babel/core</code> і <code>cross-env</code>, призначені лише для розробки. Вони оголошені в <code>devDependencies</code>, забезпечують збирання або локальне виконання команд і не є функціями середовища виконання застосунку. Пряму залежність <code>expo-dev-client</code> включено, оскільки на момент перевірки проєкт оголошував її в <code>dependencies</code> попри призначення для розробки.</p>
+  <p>У таблиці наведено залежності з кореневого файлу конфігурації. До неї не входить розділ <code>devDependencies</code>, зокрема засоби збирання та пакети для підготовки модуля розпізнавання, описаного вище. Пакет <code>expo-dev-client</code> включено, бо його вказано в розділі <code>dependencies</code>. Перелік не охоплює окремі набори залежностей сайту та Firebase Functions.</p>
   <p>Транзитивні npm-залежності, згенеровані дерева нативних залежностей на кшталт Gradle чи CocoaPods, бібліотеки операційної системи, розміщені сервіси та програмне забезпечення магазинів не входять до заявленого обсягу документа. Це не означає відсутності ліцензійних зобов’язань чи вимог щодо повідомлень.</p>
   <p>Цей перелік є знімком стану. Його слід повторно генерувати й перевіряти після зміни залежностей PlanIt, оновлення визначених версій, зміни нативної збірки або підготовки дистрибутива, вміст якого відрізняється від перевірених записів залежностей.</p>
 </section>
 
 <section id="contact">
   <h2>5. Контакти</h2>
-  <p><strong>Постачальник сервісу:</strong> Artomk, незалежний розробник PlanIt, Україна<br />
-    <strong>Електронна пошта:</strong> <a href="mailto:planit.app.support@gmail.com?subject=PlanIt%20Third-Party%20Software%20License%20Question">planit.app.support@gmail.com</a><br />
-    <strong>Рекомендована тема:</strong> «PlanIt Third-Party Software License Question».</p>
+  <p><strong>Надавач послуг</strong> — фізична особа — підприємець Коваль Артем Ярославович (Україна), який працює під назвою Artomk. Звернення приймаємо на <a href="mailto:planit.app.support@gmail.com">planit.app.support@gmail.com</a>. Див. <a href="./terms#contact">реєстраційні відомості</a>.</p>
   <p className="small">Це повідомлення надане для зазначення авторства та прозорості. Воно не змінює жодної сторонньої ліцензії й не обмежує жодних прав або обов’язків за застосовним законодавством, від яких не можна відмовитися.</p>
 </section>

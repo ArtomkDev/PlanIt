@@ -9,7 +9,7 @@ const OUTPUT_DIR = process.env.PLANIT_LEGAL_LOADING_OUTPUT_DIR
   ? path.resolve(process.env.PLANIT_LEGAL_LOADING_OUTPUT_DIR)
   : path.resolve(PROJECT_ROOT, "..", "planit-website", "public", "content", "legal");
 
-const DOCUMENTS = ["privacy", "terms", "cookies", "delete", "licenses"];
+const DOCUMENTS = ["privacy", "terms", "cookies", "delete", "licenses", "provider"];
 const VOID_TAGS = new Set(["br"]);
 
 function extractDocumentBody(mdx, sourceFile) {

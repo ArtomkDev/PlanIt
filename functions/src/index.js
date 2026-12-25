@@ -540,8 +540,6 @@ const refundOptions = () => ({
   ...billingOptions(), portalKey: portalKey.value(),
   automaticRefunds: !!refundKey,
 });
-const trialChannelAllowed = request => process.env.PLANIT_TRIAL_WEB_ONLY !== 'true'
-  || request.get('Origin') === website.WEB_APP_URL;
 const operationId = /^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i;
 
 export const liveSchedules = onRequest(
@@ -602,8 +600,7 @@ export const premiumAccess = onRequest(
         return response.json(result);
       }
       if (action === 'trial') {
-        if (process.env.PLANIT_PREMIUM_TRIAL_ENABLED !== 'true' || !trialChannelAllowed(request)
-          || !await startPremiumTrial(db, identity.uid)) {
+        if (process.env.PLANIT_PREMIUM_TRIAL_ENABLED !== 'true' || !await startPremiumTrial(db, identity.uid)) {
           throw new PublicFunctionError(409, 'trial_unavailable');
         }
         return response.json({ active: true });
@@ -712,7 +709,6 @@ export const getAccountPublicId = onRequest(
       if (!identity.email_verified) throw new PublicFunctionError(403, 'verified_email_required');
       const db = getFirestore();
       const [account, owner] = await Promise.all([getOrCreateAccountAccess(db, identity.uid), ownerRef(db).get()]);
-      if (!trialChannelAllowed(request)) delete account.trialAvailable;
       const restrictedUntil = security?.restrictedUntil;
       const administration = isOwnerSignIn(identity) && !(restrictedUntil > Date.now())
         && ownerStage(owner.data(), identity.uid, account.publicId);

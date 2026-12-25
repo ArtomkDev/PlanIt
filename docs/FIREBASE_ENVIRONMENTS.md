@@ -41,7 +41,7 @@ Use a test device or Android user profile without production data.
 
 For this test only, set `PLANIT_PREMIUM_SANDBOX=false`,
 `PLANIT_PLAY_STORE_PRODUCT_IDS=planit_premium:monthly`,
-`PLANIT_BILLING_ENABLED=true`, `PLANIT_TRIAL_WEB_ONLY=true` and
+`PLANIT_BILLING_ENABLED=true`, `PLANIT_PREMIUM_TRIAL_ENABLED=true` and
 `PLANIT_WEB_BILLING_ENABLED=false` in Dev Functions. Leave
 `PLANIT_APP_STORE_PRODUCT_IDS` empty. Deploy `getAccountPublicId`,
 `premiumAccess`, `premiumWebhook` and `reconcilePremium` together.

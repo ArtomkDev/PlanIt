@@ -129,7 +129,8 @@ try {
     $requiredR8Properties = @(
         "android.enableMinifyInReleaseBuilds",
         "android.enableShrinkResourcesInReleaseBuilds",
-        "android.r8.optimizedResourceShrinking"
+        "android.r8.optimizedResourceShrinking",
+        "android.enableR8.fullMode"
     )
     foreach ($propertyName in $requiredR8Properties) {
         $propertyPattern = "(?m)^$([regex]::Escape($propertyName))\s*=\s*true\s*$"

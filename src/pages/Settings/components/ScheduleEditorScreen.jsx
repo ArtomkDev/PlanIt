@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Animated, KeyboardAvoidingView, Platform, useWindowDimensions } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, Animated, Platform, useWindowDimensions } from 'react-native';
 import { useFocusEffect, useNavigation, usePreventRemove, useRoute } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Scan, ShareNetwork, Trash } from 'phosphor-react-native';
@@ -17,6 +17,7 @@ import ScheduleCycleEditor from '../../../components/ScheduleCycleEditor';
 import SchedulePreferencesEditor from '../../../components/SchedulePreferencesEditor';
 import ScheduleTimeEditor from '../../../components/ScheduleTimeEditor';
 import IconButton from '../../../components/ui/IconButton';
+import KeyboardAvoidingView from '../../../components/ui/KeyboardAvoidingView';
 import SettingsGroup from '../../../components/ui/SettingsKit/SettingsGroup';
 import SettingsRow from '../../../components/ui/SettingsKit/SettingsRow';
 import LiveScheduleSettings from './LiveScheduleSettings';
@@ -334,7 +335,7 @@ export default function ScheduleEditorScreen({ route: propsRoute, onFinish }) {
   ) : undefined;
   return (
     <Animated.View style={[styles.container, { backgroundColor: themeColors.backgroundColor, paddingLeft: insets.left, paddingRight: insets.right }, enterStyle]}>
-      <KeyboardAvoidingView style={styles.container} behavior="padding" enabled={Platform.OS === 'ios'}>
+      <KeyboardAvoidingView style={styles.container} enabled={!settingsDialog && Platform.OS !== 'ios'}>
         <SettingsHeader title={displayTitle} scrollY={scrollY} showBackButton={!isInitialSetup}
           embedded={embedded} rightButton={headerButton} contentMaxWidth={getSettingsColumnStyle(split, windowWidth).maxWidth}
           parentTitle={nestedSchedule ? t('settings.layer.schedules', lang) : undefined}
@@ -350,7 +351,8 @@ export default function ScheduleEditorScreen({ route: propsRoute, onFinish }) {
             paddingBottom: usesChangesBar && hasUnsavedChanges ? 104 : embedded ? 24 : bottomBarHeight + 24,
           }]}
           onScroll={Animated.event([{ nativeEvent: { contentOffset: { y: scrollY } } }], { useNativeDriver: Platform.OS !== 'web' })}
-          scrollEventThrottle={16} keyboardShouldPersistTaps="handled" keyboardDismissMode={Platform.OS === 'web' ? 'none' : 'on-drag'}>
+          scrollEventThrottle={16} automaticallyAdjustKeyboardInsets={!settingsDialog}
+          keyboardShouldPersistTaps="handled" keyboardDismissMode={Platform.OS === 'web' ? 'none' : 'on-drag'}>
           <View style={split && styles.column} onLayout={measureSticky('first')}>
             {showScheduleRecognition && (isNew || targetSchedule) && (
               <SettingsGroup themeColors={themeColors}>

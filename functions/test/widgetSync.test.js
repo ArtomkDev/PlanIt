@@ -210,7 +210,7 @@ test('expired checkpoints are pruned without targets, including on schedule dele
     const trigger = loadTrigger({ devices: [registration], now });
     await trigger.invoke(null);
     const expiration = trigger.checkpoint().expiresAt.toMillis();
-    assert.ok(expiration > now + 24 * 60 * 60 * 1000);
+    assert.equal(expiration, now + 7 * 24 * 60 * 60 * 1000);
 
     registration.status = 'revoked';
     await trigger.invoke(after);

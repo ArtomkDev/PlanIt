@@ -209,8 +209,10 @@ export default function AssistantInput({
       result = prefix + voice.text;
       setSuggestion(voice.suggestion ? prefix + voice.suggestion : null);
       onTranscript(result);
-    } catch {
-      if (reading.current === active) setFailure(copy('voice_unavailable'));
+    } catch (error) {
+      const message = error.code === 'ERR_DICTATION_PERMISSION' ? 'voice_permission'
+        : error.code === 'ERR_DICTATION_LANGUAGE' ? 'voice_language_unavailable' : 'voice_unavailable';
+      if (reading.current === active) setFailure(copy(message));
     } finally {
       clearTimeout(active.timer);
       if (reading.current === active) {

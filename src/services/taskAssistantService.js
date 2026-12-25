@@ -106,7 +106,7 @@ async function submit(uid, signal, body, forceRefresh = false) {
   try {
     headers = await getAccountRequestHeaders(user, signal, { appCheck: true, forceRefresh });
   } catch (error) {
-    if (recognitionDebug && error.message === 'app_check') throw new Error('dev_app_check');
+    if (error.message === 'app_check') throw new Error(recognitionDebug ? 'dev_app_check' : 'app_check');
     throw new Error('verification');
   }
   if (signal.aborted || auth.currentUser !== user) throw new Error('verification');

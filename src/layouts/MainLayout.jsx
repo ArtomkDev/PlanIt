@@ -284,7 +284,8 @@ export default function MainLayout({ guest, onStartupReady, onExitGuest, pending
     <View style={{ flex: 1, backgroundColor: themeColors.backgroundColor }}>
       <StatusBar style={isLightMode ? 'dark' : 'light'} />
 
-      <AdBanner visible={bannerVisible} reserveSpace={shouldShowBanner} onSpaceChange={setBannerOccupiesTop} />
+      <AdBanner visible={bannerVisible} reserveSpace={shouldShowBanner} onSpaceChange={setBannerOccupiesTop}
+        showWithKeyboard={Platform.OS === 'android' && activeRoute === 'AssistantTab'} />
 
       {/* Reuse the root safe-area insets instead of nesting a native SafeAreaProvider inside the
           transformed sheet backdrop, which causes iOS to report shrunk/zero insets during sheet animations. */}

@@ -110,7 +110,6 @@ function animatedNative(timings, os = 'web') {
       timing: (value, config) => ({ start() { timings.push({ value, ...config }); }, stop() {} }),
     },
     Easing: { bezier: () => value => value },
-    KeyboardAvoidingView: 'Keyboard',
     Modal: 'Modal',
     Platform: { OS: os },
     Pressable: 'Pressable',
@@ -154,6 +153,7 @@ async function mountLayer(t, initial = {}) {
     '../../components/ui/AppButton': 'AppButton',
     '../../components/ui/CloseButton': 'CloseButton',
     '../../components/ui/DialogCard': dialogSurface,
+    '../../components/ui/KeyboardAvoidingView': 'Keyboard',
     '../../components/ui/MenuItem': 'MenuItem',
     '../../components/ui/MorphingLoader': 'Loader',
     '../../components/ui/SectionLabel': 'Section',
@@ -279,7 +279,7 @@ async function mountScreenLayout(t, initial = {}) {
   const progress = { progress: true };
   const navigation = { popTo: name => calls.push(['popTo', name]), canGoBack: () => true, goBack() {} };
   const Layout = load('src/layouts/SettingsScreenLayout.jsx', {
-    'react-native': { ...animatedNative([]), useColorScheme: () => env.systemScheme || 'light' },
+    'react-native': { ...animatedNative([], env.platform), useColorScheme: () => env.systemScheme || 'light' },
     'expo-status-bar': { StatusBar: 'StatusBar' },
     '@react-navigation/native': { useIsFocused: () => env.focused, useNavigation: () => navigation, useRoute: () => ({ name: env.route }) },
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) },
@@ -287,13 +287,15 @@ async function mountScreenLayout(t, initial = {}) {
     '../components/ui/SettingsHeader': props => React.createElement('Header', props),
     '../components/ui/EdgeGradientScrim': { __esModule: true, default: 'EdgeGradientScrim', HEADER_FADE_EXTENT: 48 },
     '../components/ui/DialogCard': dialogSurface,
+    '../components/ui/KeyboardAvoidingView': 'Keyboard',
     '../navigation/navigationMetrics': { usesFloatingBottomNavigation: () => false },
     '../hooks/useReducedMotionPreference': () => env.reduceMotion,
     '../hooks/usePresence': () => ({ mounted: env.mounted, progress }),
+    '../hooks/useScrollEdgeBlur': () => null,
     '../hooks/useSettingsScreenEnter': () => ({}),
-    './SettingsPresentationContext': { ...presentationModule, useSettingsPresentation: () => ({ embedded: env.embedded }) },
+    './SettingsPresentationContext': { ...presentationModule, useSettingsPresentation: () => ({ embedded: env.embedded, dialog: env.dialog }) },
   }).default;
-  const element = () => React.createElement(Layout, { listProps: env.listProps, coverHeader: env.coverHeader }, React.createElement('Form'));
+  const element = () => React.createElement(Layout, { listProps: env.listProps, coverHeader: env.coverHeader, panes: env.panes }, React.createElement('Form'));
   let tree;
   await act(async () => { tree = create(element()); });
   t.after(async () => act(async () => tree.unmount()));
@@ -383,6 +385,24 @@ test('other settings pages and phones keep their layout without a dialog', async
   assert.equal(phone.tree.root.findAllByType('Modal').length, 0, 'narrow screens show the form as a full page');
   assert.equal(phone.tree.root.findAllByType('Scrim').length, 0);
   assert.equal(phone.tree.root.findByType('Header').props.onBack, undefined);
+});
+
+test('settings forms make room for the keyboard once on every platform', async t => {
+  const room = async env => {
+    const { root } = (await mountScreenLayout(t, { route: 'ChangeName', embedded: false, ...env })).tree;
+    return {
+      lifted: root.findAllByType('Keyboard').map(view => view.props.enabled !== false),
+      scrollInsets: root.findAllByType('Scroll').map(scroll => scroll.props.automaticallyAdjustKeyboardInsets),
+    };
+  };
+  assert.deepEqual(await room({ platform: 'android' }), { lifted: [true], scrollInsets: [true] });
+  assert.deepEqual(await room({ platform: 'ios' }), { lifted: [false], scrollInsets: [true] },
+    'on iOS the scroll view follows the field itself');
+  assert.deepEqual(await room({ platform: 'ios', panes: true }), { lifted: [true], scrollInsets: [] });
+  assert.deepEqual(await room({ platform: 'android', embedded: true, dialog: true, route: 'FileLibrary' }),
+    { lifted: [false], scrollInsets: [false] }, 'the settings dialog around the page rises instead');
+  assert.deepEqual(await room({ platform: 'android', embedded: true, dialog: true }),
+    { lifted: [true, false], scrollInsets: [false] }, 'an account form rises with its own dialog');
 });
 
 async function mountHeader(t, props = {}, navigationOverrides = {}) {
@@ -1697,13 +1717,23 @@ test('settings screens settle in where no stack animation runs: the dialog, and 
   await dialog.unmount();
 });
 
-test('the About screen opens the review page of the store this app came from, and the web app offers none', async () => {
+test('About shows the store review link and device analytics switch only on mobile', async () => {
   for (const [os, url] of [
     ['android', 'https://play.google.com/store/apps/details?id=com.artomk.planit'],
     ['ios', 'https://apps.apple.com/app/id6844766017?action=write-review'],
     ['web', null],
   ]) {
     const opened = [];
+    let analyticsState = 'off';
+    const listeners = new Set();
+    const mobileAnalytics = os === 'web' ? null : {
+      subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); },
+      getStatus: () => analyticsState,
+      async setEnabled(enabled) {
+        analyticsState = enabled ? 'on' : 'off';
+        listeners.forEach(listener => listener());
+      },
+    };
     const About = load('src/pages/Settings/components/AboutApp.jsx', {
       'react-native': { View: 'View', Text: 'Text', StyleSheet: { create: value => value }, Share: {},
         Linking: { openURL: async link => { opened.push(link); } }, Platform: { OS: os, select: options => options[os] ?? options.default } },
@@ -1712,6 +1742,8 @@ test('the About screen opens the review page of the store this app came from, an
       '../../../layouts/SettingsScreenLayout': 'Layout', '../../../context/AppDialogContext': { useAppDialog: () => ({}) },
       '../../../context/ScheduleProvider': { useScheduleData: () => ({ lang: 'uk' }) },
       '../../../utils/appInfo': { APP_NAME: 'PlanIt' }, '../../../config/donation': { DONATION_OPTIONS: [] },
+      '../../../utils/analytics/analytics': { mobileAnalytics },
+      '../../../components/ui/AppSwitch': 'Switch',
       '../../../components/ui/SettingsKit/SettingsGroup': 'Group', '../../../components/ui/SettingsKit/SettingsRow': 'Row',
       '../../../components/ui/PlanItWordmark': 'Wordmark',
     }).default;
@@ -1721,6 +1753,22 @@ test('the About screen opens the review page of the store this app came from, an
     assert.equal(!!row, !!url, os);
     if (row) await act(async () => row.props.onPress());
     assert.deepEqual(opened, url ? [url] : []);
+    const provider = tree.root.findAllByType('Row').find(node => node.props.label === 'Реквізити надавача послуг');
+    assert.equal(provider.props.accessibilityRole, 'link');
+    await act(async () => provider.props.onPress());
+    assert.equal(opened.at(-1), 'https://planitflow.com/uk/wiki/provider');
+    const analytics = () => tree.root.findAllByType('Row').find(node => node.props.label === 'Аналітика застосунку');
+    assert.equal(!!analytics(), os !== 'web');
+    if (mobileAnalytics) {
+      assert.equal(analytics().props.accessibilityRole, 'switch');
+      assert.match(analytics().props.accessibilityHint, /Firebase Analytics/);
+      assert.equal(analytics().props.accessibilityState.checked, false);
+      await act(async () => analytics().props.rightContent.props.onValueChange(true));
+      assert.equal(analytics().props.accessibilityState.checked, true);
+      await act(async () => analytics().props.onPress());
+      assert.equal(analytics().props.accessibilityState.checked, false);
+    }
     await act(async () => tree.unmount());
+    assert.equal(listeners.size, 0);
   }
 });

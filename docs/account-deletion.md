@@ -15,7 +15,11 @@ The tombstone closes access while the worker retries failed cloud steps. A
 request from an older version without `serverManaged` keeps the legacy client
 cleanup flow. Monitor server-managed tombstones without `completedAt`.
 
-A receipt contains only an acceptance flag and, after worker completion, an expiry timestamp. The app can read a receipt by its random ID after sign-out. Rules prohibit listing receipts. The TTL policy removes the receipt after the 400-day recovery window.
+A receipt contains only an acceptance flag and, after worker completion, an expiry timestamp. The app can read a receipt by its random ID after sign-out. Rules prohibit listing receipts. The worker sets `expiresAt` to 400 days after completion. Firestore removes expired receipts asynchronously only when the TTL policy for `account_deletion_receipts.expiresAt` is active. Verify the deployed policy separately from `firestore.indexes.json`. The timestamp alone does not delete the receipt or restrict reads by ID.
+
+Check the expiry policy for `public_shared_schedules.expiresAt` as well. Once the private share is gone, the account worker cannot find its public copy by owner ID. Link expiry prevents access but does not remove the stored copy. Review existing expired records before enabling a policy that can delete them.
+
+Run `npm run check:firestore-ttl -- dev` or `npm run check:firestore-ttl -- prod` to compare each TTL field in the index configuration with its deployed state. The check reads field metadata only. A pending policy can take time to activate. Rerun the check after activation. An active policy does not prove that all expired records have already been removed.
 
 ## Required deployment order
 

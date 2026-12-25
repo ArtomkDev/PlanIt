@@ -12,6 +12,8 @@ import {
   subscribeToCookieConsent,
 } from '../../services/cookieConsentService';
 
+export const mobileAnalytics = null;
+
 let webAnalytics = null;
 let analyticsInitializationPromise = null;
 const pendingAnalyticsEvents = [];

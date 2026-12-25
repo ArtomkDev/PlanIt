@@ -460,7 +460,7 @@ function AssistantForm({
   const { adult, age } = useAccountAccess();
   const clock = useTimeFormat();
   const { undoTaskBatch } = useTaskActions();
-  const { session, change, snapshot, update, sending, quota, storageError, retryStorage } =
+  const { session, change, snapshot, update, sending, quota, quotaError, storageError, retryStorage } =
     useAssistantSession(uid, schedule, lang, adult && isOnline, schedules);
   const [choosingSchedules, setChoosingSchedules] = useState(false);
   const [reading, setReading] = useState(false);
@@ -528,19 +528,20 @@ function AssistantForm({
   useEffect(() => {
     if (!isOnline) return;
     const controller = new AbortController();
+    if (snapshot().quota === null) update({ quota: undefined, quotaError: null });
     const initialQuota = snapshot().quota;
     // A completed message may have supplied a newer balance while the refresh was pending.
-    const setQuota = value => {
-      if (snapshot().quota === initialQuota) update({ quota: value });
+    const setQuota = (value, error) => {
+      if (snapshot().quota === initialQuota) update({ quota: value, quotaError: error?.message === 'app_check' ? 'app_check' : null });
     };
     const timer = setTimeout(() => { controller.abort(); setQuota(null); }, 15_000);
     requestTaskAssistant(uid, controller.signal).then(result => {
       if (controller.signal.aborted) return;
       setQuota(result.quota);
       setSandbox(result.sandbox === true);
-    }).catch(() => {
+    }).catch(error => {
       // A failed quota check must not prevent local capture. Delivery checks the limit again.
-      if (!controller.signal.aborted) setQuota(null);
+      if (!controller.signal.aborted) setQuota(null, error);
     }).finally(() => clearTimeout(timer));
     return () => { controller.abort(); clearTimeout(timer); };
   }, [uid, snapshot, update, isOnline, refresh, premium]);
@@ -799,9 +800,14 @@ function AssistantForm({
   const scopeSummary = availableIds.length > 1 ? copy('schedule_count', { count: availableIds.length }) : null;
   // A balance refresh can reach zero while the current reply is still in transit.
   const quotaReached = !chatSending && !drafts && (quota ? exhausted : queue.some(item => item.error === 'exhausted'));
+  const refreshButton = <IconButton icon={ArrowClockwise} themeColors={themeColors} disabled={!isOnline}
+    accessibilityLabel={t('recognition.refresh_quota', lang)} onPress={() => setRefresh(value => value + 1)} />;
   const meter = quota ? <RequestMeter {...{ quota, themeColors, lang }} />
     : !isOnline ? null
-    : quota === null ? <Text style={[secondary, styles.meterError]}>{t('recognition.quota_failed', lang)}</Text>
+    : quota === null ? <View style={styles.meter}>
+        <Text style={[secondary, styles.date]}>{quotaError ? copy(quotaError) : t('recognition.quota_failed', lang)}</Text>
+        {!showSettings && refreshButton}
+      </View>
     : <PendingMeter themeColors={themeColors} />;
   return <Layout title={copy('title')} scope={scope} scopeSummary={scopeSummary} welcome={welcome}
     menu={menu} meter={meter} composer={composer} scrollRef={scrollRef} conversation={showConversation && !empty}>
@@ -822,8 +828,7 @@ function AssistantForm({
         label={quota ? copy('usage', quota) : copy('title')}
         desc={quota?.resetAt ? t('recognition.quota_reset', lang, { time: clock.dateTime(quota.resetAt, getLocale(lang)) })
           : copy('daily', { count: premiumQuota ? limits.premium : limits.free })}
-        rightContent={<IconButton icon={ArrowClockwise} themeColors={themeColors} disabled={!isOnline}
-          accessibilityLabel={t('recognition.refresh_quota', lang)} onPress={() => setRefresh(value => value + 1)} />} />
+        rightContent={refreshButton} />
       {hasDictation() && <DictationLanguage lang={lang} themeColors={themeColors} locale={voiceLocale}
         disabled={!!reading || transcript != null} onSelect={value => change({ voiceLocale: value, voiceIntro: null })} />}
       <SettingsRow themeColors={themeColors} label={historyLabel} desc={copy('history_hint')} onPress={toggleHistory}
@@ -990,7 +995,6 @@ const styles = StyleSheet.create({
   pending: { position: 'absolute', top: 4, right: 4, width: 8, height: 8, borderRadius: 4 },
   status: { flexDirection: 'row', gap: SPACE.sm, alignItems: 'flex-start' },
   meter: { flexDirection: 'row', alignItems: 'center', gap: SPACE.md, paddingHorizontal: SPACE.md, paddingBottom: SPACE.xs },
-  meterError: { paddingHorizontal: SPACE.md, paddingBottom: SPACE.xs },
   track: { flex: 1, minWidth: 36, height: 4, borderRadius: RADIUS.pill, overflow: 'hidden' },
   level: { height: '100%', borderRadius: RADIUS.pill },
   quota: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', borderRadius: RADIUS.surface, padding: SPACE.md, gap: SPACE.xs },

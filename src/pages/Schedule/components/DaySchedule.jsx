@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Animated as NativeAnimated, Platform, StyleSheet, Text, View, TouchableOpacity, ScrollView, useWindowDimensions } from "react-native";
+import { Animated as NativeAnimated, Platform, StyleSheet, Text, View, TouchableOpacity, ScrollView } from "react-native";
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, { Easing, FadeIn, FadeOut, LinearTransition } from "react-native-reanimated";
 import { useScheduleData, useScheduleLayout } from "../../../context/ScheduleProvider";
@@ -10,7 +10,9 @@ import { getDayCardHeight, getOverlapGroupLayout, getOverlapGroups, getUsualClas
 import { useNowTick } from "../../../hooks/useNowTick";
 import useScrollEdgeBlur from "../../../hooks/useScrollEdgeBlur";
 import useReducedMotionPreference from "../../../hooks/useReducedMotionPreference";
+import useWindowClass from "../../../hooks/useWindowClass";
 import { isLowEndDevice } from "../../../utils/devicePerformance";
+import { keepStillOnResize } from "../../../utils/layoutTransition";
 import themes from "../../../config/themes";
 import { t } from "../../../utils/i18n";
 import { APP_HEADER_CONTENT_GAP, getDayColumnMaxWidth, getScheduleHeaderHeight, getTabBarHeight } from "../../../config/layoutMetrics";
@@ -19,7 +21,7 @@ import { CalendarStar } from "phosphor-react-native";
 import AppButton from "../../../components/ui/AppButton";
 import BlymPose from "../../../components/ui/BlymPose";
 
-const timelineTransition = LinearTransition.duration(220).easing(Easing.out(Easing.cubic));
+const timelineTransition = keepStillOnResize(LinearTransition.duration(220).easing(Easing.out(Easing.cubic)));
 const gapEnter = FadeIn.duration(180);
 const gapExit = FadeOut.duration(140);
 const GAP_PREVIEW_DURATION = 5000;
@@ -44,7 +46,7 @@ export default function DaySchedule({
   const { schedule, global, lang } = useScheduleData();
   const { tabBarHeight } = useScheduleLayout();
   const insets = useSafeAreaInsets();
-  const { width: windowWidth, height: screenHeight } = useWindowDimensions();
+  const { width: windowWidth, height: screenHeight } = useWindowClass();
   
   const [mode, accent] = global?.theme || ["light", "blue"];
   const themeColors = themes.getColors(mode, accent);

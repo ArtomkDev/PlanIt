@@ -97,7 +97,6 @@ async function mountBar(t, platform = 'android', style = 'classic', { width = 37
       },
       Easing: { out: fn => fn, cubic: value => value ** 3 },
       Keyboard: { isVisible: () => false, addListener: (name, fn) => { keyboard[name] = fn; return { remove() {} }; } },
-      useWindowDimensions: () => ({ width }),
       Platform: { OS: platform, select: values => values[platform] ?? values.default }, Pressable: 'Pressable', View: 'View', Text: 'Text',
       StyleSheet: { create: value => value },
     },
@@ -112,6 +111,7 @@ async function mountBar(t, platform = 'android', style = 'classic', { width = 37
     './navigationMetrics': loadNavigationMetrics(platform),
     '../utils/haptics': { triggerHaptic: event => calls.push(['haptic', event]) },
     '../hooks/useReducedMotionPreference': { __esModule: true, default: () => reduced },
+    '../hooks/useWindowClass': { __esModule: true, default: () => ({ width }) },
   };
   const loaded = new Module(filename, module);
   loaded.filename = filename;
@@ -980,6 +980,7 @@ async function mountNavigator(t, platform = 'android', { placement = 'bottom', a
     '@react-navigation/native': {
       ThemeProvider: ({ value, children }) => React.createElement('NavigationTheme', { value }, children),
       useTheme: () => ({ dark: true, colors: { background: '#111', card: '#222' } }),
+      useIsFocused: () => true,
     },
     '../utils/studyBackground': require('../src/utils/studyBackground.js'),
     '../components/StudyBackground': { StudyBackdrop: 'StudyBackdrop' },
@@ -987,7 +988,6 @@ async function mountNavigator(t, platform = 'android', { placement = 'bottom', a
     'react-native': {
       View: 'View', TouchableOpacity: 'Button', Platform: { OS: platform },
       StyleSheet: { create: value => value }, PanResponder: { create: handlers => ({ panHandlers: { onMoveShouldSetResponder: handlers.onMoveShouldSetPanResponder } }) },
-      useWindowDimensions: () => ({ width: 360 }),
     },
     'phosphor-react-native': {},
     'react-native-safe-area-context': { useSafeAreaInsets: () => environment.insets },
@@ -1020,10 +1020,10 @@ async function mountNavigator(t, platform = 'android', { placement = 'bottom', a
     '../components/ui/MorphingLoader': 'Loader', './PlanItTabBar': 'Bar', './PlanItSidebar': 'Sidebar',
     '../components/ui/MenuItem': { formatBadge },
     '../components/ui/Popover': 'Popover',
-    '../components/ErrorBoundary': { ScreenErrorBoundary: 'ScreenErrorBoundary' },
+    '../components/ErrorBoundary': { ScreenErrorBoundary: 'ScreenErrorBoundary' }, '../components/DeferredWindow': 'DeferredWindow',
     '../components/ui/FocusReveal': { __esModule: true, default: 'FocusReveal', supportsFocusBlur: () => focusBlur },
     '../hooks/useNavigationPlacement': { __esModule: true, default: () => environment.placement },
-    '../hooks/useWindowClass': { __esModule: true, default: () => ({ supportsWideLayout: environment.placement !== 'bottom', windowClass: environment.windowClass }) },
+    '../hooks/useWindowClass': { __esModule: true, default: () => ({ width: 360, supportsWideLayout: environment.placement !== 'bottom', windowClass: environment.windowClass }) },
     './navigationMetrics': loadNavigationMetrics(platform),
     './tabSceneTransition': tabSceneTransition,
     '../config/layoutMetrics': layoutMetrics,

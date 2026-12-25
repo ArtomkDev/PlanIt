@@ -3,6 +3,20 @@ import { Platform, TextInput } from 'react-native';
 import { useBottomSheetSurface } from '../../context/BottomSheetSurfaceContext';
 import useAppTheme from '../../hooks/useAppTheme';
 
+const FIELD_GAP = 16;
+
+// iOS keeps the scroll offset when a scroll view gets shorter, which can leave the field being typed in below its
+// bottom edge. Android scrolls a focused field back into view on its own.
+export const revealFocusedField = (scroll, offset, viewportHeight) => {
+  const field = TextInput.State.currentlyFocusedInput();
+  const content = scroll?.getInnerViewRef();
+  if (!field || !content) return;
+  field.measureLayout(content, (left, top, width, height) => {
+    const y = top + height + FIELD_GAP - viewportHeight;
+    if (y > offset) scroll.scrollTo({ y, animated: false });
+  }, () => {});
+};
+
 let cachedSheetTextInput;
 const getBottomSheetTextInput = () => {
   if (cachedSheetTextInput === undefined) {

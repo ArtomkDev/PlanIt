@@ -51,7 +51,7 @@ function mountAuth(t, { onGuestLogin = () => {}, sendReset = async () => {}, sig
   const auth = { currentUser: null };
   const Component = load('src/auth/AuthScreen.jsx', {
     'react-native': {
-      View: 'View', Text: 'Text', TouchableOpacity: 'Touchable', KeyboardAvoidingView: 'Keyboard', ScrollView: 'Scroll',
+      View: 'View', Text: 'Text', TouchableOpacity: 'Touchable', ScrollView: 'Scroll',
       StyleSheet: { create: value => value, absoluteFill: {}, hairlineWidth: 1 }, Platform: { OS: os, select: options => options[os] ?? options.default },
       LayoutAnimation: { configureNext() { state.layoutAnimations++; }, Types: { easeInEaseOut: 'e' }, Properties: { opacity: 'o' }, Presets: { easeInEaseOut: {} } },
       UIManager: {}, Easing: { inOut: value => value, out: value => value, sin: 1, quad: 1, exp: 1 },
@@ -84,6 +84,7 @@ function mountAuth(t, { onGuestLogin = () => {}, sendReset = async () => {}, sig
     '../hooks/useScrollEdgeBlur': () => null,
     '../hooks/useReducedMotionPreference': () => reduceMotion,
     '../utils/i18n': { t: translate },
+    '../components/ui/KeyboardAvoidingView': 'Keyboard',
     '../components/ui/BlymLoader': 'Loader',
     '../components/ui/MorphingLoader': 'SmallLoader',
     '../components/privacy/TermsCheckbox': 'Terms',

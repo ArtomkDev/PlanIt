@@ -916,6 +916,8 @@ async function mountPremiumScreen(t, access, services = {}, platform = 'android'
   });
   const Screen = load('pages/Settings/components/Premium/PremiumScreen.jsx', {
     './OrbitRefundSheet': 'RefundSheet',
+    '../../../../context/AppDialogContext': { useAppDialog: () => ({ alert: alert => calls.push(alert) }) },
+    '../../../../utils/legalDocumentLinks': { getLegalDocumentBrowserUrl: (type, lang) => `https://planitflow.com/${lang}/wiki/${type}` },
     './OrbitWelcome': flags.welcome,
     ...shared,
     './OrbitIllustrations': illustrations,
@@ -1032,7 +1034,7 @@ test('a refreshed iOS account switches from web-only to Apple checkout and then 
   assert.ok(tree.root.findByProps({ children: 'premium.apple_renewal' }));
   const links = tree.root.findAllByType('Pressable').filter(node => node.props.accessibilityRole === 'link');
   links.forEach(node => node.props.onPress());
-  assert.deepEqual(calls, [['LegalDocument', { documentType: 'terms' }], ['LegalDocument', { documentType: 'privacy' }]]);
+  assert.deepEqual(calls, [['LegalDocument', { documentType: 'terms' }], ['LegalDocument', { documentType: 'privacy' }], 'https://planitflow.com/uk/wiki/provider']);
   assert.ok(button('premium.restore'));
   account = { ...account, storeProducts: { app_store: null } };
   await act(async () => tree.update(render()));
@@ -1080,7 +1082,7 @@ test('Orbit offers guest sign-in, groups benefits in mobile carousels and retain
   const scrolls = [];
   const { tree, buttons, calls, resize, illustrations } = await mountPremiumScreen(t, () => ({}), {}, 'web', null,
     { onScrollTo: options => scrolls.push(options) });
-  assert.ok(tree.root.findByProps({ children: 'premium.web_only' }));
+  assert.ok(tree.root.findByProps({ children: 'premium.trial_account' }));
   assert.deepEqual(buttons().map(item => item.label), ['premium.sign_in', 'premium.back_to_offer']);
   tree.root.findByType('Layout').props.scrollRef.current = { scrollTo: options => calls.push(options) };
   buttons()[1].onPress();
@@ -1785,6 +1787,17 @@ test('the assistant limit keeps its place with a loader until the server answers
   await act(async () => answer.resolve({ quota: { used: 1, limit: 4, resetAt: null } }));
   assert.equal(meters().length, 2);
   assert.equal(tree.root.findAllByType('Loader').length, 0);
+});
+
+test('Orbit distinguishes an unverified app from a failed quota lookup', async t => {
+  const { PremiumUsage } = loadPremiumDetails({ cloudRecognitionEnabled: false,
+    requestTaskAssistant: async () => { throw Error('app_check'); } });
+  const onLimits = t.mock.fn();
+  let tree;
+  await act(async () => { tree = create(React.createElement(PremiumUsage, { uid: 'me', colors: {}, lang: 'uk', onLimits })); });
+  t.after(() => act(async () => tree.unmount()));
+  assert.equal(tree.root.findByType('Row').props.desc, 'Не вдалося перевірити PlanIt на цьому пристрої. Повторіть спробу пізніше.');
+  assert.deepEqual(onLimits.mock.calls[0].arguments, [null]);
 });
 
 test('the Premium usage meters refresh on reset, focus and reconnect without sending a task or file', async t => {
@@ -2822,11 +2835,29 @@ test('web checkout uses a localized Paddle monthly offer and only server verific
   assert.equal(account, 'account-bob');
 });
 
-test('web-only enrollment explains the mobile restriction without offering a native purchase', async t => {
+test('iOS and Android start the account trial even when native purchases are unavailable', async t => {
+  for (const platform of ['ios', 'android']) {
+    let access = { account: { trialAvailable: true, webBillingAvailable: true, webPriceId: 'monthly' } };
+    const { tree, button, calls, render } = await mountPremiumScreen(t, () => access, {}, platform);
+    assert.ok(tree.root.findByProps({ children: 'premium.trial_account' }));
+    assert.ok(tree.root.findByProps({ children: 'premium.no_card' }));
+    assert.equal(tree.root.findAllByProps({ children: 'premium.mobile_purchase_unavailable' }).length, 0);
+    assert.equal(button('₴79'), undefined);
+    await act(async () => button('premium.try').onPress());
+    assert.deepEqual(calls, [['owner', 'trial'], 'refresh']);
+    const until = Date.now() + 7 * 86400000;
+    access = { account: { trialUntil: until, premiumUntil: until }, isPremium: true };
+    await act(async () => tree.update(render()));
+    assert.equal(button('premium.try'), undefined);
+    assert.ok(tree.root.findByProps({ children: 'premium.trial_ends_automatically' }));
+  }
+});
+
+test('a web-only purchase offer does not imply trial eligibility on mobile', async t => {
   for (const platform of ['ios', 'android']) {
     const account = { webBillingAvailable: true, webPriceId: 'monthly' };
     const { tree, button } = await mountPremiumScreen(t, () => ({ account }), {}, platform);
-    assert.ok(tree.root.findByProps({ children: 'premium.mobile_signup_unavailable' }));
+    assert.ok(tree.root.findByProps({ children: 'premium.mobile_purchase_unavailable' }));
     assert.equal(button('premium.try'), undefined);
     assert.equal(button('₴79'), undefined);
   }
@@ -2856,9 +2887,9 @@ test('the web trial starts without checkout or a payment method', async t => {
   const { tree, button, calls } = await mountPremiumScreen(t, () => ({ account }), {}, 'web');
   const offer = tree.root.findAll(node => node.type === 'Text' || node.type === 'Button')
     .map(node => node.props.label ?? node.props.children);
-  const notice = offer.indexOf('premium.web_only');
+  const notice = offer.indexOf('premium.trial_account');
   assert.ok(notice > 0);
-  assert.equal(offer.includes('premium.mobile_signup_unavailable'), false);
+  assert.equal(offer.includes('premium.mobile_purchase_unavailable'), false);
   assert.ok(notice < offer.indexOf('premium.try') && notice < offer.indexOf('₴79'));
   assert.ok(button('₴79'));
   await act(async () => button('premium.try').onPress());
@@ -2919,13 +2950,13 @@ test('web trial lets the user subscribe immediately or review both documents', a
   assert.ok(button('₴79'));
   assert.equal(button('premium.try'), undefined);
   assert.ok(tree.root.findAllByType('Text').some(node => node.props.children === 'premium.web_upgrade'));
-  assert.ok(tree.root.findByProps({ children: 'premium.web_only' }));
+  assert.equal(tree.root.findAllByProps({ children: 'premium.trial_account' }).length, 0);
   assert.ok(tree.root.findByProps({ children: 'premium.web_trial' }));
   assert.equal(tree.root.findAllByProps({ children: 'premium.days_left' }).length, 0);
   const links = tree.root.findAllByType('Pressable').filter(node => node.props.accessibilityRole === 'link');
-  assert.equal(links.length, 2);
+  assert.equal(links.length, 3);
   links.forEach(node => node.props.onPress());
-  assert.deepEqual(calls, [['LegalDocument', { documentType: 'terms' }], ['LegalDocument', { documentType: 'privacy' }]]);
+  assert.deepEqual(calls, [['LegalDocument', { documentType: 'terms' }], ['LegalDocument', { documentType: 'privacy' }], 'https://planitflow.com/uk/wiki/provider']);
   await act(async () => button('₴79').onPress());
   assert.deepEqual(calls.at(-2), ['owner', { price: '₴79' }]);
   assert.equal(tree.root.findAllByType('Text').some(node => node.props.children === 'premium.activated'), false);
@@ -3062,8 +3093,8 @@ test('web restore, paid management and portal return never start a second checko
   access = { isPremium: true, account: { webBillingAvailable: true, subscriptionStore: 'paddle',
     subscriptionUntil: until, premiumUntil: until, renewing: true } };
   await act(async () => tree.update(render()));
-  assert.equal(tree.root.findAllByProps({ children: 'premium.web_only' }).length, 0);
-  assert.equal(tree.root.findAllByProps({ children: 'premium.mobile_signup_unavailable' }).length, 0);
+  assert.equal(tree.root.findAllByProps({ children: 'premium.trial_account' }).length, 0);
+  assert.equal(tree.root.findAllByProps({ children: 'premium.mobile_purchase_unavailable' }).length, 0);
   await act(async () => button('premium.web_cancel').onPress());
   assert.deepEqual(actions, [['sync', 'owner'], ['portal', 'owner']]);
   await act(async () => events.dispatchEvent(new Event('focus')));
@@ -3782,4 +3813,14 @@ test('a failed draft closes the reserved tab and does not start a cancellation',
   await press('other');
   await press('stop');
   assert.deepEqual(calls.map(call => Array.isArray(call) ? call[1] : call), ['refundPreview', 'open', 'requestRefund', 'close']);
+});
+
+test('Android shows the provider link beside the store offer in the selected language', async t => {
+  const { tree, calls } = await mountPremiumScreen(t, () => ({
+    account: { billingAvailable: true, storeProducts: { play_store: 'monthly' } },
+  }), {}, 'android', { uid: 'owner' }, { lang: 'en' });
+  const links = tree.root.findAllByType('Pressable').filter(node => node.props.accessibilityRole === 'link');
+  assert.equal(links.length, 3);
+  await act(async () => links[2].props.onPress());
+  assert.equal(calls.at(-1), 'https://planitflow.com/en/wiki/provider');
 });

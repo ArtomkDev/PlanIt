@@ -524,6 +524,31 @@ test('a share can show the name and photo its owner chose, and nothing else abou
 
 const serverRequire = require('node:module').createRequire(path.resolve(__dirname, '../functions/package.json'));
 
+test('three concurrent Orbit trial requests share one grant and cannot restart it after expiry', async t => {
+  const { Firestore } = serverRequire('@google-cloud/firestore');
+  const { accountRef, getOrCreateAccountAccess } = await import('../functions/src/accountAccess.js');
+  const { startPremiumTrial } = await import('../functions/src/premium.js');
+  const db = new Firestore({ projectId: 'demo-planit-release' });
+  t.after(() => db.terminate());
+  const uid = 'owner';
+  await getOrCreateAccountAccess(db, uid);
+  const now = Date.now();
+  const attempts = [now, now + 1, now + 2];
+  const results = await Promise.all(attempts.map(time => startPremiumTrial(db, uid, time)));
+  assert.equal(results.filter(Boolean).length, 1);
+  const started = attempts[results.indexOf(true)];
+  const until = started + 7 * 86400000;
+  assert.equal((await getOrCreateAccountAccess(db, uid)).trialUntil, until);
+  await assertFails(updateDoc(doc(context().firestore(), '_internalAccounts/owner'), {
+    'entitlements.trialUntil': deleteField(),
+  }));
+  assert.equal(await startPremiumTrial(db, uid, until + 1), false);
+  const account = (await accountRef(db, uid).get()).data();
+  assert.equal(account.trialStartedAt, started);
+  assert.equal(account.entitlements.trialUntil, until);
+  assert.deepEqual(account.accessHistory.filter(entry => entry.action === 'trial'), [{ action: 'trial', at: started }]);
+});
+
 test('only one concurrent Free plan is granted and its receipt survives reinstall and conflicting settings writes', async t => {
   const { initializeApp, deleteApp } = serverRequire('firebase-admin/app');
   const { getFirestore } = serverRequire('firebase-admin/firestore');

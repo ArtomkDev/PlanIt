@@ -1,5 +1,5 @@
 import React, { startTransition, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Animated, Easing, Keyboard, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Animated, Easing, Keyboard, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Plus } from 'phosphor-react-native';
 import { useScheduleData } from '../context/ScheduleProvider';
 import themes from '../config/themes';
@@ -11,6 +11,7 @@ import { formatBadge } from '../components/ui/MenuItem';
 import { getFloatingBarLayout, LIQUID_GLASS_NAVIGATION_STYLE, NAVIGATION_METRICS, resolveNavigationStyle } from './navigationMetrics';
 import { triggerHaptic } from '../utils/haptics';
 import useReducedMotionPreference from '../hooks/useReducedMotionPreference';
+import useWindowClass from '../hooks/useWindowClass';
 
 const ACTIVE_TRANSITION = {
   duration: 160,
@@ -349,12 +350,13 @@ export default function PlanItTabBar({ state, descriptors, navigation, insets, o
   }, []);
   const root = useRef(null);
   useLayoutEffect(() => {
-    // Web onLayout fires after paint. Report the height at once, so a screen opened by its address is not laid out twice.
+    // onLayout fires after paint. Report the height at once, so a screen opened by its address or turned on its side
+    // is not laid out twice.
     const height = root.current?.offsetHeight;
-    if (Platform.OS === 'web' && height > 0) onLayout?.({ nativeEvent: { layout: { height } } });
-  }, [onLayout]);
+    if (height > 0) onLayout?.({ nativeEvent: { layout: { height } } });
+  }, [onLayout, insets?.bottom]);
   const { global } = useScheduleData();
-  const { width } = useWindowDimensions();
+  const { width } = useWindowClass();
   const reduceMotion = useReducedMotionPreference();
   const [mode, accent] = global?.theme || ['light', 'blue'];
   const themeColors = themes.getColors(mode, accent);
@@ -377,7 +379,7 @@ export default function PlanItTabBar({ state, descriptors, navigation, insets, o
   const barHeight = floating?.height ?? contentHeight + bottomInset;
   const fallbackColor = strategy.getSurfaceFillColor({ themeColors });
   const rowPadding = metrics.rowPaddingHorizontal || 0;
-  const configKey = `${styleVariant}-${showLabels ? 'labels' : 'icons'}-${animationsEnabled ? 'motion' : 'still'}-${bottomInset}`;
+  const configKey = `${styleVariant}-${showLabels ? 'labels' : 'icons'}-${animationsEnabled ? 'motion' : 'still'}`;
 
   if (keyboardVisible) return null;
 

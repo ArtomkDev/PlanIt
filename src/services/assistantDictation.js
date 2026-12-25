@@ -32,7 +32,7 @@ export function deviceVoiceLocale(lang) {
 }
 
 export function hasDictation() {
-  return Platform.OS === 'android' || !!nativeSpeech || !!browserSpeech();
+  return Platform.OS === 'web' ? !!browserSpeech() : !!nativeSpeech;
 }
 
 function localHints(groups) {
@@ -155,37 +155,16 @@ async function nativeDictation(locale, groups, signal, onPartial, onStopReady, o
   }
 }
 
-async function recognize(locale, groups, signal, onPartial, onStopReady, onState, onLevel) {
-  if (nativeSpeech) {
-    try {
-      return await nativeDictation(locale, groups, signal, onPartial, onStopReady, onState, onLevel);
-    } catch (error) {
-      // Without microphone access or an on-device recognizer, Android still offers the system speech dialog.
-      if (Platform.OS !== 'android' || error?.code !== 'ERR_DICTATION_UNAVAILABLE' || signal.aborted) throw error;
-    }
-  }
-  if (Platform.OS === 'android') {
-    const { startActivityAsync, ResultCode } = require('expo-intent-launcher');
-    const { extra, resultCode } = await startActivityAsync('android.speech.action.RECOGNIZE_SPEECH', {
-      extra: {
-        'android.speech.extra.LANGUAGE_MODEL': 'free_form',
-        'android.speech.extra.LANGUAGE': locale,
-        'android.speech.extra.PREFER_OFFLINE': true,
-        'android.speech.extra.MAX_RESULTS': 3,
-      },
-    });
-    if (resultCode === ResultCode.Canceled) return { results: [] };
-    if (resultCode !== ResultCode.Success) throw new Error('voice');
-    return { results: extra?.['android.speech.extra.RESULTS'] || [] };
-  }
-  return browserDictation(locale, signal, onPartial, onStopReady, onState);
-}
-
 // `onLevel` receives the microphone level from 0 to 1 while the device recognizer listens.
 export async function dictate({ locale, groups, signal, onPartial, onStopReady, onState, onLevel }) {
-  const { results, partial } = await recognize(locale, groups, signal, onPartial, onStopReady, onState, onLevel);
+  if (signal.aborted) return { text: '' };
+  if (!hasDictation()) throw new Error('voice');
+  const { results, partial } = nativeSpeech
+    ? await nativeDictation(locale, groups, signal, onPartial, onStopReady, onState, onLevel)
+    : await browserDictation(locale, signal, onPartial, onStopReady, onState);
+  if (signal.aborted) return { text: '' };
   const [text = '', ...alternatives] = results.map(item => item.trim()).filter(Boolean);
-  if (signal.aborted || !text || !groups.length) return { text, partial };
+  if (!text || !groups.length) return { text, partial };
 
   // A different transcript can also change dates or numbers. Only offer it for review.
   const { createScheduleSubjectMatcher } = require('../utils/assistantClasses');

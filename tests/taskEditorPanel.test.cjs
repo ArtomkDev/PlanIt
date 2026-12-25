@@ -52,7 +52,6 @@ async function mount(t, { isPremium = false, presentation = 'panel', task = { id
   const Editor = load('src/pages/Tasks/components/TaskEditor.jsx', {
     'react-native': {
       Animated: { Value, View: 'AnimatedView', spring: () => ({ start() {}, stop() {} }), timing: () => ({ start: onComplete => onComplete?.({ finished: true }), stop() {} }) },
-      KeyboardAvoidingView: 'Keyboard',
       Platform: { OS: platform, select: options => options[platform] ?? options.default },
       StyleSheet: { create: styles => styles, hairlineWidth: 1, absoluteFill: {} },
       Text: 'Text',
@@ -91,6 +90,7 @@ async function mount(t, { isPremium = false, presentation = 'panel', task = { id
     '../../../components/SubjectMark': host('SubjectMark'),
     '../../../components/ClassPicture': { ClassPictureBackground: 'PictureBackground' },
     '../../../components/ui/IconButton': host('IconButton'),
+    '../../../components/ui/KeyboardAvoidingView': 'Keyboard',
     './IconButton': host('IconButton'),
     '../../context/ScheduleProvider': { useScheduleData: () => ({ lang: 'en' }) },
     '../../../components/ui/SidePanel': host('SidePanel'),

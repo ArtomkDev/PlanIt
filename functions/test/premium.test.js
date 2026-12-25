@@ -236,10 +236,14 @@ test('synced legacy plans, restrictions and deleted accounts are respected when 
   assert.ok(!data.has('_internalAccounts/sample'));
 });
 
-test('trial lasts exactly seven days, cannot be restarted, and preserves unrelated rights', async () => {
+test('trial lasts exactly seven days, cannot be restarted, and preserves unrelated rights', async t => {
+  let clock = now;
+  t.mock.method(Date, 'now', () => clock);
   const { account, db } = records({ unlimitedRecognition: true });
   assert.equal(await startPremiumTrial(db, uid, now), true);
+  assert.equal(await startPremiumTrial(db, uid, now + 7 * day), false);
   assert.equal(await startPremiumTrial(db, uid, now + 8 * day), false);
+  assert.equal(account.trialStartedAt, now);
   assert.equal(account.entitlements.unlimitedRecognition, true);
   assert.equal(activePremiumUntil(account.entitlements, now + 7 * day - 1), now + 7 * day);
   assert.equal(activePremiumUntil(account.entitlements, now + 7 * day), 0);
@@ -247,6 +251,10 @@ test('trial lasts exactly seven days, cannot be restarted, and preserves unrelat
     publicId: account.publicId, trialUntil: now + 7 * day, premiumUntil: now + 7 * day, webTrialUpgrade: true,
     orbitWelcomeId: account.orbitWelcome.id,
   });
+  clock += 7 * day;
+  const expired = await getOrCreateAccountAccess(db, uid);
+  assert.equal(expired.trialAvailable, undefined);
+  assert.equal(expired.premiumEnded, true);
 });
 
 test('a welcome waits offline, reserves one foreground device and recovers a lost reservation', async t => {

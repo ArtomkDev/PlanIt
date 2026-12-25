@@ -5,6 +5,30 @@ const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
 const babel = require('@babel/core');
+const { checkPolicies } = require('../scripts/check-firestore-ttl.cjs');
+
+test('retention check verifies deployed TTL states, including public shares and deletion receipts', async () => {
+  const fields = [];
+  const count = await checkPolicies('demo-test', async name => {
+    fields.push(name);
+    return { ttlConfig: { state: 'ACTIVE' } };
+  });
+  const field = group => `projects/demo-test/databases/(default)/collectionGroups/${group}/fields/expiresAt`;
+  assert.equal(count, fields.length);
+  for (const group of ['account_deletion_receipts', 'public_shared_schedules', 'shared_schedules',
+    '_internalRestoreCredentialChallenges', '_internalRestoreCredentials', '_internalPasswordEmailRateLimits',
+    '_internalWidgetSync', 'notifications', '_internalRecognition', '_internalTaskAssistant', '_internalScheduleSync']) {
+    assert.ok(fields.includes(field(group)), group);
+  }
+  await assert.rejects(checkPolicies('demo-test', async name => {
+    if (name === field('account_deletion_receipts')) return {};
+    return { ttlConfig: { state: name === field('public_shared_schedules') ? 'CREATING' : 'ACTIVE' } };
+  }), error => {
+    assert.match(error.message, /account_deletion_receipts\.expiresAt: missing/);
+    assert.match(error.message, /public_shared_schedules\.expiresAt: CREATING/);
+    return true;
+  });
+});
 
 const servicePath = path.resolve(
   __dirname,

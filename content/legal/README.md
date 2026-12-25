@@ -1,6 +1,6 @@
 # Legal document source
 
-The five English `.mdx` files in this folder and their Ukrainian translations in `uk/` are
+The six English `.mdx` files in this folder and their Ukrainian translations in `uk/` are
 the source of truth for legal text in the PlanIt app and website:
 
 - `privacy.mdx`
@@ -8,6 +8,11 @@ the source of truth for legal text in the PlanIt app and website:
 - `cookies.mdx`
 - `delete.mdx`
 - `licenses.mdx`
+- `provider.mdx` (website only)
+
+The provider page uses the same translation checks as the other documents. The website
+fills in the private fields at build time from its local provider settings. Never put those
+values in these templates or the app bundle. The app opens the localized website page.
 
 Run this from the PlanIt repo after editing:
 

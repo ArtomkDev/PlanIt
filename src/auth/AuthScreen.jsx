@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { 
   View, Text, TouchableOpacity, StyleSheet,
-  KeyboardAvoidingView, Platform, ScrollView, LayoutAnimation, UIManager,
+  Platform, ScrollView, LayoutAnimation, UIManager,
   Animated, Easing, BackHandler, PanResponder, Linking, AccessibilityInfo
 } from 'react-native';
 import TextInput from '../components/ui/AppTextInput';
@@ -23,6 +23,7 @@ import GradientBackground from '../components/ui/GradientBackground';
 import EdgeGradientScrim, { HEADER_FADE_EXTENT } from '../components/ui/EdgeGradientScrim';
 import AppButton from '../components/ui/AppButton';
 import IconButton from '../components/ui/IconButton';
+import KeyboardAvoidingView from '../components/ui/KeyboardAvoidingView';
 
 import { auth } from '../config/firebase';
 import SocialAuthButtons from './components/SocialAuthButtons';
@@ -1114,7 +1115,7 @@ const AuthScreen = ({ onGuestLogin, onReturnToGuest, navigation, route }) => {
     <View style={[styles.container, { paddingLeft: insets.left, paddingRight: insets.right }]}
       {...(currentView !== 'welcome' && currentView !== 'verify' ? edgeSwipeHandlers : undefined)}>
       {statusBar}
-      <KeyboardAvoidingView behavior="padding" enabled={Platform.OS === 'ios'} style={styles.container}>
+      <KeyboardAvoidingView enabled={Platform.OS !== 'ios'} style={styles.container}>
         
         <AnimatedGradientBackground currentView={currentView} colors={colors} isDark={isDark} />
 
@@ -1133,6 +1134,7 @@ const AuthScreen = ({ onGuestLogin, onReturnToGuest, navigation, route }) => {
             currentView === 'verify' && { flexGrow: 1, justifyContent: 'center' }
           ]} 
           keyboardShouldPersistTaps="handled"
+          automaticallyAdjustKeyboardInsets
         >
           <View style={styles.responsiveContainer}>
             {currentView === 'welcome' && (

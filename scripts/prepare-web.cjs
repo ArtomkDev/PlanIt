@@ -20,6 +20,12 @@ for (const [file, value] of Object.entries(appAssociations(project))) {
 }
 if (dev) return;
 
+// Never ship source maps with the production web bundle: they would reconstruct
+// the original source. Expo omits them by default; this enforces the invariant.
+for (const file of fs.readdirSync(output, { recursive: true })) {
+  if (file.endsWith('.map')) fs.rmSync(path.join(output, file), { force: true });
+}
+
 const title = 'PlanIt — розклад занять і завдання';
 const description = 'Плануйте навчання в браузері. Розклад занять, завдання й матеріали в одному місці. Спробуйте PlanIt без акаунта.';
 const image = `${WEBSITE_URL}/uk/opengraph-image`;

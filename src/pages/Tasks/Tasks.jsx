@@ -70,6 +70,7 @@ import { getIconComponent } from "../../config/subjectIcons";
 import { t } from "../../utils/i18n";
 import { formatDurationLabel, getScheduleDisplayName } from "../../utils/scheduleDisplay";
 import { isLiveOwnerTask } from "../../utils/liveScheduleData";
+import { keepStillOnResize } from "../../utils/layoutTransition";
 import { resolveScheduleColor, scheduleColorWithAlpha } from "../../utils/scheduleColors";
 import {
   getGradientColor,
@@ -1209,7 +1210,7 @@ export default function Tasks({ route, navigation }) {
   const rowMotion = useMemo(() => (sideNavigation && !reduceMotion ? {
     enter: FadeIn.duration(DURATION.base).easing(ReanimatedEasing.bezier(...CURVES.enter)),
     exit: FadeOut.duration(EXIT_DURATION.base).easing(ReanimatedEasing.bezier(...CURVES.exit)),
-    layout: LinearTransition.duration(DURATION.base).easing(ReanimatedEasing.bezier(...CURVES.standard)),
+    layout: keepStillOnResize(LinearTransition.duration(DURATION.base).easing(ReanimatedEasing.bezier(...CURVES.standard))),
   } : null), [reduceMotion, sideNavigation]);
   const shownRowKeys = useRef(null);
   const freshRowKeys = useMemo(() => {

@@ -107,7 +107,7 @@ export function PremiumUsage({ uid, library, lang, isPremium, colors, navigation
   const cloud = useRecognitionQuota({ enabled: cloudRecognitionEnabled && focused && isOnline, uid, guest: false, isPremium });
   const clock = useTimeFormat();
   const [quota, setQuota] = useState(null);
-  const [failed, setFailed] = useState(false);
+  const [quotaError, setQuotaError] = useState(null);
   const copy = key => t('premium.' + key, lang);
   useEffect(() => {
     if (!taskAssistantEnabled || !focused) return;
@@ -116,7 +116,7 @@ export function PremiumUsage({ uid, library, lang, isPremium, colors, navigation
       return;
     }
     setQuota(null);
-    setFailed(false);
+    setQuotaError(null);
     const controller = new AbortController();
     let active = true;
     let refresh;
@@ -125,14 +125,14 @@ export function PremiumUsage({ uid, library, lang, isPremium, colors, navigation
       try {
         const result = await requestTaskAssistant(uid, controller.signal);
         if (controller.signal.aborted) return;
-        setFailed(false);
+        setQuotaError(null);
         setQuota(result.quota);
         onLimits(result.quota.limits ?? COMMAND_LIMITS);
         const delay = result.quota.resetAt - Date.now();
         if (delay > 0) refresh = setTimeout(load, Math.min(delay + 500, 2 ** 31 - 1));
-      } catch {
+      } catch (error) {
         if (active) {
-          setFailed(true);
+          setQuotaError(error.message === 'app_check' ? 'task_assistant.app_check' : 'premium.quota_error');
           onLimits(null);
         }
       } finally {
@@ -164,8 +164,8 @@ export function PremiumUsage({ uid, library, lang, isPremium, colors, navigation
   return <SettingsGroup title={copy('usage')} themeColors={colors}>
     <Meter label={copy('cloud')} colors={colors} value={storage} used={used} limit={limit}
       warning={used >= limit ? copy('storage_full') : used >= limit * 0.8 && copy('storage_warning')} />
-    {taskAssistantEnabled && (!isOnline || failed) ? <SettingsRow label={t('task_assistant.title', lang)}
-      desc={isOnline ? copy('quota_error') : t('connectivity.offline', lang)}
+    {taskAssistantEnabled && (!isOnline || quotaError) ? <SettingsRow label={t('task_assistant.title', lang)}
+      desc={t(isOnline ? quotaError : 'connectivity.offline', lang)}
       themeColors={colors} onPress={() => navigation.getParent().navigate('AssistantTab')} />
       : quota ? quotaMeter(t('task_assistant.title', lang), quota, copy(isPremium || (quota.limits && quota.limits.premium <= quota.limits.free) ? 'quota_exhausted' : 'quota_upgrade'))
         : taskAssistantEnabled && <Meter loading label={t('task_assistant.title', lang)} colors={colors} />}

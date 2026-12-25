@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Animated, Dimensions, Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Animated, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BlurTargetView, BlurView } from 'expo-blur';
 import { CalendarBlank, CaretDown } from 'phosphor-react-native';
@@ -11,6 +11,7 @@ import { BAR_HEIGHT, getSettingsColumnStyle, getTabBarHeight, READING_MAX_WIDTH 
 import { PRESSED_OPACITY, RADIUS, SPACE, TYPE } from '../../config/uiTokens';
 import { useScheduleData, useScheduleLayout } from '../../context/ScheduleProvider';
 import useAppTheme from '../../hooks/useAppTheme';
+import useKeyboardInset from '../../hooks/useKeyboardInset';
 import useScrollEdgeBlur from '../../hooks/useScrollEdgeBlur';
 import { resolveStudyBackground } from '../../utils/studyBackground';
 import { getFloatingBarLayout, usesNativeTabBar } from '../../navigation/navigationMetrics';
@@ -40,8 +41,7 @@ function ChatLayout({ title, scope, scopeSummary, children, composer, menu, mete
   const insets = useSafeAreaInsets();
   const { tabBarHeight } = useScheduleLayout();
   const [viewport, setViewport] = useState(null);
-  const [typing, setTyping] = useState(() => Keyboard.isVisible());
-  const [keyboardInset, setKeyboardInset] = useState(0);
+  const { ref: pageRef, onLayout: onPageLayout, inset: keyboardInset, visible: typing } = useKeyboardInset();
   const [stageHeight, setStageHeight] = useState(0);
   const [header, setHeader] = useState({ height: 64 });
   const headerRef = useRef(null);
@@ -54,40 +54,22 @@ function ChatLayout({ title, scope, scopeSummary, children, composer, menu, mete
     if (Platform.OS === 'web' && height > 0) setHeader({ x, y, width, height });
   }, [!scope, !meter]);
   useEffect(() => {
-    if (Platform.OS === 'web') {
-      const visible = window.visualViewport;
-      if (!visible) return;
-      const resize = () => {
-        const keyboardOpen = visible.scale === 1 && window.innerHeight - visible.height > 100;
-        setViewport(keyboardOpen ? {
-          flexBasis: visible.height, flexGrow: 0, flexShrink: 0, marginTop: visible.offsetTop,
-        } : null);
-      };
-      resize();
-      visible.addEventListener('resize', resize);
-      visible.addEventListener('scroll', resize);
-      return () => {
-        visible.removeEventListener('resize', resize);
-        visible.removeEventListener('scroll', resize);
-      };
-    }
-    // KeyboardAvoidingView measures from its parent, so an ad banner above the page would leave the composer under the keyboard.
-    const avoid = (event, inset) => {
-      if (Platform.OS !== 'ios') return;
-      Keyboard.scheduleLayoutAnimation(event);
-      setKeyboardInset(inset);
+    if (Platform.OS !== 'web') return undefined;
+    const visible = window.visualViewport;
+    if (!visible) return undefined;
+    const resize = () => {
+      const keyboardOpen = visible.scale === 1 && window.innerHeight - visible.height > 100;
+      setViewport(keyboardOpen ? {
+        flexBasis: visible.height, flexGrow: 0, flexShrink: 0, marginTop: visible.offsetTop,
+      } : null);
     };
-    const show = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow', event => {
-      const { screenY, height } = event.endCoordinates;
-      // With Prefer Cross-Fade Transitions, iOS can report screenY as 0.
-      avoid(event, screenY ? Math.max(0, Dimensions.get('window').height - screenY) : height);
-      setTyping(true);
-    });
-    const hide = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide', event => {
-      avoid(event, 0);
-      setTyping(false);
-    });
-    return () => { show.remove(); hide.remove(); };
+    resize();
+    visible.addEventListener('resize', resize);
+    visible.addEventListener('scroll', resize);
+    return () => {
+      visible.removeEventListener('resize', resize);
+      visible.removeEventListener('scroll', resize);
+    };
   }, []);
 
   const androidBlur = Platform.OS === 'android' && Platform.Version >= 31 && global?.blur !== false;
@@ -116,7 +98,8 @@ function ChatLayout({ title, scope, scopeSummary, children, composer, menu, mete
   const composerLimit = height ? Math.max(112, Math.min(height * 0.66, height - headerSpace - gap - dockGap)) : 320;
   // The tab navigator draws the photo behind the see-through page.
   const photo = !!resolveStudyBackground(global?.appearance, 'assistant');
-  return <View style={[styles.page, viewport, { backgroundColor: photo ? undefined : colors.backgroundColor,
+  return <View ref={pageRef} onLayout={onPageLayout}
+    style={[styles.page, viewport, { backgroundColor: photo ? undefined : colors.backgroundColor,
     paddingLeft: insets.left, paddingRight: insets.right, paddingBottom: keyboardInset }]}>
     <View style={[styles.page, ios && styles.iosStage]}
       onLayout={event => setStageHeight(event.nativeEvent.layout.height)}>

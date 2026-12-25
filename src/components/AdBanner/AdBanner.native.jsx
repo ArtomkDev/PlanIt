@@ -9,7 +9,7 @@ const isExpoGo = isRunningInExpoGo();
 // The development-only settings switch; release bundles drop the require together with the dead branch.
 const useDevAdsHidden = __DEV__ ? require('../../config/development/screenshotMode').useDevAdsHidden : () => false;
 
-export default function AdBanner({ visible = true, reserveSpace = false, onSpaceChange }) {
+export default function AdBanner({ visible = true, reserveSpace = false, showWithKeyboard = false, onSpaceChange }) {
   const { canShowAds, isPrivacyOptionsLoading } = useAds();
   const isDialogVisible = useIsAppDialogVisible();
   const devAdsHidden = useDevAdsHidden();
@@ -17,7 +17,8 @@ export default function AdBanner({ visible = true, reserveSpace = false, onSpace
   const [appActive, setAppActive] = useState(AppState.currentState === 'active');
   const [windowFocused, setWindowFocused] = useState(true);
   const [keyboardVisible, setKeyboardVisible] = useState(Keyboard.isVisible());
-  const bannerVisible = visible && appActive && windowFocused && !keyboardVisible && !isPrivacyOptionsLoading && !isDialogVisible;
+  const bannerVisible = visible && appActive && windowFocused && (showWithKeyboard || !keyboardVisible)
+    && !isPrivacyOptionsLoading && !isDialogVisible;
 
   useEffect(() => {
     const subscriptions = [

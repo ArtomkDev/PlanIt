@@ -5,7 +5,7 @@ const path = require('node:path');
 const test = require('node:test');
 const babel = require('@babel/core');
 
-function loadFirebaseModule(service, api, build) {
+function loadFirebaseModule(service, api, build, storage) {
   const filename = path.resolve(__dirname, '../src/utils/analytics/' + service + '.native.js');
   const transformed = babel.transformFileSync(filename).code;
   const mod = new Module(filename, module);
@@ -15,6 +15,7 @@ function loadFirebaseModule(service, api, build) {
   mod.require = name => {
     if (name === 'expo-constants') return { default: { executionEnvironment: 'standalone', expoConfig: { extra: { build } } }, ExecutionEnvironment: { StoreClient: 'storeClient' }, __esModule: true };
     if (name === '@react-native-firebase/' + service) return api;
+    if (name === '@react-native-async-storage/async-storage') return storage;
     return originalRequire(name);
   };
   mod._compile(transformed, filename);
@@ -30,19 +31,112 @@ function loadCrashlytics(build, client) {
   }, build);
 }
 
-test('native Analytics uses modular events for navigation and custom actions', async () => {
+function loadAnalytics(saved, overrides = {}) {
   const events = [];
+  const calls = [];
   const client = {};
+  const storage = {
+    getItem: async () => saved,
+    setItem: async (key, value) => { saved = value; },
+    removeItem: async () => { saved = null; },
+    ...overrides.storage,
+  };
   const analytics = loadFirebaseModule('analytics', {
     getAnalytics: () => client,
     logEvent: (...args) => events.push(args),
-  });
+    setConsent: async (_, options) => calls.push(options),
+    setAnalyticsCollectionEnabled: async (_, value) => calls.push(value),
+    ...overrides.api,
+  }, undefined, storage);
+  return { analytics, preference: analytics.mobileAnalytics, events, calls, client, saved: () => saved };
+}
+
+const flush = () => new Promise(resolve => setImmediate(resolve));
+
+test('Analytics defaults are off before JavaScript starts on iOS and Android', () => {
+  const native = require('../firebase.json')['react-native'];
+  for (const key of ['analytics_auto_collection_enabled', 'analytics_default_allow_analytics_storage',
+    'analytics_default_allow_ad_storage', 'analytics_default_allow_ad_user_data',
+    'analytics_default_allow_ad_personalization_signals', 'google_analytics_automatic_screen_reporting_enabled',
+    'google_analytics_adid_collection_enabled', 'analytics_idfv_collection_enabled']) {
+    assert.equal(native[key], false, key);
+  }
+});
+
+test('native Analytics drops events until opt-in and immediately stops on withdrawal', async () => {
+  const { analytics, preference, events, client, calls, saved } = loadAnalytics(null);
+  await analytics.trackScreenView('BeforeConsent');
+  await flush();
+  assert.equal(preference.getStatus(), 'off');
+  assert.ok(!calls.includes(true));
+  await analytics.trackEvent('declined');
+  const states = [];
+  const unsubscribe = preference.subscribe(() => states.push(preference.getStatus()));
+  const enable = preference.setEnabled(true);
+  await analytics.trackEvent('during_save');
+  await enable;
+  assert.equal(saved(), 'granted');
+  assert.deepEqual(calls.slice(-2), [
+    { analytics_storage: true, ad_storage: false, ad_user_data: false, ad_personalization: false }, true,
+  ]);
   await analytics.trackScreenView('Schedule');
   await analytics.trackEvent('schedule_open', { source: 'widget' });
+  const disable = preference.setEnabled(false);
+  await analytics.trackScreenView('DuringWithdrawal');
+  await disable;
+  unsubscribe();
+  await analytics.trackEvent('after_withdrawal');
+  assert.deepEqual(states, ['saving', 'on', 'saving', 'off']);
+  assert.equal(saved(), null);
+  assert.equal(calls.at(-2), false);
+  assert.equal(calls.at(-1).analytics_storage, false);
   assert.deepEqual(events, [
     [client, 'screen_view', { screen_name: 'Schedule', screen_class: 'Schedule' }],
     [client, 'schedule_open', { source: 'widget' }],
   ]);
+});
+
+test('native Analytics restores only an explicit grant and blocks unreadable preferences', async () => {
+  const restored = loadAnalytics('granted');
+  const invalid = loadAnalytics('true');
+  const failed = loadAnalytics('granted', { storage: { getItem: async () => { throw Error('offline'); } } });
+  await flush();
+  assert.equal(restored.preference.getStatus(), 'on');
+  assert.deepEqual(restored.calls.slice(-1), [true]);
+  for (const entry of [failed, invalid]) {
+    assert.equal(entry.preference.getStatus(), 'off');
+    assert.ok(!entry.calls.includes(true));
+    await entry.analytics.trackScreenView('Blocked');
+    assert.equal(entry.events.length, 0);
+  }
+});
+
+test('failed grants roll back and a failed withdrawal allows only a retry', async () => {
+  let rejectDisable = false;
+  const denied = loadAnalytics(null, { storage: { setItem: async () => { throw Error('disk'); } } });
+  const sdk = loadAnalytics(null, { api: {
+    setAnalyticsCollectionEnabled: async (_, enabled) => { if (enabled) throw Error('SDK'); },
+  } });
+  const retry = loadAnalytics('granted', { storage: {
+    removeItem: async () => { if (rejectDisable) throw Error('disk'); },
+  } });
+  await flush();
+  for (const entry of [denied, sdk]) {
+    await assert.rejects(entry.preference.setEnabled(true));
+    assert.equal(entry.saved(), null);
+    assert.equal(entry.preference.getStatus(), 'off');
+    assert.equal(entry.calls.findLast(call => typeof call === 'object').analytics_storage, false);
+  }
+  rejectDisable = true;
+  await assert.rejects(retry.preference.setEnabled(false));
+  assert.equal(retry.preference.getStatus(), 'error');
+  await retry.preference.setEnabled(true);
+  await retry.analytics.trackEvent('blocked');
+  assert.equal(retry.events.length, 0);
+  assert.equal(retry.calls.at(-2), false);
+  rejectDisable = false;
+  await retry.preference.setEnabled(false);
+  assert.equal(retry.preference.getStatus(), 'off');
 });
 
 test('Crashlytics startup skips invalid metadata and isolates native failures', async t => {

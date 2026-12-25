@@ -1723,7 +1723,7 @@ async function mountOnboarding(t, platform = 'android', options = {}) {
     './PlanItWordmark': {},
     '../../hooks/useAppTheme': () => ({ mode: 'light', colorScheme: 'light', colors: themes.getColors('light', 'blue') }),
     'react-native': {
-      View: 'View', Text: 'Text', TextInput: 'Input', Pressable: 'Button', TouchableOpacity: 'Button', KeyboardAvoidingView: 'Keyboard',
+      View: 'View', Text: 'Text', TextInput: 'Input', Pressable: 'Button', TouchableOpacity: 'Button',
       StyleSheet: { create: x => x }, Platform: { OS: platform }, useWindowDimensions: () => ({ width: 390 }), useColorScheme: () => 'light',
       Dimensions: { get: () => ({ width: 390, height: 844 }) },
       Keyboard: { dismiss() {} },
@@ -1735,7 +1735,9 @@ async function mountOnboarding(t, platform = 'android', options = {}) {
     'expo-crypto': { randomUUID: () => 'onboarded' },
     '@react-native-community/datetimepicker': 'TimePicker',
     'phosphor-react-native': new Proxy({}, { get: (_, key) => key }),
-    'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 24, bottom: 20, left: 0, right: 0 }) },
+    'react-native-safe-area-context': {
+      useSafeAreaInsets: () => ({ top: 24, bottom: 20, left: 0, right: 0 }), useSafeAreaFrame: () => ({ width: 390, height: 844 }),
+    },
     '../../context/ScheduleProvider': {
       useScheduleData: () => ({ lang: 'uk', global: {}, guest: Boolean(options.guest), deletedSchedules: options.deleted || [] }),
       useScheduleActions: () => ({ addSchedule: data => added.push(data), setGlobalDraft: update => globalUpdates.push(update({})), restoreSchedule: async id => {
@@ -1748,6 +1750,7 @@ async function mountOnboarding(t, platform = 'android', options = {}) {
       useScheduleActions: () => ({ setGlobalDraft() {} }),
     },
     '../../hooks/useGuestSignIn': () => options.onExitGuest || null,
+    '../../hooks/useKeyboardInset': () => ({ inset: 0, visible: false, ...options.keyboard }),
     '../../context/AppDialogContext': { useAppDialog: () => ({ alert: async (options) => alerts.push(options) }) },
     '../context/AppDialogContext': { useAppDialog: () => ({ alert: async (options) => alerts.push(options) }) },
     '../../components/ui/GradientBackground': props => React.createElement(props.component || 'View', props),
@@ -1882,6 +1885,27 @@ test('leaving a long timing step resets scrolling and restores the next step’s
   await act(async () => advanceOnboarding(wizard));
   assert.equal(height(), 400);
   assert.deepEqual(wizard.scrolls.at(-1), { y: 0, animated: false });
+});
+
+test('onboarding keeps its buttons and the field being typed in above the keyboard', async t => {
+  const keyboard = {};
+  const wizard = await mountOnboarding(t, 'android', { keyboard });
+  await act(async () => advanceOnboarding(wizard));
+  const style = node => Object.assign({}, ...[node.props.style].flat(Infinity).filter(Boolean));
+  const page = () => style(wizard.root().findAllByType('View')[0]);
+  const fields = () => style(wizard.root().findByType('Scroll'));
+  const next = () => button(wizard.root(), 'onboarding.create_schedule').parent;
+  const buttonsPadding = () => {
+    let node = next();
+    while (style(node).position !== 'absolute') node = node.parent;
+    return style(node).paddingBottom;
+  };
+  assert.deepEqual([page().paddingBottom, fields().marginBottom, buttonsPadding()], [0, undefined, 30]);
+  Object.assign(keyboard, { inset: 336, visible: true });
+  await act(async () => next().props.onLayout?.({ nativeEvent: { layout: { height: 52 } } }));
+  assert.equal(page().paddingBottom, 336);
+  assert.equal(buttonsPadding(), 16, 'the keyboard covers the navigation bar, so the buttons sit right above it');
+  assert.equal(fields().marginBottom, 52 + 16 + 16, 'the fields end where the buttons begin');
 });
 
 test('onboarding exposes navigation immediately, Android Back returns a step, and swiping past the last step cannot create a schedule', async t => {
@@ -2322,7 +2346,7 @@ function loadScheduleEditor({ navigation, route, dialog, schedules = [], actions
     '../../../config/scheduleRecognition': { showScheduleRecognition: true },
     '../../../components/modals/ImportScheduleModal': { default: 'ImportModal' },
     'react-native': {
-      View: 'View', Text: 'Text', Pressable: 'Button', TouchableOpacity: 'Button', TextInput: 'Input', KeyboardAvoidingView: 'Keyboard',
+      View: 'View', Text: 'Text', Pressable: 'Button', TouchableOpacity: 'Button', TextInput: 'Input',
       StyleSheet: { create: x => x }, Platform: { OS: 'ios' }, LayoutAnimation: {}, UIManager: {},
       useWindowDimensions: () => ({ height: 844 }),
       Animated: { Value: AnimatedValue, View: 'AnimatedView', ScrollView: 'Scroll', event: () => () => {} },
@@ -2349,6 +2373,7 @@ function loadScheduleEditor({ navigation, route, dialog, schedules = [], actions
     '../../../context/AppDialogContext': { useAppDialog: () => dialog },
     '../context/AppDialogContext': { useAppDialog: () => dialog },
     '../../../components/ui/SettingsHeader': props => React.createElement('Header', {}, props.rightButton),
+    '../../../components/ui/KeyboardAvoidingView': 'Keyboard',
     '../../../components/ui/TabSwitcher': 'Tabs', '../../../components/CalendarSheet/CalendarSheet': 'Calendar',
     './ui/TabSwitcher': 'Tabs', './ui/SettingsKit/SettingsGroup': 'Group', './ui/SettingsKit/SettingsRow': 'Row', '../utils/haptics': { triggerHaptic() {} },
     './ui/AdvancedColorPicker': 'ColorPicker', './ScheduleIcon': 'ScheduleIcon', './ScheduleIconPickerSheet': 'IconPicker',

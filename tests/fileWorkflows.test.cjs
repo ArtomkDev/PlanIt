@@ -2201,6 +2201,7 @@ const uiMocks = {
   '../../pages/Settings/AccountAccessContext': { useAccountAccess: () => ({ isPremium: false }) },
   'react-native': { View: 'View', Text: 'Text', TouchableOpacity: 'Button', Pressable: 'Button', TextInput: 'Input', Platform: { OS: 'android' }, StyleSheet: { create: value => value, hairlineWidth: 1 },
     useWindowDimensions: () => ({ width: 390, height: 844 }), Dimensions: { get: () => ({ width: 390, height: 844 }) } },
+  'react-native-safe-area-context': { useSafeAreaFrame: () => ({ width: 390, height: 844 }) },
   'phosphor-react-native': new Proxy({}, { get: (_, name) => name === '__esModule' ? false : name }),
   '../../../components/ui/AppButton': 'Button', '../../../components/ui/IconButton': 'Button',
   '../../../components/ui/MorphingLoader': 'Loader', '../ui/MorphingLoader': 'Loader', '../MorphingLoader': 'Loader',

@@ -34,6 +34,7 @@ workflows:
           : "${APPLE_TEAM_ID:?Set APPLE_TEAM_ID in the workflow environment}"
           node scripts/build-info.cjs
           npm ci --include=dev --legacy-peer-deps
+          node --test --test-name-pattern='^WidgetKit typechecks' tests/widgetCore.test.cjs
           npm run legal:sync
           npx --no-install expo prebuild --platform ios --no-install
           pod install --project-directory=ios
@@ -46,6 +47,7 @@ workflows:
           set -e
           check_dir=$(mktemp -d)
           unzip -q build/ios/ipa/*.ipa -d "$check_dir"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :FIREBASE_ANALYTICS_COLLECTION_ENABLED' "$check_dir"/Payload/*.app/Info.plist)" = false
           node -e '
             const { APP_ICONS } = require("./src/config/appIcons.cjs");
             const { execFileSync } = require("node:child_process");
@@ -120,6 +122,7 @@ workflows:
           check_dir=$(mktemp -d)
           unzip -q build/ios/ipa/*.ipa -d "$check_dir"
           app="$check_dir/Payload/PlanIt.app"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :FIREBASE_ANALYTICS_COLLECTION_ENABLED' "$app/Info.plist")" = false
           test "$(/usr/libexec/PlistBuddy -c 'Print PROJECT_ID' "$app/GoogleService-Info.plist")" = "planit-hub"
           test "$(/usr/libexec/PlistBuddy -c 'Print :PlanItTestFlightProduct' "$app/Info.plist")" = "com.artomk.planit.premium.monthly"
           node -e '
