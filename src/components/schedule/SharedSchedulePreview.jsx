@@ -12,6 +12,8 @@ import { getIconComponent } from '../../config/subjectIcons';
 import { WINDOW_CLASS_BREAKPOINTS } from '../../config/layoutMetrics';
 import { getSharedSchedulePreviewLiveLessons, getSharedSchedulePreviewRefreshAt, getSharedSchedulePreviewRows, getSharedSchedulePreviewSelection } from './sharedSchedulePreviewModel';
 
+const CARD_BORDER = 1;
+
 const formatDuration = (milliseconds, lang) => {
   const total = Math.max(1, Math.ceil(milliseconds / 60000));
   const hours = Math.floor(total / 60);
@@ -21,7 +23,9 @@ const formatDuration = (milliseconds, lang) => {
 };
 
 // live: { kind: 'current', label, progress } for the class in progress, { kind: 'next', label } for the next one.
-function Lesson({ lesson, themeColors, lang, showTime = true, fill = false, live = null }) {
+// In the grid a card fills the time its class takes and reports the height its text needs, so the grid makes room for it.
+// narrow: the card stands beside another class of the same time and has only a part of the column.
+function Lesson({ lesson, themeColors, lang, showTime = true, fill = false, narrow = false, onContentHeight, live = null }) {
   const [expanded, setExpanded] = useState(false);
   const [linkError, setLinkError] = useState(false);
   const Caret = expanded ? CaretUp : CaretDown;
@@ -34,9 +38,10 @@ function Lesson({ lesson, themeColors, lang, showTime = true, fill = false, live
   const numberLabel = lesson.number ? t('share.preview_slot', lang, { number: lesson.number }) : t('share.preview_custom_time', lang);
   return <View style={[styles.lesson, fill && styles.gridLesson, { backgroundColor: themeColors.backgroundColor2,
     borderColor: current ? themeColors.accentColor : themeColors.borderColor }]}>
+    <View onLayout={onContentHeight && (event => onContentHeight(Math.ceil(event.nativeEvent.layout.height) + 2 * CARD_BORDER))}>
     <TouchableOpacity accessibilityRole="button" accessibilityLabel={(live ? live.label + ', ' : '') + numberLabel + ', ' + lesson.time + ', ' + lesson.title}
-      accessibilityState={{ expanded }} aria-expanded={expanded} onPress={() => setExpanded(value => !value)} disabled={!hasDetails} style={styles.lessonHead}>
-      <View style={styles.lessonText}>
+      accessibilityState={{ expanded }} aria-expanded={expanded} onPress={() => setExpanded(value => !value)} disabled={!hasDetails} style={[styles.lessonHead, narrow && styles.narrowHead]}>
+      <View style={[styles.lessonText, narrow && styles.narrowText]}>
         {!!live && <View style={[styles.liveBadge, current ? { backgroundColor: themeColors.accentColor }
           : { borderWidth: 1, borderColor: themeColors.borderColor }]}>
           {current && <View style={[styles.liveDot, { backgroundColor: themeColors.textOnAccent }]} />}
@@ -46,25 +51,26 @@ function Lesson({ lesson, themeColors, lang, showTime = true, fill = false, live
           <Text style={[styles.slotNumber, { color: themeColors.textColor2 }]}>{numberLabel}</Text>
           <Text style={[styles.time, { color: themeColors.accentTextColor }]}>{lesson.time}</Text>
         </View>}
-        {!showTime && !lesson.number && <Text style={[styles.count, { color: themeColors.textColor2 }]}>{numberLabel}</Text>}
-        <Text style={[styles.subject, { color: themeColors.textColor }]}>{lesson.title}</Text>
-        {!!(lesson.type || lesson.location) && <Text style={[styles.meta, { color: themeColors.textColor2 }]}>{[lesson.type, lesson.location].filter(Boolean).join(' · ')}</Text>}
+        {!showTime && !lesson.number && <Text style={[styles.time, narrow && styles.narrowMeta, { color: themeColors.accentTextColor }]}>{lesson.time}</Text>}
+        <Text style={[styles.subject, narrow && styles.narrowSubject, { color: themeColors.textColor }]}>{lesson.title}</Text>
+        {!!(lesson.type || lesson.location) && <Text style={[styles.meta, narrow && styles.narrowMeta, { color: themeColors.textColor2 }]}>{[lesson.type, lesson.location].filter(Boolean).join(' · ')}</Text>}
       </View>
-      {hasDetails && <Caret size={18} color={themeColors.textColor2} />}
+      {hasDetails && <Caret size={narrow ? 14 : 18} color={themeColors.textColor2} />}
     </TouchableOpacity>
-    {expanded && <View style={[styles.details, { borderColor: themeColors.borderColor }]}>
-      {!!lesson.teacher && <Text selectable style={[styles.meta, { color: themeColors.textColor2 }]}>{lesson.teacher}</Text>}
-      {!!lesson.note && <Text selectable style={[styles.meta, { color: themeColors.textColor }]}>{lesson.note}</Text>}
+    {expanded && <View style={[styles.details, narrow && styles.narrowDetails, { borderColor: themeColors.borderColor }]}>
+      {!!lesson.teacher && <Text selectable style={[styles.meta, narrow && styles.narrowMeta, { color: themeColors.textColor2 }]}>{lesson.teacher}</Text>}
+      {!!lesson.note && <Text selectable style={[styles.meta, narrow && styles.narrowMeta, { color: themeColors.textColor }]}>{lesson.note}</Text>}
       {lesson.links.map((link, index) => <TouchableOpacity key={index} accessibilityRole="link" accessibilityLabel={link.display} accessibilityHint={link.url}
         {...(Platform.OS === 'web' ? { href: link.url, hrefAttrs: { target: '_blank', rel: 'noopener noreferrer' } } : { onPress: () => openLink(link.url) })}
         style={styles.link}>
-        <Text style={[styles.linkText, { color: themeColors.accentTextColor }]}>{link.display}</Text>
+        <Text style={[styles.linkText, narrow && styles.narrowMeta, { color: themeColors.accentTextColor }]}>{link.display}</Text>
       </TouchableOpacity>)}
       {linkError && <Text accessibilityRole="alert" style={{ color: themeColors.textColor }}>{t('settings.about_screen.link_open_failed', lang)}</Text>}
     </View>}
     {current && <View style={[styles.lessonProgressTrack, { backgroundColor: themeColors.borderColor }]}>
       <View style={[styles.lessonProgress, { width: `${Math.round(live.progress * 100)}%`, backgroundColor: themeColors.accentColor }]} />
     </View>}
+    </View>
   </View>;
 }
 
@@ -251,9 +257,9 @@ export default function SharedSchedulePreview({ schedule, lang, themeColors }) {
       })}
     </ScrollView>}
     {!emptyState && (grid ? (
-      <WeekGrid grid={grid} embedded lang={lang} themeColors={themeColors} accessibilityLabel={t('share.preview_grid', lang)} renderLesson={(lesson, gridDay) => {
+      <WeekGrid grid={grid} embedded lang={lang} themeColors={themeColors} accessibilityLabel={t('share.preview_grid', lang)} renderLesson={(lesson, gridDay, { narrow, onContentHeight }) => {
         const item = exportLessonsByDay.get(gridDay.dayIndex)?.get(lesson.index);
-        return item && <Lesson lesson={item} showTime={false} fill live={liveOf(item)} themeColors={themeColors} lang={lang} />;
+        return item && <Lesson lesson={item} showTime={false} fill narrow={narrow} onContentHeight={onContentHeight} live={liveOf(item)} themeColors={themeColors} lang={lang} />;
       }} />
     ) : day && <View style={styles.mobileDay}>
       <View style={styles.dayHeader}>
@@ -312,7 +318,7 @@ const styles = StyleSheet.create({
   liveBadgeText: { fontSize: 11, fontWeight: '700' },
   lessonProgressTrack: { height: 3 },
   lessonProgress: { height: '100%' },
-  gridLesson: { flex: 1, minHeight: 112 },
+  gridLesson: { flex: 1 },
   mobileDay: { gap: 12 },
   mobileRow: { gap: 10 },
   mobileEmpty: { minHeight: 48, borderWidth: StyleSheet.hairlineWidth, borderStyle: 'dashed', borderRadius: 12, padding: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
@@ -322,12 +328,17 @@ const styles = StyleSheet.create({
   dayHeading: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 4 },
   dayTitle: { fontSize: 17, fontWeight: '700' },
   count: { fontSize: 12 },
-  lesson: { borderWidth: 1, borderRadius: 16, overflow: 'hidden' },
+  lesson: { borderWidth: CARD_BORDER, borderRadius: 16, overflow: 'hidden' },
   lessonHead: { minHeight: 80, padding: 16, flexDirection: 'row', alignItems: 'center', gap: 8 },
   lessonText: { flex: 1, minWidth: 0, gap: 8 },
   time: { fontSize: 13, fontWeight: '700', fontVariant: ['tabular-nums'] },
   subject: { fontSize: 16, fontWeight: '600', lineHeight: 22 },
   meta: { fontSize: 13, lineHeight: 20 },
+  narrowHead: { flexDirection: 'column', alignItems: 'stretch', padding: 8, gap: 4 },
+  narrowText: { flexGrow: 0, flexShrink: 0, flexBasis: 'auto', gap: 4 },
+  narrowSubject: { fontSize: 12, lineHeight: 16 },
+  narrowMeta: { fontSize: 12, lineHeight: 16 },
+  narrowDetails: { padding: 8, gap: 6 },
   details: { borderTopWidth: StyleSheet.hairlineWidth, padding: 16, gap: 10 },
   link: { minHeight: 44, justifyContent: 'center', maxWidth: '100%' },
   linkText: { fontSize: 14, textDecorationLine: 'underline', flexShrink: 1 },

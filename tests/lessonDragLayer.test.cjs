@@ -12,6 +12,7 @@ function loadPure(relative) {
   const filename = path.resolve(__dirname, '..', relative);
   const mod = new Module(filename, module);
   mod.filename = filename;
+  mod.require = (name) => loadPure(path.relative(path.resolve(__dirname, '..'), path.resolve(path.dirname(filename), `${name}.js`)));
   mod._compile(babel.transformFileSync(filename, {
     configFile: false, babelrc: false, plugins: ['@babel/plugin-transform-modules-commonjs'],
   }).code, filename);
@@ -76,12 +77,14 @@ function createRuntime({ coarse = false, reduced = false, deferJS = false } = {}
     'react-native': { Platform: { OS: 'web' }, StyleSheet: { create: (value) => value, absoluteFill: {} }, Text: 'Text', View: 'View' },
     'react-native-gesture-handler': gestureHandler,
     'react-native-reanimated': reanimated,
-    'phosphor-react-native': { Prohibit: 'Prohibit', ArrowsLeftRight: 'ArrowsLeftRight' },
+    'phosphor-react-native': { Prohibit: 'Prohibit', Plus: 'Plus', ArrowsLeftRight: 'ArrowsLeftRight' },
     '../../../hooks/useCoarsePointer': { __esModule: true, default: () => coarse },
     '../../../hooks/useReducedMotionPreference': { __esModule: true, default: () => reduced },
     '../../../utils/haptics': { triggerHaptic: (name) => haptics.push(name) },
     '../../../config/motion': loadPure('src/config/motion.js'),
     '../../../config/uiTokens': loadPure('src/config/uiTokens.js'),
+    '../../../utils/scheduleTime': loadPure('src/utils/scheduleTime.js'),
+    '../../../utils/timeLayout': loadPure('src/utils/timeLayout.js'),
     '../weekGridLayout': loadPure('src/pages/Schedule/weekGridLayout.js'),
   };
   const mod = new Module(filename, module);
@@ -110,7 +113,16 @@ function createRuntime({ coarse = false, reduced = false, deferJS = false } = {}
 const monday = new Date(2026, 10, 9);
 const themeColors = { accentColor: '#0ac', accentSubtle: '#0ac1', dangerColor: '#c00', dangerSoft: '#c001', borderColor: '#333' };
 
-async function mountArea(t, runtime, { statuses = {}, rowHeights = [100, 100], getTargetHint, onReachEnd, includeNeighbor = false } = {}) {
+// Two slots of 100 minutes from 08:00, one pixel a minute, right under the day headers.
+const makeLayout = (rowHeights) => ({
+  rowHeights, rowGaps: [0, 0], tail: 0, axisTop: 58, edges: [480, 580, 680],
+  axis: { minutes: [480, 580, 580, 680], tops: [0, 100, 106, 206], folds: [], height: 206, scale: 1 },
+});
+
+async function mountArea(t, runtime, {
+  statuses = {}, rowHeights = [100, 100], getTargetHint, getTargetPlace, onReachEnd, includeNeighbor = false, place, areaProps = {},
+  lesson = { index: 0, subjectId: 'math', slotNumber: 1, timeInfo: { start: '08:00', end: '09:40' } },
+} = {}) {
   const listeners = new Map();
   global.window = {
     addEventListener: (type, listener) => listeners.set(type, listener),
@@ -122,29 +134,36 @@ async function mountArea(t, runtime, { statuses = {}, rowHeights = [100, 100], g
     addEventListener: (type, listener) => listeners.set(`document:${type}`, listener),
     removeEventListener: (type) => listeners.delete(`document:${type}`),
   };
-  const drops = [], changes = [], asked = [];
-  const lesson = { index: 0, subjectId: 'math' };
+  const areaListeners = new Map();
+  const drops = [], changes = [], asked = [], stretches = [], edgePresses = [];
   const props = {
-    rowHeights, dayCount: 2, themeColors, getTargetHint, onReachEnd,
-    getTarget: (source, rowIndex, column) => {
-      asked.push([rowIndex, column]);
+    layout: makeLayout(rowHeights), dayCount: 2, themeColors, getTargetHint, getTargetPlace, onReachEnd,
+    getTarget: (source, rowIndex, column, start, over) => {
+      asked.push([rowIndex, column, ...(start === undefined ? [] : [start]), ...(over ? [over] : [])]);
       return statuses[`${rowIndex}:${column}`] ?? (rowIndex === 0 && column === 0 ? 'source' : 'available');
     },
-    onDrop: (...args) => drops.push(args),
+    onDrop: (source, rowIndex, column, start, over) => drops.push([
+      source, rowIndex, column, ...(start === undefined ? [] : [start]), ...(over ? [over] : []),
+    ]),
+    onStretch: (source, start, end) => stretches.push([source.lesson, start, end]),
     onDragChange: (active, source) => changes.push([active, source?.lesson]),
     renderCard: (source) => React.createElement('Card', { lesson: source.lesson }),
-    renderGhost: () => React.createElement('Ghost'),
+    renderTime: (_source, time) => React.createElement('Ghost', { time }),
     scrollProps: { onLayout() {} },
+    ...areaProps,
   };
   const element = () => React.createElement(runtime.LessonDragArea, props,
-    React.createElement(runtime.DraggableLesson, { dragKey: '0:0', date: monday, lesson, rowIndex: 0, column: 0, index: 0, count: 1 },
+    React.createElement(runtime.DraggableLesson, { dragKey: '0:0', date: monday, lesson, rowIndex: 0, column: 0, place, onEdgePress: () => edgePresses.push(true) },
       React.createElement('Lesson')),
     includeNeighbor && React.createElement(runtime.DraggableLesson,
-      { dragKey: '1:0', date: monday, lesson, rowIndex: 0, column: 1, index: 0, count: 1 },
+      { dragKey: '1:0', date: monday, lesson, rowIndex: 0, column: 1 },
       React.createElement('NeighborLesson')));
   let tree;
   // Host views answer contains() like DOM nodes: only the 'inside' marker lies inside the grid.
-  await act(async () => { tree = create(element(), { createNodeMock: () => ({ contains: (node) => node === 'inside' }) }); });
+  await act(async () => { tree = create(element(), { createNodeMock: () => ({
+    contains: (node) => node === 'inside', getBoundingClientRect: () => ({ left: 0, top: 0 }),
+    addEventListener: (type, listener) => areaListeners.set(type, listener), removeEventListener: (type) => areaListeners.delete(type),
+  }) }); });
   // The globals stay: a test may mount two areas, and each unmount removes its own window listeners.
   t.after(async () => act(async () => tree.unmount()));
   await act(async () => tree.root.findByType('AnimatedScroll').props.onLayout({ nativeEvent: { layout: { width: 400, height: 600 } } }));
@@ -152,8 +171,14 @@ async function mountArea(t, runtime, { statuses = {}, rowHeights = [100, 100], g
   const card = () => tree.root.findAll((node) => node.props.testID === 'lesson-drag-card')[0];
   const target = () => tree.root.findAll((node) => node.props.testID === 'lesson-drop-target')[0];
   const style = (node) => node.props.style.at(-1).readStyle();
+  const edge = (side) => tree.root.findAll((node) => node.props.testID === `lesson-edge-${side}`)[0];
   return {
-    tree, drops, changes, asked, lesson, listeners, gesture, card, target, style,
+    tree, drops, changes, asked, stretches, edgePresses, lesson, listeners, areaListeners, gesture, card, target, style, edge,
+    find: (testID) => tree.root.findAll((node) => node.props.testID === testID)[0],
+    async update(changes) {
+      Object.assign(props, changes);
+      await act(async () => tree.update(element()));
+    },
     async settle(value) {
       props.settling = value;
       await act(async () => tree.update(element()));
@@ -174,17 +199,18 @@ test('a mouse lifts a card after a short move; a finger lifts it after a hold', 
 test('only the dragged lesson wrapper renders when a drag starts and ends', async (t) => {
   const runtime = createRuntime();
   const area = await mountArea(t, runtime, { includeNeighbor: true });
-  assert.equal(area.tree.root.findAllByType('Detector').length, 2);
-  const gesture = area.gesture();
+  // Each card has a detector of its own and one for each of its two edges.
+  assert.equal(area.tree.root.findAllByType('Detector').length, 6);
+  const own = area.tree.root.findAllByType('Detector').slice(0, 3).map((node) => node.props.gesture);
   runtime.detectorRenders.length = 0;
 
   await area.start();
-  assert.deepEqual(runtime.detectorRenders, [gesture]);
+  assert.deepEqual(runtime.detectorRenders, own);
   assert.ok(area.card());
 
   await area.release();
   await act(async () => runtime.finishAnimations());
-  assert.deepEqual(runtime.detectorRenders, [gesture, gesture]);
+  assert.deepEqual(runtime.detectorRenders, [...own, ...own]);
   assert.equal(area.card(), undefined);
 });
 
@@ -494,4 +520,217 @@ test('focus moving out of the grid, as a dialog takes it, or a hidden page calls
   await act(async () => runtime.finishAnimations());
   assert.equal(area.card(), undefined);
   assert.deepEqual(area.drops, []);
+});
+
+const freeLesson = { index: 0, subjectId: 'math', slotNumber: null, timeInfo: { start: '08:20', end: '09:20' } };
+
+test('a class at a time of its own keeps its length and takes the time its top edge is at, near a slot edge that edge', async (t) => {
+  const runtime = createRuntime();
+  const place = { top: 20, height: 60, left: 0, right: 0 };
+  const area = await mountArea(t, runtime, {
+    lesson: freeLesson, place,
+    getTargetPlace: (_source, _rowIndex, _column, start) => ({ top: start - 480, height: 60, left: 0, right: 0, rowIndex: 0 }),
+  });
+  await area.start({ x: 10, y: 10 });
+  assert.deepEqual(area.asked, [[null, 0, 500]], 'it lifts off where it stands');
+  await area.move(150, 12);
+  assert.deepEqual(area.asked.at(-1), [null, 1, 510], 'five-minute steps');
+  await area.move(150, 23);
+  assert.deepEqual(area.asked.at(-1), [null, 1, 520], 'its end takes the end of the slot');
+  assert.equal(area.style(area.target()).height, 60);
+  assert.deepEqual(area.tree.root.findAllByType('Ghost')[0].props.time.start, 520);
+  await area.release();
+  await act(async () => runtime.finishAnimations());
+  assert.deepEqual(area.drops, [[{ date: monday, lesson: freeLesson }, null, 1, 520]]);
+});
+
+test('a cell another class takes part of still takes the card, in the part of the column left for it', async (t) => {
+  const runtime = createRuntime();
+  const area = await mountArea(t, runtime, {
+    statuses: { '0:1': 'beside' }, getTargetPlace: (_source, rowIndex) => ({ rowIndex, top: 0, height: 100, left: 0.5, right: 0 }),
+  });
+  const dayWidth = (400 - 24 - 84 - 12) / 2;
+  await area.start();
+  await area.move(150, 20);
+  const target = area.style(area.target());
+  assert.deepEqual([target.transform[0].translateX, target.width], [12 + 84 + 6 + dayWidth + 6 + dayWidth / 2 + 2, dayWidth / 2 - 2]);
+  assert.equal(area.tree.root.findAllByType('Ghost').length, 1);
+  assert.equal(global.document.body.style.cursor, 'grabbing');
+  await area.release();
+  await act(async () => runtime.finishAnimations());
+  assert.deepEqual(area.drops, [[{ date: monday, lesson: area.lesson }, 0, 1]]);
+});
+
+test('a mouse stretches a class by its edge; Escape and a release where it began leave it as it was', async (t) => {
+  const runtime = createRuntime();
+  const area = await mountArea(t, runtime);
+  const gesture = (side) => area.edge(side).parent.props.gesture.callbacks;
+  const stretched = () => area.tree.root.findAll((node) => node.props.testID === 'lesson-stretch-card')[0];
+  await act(async () => gesture('end').onStart({}));
+  assert.equal(area.card(), undefined, 'the class is not lifted');
+  assert.equal(global.document.body.style.cursor, 'ns-resize');
+  await act(async () => gesture('end').onUpdate({ translationX: 0, translationY: 48 }));
+  const card = area.style(stretched());
+  assert.deepEqual([card.height, card.transform[1]], [146, { translateY: 58 }], 'only its lower edge moves, to a five-minute step');
+  await act(async () => gesture('end').onFinalize({}));
+  assert.deepEqual(area.stretches, [[area.lesson, 480, 620]]);
+  assert.equal(stretched(), undefined);
+
+  await act(async () => gesture('start').onStart({}));
+  await act(async () => gesture('start').onUpdate({ translationX: 0, translationY: 30 }));
+  await act(async () => area.listeners.get('keydown')({ key: 'Escape', preventDefault() {}, stopPropagation() {} }));
+  await act(async () => gesture('start').onFinalize({}));
+  await act(async () => gesture('start').onStart({}));
+  await act(async () => gesture('start').onUpdate({ translationX: 0, translationY: 1 }));
+  await act(async () => gesture('start').onFinalize({}));
+  assert.equal(area.stretches.length, 1);
+  area.edge('start').props.onClick();
+  assert.equal(area.edgePresses.length, 1, 'a plain click on the edge still opens the class');
+
+  const touch = await mountArea(t, createRuntime({ coarse: true }));
+  assert.equal(touch.edge('end'), undefined, 'a finger would catch the edge instead of the card');
+});
+
+// Tuesday, 140 pixels wide from x 248, has a class in its first slot, drawn there with these cards.
+const tuesdayCards = [[], [{ key: '1:0', index: 0, start: 480, top: 58, height: 100, left: 0, right: 0 }]];
+
+test('over another class the pointer picks its middle to trade places or a side to stand beside it', async (t) => {
+  const runtime = createRuntime();
+  const partner = { date: monday, lesson: { index: 0, subjectId: 'art' }, place: { rowIndex: 0, top: 0, height: 100, left: 0, right: 0 },
+    destination: { rowIndex: 0, top: 0, height: 60, left: 0, right: 0 }, traded: { index: 0, subjectId: 'art', slotNumber: null } };
+  const area = await mountArea(t, runtime, { includeNeighbor: true, areaProps: {
+    cards: tuesdayCards, getSwapPartner: () => partner,
+    getTarget: (_source, rowIndex, column, start, over) => {
+      area.asked.push([rowIndex, column, over]);
+      return !over ? 'available' : over.zone === 'over' ? 'swap' : 'beside';
+    },
+  } });
+  await area.start({ x: 10, y: 10 });
+  await area.move(156, 20);
+  assert.deepEqual(area.asked.at(-1), [0, 1, { index: 0, zone: 'before' }], 'ten pixels into the class');
+  assert.equal(area.find('lesson-swap-partner'), undefined);
+  await area.move(206, 20);
+  assert.deepEqual(area.asked.at(-1), [0, 1, { index: 0, zone: 'over' }]);
+  const shown = area.find('lesson-swap-partner');
+  assert.equal(shown.findByType('Card').props.lesson, partner.traded);
+  assert.deepEqual([shown.props.style[1].height, area.style(shown).transform], [60, [{ translateX: 102 }, { translateY: 58 }]],
+    'the other class already stands where it would go');
+  const isAway = () => area.tree.root.findByType('NeighborLesson').parent.props.style[1] !== false;
+  assert.equal(isAway(), true, 'and is gone from its own place');
+  await area.move(276, 20);
+  assert.deepEqual(area.asked.at(-1), [0, 1, { index: 0, zone: 'after' }]);
+  assert.equal(isAway(), false);
+  await area.release();
+  await act(async () => runtime.finishAnimations());
+  assert.deepEqual(area.drops, [[{ date: monday, lesson: area.lesson }, 0, 1, { index: 0, zone: 'after' }]]);
+
+  await area.start({ x: 10, y: 10 });
+  await area.move(206, 130);
+  assert.deepEqual(area.asked.at(-1), [1, 1, undefined], 'below the class its slot is free');
+  await area.release();
+  await act(async () => runtime.finishAnimations());
+});
+
+test('a class at a time of its own starts with the class it is held over', async (t) => {
+  const runtime = createRuntime();
+  const area = await mountArea(t, runtime, {
+    lesson: freeLesson, place: { top: 20, height: 60, left: 0, right: 0 }, areaProps: { cards: tuesdayCards },
+    getTargetPlace: (_source, _rowIndex, _column, start) => ({ top: start - 480, height: 60, left: 0, right: 0, rowIndex: 0 }),
+  });
+  await area.start({ x: 10, y: 10 });
+  await area.move(156, 40);
+  assert.deepEqual(area.asked.at(-1), [null, 1, 480, { index: 0, zone: 'before' }]);
+  await area.release();
+  await act(async () => runtime.finishAnimations());
+  assert.deepEqual(area.drops[0].slice(1), [null, 1, 480, { index: 0, zone: 'before' }]);
+});
+
+test('Ctrl held during a drag leaves the class in place and drops a copy of it', async (t) => {
+  const runtime = createRuntime();
+  const area = await mountArea(t, runtime, { areaProps: { copies: true, cards: [[{ key: '0:0', index: 0, start: 480, top: 58, height: 100, left: 0, right: 0 }], []] } });
+  const press = (type, event) => act(async () => area.listeners.get(type)({ key: 'Control', ctrlKey: type === 'keydown', preventDefault() {}, ...event }));
+  await area.start();
+  await area.move(150, 20);
+  await press('keydown');
+  assert.ok(area.find('lesson-copy-badge'));
+  assert.equal(area.tree.root.findByType('Lesson').parent.props.style[1], false, 'the class itself is back');
+  assert.equal(global.document.body.style.cursor, 'copy');
+  await press('keyup');
+  assert.equal(area.find('lesson-copy-badge'), undefined);
+  await press('keydown');
+  await area.move(60, 20);
+  assert.deepEqual(area.asked.at(-1), [0, 0, { index: 0, zone: 'over' }], 'a copy can stand beside its own class');
+  await area.move(150, 20);
+  await area.release();
+  await act(async () => runtime.finishAnimations());
+  assert.deepEqual(area.drops, [[{ date: monday, lesson: area.lesson, copy: true }, 0, 1]]);
+
+  const readOnly = await mountArea(t, createRuntime());
+  await readOnly.start();
+  await act(async () => readOnly.listeners.get('keydown')({ key: 'Control', ctrlKey: true, preventDefault() {} }));
+  assert.equal(readOnly.find('lesson-copy-badge'), undefined, 'without copies the key does nothing');
+});
+
+test('a subject dragged in from outside the week lands in a cell and leaves nothing behind otherwise', async (t) => {
+  const runtime = createRuntime();
+  const incoming = { lesson: { index: null, subjectId: 'math', slotNumber: null }, copy: { lesson: { subjectId: 'math' } } };
+  const area = await mountArea(t, runtime);
+  assert.equal(area.areaListeners.has('dragover'), false);
+  await area.update({ incoming });
+  const carry = async (type, clientX, clientY, extra) => {
+    const event = { clientX, clientY, dataTransfer: {}, preventDefault() { this.taken = true; }, ...extra };
+    await act(async () => area.areaListeners.get(type)(event));
+    return event;
+  };
+  const over = await carry('dragover', 60, 100);
+  assert.deepEqual([over.taken, over.dataTransfer.dropEffect], [true, 'copy']);
+  assert.equal(area.style(area.card()).opacity, 0, 'the browser draws the subject until a cell takes it');
+  await carry('dragover', 300, 200);
+  assert.deepEqual(area.asked.at(-1), [1, 1]);
+  assert.equal(area.style(area.card()).opacity.toFixed(2), '0.92');
+  await carry('dragleave', 500, 200, { relatedTarget: 'outside' });
+  assert.equal(area.card(), undefined, 'it has no place to fly back to');
+  assert.deepEqual(area.drops, []);
+
+  await carry('dragover', 300, 200);
+  await carry('dragleave', 300, 210, { relatedTarget: 'inside' });
+  await carry('drop', 300, 200);
+  await act(async () => runtime.finishAnimations());
+  assert.deepEqual(area.drops, [[incoming, 1, 1]]);
+});
+
+test('a mouse drawn over free cells marks a stretch of the day for a new class', async (t) => {
+  const sweeps = [];
+  const area = await mountArea(t, createRuntime(), { areaProps: {
+    getSweep: (column, from, to) => (column === 1 ? { start: 480 + 100 * Math.min(from, to), end: 580 + 100 * Math.max(from, to) } : null),
+    onSweep: (...marked) => sweeps.push(marked),
+  } });
+  global.document.body.style.userSelect = '';
+  const free = { closest: () => null };
+  const pointer = (type, clientX, clientY, extra) => act(async () => area.areaListeners.get(`pointer${type}`)({
+    button: 0, buttons: 1, pointerType: 'mouse', target: free, clientX, clientY, ...extra,
+  }));
+  await pointer('down', 300, 100);
+  await pointer('move', 300, 120);
+  assert.equal(area.find('lesson-sweep'), undefined, 'within one cell it is still a click');
+  await pointer('move', 300, 200);
+  const marked = area.find('lesson-sweep');
+  assert.deepEqual([marked.props.style[1].top, marked.props.style[1].height], [58, 206]);
+  assert.deepEqual(marked.findByType('Ghost').props.time, { start: 480, end: 680 });
+  assert.equal(global.document.body.style.userSelect, 'none');
+  await pointer('up', 300, 200);
+  assert.deepEqual(sweeps, [[1, 0, 1]]);
+  assert.equal(area.find('lesson-sweep'), undefined);
+  assert.equal(global.document.body.style.userSelect, '');
+
+  await pointer('down', 300, 100);
+  await pointer('move', 300, 200);
+  await act(async () => area.listeners.get('document:keydown')({ key: 'Escape', preventDefault() {}, stopPropagation() {} }));
+  await pointer('up', 300, 200);
+  for (const [x, y, extra] of [[60, 100], [300, 100, { target: { closest: () => ({}) } }], [300, 100, { pointerType: 'touch' }], [300, 20]]) {
+    await pointer('down', x, y, extra);
+    await pointer('move', x, 200);
+    await pointer('up', x, 200);
+  }
+  assert.equal(sweeps.length, 1, 'Escape, a refused cell, a class, a finger and the day headers mark nothing');
 });

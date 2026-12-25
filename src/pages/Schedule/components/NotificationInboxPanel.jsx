@@ -40,6 +40,7 @@ import useScrollEdgeBlur from "../../../hooks/useScrollEdgeBlur";
 import AccountAvatar from "../../../components/ui/AccountAvatar";
 import AppButton from "../../../components/ui/AppButton";
 import AppGlass from "../../../components/ui/AppGlass";
+import BlymPose from "../../../components/ui/BlymPose";
 import EdgeGradientScrim, { HEADER_FADE_EXTENT } from "../../../components/ui/EdgeGradientScrim";
 import GlassHeaderLayout, { HeaderCutouts } from "../../../components/ui/GlassHeaderLayout";
 import IconButton from "../../../components/ui/IconButton";
@@ -500,7 +501,7 @@ export default function NotificationInboxPanel({ backgroundColor, compact = fals
       </View>
     ) : (
       <View style={styles.emptyState}>
-        <Bell size={30} color={themeColors.textColor2} />
+        <BlymPose mood="sleeping" size={92} />
         <Text style={[styles.emptyText, { color: themeColors.textColor2 }]}>
           {t(emptyKey, lang)}
         </Text>

@@ -137,7 +137,8 @@ export function useHoverTip({ label, description, shortcut, themeColors, disable
 const styles = StyleSheet.create({
   tip: {
     position: 'fixed',
-    zIndex: 1000,
+    // React Native Web draws dialogs at 9999; a control inside one needs its tooltip above that.
+    zIndex: 10001,
     maxWidth: 280,
     gap: 2,
     paddingHorizontal: 10,

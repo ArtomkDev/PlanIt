@@ -771,7 +771,7 @@ test('native offers require the monthly package, the right account and server co
   assert.equal(purchases, 2);
   assert.equal(await store.completePurchase('second', null), 'not_found');
   active = 'false';
-  assert.equal(await store.completePurchase('second', null), 'pending');
+  await assert.rejects(store.completePurchase('second', null), /store_unavailable/);
   customer = null;
   delete sdk.DEVICE_IDENTIFIER_COLLECTION_MODE;
   sdk.configure = options => {
@@ -2135,6 +2135,41 @@ test('pending purchases are retried without another store charge and stop on a v
   assert.equal(sync.mock.callCount(), 2);
 });
 
+test('a verified sandbox receipt clears the local marker and stops polling without unlocking Orbit', async t => {
+  const now = Date.now();
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now });
+  const key = 'planit_purchase_pending:first';
+  const cache = new Map([[key, String(now + 60000)], ['planit_purchase_pending:other', String(now + 30000)]]);
+  let account = { billingAvailable: true, webCheckoutUntil: now + 60000 };
+  const sync = t.mock.fn(async () => {
+    account = { billingAvailable: true, checkoutOutcome: 'sandbox' };
+    return { active: false };
+  });
+  const service = { requestPremiumAccess: sync, requestAccountAccess: async () => account };
+  const view = await mountAccountAccess(t, service, cache);
+  assert.equal(view.access.purchasePending, true);
+  await act(async () => t.mock.timers.tick(10000));
+  assert.equal(view.access.purchasePending, false);
+  assert.equal(view.access.isPremium, false);
+  assert.equal(cache.has(key), false);
+  assert.equal(cache.has('planit_purchase_pending:other'), true);
+  await act(async () => view.access.markPurchasePending());
+  assert.equal(cache.has(key), false);
+  await act(async () => t.mock.timers.tick(25000));
+  assert.equal(sync.mock.callCount(), 1);
+  for (const reason of ['sandbox', 'cancelled', 'completed', 'refunded', 'expired']) {
+    cache.set(key, String(now + 60000));
+    account = { billingAvailable: true, checkoutOutcome: reason };
+    const reopened = await mountAccountAccess(t, service, cache);
+    assert.equal(reopened.access.purchasePending, false);
+    assert.equal(reopened.access.isPremium, false);
+    assert.equal(cache.has(key), false);
+  }
+  account = { billingAvailable: true, webCheckoutUntil: now + 90000 };
+  await view.signal(1);
+  assert.equal(view.access.purchasePending, true);
+});
+
 test('a pending store check survives an offline restart, resumes after reconnect and expires without network', async t => {
   const now = Date.now();
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now });
@@ -2797,6 +2832,25 @@ test('web-only enrollment explains the mobile restriction without offering a nat
   }
 });
 
+test('Android explains paused sales while keeping purchase restoration available', async t => {
+  const account = { billingAvailable: true, storeProducts: { play_store: null } };
+  const { tree, button } = await mountPremiumScreen(t, () => ({ account }), {}, 'android');
+  assert.ok(tree.root.findByProps({ children: 'premium.google_sales_paused' }));
+  assert.ok(button('premium.restore'));
+  assert.equal(button('₴79'), undefined);
+});
+
+test('the native trial explains automatic expiry only without a separate subscription', async t => {
+  const until = Date.now() + 3 * 86400000;
+  let account = { trialUntil: until, premiumUntil: until };
+  const { tree, render } = await mountPremiumScreen(t, () => ({ account, isPremium: true }), {}, 'android');
+  const notices = () => tree.root.findAllByProps({ children: 'premium.trial_ends_automatically' });
+  assert.equal(notices().length, 1);
+  account = { ...account, subscriptionStore: 'play_store', subscriptionUntil: until - 1000, renewing: true };
+  await act(async () => tree.update(render()));
+  assert.equal(notices().length, 0);
+});
+
 test('the web trial starts without checkout or a payment method', async t => {
   const account = { webBillingAvailable: true, webPriceId: 'monthly', trialAvailable: true };
   const { tree, button, calls } = await mountPremiumScreen(t, () => ({ account }), {}, 'web');
@@ -3062,6 +3116,8 @@ test('Orbit checks every store but only opens management on the original platfor
           await act(async () => tree.update(render()));
         }
         assert.equal(button('₴79'), undefined);
+        assert.equal(tree.root.findAllByType('Text').some(node => node.props.children === 'premium.store_renewal_off'),
+          subscriptionStore !== 'paddle' && !Object.keys(status).length);
         assert.equal(tree.root.findByType('Comparison').props.price, null);
         assert.equal(tree.root.findAllByProps({ label: 'premium.web_refund' }).length,
           platform === 'web' && subscriptionStore === 'paddle' ? 1 : 0);
@@ -3078,6 +3134,28 @@ test('Orbit checks every store but only opens management on the original platfor
       }
     }
   }
+});
+
+test('Play test completion replaces the pending screen without claiming a paid subscription', async t => {
+  const account = { billingLinked: true, billingAvailable: true, storeProducts: { play_store: 'monthly:standard' } };
+  let access = { account, purchasePending: false };
+  const { tree, button, render } = await mountPremiumScreen(t, () => access, {
+    requestPremiumAccess: async () => ({ active: false }),
+  });
+  const visible = key => tree.root.findAllByType('Text').some(node => node.props.children === 'premium.' + key);
+  await act(async () => button('₴79').onPress());
+  access = { purchasePending: true, account: { ...account, webCheckoutUntil: Date.now() + 60000 } };
+  await act(async () => tree.update(render()));
+  assert.equal(visible('checkout_open'), true);
+  assert.equal(button('₴79'), undefined);
+  access = { purchasePending: false, account: { ...account, checkoutOutcome: 'sandbox' } };
+  await act(async () => tree.update(render()));
+  assert.equal(visible('pending'), false);
+  assert.equal(visible('checkout_open'), false);
+  assert.equal(visible('test_purchase'), true);
+  assert.equal(visible('activated'), false);
+  assert.ok(button('₴79'));
+  assert.ok(button('premium.restore'));
 });
 
 test('a linked account must pass receipt verification before seeing another offer', async t => {
@@ -3195,6 +3273,7 @@ test('Google Play chooses the configured recurring base plan, protects checkout 
     identifier: storeProducts.play_store, subscriptionOptions: [trial, plan], defaultOption: trial };
   let reservation = { billingId: 'private', checkoutId: 'operation', productId: product.identifier };
   let active = false;
+  let offline = false;
   let error;
   let switchAccounts = false;
   const calls = [];
@@ -3225,6 +3304,7 @@ test('Google Play chooses the configured recurring base plan, protects checkout 
       }
       if (action === 'closeNative') assert.equal(id, 'operation');
       else assert.equal(action, 'sync');
+      if (offline) throw new Error('offline');
       return { active };
     } },
   });
@@ -3276,6 +3356,19 @@ test('Google Play chooses the configured recurring base plan, protects checkout 
   assert.equal(await store.completePurchase('owner', null), 'active');
   assert.equal(sdk.restorePurchases.mock.callCount(), 1);
   storeProducts.play_store = product.identifier;
+  active = false;
+  error = sdk.PURCHASES_ERROR_CODE.PURCHASE_CANCELLED_ERROR;
+  assert.equal(await buy(), 'cancelled');
+  assert.deepEqual(calls.at(-1), ['closeNative', 'operation']);
+  error = sdk.PURCHASES_ERROR_CODE.PAYMENT_PENDING_ERROR;
+  assert.equal(await buy(), 'pending');
+  assert.equal(calls.at(-1)[0], 'sync');
+  error = null;
+  offline = true;
+  assert.equal(await buy(), 'pending');
+  await assert.rejects(store.completePurchase('owner', null), /store_unavailable/);
+  offline = false;
+  assert.equal(await store.completePurchase('owner', null), 'not_found');
   switchAccounts = true;
   await assert.rejects(buy(), /account_changed/);
   assert.equal(calls.at(-1)[0], 'checkoutNative');

@@ -225,6 +225,8 @@ export const filterTaskEntries = (
   });
 };
 
+const matchesStatus = (item, status) => status === "all" || item.completed === (status === "completed");
+
 const compareItems = (left, right, prefs, locale) => {
   if (prefs.completedAtBottom && left.completed !== right.completed) {
     return left.completed ? 1 : -1;
@@ -278,7 +280,7 @@ const compareItems = (left, right, prefs, locale) => {
   }
 };
 
-const buildDateGroupedRows = (items, prefs, { lang, activeScheduleId, todaySortTime, locale }) => {
+const buildDateGroupedRows = (items, prefs, { lang, activeScheduleId, todaySortTime, locale, status }) => {
   const rows = [];
   const groups = [];
   const groupByKey = new Map();
@@ -321,6 +323,8 @@ const buildDateGroupedRows = (items, prefs, { lang, activeScheduleId, todaySortT
           weekLabel: showWeek ? t("common.week", lang, { week: String(weekNumber) }) : "",
           weekNumber: showWeek ? weekNumber : null,
           dateLabel,
+          done: 0,
+          total: 0,
         },
         firstIndex: entryIndex,
         items: [],
@@ -328,7 +332,9 @@ const buildDateGroupedRows = (items, prefs, { lang, activeScheduleId, todaySortT
       groupByKey.set(key, group);
       groups.push(group);
     }
-    group.items.push(item);
+    group.meta.total += 1;
+    if (item.completed) group.meta.done += 1;
+    if (matchesStatus(item, status)) group.items.push(item);
   });
 
   const isDateDescending = prefs.sortBy === "date_desc";
@@ -346,6 +352,7 @@ const buildDateGroupedRows = (items, prefs, { lang, activeScheduleId, todaySortT
   };
 
   groups
+    .filter(group => group.items.length)
     .sort((left, right) => {
       const dateDiff = isDateDescending
         ? right.meta.sortTime - left.meta.sortTime
@@ -388,7 +395,7 @@ const buildDateGroupedRows = (items, prefs, { lang, activeScheduleId, todaySortT
   return rows;
 };
 
-const buildCategoryGroupedRows = (items, prefs, { lang, activeScheduleId, locale }) => {
+const buildCategoryGroupedRows = (items, prefs, { lang, activeScheduleId, locale, status }) => {
   const rows = [];
   const groups = [];
   const groupByKey = new Map();
@@ -415,16 +422,21 @@ const buildCategoryGroupedRows = (items, prefs, { lang, activeScheduleId, locale
           ? (entry?.subject?.color || entry?.scheduleColor)
           : entry?.scheduleColor,
         icon: isSubjectGroup ? entry?.subject?.icon : null,
+        done: 0,
+        total: 0,
         firstIndex: entryIndex,
         items: [],
       };
       groupByKey.set(key, group);
       groups.push(group);
     }
-    group.items.push(item);
+    group.total += 1;
+    if (item.completed) group.done += 1;
+    if (matchesStatus(item, status)) group.items.push(item);
   });
 
   groups
+    .filter(group => group.items.length)
     .sort((left, right) => {
       if (prefs.groupBy === "schedule") {
         return (
@@ -452,7 +464,8 @@ const buildCategoryGroupedRows = (items, prefs, { lang, activeScheduleId, locale
           title: group.title,
           subtitle: group.subtitle,
           accentColor: group.accentColor,
-          count: group.items.length,
+          done: group.done,
+          total: group.total,
         },
       });
       group.items
@@ -469,20 +482,22 @@ const buildCategoryGroupedRows = (items, prefs, { lang, activeScheduleId, locale
   return rows;
 };
 
+// `status` picks the tasks that get a row; group headers count the other ones too.
 export const buildTaskViewRows = (
   entries = [],
   preferences = DEFAULT_TASK_VIEW_PREFERENCES,
-  { lang = "uk", activeScheduleId = null, today = new Date() } = {},
+  { lang = "uk", activeScheduleId = null, today = new Date(), status = "all" } = {},
 ) => {
-  if (!entries.length) return [];
   const prefs = normalizeTaskViewPreferences(preferences);
   const locale = getLocale(lang);
   const todayDate = parseTaskDayDate(today) || parseTaskDayDate(new Date());
   const todaySortTime = todayDate.getTime();
   const items = entries.map((entry, index) => getEntryMeta(entry, index, prefs.sortBy));
+  if (!items.some(item => matchesStatus(item, status))) return [];
 
   if (prefs.groupBy === "none") {
     return items
+      .filter(item => matchesStatus(item, status))
       .sort((left, right) => compareItems(left, right, prefs, locale))
       .map(({ entry }, itemIndex) => ({
         type: "task",
@@ -492,8 +507,8 @@ export const buildTaskViewRows = (
   }
 
   if (prefs.groupBy === "subject" || prefs.groupBy === "schedule") {
-    return buildCategoryGroupedRows(items, prefs, { lang, activeScheduleId, locale });
+    return buildCategoryGroupedRows(items, prefs, { lang, activeScheduleId, locale, status });
   }
 
-  return buildDateGroupedRows(items, prefs, { lang, activeScheduleId, todaySortTime, locale });
+  return buildDateGroupedRows(items, prefs, { lang, activeScheduleId, todaySortTime, locale, status });
 };

@@ -159,3 +159,87 @@ test('a file shows its loader only once the download takes time, and a second ta
   await act(async () => tree.unmount());
   t.mock.timers.tick(1000);
 });
+
+// Shared values as plain records, so a test can read which animation each one was given.
+function motionMocks({ reduced = false } = {}) {
+  const values = [];
+  const timing = (to, config = {}, done) => ({ to, ...config, done });
+  return { values, mocks: {
+    'react-native': { View: 'View', StyleSheet: { absoluteFill: {}, create: value => value } },
+    'react-native-svg': { __esModule: true, default: 'Svg', G: 'G', Path: 'Path', Circle: 'Circle' },
+    'react-native-reanimated': {
+      __esModule: true, default: { View: 'AnimatedView' }, createAnimatedComponent: () => 'AnimatedCircle',
+      Easing: { sin: 'sin', inOut: curve => curve, bezier: (...points) => points },
+      useSharedValue: initial => {
+        const ref = React.useRef(null);
+        if (!ref.current) { ref.current = { value: initial }; values.push(ref.current); }
+        return ref.current;
+      },
+      useAnimatedProps: read => read, useAnimatedStyle: read => read, cancelAnimation: value => { value.stopped = true; },
+      withTiming: timing, withRepeat: (animation, times, reverse) => ({ ...animation, times, reverse }),
+    },
+    '../../hooks/useReducedMotionPreference': () => reduced,
+    '../../../hooks/useReducedMotionPreference': () => reduced,
+    '../../config/motion': load('config/motion.js'),
+    '../../../config/motion': load('config/motion.js'),
+    './blymShape': shape,
+  } };
+}
+
+async function mountMotion(t, file, props, options) {
+  const { values, mocks } = motionMocks(options);
+  const Component = load(file, mocks).default;
+  let tree;
+  await act(async () => { tree = create(React.createElement(Component, props)); });
+  t.after(() => act(async () => tree.unmount()));
+  return { tree, values, update: next => act(async () => tree.update(React.createElement(Component, { ...props, ...next }))) };
+}
+
+test('sleeping Blym breathes a limited number of times and stops when his day is hidden', async t => {
+  const { tree, values: [offset], update } = await mountMotion(t, 'components/ui/BlymPose.jsx', { mood: 'sleeping' });
+  const paths = tree.root.findAllByType('Path').map(node => node.props.d);
+  assert.deepEqual(paths.slice(0, 3), [shape.blymEdge, shape.blymBody, shape.blymEyes.sleeping]);
+  assert.ok(Number.isFinite(offset.value.times) && offset.value.times > 0 && offset.value.times % 2 === 0, 'ends on the drawn pose');
+  await update({ active: false });
+  assert.deepEqual([offset.value, offset.stopped], [0, true]);
+});
+
+test('glad Blym cheers once, and both moods stand in the drawn pose with reduced motion', async t => {
+  const { values: [offset] } = await mountMotion(t, 'components/ui/BlymPose.jsx', { mood: 'joy' });
+  assert.deepEqual([offset.value.to, offset.value.times], [0, undefined]);
+  for (const mood of ['joy', 'sleeping']) {
+    const still = await mountMotion(t, 'components/ui/BlymPose.jsx', { mood }, { reduced: true });
+    assert.equal(still.values[0].value, 0);
+    const [body, marks] = still.tree.root.findAllByType('AnimatedView').map(node => node.props.style[1]());
+    assert.equal(body.transform[0].scale, 1);
+    assert.equal(marks.opacity, 1);
+  }
+});
+
+test('the focus ring sweeps open for a new stage, then only follows the clock', async t => {
+  const file = 'pages/Tasks/components/FocusRing.jsx';
+  const { tree, values: [from, to], update } = await mountMotion(t, file, { stage: null, share: 0 });
+  const arc = () => tree.root.findByType('AnimatedCircle').props.animatedProps();
+  assert.equal(arc().opacity, 0, 'an idle ring has no dot at the top');
+  await update({ stage: 'a-false', share: 1 });
+  assert.deepEqual([from.value, to.value.to], [0, 1]);
+  to.value = 1;
+  assert.deepEqual(arc(), { strokeDashoffset: 0, opacity: 1 });
+  await update({ stage: 'a-false', share: 0.25 });
+  assert.deepEqual([from.value, to.value], [0.75, 1]);
+  await update({ stage: 'a-true', share: 1 });
+  assert.deepEqual([from.value, to.value.to], [0, 1]);
+  await update({ stage: null, share: 0 });
+  assert.equal(from.value.to, 1, 'a stopped timer empties the ring');
+});
+
+test('the focus ring opens in place for a running timer and never sweeps with reduced motion', async t => {
+  const file = 'pages/Tasks/components/FocusRing.jsx';
+  const opened = await mountMotion(t, file, { stage: 'a-false', share: 0.5 });
+  assert.deepEqual(opened.values.map(({ value }) => value), [0.5, 1]);
+  const still = await mountMotion(t, file, { stage: null, share: 0 }, { reduced: true });
+  await still.update({ stage: 'a-false', share: 1 });
+  assert.deepEqual(still.values.map(({ value }) => value), [0, 1]);
+  await still.update({ stage: null, share: 0 });
+  assert.deepEqual(still.values.map(({ value }) => value), [1, 1]);
+});

@@ -640,7 +640,8 @@ export const premiumAccess = onRequest(
       if (action === 'prepareWeb') return response.json({ billingId, priceId: billingAccess.webPriceId });
       const active = await syncSubscription(db, accountRef(db, identity.uid), billingId, billingOptions());
       if ((action === 'checkoutWeb' || nativeCheckout) && !active) {
-        const reservation = await reserveCheckout(db, identity.uid, billingId, Date.now(), nativeCheckout ? id : 'paddle');
+        const reservation = await reserveCheckout(db, identity.uid, billingId, Date.now(),
+          nativeCheckout ? id : 'paddle', nativeCheckout ? billingAccess.storeProducts[id] : billingAccess.webPriceId);
         if (!reservation) throw new PublicFunctionError(409, 'account_unavailable');
         return response.json(nativeCheckout ? { ...reservation, productId: billingAccess.storeProducts[id] } : reservation);
       }

@@ -57,5 +57,6 @@ export default function useWeekEditMode(enabled) {
   }, [enabled]);
 
   const toggle = useCallback(() => setLocked((value) => !value), []);
-  return { editing: enabled && (held || locked), locked: enabled && locked, toggle };
+  const open = useCallback(() => setLocked(true), []);
+  return { editing: enabled && (held || locked), locked: enabled && locked, toggle, open };
 }

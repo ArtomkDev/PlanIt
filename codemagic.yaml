@@ -32,7 +32,7 @@ workflows:
         name: Generate and install iOS project
         script: |
           : "${APPLE_TEAM_ID:?Set APPLE_TEAM_ID in the workflow environment}"
-          node scripts/build-info.cjs --fetch-history
+          node scripts/build-info.cjs
           npm ci --include=dev --legacy-peer-deps
           npm run legal:sync
           npx --no-install expo prebuild --platform ios --no-install

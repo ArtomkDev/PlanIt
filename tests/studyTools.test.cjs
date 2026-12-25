@@ -29,7 +29,7 @@ function load(relative, mocks = {}) {
 
 const now = new Date(2026, 11, 16, 12, 15).getTime();
 const { taskDetails, savedTaskDetails, templateDraft, nextTaskDate, repeatTask } = load('utils/taskDetails');
-const { startFocus, changeFocus, currentFocusRun, focusPhase, focusArchive } = load('utils/focusTimer');
+const { focusShare, startFocus, changeFocus, currentFocusRun, focusPhase, focusArchive } = load('utils/focusTimer');
 const { getTaskDeadline, buildTaskViewRows } = load('utils/taskViewFilter');
 const { studyReport } = load('utils/studyReport');
 const sample = {
@@ -191,6 +191,8 @@ test('weekly report uses local calendar boundaries, counts timed completions and
   assert.equal(report.calendar[15].count, 1);
   assert.equal(report.totalMinutes, 52);
   assert.equal(report.focusMinutes, 2);
+  assert.equal(report.previousMinutes, 0);
+  assert.equal(studyReport([], [{ end: now - 7 * 86400000, duration: 5 * minute, scheduleId: 'school' }], now).previousMinutes, 5);
   assert.equal(report.subjects[0].open, 2);
   assert.equal(report.busiest, null);
   assert.equal(report.days[2].due, 4);
@@ -290,6 +292,19 @@ test('a paused break keeps the logged work and resumes with only rest time left'
   assert.equal(done.run, null);
   assert.deepEqual(done.history, paused.history);
 });
+test('the focus ring shows what is left of the work and of a break that was paused', () => {
+  const run = startFocus(options, now);
+  const share = (focus, at) => focusShare(focus, focusPhase(focus.run, at));
+  const focus = { work: 25, rest: 5, run };
+  assert.equal(share(focus, now), 1);
+  assert.equal(share(focus, now + 10 * minute), 0.6);
+  const worked = changeFocus(changeFocus(focus, 'pause', now + 10 * minute), 'resume', now + 40 * minute);
+  assert.equal(share(worked, now + 40 * minute), 0.6);
+  assert.equal(share(focus, now + 25 * minute), 1);
+  const rested = changeFocus(changeFocus(focus, 'pause', now + 27 * minute), 'resume', now + 60 * minute);
+  assert.equal(share(rested, now + 60 * minute), 0.6);
+  assert.equal(share({ run }, now + 27 * minute), 0.6, 'a run without saved settings uses its own times');
+});
 test('focus timer excludes pauses and break time, handles suspended JS and never logs the same run twice', () => {
   assert.equal(startFocus({ ...options, work: 0 }, now), null);
   assert.equal(startFocus({ ...options, rest: 61 }, now), null);
@@ -324,6 +339,11 @@ test('a task launches focus with its subject and the report, timer and bulk shee
     '../../../components/ui/CloseButton': host('Close'),
     '../../../components/ui/SettingsKit/SettingsRow': host('Row'),
     '../../../components/ui/SettingsKit/SettingsGroup': host('Group'),
+    '../../../components/ui/TimeFieldPicker': { dateToTimeString: date => date.toTimeString().slice(0, 5) },
+    './FocusRing': host('Ring'),
+    './WorkloadChart': host('Chart'),
+    '../../../components/SubjectMark': host('Mark'),
+    '../../../components/ui/ProgressBar': host('Bar'),
     '../../../components/ui/BottomSheet': { __esModule: true, default: host('Sheet'), SheetScrollView: host('Scroll') },
     '../../../services/notificationService': {},
     '../../../context/ScheduleProvider': {
@@ -337,15 +357,43 @@ test('a task launches focus with its subject and the report, timer and bulk shee
   let tree;
   await act(async () => { tree = create(React.createElement(Panel, { themeColors, task: sample, scheduleId: 'school' })); });
   t.after(async () => act(async () => tree.unmount()));
+  const ring = () => tree.root.findByType('Ring');
+  const ringText = () => ring().findAllByType('Text').map(node => node.props.children);
+  assert.deepEqual([ring().props.stage, ring().props.share], [null, 0]);
+  assert.deepEqual(ringText(), ['Work', '25:00', '']);
+  const track = ring();
   await act(async () => tree.root.findByProps({ label: 'Start timer' }).props.onPress());
-  assert.equal(data.global.focus.run.taskId, sample.id);
-  assert.equal(data.global.focus.run.subjectId, sample.subjectId);
+  await act(async () => tree.update(React.createElement(Panel, { themeColors, task: sample, scheduleId: 'school' })));
+  const { run } = data.global.focus;
+  assert.equal(run.taskId, sample.id);
+  assert.equal(run.subjectId, sample.subjectId);
+  assert.equal(ring(), track, 'the same ring turns from the setup into the timer');
+  assert.equal(ring().props.stage, `${run.id}-false`);
+  assert.ok(ring().props.share > 0.99);
+  assert.match(ringText()[2], /^\d\d:\d\d – \d\d:\d\d$/);
+  await act(async () => tree.root.findByProps({ label: 'Pause' }).props.onPress());
+  await act(async () => tree.update(React.createElement(Panel, { themeColors, task: sample, scheduleId: 'school' })));
+  assert.equal(ring().props.paused, true);
+  assert.equal(ringText()[2], '', 'a paused timer has no known end');
   for (const page of ['focus', 'report', 'bulk']) {
     const props = { page, isPremium: true, themeColors, lang: 'en', entries: [{ task: sample, scheduleId: 'school' }], schedules: [schedule] };
     await act(async () => tree.update(React.createElement(Sheet, props)));
     assert.equal(tree.root.findAllByType('Sheet').length, 1);
     assert.ok(tree.root.findAllByType('Row').length > 0);
   }
+
+  const text = () => tree.root.findAll(node => node.type === 'Text' && node.parent.type !== 'Text').map(node => [node.props.children].flat(Infinity)
+    .map(part => (typeof part === 'object' ? part?.props.children : part)).join(''));
+  const report = async isPremium => act(async () => tree.update(React.createElement(Sheet, {
+    page: 'report', isPremium, themeColors, lang: 'en', entries: [{ task: sample, scheduleId: 'school' }], schedules: [schedule],
+  })));
+  await report(false);
+  assert.deepEqual(text(), ['Completed', '0', 'Focus time', '0\u00a0min', 'Overdue', '1'], 'Free keeps its three figures');
+  await report(true);
+  assert.equal(tree.root.findAllByType('Chart').length, 1);
+  assert.ok(text().includes('1 open task · 35\u00a0min'));
+  assert.equal(tree.root.findByType('Bar').props.value, 1, 'the largest load fills its bar');
+  assert.ok(!text().some(value => value.startsWith('Completed on time')), 'no share before a task with a deadline is done');
 });
 
 test('synchronized focus ignores expired offline leases, clears local alerts on account switch and keeps timing after expiry', async t => {

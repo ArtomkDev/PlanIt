@@ -1573,8 +1573,8 @@ test('an imported schedule is distinguishable from existing schedules with the s
 
 test('numeric buildings and rooms are distinguishable in both locales', () => {
   const { formatLessonLocation } = load('src/utils/scheduleDisplay.js');
-  assert.equal(formatLessonLocation('3', '204', 'uk'), 'корп. 3, ауд. 204');
-  assert.equal(formatLessonLocation('3', '204A', 'en'), 'Bldg 3, Room 204A');
+  assert.equal(formatLessonLocation('3', '204', 'uk'), 'ауд. 204, корп. 3');
+  assert.equal(formatLessonLocation('3', '204A', 'en'), 'Room 204A, Bldg 3');
   assert.equal(formatLessonLocation('', 'Dance studio', 'en'), 'Dance studio');
 });
 
@@ -1630,7 +1630,8 @@ test('segmented controls use readable labels for both default and explicitly sup
       else tree = create(element);
     });
     const labelColor = Object.assign({}, ...tree.root.findByType('Text').props.style).color;
-    assert.equal(labelColor, !background || background === colors.accentColor ? colors.textOnAccent : colors.textColor);
+    assert.equal(labelColor, !background ? colors.accentTextColor
+      : background === colors.accentColor ? colors.textOnAccent : colors.textColor);
   }
   t.after(async () => act(async () => tree.unmount()));
 });

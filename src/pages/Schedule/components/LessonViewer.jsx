@@ -58,6 +58,7 @@ import AppButton from "../../../components/ui/AppButton";
 import IconButton from "../../../components/ui/IconButton";
 import MorphingLoader from "../../../components/ui/MorphingLoader";
 import SidePanel from "../../../components/ui/SidePanel";
+import { TYPE } from "../../../config/uiTokens";
 import { useAttachmentImagePreview } from "../../../context/AttachmentImagePreviewContext";
 import { useAppDialog } from "../../../context/AppDialogContext";
 import { triggerHaptic } from "../../../utils/haptics";
@@ -438,7 +439,7 @@ function LessonViewerContent({
 
             {displayTeachers.length > 0 && (
               <View style={styles.section}>
-                <Text style={[styles.sectionTitle, styles.sectionTitleUppercase, { color: themeColors.textColor2 }]}>
+                <Text style={[styles.sectionTitle, { color: themeColors.textColor2 }]}>
                   {t('schedule.lesson_viewer.teachers', lang)}
                 </Text>
                 {displayTeachers.map((teacher, index) => {
@@ -517,7 +518,7 @@ function LessonViewerContent({
 
             {displayLinks.length > 0 && (
               <View style={styles.section}>
-                <Text style={[styles.sectionTitle, styles.sectionTitleUppercase, { color: themeColors.textColor2 }]}>
+                <Text style={[styles.sectionTitle, { color: themeColors.textColor2 }]}>
                   {t('schedule.lesson_viewer.materials', lang)}
                 </Text>
                 {displayLinks.map((link, index) => {
@@ -612,7 +613,7 @@ function LessonViewerContent({
 
             {(visibleRelatedTasks.length > 0 || (isPanel && !!onAddTask)) && (
               <View style={styles.section}>
-                <Text style={[styles.sectionTitle, styles.sectionTitleUppercase, { color: themeColors.textColor2 }]}>
+                <Text style={[styles.sectionTitle, { color: themeColors.textColor2 }]}>
                   {t('schedule.lesson_viewer.related_tasks', lang)}
                 </Text>
                 {visibleRelatedTasks.map((task, index) => (
@@ -788,9 +789,8 @@ const styles = StyleSheet.create({
     paddingBottom: 8,
   },
   typeText: {
-    fontSize: 12,
-    fontWeight: '500',
-    marginBottom: 5,
+    ...TYPE.section,
+    marginBottom: 4,
   },
   subjectName: {
     fontSize: 23,
@@ -814,12 +814,10 @@ const styles = StyleSheet.create({
     marginBottom: 16,
   },
   sectionTitle: {
-    fontSize: 13,
-    fontWeight: '600',
+    ...TYPE.section,
     marginBottom: 8,
     marginLeft: 2,
   },
-  sectionTitleUppercase: { textTransform: 'uppercase' },
   rowCard: {
     flexDirection: 'row',
     alignItems: 'center',

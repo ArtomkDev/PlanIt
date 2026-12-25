@@ -87,7 +87,7 @@ test(`move form ${blocked ? 'offers an explicit move anyway when another week is
   await act(async () => tree.root.findAllByType('Row').find(row => row.props.label.startsWith('Slot 2')).props.onPress());
   await act(async () => tree.root.findByType('ScopeSelector').props.onChange('series'));
   assert.equal(submit().props.disabled, false);
-  assert.equal(submit().props.label, tr(blocked ? 'schedule.scope.move_anyway' : 'schedule.lesson_viewer.move'));
+  assert.equal(submit().props.label, tr(blocked ? 'schedule.lesson_editor.place_beside' : 'schedule.lesson_viewer.move'));
   const preview = tree.root.findAllByType('Text').filter(node => [node.props.children].flat(Infinity).join('').includes(' → '));
   assert.equal(preview.length, 2);
   if (blocked) assert.ok(tree.root.findAllByType('Text').some(node => node.props.children === tr('schedule.scope.move_overlap_hint')));
@@ -232,7 +232,7 @@ test('move sheet offers keyboard-accessible swap when the destination has a sing
   t.after(async () => act(async () => tree.unmount()));
 
   const buttons = () => tree.root.findAllByType('Button');
-  assert.deepEqual(buttons().map(node => node.props.label), [tr('schedule.scope.move_anyway'), tr('schedule.lesson_editor.slot_swap')]);
+  assert.deepEqual(buttons().map(node => node.props.label), [tr('schedule.lesson_editor.place_beside'), tr('schedule.lesson_editor.slot_swap')]);
 
   // Cancelling the swap confirmation re-enables the buttons.
   await act(async () => buttons()[1].props.onPress());
@@ -246,9 +246,25 @@ test('move sheet offers keyboard-accessible swap when the destination has a sing
   assert.equal(swaps.length, 2);
   assert.equal(buttons()[1].props.disabled, true);
 
-  // Switching to series scope hides Swap and falls back to Move anyway.
+  // Switching to series scope hides Swap and leaves placing the class beside the other one.
   await act(async () => tree.root.findByType('ScopeSelector').props.onChange('series'));
-  assert.deepEqual(buttons().map(node => node.props.label), [tr('schedule.scope.move_anyway')]);
+  assert.deepEqual(buttons().map(node => node.props.label), [tr('schedule.lesson_editor.place_beside')]);
+});
+
+test('a class already dropped beside another one is not asked again whether they should trade places', async t => {
+  const schedule = makeSchedule();
+  schedule.subjects.push({ id: 'physics', name: 'Physics' });
+  schedule.schedule[1].week1 = [{ subjectId: 'physics', timeMode: 'slot', slotNumber: 2 }];
+  const monday = new Date(2026, 10, 2);
+  const source = { date: monday, lesson: time.prepareScheduleDays(schedule)(monday).cards[0] };
+  const Component = load('src/pages/Schedule/components/LessonMoveSheet.jsx', { ...mocks, './LessonScopeSelector': 'ScopeSelector', './WeekdayChoice': 'WeekdayChoice' }).default;
+  let tree;
+  await act(async () => { tree = create(React.createElement(Component, {
+    draft: { source, date: new Date(2026, 10, 3), target: { slotNumber: 2 }, beside: true },
+    schedule, themeColors, lang: 'en', onClose() {}, onMove() {}, onSwap: async () => true,
+  })); });
+  t.after(async () => act(async () => tree.unmount()));
+  assert.deepEqual(tree.root.findAllByType('Button').map(node => node.props.label), [tr('schedule.lesson_editor.place_beside')]);
 });
 
 test('planLessonMove selects the matching slot when the destination day has identical classes of the same subject', () => {
@@ -442,4 +458,109 @@ test('createLessonSwapCheck matches swapScheduleLessons across same-day, custom-
   const chem = getCard(withOverride, tuesday, 0);
   assertSwapEquivalent(withOverride, createLessonSwapCheck(withOverride, overridePhys), overridePhys, chem, false);
   assertSwapEquivalent(withOverride, createLessonSwapCheck(withOverride, chem), chem, overridePhys, false);
+});
+
+const { buildWeekGrid } = load('src/utils/scheduleWeekGrid.js');
+const moves = load('src/utils/scheduleLessonMove.js');
+const everyWeek = { mode: 'all', weeks: [1, 2] };
+const makePlan = () => ({
+  id: 'main', repeat: 2, starting_week: '2026-11-02T00:00:00', start_time: '08:30', duration: 45,
+  slotDurations: [45, 45, 45, 45], breaks: [10, 10, 10],
+  schedule: Array.from({ length: 7 }, (_, day) => (day === 0 ? {
+    week1: [
+      { subjectId: 'math', timeMode: 'slot', slotNumber: 1, recurrence: { id: 'math-s', ...everyWeek } },
+      { subjectId: 'lab', timeMode: 'custom', startTime: '12:00', endTime: '15:00' },
+    ],
+    week2: [{ subjectId: 'math', timeMode: 'slot', slotNumber: 1, recurrence: { id: 'math-s', ...everyWeek } }],
+  } : day === 1 ? {
+    week1: [{ subjectId: 'art', timeMode: 'slot', slotNumber: 2, recurrence: { id: 'art-s', ...everyWeek } }],
+    week2: [{ subjectId: 'art', timeMode: 'slot', slotNumber: 2, recurrence: { id: 'art-s', ...everyWeek } }],
+  } : { week1: [], week2: [] })),
+});
+const weekOne = new Date(2026, 10, 2), weekTwo = new Date(2026, 10, 9);
+const shownDay = (schedule, week, day) => buildWeekGrid(schedule, week).days[day];
+const pick = (schedule, week, day, subjectId) => {
+  const { date, lessons } = shownDay(schedule, week, day);
+  return { date, lesson: lessons.find(lesson => lesson.subjectId === subjectId) };
+};
+const describeDay = (schedule, week, day) => shownDay(schedule, week, day).lessons
+  .map(({ subjectId, timeInfo }) => `${subjectId} ${timeInfo.start}-${timeInfo.end}`);
+
+test('two classes trade places and each keeps its own length', () => {
+  const schedule = makePlan();
+  const math = pick(schedule, weekOne, 0, 'math'), lab = pick(schedule, weekOne, 0, 'lab'), art = pick(schedule, weekOne, 1, 'art');
+  assert.deepEqual(moves.getLessonSwapTargets(schedule, math, art), { first: { slotNumber: 2 }, second: { slotNumber: 1 } });
+  const slots = moves.swapScheduleLessons(schedule, math, art, 'a', 'b');
+  assert.deepEqual([describeDay(slots, weekOne, 0), describeDay(slots, weekOne, 1)], [['art 08:30-09:15', 'lab 12:00-15:00'], ['math 09:25-10:10']]);
+  assert.deepEqual(describeDay(slots, weekTwo, 0), ['math 08:30-09:15'], 'the other week keeps its classes');
+
+  // On one day the first place keeps its start and the last one its end.
+  assert.deepEqual(moves.getLessonSwapTargets(schedule, math, lab), {
+    first: { startTime: '14:15', endTime: '15:00' }, second: { startTime: '08:30', endTime: '11:30' },
+  });
+  assert.deepEqual(describeDay(moves.swapScheduleLessons(schedule, math, lab, 'a', 'b'), weekOne, 0), ['lab 08:30-11:30', 'math 14:15-15:00']);
+  assert.deepEqual(describeDay(moves.swapScheduleLessons(schedule, lab, math, 'a', 'b'), weekOne, 0), ['lab 08:30-11:30', 'math 14:15-15:00']);
+
+  // Between two days each takes the start of the other.
+  const days = moves.swapScheduleLessons(schedule, lab, art, 'a', 'b');
+  assert.deepEqual([describeDay(days, weekOne, 0), describeDay(days, weekOne, 1)], [['math 08:30-09:15', 'art 12:00-12:45'], ['lab 09:25-12:25']]);
+});
+
+test('a trade that brings a third class to the same time needs a say so, and classes that already share time cannot trade', () => {
+  const schedule = makePlan();
+  schedule.schedule[1].week1.push({ subjectId: 'gym', timeMode: 'slot', slotNumber: 3 });
+  const lab = pick(schedule, weekOne, 0, 'lab'), art = pick(schedule, weekOne, 1, 'art');
+  assert.equal(moves.swapScheduleLessons(schedule, lab, art, 'a', 'b'), schedule);
+  const swapped = moves.swapScheduleLessons(schedule, lab, art, 'a', 'b', 'week', 'overlap');
+  assert.deepEqual(describeDay(swapped, weekOne, 1), ['lab 09:25-12:25', 'gym 10:20-11:05']);
+
+  schedule.schedule[0].week1.push({ subjectId: 'choir', timeMode: 'custom', startTime: '14:00', endTime: '16:00' });
+  const choir = pick(schedule, weekOne, 0, 'choir');
+  assert.equal(moves.getLessonSwapTargets(schedule, pick(schedule, weekOne, 0, 'lab'), choir), null);
+});
+
+test('whole series trade places in every week they have', () => {
+  const schedule = makePlan();
+  const swapped = moves.swapScheduleLessons(schedule, pick(schedule, weekOne, 0, 'math'), pick(schedule, weekOne, 1, 'art'), 'a', 'b', 'series');
+  for (const week of [weekOne, weekTwo]) {
+    assert.ok(describeDay(swapped, week, 0).includes('art 08:30-09:15'));
+    assert.deepEqual(describeDay(swapped, week, 1), ['math 09:25-10:10']);
+  }
+  assert.deepEqual(swapped.schedule[1].week2[0].recurrence, { id: 'a', ...everyWeek });
+});
+
+test('a class put before another one of the same time stands to its left', () => {
+  const schedule = makePlan();
+  const math = pick(schedule, weekOne, 0, 'math'), { date } = shownDay(schedule, weekOne, 1);
+  const place = (target, scope) => describeDay(
+    moves.moveScheduleLesson(schedule, math, date, target, 'a', scope, 'overlap'), weekOne, 1,
+  ).map(name => name.split(' ')[0]);
+  assert.deepEqual(place({ slotNumber: 2 }), ['art', 'math']);
+  assert.deepEqual(place({ slotNumber: 2, first: true }), ['math', 'art']);
+  assert.deepEqual(place({ slotNumber: 2, first: true }, 'series'), ['math', 'art']);
+});
+
+test('a copy repeats like its class, also after that class is gone, and its weeks move with the week it is pasted into', () => {
+  const schedule = makePlan();
+  const math = pick(schedule, weekOne, 0, 'math'), lab = pick(schedule, weekOne, 0, 'lab');
+  const wednesday = shownDay(schedule, weekTwo, 2).date;
+  const mathCopy = moves.pickLessonCopy(schedule, math), labCopy = moves.pickLessonCopy(schedule, lab);
+  assert.deepEqual([mathCopy, labCopy], [
+    { lesson: { subjectId: 'math' }, ...everyWeek, week: 1 }, { lesson: { subjectId: 'lab' }, mode: 'selected', weeks: [1], week: 1 },
+  ]);
+  assert.deepEqual([moves.getCopyWeeks(schedule, mathCopy, wednesday), moves.getCopyWeeks(schedule, labCopy, wednesday)], [[1, 2], [2]]);
+
+  const emptied = { ...schedule, schedule: schedule.schedule.map(() => ({ week1: [], week2: [] })) };
+  const series = moves.pasteLessonCopy(emptied, mathCopy, wednesday, { slotNumber: 4 }, 'copy', 'series');
+  assert.deepEqual([describeDay(series, weekOne, 2), describeDay(series, weekTwo, 2)], [['math 11:15-12:00'], ['math 11:15-12:00']]);
+  const once = moves.pasteLessonCopy(emptied, mathCopy, wednesday, { startTime: '10:00', endTime: '11:00' }, 'copy');
+  assert.deepEqual([describeDay(once, weekOne, 2), describeDay(once, weekTwo, 2)], [[], ['math 10:00-11:00']]);
+  assert.deepEqual(moves.getCopySharedWeeks(schedule, mathCopy, math.date, { slotNumber: 1 }), [2], 'the shown week shows its own classes');
+  assert.deepEqual(moves.getCopySharedWeeks(schedule, mathCopy, math.date, { slotNumber: 2 }), []);
+  assert.deepEqual(moves.getCopySharedWeeks(schedule, mathCopy, wednesday, { slotNumber: 5 }), []);
+  const beside = moves.pasteLessonCopy(schedule, labCopy, math.date, { slotNumber: 1, first: true }, 'copy');
+  assert.deepEqual(describeDay(beside, weekOne, 0), ['lab 08:30-09:15', 'math 08:30-09:15', 'lab 12:00-15:00']);
+  const below = moves.pasteLessonCopy(schedule, mathCopy, wednesday, { slotNumber: 5 }, 'copy');
+  assert.equal(below.slotDurations.length, 5, 'a slot below the last one is added with it');
+  assert.equal(moves.pasteLessonCopy(schedule, mathCopy, wednesday, { startTime: '11:00', endTime: '10:00' }, 'copy'), schedule);
 });

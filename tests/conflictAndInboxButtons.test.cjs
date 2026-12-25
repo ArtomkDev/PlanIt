@@ -198,6 +198,7 @@ async function mountInbox(t, { platform = 'android', compact = false, unread = t
     'react-native': { ...reactNative, Platform: { OS: platform }, Animated: { SectionList }, Pressable: 'Pressable' },
     'react-native-reanimated': { __esModule: true, default: { View: 'AnimatedView' } },
     ...(platform === 'ios' && { '../../../hooks/useScrollEdgeBlur': () => ({ top: 1, bottom: 1 }) }),
+    '../../../components/ui/BlymPose': 'BlymPose',
     'phosphor-react-native': new Proxy({}, { get: (_, key) => key }),
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 20, bottom: 0, left: 0, right: 0 }) },
     '@react-navigation/native': { useNavigation: () => ({ navigate: (...args) => calls.navigate.push(args) }) },
@@ -559,6 +560,7 @@ test('the virtualized inbox renders loading and empty states and keeps non-stick
   const emptyStyle = flat(emptyInbox.tree.root.findByType('SectionList').props.contentContainerStyle);
   assert.equal(emptyStyle.flexGrow, 1);
   assert.equal(emptyStyle.justifyContent, 'center');
+  assert.equal(emptyInbox.tree.root.findByType('BlymPose').props.mood, 'sleeping');
   await act(async () => emptyInbox.tree.root.findByType('Tabs').props.onTabPress('unread'));
   assert.ok(emptyInbox.tree.root.findAllByType('Text').some(node => node.props.children === 'settings.notifications.empty_unread'));
 

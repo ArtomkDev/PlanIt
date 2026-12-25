@@ -124,6 +124,8 @@ export const getNavigationPlacement = (windowClass, supportsWideLayout, sidebarP
   return windowClass === 'large' || windowClass === 'xlarge' ? 'sidebar' : 'rail';
 };
 
+const ATTACHED_CREATE_BUTTON = Object.freeze({ width: 52, height: 38, radius: 14, iconSize: 22 });
+
 export const NAVIGATION_METRICS = Object.freeze({
   classic: {
     placement: 'attached',
@@ -142,6 +144,7 @@ export const NAVIGATION_METRICS = Object.freeze({
       radius: 2,
       top: 0,
     },
+    createButton: ATTACHED_CREATE_BUTTON,
   },
   floating: {
     placement: 'floating',
@@ -175,9 +178,11 @@ export const NAVIGATION_METRICS = Object.freeze({
       type: 'dot',
       size: 6,
       radius: 3,
-      topWithLabels: 3,
+      topWithLabels: 45,
       topIconsOnly: 36,
     },
+    labelMarginBottom: 4,
+    createButton: ATTACHED_CREATE_BUTTON,
   },
   liquidGlass: {
     placement: 'native',

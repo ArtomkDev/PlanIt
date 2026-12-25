@@ -270,7 +270,8 @@ function Membership({ uid, colors, lang, onPrice, width, headerHeight, legal, sc
         } else {
           if (result === 'pending') markPurchasePending?.();
           retry();
-          if (result !== 'checkout_open' && !(web && (pending || billing) && result === 'not_found')) {
+          if (result !== 'checkout_open' && !(result === 'pending' && purchasePending !== undefined)
+            && !(web && (pending || billing) && result === 'not_found')) {
             setError(web && result === 'not_found' ? 'web_missing' : result);
           }
         }
@@ -320,6 +321,12 @@ function Membership({ uid, colors, lang, onPrice, width, headerHeight, legal, sc
       {isPremium && activating && <Text accessibilityLiveRegion="polite" style={hint}>{copy('activated_info')}</Text>}
       {!isPremium && account?.premiumEnded && <Text style={hint}>{copy('ended_info')}</Text>}
       {trialProvidesAccess && !trialSummary && <Text style={hint}>{copy('days_left', { count: daysLeft })}</Text>}
+      {trialProvidesAccess && !web && !billing && !pending && !verifying && <Text style={hint}>
+        {copy('trial_ends_automatically')}
+      </Text>}
+      {paid && !simulated && !paddle && !verifying && !failed && account.renewing === false
+        && !account.billingIssue && !(account.autoResumeAt > now) &&
+        <Text style={hint}>{copy('store_renewal_off')}</Text>}
       {account?.autoResumeAt > now && <Text style={hint}>
         {copy('auto_resume', { date: date(account.autoResumeAt) })}
       </Text>}
@@ -330,6 +337,8 @@ function Membership({ uid, colors, lang, onPrice, width, headerHeight, legal, sc
       {pending && !paid && <Text accessibilityLiveRegion="polite" style={hint}>
         {copy(pendingLabel)}
       </Text>}
+      {canStart && !busy && !failed && !error && account?.checkoutOutcome === 'sandbox' &&
+        <Text accessibilityLiveRegion="polite" style={hint}>{copy('test_purchase')}</Text>}
       {paid && !subscriptionProvidesAccess && <Text style={hint}>
         {copy(subscriptionStatus, { date: date(account.subscriptionUntil) })}
       </Text>}
@@ -371,7 +380,8 @@ function Membership({ uid, colors, lang, onPrice, width, headerHeight, legal, sc
       {!web && loadingPrice && <MorphingLoader size={26} color={palette.textColor2} />}
       {testApple && <AppleTestPurchase key={uid} uid={uid} copy={copy} hint={hint} lang={lang} palette={palette} />}
       {account && !sandbox && canStart && !trial && !showOffer && !testApple && <Text style={hint}>
-        {copy(!web && account.webBillingAvailable && !account.billingAvailable ? 'mobile_signup_unavailable' : 'unavailable')}
+        {copy(Platform.OS === 'android' && productId === null && canRestore ? 'google_sales_paused'
+          : !web && account.webBillingAvailable && !account.billingAvailable ? 'mobile_signup_unavailable' : 'unavailable')}
       </Text>}
       {realStore && billing && (managedHere
         ? button('manage', copy(manageLabel), 'tinted')

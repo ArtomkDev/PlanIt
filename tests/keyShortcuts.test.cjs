@@ -131,5 +131,9 @@ test('focus left on the sidebar or a button keeps the shortcuts, while fields ke
   assert.equal(keepsOwnKeys(element('TEXTAREA'), 'Shift+/'), true);
   assert.equal(keepsOwnKeys({ ...element('DIV'), isContentEditable: true }), true);
   assert.equal(keepsOwnKeys(element('INPUT'), 'Ctrl+\\'), false, 'Ctrl combinations still reach the app from a field');
+  for (const chord of ['Ctrl+Z', 'Ctrl+Shift+Z', 'Ctrl+C', 'Ctrl+V']) {
+    assert.equal(keepsOwnKeys(element('TEXTAREA'), chord), true, `${chord} edits the text of a field`);
+    assert.equal(keepsOwnKeys(element('BODY'), chord), false);
+  }
   assert.equal(keepsOwnKeys(element('BUTTON', {}), 'Ctrl+\\'), true, 'a button inside a dialog or a menu');
 });

@@ -269,7 +269,9 @@ export const normalizeScheduleTiming = (schedule) => {
   };
 };
 
-export const findScheduleTimingConflict = (original, updated) => {
+// The first two classes that a change of slot times makes overlap. Classes that already stood side by side may stay so,
+// and `isPlaced(lesson)` leaves out a class whose own time was checked, or accepted beside another one, separately.
+export const findScheduleTimingConflict = (original, updated, isPlaced = () => false) => {
   const getTimes = (schedule, lessons) => buildLessonTimes(
     schedule?.start_time || "08:30",
     Number(schedule?.duration) > 0 ? Number(schedule.duration) : 45,
@@ -281,18 +283,28 @@ export const findScheduleTimingConflict = (original, updated) => {
     for (const week of getScheduleWeekNumbers(updated.repeat)) {
       const lessons = day?.[`week${week}`] || [];
       if (!Array.isArray(lessons)) continue;
-      const before = getTimes(original, original?.schedule?.[dayIndex]?.[`week${week}`] || []);
+      const originalLessons = original?.schedule?.[dayIndex]?.[`week${week}`] || [];
+      const originalTimes = getTimes(original, originalLessons);
+      // A class added or removed shifts the others, so a class is found by itself first and by its position after that.
+      const before = lessons.map((lesson, index) => {
+        const position = originalLessons.indexOf(lesson);
+        return originalTimes[position >= 0 ? position : index];
+      });
       const after = getTimes(updated, lessons);
+      const getOverlap = (first, second) => {
+        if (!first?.start || !first?.end || !second?.start || !second?.end) return null;
+        const start = Math.max(parseTimeToMinutes(first.start), parseTimeToMinutes(second.start));
+        const end = Math.min(parseTimeToMinutes(first.start) + getDurationMinutes(first.start, first.end),
+          parseTimeToMinutes(second.start) + getDurationMinutes(second.start, second.end));
+        return start < end ? { start, end } : null;
+      };
       for (let index = 0; index < lessons.length; index += 1) {
-        if (!lessons[index] || !after[index]?.start || !after[index]?.end) continue;
+        if (!lessons[index] || isPlaced(lessons[index])) continue;
         for (let other = index + 1; other < lessons.length; other += 1) {
-          if (!lessons[other] || !after[other]?.start || !after[other]?.end) continue;
-          const unchanged = [index, other].every(i => before[i]?.start === after[i]?.start && before[i]?.end === after[i]?.end);
-          if (unchanged) continue;
-          const start = Math.max(parseTimeToMinutes(after[index].start), parseTimeToMinutes(after[other].start));
-          const end = Math.min(parseTimeToMinutes(after[index].start) + getDurationMinutes(after[index].start, after[index].end),
-            parseTimeToMinutes(after[other].start) + getDurationMinutes(after[other].start, after[other].end));
-          if (start < end) return { dayIndex, week, start: formatMinutesToTime(start), end: formatMinutesToTime(end) };
+          if (!lessons[other] || isPlaced(lessons[other])) continue;
+          const overlap = getOverlap(after[index], after[other]);
+          if (!overlap || getOverlap(before[index], before[other])) continue;
+          return { dayIndex, week, start: formatMinutesToTime(overlap.start), end: formatMinutesToTime(overlap.end) };
         }
       }
     }

@@ -105,11 +105,14 @@ async function mountMain(t, dialog, props, wrap = element => element) {
 
 test('an occupied slot is decided in the shared dialog with the existing texts; replacing is marked destructive', async t => {
   const asked = [], actions = [];
-  await mountMain(t, { choose: async options => { asked.push(options); return 'swap'; } }, { slotConflict: { ...conflict, canSwap: false }, onConflictResolution: action => actions.push(action) });
+  await mountMain(t, { choose: async options => { asked.push(options); return 'swap'; } }, { isEditing: true, slotConflict: { ...conflict, canSwap: false }, onConflictResolution: action => actions.push(action) });
   assert.equal(asked.length, 1);
   assert.equal(asked[0].title, tr('schedule.lesson_editor.slot_occupied_title', { number: 2 }));
   assert.equal(asked[0].message, ['math', tr('schedule.lesson_editor.slot_occupied_hint'), tr('schedule.lesson_editor.slot_swap_unavailable')].join('\n\n'));
-  assert.deepEqual(asked[0].options, [{ label: tr('schedule.lesson_editor.slot_replace'), value: 'replace', destructive: true }]);
+  assert.deepEqual(asked[0].options, [
+    { label: tr('schedule.lesson_editor.place_beside'), value: 'overlap', primary: true },
+    { label: tr('schedule.lesson_editor.slot_replace'), value: 'replace', destructive: true },
+  ]);
   assert.equal(asked[0].cancelLabel, tr('schedule.lesson_editor.slot_cancel'));
   assert.deepEqual(actions, ['swap'], 'the chosen value goes to onConflictResolution unchanged');
 });
@@ -118,11 +121,17 @@ test('swap is offered only when possible; closing the dialog or choosing the can
   const asked = [], actions = [];
   const answers = [null, undefined];
   await mountMain(t, { choose: async options => { asked.push(options); return answers.shift(); } }, { slotConflict: conflict, onConflictResolution: action => actions.push(action) });
-  assert.deepEqual(asked[0].options.map(option => option.value), ['replace', 'swap']);
+  assert.deepEqual(asked[0].options.map(option => option.value), ['overlap', 'swap', 'replace']);
   assert.equal(asked[0].message.includes(tr('schedule.lesson_editor.slot_swap_unavailable')), false);
   assert.deepEqual(actions, ['cancel']);
   await mountMain(t, { choose: async options => { asked.push(options); return answers.shift(); } }, { slotConflict: { ...conflict, signature: 'two' }, onConflictResolution: action => actions.push(action) });
   assert.deepEqual(actions, ['cancel', 'cancel']);
+});
+
+test('a new class has no earlier time to trade, so the dialog does not explain a missing swap', async t => {
+  const asked = [];
+  await mountMain(t, { choose: async options => { asked.push(options); return null; } }, { slotConflict: { ...conflict, canSwap: false }, onConflictResolution() {} });
+  assert.equal(asked[0].message, ['math', tr('schedule.lesson_editor.slot_occupied_hint')].join('\n\n'));
 });
 
 test('no dialog without a conflict, and no draw of the old modal or its hand-made buttons', async t => {
@@ -169,6 +178,7 @@ function editorMocks({ os, windowClass, supportsWideLayout, schedule }) {
     '../../../context/DayScheduleProvider': { useDaySchedule: () => ({ getDayIndex: () => 0, calculateCurrentWeek: () => 1, currentDate: date }) },
     '../../../context/AppDialogContext': { useAppDialog: () => ({ alert: noop, confirm: async () => false, choose: async () => null }) },
     '../../../hooks/useWindowClass': () => ({ windowClass, isShort: false, supportsWideLayout }),
+    '../../../components/SubjectMark': 'SubjectMark',
     '../../../hooks/useReducedMotionPreference': () => true,
     '../../../services/attachmentService': {
       normalizeAttachmentLibrary: value => value || [], normalizeAttachmentDraftList: value => value || [], resolveAttachmentList: value => value,

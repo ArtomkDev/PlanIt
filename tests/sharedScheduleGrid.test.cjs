@@ -79,6 +79,15 @@ test('custom times keep their real time and do not acquire a false lesson number
   assert.deepEqual(rows.map(row => row.start), ['08:30', '10:00', '11:40', '12:10', '13:10']);
 });
 
+test('slots that a longer class covers are not offered as free time', () => {
+  const schedule = fixture();
+  schedule.schedule[3].week1 = [{ subjectId: 'math', timeMode: 'custom', startTime: '09:00', endTime: '13:00' }, slot(4)];
+  const week = buildScheduleExport(schedule, 'en').weeks[0];
+  const thursday = week.days.find(day => day.index === 3);
+  const rows = model.getSharedSchedulePreviewRows(schedule, { days: [thursday] });
+  assert.deepEqual(rows.map(row => [row.start, row.end]), [['09:00', '13:00'], ['13:10', '14:30']]);
+});
+
 test('legacy empty positions and overlapping lessons in one slot remain intact', () => {
   const schedule = fixture();
   schedule.schedule[3].week1 = [null, null, null, 'math'];
@@ -219,6 +228,19 @@ test('the desktop preview renders aligned rows with accessible empty Thursday ce
   assert.ok(rows[4].findAllByType('Text').some(node => node.props.children === 'Slot 4'));
   assert.equal(rows[1].findAllByType('Button').some(node => /13:10/.test(node.props.accessibilityLabel || '')), false);
   assert.equal(rows[4].findAllByType('Button').filter(node => /13:10/.test(node.props.accessibilityLabel || '')).length, 2);
+});
+
+test('classes at the same time share the desktop column with a narrower text layout', async t => {
+  const schedule = fixture();
+  schedule.schedule[3].week1.push({ subjectId: 'math', timeMode: 'custom', startTime: '13:30', endTime: '15:00' });
+  const screen = await mountPreview(t, schedule);
+  await act(async () => screen.pickWeek(1));
+  await act(async () => screen.tree.root.findAllByType('View').find(node => node.props.onLayout).props.onLayout({ nativeEvent: { layout: { width: 1280 } } }));
+  const padding = time => screen.tree.root.findAllByType('Button').filter(node => (node.props.accessibilityLabel || '').includes(time))
+    .map(node => Object.assign({}, ...node.props.style.filter(Boolean)).padding);
+  assert.deepEqual(padding('08:30'), [16], 'a class alone keeps the full layout');
+  assert.deepEqual(padding('13:10'), [16, 8], 'Tuesday has one class in the slot, Thursday two');
+  assert.deepEqual(padding('13:30'), [8]);
 });
 
 test('automatic selection updates at the final lesson end, preserves manual browsing and can be restored', async t => {

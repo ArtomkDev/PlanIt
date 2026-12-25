@@ -4,7 +4,7 @@ import { createAnimatedComponent, useAnimatedProps } from 'react-native-reanimat
 import { LinearGradient, Stop } from 'react-native-svg';
 import tinycolor from 'tinycolor2';
 import { OrbitWordmark } from '../../../../../components/ui/BrandIcons';
-import GradientBackground from '../../../../../components/ui/GradientBackground';
+import { LinearGradient as BadgeGradient } from 'expo-linear-gradient';
 import { TYPE } from '../../../../../config/uiTokens';
 import useReducedMotionPreference from '../../../../../hooks/useReducedMotionPreference';
 import { useAccountAccess } from '../../../AccountAccessContext';
@@ -42,9 +42,9 @@ function ActiveBadge({ term, lang, color, scrollRef }) {
     return { x1: `${shift - 200}%`, x2: `${shift + 100}%` };
   });
   return (
-    <GradientBackground accessibilityLiveRegion="polite" style={styles.rim} angle={14} colors={gradient}
+    <BadgeGradient accessibilityLiveRegion="polite" style={styles.rim} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} colors={gradient}
       onLayout={({ nativeEvent: { layout } }) => { bottom.value = layout.y + layout.height; }}>
-      <GradientBackground style={styles.badge} angle={12} colors={background}>
+      <BadgeGradient style={styles.badge} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} colors={background}>
         <View accessible accessibilityLabel={t('settings.account_settings.premium', lang)}>
           <OrbitWordmark width={84} renderGradient={id => (
             <AnimatedGradient id={id} animatedProps={sweep} y1="0%" y2="0%">
@@ -62,18 +62,18 @@ function ActiveBadge({ term, lang, color, scrollRef }) {
         </View>
         <View style={styles.divider} />
         <Text style={styles.term}>{term}</Text>
-      </GradientBackground>
-    </GradientBackground>
+      </BadgeGradient>
+    </BadgeGradient>
   );
 }
 
 const styles = StyleSheet.create({
-  rim: { marginTop: 16, maxWidth: '100%', padding: 1, borderRadius: 21 },
+  rim: { marginTop: 16, maxWidth: '100%', padding: 2, borderRadius: 22, overflow: 'hidden' },
   badge: {
     flexDirection: 'row', alignItems: 'center', gap: 10,
-    paddingHorizontal: 14, paddingVertical: 9, borderRadius: 20,
+    paddingHorizontal: 12, paddingVertical: 9, borderRadius: 20, overflow: 'hidden',
   },
   divider: { width: 1, height: 16, backgroundColor: '#FFFFFF45' },
-  term: { ...TYPE.caption, flexShrink: 1, textAlign: 'center', color: '#F4F2FF' },
+  term: { ...TYPE.caption, flexShrink: 1, minWidth: 0, textAlign: 'center', color: '#F4F2FF' },
   offline: { ...TYPE.caption, marginTop: 12, textAlign: 'center' },
 });

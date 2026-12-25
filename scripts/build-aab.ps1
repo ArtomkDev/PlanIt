@@ -48,6 +48,7 @@ try {
     $env:EXPO_PUBLIC_FORCE_TEST_ADS = "false"
     if ($AdsMode -eq "test") { $env:EXPO_PUBLIC_FORCE_TEST_ADS = "true" }
     $env:PLANIT_BUILD_PLATFORM = "android"
+    $env:EXPO_PUBLIC_TASK_ASSISTANT = (Get-Content -Raw eas.json | ConvertFrom-Json).build.production.android.env.EXPO_PUBLIC_TASK_ASSISTANT
     $env:CI = "1"
     $env:NODE_ENV = "production"
 
@@ -58,12 +59,6 @@ try {
 
     $packageJson = Get-Content -Raw -Path package.json | ConvertFrom-Json
     $version = $packageJson.version
-    $versionCode = & node -p "require('./src/config/appVersion.cjs').getAndroidVersionCode(require('./package.json').version)"
-    if ($LASTEXITCODE -ne 0) {
-        throw "Invalid Android app version."
-    }
-    $versionCode = [int]$versionCode
-    $buildNumber = (& node scripts/build-info.cjs | ConvertFrom-Json).number
     $date = Get-Date -Format "yyyy-MM-dd_HH-mm-ss"
     $buildsDir = Join-Path $projectRoot "builds"
     $sourceKey = Join-Path $projectRoot "credentials\my-release-key.keystore"
@@ -102,6 +97,12 @@ try {
     $env:ANDROID_SDK_ROOT = $env:ANDROID_HOME
 
     Write-Host "1. Running Expo Prebuild (Generating Native Code & Widgets)..." -ForegroundColor Yellow
+    $reservation = & npm.cmd run --silent build:reserve -- android
+    if ($LASTEXITCODE -ne 0) { throw "Unable to reserve a PlanIt build number." }
+    $build = $reservation | ConvertFrom-Json
+    $env:PLANIT_BUILD_NUMBER = $build.number
+    $env:PLANIT_ANDROID_VERSION_CODE = $build.versionCode
+    Write-Host "PlanIt $($build.version) #$($build.number) (Android $($build.versionCode))"
     & npx expo prebuild --platform android --clean
     if ($LASTEXITCODE -ne 0) {
         throw "Expo prebuild failed with exit code $LASTEXITCODE."
@@ -198,8 +199,8 @@ try {
         throw "Build failed: mapping.txt is not a valid R8 mapping file."
     }
 
-    $artifactBaseName = "PlanIt_v$version`_$date"
-    if ($AdsMode -eq "test") { $artifactBaseName = "PlanIt-TestAds_v$version`_$date" }
+    $artifactBaseName = "PlanIt_v$version`_$($build.number)_$date"
+    if ($AdsMode -eq "test") { $artifactBaseName = "PlanIt-TestAds_v$version`_$($build.number)_$date" }
     Add-Type -AssemblyName System.IO.Compression.FileSystem
 
     foreach ($type in $artifactTypes) {
@@ -225,8 +226,8 @@ try {
 
         $releaseManifest = [ordered]@{
             appVersion = $version
-            versionCode = $versionCode
-            buildNumber = $buildNumber
+            versionCode = $build.versionCode
+            buildNumber = $build.number
             artifactType = $type
             adsMode = $AdsMode
             builtAtUtc = (Get-Date).ToUniversalTime().ToString('o')

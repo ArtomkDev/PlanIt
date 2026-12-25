@@ -13,6 +13,8 @@ and Google sign-in, email-enumeration protection, and the same password policy
 (enforced; upper, lower, numeric; 10–128 characters). Development has its own users,
 data, Storage bucket and budget alert, and never shares data with production.
 
+The build scripts keep a [shared build registry](BUILD_NUMBERS.md) in the development database under `planit_builds/sequence`. Preserve this document and its `runs` subcollection when clearing test data. The registry is independent of the client Firebase configuration.
+
 ## How the environment is chosen
 
 Expo loads `.env.<NODE_ENV>` before `.env`. Development commands set

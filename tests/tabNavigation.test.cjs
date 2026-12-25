@@ -263,9 +263,14 @@ function compileStrict(relative, mocks) {
 }
 const motion = require('../src/config/motion.js');
 const presence = compileStrict('src/hooks/usePresence.js', { react: React, 'react-native': scheduleNative, '../config/motion': motion });
+const isLatestChange = (schedule, change) => !!change && schedule === change.after;
+const lessonChanges = compileStrict('src/pages/Schedule/useLessonChanges.js', { react: React, '../../utils/scheduleLessonMove': {
+  canUndoLessonMove: isLatestChange, haveLessonsChanged: (before, after) => before !== after,
+  undoLessonMove: (schedule, change) => (isLatestChange(schedule, change) ? change.before : schedule),
+} });
 
 async function mountSchedule(t, initialData = {}, initialIntent, {
-  placement = 'bottom', windowClass = 'compact', width = 1366, preferredScheduleView = 'week', reduceMotion = false, movePlan,
+  placement = 'bottom', windowClass = 'compact', width = 1366, preferredScheduleView = 'week', reduceMotion = false, movePlan, seriesWeeks = [1, 2], sharedWeeks = [], confirms = false,
 } = {}) {
   let focused = true, headerRenders = 0, calendarRenders = 0;
   const listeners = new Set();
@@ -290,7 +295,7 @@ async function mountSchedule(t, initialData = {}, initialIntent, {
   let route = { params: { lessonViewIntent: initialIntent } };
   const setGlobalDraft = update => selections.push(update({}));
   const shared = { value: 0 };
-  const deletions = [], confirmations = [];
+  const deletions = [], confirmations = [], alerts = [], lessonSwaps = [], pastes = [];
   let shortcuts = null;
   const scheduleDate = { visibleDate: null, request: null, setVisibleDate: date => { scheduleDate.visibleDate = date; } };
   const filename = path.resolve(__dirname, '../src/pages/Schedule/Schedule.jsx');
@@ -310,23 +315,35 @@ async function mountSchedule(t, initialData = {}, initialIntent, {
       useSharedValue: initial => React.useRef({ value: initial }).current,
       useAnimatedStyle: callback => callback(), interpolateColor: () => '#111',
     },
-    'phosphor-react-native': { Plus: 'Plus', CheckSquare: 'CheckSquare', Info: 'Info', PencilSimple: 'PencilSimple', Trash: 'Trash' },
+    'phosphor-react-native': { Plus: 'Plus', CheckSquare: 'CheckSquare', Copy: 'Copy', Info: 'Info', PencilSimple: 'PencilSimple', Trash: 'Trash' },
     '../../utils/idGenerator': { generateId: () => 'moved-class' },
-    '../../utils/scheduleLessonMove': { canUndoLessonMove: () => false,
+    '../../utils/lessonRecurrence': { getLessonSeriesContext: () => ({ selection: { weeks: seriesWeeks } }) },
+    '../../utils/scheduleLessonMove': {
+      getCopyWeeks: () => seriesWeeks,
+      getCopySharedWeeks: () => sharedWeeks,
+      pickLessonCopy: (_schedule, { lesson }) => ({ lesson: { subjectId: lesson.subjectId }, mode: 'all', weeks: seriesWeeks, week: 1 }),
+      pasteLessonCopy: (schedule, ...args) => { pastes.push(args); return { ...schedule, pasted: true }; },
       moveScheduleLesson: (schedule, ...args) => { lessonMoves.push(args); return { ...schedule, moved: true }; },
-      planLessonMove: () => movePlan || { status: 'available', context: { selection: { weeks: [1, 2] } } } },
+      swapScheduleLessons: (schedule, ...args) => { lessonSwaps.push(args); return { ...schedule, swapped: true }; },
+      planLessonMove: () => movePlan || { status: 'available', context: { selection: { weeks: seriesWeeks } }, entries: [] } },
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 24, bottom: 20, left: 0, right: 0 }) },
     'expo-linking': { getInitialURL: async () => null, addEventListener: () => ({ remove() {} }) },
     './useScheduleShortcuts': { __esModule: true, default: options => { shortcuts = options; } },
     '../../context/KeyBindingsContext': { useKeyBindings: () => ({ viewDay: 'D', viewWeek: 'W', viewCycle: 'C' }) },
     '../../config/keyBindings': { KEY_BINDING_ACTIONS: [] },
-    './useWeekEditMode': { __esModule: true, default: () => ({ editing: false, locked: false, toggle() {} }) },
-    './components/WeekEditButton': { __esModule: true, default: 'WeekEditButton', WeekEditHint: 'WeekEditHint' },
+    './useWeekEditMode': { __esModule: true, default: () => {
+      const [editing, setEditing] = React.useState(false);
+      return { editing, locked: editing, toggle: () => setEditing(value => !value), open: () => setEditing(true) };
+    } },
+    './useLessonChanges': lessonChanges,
+    './components/WeekEditButton': { __esModule: true, default: 'WeekEditButton' },
+    './components/WeekEditBar': { __esModule: true, default: 'WeekEditBar' },
+    './components/LessonChangeBar': { __esModule: true, default: 'LessonChangeBar' },
     '../../components/ui/ContextMenu': 'ContextMenu',
-    '../../components/ui/AppButton': 'AppButton',
     '../../context/BottomSheetPresentationContext': { useBottomSheetPresentation: () => ({ hasPresentedSheets: false }) },
     '../../context/ScheduleDateContext': { useScheduleDate: () => scheduleDate },
-    '../../context/AppDialogContext': { useAppDialog: () => ({ confirm: async options => { confirmations.push(options); return false; } }) },
+    '../../context/AppDialogContext': { useAppDialog: () => ({ alert: options => { alerts.push(options); },
+      confirm: async options => { confirmations.push(options); return confirms; } }) },
     '../../hooks/useLessonDeletion': { __esModule: true, default: () => async (...args) => { deletions.push(args); return true; } },
     '../../utils/oneTimeClasses': { hasOneTimeDay: () => false, restoreRegularDay: schedule => schedule },
     '../../hooks/useTaskActions': { __esModule: true, default: () => ({}) },
@@ -399,7 +416,7 @@ async function mountSchedule(t, initialData = {}, initialIntent, {
     global.cancelAnimationFrame = originalCancelFrame;
   });
   return {
-    tree, data, selections, params, moves, lessonMoves, deletions, confirmations, scheduleDate,
+    tree, data, selections, params, moves, lessonMoves, lessonSwaps, pastes, deletions, confirmations, alerts, scheduleDate,
     resize: async layout => {
       ({ width, placement, windowClass } = layout);
       await act(async () => tree.update(element()));
@@ -644,34 +661,172 @@ test('choosing a class to move opens the destination and scope form, and Escape 
   assert.equal(sheets().length, 0);
 });
 
-for (const movePlan of [
-  { status: 'available', context: { selection: { weeks: [1] } } },
-  { status: 'available', context: { selection: { weeks: [1, 2] } } },
-  { status: 'blocked', canOverlap: true },
-]) {
-test(`a dropped class ${movePlan.status === 'available' && movePlan.context.selection.weeks.length === 1 ? 'moves directly when no choice is needed' : 'asks for the scope or conflict decision'}`, async t => {
-  const screen = await mountSchedule(t, {}, undefined, { placement: 'sidebar', windowClass: 'large', movePlan });
-  const grid = screen.tree.root.findByType('WeekGrid');
-  const source = { date: grid.props.grid.days[0].date, lesson: { index: 0, subjectId: 'math' } };
-  const targetDate = grid.props.grid.days[1].date, target = { slotNumber: 2 };
-  await act(async () => grid.props.onLessonDrop(source, targetDate, target));
-  const immediate = movePlan.status === 'available' && movePlan.context.selection.weeks.length === 1;
-  assert.equal(screen.tree.root.findAllByType('MoveSheet').length, immediate ? 0 : 1);
-  assert.equal(screen.lessonMoves.length, immediate ? 1 : 0);
-  if (immediate) assert.deepEqual(screen.lessonMoves[0], [source, targetDate, target, 'moved-class', 'week', undefined]);
-});
-}
+const largeWindow = { placement: 'sidebar', windowClass: 'large' };
+const changeBar = screen => screen.tree.root.findAllByType('LessonChangeBar')[0]?.props;
 
-test('swapping classes confirms the affected cycle weeks before changing the schedule', async t => {
-  const screen = await mountSchedule(t, {}, undefined, { placement: 'sidebar', windowClass: 'large' });
+test('a dropped class moves at once, and the bar over the week changes its weeks or puts it back', async t => {
+  for (const seriesWeeks of [[1], [1, 2]]) {
+    const screen = await mountSchedule(t, {}, undefined, { ...largeWindow, seriesWeeks });
+    const grid = screen.tree.root.findByType('WeekGrid');
+    const source = { date: grid.props.grid.days[0].date, lesson: { index: 0, subjectId: 'math' } };
+    const targetDate = grid.props.grid.days[1].date, target = { slotNumber: 2 };
+    await act(async () => grid.props.onLessonDrop(source, targetDate, target));
+    assert.deepEqual(screen.lessonMoves, [[source, targetDate, target, 'moved-class', 'week', undefined]]);
+    assert.equal(screen.tree.root.findAllByType('MoveSheet').length, 0);
+    assert.equal(screen.data.schedule.moved, true);
+    assert.equal(changeBar(screen).text, 'schedule.scope.moved');
+    if (seriesWeeks.length === 1) {
+      assert.equal(changeBar(screen).scopes, null, 'a class of one week has nothing to choose');
+      continue;
+    }
+    assert.deepEqual([changeBar(screen).scopes.map(({ id }) => id), changeBar(screen).scope], [['week', 'series'], 'week']);
+    await act(async () => changeBar(screen).onScopeChange('series'));
+    assert.deepEqual(screen.lessonMoves[1], [source, targetDate, target, 'moved-class', 'series', 'overlap']);
+    assert.equal(changeBar(screen).scope, 'series');
+
+    await act(async () => changeBar(screen).onUndo());
+    assert.deepEqual(screen.data.schedule, { id: 'current' }, 'one undo takes both steps back');
+    assert.equal(changeBar(screen), undefined);
+
+    await act(async () => screen.tree.root.findByType('WeekGrid').props.onLessonDrop(source, targetDate, target));
+    assert.equal(screen.lessonMoves.at(-1)[4], 'series', 'the chosen weeks are kept for the next change');
+    await act(async () => screen.tree.root.findByType('WeekGrid').props.onDragStart());
+    assert.equal(changeBar(screen), undefined, 'the next drag needs the room the bar takes');
+    assert.equal(await screen.shortcut('undo'), true, 'the change can still be undone');
+  }
+});
+
+test('a time another class has is only asked about when the week did not show the two together', async t => {
+  const movePlan = { status: 'blocked', canOverlap: true, context: { selection: { weeks: [1, 2] } }, entries: [] };
+  const drop = async options => {
+    const screen = await mountSchedule(t, {}, undefined, { ...largeWindow, movePlan });
+    const grid = screen.tree.root.findByType('WeekGrid');
+    const source = { date: grid.props.grid.days[0].date, lesson: { index: 0, subjectId: 'math' } };
+    const date = grid.props.grid.days[1].date, target = { startTime: '09:00', endTime: '13:00' };
+    await act(async () => grid.props.onLessonDrop(source, date, target, options));
+    return { screen, source, date, target, sheets: screen.tree.root.findAllByType('MoveSheet') };
+  };
+  const asked = await drop(undefined);
+  assert.deepEqual([asked.sheets.length, asked.screen.lessonMoves.length], [1, 0]);
+  const beside = await drop({ beside: true });
+  assert.equal(beside.sheets.length, 0);
+  assert.deepEqual(beside.screen.lessonMoves, [[beside.source, beside.date, beside.target, 'moved-class', 'week', 'overlap']]);
+});
+
+test('a class dropped on the middle of another one trades places with it at once', async t => {
+  const screen = await mountSchedule(t, {}, undefined, largeWindow);
   const grid = screen.tree.root.findByType('WeekGrid');
   const first = { date: grid.props.grid.days[0].date, lesson: { subjectId: 'math', timeInfo: { start: '08:30', end: '09:15' } } };
   const second = { date: grid.props.grid.days[1].date, lesson: { subjectId: 'physics', timeInfo: { start: '09:25', end: '10:10' } } };
   await act(async () => grid.props.onLessonSwap(first, second));
-  assert.equal(screen.confirmations.length, 1);
-  assert.equal(screen.confirmations[0].title, 'schedule.scope.swap_title');
-  assert.ok(screen.confirmations[0].message.includes('schedule.scope.swap_hint'));
+  assert.deepEqual(screen.lessonSwaps, [[first, second, 'moved-class', 'moved-class', 'week', 'overlap']]);
+  assert.equal(screen.confirmations.length, 0, 'the drop already said what to do');
+  assert.equal(changeBar(screen).text, 'schedule.scope.swapped');
+  await act(async () => changeBar(screen).onScopeChange('series'));
+  assert.deepEqual(screen.lessonSwaps[1].slice(4), ['series', 'overlap']);
+  assert.equal(await screen.shortcut('undo'), true);
   assert.deepEqual(screen.data.schedule, { id: 'current' });
+});
+
+test('a stretched class changes in its own week until the bar says every week', async t => {
+  const target = { startTime: '08:30', endTime: '11:00' };
+  const screen = await mountSchedule(t, {}, undefined, largeWindow);
+  const grid = screen.tree.root.findByType('WeekGrid');
+  const source = { date: grid.props.grid.days[0].date, lesson: { index: 0, subjectId: 'math' } };
+  await act(async () => grid.props.onLessonResize(source, target));
+  assert.deepEqual(screen.lessonMoves, [[source, source.date, target, 'moved-class', 'week', undefined]]);
+  assert.equal(changeBar(screen).text, 'schedule.scope.resized');
+  await act(async () => changeBar(screen).onScopeChange('series'));
+  assert.equal(screen.lessonMoves[1][4], 'series');
+});
+
+test('the weeks that already have a class at the new time are named when a whole series moves', async t => {
+  const movePlan = { status: 'available', context: { selection: { weeks: [1, 2] } }, entries: [{ week: 1 }, { week: 2, blocked: true }] };
+  const screen = await mountSchedule(t, {}, undefined, { ...largeWindow, movePlan });
+  const grid = screen.tree.root.findByType('WeekGrid');
+  const source = { date: grid.props.grid.days[0].date, lesson: { index: 0, subjectId: 'math' } };
+  await act(async () => grid.props.onLessonDrop(source, grid.props.grid.days[1].date, { slotNumber: 2 }));
+  assert.equal(changeBar(screen).note, null, 'this week shows its own classes');
+  await act(async () => changeBar(screen).onScopeChange('series'));
+  assert.equal(changeBar(screen).note, 'schedule.scope.shared_weeks');
+});
+
+test('a new class keeps to the shown week when another one is taken, until all weeks are asked for', async t => {
+  const screen = await mountSchedule(t, {}, undefined, { ...largeWindow, sharedWeeks: [2] });
+  const grid = screen.tree.root.findByType('WeekGrid').props;
+  const source = { lesson: { index: null, subjectId: 'math' }, copy: { lesson: { subjectId: 'math' } } };
+  await act(async () => grid.onLessonAdd(source, grid.grid.days[1].date, { slotNumber: 2 }));
+  assert.equal(screen.pastes[0][4], 'week');
+  assert.deepEqual([changeBar(screen).scope, changeBar(screen).note], ['week', null]);
+  await act(async () => changeBar(screen).onScopeChange('series'));
+  assert.equal(screen.pastes[1][4], 'series');
+  assert.equal(changeBar(screen).note, 'schedule.scope.shared_weeks');
+});
+
+test('changes are undone and made again with the keys, one by one', async t => {
+  const screen = await mountSchedule(t, {}, undefined, largeWindow);
+  const grid = () => screen.tree.root.findByType('WeekGrid').props;
+  const bar = () => screen.tree.root.findByType('WeekEditBar').props;
+  const source = { date: grid().grid.days[0].date, lesson: { index: 0, subjectId: 'math' } };
+  assert.deepEqual([await screen.shortcut('undo'), await screen.shortcut('redo')], [false, false]);
+  await act(async () => grid().onLessonDrop(source, source.date, { slotNumber: 2 }));
+  const moved = screen.data.schedule;
+  await act(async () => grid().onLessonDrop(source, source.date, { slotNumber: 3 }));
+  assert.deepEqual([bar().canUndo, bar().canRedo], [true, false]);
+  assert.equal(await screen.shortcut('undo'), true);
+  assert.equal(screen.data.schedule, moved);
+  assert.equal(await screen.shortcut('undo'), true);
+  assert.deepEqual(screen.data.schedule, { id: 'current' });
+  assert.deepEqual([bar().canUndo, bar().canRedo], [false, true]);
+  assert.equal(await screen.shortcut('redo'), true);
+  assert.equal(screen.data.schedule, moved);
+  await screen.update({ schedule: { id: 'current', edited: true } });
+  assert.deepEqual([await screen.shortcut('undo'), await screen.shortcut('redo')], [false, false], 'a later change from elsewhere is not lost');
+});
+
+test('subjects and copied classes are placed from the week, with the pointer or the keys', async t => {
+  scheduleNative.Platform.OS = 'web';
+  global.window = {};
+  t.after(() => { scheduleNative.Platform.OS = 'ios'; delete global.window; });
+  const screen = await mountSchedule(t, {}, undefined, largeWindow);
+  const grid = () => screen.tree.root.findByType('WeekGrid').props;
+  const bar = () => screen.tree.root.findByType('WeekEditBar').props;
+  const [monday, tuesday] = grid().grid.days.map(day => day.date);
+
+  await act(async () => screen.tree.root.findByType('Header').props.editToggle.props.onPress());
+  assert.equal(bar().shown, true);
+  await act(async () => bar().onPick('math'));
+  assert.equal(bar().pickedSubjectId, 'math');
+  await act(async () => grid().onLessonAdd(grid().brush, tuesday, { slotNumber: 3 }));
+  assert.deepEqual(screen.pastes[0], [grid().brush.copy, tuesday, { slotNumber: 3 }, 'moved-class', 'series']);
+  assert.equal(changeBar(screen).text, 'schedule.scope.added');
+  assert.equal(await screen.shortcut('close'), true, 'Escape puts the subject back');
+  assert.equal(grid().brush, null);
+
+  const lesson = { index: 2, subjectId: 'math', subject: { name: 'Math' } };
+  assert.equal(await screen.shortcut('copy'), false, 'no class to copy');
+  assert.equal(await screen.shortcut('paste'), false);
+  await act(async () => grid().onPoint({ date: monday, lesson, place() {} }));
+  global.window = { getSelection: () => ({ toString: () => 'text' }) };
+  assert.equal(await screen.shortcut('copy'), false, 'selected text stays with the browser');
+  global.window = {};
+  assert.equal(await screen.shortcut('copy'), true);
+  assert.equal(changeBar(screen).text, 'schedule.scope.copy_ready');
+  assert.equal(changeBar(screen).onUndo, undefined, 'copying changes nothing yet');
+  const placed = [];
+  await act(async () => grid().onPoint({ date: tuesday, lesson: null, place: source => placed.push(source) }));
+  assert.equal(await screen.shortcut('paste'), true);
+  assert.deepEqual([placed[0].date, placed[0].lesson], [monday, lesson]);
+  await act(async () => grid().onLessonAdd(placed[0], tuesday, { slotNumber: 4 }));
+  assert.equal(changeBar(screen).text, 'schedule.scope.copied');
+  await act(async () => grid().onLessonAdd({ date: monday, lesson, copy: true }, tuesday, { slotNumber: 5 }));
+  assert.deepEqual(screen.pastes[2][0], placed[0].copy, 'a class dragged with Ctrl is copied as it is now');
+
+  await act(async () => screen.tree.root.findByType('Header').props.editToggle.props.onPress());
+  assert.equal(grid().editing, false);
+  await act(async () => grid().onLessonMenu(monday, lesson, { x: 0, y: 0, width: 0, height: 0 }));
+  await act(async () => screen.tree.root.findByType('ContextMenu').props.items.find(({ key }) => key === 'copy').onPress());
+  assert.deepEqual([grid().editing, grid().brush.date, grid().brush.lesson], [true, monday, lesson], 'the week opens to place the copy');
 });
 
 test('the week keyboard and context menu reach every class action', async t => {
@@ -696,7 +851,7 @@ test('the week keyboard and context menu reach every class action', async t => {
   assert.equal(menu().visible, true);
   assert.deepEqual(menu().anchor, { x: 400, y: 200, width: 0, height: 0 });
   assert.equal(menu().accessibilityLabel, 'Math');
-  assert.deepEqual(menu().items.map(item => item.key), ['open', 'edit', 'move', 'task', 'delete']);
+  assert.deepEqual(menu().items.map(item => item.key), ['open', 'edit', 'beside', 'move', 'task', 'delete'], 'copying needs a mouse or keys');
   assert.equal(menu().items.find(item => item.key === 'delete').destructive, true);
 
   const { items } = menu();
@@ -719,6 +874,22 @@ test('the week keyboard and context menu reach every class action', async t => {
   await act(async () => new Promise(resolve => setTimeout(resolve, 120)));
   assert.equal(screen.tree.root.findByType('Editor').props.lesson.index, 2);
   assert.equal(panel().props.visible, false, 'the editor replaces the details');
+});
+
+test('the menu adds a class beside the chosen one, in its slot or at its own time', async t => {
+  const screen = await mountSchedule(t, {}, undefined, { placement: 'sidebar', windowClass: 'large' });
+  const grid = () => screen.tree.root.findByType('WeekGrid');
+  const wednesday = grid().props.grid.days[2].date;
+  const addBeside = async lesson => {
+    await act(async () => grid().props.onLessonMenu(wednesday, lesson, { x: 0, y: 0, width: 0, height: 0 }));
+    const item = screen.tree.root.findByType('ContextMenu').props.items.find(({ key }) => key === 'beside');
+    await act(async () => item.onPress());
+    const { slotNumber, customTime, beside } = screen.tree.root.findByType('Editor').props.lesson;
+    return { slotNumber, customTime, beside };
+  };
+  const timeInfo = { start: '09:00', end: '13:00' };
+  assert.deepEqual(await addBeside({ index: 2, subjectId: 'math', slotNumber: 2, timeInfo }), { slotNumber: 2, customTime: undefined, beside: true });
+  assert.deepEqual(await addBeside({ index: 2, subjectId: 'math', slotNumber: null, timeInfo }), { slotNumber: null, customTime: timeInfo, beside: true });
 });
 
 test('the sidebar calendar follows the shown day and opens each requested day once', async t => {
@@ -1025,14 +1196,27 @@ test('four tabs fit beside the create button with hidden labels and hide togethe
   assert.equal(plus().props.size, 52);
 });
 
-test('the attached bar embeds the action after the tabs and above the system inset', async t => {
-  const { tree } = await mountBar(t);
-  const plus = tree.root.findByType('IconButton');
-  assert.equal(plus.parent.findAllByType('Pressable').length, 3);
-  assert.equal(plus.props.size, 44);
-  const clipStyle = Object.assign({}, ...plus.parent.parent.props.style.flat().filter(Boolean));
-  assert.equal(clipStyle.paddingBottom, 20);
-});
+for (const style of ['classic', 'dot']) {
+  test(`the ${style} bar gives the action a middle slot as wide as a tab, above the system inset`, async t => {
+    for (const assistant of [true, false]) {
+      const { tree, calls } = await mountBar(t, 'android', style, { width: 320, assistant });
+      const plus = tree.root.findByType('IconButton');
+      const slot = plus.parent;
+      const row = slot.parent;
+      assert.equal(row.children.length, assistant ? 5 : 4);
+      assert.equal(row.children.indexOf(slot), 2);
+      assert.equal(slot.props.style, tree.root.findAllByType('Pressable')[0].props.style);
+      const button = Object.assign({}, ...plus.props.style.filter(Boolean));
+      const { rowPaddingHorizontal, heightIconsOnly } = loadNavigationMetrics('android').NAVIGATION_METRICS[style];
+      assert.ok(button.width < (320 - rowPaddingHorizontal * 2) / row.children.length);
+      assert.ok(plus.props.size < heightIconsOnly);
+      const clipStyle = Object.assign({}, ...row.parent.props.style.flat().filter(Boolean));
+      assert.equal(clipStyle.paddingBottom, 20);
+      plus.props.onPress();
+      assert.deepEqual(calls, [['create']]);
+    }
+  });
+}
 
 test('native iOS keeps the detached create button with AI and routes each action without selecting it', async t => {
   const { tabs, update, choose } = await mountNavigator(t, 'ios');

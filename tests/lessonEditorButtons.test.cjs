@@ -176,7 +176,7 @@ test('picker actions are ghost buttons; clear and edit are icon buttons that kee
   for (const node of [add, restore, remove]) assertButton(node, { variant: 'ghost' });
   const edit = byLabel(root, `${tr('common.edit')}: Алгебра`);
   assertIconButton(edit, { icon: 'PencilSimple' });
-  assert.equal(iconColor(edit, 'PencilSimple'), colors.accentTextColor);
+  assert.equal(iconColor(edit, 'PencilSimple'), colors.textColor2);
   await act(async () => root.findByType('Input').props.onChangeText('ал'));
   const clear = byLabel(root, tr('common.clear'));
   assertIconButton(clear, { icon: 'X' });

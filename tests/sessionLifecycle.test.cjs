@@ -65,6 +65,7 @@ async function mountRoot(t, options = {}) {
     './utils/analytics/crashlytics': { setCrashlyticsUser: noop, initGlobalErrorHandling: noop },
     './utils/authFlags': { consumeManualLogin: () => options.manualLogin ?? false, setManualLogin: noop },
     './hooks/useAppLanguage': () => ({ lang: 'uk', isLangLoading: false }),
+    'expo-application': { getInstallationTimeAsync: async () => new Date(5000) },
     './utils/storage': { getLocalSchedule: options.readGuest || (async () => null) },
     './services/attachmentService': { releaseAttachmentObjectUrls() {} },
     './widgets/widgetService': {
@@ -304,6 +305,19 @@ for (const guest of [false, true]) {
     assert.equal(env.tree.root.findByType('schedule-provider').props.guest, guest);
   });
 }
+
+test('Android offers sign-in after restore and respects a guest choice made on this installation', async t => {
+  for (const acceptedAt of [null, 4000, 6000]) {
+    const env = await mountRoot(t, {
+      platform: 'android',
+      readGuest: async () => ({ schedules: [{ id: 'restored' }] }),
+      readAcceptance: async (scope, since) => scope === 'guest' && acceptedAt >= since,
+    });
+    await act(async () => env.emit(null));
+    assert.equal(env.tree.root.findByType('schedule-provider').props.guest, acceptedAt === 6000);
+    assert.equal(env.tree.root.findAllByProps({ name: 'Auth' }).length > 0, acceptedAt !== 6000);
+  }
+});
 
 test('authentication continuation provides an explicit initial route on web as well as native', async t => {
   const env = await mountRoot(t, { initialURL: 'https://app.planitflow.com/auth', pending: { code: 'SHARED123', stage: 'auth' },

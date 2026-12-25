@@ -67,6 +67,12 @@ $env:PLANIT_BUILD_PLATFORM = "android"
 $env:NODE_ENV = "development"
 
 Write-Host "Step 1: Running Expo Prebuild..." -ForegroundColor Yellow
+$reservation = & npm.cmd run --silent build:reserve -- android
+if ($LASTEXITCODE -ne 0) { throw "Unable to reserve a PlanIt build number." }
+$build = $reservation | ConvertFrom-Json
+$env:PLANIT_BUILD_NUMBER = $build.number
+$env:PLANIT_ANDROID_VERSION_CODE = $build.versionCode
+Write-Host "PlanIt $($build.version) #$($build.number) (Android $($build.versionCode))"
 npx expo prebuild --platform android --no-install
 
 if ($LASTEXITCODE -ne 0) {
@@ -112,7 +118,7 @@ if (!(Test-Path -Path $BUILDS_DIR)) {
 }
 
 $date = Get-Date -Format "yyyy-MM-dd_HH-mm-ss"
-$DEST_PATH = Join-Path $BUILDS_DIR "PlanIt-Dev_$date.apk"
+$DEST_PATH = Join-Path $BUILDS_DIR "PlanIt-Dev_$($build.number)_$date.apk"
 
 Copy-Item -Path $APK_PATH -Destination $DEST_PATH -Force
 

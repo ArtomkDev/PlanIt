@@ -18,7 +18,10 @@ const readAcceptance = async (scope) => {
   return valid ? receipt : null;
 };
 
-export const hasLegalAcceptance = async (scope) => !!await readAcceptance(scope);
+export const hasLegalAcceptance = async (scope, since = 0) => {
+  const receipt = await readAcceptance(scope);
+  return !!receipt && receipt.acceptedAt >= since;
+};
 
 export const recordLegalAcceptance = async (lang, scope = 'entry') => {
   await AsyncStorage.setItem(`${KEY}:${scope}`, JSON.stringify({ ...versions(), acceptedAt: Date.now(), language: normalizeLanguage(lang) }));

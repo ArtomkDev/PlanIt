@@ -111,6 +111,19 @@ test('arrows move by period, Escape closes the details panel and Shift+/ shows t
   assert.deepEqual(seen, ['previous', 'next', 'close', 'help']);
 });
 
+test('Ctrl+Z and its like undo, copy and paste classes, unless a field edits its text with them', async (t) => {
+  const { press, seen } = await mount(t);
+  press('KeyZ', { ctrlKey: true });
+  press('KeyZ', { ctrlKey: true, shiftKey: true });
+  press('KeyC', { ctrlKey: true });
+  press('KeyV', { metaKey: true });
+  assert.deepEqual(seen, ['undo', 'redo', 'copy', 'paste']);
+  assert.equal(press('KeyZ', { ctrlKey: true, target: { tagName: 'INPUT', closest: () => null } }), false);
+  press('KeyZ', { ctrlKey: true, repeat: true });
+  press('KeyV', { ctrlKey: true, repeat: true });
+  assert.deepEqual(seen.slice(4), ['undo'], 'held down, only undo goes on');
+});
+
 test('browser combinations, keys already handled, typing and a hidden tab are left alone', async (t) => {
   const { press, seen } = await mount(t);
   for (const modifier of ['altKey', 'ctrlKey', 'metaKey', 'shiftKey']) assert.equal(press('KeyT', { [modifier]: true }), false, modifier);

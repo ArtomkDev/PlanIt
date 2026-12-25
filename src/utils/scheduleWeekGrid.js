@@ -29,9 +29,11 @@ const hasLessonsOnDay = (schedule, dayIndex) => (
   getDayLessonLists(schedule, dayIndex).some((lessons) => lessons.some(Boolean))
 );
 
-// The last slot any week of the cycle uses, so rows stay in place while moving between weeks.
-const getLastUsedSlotNumber = (schedule, slots) => {
-  let last = 0;
+// The last slot any week of the cycle uses and the classes at times of their own, so rows and hours stay in place
+// while moving between weeks and line up in weeks shown side by side.
+const getCycleTimes = (schedule, slots) => {
+  let lastSlotNumber = 0;
+  const ownTimes = [];
   for (let dayIndex = 0; dayIndex <= SUNDAY_INDEX; dayIndex += 1) {
     for (const lessons of getDayLessonLists(schedule, dayIndex)) {
       const times = buildLessonTimes(
@@ -39,11 +41,13 @@ const getLastUsedSlotNumber = (schedule, slots) => {
       );
       lessons.forEach((lesson, index) => {
         if (!lesson) return;
-        last = Math.max(last, getLessonSlotNumber(lesson, times[index], slots) ?? 0);
+        const slotNumber = getLessonSlotNumber(lesson, times[index], slots);
+        if (slotNumber == null) ownTimes.push({ timeInfo: times[index] });
+        else lastSlotNumber = Math.max(lastSlotNumber, slotNumber);
       });
     }
   }
-  return last;
+  return { lastSlotNumber, ownTimes };
 };
 
 // Saturday always has a column, as many schedules use it; Sunday only once it has classes.
@@ -51,9 +55,7 @@ export const getWeekGridDayIndexes = (schedule) => [
   0, 1, 2, 3, 4, SATURDAY_INDEX, ...(hasLessonsOnDay(schedule, SUNDAY_INDEX) ? [SUNDAY_INDEX] : []),
 ];
 
-const rowKey = (start, end) => `${start}/${end}`;
-
-const overlaps = (left, right) => {
+export const timesOverlap = (left, right) => {
   const leftStart = parseTimeToMinutes(left?.start);
   const leftEndRaw = parseTimeToMinutes(left?.end);
   const rightStart = parseTimeToMinutes(right?.start);
@@ -66,10 +68,18 @@ const overlaps = (left, right) => {
   return leftStart < rightEnd && rightStart < leftEnd;
 };
 
-// The time a row stands for: one of the schedule's slots or a class's own time.
+// The time a row stands for: one of the schedule's slots, or the hours of a week that uses none of them.
 export const getWeekGridRowTime = (row) => (row.number != null
   ? { slotNumber: row.number }
   : { startTime: row.start, endTime: row.end });
+
+// A week with classes at their own times only and no slot in use still needs a row to draw them from.
+const createTimeRow = (days) => {
+  const times = days.flatMap((day) => day.lessons.map((lesson) => lesson.timeInfo));
+  const start = times.map((time) => time.start).sort()[0];
+  const end = times.map((time) => time.end).sort().at(-1);
+  return { key: "time", number: null, start, end: end > start ? end : "23:59", cells: days.map(() => []), own: days.map(() => []) };
+};
 
 export const getCycleWeekStart = (schedule, week, referenceDate = new Date()) => {
   const start = getLastMondayDate(referenceDate);
@@ -90,47 +100,47 @@ export const buildWeekGrid = (
   });
 
   const slots = getSlots(schedule);
-  const lastSlotNumber = showAllSlots ? slots.length : getLastUsedSlotNumber(schedule, slots);
-  const rows = new Map(slots.filter((slot) => slot.number <= lastSlotNumber).map((slot) => [
-    `slot:${slot.number}`,
-    { key: `slot:${slot.number}`, number: slot.number, start: slot.start, end: slot.end, cells: days.map(() => []) },
-  ]));
-
+  const cycle = getCycleTimes(schedule, slots);
+  const lastSlotNumber = showAllSlots ? slots.length : cycle.lastSlotNumber;
+  const rows = slots.filter((slot) => slot.number <= lastSlotNumber).map((slot) => ({
+    key: `slot:${slot.number}`, number: slot.number, start: slot.start, end: slot.end, cells: days.map(() => []), own: days.map(() => []),
+  }));
+  const hasLessons = days.some((day) => day.lessons.length > 0);
+  if (!rows.length && hasLessons) rows.push(createTimeRow(days));
+  // A class in a slot belongs to its cell. One at a time of its own is drawn from the row it starts in or after, or
+  // from the first row when it starts before all of them, over as many rows as it covers.
   days.forEach((day, column) => {
     for (const lesson of day.lessons) {
-      const { start, end } = lesson.timeInfo;
-      const key = lesson.slotNumber == null ? `time:${rowKey(start, end)}` : `slot:${lesson.slotNumber}`;
-      if (!rows.has(key)) {
-        rows.set(key, { key, number: lesson.slotNumber, start, end, cells: days.map(() => []) });
-      }
-      rows.get(key).cells[column].push(lesson);
+      const slotRow = lesson.slotNumber == null ? null : rows.find((row) => row.number === lesson.slotNumber);
+      if (slotRow) slotRow.cells[column].push(lesson);
+      else (rows.filter((row) => row.start <= lesson.timeInfo.start).at(-1) || rows[0]).own[column].push(lesson);
     }
   });
 
-  const sortedRows = [...rows.values()].sort((left, right) => left.start.localeCompare(right.start) || left.end.localeCompare(right.end));
   // The slots after the last one in use: a grid offers them while a class is dragged, so it can grow downwards.
   const extended = extendScheduleSlots(schedule, slots.length + SPARE_SLOT_LIMIT);
   const spareRows = getSlots(extended)
-    .filter((slot) => slot.number > lastSlotNumber && !rows.has(`slot:${slot.number}`)).map((slot) => ({
+    .filter((slot) => slot.number > lastSlotNumber).map((slot) => ({
     key: `slot:${slot.number}`, number: slot.number, start: slot.start, end: slot.end, spare: true, cells: days.map(() => []),
   }));
-  // A slot and an own time can overlap, so an empty cell is blocked when another class of that day takes part of it.
-  for (const row of [...sortedRows, ...spareRows]) {
+  // An empty cell is blocked when a class of that day at a time of its own takes part of it.
+  for (const row of [...rows, ...spareRows]) {
     row.blocked = days.map((day, column) => !row.cells[column].length
-      && day.lessons.some((lesson) => overlaps(lesson.timeInfo, row)));
+      && day.lessons.some((lesson) => timesOverlap(lesson.timeInfo, row)));
   }
   // The first slot that would end after 23:59: a drag shows it as a row no class can enter, to explain why.
   const pastDayEnd = getSlotPastDayEnd(extended);
   return {
     weekStart,
     days,
-    rows: sortedRows,
+    rows,
     spareRows,
     pastDayEndRow: pastDayEnd && {
       key: `past:${pastDayEnd.number}`, number: pastDayEnd.number, start: pastDayEnd.start, end: pastDayEnd.end,
       pastDayEnd: true, cells: days.map(() => []),
     },
-    hasLessons: days.some((day) => day.lessons.length > 0),
+    ownTimes: cycle.ownTimes,
+    hasLessons,
   };
 };
 
@@ -148,6 +158,7 @@ export const showAllWeekGridDays = (grid) => {
   const widen = (row) => row && {
     ...row,
     cells: days.map((day) => (columnOf.has(day.dayIndex) ? row.cells[columnOf.get(day.dayIndex)] : [])),
+    ...(row.own && { own: days.map((day) => (columnOf.has(day.dayIndex) ? row.own[columnOf.get(day.dayIndex)] : [])) }),
     ...(row.blocked && { blocked: days.map((day) => columnOf.has(day.dayIndex) && row.blocked[columnOf.get(day.dayIndex)]) }),
   };
   return {

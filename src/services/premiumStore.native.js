@@ -107,7 +107,9 @@ async function verify(uid, fallback) {
   const result = await requestPremiumAccess(uid, 'sync').catch(() => null);
   checkUser(uid);
   if (result?.active === true) return 'active';
-  return !fallback && result?.active === false ? 'not_found' : fallback || 'pending';
+  if (fallback) return fallback;
+  if (result?.active === false) return 'not_found';
+  throw new Error('store_unavailable');
 }
 
 const complete = (uid, offer) => withStore(uid, async (store, billingId, productId) => {
@@ -144,7 +146,7 @@ const complete = (uid, offer) => withStore(uid, async (store, billingId, product
     const code = error.code;
     if (code == null) throw error;
     if (code === codes.PAYMENT_PENDING_ERROR || code === codes.PRODUCT_ALREADY_PURCHASED_ERROR) {
-      return verify(uid, 'pending');
+      return verify(uid, offer ? 'pending' : null);
     }
     if (offer && [codes.STORE_PROBLEM_ERROR, codes.NETWORK_ERROR, codes.UNKNOWN_ERROR].includes(code)) {
       return verify(uid, 'checkout_open');

@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const childProcess = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
+const registry = require('../scripts/build-registry.cjs');
 const { main, verifyWorkflow } = require('../scripts/codemagic-ios-dev.cjs');
 
 const root = path.resolve(__dirname, '..');
@@ -25,6 +26,12 @@ function simulate(t, { active = [], details = build, project = app, post, moveBr
   });
   const output = [];
   const requests = [];
+  t.mock.method(registry, 'reserveBuild', (platform, version) => {
+    assert.equal(platform, 'ios');
+    assert.equal(version, JSON.parse(files['package.json'] ?? read('package.json')).version);
+    assert.deepEqual(requests.map(request => request.method), ['GET', 'GET']);
+    return { number: 385 };
+  });
   t.mock.method(console, 'log', (...values) => output.push(values.join(' ')));
   let lookups = 0;
   t.mock.method(childProcess, 'execFileSync', (bin, args, options) => {
@@ -120,7 +127,10 @@ test('start checks for duplicates, posts once and prints the status command', as
     app_id: appId, workflow_id: 'planit-ios-dev', branch, status: 'building',
   });
   assert.equal(requests[2].pathname, '/api/v3/apps/' + appId + '/builds');
-  assert.deepEqual(JSON.parse(requests[2].body), { workflow_id: 'planit-ios-dev', branch });
+  assert.deepEqual(JSON.parse(requests[2].body), {
+    workflow_id: 'planit-ios-dev', branch, environment: { variables: { PLANIT_BUILD_NUMBER: '385' } },
+  });
+  assert.equal(registry.reserveBuild.mock.callCount(), 1);
   assert.ok(output.includes('npm run ios:dev -- status ' + id + ' ' + sha));
   assert.doesNotMatch(output.join(' '), /test-codemagic-token/);
 });
@@ -132,6 +142,7 @@ test('a queued build is reported without another POST', async t => {
   assert.ok(output.some(line => line.includes('/build/' + id)));
   assert.ok(requests.every(r => r.method === 'GET'));
   assert.equal(requests.at(-1).searchParams.has('status'), false);
+  assert.equal(registry.reserveBuild.mock.callCount(), 0);
 });
 
 test('no token means browser instructions and no API request', async t => {

@@ -10,7 +10,7 @@ import {
   View,
 } from "react-native";
 import Reanimated, { interpolateColor, useAnimatedStyle, useSharedValue } from "react-native-reanimated";
-import { ArrowsOutCardinal, CheckSquare, Info, PencilSimple, Trash } from "phosphor-react-native";
+import { ArrowsOutCardinal, CheckSquare, Copy, Info, PencilSimple, Plus, Trash } from "phosphor-react-native";
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useIsFocused } from '@react-navigation/native';
 import * as Linking from 'expo-linking';
@@ -29,7 +29,6 @@ import EdgeGradientScrim, { HEADER_FADE_EXTENT } from "../../components/ui/EdgeG
 import GlassHeaderLayout from "../../components/ui/GlassHeaderLayout";
 import AppBlur from "../../components/ui/AppBlur";
 import ContextMenu from "../../components/ui/ContextMenu";
-import AppButton from '../../components/ui/AppButton';
 import TabSwitcher from "../../components/ui/TabSwitcher";
 import { getFloatingActionGap, usesFloatingBottomNavigation, usesNativeTabBar } from "../../navigation/navigationMetrics";
 
@@ -45,7 +44,10 @@ import { useScheduleActions, useScheduleData, useScheduleLayout } from "../../co
 import { NowTickProvider } from "../../hooks/useNowTick";
 import useLessonDeletion from "../../hooks/useLessonDeletion";
 import useWeekEditMode from "./useWeekEditMode";
-import WeekEditButton, { WeekEditHint } from "./components/WeekEditButton";
+import useLessonChanges from "./useLessonChanges";
+import LessonChangeBar from "./components/LessonChangeBar";
+import WeekEditButton from "./components/WeekEditButton";
+import WeekEditBar from "./components/WeekEditBar";
 import useReducedMotionPreference from "../../hooks/useReducedMotionPreference";
 import { CURVES, DURATION } from "../../config/motion";
 import themes from "../../config/themes";
@@ -62,7 +64,11 @@ import {
 } from "../../utils/scheduleTime";
 import { buildWeekGrid, getCycleWeekStart, getWeekGridDayIndexes } from "../../utils/scheduleWeekGrid";
 import { hasOneTimeDay, restoreRegularDay } from "../../utils/oneTimeClasses";
-import { canUndoLessonMove, createLessonMoveCheck, createLessonSwapCheck, moveScheduleLesson, planLessonMove, swapScheduleLessons, undoLessonMove } from "../../utils/scheduleLessonMove";
+import {
+  createLessonMoveCheck, getCopySharedWeeks, getCopyWeeks, getLessonSwapTargets, moveScheduleLesson, pasteLessonCopy, pickLessonCopy, planLessonMove,
+  swapScheduleLessons,
+} from "../../utils/scheduleLessonMove";
+import { getLessonSeriesContext } from "../../utils/lessonRecurrence";
 import { generateId } from "../../utils/idGenerator";
 import {
   createLessonRefForDate,
@@ -91,6 +97,7 @@ import { getCalendarDayKey, getCalendarDayNumber, normalizeCalendarDate } from "
 
 const CYCLE_WEEK_MIN_WIDTH = 560;
 const CYCLE_GAP = 12;
+const NOTICE_TIME = 10000;
 
 const formatWeekRange = (start, end, locale) => {
   const options = { day: "numeric", month: "long", year: "numeric" };
@@ -112,6 +119,7 @@ const DayPage = memo(({
     openEditor,
     handleAddLesson,
     onRestoreDay,
+    poseActive,
 }) => {
     return (
         <View style={styles.dayPage}>
@@ -127,6 +135,7 @@ const DayPage = memo(({
                   onRestoreDay={onRestoreDay}
                   headerHeight={headerHeight}
                   onActiveEdges={onActiveEdges}
+                  poseActive={poseActive}
                />
             </DayScheduleProvider>
         </View>
@@ -142,6 +151,7 @@ const DayPage = memo(({
     && previous.openEditor === next.openEditor
     && previous.handleAddLesson === next.handleAddLesson
     && previous.onRestoreDay === next.onRestoreDay
+    && previous.poseActive === next.poseActive
 ));
 
 function ScheduleClock({ date, children }) {
@@ -210,12 +220,17 @@ function LoadedSchedule({ route, navigation }) {
   const weekView = weekViewAvailable && preferredScheduleView !== 'day';
   // Only a switch the user asks for fades the view in; a resize that changes the view does not.
   const [fadeView, setFadeView] = useState(null);
-  const [moveUndo, setMoveUndo] = useState(null);
+  // Every change to a class can be undone for a moment from the bar it brings up, and later with the keys.
+  const [notice, setNotice] = useState(null);
+  const changes = useLessonChanges(schedule, setScheduleDraft, (change) => setNotice(change.text ? change : null));
   useEffect(() => {
-    if (!moveUndo) return undefined;
-    const timer = setTimeout(() => setMoveUndo(null), 10000);
+    if (!notice) return undefined;
+    const timer = setTimeout(() => setNotice(null), NOTICE_TIME);
     return () => clearTimeout(timer);
-  }, [moveUndo]);
+  }, [notice]);
+  const noticeNote = useMemo(() => notice?.getNote?.(notice.scope), [notice]);
+  // The weeks chosen for one change are kept for the next ones.
+  const [changeScope, setChangeScope] = useState(null);
   const switchView = useCallback((view) => {
     setFadeView(view);
     setPreferredScheduleView(view);
@@ -224,9 +239,20 @@ function LoadedSchedule({ route, navigation }) {
   const [moveDraft, setMoveDraft] = useState(null);
   // The week opens up for adding classes anywhere: while Shift is held, or from the toolbar until pressed again.
   const weekEdit = useWeekEditMode(!readOnly && Platform.OS === "web" && weekView && !moveDraft);
+  // A class picked in the edit bar or copied, placed by the next clicks on free cells; and one carried there by the mouse.
+  const [brush, setBrush] = useState(null);
+  const [carried, setCarried] = useState(null);
+  const copiedRef = useRef(null);
+  const pointedRef = useRef(null);
   useEffect(() => {
     setMoveDraft(null);
+    setNotice(null);
+    setChangeScope(null);
+    copiedRef.current = null;
   }, [schedule?.id]);
+  useEffect(() => {
+    if (!weekEdit.editing) setBrush(null);
+  }, [schedule?.id, weekEdit.editing]);
 
   const safeTabBarHeight = getTabBarHeight(tabBarHeight, insets.bottom);
   const dynamicBottomOffset = safeTabBarHeight + getFloatingActionGap(globalSettings);
@@ -434,15 +460,19 @@ function LoadedSchedule({ route, navigation }) {
     openEditor(lesson, null, date);
   }, [handleDateChange, openEditor]);
 
-  // A cell asks for its slot, or for its row's own time ({ start, end }) when the row is not a slot.
-  const addWeekLesson = useCallback((date, slotNumber, customTime) => {
+  // A cell asks for its slot, or for a time of its own ({ start, end }). `beside` keeps that time when another class has it.
+  const addWeekLesson = useCallback((date, slotNumber, customTime, { beside = false } = {}) => {
     handleDateChange(date);
     if (isDayLocked(date)) return;
-    setEditingLesson({ index: null, subjectId: null, slotNumber, customTime });
+    setEditingLesson({ index: null, subjectId: null, slotNumber, customTime, beside });
     setEditorInitialTarget({ type: "subject" });
     setEditorDate(date);
     setEditorVisible(true);
   }, [handleDateChange, isDayLocked]);
+
+  const addLessonBeside = (date, { slotNumber, timeInfo }) => addWeekLesson(
+    date, slotNumber, slotNumber == null ? { start: timeInfo.start, end: timeInfo.end } : undefined, { beside: true },
+  );
 
   const openWeekDay = useCallback((date) => {
     handleDateChange(date);
@@ -456,11 +486,24 @@ function LoadedSchedule({ route, navigation }) {
     goToDate(target, false);
   }, [currentDate, goToDate]);
 
+  const { record: recordChange } = changes;
   const deleteWeekLesson = useCallback(async (date, lesson) => {
     if (await deleteLesson(lesson, getScheduleDayIndex(date), calculateScheduleWeek(schedule, date), date)) {
       setViewerVisible(false);
+      recordChange(schedule, { text: t("schedule.scope.deleted", lang) });
     }
-  }, [deleteLesson, schedule]);
+  }, [deleteLesson, lang, recordChange, schedule]);
+  // What the class editor saved is one change of the week too.
+  const editedFrom = useRef(null);
+  useEffect(() => {
+    if (editorVisible) {
+      editedFrom.current ??= latestRef.current.schedule;
+      return;
+    }
+    const before = editedFrom.current;
+    editedFrom.current = null;
+    if (before && before !== latestRef.current.schedule) recordChange(before);
+  }, [editorVisible, recordChange]);
 
   const selectLessonToMove = (date, lesson) => {
     if (isDayLocked(date)) return;
@@ -474,68 +517,135 @@ function LoadedSchedule({ route, navigation }) {
   };
 
   const getLessonMoveCheck = useCallback((source) => createLessonMoveCheck(schedule, source), [schedule]);
-  const getLessonSwapCheck = useCallback((source) => createLessonSwapCheck(schedule, source), [schedule]);
-  const applyLessonChange = (change) => {
-    let moved = false;
-    let undo;
-    setScheduleDraft(previous => {
-      if (previous.id !== schedule.id) return previous;
-      const next = change(previous);
-      moved = next !== previous;
-      if (moved) undo = { before: previous, after: next };
-      return next;
-    });
-    if (moved) {
-      setMoveUndo(undo);
-      setMoveDraft(null);
-      closeViewer();
-      triggerHaptic("success");
-    } else {
+  const getSwapTargets = useCallback((first, second) => getLessonSwapTargets(schedule, first, second), [schedule]);
+  // `info.weeks` are the cycle weeks the change can be made for: this one or all of them. `info.getNote(scope)` may add
+  // what the shown week does not tell.
+  const applyLessonChange = (run, { text, weeks = [], scope, week, getNote } = {}) => {
+    const scopes = weeks.length > 1 ? [
+      { id: 'week', label: t('common.week', lang, { week }) },
+      { id: 'series', label: t('schedule.scope.weeks', lang, { weeks: weeks.join(', ') }) },
+    ] : null;
+    if (!changes.make(run, { text, scope, scopes, getNote })) {
       dialog.alert({ title: t("common.error", lang), message: t("schedule.week_grid.move_failed", lang) });
+      return false;
     }
-    return moved;
+    setMoveDraft(null);
+    closeViewer();
+    triggerHaptic("success");
+    return true;
   };
-  const undoLessonChange = () => {
-    if (!moveUndo) return;
-    setScheduleDraft(previous => undoLessonMove(previous, moveUndo));
-    setMoveUndo(null);
+  const rescopeChange = (scope) => {
+    if (changes.remake(scope)) setChangeScope(scope);
   };
+  const undoChange = () => {
+    setNotice(null);
+    return changes.undo();
+  };
+  const getScope = (weeks, usual) => (weeks.length > 1 ? changeScope || usual : 'week');
+  const getSourceWeeks = ({ date, lesson }) => (
+    getLessonSeriesContext(schedule, getScheduleDayIndex(date), calculateScheduleWeek(schedule, date), lesson.index).selection.weeks
+  );
+  // Other weeks of a series may already have a class at the new time.
+  const describeSharedWeeks = (weeks) => (
+    weeks.length ? t('schedule.scope.shared_weeks', lang, { count: weeks.length, weeks: weeks.join(', ') }) : null
+  );
+  const getMoveNote = (source, date, target) => (scope) => (scope !== 'series' ? null : describeSharedWeeks(
+    planLessonMove(schedule, source, date, target, 'series').entries
+      .filter((entry) => entry.blocked && entry.week !== calculateScheduleWeek(schedule, source.date)).map((entry) => entry.week),
+  ));
   // `target` is a slot ({ slotNumber }) or an own time ({ startTime, endTime }); a class keeps its time unless asked.
-  const moveLesson = (source, date, target) => {
+  // `beside` means the grid already showed the class next to the one that has this time.
+  const moveLesson = (source, date, target, { beside = false, text = t('schedule.scope.moved', lang) } = {}) => {
     if (isDayLocked(source.date, date)) return;
     const plan = planLessonMove(schedule, source, date, target);
-    if (plan.status === 'available' && plan.context.selection.weeks.length === 1) {
-      commitMove(source, date, target, 'week');
+    const overlaps = beside && plan.canOverlap;
+    if (plan.status !== 'available' && !overlaps) {
+      setMoveDraft({ source, date, target, beside });
+      closeViewer();
       return;
     }
-    setMoveDraft({ source, date, target });
-    closeViewer();
+    const { weeks } = plan.context.selection;
+    const id = generateId();
+    applyLessonChange((previous, scope) => (
+      moveScheduleLesson(previous, source, date, target, id, scope, overlaps || scope === 'series' ? 'overlap' : undefined)
+    ), {
+      text, weeks, scope: getScope(weeks, 'week'), week: calculateScheduleWeek(schedule, source.date),
+      getNote: getMoveNote(source, date, target),
+    });
   };
   const commitMove = (source, date, target, scope, conflictAction) => {
     if (isDayLocked(source.date, date)) return false;
     const id = generateId();
-    const result = applyLessonChange((previous) => moveScheduleLesson(previous, source, date, target, id, scope, conflictAction));
+    const result = applyLessonChange((previous) => moveScheduleLesson(previous, source, date, target, id, scope, conflictAction), {
+      text: t('schedule.scope.moved', lang),
+    });
     // The day view follows the class to its new day; the week already shows it.
     if (result !== false && !weekView) goToDate(date);
     return result;
   };
-  const swapLessons = async (first, second) => {
-    if (isDayLocked(first.date, second.date)) return false;
+  // The grid already showed a stretched class beside any class whose time it now shares.
+  const resizeLesson = (source, target) => moveLesson(source, source.date, target, { beside: true, text: t('schedule.scope.resized', lang) });
+  const swapOnDrop = (first, second) => {
+    if (isDayLocked(first.date, second.date)) return;
+    const weeks = [...new Set([...getSourceWeeks(first), ...getSourceWeeks(second)])].sort((left, right) => left - right);
+    const firstId = generateId();
+    const secondId = generateId();
+    applyLessonChange((previous, scope) => swapScheduleLessons(previous, first, second, firstId, secondId, scope, 'overlap'), {
+      text: t('schedule.scope.swapped', lang), weeks, scope: getScope(weeks, 'week'), week: calculateScheduleWeek(schedule, first.date),
+    });
+  };
+  // Adds a copy of a class, or a new class of a subject: it repeats like the class it was copied from, or every week,
+  // unless another week already has a class at that time.
+  const placeLesson = (source, date, target) => {
+    if (isDayLocked(date)) return;
+    const copy = source.copy === true ? pickLessonCopy(schedule, source) : source.copy;
+    const weeks = getCopyWeeks(schedule, copy, date);
+    const sharedWeeks = getCopySharedWeeks(schedule, copy, date, target);
+    const id = generateId();
+    applyLessonChange((previous, scope) => pasteLessonCopy(previous, copy, date, target, id, scope), {
+      text: t(source.date ? 'schedule.scope.copied' : 'schedule.scope.added', lang),
+      weeks, scope: sharedWeeks.length ? 'week' : getScope(weeks, 'series'), week: calculateScheduleWeek(schedule, date),
+      getNote: (scope) => (scope === 'series' ? describeSharedWeeks(sharedWeeks) : null),
+    });
+  };
+  const copyLesson = (date, lesson) => {
+    copiedRef.current = { date, lesson, copy: pickLessonCopy(schedule, { date, lesson }) };
+    return copiedRef.current;
+  };
+  // The class to copy from the menu is picked for the next clicks, on a week open for them.
+  const startCopying = (date, lesson) => {
+    setBrush(copyLesson(date, lesson));
+    closeViewer();
+    weekEdit.open();
+  };
+  const getSubjectSource = useCallback((subjectId) => (subjectId == null ? null : {
+    lesson: { index: null, subjectId, slotNumber: null, data: {} },
+    copy: { lesson: { subjectId }, mode: 'all', weeks: getScheduleWeekNumbers(schedule.repeat), week: 1 },
+  }), [schedule.repeat]);
+  const pickSubject = useCallback((subjectId) => setBrush(getSubjectSource(subjectId)), [getSubjectSource]);
+  const carrySubject = useCallback((subjectId) => setCarried(getSubjectSource(subjectId)), [getSubjectSource]);
+  const getSubjectName = (subjectId) => schedule.subjects?.find(subject => subject.id === subjectId)?.name || '';
+  const describeSwap = (first, second) => {
     const describe = ({ date, lesson }) => t('schedule.scope.swap_line', lang, {
-      name: schedule.subjects?.find(subject => subject.id === lesson.subjectId)?.name || '',
+      name: getSubjectName(lesson.subjectId),
       week: calculateScheduleWeek(schedule, date),
       day: date.toLocaleDateString(t('locale', lang), { weekday: 'short' }),
       time: clock.range(lesson.timeInfo.start, lesson.timeInfo.end, '–'),
     });
+    return `${describe(first)} ↔ ${describe(second)}\n\n${t('schedule.scope.swap_hint', lang)}`;
+  };
+  const swapLessons = async (first, second) => {
+    if (isDayLocked(first.date, second.date)) return false;
     if (!await dialog.confirm({
       title: t('schedule.scope.swap_title', lang),
-      message: `${describe(first)} ↔ ${describe(second)}\n\n${t('schedule.scope.swap_hint', lang)}`,
+      message: describeSwap(first, second),
       confirmLabel: t('schedule.scope.swap_title', lang),
     })) return false;
     const firstId = generateId();
     const secondId = generateId();
-    const result = applyLessonChange((previous) => swapScheduleLessons(previous, first, second, firstId, secondId));
-    return result !== false;
+    return applyLessonChange((previous) => swapScheduleLessons(previous, first, second, firstId, secondId), {
+      text: t('schedule.scope.swapped', lang),
+    });
   };
   const handleMoveSheetSwap = async (first, second) => {
     const swapped = await swapLessons(first, second);
@@ -859,6 +969,8 @@ function LoadedSchedule({ route, navigation }) {
          openViewer={openViewer} openEditor={readOnly ? undefined : openEditor}
          handleAddLesson={readOnly ? undefined : openNewLessonEditor}
          onRestoreDay={readOnly ? undefined : confirmRestoreDay}
+         // Only a day without classes has something to animate, so other days do not render again when shown.
+         poseActive={active && !getPreparedDay(date).timeline.length}
       />
   ), [dayContentTop, getPreparedDay, openViewer, openEditor, openNewLessonEditor, readOnly, confirmRestoreDay]);
 
@@ -871,6 +983,14 @@ function LoadedSchedule({ route, navigation }) {
   const cycleGrids = useMemo(() => cycleView ? getScheduleWeekNumbers(schedule.repeat).map(week => ({
     week, grid: buildWeekGrid(schedule, getCycleWeekStart(schedule, week, new Date(weekStartTime)), getPreparedDay, { showAllSlots: true }),
   })) : [], [cycleView, getPreparedDay, schedule, weekStartTime]);
+  // How many classes of each subject the shown weeks have.
+  const subjectCounts = useMemo(() => {
+    const counts = new Map();
+    (cycleView ? cycleGrids.map(({ grid }) => grid) : [weekGrid]).flatMap((grid) => grid?.days || []).forEach((day) => (
+      day.lessons?.forEach(({ subjectId }) => counts.set(subjectId, (counts.get(subjectId) || 0) + 1))
+    ));
+    return counts;
+  }, [cycleGrids, cycleView, weekGrid]);
   const [visibleGridEndDate, setVisibleGridEndDate] = useState(null);
   const lastGrid = cycleGrids.at(-1)?.grid || weekGrid;
   const gridEndDate = visibleGridEndDate && getLastMondayDate(visibleGridEndDate).getTime() === lastGrid?.weekStart.getTime()
@@ -973,6 +1093,10 @@ function LoadedSchedule({ route, navigation }) {
   const lessonMenuItems = lessonMenu ? [
     { key: "open", label: t("common.open", lang), icon: Info, onPress: () => openWeekLesson(lessonMenu.date, lessonMenu.lesson) },
     { key: "edit", label: t("common.edit", lang), icon: PencilSimple, onPress: () => editWeekLesson(lessonMenu.date, lessonMenu.lesson) },
+    { key: "beside", label: t("schedule.week_grid.add_beside", lang), icon: Plus, onPress: () => addLessonBeside(lessonMenu.date, lessonMenu.lesson) },
+    ...(Platform.OS === "web" ? [
+      { key: "copy", label: t("schedule.week_grid.copy", lang), icon: Copy, onPress: () => startCopying(lessonMenu.date, lessonMenu.lesson) },
+    ] : []),
     { key: "move", label: t("schedule.week_grid.move", lang), icon: ArrowsOutCardinal, onPress: () => selectLessonToMove(lessonMenu.date, lessonMenu.lesson) },
     { key: "task", label: t("tasks.add_task", lang), icon: CheckSquare, onPress: () => handleAddTaskFromLesson(lessonMenu.lesson, lessonMenu.date) },
     { key: "delete", label: t("common.delete", lang), icon: Trash, destructive: true, onPress: () => deleteWeekLesson(lessonMenu.date, lessonMenu.lesson) },
@@ -996,6 +1120,10 @@ function LoadedSchedule({ route, navigation }) {
       case "close":
         if (moveDraft) {
           setMoveDraft(null);
+          return true;
+        }
+        if (brush) {
+          setBrush(null);
           return true;
         }
         if (!inspectorLesson) return false;
@@ -1025,6 +1153,24 @@ function LoadedSchedule({ route, navigation }) {
         if (readOnly || !inspectorLesson) return false;
         openEditor(inspectorLesson);
         return true;
+      case "undo":
+        return !readOnly && undoChange();
+      case "redo":
+        return !readOnly && changes.redo();
+      case "copy": {
+        // Selected text is copied by the browser.
+        if (readOnly || !weekView || window.getSelection?.()?.toString()) return false;
+        const { date, lesson } = pointedRef.current?.lesson ? pointedRef.current
+          : { date: currentDate, lesson: inspectorLesson };
+        if (!lesson) return false;
+        copyLesson(date, lesson);
+        setNotice({ text: t("schedule.scope.copy_ready", lang, { keys: keyBindings.pasteClass }) });
+        return true;
+      }
+      case "paste":
+        if (readOnly || !copiedRef.current || !pointedRef.current) return false;
+        pointedRef.current.place(copiedRef.current);
+        return true;
       default:
         return false;
     }
@@ -1043,8 +1189,9 @@ function LoadedSchedule({ route, navigation }) {
     ...(!readOnly && {
       onLessonEdit: editWeekLesson, onLessonDelete: deleteWeekLesson,
       onLessonMenu: (date, lesson, anchor) => setLessonMenu({ date, lesson, anchor }),
-      onAddLesson: addWeekLesson, onLessonDrop: moveLesson, onLessonSwap: swapLessons,
-      getLessonMoveCheck, getLessonSwapCheck, editing: weekEdit.editing,
+      onAddLesson: addWeekLesson, onLessonDrop: moveLesson, onLessonSwap: swapOnDrop, onLessonResize: resizeLesson,
+      onLessonAdd: placeLesson, onDragStart: () => setNotice(null), onPoint: (point) => { pointedRef.current = point; },
+      getLessonMoveCheck, getLessonSwapTargets: getSwapTargets, editing: weekEdit.editing, brush, incoming: carried,
     }),
   };
 
@@ -1076,14 +1223,11 @@ function LoadedSchedule({ route, navigation }) {
     <ScheduleClock date={weekView ? new Date() : currentDate}>
     <Reanimated.View style={[styles.container, !photo && screenColorStyle, { paddingLeft: insets.left, paddingRight: insets.right }]}>
       <View style={{ flex: 1 }}>
-      {canUndoLessonMove(schedule, moveUndo) && (
-        <View accessibilityLiveRegion="polite" role="status" style={[styles.moveUndo, {
-          backgroundColor: themeColors.backgroundColor2, borderColor: themeColors.borderColor,
-          bottom: sideNavigation ? 16 : dynamicBottomOffset, right: 16,
-        }]}>
-          <Text style={{ flex: 1, color: themeColors.textColor, fontSize: 14 }}>{t('schedule.scope.move_saved', lang)}</Text>
-          <AppButton variant="ghost" label={t('schedule.scope.undo', lang)} themeColors={themeColors} onPress={undoLessonChange} />
-        </View>
+      {!!notice && (!notice.after || notice === changes.last) && (
+        <LessonChangeBar text={notice.text} note={noticeNote} scopes={notice.scopes} scope={notice.scope} onScopeChange={rescopeChange}
+          undoLabel={t('schedule.scope.undo', lang)} undoShortcut={sideNavigation ? keyBindings.undoChange : undefined}
+          onUndo={notice.after ? undoChange : undefined} themeColors={themeColors}
+          style={{ bottom: sideNavigation ? 16 : dynamicBottomOffset }} />
       )}
       {sideNavigation ? (
         <>
@@ -1111,7 +1255,10 @@ function LoadedSchedule({ route, navigation }) {
       {weekView ? (
         <>
           {PlannedWork && <PlannedWork date={new Date(weekStartTime)} week themeColors={themeColors} />}
-          <WeekEditHint shown={weekEdit.editing} themeColors={themeColors} lang={lang} />
+          <WeekEditBar shown={weekEdit.editing} palette={weekEdit.locked} schedule={schedule} counts={subjectCounts} pickedSubjectId={brush?.lesson.subjectId}
+            copiedName={brush?.date ? getSubjectName(brush.lesson.subjectId) : null} onPick={pickSubject} onCarry={carrySubject}
+            canUndo={changes.canUndo} canRedo={changes.canRedo} onUndo={undoChange} onRedo={changes.redo}
+            undoShortcut={keyBindings.undoChange} redoShortcut={keyBindings.redoChange} themeColors={themeColors} lang={lang} />
           <View style={styles.weekBody}>
             {cycleView ? (
               <CycleContainer {...(cycleFits
@@ -1312,17 +1459,6 @@ function LoadedSchedule({ route, navigation }) {
 }
 
 const styles = StyleSheet.create({
-  moveUndo: {
-    position: 'absolute', left: 16, zIndex: 20, flexDirection: 'row', alignItems: 'center', gap: 12,
-    paddingLeft: 16, paddingRight: 4, paddingVertical: 4, borderRadius: Platform.OS === 'ios' ? 20 : 14, borderWidth: StyleSheet.hairlineWidth,
-    ...(Platform.OS === 'ios' ? {
-      borderCurve: 'continuous',
-      shadowColor: '#000',
-      shadowOffset: { width: 0, height: 8 },
-      shadowOpacity: 0.16,
-      shadowRadius: 16,
-    } : null),
-  },
   container: { flex: 1 },
   dayPage: { flex: 1 },
   loading: { flex: 1, justifyContent: 'center', alignItems: 'center' },

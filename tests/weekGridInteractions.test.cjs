@@ -85,7 +85,9 @@ const WeekGridModule = load('src/pages/Schedule/components/WeekGrid.jsx', {
   '../../../context/DayScheduleProvider': { DayScheduleProvider: ({ children }) => children },
   '../../../hooks/useReducedMotionPreference': { __esModule: true, default: () => reducedMotion },
   '../../../config/motion': load('src/config/motion.js', {}),
+  '../../../utils/scheduleTime': loadPure('src/utils/scheduleTime.js'),
   '../../../utils/scheduleWeekGrid': loadPure('src/utils/scheduleWeekGrid.js'),
+  '../../../utils/scheduleDisplay': { formatDurationLabel: minutes => `${minutes} min` },
   '../weekGridLayout': loadPure('src/pages/Schedule/weekGridLayout.js'),
   './LessonDragLayer': dragLayer,
   './TimeRangePopover': { __esModule: true, default: 'TimeRangePopover' },
@@ -95,17 +97,31 @@ const WeekGrid = WeekGridModule.default;
 
 const monday = new Date(2026, 10, 9);
 const tuesday = new Date(2026, 10, 10);
-const lesson = { index: 0, subjectId: 'math' };
+const lesson = { index: 0, subjectId: 'math', slotNumber: 1, timeInfo: { start: '08:30', end: '09:50' } };
+const slotRow = (number, start, end, extra) => ({
+  key: `slot:${number}`, number, start, end, cells: [[], []], own: [[], []], blocked: [false, false], ...extra,
+});
+const spareRow = (number, start, end) => slotRow(number, start, end, { spare: true, own: undefined });
 const grid = {
   weekStart: monday,
   hasLessons: true,
-  days: [{ date: monday, dayIndex: 0 }, { date: tuesday, dayIndex: 1 }],
-  rows: [{ key: '08:30/09:50', number: 1, start: '08:30', end: '09:50', cells: [[], [lesson]], blocked: [false, false] }],
+  days: [{ date: monday, dayIndex: 0, lessons: [] }, { date: tuesday, dayIndex: 1, lessons: [lesson] }],
+  rows: [slotRow(1, '08:30', '09:50', { cells: [[], [lesson]] })],
 };
-const timed = { index: 1, subjectId: 'lab' };
-const timedRow = { key: 'time:12:00/13:30', number: null, start: '12:00', end: '13:30', cells: [[timed], []], blocked: [false, false] };
-const timedGrid = { ...grid, rows: [...grid.rows, timedRow] };
+// Monday also has a class at a time of its own, drawn from the second slot, where it starts.
+const timed = { index: 1, subjectId: 'lab', slotNumber: null, timeInfo: { start: '12:00', end: '13:30' } };
+const timedGrid = {
+  ...grid,
+  days: [{ ...grid.days[0], lessons: [timed] }, grid.days[1]],
+  rows: [...grid.rows, slotRow(2, '12:00', '13:20', { own: [[timed], []], blocked: [true, false] })],
+};
 const themeColors = { accentColor: '#0ac', backgroundColor: '#111', backgroundColor2: '#222', textColor: '#fff', textColor2: '#aaa' };
+
+// The scroll view holds the day headers and one view with the rows, which starts with the marks beside them.
+const rowsViewOf = tree => tree.root.findByType('ScrollView').props.children[1];
+const gridRowsOf = tree => rowsViewOf(tree).props.children[1];
+const heightOf = row => row.props.style.flat(Infinity).find(style => style?.height).height;
+const placeOf = view => Object.assign({}, ...view.props.style.flat(Infinity).filter(Boolean));
 
 async function renderGrid(t, props = {}) {
   const calls = [];
@@ -127,17 +143,6 @@ async function renderGrid(t, props = {}) {
 test('day columns keep their share of the width left after the time column and gaps', () => {
   assert.equal(WeekGridModule.getWeekGridDayWidth(0, 0), 0);
   assert.equal(WeekGridModule.getWeekGridDayWidth(828, 6), (828 - 24 - 84 - 36) / 6);
-});
-
-test('rows at their own time share the height like slots, up to a cap that grows with the window', () => {
-  const slots = [{ number: 1 }, { number: 2 }, { number: 3 }, { number: 4 }];
-  const custom = [{ number: null }, { number: undefined }];
-  assert.deepEqual(WeekGridModule.getWeekGridRowHeights(900, [...custom, ...slots]), [131, 131, 131, 131, 131, 131],
-    'a 03:00 class gets the same row as a slot');
-  assert.deepEqual(WeekGridModule.getWeekGridRowHeights(700, slots), [140, 140, 140, 140], 'four rows stop at the cap');
-  assert.deepEqual(WeekGridModule.getWeekGridRowHeights(1080, slots), [216, 216, 216, 216], 'a 1080 px window raises the cap');
-  assert.deepEqual(WeekGridModule.getWeekGridRowHeights(900, custom), [180, 180], 'a week of only custom times fills the space');
-  assert.deepEqual(WeekGridModule.getWeekGridRowHeights(0, slots), [64, 64, 64, 64]);
 });
 
 test('the first click opens the class at once and the second click of the same burst opens the editor', async t => {
@@ -191,14 +196,9 @@ test('a grid pushed narrower by a panel renders none of its cards again', async 
   const handler = grid.card().props.onPress;
   for (const width of [1150, 1000, 840]) await layout(width, 700);
   assert.equal(grid.card().props.onPress, handler, 'the column narrows without a render');
-  const rowsOf = height => {
-    const rowHeight = WeekGridModule.getWeekGridRowHeights(height, grid.tree.root.findByType(WeekGrid).props.grid.rows)[0];
-    return grid.tree.root.findAll(node => node.type === 'View'
-      && Object.assign({}, ...[node.props.style].flat(Infinity).filter(Boolean)).height === rowHeight);
-  };
-  assert.equal(rowsOf(700).length, 1);
+  const [height] = gridRowsOf(grid.tree).map(heightOf);
   await layout(840, 800);
-  assert.equal(rowsOf(800).length, 1, 'a new height still lays the rows out');
+  assert.ok(gridRowsOf(grid.tree).map(heightOf)[0] > height, 'a new height still lays the rows out');
 });
 
 test('a right click opens the menu at the pointer, a keyboard menu event opens it beside the card', async t => {
@@ -282,8 +282,7 @@ test('an empty slot adds a class to its own day and slot', async t => {
 test('an idle free cell plus has at least 3:1 contrast in each theme', async t => {
   const themes = loadPure('src/config/themes.js').default;
   const tinycolor = require('tinycolor2');
-  const secondSlot = { ...grid.rows[0], key: 'slot:2', number: 2, start: '10:00', end: '11:20', cells: [[], []] };
-  const rendered = await renderGrid(t, { grid: { ...grid, rows: [...grid.rows, secondSlot] } });
+  const rendered = await renderGrid(t, { grid: { ...grid, rows: [...grid.rows, slotRow(2, '10:00', '11:20')] } });
   for (const mode of ['light', 'dark', 'oled']) {
     const colors = themes.getColors(mode);
     await rendered.update({ themeColors: colors });
@@ -298,32 +297,102 @@ test('an idle free cell plus has at least 3:1 contrast in each theme', async t =
   }
 });
 
-test('a row at its own time is labelled and its free cells add a class at that time', async t => {
+test('a class at a time of its own covers its hours, and its times stand beside the grid when no slot names them', async t => {
+  const long = { index: 1, subjectId: 'lab', slotNumber: null, timeInfo: { start: '09:00', end: '13:00' } };
+  const rendered = await renderGrid(t, { grid: {
+    ...grid,
+    days: [{ ...grid.days[0], lessons: [long] }, grid.days[1]],
+    rows: [slotRow(1, '08:30', '09:50', { cells: [[], [lesson]], own: [[long], []], blocked: [true, false] }), slotRow(2, '10:10', '11:30', { blocked: [true, false] })],
+  } });
+  const cards = () => rendered.tree.root.findAll(node => node.type === 'View' && node.props.dataSet?.planitGridCard);
+  const [longCard, slotCard] = cards().map(placeOf);
+  const [first, second] = gridRowsOf(rendered.tree).map(heightOf);
+  assert.equal(slotCard.top, 0);
+  assert.equal(slotCard.bottom, 0, 'a class as long as its slot fills the cell');
+  assert.ok(longCard.top > 0 && longCard.top < first, 'the class starts inside the first slot');
+  assert.ok(longCard.top + longCard.height > first + second, 'and ends below the second one');
+  assert.ok(longCard.height > slotCard.height || longCard.height > first * 2, 'four hours are taller than one slot');
+  const texts = rendered.tree.root.findAllByType('Text').map(node => node.props.children);
+  assert.ok(texts.includes('13:00'), 'no slot ends at 13:00, so the grid names it');
+  const [firstRow, secondRow] = gridRowsOf(rendered.tree).map(row => placeOf(row).zIndex);
+  assert.ok(firstRow > secondRow, 'the class is drawn over the rows below the one it starts in');
+});
+
+test('free hours nobody uses fold away with their length', async t => {
   const rendered = await renderGrid(t, { grid: timedGrid });
   const texts = rendered.tree.root.findAllByType('Text').map(node => node.props.children);
-  assert.ok(texts.includes('share.preview_custom_time'));
-  const empty = () => rendered.tree.root.findAll(node => node.type === 'Pressable' && /^schedule\.lesson_editor\.new_lesson,/.test(node.props.accessibilityLabel || ''));
-  assert.deepEqual(empty().map(node => node.props.accessibilityLabel.split(', ').at(-1)), ['08:30', '12:00']);
-  await act(async () => empty()[1].props.onPress());
-  const cells = rendered.tree.root.findAll(node => node.type === 'View' && node.props.onKeyDown);
-  const keyN = { defaultPrevented: false, shiftKey: false, key: 'n', nativeEvent: { code: 'KeyN' }, preventDefault() {},
-    currentTarget: { querySelectorAll: () => [] }, target: null };
-  await act(async () => cells[3].props.onKeyDown(keyN));
-  assert.deepEqual(rendered.calls.map(([name, date, slot, time]) => [name, date.getDate(), slot, time]), [
-    ['add', 10, null, { start: '12:00', end: '13:30' }],
-    ['add', 10, null, { start: '12:00', end: '13:30' }],
-  ]);
+  assert.ok(texts.includes('130 min'), 'from 09:50 to 12:00');
+});
+
+test('weeks of one cycle share a scale, so they line up side by side', async t => {
+  const viewport = { nativeEvent: { layout: { width: 1200, height: 700 } } };
+  const heightWith = async ownTimes => {
+    const rendered = await renderGrid(t, { grid: { ...grid, ownTimes } });
+    await act(async () => rendered.tree.root.findByType('ScrollView').props.onLayout(viewport));
+    return heightOf(gridRowsOf(rendered.tree)[0]);
+  };
+  const evening = { timeInfo: { start: '11:00', end: '17:30' } };
+  const own = await renderGrid(t, { grid: { ...grid, ownTimes: [evening], days: [{ ...grid.days[0], lessons: [{ ...timed, ...evening }] }, grid.days[1]] } });
+  await act(async () => own.tree.root.findByType('ScrollView').props.onLayout(viewport));
+  assert.equal(await heightWith([evening]), heightOf(gridRowsOf(own.tree)[0]));
+  assert.ok(await heightWith([]) > await heightWith([evening]), 'without that class the slot would be taller');
+});
+
+test('two classes at one time stand side by side, each a card of its own', async t => {
+  const pair = [
+    { index: 0, subjectId: 'math', slotNumber: 1, timeInfo: { start: '08:30', end: '09:50' } },
+    { index: 1, subjectId: 'art', slotNumber: 1, timeInfo: { start: '08:30', end: '09:50' } },
+  ];
+  const rendered = await renderGrid(t, { grid: {
+    ...grid, days: [{ ...grid.days[0], lessons: pair }, { ...grid.days[1], lessons: [] }],
+    rows: [slotRow(1, '08:30', '09:50', { cells: [pair, []] })],
+  } });
+  const cards = rendered.tree.root.findAll(node => node.type === 'View' && node.props.dataSet?.planitGridCard);
+  assert.deepEqual(cards.map(placeOf).map(({ left, right }) => [left, right]), [[0, '50%'], ['50%', 0]]);
+  assert.deepEqual(rendered.tree.root.findAllByType('LessonCard').map(node => node.props.narrow), [true, true]);
+
+  const focused = [];
+  const elements = pair.map((_, index) => ({ focus: () => focused.push(index), closest: () => ({}) }));
+  const [cell] = rendered.tree.root.findAll(node => node.type === 'View' && node.props.onKeyDown);
+  const press = (key, target, code = key) => act(async () => cell.props.onKeyDown({
+    defaultPrevented: false, shiftKey: false, key, nativeEvent: { code }, preventDefault() {},
+    currentTarget: { querySelectorAll: () => elements }, target,
+  }));
+  await press('ArrowRight', elements[0]);
+  assert.deepEqual(focused, [1], 'the arrow passes the second class before the next day');
+  await press('e', elements[1], 'KeyE');
+  assert.deepEqual(rendered.calls.map(([name, , item]) => [name, item]), [['edit', pair[1]]], 'a key acts on the focused class');
 });
 
 test('a free cell under another class of that day cannot take a new one', async t => {
-  const blockedGrid = { ...timedGrid, rows: [grid.rows[0], { ...timedRow, blocked: [false, true] }] };
-  const rendered = await renderGrid(t, { grid: blockedGrid });
+  const rendered = await renderGrid(t, { grid: timedGrid });
   const empty = rendered.tree.root.findAll(node => node.type === 'Pressable' && /^schedule\.lesson_editor\.new_lesson,/.test(node.props.accessibilityLabel || ''));
-  assert.deepEqual(empty.map(node => node.props.accessibilityLabel.split(', ').at(-1)), ['08:30']);
+  assert.deepEqual(empty.map(node => node.props.accessibilityLabel.split(', ').at(-1)), ['08:30', '12:00'], 'Monday 08:30 and Tuesday 12:00');
   const cells = rendered.tree.root.findAll(node => node.type === 'View' && node.props.onKeyDown);
-  await act(async () => cells[3].props.onKeyDown({ defaultPrevented: false, shiftKey: false, key: 'n', nativeEvent: { code: 'KeyN' },
+  const pressN = cell => act(async () => cell.props.onKeyDown({ defaultPrevented: false, shiftKey: false, key: 'n', nativeEvent: { code: 'KeyN' },
     preventDefault() {}, currentTarget: { querySelectorAll: () => [] }, target: null }));
+  await pressN(cells[2]);
   assert.deepEqual(rendered.calls, []);
+  await pressN(cells[3]);
+  assert.deepEqual(rendered.calls.map(([name, date, slot]) => [name, date.getDate(), slot]), [['add', 10, 2]]);
+});
+
+test('the class under the pointer shows its times on the scale, and the open one does while no other is pointed at', async t => {
+  const rendered = await renderGrid(t, { grid: timedGrid });
+  const guide = () => rendered.tree.root.findAll(node => node.type === 'View' && node.props.testID === 'week-time-guide')[0];
+  const times = () => guide()?.findAllByType('Text').map(node => node.props.children);
+  const card = rendered.tree.root.findAll(node => node.type === 'View' && node.props.dataSet?.planitGridCard)
+    .find(node => node.findByType('LessonCard').props.lesson === timed);
+  assert.equal(guide(), undefined);
+  await act(async () => card.props.onMouseEnter());
+  assert.deepEqual(times(), [timed.timeInfo.start, timed.timeInfo.end]);
+  await act(async () => card.props.onMouseLeave());
+  assert.equal(guide(), undefined);
+
+  await act(async () => rendered.update({ selectedLesson: { date: monday, index: timed.index } }));
+  assert.deepEqual(times(), [timed.timeInfo.start, timed.timeInfo.end]);
+  await act(async () => rendered.update({ movingLesson: { date: monday, lesson: timed }, onLessonDrop() {} }));
+  assert.equal(guide(), undefined, 'a class being moved shows the time it would take instead');
 });
 
 test('moving from the menu marks free and blocked cells and shows where the class would land', async t => {
@@ -336,16 +405,17 @@ test('moving from the menu marks free and blocked cells and shows where the clas
     grid: timedGrid, movingLesson: { date: monday, lesson: timed }, getLessonMoveCheck,
     onLessonDrop: (...args) => moves.push(args),
   });
-  assert.deepEqual(checks, [['lab', 9, { slotNumber: 1 }], ['lab', 10, { startTime: '12:00', endTime: '13:30' }]]);
+  assert.deepEqual(checks, [['lab', 9, { slotNumber: 1 }], ['lab', 9, { slotNumber: 2 }], ['lab', 10, { slotNumber: 2 }]]);
   const targets = rendered.tree.root.findAll(node => node.type === 'Pressable' && /^schedule\.week_grid\.move_here,/.test(node.props.accessibilityLabel || ''));
-  assert.equal(targets.length, 1, 'only the free cell is a target');
-  const blocked = rendered.tree.root.findAll(node => node.type === 'View' && Array.isArray(node.props.style) && node.props.style.some(style => style?.opacity === 0.35));
+  assert.equal(targets.length, 2, 'only the free cells are targets');
+  const blocked = rendered.tree.root.findAll(node => node.type === 'View' && Array.isArray(node.props.style)
+    && [['opacity', 0.35], ['borderStyle', 'dashed']].every(([key, value]) => node.props.style.some(style => style?.[key] === value)));
   assert.equal(blocked.length, 1, 'the blocked cell is marked and cannot be focused');
   let ghost;
-  await act(async () => { ghost = create(targets[0].props.children({ hovered: true, focused: false })); });
-  assert.ok(ghost.root.findAll(node => node.type === 'Text').some(node => node.props.children === '12:00 – 13:30'), 'the ghost shows the time');
-  await act(async () => targets[0].props.onPress());
-  assert.deepEqual(moves, [[{ date: monday, lesson: timed }, tuesday, { startTime: '12:00', endTime: '13:30' }]]);
+  await act(async () => { ghost = create(targets[1].props.children({ hovered: true, focused: false })); });
+  assert.ok(ghost.root.findAll(node => node.type === 'Text').some(node => node.props.children === '12:00 – 13:20'), 'the ghost shows the time');
+  await act(async () => targets[1].props.onPress());
+  assert.deepEqual(moves, [[{ date: monday, lesson: timed }, tuesday, { slotNumber: 2 }]]);
 });
 
 test('a drag opens the week up: every free cell of all seven days lights up, with a cell at its own time above and a slot past 23:59 below', async t => {
@@ -357,24 +427,24 @@ test('a drag opens the week up: every free cell of all seven days lights up, wit
   const targets = () => rendered.tree.root.findAll(node => node.type === 'Pressable' && /^schedule.week_grid.move_here,/.test(node.props.accessibilityLabel || ''));
   const source = { date: monday, lesson: timed };
   assert.equal(targets().length, 0);
-  await act(async () => area().scrollProps.onLayout({ nativeEvent: { layout: { height: 360 } } }));
-  assert.equal(area().rowHeights.length, 2, 'the added rows are hidden until a drag');
+  await act(async () => area().scrollProps.onLayout({ nativeEvent: { layout: { height: 700 } } }));
+  assert.equal(area().layout.rowHeights.length, 2, 'the added rows are hidden until a drag');
   assert.equal(area().dayCount, 2);
-  const fits = (heights) => 52 + 12 * 2 + heights.reduce((sum, height) => sum + height + 6, 0) <= 360;
 
   const dropZones = () => rendered.tree.root.findAll(node => node.type === 'View' && node.props.testID === 'week-drop-zone');
   // As in the drag layer, the lift reports the row under the pointer, the class's own and last row, before the grid renders again.
   await act(async () => { const props = area(); props.onDragChange(true, source); props.onHoverRow(1); });
   assert.equal(area().dayCount, 7, 'the days without classes join');
-  assert.equal(area().rowHeights.length, 4, 'a cell at its own time above, the slot past the day below');
-  // Seven cells at their own time, and the free cells of slot 1 and of the timed row on all seven days.
-  assert.equal(dropZones().length, 7 + 6 + 6, 'every free cell shows it takes the class');
+  assert.equal(area().layout.rowHeights.length, 4, 'a cell at its own time above, the slot past the day below');
+  // Seven cells at a time of their own, the free cells of slot 1 and slot 2 on all seven days.
+  assert.equal(dropZones().length, 7 + 6 + 7, 'every free cell shows it takes the class');
   assert.equal(targets().length, 0, 'the drag layer draws the target, so the cells are not buttons');
   // The pointer passes over the cells during a drag; hovering one must not render a ghost without a moving class.
   for (const pressable of rendered.tree.root.findAll(node => node.type === 'Pressable' && typeof node.props.children === 'function')) {
     await act(async () => { create(React.createElement(React.Fragment, null, pressable.props.children({ hovered: true, focused: false }))); });
   }
-  assert.ok(fits(area().rowHeights), 'the rows make room, so the slot past the day is in view without scrolling');
+  const { rowTops, rowHeights } = area().layout;
+  assert.ok(rowTops.at(-1) + rowHeights.at(-1) + 12 <= 700, 'the rows make room, so the slot past the day is in view without scrolling');
   assert.equal(area().getTarget(source, 0, 6), 'available', 'any day takes the class at a time of its own');
   assert.equal(area().getTarget(source, 3, 0), 'outside');
   assert.equal(area().getTarget(source, 3, 6), 'outside');
@@ -386,39 +456,37 @@ test('a drag opens the week up: every free cell of all seven days lights up, wit
   // Reaching the end of a week without spare slots keeps the slot past 23:59, also when the pointer moves onto it.
   await act(async () => area().onHoverRow(2));
   await act(async () => area().onHoverRow(3));
-  assert.equal(area().rowHeights.length, 4, 'the slot past the day stays');
+  assert.equal(area().layout.rowHeights.length, 4, 'the slot past the day stays');
   assert.equal(area().getTarget(source, 3, 0), 'outside');
 
   await act(async () => area().onDragChange(false, source));
   assert.equal(dropZones().length, 0, 'the cells stop taking the class at once');
   // The extras leave the way they came, then the grid lets them go.
   await act(async () => new Promise(resolve => setTimeout(resolve, 500)));
-  assert.equal(area().rowHeights.length, 2);
+  assert.equal(area().layout.rowHeights.length, 2);
   assert.equal(area().dayCount, 2);
 });
 
 test('a drag held at the bottom shows the spare slots one by one and then the slot past 23:59', async t => {
-  const spare = number => ({ key: `slot:${number}`, number, start: `1${number}:00`, end: `1${number}:45`, spare: true, cells: [[], []] });
+  const spare = number => spareRow(number, `1${number + 1}:00`, `1${number + 1}:45`);
   const pastDayEndRow = { key: 'past:5', number: 5, start: '23:00', end: '00:20', pastDayEnd: true, cells: [[], []] };
   const rendered = await renderGrid(t, {
     grid: { ...timedGrid, spareRows: [spare(3), spare(4)], pastDayEndRow }, getLessonMoveCheck: () => () => 'available', onLessonDrop() {},
   });
   const area = () => rendered.tree.root.findByType(dragLayer.LessonDragArea).props;
   await act(async () => area().onDragChange(true, { date: monday, lesson: timed }));
-  assert.equal(area().rowHeights.length, 4, 'the cell at its own time and one spare slot at first');
+  assert.equal(area().layout.rowHeights.length, 4, 'the cell at its own time and one spare slot at first');
   await act(async () => area().onReachEnd());
-  assert.equal(area().rowHeights.length, 6, 'the last spare slot brings the slot past the day');
+  assert.equal(area().layout.rowHeights.length, 6, 'the last spare slot brings the slot past the day');
   await act(async () => area().onReachEnd());
-  assert.equal(area().rowHeights.length, 6);
+  assert.equal(area().layout.rowHeights.length, 6);
   assert.equal(area().getTarget({ date: monday, lesson: timed }, 5, 0), 'outside');
 });
 
-test('a class dropped on the cell at a time of its own asks for its start and end, and moves only once they are free', async t => {
+test('a class dropped on the cell at a time of its own asks for its start and end, and says when another class has them', async t => {
   const moves = [];
-  const check = (date, target) => (target.startTime === '12:30' ? 'blocked' : 'available');
   const rendered = await renderGrid(t, {
-    grid: { ...timedGrid, days: timedGrid.days.map(day => ({ ...day, lessons: [] })) },
-    getLessonMoveCheck: () => check, onLessonDrop: (...args) => moves.push(args),
+    grid: timedGrid, getLessonMoveCheck: () => () => 'available', onLessonDrop: (...args) => moves.push(args),
   });
   const area = () => rendered.tree.root.findByType(dragLayer.LessonDragArea).props;
   const popover = () => rendered.tree.root.findAllByType('TimeRangePopover')[0];
@@ -429,16 +497,16 @@ test('a class dropped on the cell at a time of its own asks for its start and en
   const request = popover().props.request;
   assert.equal(request.title, 'share.preview_custom_time');
   assert.equal(request.confirmLabel, 'schedule.week_grid.move_confirm');
-  assert.deepEqual([request.start, request.end], ['08:30', '09:50'], 'a first guess as long as the first slot');
-  assert.equal(request.validate('12:30', '13:00'), 'schedule.week_grid.own_time_taken');
-  assert.equal(request.validate('14:00', '15:00'), null);
-  assert.equal(area().rowHeights.length, 3, 'the week stays open while the time is chosen');
-  await act(async () => popover().props.onConfirm({ start: '14:00', end: '15:00' }));
-  assert.deepEqual(moves, [[source, tuesday, { startTime: '14:00', endTime: '15:00' }]]);
+  assert.deepEqual([request.start, request.end], ['10:00', '11:20'], 'a first guess after the last class, as long as the first slot');
+  assert.equal(request.getNote('09:00', '10:00'), 'schedule.week_grid.own_time_taken');
+  assert.equal(request.getNote('14:00', '15:00'), null);
+  assert.equal(area().layout.rowHeights.length, 3, 'the week stays open while the time is chosen');
+  await act(async () => popover().props.onConfirm({ start: '09:00', end: '10:00' }));
+  assert.deepEqual(moves, [[source, tuesday, { startTime: '09:00', endTime: '10:00' }, { beside: true }]], 'the classes then stand side by side');
   assert.equal(popover().props.request, null, 'the question closes and fades out');
   // The extras leave the way they came, then the grid lets them go.
   await act(async () => new Promise(resolve => setTimeout(resolve, 500)));
-  assert.equal(area().rowHeights.length, 2);
+  assert.equal(area().layout.rowHeights.length, 2);
 });
 
 function loadTimeRangePopover(windowClass) {
@@ -476,7 +544,7 @@ test('a custom start proposes an end one slot later until the end is chosen manu
   const request = {
     ...suggestWeekGridOwnTime(grid, 0),
     title: 'Custom time', confirmLabel: 'Add class',
-    validate: (start, end) => start === '17:00' && end === '18:20' ? 'Overlap' : null,
+    getNote: (start, end) => start === '17:00' && end === '18:20' ? 'Overlap' : null,
   };
   const confirmed = [];
   const render = (request) => React.createElement(TimeRangePopover, {
@@ -497,7 +565,9 @@ test('a custom start proposes an end one slot later until the end is chosen manu
 
   await change('start', '17:00');
   assert.equal(field('end').props.value, '18:20');
-  assert.equal(submit().props.disabled, true, 'the suggested range is checked for overlaps');
+  const notes = () => tree.root.findAllByType('Text').filter(node => node.props.children === 'Overlap');
+  assert.equal(notes().length, 1, 'an overlap is named');
+  assert.equal(submit().props.disabled, false, 'and may still be chosen');
   await change('start', '22:39');
   assert.equal(field('end').props.value, '23:59');
   await change('start', '22:40');
@@ -621,21 +691,20 @@ test('the wide popover switches the quick choice grid and keyboard focus togethe
 });
 
 test('editing opens the week up for adding a class anywhere, the extras a step quieter, and closes it again', async t => {
-  const spare = { key: 'slot:2', number: 2, start: '10:00', end: '11:20', spare: true, cells: [[], []] };
+  const spare = spareRow(2, '10:00', '11:20');
   const visibleEnds = [];
   const rendered = await renderGrid(t, {
-    grid: { ...grid, days: grid.days.map(day => ({ ...day, lessons: [] })), spareRows: [spare] },
+    grid: { ...grid, spareRows: [spare] },
     onVisibleEndDateChange: date => visibleEnds.push(date),
   });
   const editCells = () => rendered.tree.root.findAll(node => node.type === 'Pressable' && node.props.accessibilityLabel?.startsWith('schedule.lesson_editor.new_lesson,'));
   const headers = () => rendered.tree.root.findAll(node => node.props.dataSet?.planitAppear === 'column' && node.props.accessibilityLabel);
-  // The scroll view holds the day headers and then one child per row.
-  const gridRows = () => rendered.tree.root.findByType('ScrollView').props.children.slice(1);
+  const gridRows = () => gridRowsOf(rendered.tree);
   const styleOf = node => Object.assign({}, ...[].concat(typeof node.props.style === 'function' ? node.props.style({}) : node.props.style).flat(Infinity).filter(Boolean));
 
   await rendered.update({ editing: true });
   assert.equal(gridRows().length, 3, 'a cell at its own time, the slot and a spare slot');
-  assert.deepEqual(gridRows().map(row => row.props.dataSet.planitAppear ?? null), ['row', null, 'row'], 'the added rows grow in');
+  assert.deepEqual(gridRows().map(row => row.props.dataSet?.planitAppear ?? null), ['row', null, 'row'], 'the added rows grow in');
   assert.equal(headers().length, 5, 'Wednesday to Sunday widen in');
   assert.equal(visibleEnds.at(-1).getDay(), 0, 'the reported range ends on Sunday');
   assert.equal(editCells().length, 7 + 6 + 7, 'every free cell adds a class');
@@ -658,7 +727,7 @@ test('editing opens the week up for adding a class anywhere, the extras a step q
   await rendered.update({ editing: false });
   assert.ok(popover().props.request, 'leaving editing keeps the question open');
   await act(async () => popover().props.onConfirm({ start: '18:00', end: '19:00' }));
-  assert.deepEqual(rendered.calls.at(-1), ['add', grid.days[0].date, null, { start: '18:00', end: '19:00' }]);
+  assert.deepEqual(rendered.calls.at(-1), ['add', grid.days[0].date, null, { start: '18:00', end: '19:00' }, { beside: true }]);
   // The extras leave the way they came, then the grid lets them go.
   await act(async () => new Promise(resolve => setTimeout(resolve, 500)));
   assert.equal(gridRows().length, 1, 'the week closes again');
@@ -667,19 +736,16 @@ test('editing opens the week up for adding a class anywhere, the extras a step q
 
 test('editing a single slot fills the measured viewport and keeps the added rows until closing finishes', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const spares = Array.from({ length: 6 }, (_, index) => ({
-    key: `slot:${index + 2}`, number: index + 2, start: `${10 + index}:00`, end: `${10 + index}:45`,
-    spare: true, cells: [[], []],
-  }));
+  const spares = Array.from({ length: 6 }, (_, index) => spareRow(index + 2, `${10 + index}:00`, `${10 + index}:45`));
   const rendered = await renderGrid(t, { grid: { ...grid, spareRows: spares } });
   const scroll = () => rendered.tree.root.findByType('ScrollView');
-  const rows = () => scroll().props.children.slice(1);
+  const rows = () => gridRowsOf(rendered.tree);
   assert.equal(rows().length, 1);
   await rendered.update({ editing: true });
   await act(async () => scroll().props.onLayout({ nativeEvent: { layout: { height: 900 } } }));
-  assert.equal(rows().length, 5, 'the own-time row, the existing slot and three spare slots fill the window');
-  const heights = rows().map(row => row.props.style.flat(Infinity).find(style => style?.height).height);
-  assert.ok(52 + 24 + heights.reduce((sum, height) => sum + height + 6, 0) >= 895, 'no unused space below the cells');
+  assert.equal(rows().length, 7, 'the own-time row, the existing slot and five spare slots fill the window');
+  const filled = rows().reduce((bottom, row) => bottom + 6 + placeOf(row).marginTop + heightOf(row), 52);
+  assert.ok(filled + 12 >= 895, 'no unused space below the cells');
   await act(async () => t.mock.timers.tick(600));
   const lastCell = rendered.tree.root.findAll(node => node.type === 'Pressable'
     && node.props.accessibilityLabel?.startsWith('schedule.lesson_editor.new_lesson,')
@@ -688,28 +754,28 @@ test('editing a single slot fills the measured viewport and keeps the added rows
   assert.deepEqual(rendered.calls.at(-1).slice(0, 3), ['add', monday, 4], 'a filler cell adds its actual slot');
 
   await rendered.update({ editing: false });
-  assert.equal(rows().length, 5, 'all added rows stay for their closing animation');
+  assert.equal(rows().length, 7, 'all added rows stay for their closing animation');
   await act(async () => t.mock.timers.tick(600));
   assert.equal(rows().length, 1, 'viewing returns to the original slot');
   await rendered.update({ editing: true });
-  assert.equal(rows().length, 5, 'reopening fills the viewport again');
+  assert.equal(rows().length, 7, 'reopening fills the viewport again');
 });
 
 test('closing the week plays the opening backwards: the extras fade and give their room back, then go', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const spare = { key: 'slot:2', number: 2, start: '10:00', end: '11:20', spare: true, cells: [[], []] };
-  const rendered = await renderGrid(t, { grid: { ...grid, days: grid.days.map(day => ({ ...day, lessons: [] })), spareRows: [spare] } });
-  const rows = () => rendered.tree.root.findByType('ScrollView').props.children.slice(1);
+  const spare = spareRow(2, '10:00', '11:20');
+  const rendered = await renderGrid(t, { grid: { ...grid, spareRows: [spare] } });
+  const rows = () => gridRowsOf(rendered.tree);
   const scroll = () => rendered.tree.root.findByType('ScrollView');
   await act(async () => scroll().props.onLayout({ nativeEvent: { layout: { height: 360 } } }));
   await rendered.update({ editing: true });
   await act(async () => t.mock.timers.tick(600));
-  const openHeights = rows().map(row => [].concat(row.props.style).flat(Infinity).find(style => style?.height)?.height);
+  const openHeights = rows().map(heightOf);
 
   await rendered.update({ editing: false });
   assert.deepEqual(rows().map(row => row.props.dataSet?.planitAppear ?? null), ['row-out', null, 'row-out'], 'the extra rows leave');
   assert.deepEqual(rows().map(row => row.props.pointerEvents ?? null), ['none', null, 'none'], 'and take no clicks on their way out');
-  const heights = rows().map(row => [].concat(row.props.style).flat(Infinity).find(style => style?.height)?.height);
+  const heights = rows().map(heightOf);
   assert.equal(heights[0], openHeights[0], 'a leaving row shrinks from the height it had');
   assert.ok(heights[1] > openHeights[1], 'the row that stays already takes the room it will have');
   const leavingHeaders = rendered.tree.root.findAll(node => node.props.dataSet?.planitAppear === 'column-out' && node.props.accessibilityLabel);
@@ -728,22 +794,21 @@ test('closing the week plays the opening backwards: the extras fade and give the
 
 test('while the week changes shape its cards keep their size and its rows ease, then both settle', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const rendered = await renderGrid(t, { grid: { ...grid, days: grid.days.map(day => ({ ...day, lessons: [] })) } });
+  const rendered = await renderGrid(t, { grid: grid });
   const card = () => rendered.tree.root.findByType('LessonCard');
-  const easing = () => rendered.tree.root.findByType('ScrollView').props.children.slice(1)
-    .filter(row => row.props.dataSet?.planitGridRow === 'resizing').length;
+  const easing = () => rowsViewOf(rendered.tree).props.dataSet?.planitGridRows === 'resizing';
   const gate = card().props.resizeGate;
   assert.equal(gate.active, false);
-  assert.equal(easing(), 0, 'a window resize is followed at once');
+  assert.equal(easing(), false, 'a window resize is followed at once');
   await rendered.update({ editing: true });
   assert.equal(card().props.resizeGate, gate, 'the cards hear of a reshape through one gate, not a prop that renders them');
   assert.equal(gate.active, true, 'cards keep their size while the week opens up');
-  assert.equal(easing(), 2, 'every row eases to its new height');
+  assert.equal(easing(), true, 'the rows ease to their new height');
   await act(async () => t.mock.timers.tick(539));
   assert.equal(gate.active, true);
   await act(async () => t.mock.timers.tick(1));
   assert.equal(gate.active, false, 'then each takes its final size once');
-  assert.equal(easing(), 0);
+  assert.equal(easing(), false);
   await rendered.update({ editing: false });
   assert.equal(gate.active, true, 'closing the week is a change of shape too');
 });
@@ -765,10 +830,10 @@ test('the renders that finish opening the week leave its cells alone', async t =
 
 test('a row that becomes too low for patterns drops them only after the week has settled', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const spare = { key: 'slot:2', number: 2, start: '10:00', end: '11:20', spare: true, cells: [[], []] };
-  const rendered = await renderGrid(t, { grid: { ...grid, days: grid.days.map(day => ({ ...day, lessons: [] })), spareRows: [spare] } });
+  const spare = spareRow(2, '10:00', '11:20');
+  const rendered = await renderGrid(t, { grid: { ...grid, spareRows: [spare] } });
   const card = () => rendered.tree.root.findByType('LessonCard');
-  await act(async () => rendered.tree.root.findByType('ScrollView').props.onLayout({ nativeEvent: { layout: { height: 360 } } }));
+  await act(async () => rendered.tree.root.findByType('ScrollView').props.onLayout({ nativeEvent: { layout: { height: 300 } } }));
   assert.equal(card().props.decorationsReady, true);
   await rendered.update({ editing: true });
   assert.equal(card().props.decorationsReady, true, 'kept while the rows move');
@@ -860,29 +925,25 @@ test('Shift keeps button-opened editing active until release, while shortcuts le
   await act(async () => tree.update(React.createElement(Probe)));
   assert.equal(state.editing, false, 'without a week to open up there is nothing to edit');
 });
-test('a drag asks the grid about each cell and drops into a slot or an own time; its click does not open the class', async t => {
+test('a drag asks the grid about each cell and drops into a slot; its click does not open the class', async t => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   const moves = [];
-  const getLessonMoveCheck = source => (date, target) => (source.lesson === timed && target.slotNumber === 1 ? 'blocked' : 'available');
+  const getLessonMoveCheck = () => (date, target) => (target.slotNumber === 2 && date === monday ? 'blocked' : 'available');
   const rendered = await renderGrid(t, { grid: timedGrid, getLessonMoveCheck, onLessonDrop: (...args) => moves.push(args) });
-  const area = rendered.tree.root.findByType(dragLayer.LessonDragArea).props;
+  const area = () => rendered.tree.root.findByType(dragLayer.LessonDragArea).props;
   assert.equal(rendered.tree.root.findAllByType(dragLayer.DraggableLesson).length, 2);
-  const source = { date: monday, lesson: timed };
-  await act(async () => area.onDragChange(true, source));
-  assert.equal(area.getTarget(source, 1, 0), 'source');
-  assert.equal(area.getTarget(source, 0, 1), 'blocked', 'a cell with another class');
-  assert.equal(area.getTarget(source, 0, 0), 'blocked', 'what the check rejects');
-  assert.equal(area.getTarget(source, 1, 1), 'available');
-  area.onDrop(source, 1, 1);
-  area.onDrop(source, 0, 0);
-  assert.deepEqual(moves, [
-    [source, tuesday, { startTime: '12:00', endTime: '13:30' }],
-    [source, monday, { slotNumber: 1 }],
-  ]);
+  const source = { date: tuesday, lesson };
+  await act(async () => area().onDragChange(true, source));
+  assert.equal(area().getTarget(source, 1, 1), 'source');
+  assert.equal(area().getTarget(source, 1, 0), 'available');
+  assert.equal(area().getTarget(source, 2, 0), 'beside', 'the class shares the time with the one already there');
+  const place = area().getTargetPlace(source, 2, 0, undefined, 'beside');
+  assert.deepEqual([place.rowIndex, place.left, place.right], [2, 0.5, 0], 'it is shown where it would stand');
   let ghost;
-  await act(async () => { ghost = create(React.createElement(React.Fragment, null, area.renderGhost(source, 1, 1))); });
-  assert.ok(ghost.root.findAll(node => node.type === 'Text').some(node => node.props.children === '12:00 – 13:30'));
-  await act(async () => area.onDragChange(false, source));
+  await act(async () => { ghost = create(React.createElement(React.Fragment, null, area().renderTime(source, { rowIndex: 2, column: 0 }))); });
+  assert.ok(ghost.root.findAll(node => node.type === 'Text').some(node => node.props.children === '12:00 – 13:20'));
+  await act(async () => { const props = area(); props.onDragChange(false, source); props.onDrop(source, 2, 0); });
+  assert.deepEqual(moves, [[source, monday, { slotNumber: 2 }, { beside: true }]]);
   const mathCard = () => rendered.tree.root.findAllByType('LessonCard').find(node => node.props.lesson === lesson);
   await act(async () => mathCard().props.onPress(lesson, { nativeEvent: { detail: 0 } }));
   assert.deepEqual(rendered.calls, [], 'the release of a drag is not a click');
@@ -890,6 +951,212 @@ test('a drag asks the grid about each cell and drops into a slot or an own time;
   await act(async () => mathCard().props.onPress(lesson, { nativeEvent: { detail: 0 } }));
   assert.deepEqual(rendered.calls.map(([name]) => name), ['open']);
   assert.equal(rendered.tree.root.findAllByType('ScrollView').length, 0, 'the drag area owns the scrolling grid');
+});
+
+test('a class at a time of its own keeps its length while dragged and joins a slot on its exact time', async t => {
+  const moves = [];
+  const checks = [];
+  const getLessonMoveCheck = () => (date, target) => { checks.push([date.getDate(), target]); return 'available'; };
+  const slotLong = { ...timed, timeInfo: { start: '15:00', end: '16:20' } };
+  const rendered = await renderGrid(t, {
+    grid: { ...timedGrid, days: [{ ...timedGrid.days[0], lessons: [slotLong] }, timedGrid.days[1]],
+      rows: [grid.rows[0], slotRow(2, '12:00', '13:20', { own: [[slotLong], []] })] },
+    getLessonMoveCheck, onLessonDrop: (...args) => moves.push(args),
+  });
+  const area = () => rendered.tree.root.findByType(dragLayer.LessonDragArea).props;
+  const source = { date: monday, lesson: slotLong };
+  await act(async () => area().onDragChange(true, source));
+  checks.length = 0;
+  assert.equal(area().getTarget(source, null, 1, 10 * 60 + 15), 'available');
+  assert.deepEqual(checks, [[10, { startTime: '10:15', endTime: '11:35' }]]);
+  area().onDrop(source, null, 1, 10 * 60 + 15);
+  area().onDrop(source, null, 1, 12 * 60);
+  assert.deepEqual(moves.map(([, , target]) => target), [{ startTime: '10:15', endTime: '11:35' }, { slotNumber: 2 }]);
+});
+
+const art = { index: 0, subjectId: 'art', slotNumber: 1, timeInfo: { start: '08:30', end: '09:50' } };
+const artGrid = { ...grid, days: [{ ...grid.days[0], lessons: [art] }, grid.days[1]], rows: [slotRow(1, '08:30', '09:50', { cells: [[art], [lesson]] })] };
+
+test('a class dropped on the middle of another one trades places with it, on a side it stands beside it', async t => {
+  const swaps = [], moves = [];
+  const rendered = await renderGrid(t, {
+    grid: artGrid, getLessonMoveCheck: () => () => 'blocked',
+    getLessonSwapTargets: () => ({ first: { slotNumber: 1 }, second: { startTime: '10:00', endTime: '11:00' } }),
+    onLessonDrop: (...args) => moves.push(args), onLessonSwap: (...args) => swaps.push(args),
+  });
+  const area = () => rendered.tree.root.findByType(dragLayer.LessonDragArea).props;
+  assert.deepEqual(area().cards.map(cards => cards.map(({ key, index, start, left, right }) => ({ key, index, start, left, right }))), [
+    [{ key: '0:0', index: 0, start: 510, left: 0, right: 0 }], [{ key: '1:0', index: 0, start: 510, left: 0, right: 0 }],
+  ]);
+  const source = { date: tuesday, lesson };
+  const over = zone => ({ index: 0, zone });
+  await act(async () => area().onDragChange(true, source));
+  assert.equal(area().getTarget(source, 1, 0, undefined, over('over')), 'swap');
+  const partner = area().getSwapPartner(source, 0, over('over'));
+  assert.deepEqual([partner.lesson, partner.target.left, partner.target.right], [art, 0, 0]);
+  assert.ok(partner.destination.top > 0, 'the other class goes to the later time it would get');
+  assert.deepEqual([partner.traded.slotNumber, partner.traded.timeInfo], [null, { start: '10:00', end: '11:00' }]);
+  for (const [zone, left, right] of [['before', 0, 0.5], ['after', 0.5, 0]]) {
+    assert.equal(area().getTarget(source, 1, 0, undefined, over(zone)), 'beside');
+    const place = area().getTargetPlace(source, 1, 0, undefined, 'beside', over(zone));
+    assert.deepEqual([place.left, place.right], [left, right], zone);
+  }
+  const drop = zone => act(async () => {
+    const props = area();
+    props.onDragChange(false, source);
+    props.onDrop(source, 1, 0, undefined, over(zone));
+  });
+  await drop('over');
+  assert.deepEqual(swaps, [[source, { date: monday, lesson: art }]]);
+  assert.deepEqual(moves, []);
+  await drop('before');
+  await drop('after');
+  assert.deepEqual(moves, [
+    [source, monday, { slotNumber: 1, first: true }, { beside: true }],
+    [source, monday, { slotNumber: 1 }, { beside: true }],
+  ]);
+  assert.equal(swaps.length, 1);
+});
+
+test('classes that cannot trade places share the time instead', async t => {
+  const rendered = await renderGrid(t, {
+    grid: artGrid, getLessonMoveCheck: () => () => 'blocked', getLessonSwapTargets: () => null, onLessonDrop() {}, onLessonSwap() {},
+  });
+  const area = () => rendered.tree.root.findByType(dragLayer.LessonDragArea).props;
+  const source = { date: tuesday, lesson };
+  await act(async () => area().onDragChange(true, source));
+  assert.equal(area().getTarget(source, 1, 0, undefined, { index: 0, zone: 'over' }), 'beside');
+});
+
+test('a class dragged beside one at a time of its own starts with it', async t => {
+  const moves = [], added = [];
+  const rendered = await renderGrid(t, { grid: timedGrid, getLessonMoveCheck: () => () => 'blocked',
+    onLessonDrop: (...args) => moves.push(args), onLessonAdd: (...args) => added.push(args) });
+  const area = () => rendered.tree.root.findByType(dragLayer.LessonDragArea).props;
+  const source = { date: tuesday, lesson };
+  await act(async () => area().onDragChange(true, source));
+  await act(async () => area().onDrop(source, 1, 0, undefined, { index: 1, zone: 'after' }));
+  assert.deepEqual(moves, [[source, monday, { slotNumber: 2 }, { beside: true }]], 'from 12:00 it takes the hours of the second slot');
+  const subject = { lesson: { index: null, subjectId: 'art', slotNumber: null }, copy: { lesson: { subjectId: 'art' } } };
+  await act(async () => area().onDrop(subject, 2, 0, undefined, { index: 1, zone: 'before' }));
+  assert.deepEqual(added, [[subject, monday, { startTime: '12:00', endTime: '13:30', first: true }]], 'a subject has no length yet and takes that of the class');
+});
+
+test('a copy goes anywhere, beside its own class too, and never trades places', async t => {
+  const added = [], moves = [];
+  const rendered = await renderGrid(t, {
+    grid: artGrid, getLessonMoveCheck: () => () => 'blocked', getLessonSwapTargets: () => ({ first: { slotNumber: 1 }, second: { slotNumber: 1 } }),
+    onLessonDrop: (...args) => moves.push(args), onLessonAdd: (...args) => added.push(args),
+  });
+  const area = () => rendered.tree.root.findByType(dragLayer.LessonDragArea).props;
+  assert.equal(area().copies, true);
+  const source = { date: tuesday, lesson, copy: true };
+  await act(async () => area().onDragChange(true, source));
+  assert.equal(area().getTarget(source, 1, 0, undefined, { index: 0, zone: 'over' }), 'beside');
+  assert.equal(area().getTarget(source, 1, 1, undefined, { index: 0, zone: 'after' }), 'beside');
+  assert.equal(area().getTargetPlace(source, 1, 1, undefined, 'beside', { index: 0, zone: 'after' }).left, 0.5);
+  await act(async () => area().onDrop(source, 1, 1, undefined, { index: 0, zone: 'before' }));
+  assert.deepEqual([added, moves], [[[source, tuesday, { slotNumber: 1, first: true }]], []]);
+});
+
+test('a picked subject fills the free cells that are clicked or drawn over', async t => {
+  const added = [];
+  const brush = { lesson: { index: null, subjectId: 'math', slotNumber: null, data: {} }, copy: { lesson: { subjectId: 'math' } } };
+  const rendered = await renderGrid(t, {
+    grid: { ...grid, rows: [...grid.rows, slotRow(2, '10:00', '11:20')] }, brush, editing: true,
+    onLessonDrop() {}, onLessonAdd: (...args) => added.push(args),
+  });
+  await act(async () => rendered.update({}));
+  const slot = () => rendered.tree.root.findAllByType('Pressable').find(node => /10:00/.test(node.props.accessibilityLabel || ''));
+  await act(async () => new Promise(resolve => setTimeout(resolve, 260)));
+  await act(async () => slot().props.onPress({ nativeEvent: { detail: 1 } }));
+  assert.deepEqual(added, [[brush, monday, { slotNumber: 2 }]]);
+  await rendered.update({ brush: { date: monday, lesson: timed, copy: { lesson: { subjectId: 'lab' } } } });
+  let ghost;
+  await act(async () => { ghost = create(React.createElement(React.Fragment, null, slot().props.children({ hovered: true }))); });
+  assert.ok(ghost.root.findAllByType('Text').some(node => node.props.children === '10:00 – 11:30'), 'a copied class keeps its length and the cell says so');
+  await act(async () => slot().props.onPress({ nativeEvent: { detail: 1 } }));
+  assert.deepEqual(added.pop()[2], { startTime: '10:00', endTime: '11:30' });
+  await rendered.update({ brush });
+  const area = () => rendered.tree.root.findByType(dragLayer.LessonDragArea).props;
+  const rows = [1, 2];
+  assert.deepEqual(area().getSweep(0, ...rows), { start: 510, end: 680 }, 'from the start of the first slot to the end of the last');
+  assert.equal(area().getSweep(0, 0, 1), null, 'the cell at a time of its own has no hours');
+  await act(async () => area().onSweep(0, ...rows));
+  assert.deepEqual(added[1], [brush, monday, { startTime: '08:30', endTime: '11:20' }]);
+  await rendered.update({ brush: null });
+  await act(async () => area().onSweep(0, 2, 1));
+  assert.deepEqual(rendered.calls.at(-1), ['add', monday, null, { start: '08:30', end: '11:20' }, { beside: true }], 'without one the editor asks for the subject');
+});
+
+test('Alt with the arrows moves a class by slots and days, and with Shift moves its end', async t => {
+  const moves = [], resized = [];
+  const rows = [grid.rows[0], slotRow(2, '10:00', '11:20', { own: [[timed], []] })];
+  const rendered = await renderGrid(t, {
+    grid: { ...grid, days: [{ ...grid.days[0], lessons: [timed] }, grid.days[1]], rows },
+    onLessonDrop: (...args) => moves.push(args), onLessonResize: (...args) => resized.push(args),
+  });
+  const cells = rendered.tree.root.findAll(node => node.type === 'View' && node.props.onKeyDown);
+  const press = (cell, key, extra) => {
+    const button = {};
+    let prevented = false;
+    cell.props.onKeyDown({
+      key, altKey: true, nativeEvent: {}, target: button, currentTarget: { querySelectorAll: () => [button] },
+      preventDefault() { prevented = true; }, ...extra,
+    });
+    return prevented;
+  };
+  const [, mathCell, timedCell] = cells;
+  assert.equal(press(mathCell, 'ArrowDown'), true);
+  press(mathCell, 'ArrowLeft');
+  press(mathCell, 'ArrowUp');
+  press(mathCell, 'ArrowRight');
+  assert.deepEqual(moves, [
+    [{ date: tuesday, lesson }, tuesday, { slotNumber: 2 }, { beside: true }],
+    [{ date: tuesday, lesson }, monday, { slotNumber: 1 }, { beside: true }],
+  ], 'there is no slot above the first one and no day after the last one');
+  press(timedCell, 'ArrowDown');
+  assert.deepEqual(moves[2].slice(1, 3), [monday, { startTime: '12:15', endTime: '13:45' }], 'a class at a time of its own goes in steps');
+  press(timedCell, 'ArrowUp', { shiftKey: true });
+  press(mathCell, 'ArrowDown', { shiftKey: true });
+  assert.deepEqual(resized, [
+    [{ date: monday, lesson: timed }, { startTime: '12:00', endTime: '13:15' }],
+    [{ date: tuesday, lesson }, { startTime: '08:30', endTime: '10:05' }],
+  ]);
+  assert.equal(press(mathCell, 'n'), false);
+});
+
+test('the grid reports the class or the free cell under the mouse, so it can be copied and pasted there', async t => {
+  const points = [], added = [];
+  const rendered = await renderGrid(t, { onLessonDrop() {}, onPoint: point => points.push(point), onLessonAdd: (...args) => added.push(args) });
+  const [mondayCell, tuesdayCell] = rendered.tree.root.findAll(node => node.type === 'View' && node.props.onMouseEnter && node.props.onKeyDown);
+  await act(async () => tuesdayCell.props.onMouseEnter());
+  const { pointer } = rendered.tree.root.findByType(dragLayer.DraggableLesson).props;
+  await act(async () => pointer.onMouseEnter());
+  assert.deepEqual([points[1].date, points[1].lesson], [tuesday, lesson]);
+  await act(async () => { pointer.onMouseLeave(); tuesdayCell.props.onMouseLeave(); });
+  assert.equal(points.at(-1), null);
+  await act(async () => mondayCell.props.onMouseEnter());
+  const copied = { date: tuesday, lesson, copy: { lesson: { subjectId: 'math' } } };
+  points.at(-1).place(copied);
+  assert.deepEqual(added, [[copied, monday, { slotNumber: 1 }]]);
+});
+
+test('a class stretched by its edge takes a time of its own, or the slot whose time it now has', async t => {
+  const resized = [];
+  const rendered = await renderGrid(t, {
+    grid: timedGrid, getLessonMoveCheck: () => () => 'available', onLessonDrop() {}, onLessonResize: (...args) => resized.push(args),
+  });
+  const area = () => rendered.tree.root.findByType(dragLayer.LessonDragArea).props;
+  const slotSource = { date: tuesday, lesson };
+  const ownSource = { date: monday, lesson: timed };
+  await act(async () => area().onStretch(slotSource, 8 * 60 + 30, 11 * 60));
+  await act(async () => area().onStretch(ownSource, 12 * 60, 13 * 60 + 20));
+  await act(async () => area().onStretch(ownSource, 12 * 60, 13 * 60 + 30));
+  assert.deepEqual(resized, [
+    [slotSource, { startTime: '08:30', endTime: '11:00' }],
+    [ownSource, { slotNumber: 2 }],
+  ], 'an edge put back where it was changes nothing');
 });
 
 test('where cards can be dragged a long press does not edit; double click still does', async t => {
@@ -900,14 +1167,14 @@ test('where cards can be dragged a long press does not edit; double click still 
   assert.deepEqual(rendered.calls.map(([name]) => name), ['edit']);
 });
 
-test('only the day headers stick; every row is its own child of the scrolling grid, so rows keep their gap', async t => {
+test('only the day headers stick; the rows share one view below them', async t => {
   for (const props of [{}, { getLessonMoveCheck: () => () => 'available', onLessonDrop() {} }]) {
     const rendered = await renderGrid(t, { grid: timedGrid, ...props });
     const scroller = props.onLessonDrop
       ? rendered.tree.root.findByType(dragLayer.LessonDragArea).props
       : rendered.tree.root.findByType('ScrollView').props;
     const children = React.Children.toArray(scroller.children);
-    assert.equal(children.length, 1 + timedGrid.rows.length, 'the headers and each row');
+    assert.equal(children.length, 2, 'the headers and the rows');
     assert.ok(children[0].props.style.some(style => style?.height === 52), 'the first child is the day headers');
     assert.deepEqual((scroller.scrollProps || scroller).stickyHeaderIndices, [0]);
   }
@@ -928,16 +1195,16 @@ test('editing grows the week while the pointer is at its bottom edge or has left
     getComputedStyle: () => ({ overflowY: 'visible' }),
   });
   t.after(() => { delete global.window.requestAnimationFrame; delete global.window.cancelAnimationFrame; delete global.window.getComputedStyle; });
-  const spare = number => ({ key: `slot:${number}`, number, start: `1${number}:00`, end: `1${number}:45`, spare: true, cells: [[], []] });
+  const spare = number => spareRow(number, `1${number}:00`, `1${number}:45`);
   const element = extra => React.createElement(WeekGrid, {
-    grid: { ...grid, days: grid.days.map(day => ({ ...day, lessons: [] })), spareRows: [spare(2), spare(3), spare(4), spare(5)] },
+    grid: { ...grid, spareRows: [spare(2), spare(3), spare(4), spare(5), spare(6)] },
     themeColors, lang: 'uk', onAddLesson() {}, ...extra,
   });
   const frame = { top: 100, bottom: 700, left: 200, right: 1200, height: 600 };
   let tree;
   await act(async () => { tree = create(element(), { createNodeMock: () => ({ getBoundingClientRect: () => frame }) }); });
   t.after(async () => act(async () => tree.unmount()));
-  const gridRows = () => tree.root.findByType('ScrollView').props.children.slice(1);
+  const gridRows = () => gridRowsOf(tree);
   assert.equal(windowListeners.has('pointermove'), false, 'the pointer is watched only while editing');
   await act(async () => tree.update(element({ editing: true })));
   const rowsAtFirst = gridRows().length;
@@ -1000,9 +1267,9 @@ test('web edit mode caches scroll container lookups and avoids redundant frame m
     },
   });
   t.after(() => { delete global.window.requestAnimationFrame; delete global.window.cancelAnimationFrame; delete global.window.getComputedStyle; });
-  const spare = number => ({ key: `slot:${number}`, number, start: `1${number}:00`, end: `1${number}:45`, spare: true, cells: [[], []] });
+  const spare = number => spareRow(number, `1${number}:00`, `1${number}:45`);
   const element = extra => React.createElement(WeekGrid, {
-    grid: { ...grid, days: grid.days.map(day => ({ ...day, lessons: [] })), spareRows: [spare(2), spare(3), spare(4), spare(5)] },
+    grid: { ...grid, spareRows: [spare(2), spare(3), spare(4), spare(5)] },
     themeColors, lang: 'uk', onAddLesson() {}, ...extra,
   });
   const frame = { top: 100, bottom: 700, left: 200, right: 1200, height: 600 };

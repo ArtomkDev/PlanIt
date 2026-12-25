@@ -88,6 +88,7 @@ async function mount(t, { isPremium = false, presentation = 'panel', task = { id
       SheetScrollView: host('Scroll'),
     },
     '../../../components/ui/GradientBackground': host('Gradient'),
+    '../../../components/SubjectMark': host('SubjectMark'),
     '../../../components/ClassPicture': { ClassPictureBackground: 'PictureBackground' },
     '../../../components/ui/IconButton': host('IconButton'),
     './IconButton': host('IconButton'),

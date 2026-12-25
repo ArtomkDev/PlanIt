@@ -22,6 +22,14 @@ export function focusPhase(run, now) {
   return { resting, remaining: (resting ? run.end : run.workEnd) - at };
 }
 
+// The part of the current work or break still ahead, from 1 to 0.
+export function focusShare(focus, phase) {
+  const { run, rest } = focus;
+  // A pause during the break moves only the end, so the run alone cannot tell how long the break was meant to be.
+  const length = phase.resting ? rest * MINUTE || run.end - run.workEnd : run.workEnd - run.start - run.pausedMs;
+  return Math.min(1, phase.remaining / length);
+}
+
 export function changeFocus(focus, action, now) {
   const run = focus?.run;
   if (!run) return focus;

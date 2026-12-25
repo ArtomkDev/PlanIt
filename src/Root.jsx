@@ -308,9 +308,17 @@ export default function RootApp() {
           try {
             const localSchedule = await getLocalSchedule(null);
             const pendingImport = await readSharedScheduleImport().catch(() => null);
-            const resumeGuest = pendingImport?.stage === 'ready' && pendingImport.scope === 'guest' && await hasLegalAcceptance('guest').catch(() => false);
+            const guestImport = pendingImport?.stage === 'ready' && pendingImport.scope === 'guest';
+            let resumeGuest = !!localSchedule || guestImport;
+            if (resumeGuest && Platform.OS === 'android') {
+              // Android can restore both a schedule and an old guest choice after reinstall.
+              const installed = await require('expo-application').getInstallationTimeAsync();
+              resumeGuest = await hasLegalAcceptance('guest', installed.getTime());
+            } else if (!localSchedule && guestImport) {
+              resumeGuest = await hasLegalAcceptance('guest');
+            }
             if (!isCurrentSession()) return;
-            setGuest(!!localSchedule || resumeGuest);
+            setGuest(resumeGuest);
           } catch (e) {
             if (!isCurrentSession()) return;
             if (e?.code === 'local-storage/corrupt-data') setGuest(true);

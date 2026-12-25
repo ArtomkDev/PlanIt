@@ -219,7 +219,9 @@ export function AccountAccessProvider({ children, uid, isOnline, change, session
   const pendingKey = 'planit_purchase_pending:' + uid;
   const checkoutUntil = account?.webCheckoutUntil > now ? account.webCheckoutUntil : 0;
   const localPending = uid && pending?.uid === uid ? pending.until : 0;
-  const pendingUntil = Math.max(localPending, checkoutUntil);
+  const confirmed = account?.subscriptionUntil > now;
+  const settled = confirmed || (!checkoutUntil && !!account?.checkoutOutcome);
+  const pendingUntil = settled ? 0 : Math.max(localPending, checkoutUntil);
   const markPurchasePending = useCallback(() => {
     if (!uid || requests.current?.uid !== uid) return;
     const until = Date.now() + DAY;
@@ -228,11 +230,10 @@ export function AccountAccessProvider({ children, uid, isOnline, change, session
   }, [uid, pendingKey]);
 
   const checkingPurchase = (account?.webBillingAvailable === true || account?.billingAvailable === true) && !account.premiumSandbox;
-  const confirmed = account?.subscriptionUntil > now;
   useEffect(() => {
     if (!uid) return;
     let active = true;
-    if (confirmed) {
+    if (settled) {
       setPending({ uid, until: 0 });
       AsyncStorage.removeItem(pendingKey).catch(() => {});
     } else if (!localPending) {
@@ -244,20 +245,20 @@ export function AccountAccessProvider({ children, uid, isOnline, change, session
       });
     }
     return () => { active = false; };
-  }, [uid, pendingKey, confirmed, localPending]);
+  }, [uid, pendingKey, settled, localPending]);
 
   useEffect(() => {
-    if (!pendingUntil || confirmed) return;
+    if (!pendingUntil) return;
     const expiry = setTimeout(() => {
       setPending({ uid, until: 0 });
       AsyncStorage.removeItem(pendingKey).catch(() => {});
       if (online.current) retry();
     }, Math.max(0, pendingUntil - Date.now()));
     return () => clearTimeout(expiry);
-  }, [uid, pendingKey, pendingUntil, confirmed, retry]);
+  }, [uid, pendingKey, pendingUntil, retry]);
 
   useEffect(() => {
-    if (!pendingUntil || confirmed || !checkingPurchase || !isOnline) return;
+    if (!pendingUntil || !checkingPurchase || !isOnline) return;
     let timer;
     let cancelled = false;
     let delay = 10000;
@@ -266,7 +267,7 @@ export function AccountAccessProvider({ children, uid, isOnline, change, session
       try {
         const response = await requestPremiumAccess(uid, 'sync');
         if (cancelled) return;
-        if (response.active || checkoutUntil) retry();
+        if (typeof response?.active === 'boolean') retry();
         delay = Math.min(delay * 2, 15 * 60000);
       } catch {
         delay = Math.min(delay * 3, 15 * 60000);
@@ -275,7 +276,7 @@ export function AccountAccessProvider({ children, uid, isOnline, change, session
     };
     timer = setTimeout(check, delay);
     return () => { cancelled = true; clearTimeout(timer); };
-  }, [uid, isOnline, pendingUntil, checkoutUntil, confirmed, checkingPurchase, retry]);
+  }, [uid, isOnline, pendingUntil, checkingPurchase, retry]);
   // An individual term can end while another grant keeps Premium active.
   const leaseElapsed = current?.until > 0 && !isPremium;
   const nextExpiry = leaseElapsed ? current.until : Math.min(...[current?.until, account?.trialUntil, account?.subscriptionUntil,
@@ -299,8 +300,8 @@ export function AccountAccessProvider({ children, uid, isOnline, change, session
     : account.subscriptionStore === 'paddle' ? 'web_payment_issue' : 'payment_issue')
     : account?.trialUntil === account?.premiumUntil && account?.trialUntil > now
       && account.trialUntil - now <= 2 * DAY ? 'trial_warning' : null;
-  const purchasePending = pendingUntil > now && !confirmed;
-  const checkingAccess = leaseElapsed || current?.checking === true || (checkingPurchase && !confirmed && pending?.uid !== uid);
+  const purchasePending = pendingUntil > now;
+  const checkingAccess = leaseElapsed || current?.checking === true || (checkingPurchase && !settled && pending?.uid !== uid);
   const value = useMemo(() => ({
     adult: age.history[0]?.confirmed === true, age,
     account: current?.account, failed: current?.failed, loading: !!uid && !current,

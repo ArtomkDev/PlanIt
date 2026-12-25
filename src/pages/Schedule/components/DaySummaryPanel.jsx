@@ -48,6 +48,11 @@ export default function DaySummaryPanel({
   const clock = useTimeFormat();
   const timeline = dayData?.timeline || [];
   const lessons = timeline.filter((entry) => entry.type === "lesson").map((entry) => entry.lesson);
+  // The day ends with its longest class, which is not always the one that starts last.
+  const lastEnd = lessons.reduce((latest, lesson) => {
+    const end = getLessonBounds(date, lesson)?.end;
+    return end > latest.at ? { at: end, time: lesson.timeInfo.end } : latest;
+  }, { at: 0 }).time;
   const isToday = date.toDateString() === new Date().toDateString();
   // As in the day itself, time before the first class counts only today.
   const firstLessonIndex = timeline.findIndex((entry) => entry.type === "lesson");
@@ -100,7 +105,7 @@ export default function DaySummaryPanel({
 
   // The toolbar already names the day, so the panel opens with what the day holds.
   const title = lessons.length
-    ? `${t("schedule.day_panel.classes", lang, { count: lessons.length })} · ${clock.range(lessons[0].timeInfo.start, lessons[lessons.length - 1].timeInfo.end)}`
+    ? `${t("schedule.day_panel.classes", lang, { count: lessons.length })} · ${clock.range(lessons[0].timeInfo.start, lastEnd)}`
     : t("schedule.day_schedule.no_classes", lang);
   const below = placement === "below";
   const content = (

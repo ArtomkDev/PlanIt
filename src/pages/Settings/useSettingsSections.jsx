@@ -237,7 +237,6 @@ export default function useSettingsSections({ guest, onExitGuest, embedded = fal
           screen: 'Language',
           icon: Translate,
           meta: t(`languages.${lang}`, lang),
-          desc: t('settings.menu.language.desc', lang)
         },
         timeFormat,
       ],

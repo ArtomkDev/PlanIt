@@ -616,7 +616,7 @@ test('widget details use the lesson note, formatted location and legacy fallback
   Object.assign(schedule.schedule[0].week2[1], { cabinet: 'Lab A', notes: 'Lab report' });
   const now = new Date(2026, 2, 30, 10, 15);
   const { items } = scheduleCore.parseRealSchedule(schedule, now, 0, now);
-  assert.equal(items[0].details, 'Bldg 1, Room 204 • Bring a calculator');
+  assert.equal(items[0].details, 'Room 204, Bldg 1 • Bring a calculator');
   assert.equal(items.at(-1).details, 'Lab A • Lab report');
 });
 
@@ -1050,6 +1050,22 @@ test('Android leads with the current class or break and only inserts one real ga
   assert.equal(overlap.items[0].isCurrent, true);
   assert.equal(overlap.items[1].startTime, '11:55');
   assert.equal(overlap.items[1].isCurrent, false);
+});
+
+test('a long class and the ones beside it each keep their own row while they run', () => {
+  const { core } = createWidgetHarness();
+  const schedule = cleanSchedule();
+  schedule.schedule[0].week2 = [
+    { subjectId: 'math', timeMode: 'custom', startTime: '09:00', endTime: '13:00' },
+    { subjectId: 'math', timeMode: 'custom', startTime: '10:00', endTime: '11:20' },
+    { subjectId: 'math', timeMode: 'custom', startTime: '10:00', endTime: '11:20' },
+  ];
+  const at = (hour, minute) => core.buildScheduleWidgetModel({ schedule, now: new Date(2026, 2, 30, hour, minute) });
+  const rows = model => model.items.map(item => [item.lessonIndex ?? 'break', item.isCurrent]);
+  assert.deepEqual(rows(at(9, 30)), [[0, true], [1, false], [2, false]], 'no break is invented inside the long class');
+  assert.deepEqual(rows(at(10, 30)), [[0, true], [1, true], [2, true]]);
+  assert.equal(new Date(at(10, 30).nextRefreshAt).getHours() * 60 + new Date(at(10, 30).nextRefreshAt).getMinutes(), 11 * 60 + 20);
+  assert.deepEqual(rows(at(11, 30)), [[0, true]], 'the long class goes on alone');
 });
 
 test('the smallest widget pairs the next subject with its start, including during class and free time', () => {

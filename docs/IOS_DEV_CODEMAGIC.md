@@ -2,6 +2,10 @@
 
 Коли користувач просить «Запусти iOS Dev у Codemagic», збери **PlanIt iOS Dev Client** для `planitflow-dev`. Використовуй workflow `planit-ios-dev`, підпис ad hoc і конфігурацію Debug. Залиш TestFlight, App Store, продакшн і `main` без змін. Команда `npm run build:ios-dev` запускає EAS.
 
+## Внутрішній номер PlanIt
+
+Команда `start` передає [новий номер збірки](BUILD_NUMBERS.md) через змінну `PLANIT_BUILD_NUMBER`. Перед запуском перевір, що гілка містить актуальні `codemagic.yaml`, `app.config.js` і `scripts/build-info.cjs`. Для ручного запуску в браузері, зокрема для TestFlight, після перевірки гілки виконай `npm run --silent build:reserve -- ios <версія-з-гілки>` і передай значення `number` у `PLANIT_BUILD_NUMBER` лише для цього запуску. Номер App Store Connect залишається окремим.
+
 ## Швидкий запуск із готової гілки
 
 Виконуй команди з основної папки PlanIt. Потрібні Git, Node.js 22 і залежності проєкту. У PowerShell можна викликати `npm.cmd`. У кутових дужках вказані значення для підстановки.

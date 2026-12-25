@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Animated as NativeAnimated, Platform, StyleSheet, Text, View, TouchableOpacity, ScrollView, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, { Easing, FadeIn, FadeOut, LinearTransition } from "react-native-reanimated";
@@ -6,6 +6,7 @@ import { useScheduleData, useScheduleLayout } from "../../../context/SchedulePro
 import LessonCard from "./LessonCard";
 import BreakCard from "./BreakCard";
 import { buildDayTimeline, createDateAtTime } from "../../../utils/scheduleTime";
+import { getDayCardHeight, getOverlapGroupLayout, getOverlapGroups, getUsualClassMinutes } from "../dayTimelineLayout";
 import { useNowTick } from "../../../hooks/useNowTick";
 import useScrollEdgeBlur from "../../../hooks/useScrollEdgeBlur";
 import useReducedMotionPreference from "../../../hooks/useReducedMotionPreference";
@@ -16,12 +17,14 @@ import { APP_HEADER_CONTENT_GAP, getDayColumnMaxWidth, getScheduleHeaderHeight, 
 import { triggerHaptic } from "../../../utils/haptics";
 import { CalendarStar } from "phosphor-react-native";
 import AppButton from "../../../components/ui/AppButton";
+import BlymPose from "../../../components/ui/BlymPose";
 
 const timelineTransition = LinearTransition.duration(220).easing(Easing.out(Easing.cubic));
 const gapEnter = FadeIn.duration(180);
 const gapExit = FadeOut.duration(140);
 const GAP_PREVIEW_DURATION = 5000;
 const CONTENT_PADDING = 16;
+const CARD_GAP = 8;
 // Low-end devices never animate the timeline, so they skip the Reanimated wrapper cost per row.
 const TimelineRow = isLowEndDevice ? View : Animated.View;
 
@@ -36,6 +39,7 @@ export default function DaySchedule({
   onRestoreDay,
   headerHeight,
   onActiveEdges,
+  poseActive,
 }) {
   const { schedule, global, lang } = useScheduleData();
   const { tabBarHeight } = useScheduleLayout();
@@ -67,6 +71,11 @@ export default function DaySchedule({
 
   const PlannedWork = global?.weeklyPlan?.blocks?.length ? require("./PlannedWork").default : null;
   const timeline = dayData.timeline || buildDayTimeline(schedule, dayData.lessons || []);
+  const usualMinutes = getUsualClassMinutes(schedule);
+  const overlapGroups = useMemo(() => getOverlapGroups(timeline), [timeline]);
+  const groupedLessons = useMemo(() => new Set([...overlapGroups.values()].flatMap((group) => (
+    group.slice(1).map(({ lesson }) => lesson)
+  ))), [overlapGroups]);
   const firstLessonIndex = timeline.findIndex((entry) => entry.type === "lesson");
   const now =useNowTick(targetDate, timeline.some((entry) => entry.type !== "lesson"), 60000);
   const reduceMotion = useReducedMotionPreference() || isLowEndDevice;
@@ -106,6 +115,7 @@ export default function DaySchedule({
     previewTimeout.current = setTimeout(() => setPreviewGaps(false), GAP_PREVIEW_DURATION);
   }, [showAllGaps]);
 
+  const loading = schedule?.liveCode && !schedule.version;
   const handleEmptyLongPress = () => {
     triggerHaptic("longPress");
     onEmptyPress?.();
@@ -132,16 +142,21 @@ export default function DaySchedule({
         delayLongPress={500}
       >
         {timeline.length > 0 ? (
-          timeline.map((entry, index) => entry.type === "lesson" ? (
+          timeline.map((entry, index) => groupedLessons.has(entry.lesson) ? null : entry.type === "lesson" ? (
             <TimelineRow key={'lesson-' + entry.lesson.index} layout={reduceMotion ? undefined : timelineTransition}>
-              <LessonCard
+              {overlapGroups.has(index) ? (
+                <OverlapGroup group={overlapGroups.get(index)} usualMinutes={usualMinutes} first={index === firstLessonIndex}
+                  decorationsReady={decorationsReady} moving={moving}
+                  onLessonPress={onLessonPress} onLessonLongPress={onLessonLongPress} />
+              ) : <LessonCard
                 lesson={entry.lesson}
+                dayHeight={getDayCardHeight(entry.lesson.timeInfo, usualMinutes)}
                 firstOfDay={index === firstLessonIndex}
                 decorationsReady={decorationsReady}
                 moving={moving}
                 onPress={onLessonPress}
                 onLongPress={onLessonLongPress}
-              />
+              />}
             </TimelineRow>
           ) : showAllGaps || index === collapsedGapIndex ? (
             <TimelineRow key={`gap-${entry.start}-${entry.end}`} collapsable={false}
@@ -154,8 +169,9 @@ export default function DaySchedule({
           ) : null)
         ) : (
           <View style={styles.emptyContainer}>
+            {!loading && <BlymPose mood="sleeping" active={poseActive} style={styles.emptyPose} />}
             <Text style={[styles.noData, {color: themeColors.textColor2}]}>
-              {t(schedule?.liveCode && !schedule.version ? 'schedule.loading' : 'schedule.day_schedule.no_classes', lang)}
+              {t(loading ? 'schedule.loading' : 'schedule.day_schedule.no_classes', lang)}
             </Text>
             {!!onEmptyPress && <TouchableOpacity accessibilityRole="button" accessibilityLabel={t('schedule.lesson_editor.new_lesson', lang)} onPress={handleEmptyLongPress}
               style={[styles.addButton, { backgroundColor: themeColors.accentColor }]}>
@@ -173,6 +189,24 @@ export default function DaySchedule({
   );
 }
 
+// Classes that overlap stand side by side, each beside the time it shares with the others.
+function OverlapGroup({ group, usualMinutes, first, decorationsReady, moving, onLessonPress, onLessonLongPress }) {
+  const { height, places } = useMemo(() => getOverlapGroupLayout(group, usualMinutes, CARD_GAP), [group, usualMinutes]);
+  return (
+    <View testID="overlap-group" style={{ height }}>
+      {places.map(({ lesson, lanes, left, width, ...place }, index) => (
+        <View key={lesson.index} style={[styles.overlapCard, place, {
+          left: `${left * 100}%`, width: `${width * 100}%`,
+          paddingLeft: left > 0 ? CARD_GAP / 2 : 0, paddingRight: left + width < 1 ? CARD_GAP / 2 : 0,
+        }]}>
+          <LessonCard lesson={lesson} compact showTime narrow={lanes > 2} firstOfDay={first && index === 0}
+            decorationsReady={decorationsReady} moving={moving} onPress={onLessonPress} onLongPress={onLessonLongPress} />
+        </View>
+      ))}
+    </View>
+  );
+}
+
 function OneTimeDayNotice({ themeColors, lang, onRestore }) {
   return (
     <View style={[styles.oneTime, { backgroundColor: themeColors.backgroundColor2, borderColor: themeColors.borderColor }]}>
@@ -185,6 +219,7 @@ function OneTimeDayNotice({ themeColors, lang, onRestore }) {
 }
 
 const styles = StyleSheet.create({
+  overlapCard: { position: 'absolute' },
   oneTime: {
     flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginBottom: 12,
     paddingLeft: 14, paddingRight: 4, paddingVertical: 4, minHeight: 48, borderRadius: 14, borderWidth: StyleSheet.hairlineWidth,
@@ -196,10 +231,11 @@ const styles = StyleSheet.create({
     padding: CONTENT_PADDING,
   },
   emptyContainer: {
-    marginTop: 80,
+    marginTop: 64,
     alignItems: 'center',
     justifyContent: 'center',
   },
+  emptyPose: { marginBottom: 12 },
   noData: {
     fontSize: 20,
     fontWeight: '600',

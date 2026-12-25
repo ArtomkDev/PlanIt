@@ -1,6 +1,6 @@
 const fs = require('node:fs');
 const path = require('node:path');
-const { fetchHistory } = require('./build-info.cjs');
+const { getBuildInfo } = require('./build-info.cjs');
 
 const copyIfConfigured = (sourceEnvValue, targetRelativePath, projectRoot) => {
   const sourceValue = typeof sourceEnvValue === 'string' ? sourceEnvValue.trim() : '';
@@ -43,8 +43,8 @@ const runEasBuildPreInstall = ({
 };
 
 if (require.main === module) {
+  if (!getBuildInfo().number) throw new Error('Start EAS with npm run build:eas to reserve a PlanIt build number.');
   runEasBuildPreInstall();
-  fetchHistory();
 }
 
 module.exports = { runEasBuildPreInstall };

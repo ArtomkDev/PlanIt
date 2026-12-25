@@ -39,6 +39,7 @@ import Reanimated, {
 import { ClassPictureBackground } from "../../components/ClassPicture";
 import { getClassArtwork } from "../../config/classPictures";
 import AppBlur from "../../components/ui/AppBlur";
+import BlymPose from "../../components/ui/BlymPose";
 import AppButton, { getInteractionStyle, WEB_TRANSITION } from "../../components/ui/AppButton";
 import GlassHeaderLayout from "../../components/ui/GlassHeaderLayout";
 import AppGlass, { AppGlassGroup } from "../../components/ui/AppGlass";
@@ -49,6 +50,7 @@ import EdgeGradientScrim, { HEADER_FADE_EXTENT } from "../../components/ui/EdgeG
 import GradientBackground from "../../components/ui/GradientBackground";
 import IconButton from "../../components/ui/IconButton";
 import MorphingLoader from "../../components/ui/MorphingLoader";
+import ProgressBar from "../../components/ui/ProgressBar";
 import SelectionButton from "../../components/ui/SelectionButton";
 import Popover from "../../components/ui/Popover";
 import SidePanel, { getSidePanelWidth } from "../../components/ui/SidePanel";
@@ -112,9 +114,11 @@ import {
 import { CURVES, DURATION, EXIT_DURATION } from "../../config/motion";
 import { CONTROL_HEIGHT, RADIUS, SPACE } from "../../config/uiTokens";
 import PlanningButton from "./components/PlanningButton";
+import SwipeToComplete from "./components/SwipeToComplete";
 import TaskScheduleFilterSheet from "./components/TaskScheduleFilterSheet";
 import { triggerHaptic } from "../../utils/haptics";
 import useAttachmentOpening from "../../hooks/useAttachmentOpening";
+import useCoarsePointer from "../../hooks/useCoarsePointer";
 import useReducedMotionPreference from "../../hooks/useReducedMotionPreference";
 import useScrollEdgeBlur from "../../hooks/useScrollEdgeBlur";
 import useNavigationPlacement from "../../hooks/useNavigationPlacement";
@@ -162,11 +166,15 @@ const focusTaskCard = (node) => {
   node.scrollIntoView({ block: "nearest" });
 };
 const TASK_CARD_GAP = 8;
+// How long the list has to keep its size before it stops returning to the today marker.
+const FOLLOW_TODAY_MS = 400;
 const TASK_CARD_EXPANDED_MIN_HEIGHT = 104;
 const TASK_CARD_COLLAPSED_MIN_HEIGHT = 56;
 const TASK_CARD_EXPANDED_PADDING_VERTICAL = 12;
 const TASK_CARD_COLLAPSED_PADDING_VERTICAL = 10;
 const TASK_DETAILS_TOP_GAP = 8;
+// White stays visible on every subject colour, like the countdown on the current class.
+const OVERDUE_CHIP_COLOR = "#FFFFFF";
 const COMPLETED_CARD_OVERLAY_OPACITY = 0.68;
 const taskIconPatternCache = new Map();
 const MAX_TASK_ICON_PATTERN_CACHE = 40;
@@ -235,12 +243,14 @@ const getTaskTextColor = (backgroundColor, gradient, fallback) => {
 
 const withAlpha = (color, alpha) => tinycolor(color).setAlpha(alpha).toRgbString();
 
-function EmptyState({ icon: Icon = ClipboardText, title, description, themeColors, topInset, actionLabel, onAction }) {
+function EmptyState({ icon: Icon = ClipboardText, mood, title, description, themeColors, topInset, actionLabel, onAction }) {
   return (
     <View style={[styles.emptyContainer, { paddingTop: topInset }]}>
-      <View style={[styles.emptyIcon, { backgroundColor: themeColors.accentColor + "18" }]}>
-        <Icon size={34} color={themeColors.accentTextColor} weight="duotone" />
-      </View>
+      {mood ? <BlymPose mood={mood} style={styles.emptyPose} /> : (
+        <View style={[styles.emptyIcon, { backgroundColor: themeColors.accentColor + "18" }]}>
+          <Icon size={34} color={themeColors.accentTextColor} weight="duotone" />
+        </View>
+      )}
       <Text style={[styles.emptyTitle, { color: themeColors.textColor }]}>{title}</Text>
       <Text style={[styles.emptyDescription, { color: themeColors.textColor2 }]}>{description}</Text>
       {!!actionLabel && !!onAction && (
@@ -256,86 +266,51 @@ function EmptyState({ icon: Icon = ClipboardText, title, description, themeColor
   );
 }
 
-const TaskGroupHeader = React.memo(function TaskGroupHeader({ meta, themeColors }) {
-  const accentColor = meta?.accentColor
-    ? (themes.accentColors[meta.accentColor] || meta.accentColor)
-    : themeColors.accentColor;
-  const countPillBackground = tinycolor.mix(
-    tinycolor.mix(themeColors.backgroundColor, accentColor, 10),
-    accentColor,
-    16,
-  ).toHexString();
-  const countTextColor = getReadableTextColor(accentColor, [countPillBackground], themeColors.textColor);
+const TaskSectionHeader = React.memo(function TaskSectionHeader({ title, subtitle, weekLabel, done, total, color, themeColors, lang }) {
+  // The week pill sits on two tints of the header colour; its label must stay readable on them.
+  const weekPillBackground = tinycolor.mix(tinycolor.mix(themeColors.backgroundColor, color, 10), color, 16).toHexString();
+  const weekTextColor = getReadableTextColor(color, [weekPillBackground], themeColors.textColor);
 
   return (
-    <View style={styles.daySeparatorWrap}>
+    <View style={styles.sectionHeaderWrap}>
       <View
         style={[
-          styles.daySeparatorPill,
+          styles.sectionHeader,
           {
-            backgroundColor: scheduleColorWithAlpha(accentColor, 0.10),
-            borderColor: scheduleColorWithAlpha(accentColor, 0.18),
+            backgroundColor: scheduleColorWithAlpha(color, 0.10),
+            borderColor: scheduleColorWithAlpha(color, 0.18),
           },
         ]}
       >
-        <View style={[styles.daySeparatorAccent, { backgroundColor: accentColor }]} />
-        <View style={styles.daySeparatorTextBlock}>
-          <Text style={[styles.daySeparatorDateText, { color: themeColors.textColor }]} numberOfLines={1}>
-            {meta?.title}
+        <View style={[styles.sectionAccent, { backgroundColor: color }]} />
+        <View style={styles.sectionTextBlock}>
+          <Text style={[styles.sectionTitle, { color: themeColors.textColor }]} numberOfLines={1}>
+            {title}
           </Text>
-          {!!meta?.subtitle && (
-            <View style={styles.daySeparatorSchedule}>
-              <Text style={[styles.daySeparatorScheduleText, { color: themeColors.textColor2 }]} numberOfLines={1}>
-                {meta.subtitle}
+          {!!subtitle && (
+            <Text style={[styles.sectionSubtitle, { color: themeColors.textColor2 }]} numberOfLines={1}>
+              {subtitle}
+            </Text>
+          )}
+        </View>
+        <View style={styles.sectionTrailing}>
+          {!!weekLabel && (
+            <View style={[styles.sectionWeekPill, { backgroundColor: scheduleColorWithAlpha(color, 0.16) }]}>
+              <Text style={[styles.sectionWeekText, { color: weekTextColor }]} numberOfLines={1}>
+                {weekLabel}
+              </Text>
+            </View>
+          )}
+          {total > 1 && (
+            <View style={styles.sectionProgress}>
+              <ProgressBar value={done / total} color={color} trackColor={scheduleColorWithAlpha(color, 0.24)} style={styles.sectionProgressBar} />
+              <Text accessibilityLabel={t("tasks.progress_label", lang, { done, total })}
+                style={[styles.sectionProgressText, { color: themeColors.textColor2 }]}>
+                {t("tasks.progress", lang, { done, total })}
               </Text>
             </View>
           )}
         </View>
-        <View style={[styles.daySeparatorWeekPill, { backgroundColor: scheduleColorWithAlpha(accentColor, 0.16) }]}>
-          <Text style={[styles.daySeparatorWeekText, { color: countTextColor }]} numberOfLines={1}>
-            {meta?.count}
-          </Text>
-        </View>
-      </View>
-    </View>
-  );
-});
-
-const TaskDaySeparator = React.memo(function TaskDaySeparator({ meta, themeColors }) {
-  const scheduleColor = meta?.scheduleColor || themeColors.accentColor;
-  // The week pill sits on two tints of the schedule colour; its label must stay readable on them.
-  const weekPillBackground = tinycolor.mix(tinycolor.mix(themeColors.backgroundColor, scheduleColor, 10), scheduleColor, 16).toHexString();
-  const weekTextColor = getReadableTextColor(scheduleColor, [weekPillBackground], themeColors.textColor);
-
-  return (
-    <View style={styles.daySeparatorWrap}>
-      <View
-        style={[
-          styles.daySeparatorPill,
-          {
-            backgroundColor: scheduleColorWithAlpha(scheduleColor, 0.10),
-            borderColor: scheduleColorWithAlpha(scheduleColor, 0.18),
-          },
-        ]}
-      >
-        <View style={[styles.daySeparatorAccent, { backgroundColor: scheduleColor }]} />
-        <View style={styles.daySeparatorTextBlock}>
-          <Text style={[styles.daySeparatorDateText, { color: themeColors.textColor }]} numberOfLines={1}>
-            {meta?.dateLabel}
-          </Text>
-          <View style={styles.daySeparatorSchedule}>
-            <Text style={[styles.daySeparatorScheduleText, { color: themeColors.textColor2 }]} numberOfLines={1}>
-              {meta?.scheduleName}
-            </Text>
-          </View>
-        </View>
-        {!!meta?.weekLabel && (
-          <View style={[styles.daySeparatorWeekPill, { backgroundColor: scheduleColorWithAlpha(scheduleColor, 0.16) }]}>
-            <Text style={[styles.daySeparatorWeekText, { color: weekTextColor }]} numberOfLines={1}>
-              {meta.weekLabel}
-            </Text>
-          </View>
-        )}
       </View>
     </View>
   );
@@ -485,76 +460,23 @@ const TaskIconPattern = React.memo(({ Icon, icon, color }) => {
   );
 });
 
-function TaskCheckboxIcon({ checked, checkedColor, uncheckedColor, reduceMotion }) {
-  const [displayedChecked, setDisplayedChecked] = useState(checked);
-  const displayedCheckedRef = useRef(checked);
-  const transitionIdRef = useRef(0);
-  const visibility = useRef(new Animated.Value(1)).current;
-
-  useEffect(() => {
-    const transitionId = transitionIdRef.current + 1;
-    transitionIdRef.current = transitionId;
-    visibility.stopAnimation();
-
-    if (reduceMotion || displayedCheckedRef.current === checked) {
-      displayedCheckedRef.current = checked;
-      setDisplayedChecked(checked);
-      visibility.setValue(1);
-      return undefined;
-    }
-
-    Animated.timing(visibility, {
-      toValue: 0,
-      duration: 80,
-      easing: Easing.out(Easing.cubic),
-      useNativeDriver: Platform.OS !== "web",
-    }).start(({ finished }) => {
-      if (!finished || transitionIdRef.current !== transitionId) return;
-
-      displayedCheckedRef.current = checked;
-      setDisplayedChecked(checked);
-      visibility.setValue(0.2);
-      Animated.timing(visibility, {
-        toValue: 1,
-        duration: 140,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: Platform.OS !== "web",
-      }).start();
-    });
-
-    return () => {
-      transitionIdRef.current += 1;
-      visibility.stopAnimation();
-    };
-  }, [checked, reduceMotion, visibility]);
-
-  const visibleChecked = reduceMotion ? checked : displayedChecked;
-  const Icon = visibleChecked ? CheckSquare : Square;
-
+// The box stays in place and the check grows into it, driven by the same value that dims the card.
+function TaskCheckboxIcon({ completed, progress, checkedColor, uncheckedColor, reduceMotion }) {
   return (
-    <Animated.View
-      pointerEvents="none"
-      style={[
-        styles.checkboxIcon,
-        !reduceMotion && {
-          opacity: visibility,
-          transform: [
-            {
-              scale: visibility.interpolate({
-                inputRange: [0, 1],
-                outputRange: [0.88, 1],
-              }),
-            },
-          ],
-        },
-      ]}
-    >
-      <Icon
-        size={30}
-        color={visibleChecked ? checkedColor : uncheckedColor}
-        weight={visibleChecked ? "fill" : "regular"}
-      />
-    </Animated.View>
+    <View pointerEvents="none" style={styles.checkboxIcon}>
+      <Square size={30} color={uncheckedColor} />
+      <Animated.View
+        style={[
+          styles.checkboxCheck,
+          reduceMotion ? { opacity: completed ? 1 : 0 } : {
+            opacity: progress.interpolate({ inputRange: [0, 0.4, 1], outputRange: [0, 1, 1] }),
+            transform: [{ scale: progress.interpolate({ inputRange: [0, 0.7, 1], outputRange: [0.5, 1.14, 1] }) }],
+          },
+        ]}
+      >
+        <CheckSquare size={30} color={checkedColor} weight="fill" />
+      </Animated.View>
+    </View>
   );
 }
 
@@ -573,12 +495,15 @@ const TaskCard = React.memo(function TaskCard({
   cardStyle,
   picture,
   deadlineWarning,
+  overdue,
   selected,
+  swipeable,
 }) {
   const { task, subject, links, attachments, scheduleId, scheduleColor } = entry;
   const activeGradient = picture ? null : entry.activeGradient;
   const lessonAnchorRef = useRef(null);
   const cardRef = useRef(null);
+  const swiping = useRef(false);
   const detailsRef = useRef(null);
   const setCardRef = useCallback(node => {
     cardRef.current = node;
@@ -608,6 +533,7 @@ const TaskCard = React.memo(function TaskCard({
   const textCardColor = completed ? getDimmedCardColor(cardColor) : cardColor;
   const textGradient = completed ? getDimmedGradientForText(activeGradient) : activeGradient;
   const textOnCard = picture ? picture.foreground || "#FFFFFF" : getTaskTextColor(textCardColor, textGradient, isDarkTheme ? "#fff" : "#111827");
+  const deadlineColor = overdue ? themes.light.dangerColor : textOnCard;
   const usesLightText = isLightForeground(textOnCard);
   const mutedTextOnCard = withAlpha(textOnCard, 0.82);
   const chipBackground = picture && usesLightText ? "rgba(0,0,0,0.55)" : withAlpha(textOnCard, usesLightText ? 0.17 : 0.13);
@@ -617,7 +543,6 @@ const TaskCard = React.memo(function TaskCard({
   const subjectLabel = subject?.name || t("tasks.no_subject", lang);
   const taskText = task?.text?.trim() || t("tasks.empty_text", lang);
   const details = !completed && task && [
-    deadlineWarning,
     task.priority === "high" && t("study.priority_high", lang),
     task.estimatedMinutes > 0 && formatDurationLabel(task.estimatedMinutes, lang),
     Array.isArray(task.subtasks) && task.subtasks.length && `${task.subtasks.filter(step => step?.completed).length}/${task.subtasks.length}`,
@@ -710,6 +635,7 @@ const TaskCard = React.memo(function TaskCard({
   };
 
   const handleCardPress = () => {
+    if (swiping.current) return;
     triggerHaptic("open");
     onPress?.(entry);
   };
@@ -739,7 +665,7 @@ const TaskCard = React.memo(function TaskCard({
     },
   } : null;
 
-  const card = (
+  const surface = (
     <GradientBackground
       component={TouchableOpacity}
       gradient={activeGradient}
@@ -781,7 +707,8 @@ const TaskCard = React.memo(function TaskCard({
         accessibilityState={{ checked: completed }} aria-checked={completed}
       >
         <TaskCheckboxIcon
-          checked={completed}
+          completed={completed}
+          progress={completionProgress}
           checkedColor={textOnCard}
           uncheckedColor={mutedTextOnCard}
           reduceMotion={reduceMotion}
@@ -832,18 +759,17 @@ const TaskCard = React.memo(function TaskCard({
               hitSlop={8}
               style={[
                 styles.lessonTimeButton,
-                {
-                  backgroundColor: chipBackground,
-                  borderColor: withAlpha(textOnCard, usesLightText ? 0.36 : 0.24),
-                  opacity: canOpenLinkedLesson ? 1 : 0.78,
-                },
+                completed && styles.completedTimeButton,
+                { opacity: canOpenLinkedLesson ? 1 : 0.78 },
               ]}
             >
-              <Clock size={13} color={textOnCard} weight="bold" style={styles.lessonTimeIcon} />
-              <Text style={[styles.lessonTimeText, { color: textOnCard }]} numberOfLines={2}>
-                {/* A narrow card breaks the range at its dash, not before AM or PM. */}
-                {lessonTimeLabel.replace(/ (?=[AP]M)/g, "\u00a0")}
-              </Text>
+              <View style={[styles.lessonTimeChip, !completed && { backgroundColor: chipBackground, paddingHorizontal: 8 }]}>
+                <Clock size={13} color={textOnCard} weight="bold" style={styles.lessonTimeIcon} />
+                <Text style={[styles.lessonTimeText, { color: textOnCard }]} numberOfLines={2}>
+                  {/* A narrow card breaks the range at its dash, not before AM or PM. */}
+                  {lessonTimeLabel.replace(/ (?=[AP]M)/g, "\u00a0")}
+                </Text>
+              </View>
             </TouchableOpacity>
           )}
         </View>}
@@ -866,14 +792,26 @@ const TaskCard = React.memo(function TaskCard({
             {task?.text || t("tasks.empty_text", lang)}
           </Text>
 
-          {!!details && <Text style={[styles.lessonTimeText, { color: mutedTextOnCard }]}>{details}</Text>}
+          {(!!deadlineWarning || !!details) && (
+            <View style={styles.detailsRow}>
+              {!!deadlineWarning && (
+                <View style={[styles.deadlineChip, { backgroundColor: overdue ? OVERDUE_CHIP_COLOR : chipBackground }]}>
+                  <Clock size={12} color={deadlineColor} weight="bold" />
+                  <Text style={[styles.lessonTimeText, { color: deadlineColor }]}>{deadlineWarning}</Text>
+                </View>
+              )}
+              {!!details && <Text style={[styles.lessonTimeText, { color: mutedTextOnCard }]}>{details}</Text>}
+            </View>
+          )}
           {!!entry.sourceSchedule?.liveCode && (
             <View style={styles.linksWrap}>
-              <View style={[styles.linkChip, { backgroundColor: chipBackground }]}>
-                <OwnershipIcon size={14} color={textOnCard} weight="bold" />
-                <Text style={[styles.linkText, { color: textOnCard }]} numberOfLines={1}>
-                  {t(ownerTask ? "tasks.live_owner_task" : "tasks.live_own_task", lang)}
-                </Text>
+              <View style={styles.linkTarget}>
+                <View style={[styles.linkChip, { backgroundColor: chipBackground }]}>
+                  <OwnershipIcon size={14} color={textOnCard} weight="bold" />
+                  <Text style={[styles.linkText, { color: textOnCard }]} numberOfLines={1}>
+                    {t(ownerTask ? "tasks.live_owner_task" : "tasks.live_own_task", lang)}
+                  </Text>
+                </View>
               </View>
             </View>
           )}
@@ -893,13 +831,15 @@ const TaskCard = React.memo(function TaskCard({
                       event?.stopPropagation?.();
                       handleLinkPress(link);
                     }}
-                    style={[styles.linkChip, { backgroundColor: chipBackground }]}
+                    style={styles.linkTarget}
                   >
-                    <LinkIcon size={14} color={textOnCard} weight="bold" />
-                    <Text style={[styles.linkText, { color: textOnCard }]} numberOfLines={1}>
-                      {link.name || t("common.link", lang)}
-                    </Text>
-                    <ArrowUpRight size={13} color={mutedTextOnCard} weight="bold" />
+                    <View style={[styles.linkChip, { backgroundColor: chipBackground }]}>
+                      <LinkIcon size={14} color={textOnCard} weight="bold" />
+                      <Text style={[styles.linkText, { color: textOnCard }]} numberOfLines={1}>
+                        {link.name || t("common.link", lang)}
+                      </Text>
+                      <ArrowUpRight size={13} color={mutedTextOnCard} weight="bold" />
+                    </View>
                   </TouchableOpacity>
                 );
               })}
@@ -920,14 +860,16 @@ const TaskCard = React.memo(function TaskCard({
                     event?.stopPropagation?.();
                     handleAttachmentPress(attachment);
                   }}
-                  style={[styles.linkChip, { backgroundColor: chipBackground }]}
+                  style={styles.linkTarget}
                 >
-                  {opening ? <MorphingLoader size={14} color={textOnCard} style={styles.chipLoader} />
-                    : <Paperclip size={14} color={textOnCard} weight="bold" />}
-                  <Text style={[styles.linkText, { color: textOnCard }]} numberOfLines={1}>
-                    {[attachment.name, formatFileSize(attachment.size, lang)].filter(Boolean).join(" - ")}
-                  </Text>
-                  <ArrowUpRight size={13} color={mutedTextOnCard} weight="bold" />
+                  <View style={[styles.linkChip, { backgroundColor: chipBackground }]}>
+                    {opening ? <MorphingLoader size={14} color={textOnCard} style={styles.chipLoader} />
+                      : <Paperclip size={14} color={textOnCard} weight="bold" />}
+                    <Text style={[styles.linkText, { color: textOnCard }]} numberOfLines={1}>
+                      {[attachment.name, formatFileSize(attachment.size, lang)].filter(Boolean).join(" - ")}
+                    </Text>
+                    <ArrowUpRight size={13} color={mutedTextOnCard} weight="bold" />
+                  </View>
                 </TouchableOpacity>;
               })}
             </View>
@@ -936,6 +878,13 @@ const TaskCard = React.memo(function TaskCard({
       </View>
     </GradientBackground>
   );
+
+  const card = swipeable ? (
+    <SwipeToComplete completed={completed} swiping={swiping} onToggle={handleToggle} themeColors={themeColors}
+      gap={Platform.OS === "web" ? 0 : TASK_CARD_GAP}>
+      {surface}
+    </SwipeToComplete>
+  ) : surface;
 
   if (Platform.OS !== "web") return card;
 
@@ -1015,6 +964,16 @@ function useStatusListFade(status, enabled) {
   return useAnimatedStyle(() => ({ opacity: opacity.value }));
 }
 
+// FlatList also unmounts rows that are far off screen, and on web fading those moves the scroll position.
+// Rows that leave the list stay in it for one more render, the only one where `leaving` lets them fade.
+function useLeavingRows(rows, enabled) {
+  const [listed, setListed] = useState(rows);
+  useLayoutEffect(() => {
+    if (enabled) setListed(rows);
+  }, [enabled, rows]);
+  return enabled ? { rows: listed, leaving: listed !== rows } : { rows, leaving: true };
+}
+
 function TaskEditor({ visible, ...props }) {
   const isFocused = useIsFocused();
   const Editor = require("./components/TaskEditor").default;
@@ -1030,6 +989,7 @@ export default function Tasks({ route, navigation }) {
   const { tabBarHeight } = useScheduleLayout();
   const insets = useSafeAreaInsets();
   const reduceMotion = useReducedMotionPreference();
+  const swipeable = useCoarsePointer();
 
   const [mode, accent] = global?.theme || ["light", "blue"];
   const themeColors = useMemo(() => themes.getColors(mode, accent), [mode, accent]);
@@ -1088,6 +1048,7 @@ export default function Tasks({ route, navigation }) {
   const listRef = useRef(null);
   const scrollRetryTimerRef = useRef(null);
   const didInitialTodayScrollRef = useRef(false);
+  const followTodayTimerRef = useRef(null);
   const createTaskIntent = route?.params?.createTaskIntent;
   const createTaskRequestId = createTaskIntent?.requestId;
 
@@ -1149,9 +1110,9 @@ export default function Tasks({ route, navigation }) {
     for (const { task } of flatTasks) {
       if (!task || task.completed) continue;
       const deadline = getTaskDeadline(task);
-      if (deadline <= now) labels.set(task, t("study.overdue", lang));
+      if (deadline <= now) labels.set(task, { label: t("study.overdue", lang), overdue: true });
       else if (deadline - now <= 86400000) {
-        labels.set(task, t("study.soon", lang));
+        labels.set(task, { label: t("study.soon", lang), overdue: false });
         next = Math.min(next, deadline);
       } else next = Math.min(next, deadline - 86400000);
     }
@@ -1239,8 +1200,8 @@ export default function Tasks({ route, navigation }) {
   }, [baseFilteredTasks, listStatus]);
 
   const taskRows = useMemo(
-    () => buildTaskViewRows(visibleTasks, effectiveViewPreferences, { lang, activeScheduleId }),
-    [activeScheduleId, effectiveViewPreferences, lang, visibleTasks],
+    () => buildTaskViewRows(baseFilteredTasks, effectiveViewPreferences, { lang, activeScheduleId, status: listStatus }),
+    [activeScheduleId, baseFilteredTasks, effectiveViewPreferences, lang, listStatus],
   );
 
   // The wide list shows what changes in it: a new task fades in, a removed one fades out and the rest slide into place.
@@ -1258,6 +1219,8 @@ export default function Tasks({ route, navigation }) {
   useEffect(() => {
     shownRowKeys.current = new Set(taskRows.map((row) => row.key));
   }, [taskRows]);
+
+  const { rows: listedRows, leaving: rowsLeaving } = useLeavingRows(taskRows, !!rowMotion && Platform.OS === "web");
 
   // The phone list has no row motion, so the tasks of another status fade in instead of replacing the list at once.
   const listFadeStyle = useStatusListFade(listStatus, !rowMotion && !reduceMotion);
@@ -1452,20 +1415,31 @@ export default function Tasks({ route, navigation }) {
     }
   }, [phoneHeaderHeight, sideNavigation, todayMarkerIndex]);
 
+  // The first scroll runs before the rows around the marker have their real heights,
+  // so it repeats until the list stops changing size or someone starts using it.
+  const stopFollowingToday = useCallback(() => {
+    clearTimeout(scrollRetryTimerRef.current);
+    clearTimeout(followTodayTimerRef.current);
+    followTodayTimerRef.current = null;
+  }, []);
+  const followToday = useCallback(() => {
+    clearTimeout(followTodayTimerRef.current);
+    followTodayTimerRef.current = setTimeout(stopFollowingToday, FOLLOW_TODAY_MS);
+    scrollToTodayMarker(false);
+  }, [scrollToTodayMarker, stopFollowingToday]);
+
   useEffect(() => {
     if (didInitialTodayScrollRef.current || flatTasks.length === 0 || todayMarkerIndex < 0) return undefined;
 
     const timer = setTimeout(() => {
       didInitialTodayScrollRef.current = true;
-      scrollToTodayMarker(false);
+      followToday();
     }, 120);
 
     return () => clearTimeout(timer);
-  }, [flatTasks.length, scrollToTodayMarker, todayMarkerIndex]);
+  }, [flatTasks.length, followToday, todayMarkerIndex]);
 
-  useEffect(() => () => {
-    clearTimeout(scrollRetryTimerRef.current);
-  }, []);
+  useEffect(() => stopFollowingToday, [stopFollowingToday]);
 
   const handleScrollToIndexFailed = useCallback((info) => {
     if (!listRef.current || (info?.index !== todayMarkerIndex && !pendingCardFocus.current)) return;
@@ -1475,10 +1449,8 @@ export default function Tasks({ route, navigation }) {
     if (pendingCardFocus.current) return;
 
     clearTimeout(scrollRetryTimerRef.current);
-    scrollRetryTimerRef.current = setTimeout(() => {
-      scrollToTodayMarker(false);
-    }, 80);
-  }, [scrollToTodayMarker, todayMarkerIndex]);
+    scrollRetryTimerRef.current = setTimeout(followToday, 80);
+  }, [followToday, todayMarkerIndex]);
 
   const openLinkedLesson = useCallback((entry, anchorRef) => {
     const lessonRef = normalizeLessonRef(entry?.task?.lessonRef, entry?.scheduleId);
@@ -1579,14 +1551,19 @@ export default function Tasks({ route, navigation }) {
     }
 
     if (item.type === "daySeparator") {
-      return <TaskDaySeparator meta={item.meta} themeColors={themeColors} />;
+      const { dateLabel, scheduleName, scheduleColor, weekLabel, done, total } = item.meta;
+      return <TaskSectionHeader title={dateLabel} subtitle={scheduleName} weekLabel={weekLabel} done={done} total={total}
+        color={scheduleColor || themeColors.accentColor} themeColors={themeColors} lang={lang} />;
     }
 
     if (item.type === "groupHeader") {
-      return <TaskGroupHeader meta={item.meta} themeColors={themeColors} />;
+      const { title, subtitle, accentColor, done, total } = item.meta;
+      return <TaskSectionHeader title={title} subtitle={subtitle} done={done} total={total}
+        color={themes.accentColors[accentColor] || accentColor || themeColors.accentColor} themeColors={themeColors} lang={lang} />;
     }
 
     const entry = item.entry;
+    const deadline = warnings?.labels.get(entry.task);
     return (
       <TaskCard
         entry={entry}
@@ -1599,21 +1576,23 @@ export default function Tasks({ route, navigation }) {
         onLinkedLessonPress={openLinkedLesson}
         rowKey={item.key}
         cardStyle={global?.appearance?.task}
+        swipeable={swipeable}
         picture={getClassArtwork(entry.subject, premiumAppearance)}
-        deadlineWarning={warnings?.labels.get(entry.task)}
+        deadlineWarning={deadline?.label}
+        overdue={deadline?.overdue}
         selected={panelEditor && editorVisible && editingEntry?.scheduleId === entry.scheduleId && editingEntry?.task?.id === entry.task?.id}
         registerCard={sideNavigation ? registerCard : undefined}
         onCardKeyDown={cardKeyHandler}
       />
     );
   }, [editingEntry, editorVisible, global?.appearance?.task, premiumAppearance, warnings, cardKeyHandler, lang, mode, openLinkedLesson, openTask, panelEditor,
-    reduceMotion, registerCard, sideNavigation, themeColors, toggleCompleted]);
+    reduceMotion, registerCard, sideNavigation, swipeable, themeColors, toggleCompleted]);
 
   const renderTask = useCallback(({ item }) => (rowMotion ? (
-    <Reanimated.View entering={freshRowKeys.has(item.key) ? rowMotion.enter : undefined} exiting={rowMotion.exit}>
+    <Reanimated.View entering={freshRowKeys.has(item.key) ? rowMotion.enter : undefined} exiting={rowsLeaving ? rowMotion.exit : undefined}>
       {renderRow(item)}
     </Reanimated.View>
-  ) : renderRow(item)), [freshRowKeys, renderRow, rowMotion]);
+  ) : renderRow(item)), [freshRowKeys, renderRow, rowMotion, rowsLeaving]);
 
   const activeOptionChips = useMemo(() => {
     const chips = [];
@@ -1740,6 +1719,10 @@ export default function Tasks({ route, navigation }) {
   const edges = useScrollEdgeBlur({
     enabled: useIosEdgeHeader && taskRows.length > 0, topGap: APP_HEADER_CONTENT_GAP, bottomGap: TASKS_BOTTOM_GAP,
   });
+  const handleContentSizeChange = useCallback((width, height) => {
+    edges?.scrollProps.onContentSizeChange(width, height);
+    if (followTodayTimerRef.current) followToday();
+  }, [edges, followToday]);
 
   const renderContent = () => {
     if (!schedules.length) {
@@ -1773,7 +1756,8 @@ export default function Tasks({ route, navigation }) {
       const filtered = hasActiveTaskViewFilters(effectiveViewPreferences);
       return (
         <EmptyState
-          icon={onlyOpenStatusFilter ? CheckSquare : Faders}
+          icon={Faders}
+          mood={onlyOpenStatusFilter ? "joy" : undefined}
           title={t(onlyOpenStatusFilter ? "tasks.all_done_title" : "tasks.filtered_empty_title", lang)}
           description={t(onlyOpenStatusFilter ? "tasks.all_done_desc" : "tasks.filtered_empty_desc", lang)}
           themeColors={themeColors}
@@ -1787,18 +1771,24 @@ export default function Tasks({ route, navigation }) {
       );
     }
 
+    // FlatList can't scroll past the rows it has measured. On web the first render reaches the marker,
+    // otherwise the list visibly runs through every past day on its way there.
+    const opensAtToday = Platform.OS === "web" && !didInitialTodayScrollRef.current && todayMarkerIndex > 0;
     const TaskList = rowMotion ? Reanimated.FlatList : isIosPhone ? Animated.FlatList : FlatList;
     return (
       <TaskList
         ref={listRef}
         {...edges?.scrollProps}
         {...(rowMotion && { itemLayoutAnimation: rowMotion.layout })}
-        data={taskRows}
+        {...(Platform.OS === "web" && { onWheel: stopFollowingToday, onMouseDown: stopFollowingToday, onKeyDown: stopFollowingToday })}
+        onTouchStart={stopFollowingToday}
+        onContentSizeChange={handleContentSizeChange}
+        data={listedRows}
         ListHeaderComponent={activeChipsStrip}
         renderItem={renderTask}
         keyExtractor={taskRowKey}
         removeClippedSubviews={false}
-        initialNumToRender={8}
+        initialNumToRender={opensAtToday ? todayMarkerIndex + 8 : 8}
         maxToRenderPerBatch={5}
         windowSize={7}
         onScrollToIndexFailed={handleScrollToIndexFailed}
@@ -1881,8 +1871,6 @@ export default function Tasks({ route, navigation }) {
       activeTab={effectiveViewPreferences.status}
       onTabPress={(status) => updateViewPreferences({ status })}
       themeColors={themeColors}
-      activeTabBackgroundColor={themeColors.accentSoft}
-      activeTextColor={themeColors.accentTextColor}
       containerBorderColor={themeColors.borderColor}
       size="toolbar"
       style={sideNavigation ? styles.statusFilterDesktop : styles.statusFilterPhone}
@@ -2534,13 +2522,13 @@ const styles = StyleSheet.create({
     alignSelf: "center",
     paddingTop: 4,
   },
-  daySeparatorWrap: {
+  sectionHeaderWrap: {
     minHeight: 54,
     marginTop: 10,
     marginBottom: 8,
     justifyContent: "center",
   },
-  daySeparatorPill: {
+  sectionHeader: {
     alignSelf: "stretch",
     minHeight: 50,
     borderRadius: 15,
@@ -2550,18 +2538,18 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
   },
-  daySeparatorAccent: {
+  sectionAccent: {
     width: 4,
     height: 30,
     borderRadius: 2,
     marginRight: 10,
   },
-  daySeparatorTextBlock: {
+  sectionTextBlock: {
     flex: 1,
     minWidth: 0,
     paddingRight: 8,
   },
-  daySeparatorDateText: {
+  sectionTitle: {
     flexShrink: 1,
     fontSize: 13,
     lineHeight: 16,
@@ -2569,19 +2557,32 @@ const styles = StyleSheet.create({
     letterSpacing: 0,
     textTransform: "uppercase",
   },
-  daySeparatorSchedule: {
-    minWidth: 0,
-    flexDirection: "row",
-    alignItems: "center",
+  sectionSubtitle: {
     marginTop: 2,
-  },
-  daySeparatorScheduleText: {
-    flexShrink: 1,
     fontSize: 12,
     lineHeight: 15,
     fontWeight: "800",
   },
-  daySeparatorWeekPill: {
+  sectionTrailing: {
+    flexShrink: 0,
+    alignItems: "flex-end",
+    gap: 6,
+  },
+  sectionProgress: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  sectionProgressBar: {
+    width: 48,
+  },
+  sectionProgressText: {
+    fontSize: 12,
+    lineHeight: 15,
+    fontWeight: "700",
+    fontVariant: ["tabular-nums"],
+  },
+  sectionWeekPill: {
     minHeight: 24,
     maxWidth: 126,
     borderRadius: 8,
@@ -2589,7 +2590,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     flexShrink: 0,
   },
-  daySeparatorWeekText: {
+  sectionWeekText: {
     fontSize: 11,
     lineHeight: 13,
     fontWeight: "900",
@@ -2689,6 +2690,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
+  checkboxCheck: { position: "absolute" },
   cardBody: {
     flex: 1,
     zIndex: 3,
@@ -2699,7 +2701,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     columnGap: 8,
   },
-  completedMetaRow: { flexDirection: 'column', alignItems: 'stretch', rowGap: 6 },
+  completedMetaRow: { flexDirection: 'column', alignItems: 'stretch', rowGap: 2 },
   subjectTitleRow: {
     flex: 1,
     minWidth: 0,
@@ -2735,13 +2737,18 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     textDecorationLine: "line-through",
   },
+  // The button keeps its 44 px target while only the chip inside is drawn.
   lessonTimeButton: {
     marginLeft: "auto",
     minHeight: 44,
     maxWidth: "55%",
-    borderRadius: 9,
-    borderWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: 8,
+    justifyContent: "center",
+  },
+  // Lines up with the title after the subject icon.
+  completedTimeButton: { alignSelf: "flex-start", marginLeft: 32, minHeight: 24, maxWidth: "100%" },
+  lessonTimeChip: {
+    minHeight: 26,
+    borderRadius: 8,
     flexDirection: "row",
     alignItems: "center",
     gap: 5,
@@ -2775,14 +2782,19 @@ const styles = StyleSheet.create({
     maxHeight: 0,
     marginTop: 0,
   },
+  detailsRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 8, rowGap: 4, marginTop: 8 },
+  deadlineChip: { minHeight: 24, borderRadius: 8, paddingHorizontal: 8, flexDirection: "row", alignItems: "center", gap: 5 },
+  // Each target reaches 6 px above and below its chip, so the margins count from the chip.
   linksWrap: {
     flexDirection: "row",
     flexWrap: "wrap",
-    gap: 8,
-    marginTop: 12,
+    columnGap: 8,
+    marginTop: 4,
+    marginBottom: -6,
   },
+  linkTarget: { minHeight: 44, maxWidth: "100%", justifyContent: "center" },
   linkChip: {
-    minHeight: 44,
+    minHeight: 32,
     maxWidth: "100%",
     borderRadius: 10,
     paddingHorizontal: 10,
@@ -2814,6 +2826,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     marginBottom: 18,
   },
+  emptyPose: { marginBottom: 12 },
   emptyTitle: {
     fontSize: 20,
     fontWeight: "800",

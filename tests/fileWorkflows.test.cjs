@@ -1971,8 +1971,62 @@ test('weekly grid aligns actual time ranges and keeps duplicate and custom-time 
   const week = exportsUtil.buildScheduleExport(input, 'uk').weeks[0];
   const rows = exportsUtil.getScheduleExportRows(week);
   assert.deepEqual(rows.map(row => row.start), ['07:00', '09:25']);
-  assert.deepEqual(rows[1].cells.map(cell => cell.length), [1, 2]);
-  assert.equal(rows.flatMap(row => row.cells.flat()).length, 4);
+  assert.deepEqual(rows[1].cells.map(cell => cell.lessons.length), [1, 2]);
+  assert.equal(rows.flatMap(row => row.cells.flatMap(cell => cell.lessons)).length, 4);
+});
+
+const longClassSchedule = () => {
+  const own = (startTime, endTime, extra) => ({ subjectId: 'lab', timeMode: 'custom', startTime, endTime, ...extra });
+  const slot = slotNumber => ({ subjectId: 's', timeMode: 'slot', slotNumber });
+  const input = schedule();
+  input.subjects = [{ id: 's', name: 'Математика' }, { id: 'lab', name: 'Лабораторна' }];
+  input.schedule = [
+    { week1: [own('08:45', '10:30')], week2: [own('08:45', '10:30')] },
+    { week1: [slot(1), slot(2), own('08:30', '09:15')], week2: [slot(1), slot(2)] },
+    { week1: [own('23:00', '00:30')], week2: [] },
+  ];
+  return input;
+};
+
+test('a class longer than its slot takes every row it lasts through and keeps its own time', async () => {
+  const document = exportsUtil.buildScheduleExport(longClassSchedule(), 'uk', { layout: 'grid' });
+  const rows = exportsUtil.getScheduleExportRows(document.weeks[0]);
+  assert.deepEqual(rows.map(row => [row.start, row.end]), [['08:30', '09:15'], ['09:25', '10:55'], ['23:00', '00:30']],
+    'the slots make the rows, and a class at a time of its own gets one only where no slot is');
+  const titles = lessons => lessons.map(lesson => lesson.title);
+  assert.deepEqual(rows.map(row => row.cells.map(cell => [titles(cell.lessons), titles(cell.continued)])), [
+    [[['Лабораторна'], []], [['Математика', 'Лабораторна'], []], [[], []]],
+    [[[], ['Лабораторна']], [['Математика'], []], [[], []]],
+    [[[], []], [[], []], [['Лабораторна'], []]],
+  ]);
+  const html = exportsUtil.scheduleExportToHtml(document);
+  assert.match(html, /Лабораторна<\/div>\s*<div class="own-time">08:45 – 10:30<\/div>/);
+  assert.match(html, /<div class="lesson continued"><div>Лабораторна<\/div><div class="own-time">до 10:30<\/div>/);
+  assert.doesNotMatch(html, /own-time">(08:30 – 09:15|23:00 – 00:30)/, 'the row already says it');
+  const word = await JSZip.loadAsync(await environment().exports().createScheduleWordDocument(document), { base64: true });
+  const xml = await word.file('word/document.xml').async('string');
+  assert.match(xml, />08:45 – 10:30<\/w:t>/);
+  assert.match(xml, />до 10:30<\/w:t>/);
+});
+
+test('combined weeks continue a long class only in the week that has it, and merged cells keep their height in PDF', async () => {
+  const input = longClassSchedule();
+  input.schedule[0].week2 = [];
+  const document = exportsUtil.buildScheduleExport(input, 'uk', { layout: 'combined' });
+  const rows = exportsUtil.getScheduleExportCombinedRows(exportsUtil.getScheduleExportContent(document).sections[0]);
+  assert.deepEqual(rows.slice(2, 4).map(row => [row.start, row.weeks, row.cells[0].lessons.length, row.cells[0].continued.length]),
+    [['09:25', [1], 0, 1], ['09:25', [2], 0, 0]]);
+  let definition;
+  await load('src/services/schedulePdfService.web.js', {
+    'pdfmake/build/pdfmake': { addVirtualFileSystem() {}, createPdf: value => { definition = value; return { getBuffer: async () => new Uint8Array() }; } },
+    'pdfmake/build/vfs_fonts': {}, '../utils/scheduleExport': exportsUtil, '../utils/i18n': i18n,
+    '../config/documentBranding': documentBranding, './fileSharingService': {},
+  }).createSchedulePdfDocument(document);
+  const { table } = definition.content.find(item => item.table);
+  assert.equal(table.dontBreakRows, true);
+  assert.ok(table.body.every(([group]) => group.table.dontBreakRows === false));
+  assert.match(JSON.stringify(table.body[2][0].table.body[0][2]), /до 10:30/);
+  assert.equal(table.body[2][0].table.body[1][2].text, '—');
 });
 
 test('PDF markup and Word contain active links with short labels and safe destinations', async () => {

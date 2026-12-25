@@ -483,6 +483,19 @@ async function renderAssistant(t, sandbox = false, scheduleId, {
   return { tree, requests, saved, button, input, confirmAge, navigation, online, switchTarget, focus, createChat };
 }
 
+test('Android guests can open the assistant and sign in without sending a request', async t => {
+  const signIn = t.mock.fn();
+  const chat = await renderAssistant(t, false, undefined, { os: 'android', mocks: {
+    '../../../../context/ScheduleProvider': { useScheduleData: () => ({ guest: true, schedules: [] }) },
+    '../../../../hooks/useGuestSignIn': () => signIn,
+  } });
+  assert.ok(chat.tree.root.findByProps({ children: 'Sign in or create an account to use AI features.' }));
+  assert.equal(chat.tree.root.findAllByType('Input').length, 0);
+  assert.deepEqual(chat.requests, []);
+  await act(async () => chat.button('Sign in or create account').onPress());
+  assert.equal(signIn.mock.callCount(), 1);
+});
+
 test('clearing a pinned live schedule restores the assistant for the current editable schedule', async t => {
   const chat = await renderAssistant(t, false, 'studio', { confirmed: true, studio: { liveCode: 'LIVE' } });
   const hint = () => chat.tree.root.findAllByProps({ children: 'Save a copy to edit classes and the owner’s tasks.' }).length;
@@ -2958,7 +2971,8 @@ test('retry uses the persisted request ID and a failed storage write cannot subm
   assert.equal(storage.current().drafts.length, 2);
 });
 
-test('moving a class across dates preserves the time and its tasks and blocks occupied destinations', () => {
+test('moving a class across dates preserves the time and its tasks and blocks occupied destinations', t => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 11, 16).getTime() });
   const { prepareClassDraft, reviewClassDrafts, getChangedClassRef } = load('utils/assistantClasses.js', {});
   const schedule = structuredClone({ ...studio, id: 'studio' });
   schedule.tasks = [{ id: 'task', text: 'Report', lessonRef: { scheduleId: 'studio', subjectId: 'physics',

@@ -56,13 +56,18 @@ function NavigationPreview({ variant, showLabels, compact, themeColors, mode, la
   const previewRadius = isLiquidGlass ? 25 : isFloating ? 20 : 0;
 
   const glassButton = isLiquidGlass || (isFloating && Platform.OS === 'ios');
-  const buttonSize = isAttached ? 34 : previewBarHeight;
+  const attachedCreate = metrics.createButton;
+  const buttonSize = {
+    width: attachedCreate ? attachedCreate.width * scale : previewBarHeight,
+    height: attachedCreate ? attachedCreate.height * scale : previewBarHeight,
+    borderRadius: attachedCreate ? attachedCreate.radius * scale : previewBarHeight / 2,
+  };
   const button = (
     <View style={[styles.previewButton, {
-      width: buttonSize, height: buttonSize, borderRadius: buttonSize / 2,
+      ...buttonSize,
       backgroundColor: glassButton ? 'transparent' : themeColors.accentColor,
     }]}>
-      {glassButton && <AppGlass variant="chrome" borderRadius={buttonSize / 2} elevated
+      {glassButton && <AppGlass variant="chrome" borderRadius={buttonSize.borderRadius} elevated
         themeColors={themeColors} mode={mode} style={StyleSheet.absoluteFill} />}
       <Plus size={isAttached ? 18 : 22} color={glassButton ? themeColors.accentTextColor : themeColors.textOnAccent} weight="bold" />
     </View>
@@ -144,6 +149,8 @@ function NavigationPreview({ variant, showLabels, compact, themeColors, mode, la
         </View>
       </View>
 
+      {isAttached && <View style={styles.previewItem}>{button}</View>}
+
       {taskAssistantEnabled && (
         <View style={styles.previewItem}>
           <View style={styles.previewItemStack}>
@@ -159,7 +166,6 @@ function NavigationPreview({ variant, showLabels, compact, themeColors, mode, la
           {label(taskAssistantEnabled ? 'settings.navigation_screen.settings_tab' : 'common.settings')}
         </View>
       </View>
-      {isAttached && button}
     </>
   );
 
@@ -273,15 +279,6 @@ function BottomBarPreferences() {
   return (
     <SettingsScreenLayout>
       <View style={styles.container}>
-        <View style={styles.intro}>
-          <Text style={[styles.introTitle, { color: themeColors.textColor }]}>
-            {t('settings.navigation_screen.title', lang)}
-          </Text>
-          <Text style={[styles.introText, { color: themeColors.textColor2 }]}>
-            {t('settings.navigation_screen.description', lang)}
-          </Text>
-        </View>
-
         <SectionLabel themeColors={themeColors} style={styles.sectionTitle}>
           {t('settings.navigation_screen.style_title', lang)}
         </SectionLabel>
@@ -318,7 +315,7 @@ function BottomBarPreferences() {
                       styles.radioCircle,
                       selected
                         ? { backgroundColor: themeColors.accentColor, borderColor: themeColors.accentColor }
-                        : { borderColor: themeColors.borderColor },
+                        : { borderColor: themeColors.textColor3 },
                     ]}
                   >
                     {selected && <Check size={13} color={themeColors.textOnAccent} weight="bold" />}
@@ -386,9 +383,6 @@ function BottomBarPreferences() {
               <Text style={[styles.optionLabel, { color: themeColors.textColor }]}>
                 {t('settings.navigation_screen.labels_title', lang)}
               </Text>
-              <Text style={[styles.optionDescription, { color: themeColors.textColor2 }]}>
-                {t('settings.navigation_screen.labels_desc', lang)}
-              </Text>
             </View>
             <AppSwitch
               testID="navigation-labels-switch"
@@ -432,20 +426,6 @@ const styles = StyleSheet.create({
   container: {
     paddingHorizontal: 16,
     paddingBottom: 16,
-  },
-  intro: {
-    paddingHorizontal: 4,
-    marginBottom: 18,
-  },
-  introTitle: {
-    fontSize: 24,
-    fontWeight: '800',
-    letterSpacing: 0,
-    marginBottom: 6,
-  },
-  introText: {
-    fontSize: 14,
-    lineHeight: 20,
   },
   sectionTitle: {
     marginBottom: 8,

@@ -39,6 +39,7 @@ export default function BreakCard({ interval, previousLesson, schedule, targetDa
   }, [previousLesson, schedule, themeColors.accentColor]);
   const { activeOpacity, inactiveOpacity } = useActivityTransition(active);
   const seconds = active ? Math.max(0, Math.ceil((end - now) / 1000)) : 0;
+  const elapsed = active ? (now - start) / (end - start) : 1;
   const countdown = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
   const duration = formatDurationLabel(interval.duration, lang);
   const renderContent = (highlighted) => {
@@ -77,6 +78,7 @@ export default function BreakCard({ interval, previousLesson, schedule, targetDa
               <GradientBackground gradient={appearance.fillGradient} fallbackColor={appearance.fill}
                 style={[styles.softBackground, blurEnabled && styles.backgroundBlur]} />
               {blurEnabled && !reduceTransparency && Platform.OS === 'ios' && <BlurView intensity={35} tint="systemUltraThinMaterialDark" style={StyleSheet.absoluteFill} />}
+              <View testID="schedule-gap-elapsed" style={[styles.elapsed, { width: `${elapsed * 100}%` }]} />
             </View>
           </GradientBackground>
         </View>
@@ -93,9 +95,10 @@ const styles = StyleSheet.create({
   backgroundClip: { flex: 1, borderRadius: 13, overflow: 'hidden' },
   softBackground: { position: 'absolute', top: -18, right: -18, bottom: -18, left: -18 },
   backgroundBlur: Platform.select({ web: { filter: 'blur(16px)' }, android: { filter: [{ blur: 16 }] }, default: {} }),
+  elapsed: { position: 'absolute', top: 0, bottom: 0, left: 0, backgroundColor: 'rgba(255,255,255,0.1)' },
   row: { minHeight: 36, paddingHorizontal: 12, paddingVertical: 7, borderRadius: 13, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 10, rowGap: 4 },
   label: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1 },
-  title: { fontSize: 12, lineHeight: 18, fontWeight: '600', flexShrink: 1 },
-  duration: { fontSize: 12, lineHeight: 18, minWidth: 48, fontVariant: ['tabular-nums'] },
-  time: { fontSize: 15, lineHeight: 20, marginLeft: 'auto', fontVariant: ['tabular-nums'] },
+  title: { fontSize: 13, lineHeight: 18, fontWeight: '600', flexShrink: 1 },
+  duration: { fontSize: 13, lineHeight: 18, minWidth: 48, fontVariant: ['tabular-nums'] },
+  time: { fontSize: 13, lineHeight: 18, marginLeft: 'auto', fontVariant: ['tabular-nums'] },
 });

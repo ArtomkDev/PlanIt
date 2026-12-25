@@ -78,7 +78,7 @@ export default function LessonEditorPickerScreen({ options, selectedValues = EMP
           const hint = unavailable ? t('schedule.picker_screen.already_added', lang) : item.hint;
           return <View style={[styles.continuous, { backgroundColor: themeColors.backgroundColor2 },
             index === 0 && styles.firstRow, index === filtered.length - 1 && styles.lastRow]}>
-            <SettingsRow label={item.label} value={hint} valuePosition="below" icon={Icon} iconColor={item.iconColor}
+            <SettingsRow label={item.label} value={hint} valuePosition="below" leading={item.leading} icon={Icon} iconColor={item.iconColor}
               accessibilityRole="radio" accessibilityLabel={item.label} accessibilityState={{ checked }} accessibilityHint={hint} disabled={unavailable}
               showCaret={false} themeColors={themeColors} onPress={() => select(item.key)} skipHaptic
               onLongPress={onEdit ? () => onEdit(item.key) : undefined}
@@ -92,16 +92,17 @@ export default function LessonEditorPickerScreen({ options, selectedValues = EMP
             accessibilityState={{ checked, disabled: unavailable }} aria-checked={checked} aria-disabled={unavailable} disabled={unavailable}
             onPress={() => select(item.key)} onLongPress={onEdit ? () => onEdit(item.key) : undefined}
             style={({ pressed }) => [styles.optionMain, { opacity: unavailable ? 0.45 : pressed ? 0.65 : 1 }]}>
-            {Icon && <Icon size={22} color={item.iconColor || themeColors.accentTextColor} />}
+            {item.leading || (Icon && <Icon size={22} color={item.iconColor || themeColors.accentTextColor} />)}
             <View style={styles.optionText}>
               <Text style={[styles.name, { color: themeColors.textColor }]}>{item.label}</Text>
               {(item.hint || unavailable) && <Text style={[styles.hint, { color: themeColors.textColor2 }]}>{unavailable ? t('schedule.picker_screen.already_added', lang) : item.hint}</Text>}
             </View>
-            <View style={[styles.selection, { borderColor: checked ? themeColors.accentColor : themeColors.borderColor, backgroundColor: checked ? themeColors.accentColor : 'transparent' }]}>
+            {/* A single choice closes the list at once, so only its current value needs a mark. */}
+            {(multiSelect || checked) && <View style={[styles.selection, { borderColor: checked ? themeColors.accentColor : themeColors.textColor3, backgroundColor: checked ? themeColors.accentColor : 'transparent' }]}>
               {checked && <Check size={14} color={themeColors.textOnAccent} weight="bold" />}
-            </View>
+            </View>}
           </SelectionButton>
-          {onEdit && <IconButton icon={PencilSimple} iconColor={themeColors.accentTextColor} themeColors={themeColors} onPress={() => onEdit(item.key)} accessibilityLabel={`${t('common.edit', lang)}: ${item.label}`} />}
+          {onEdit && <IconButton icon={PencilSimple} iconColor={themeColors.textColor2} themeColors={themeColors} onPress={() => onEdit(item.key)} accessibilityLabel={`${t('common.edit', lang)}: ${item.label}`} />}
         </View>;
       }}
       ListEmptyComponent={<Text style={[styles.empty, { color: themeColors.textColor2 }]}>{t(search ? 'schedule.lesson_editor.no_matches' : 'schedule.lesson_editor.empty_options', lang)}</Text>}
@@ -124,8 +125,8 @@ const styles = StyleSheet.create({
   search: { minHeight: 48, borderRadius: 14, paddingLeft: 14, flexDirection: 'row', alignItems: 'center', gap: 10 },
   searchInput: { flex: 1, minWidth: 0, fontSize: 16, paddingVertical: 12 },
   grid: { padding: 16, paddingBottom: 32 }, list: { padding: 16, paddingBottom: 32 },
-  option: { flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderRadius: 16, marginBottom: 10, paddingRight: 8 },
-  optionMain: { flex: 1, minWidth: 0, minHeight: 68, padding: 14, flexDirection: 'row', alignItems: 'center', gap: 12 },
+  option: { flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderRadius: 16, marginBottom: 8, paddingRight: 8 },
+  optionMain: { flex: 1, minWidth: 0, minHeight: 60, paddingVertical: 11, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', gap: 12 },
   optionText: { flex: 1, minWidth: 0, gap: 4 }, name: { fontSize: 16, lineHeight: 22, fontWeight: '500' },
   hint: { fontSize: 13, lineHeight: 19 }, selection: { width: 22, height: 22, borderWidth: 1.5, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
   empty: { textAlign: 'center', padding: 24, fontSize: 15, lineHeight: 22 }, listFooter: { marginTop: 8 },

@@ -46,8 +46,9 @@ export default function WebThemeStyles() {
          rows grow in, each fading in once it has room. Closing plays it backwards: the extras fade first, then give
          their room back. Each also takes back the gap beside it (--planit-grid-gap), so nothing jumps at the end.
          The week grid takes no drop while it opens up. */
-      [data-planit-grid-row="resizing"] {
-        transition: ${cssTransition('height', WEEK_RESHAPE_MS, 'inOut')};
+      [data-planit-grid-rows="resizing"], [data-planit-grid-rows="resizing"] > *,
+      [data-planit-grid-rows="resizing"] :is([data-planit-grid-card], [data-planit-grid-mark]) {
+        transition: ${cssTransition(['top', 'height', 'margin-top', 'padding-bottom'], WEEK_RESHAPE_MS, 'inOut')};
       }
       [data-planit-appear="column"] {
         animation: planit-column-in ${WEEK_RESHAPE_MS}ms ${cssEasing('inOut')} both;
@@ -62,6 +63,9 @@ export default function WebThemeStyles() {
         animation: planit-row-out ${WEEK_RESHAPE_MS}ms ${cssEasing('inOut')} both;
       }
     }
+    /* The grips that stretch a class of the week show only on the card under the pointer. */
+    [data-planit-grid-grip] { opacity: 0; }
+    [data-planit-grid-card]:hover [data-planit-grid-grip] { opacity: 0.9; }
     @keyframes planit-column-in {
       from { flex-grow: 0; opacity: 0; margin-left: calc(-1 * var(--planit-grid-gap, 0px)); }
       45% { opacity: 0; }

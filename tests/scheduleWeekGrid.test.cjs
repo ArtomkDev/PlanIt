@@ -183,7 +183,9 @@ test('Saturday always has a column and Sunday appears once it has classes', () =
   assert.deepEqual(getWeekGridDayIndexes(makeSchedule({ 6: week([slot('math', 1)]) })), [0, 1, 2, 3, 4, 5, 6]);
 });
 
-test('custom times get their own row in time order, even when they match a numbered slot', () => {
+const ownSubjects = (grid) => grid.rows.map(row => [row.key, ...row.own.map(lessons => lessons.map(lesson => lesson.subjectId).join('+') || '-')]);
+
+test('custom times add no rows: a class is drawn from the row it starts in, even when it matches a numbered slot', () => {
   const schedule = makeSchedule({
     0: week([slot('math', 1), custom('lab', '12:00', '13:30')], []),
     1: week([custom('english', '10:05', '11:25'), slot('code', 2)], []),
@@ -192,10 +194,27 @@ test('custom times get their own row in time order, even when they match a numbe
   assert.deepEqual(cellSubjects(grid), [
     [1, 'math', '-', '-', '-', '-', '-'],
     [2, '-', 'code', '-', '-', '-', '-'],
-    ['10:05-11:25', '-', 'english', '-', '-', '-', '-'],
-    ['12:00-13:30', 'lab', '-', '-', '-', '-', '-'],
   ]);
-  assert.equal(grid.rows[3].key, 'time:12:00/13:30');
+  assert.deepEqual(ownSubjects(grid), [
+    ['slot:1', '-', '-', '-', '-', '-', '-'],
+    ['slot:2', 'lab', 'english', '-', '-', '-', '-'],
+  ], 'one that starts after the last slot in use belongs to that last row');
+});
+
+test('a class before all the slots belongs to the first row, and a week without slots gets one row over its hours', () => {
+  const early = buildWeekGrid(makeSchedule({ 0: week([custom('run', '07:00', '08:00'), slot('math', 1)]) }), new Date(2026, 10, 2));
+  assert.deepEqual(ownSubjects(early)[0].slice(0, 2), ['slot:1', 'run']);
+  const timed = buildWeekGrid(makeSchedule({ 0: week([custom('run', '07:00', '08:00')]), 2: week([custom('art', '16:00', '17:30')]) }), new Date(2026, 10, 2));
+  assert.deepEqual(timed.rows.map(row => [row.key, row.number, row.start, row.end]), [['time', null, '07:00', '17:30']]);
+  assert.deepEqual(ownSubjects(timed)[0].slice(0, 4), ['time', 'run', '-', 'art']);
+});
+
+test('every week of the cycle knows the hours the other ones use, so its slots do not move between weeks', () => {
+  const schedule = makeSchedule({ 0: week([custom('lab', '16:00', '17:30'), slot('math', 1)]) });
+  const [first, second] = [new Date(2026, 10, 2), new Date(2026, 10, 9)].map(date => buildWeekGrid(schedule, date));
+  assert.equal(second.hasLessons, false);
+  assert.deepEqual(second.ownTimes, [{ timeInfo: { start: '16:00', end: '17:30' } }]);
+  assert.deepEqual(first.ownTimes, second.ownTimes);
 });
 
 test('a week without classes reports it so the screen can show one message', () => {
@@ -241,7 +260,7 @@ test('moving onto an overlapping class or from a stale source keeps the schedule
   assert.equal(moveScheduleLesson(edited, source, new Date(2026, 10, 3), { slotNumber: 2 }, 'new-series'), edited);
 });
 
-test('a row stands for its slot or its own time, and an empty cell under another class of that day is blocked', () => {
+test('a row stands for its slot, and an empty cell under another class of that day is blocked', () => {
   const schedule = makeSchedule({
     0: week([slot('math', 1), custom('lab', '10:30', '11:00')]),
     1: week([custom('english', '10:05', '11:25')]),
@@ -250,9 +269,8 @@ test('a row stands for its slot or its own time, and an empty cell under another
   const grid = buildWeekGrid(schedule, new Date(2026, 10, 2));
   const rows = Object.fromEntries(grid.rows.map(row => [row.key, row]));
   assert.deepEqual(getWeekGridRowTime(rows['slot:2']), { slotNumber: 2 });
-  assert.deepEqual(getWeekGridRowTime(rows['time:10:30/11:00']), { startTime: '10:30', endTime: '11:00' });
+  assert.deepEqual(getWeekGridRowTime({ number: null, start: '10:30', end: '11:00' }), { startTime: '10:30', endTime: '11:00' });
   assert.deepEqual(rows['slot:2'].blocked.slice(0, 3), [true, true, false], 'slot 2 overlaps the Monday lab and the Tuesday English class');
-  assert.deepEqual(rows['time:10:05/11:25'].blocked.slice(0, 3), [true, false, true], 'a filled cell is not blocked');
   assert.deepEqual(rows['slot:1'].blocked.slice(0, 2), [false, false]);
 });
 
@@ -372,9 +390,10 @@ test('opening the week up adds the days without classes in their place, with emp
   assert.deepEqual(all.days.map(day => day.dayIndex), [0, 1, 2, 3, 4, 5, 6]);
   assert.deepEqual(all.days.map(day => !!day.added), [false, false, false, false, false, true, false]);
   assert.equal(all.days[5].date.getDate(), 7, 'Saturday of that week');
-  const art = all.rows.find(row => row.start === '10:00');
-  assert.deepEqual(art.cells.map(cell => cell.length), [0, 0, 0, 0, 0, 0, 1], 'Sunday keeps its class after the new Saturday');
-  assert.equal(art.blocked[5], false);
+  const [first] = all.rows;
+  assert.deepEqual(first.cells.map(cell => cell.length), [1, 0, 0, 0, 0, 0, 0]);
+  assert.deepEqual(first.own.map(lessons => lessons.length), [0, 0, 0, 0, 0, 0, 1], 'Sunday keeps its class after the new Saturday');
+  assert.equal(first.blocked[5], false);
   assert.equal(all.spareRows.every(row => row.cells.length === 7), true);
   assert.equal(showAllWeekGridDays(all), all, 'a full week stays as it is');
 });

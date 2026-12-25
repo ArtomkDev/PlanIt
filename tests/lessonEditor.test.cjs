@@ -115,8 +115,9 @@ async function mountWideEditor(t, { sourceSchedule, initialLesson, realDays = fa
     '../../../context/DayScheduleProvider': {
       useDaySchedule: () => ({ getDayIndex: day => (realDays ? (day.getDay() + 6) % 7 : 0), calculateCurrentWeek: () => 1, currentDate: date }),
     },
-    '../../../context/AppDialogContext': { useAppDialog: () => ({ alert: () => assert.fail('Unexpected validation error'), choose: async options => { closeChoices.push(options); return answers.shift() ?? null; } }) },
+    '../../../context/AppDialogContext': { useAppDialog: () => ({ alert: () => assert.fail('Unexpected validation error'), choose: async options => { closeChoices.push(options); return answers.shift() ?? null; }, confirm: async options => { closeChoices.push(options); return answers.shift() ?? false; } }) },
     '../../../hooks/useWindowClass': () => ({ windowClass: 'large', isShort: false, supportsWideLayout: true }),
+    '../../../components/SubjectMark': 'SubjectMark',
     '../../../hooks/useReducedMotionPreference': () => true,
     '../../../services/attachmentService': {
       normalizeAttachmentLibrary: value => value || [],
@@ -275,6 +276,92 @@ test('a slot is picked like a radio choice until several slots are asked for, an
   assert.deepEqual(ui.main().props.selectedSlotNumbers, [3, 1]);
   await act(async () => ui.main().props.onMultipleSlotsChange(false));
   assert.deepEqual(ui.main().props.selectedSlotNumbers, [3]);
+});
+
+test('slots in a row can hold one long class, saved once from the first start to the last end', async t => {
+  const source = multiSlotSchedule();
+  source.schedule[0].week1 = [{ subjectId: 'physics', timeMode: 'custom', startTime: '10:30', endTime: '11:00' }];
+  const ui = await mountWideEditor(t, { sourceSchedule: source, initialLesson: { subjectId: 'math', index: null }, answers: [false, true] });
+  await act(async () => ui.main().props.onMultipleSlotsChange(true));
+  await act(async () => ui.main().props.onSlotChange(4));
+  assert.equal(ui.main().props.slotRun, null, 'slots with a gap stay separate classes');
+  await act(async () => ui.main().props.onSlotChange(4));
+  await act(async () => ui.main().props.onSlotChange(2));
+  assert.deepEqual(ui.main().props.slotRun, { start: '08:30', end: '10:10' });
+  await act(async () => ui.main().props.onSlotChange(3));
+  await act(async () => ui.main().props.onConflictResolution('overlap'));
+  assert.deepEqual(ui.main().props.slotRun, { start: '08:30', end: '11:05' });
+  await act(async () => ui.main().props.onOneClassChange(true));
+  await act(async () => ui.bar().changes.save());
+  assert.equal(ui.closeChoices[0].message, `Physics\n\n${tr('schedule.lesson_editor.custom_time_conflict')}`);
+  assert.equal(ui.state().saved, undefined, 'nothing is saved until the shared time is accepted');
+  await act(async () => ui.bar().changes.save());
+  const timing = lesson => [lesson.subjectId, lesson.timeMode, lesson.startTime, lesson.endTime, lesson.slotNumber];
+  assert.deepEqual(ui.state().saved.schedule[0].week1.map(timing), [
+    ['math', 'custom', '08:30', '11:05', undefined], ['physics', 'custom', '10:30', '11:00', undefined],
+  ]);
+  assert.deepEqual(ui.state().saved.schedule[0].week2.map(timing), [['math', 'custom', '08:30', '11:05', undefined]]);
+});
+
+test('a class put in a taken slot stands beside the one there, and editing either of them later asks nothing', async t => {
+  const source = multiSlotSchedule();
+  source.repeat = 1;
+  source.schedule[0] = { week1: [{ subjectId: 'math', timeMode: 'slot', slotNumber: 1 }] };
+  const added = await mountWideEditor(t, { sourceSchedule: source, initialLesson: { subjectId: 'physics', index: null, slotNumber: 1, beside: true } });
+  assert.deepEqual(added.main().props.selectedSlotNumbers, [1], 'the taken slot is kept');
+  await act(async () => added.main().props.onScopedFieldChange('room', 'location', '101'));
+  await act(async () => added.bar().changes.save());
+  assert.equal(added.closeChoices.length, 0, 'the time was agreed when the class was asked for');
+  const shared = added.state().saved;
+  assert.deepEqual(shared.schedule[0].week1.map(item => [item.subjectId, item.slotNumber]).sort(), [['math', 1], ['physics', 1]]);
+
+  const index = shared.schedule[0].week1.findIndex(item => item.subjectId === 'math');
+  const edited = await mountWideEditor(t, { sourceSchedule: shared, initialLesson: { subjectId: 'math', index } });
+  await act(async () => edited.main().props.onScopedFieldChange('room', 'location', '305'));
+  await act(async () => edited.bar().changes.save());
+  assert.equal(edited.closeChoices.length, 0);
+  assert.deepEqual(edited.state().saved.schedule[0].week1.map(item => [item.subjectId, item.slotNumber]).sort(), [['math', 1], ['physics', 1]], 'both classes are still there');
+});
+
+test('the answer about an occupied slot holds when saving, and only a class with a place of its own may trade it', async t => {
+  const source = multiSlotSchedule();
+  source.repeat = 1;
+  source.schedule[0] = { week1: [{ subjectId: 'math', timeMode: 'slot', slotNumber: 1 }, { subjectId: 'physics', timeMode: 'slot', slotNumber: 3 }] };
+  const added = await mountWideEditor(t, { sourceSchedule: source, initialLesson: { subjectId: 'physics', index: null } });
+  assert.deepEqual(added.main().props.selectedSlotNumbers, [2]);
+  await act(async () => added.main().props.onSlotChange(1));
+  assert.equal(added.main().props.slotConflict.canSwap, false, 'a new class has nothing to trade');
+  await act(async () => added.main().props.onConflictResolution('overlap'));
+  await act(async () => added.bar().changes.save());
+  assert.equal(added.main().props.slotConflict, null, 'the slot is not asked about again');
+  assert.deepEqual(added.state().saved.schedule[0].week1.map(item => item.slotNumber), [1, 1, 3]);
+
+  const edited = await mountWideEditor(t, { sourceSchedule: source, initialLesson: { subjectId: 'physics', index: 1 } });
+  await act(async () => edited.main().props.onSlotChange(1));
+  assert.equal(edited.main().props.slotConflict.canSwap, true);
+  await act(async () => edited.main().props.onConflictResolution('swap'));
+  await act(async () => edited.bar().changes.save());
+  assert.deepEqual(edited.state().saved.schedule[0].week1.map(item => [item.subjectId, item.slotNumber]), [['physics', 1], ['math', 3]]);
+});
+
+test('several slots in a row offer one class for the whole time and show its length', async t => {
+  const changes = [];
+  const props = extra => mainProps({
+    selectedSlotNumbers: [1, 2], multipleSlots: true, onMultipleSlotsChange() {}, slotRun: { start: '08:30', end: '11:20' },
+    timeSlots: [1, 2].map(number => ({ number, start: '08:30', end: '09:50' })), onOneClassChange: value => changes.push(value), ...extra,
+  });
+  const row = async extra => {
+    const root = await render(t, 'screens/MainScreen.jsx', props(extra));
+    await press(button(root, tr('schedule.lesson_editor.choose_time')));
+    return root.findAll(node => node.props.label === tr('schedule.lesson_editor.one_class') && node.props.onPress)[0];
+  };
+  const off = await row();
+  assert.equal(off.props['aria-checked'], false);
+  assert.equal(off.props.desc, undefined);
+  await act(async () => off.props.onPress());
+  assert.deepEqual(changes, [true]);
+  assert.ok((await row({ oneClass: true })).props.desc.startsWith('08:30 – 11:20 · '));
+  assert.equal(await row({ slotRun: null }), undefined, 'slots with a gap offer nothing');
 });
 
 test('a new class can be placed on another day of the week, which brings that day’s first free slot', async t => {
@@ -442,7 +529,7 @@ test('occupied time slots remain pressable and the conflict is decided in the sh
   t.after(() => { dialogStub.choose = async () => null; });
   const conflict = { slotNumber: 2, canSwap: false, conflicts: [{ lesson: { subjectId: 'math' } }] };
   const root = await render(t, 'screens/MainScreen.jsx', mainProps({
-    instanceData: { timeMode: 'slot', slotNumber: 1 },
+    instanceData: { timeMode: 'slot', slotNumber: 1 }, isEditing: true,
     timeSlots: [{ number: 2, start: '10:00', end: '11:20', occupied: true }],
     onSlotChange: number => selected.push(number),
     slotConflict: conflict,
@@ -458,7 +545,10 @@ test('occupied time slots remain pressable and the conflict is decided in the sh
   assert.equal(asked.length, 1);
   assert.equal(asked[0].title, i18n.t('schedule.lesson_editor.slot_occupied_title', 'uk', { number: 2 }));
   assert.equal(asked[0].message, ['math', tr('schedule.lesson_editor.slot_occupied_hint'), tr('schedule.lesson_editor.slot_swap_unavailable')].join('\n\n'));
-  assert.deepEqual(asked[0].options, [{ label: tr('schedule.lesson_editor.slot_replace'), value: 'replace', destructive: true }]);
+  assert.deepEqual(asked[0].options, [
+    { label: tr('schedule.lesson_editor.place_beside'), value: 'overlap', primary: true },
+    { label: tr('schedule.lesson_editor.slot_replace'), value: 'replace', destructive: true },
+  ]);
   assert.equal(asked[0].cancelLabel, tr('schedule.lesson_editor.slot_cancel'));
   assert.deepEqual(actions, ['replace']);
 
@@ -466,7 +556,7 @@ test('occupied time slots remain pressable and the conflict is decided in the sh
     slotConflict: { ...conflict, canSwap: true }, onConflictResolution: action => actions.push(action),
   }));
   assert.ok(swappable);
-  assert.deepEqual(asked[1].options.map(option => option.value), ['replace', 'swap']);
+  assert.deepEqual(asked[1].options.map(option => option.value), ['overlap', 'swap', 'replace']);
   assert.equal(asked[1].message.includes(tr('schedule.lesson_editor.slot_swap_unavailable')), false);
   assert.deepEqual(actions, ['replace', 'cancel'], 'dismissing the dialog keeps the current timing');
 });
@@ -565,6 +655,9 @@ function editorHandler(name, context) {
   return require('node:vm').runInNewContext('(' + expression + ')', context);
 }
 
+// A save of one class in its slots, with nothing agreed about the classes already there.
+const plainSave = { oneClass: false, slotRun: null, isAgreedTime: () => false, getLessonSeriesId: item => item?.recurrence?.id };
+
 test('new lesson starts at subject selection and Back closes without showing an empty editor', () => {
   const initial = editorHandler('getInitialEditorRoute', { generateLocalId: () => 'new' });
   assert.equal(initial(null, { subjects: [{ id: 'math' }] }, null).currentScreen, 'picker');
@@ -611,7 +704,7 @@ test('new lessons choose period one or the first available period, and editing p
     ...timing, getDayIndex: () => 0, calculateCurrentWeek: () => 1,
     currentDate: new Date(), placementDate: new Date(), getCleanInstanceData: x => x,
     dataSource: { start_time: '08:30', duration: 80, breaks: [10], schedule: [{ week1: [] }] },
-    lesson: null,
+    lesson: null, besideRef: { current: false },
   };
   context.timingSchedule = context.dataSource;
   assert.equal(editorHandler('initialTimingData', context)().slotNumber, 1);
@@ -628,12 +721,17 @@ test('a new class added from a week grid cell takes that cell, or the first free
     ...timing, getDayIndex: () => 0, calculateCurrentWeek: () => 1,
     currentDate: new Date(), placementDate: new Date(), getCleanInstanceData: x => x,
     dataSource: { start_time: '08:30', duration: 80, breaks: [10], schedule: [{ week1: [{ subjectId: 'math', timeMode: 'slot', slotNumber: 1 }] }] },
-    lesson: { index: null, subjectId: null, slotNumber: 4 },
+    lesson: { index: null, subjectId: null, slotNumber: 4 }, besideRef: { current: false },
   };
   context.timingSchedule = context.dataSource;
   assert.equal(editorHandler('initialTimingData', context)().slotNumber, 4);
   context.lesson = { index: null, subjectId: null, slotNumber: 1 };
   assert.equal(editorHandler('initialTimingData', context)().slotNumber, 2);
+  context.besideRef.current = true;
+  assert.equal(editorHandler('initialTimingData', context)().slotNumber, 1, 'a class asked for beside another one keeps the taken slot');
+  context.lesson = { index: null, subjectId: null, slotNumber: null, customTime: { start: '09:00', end: '13:00' } };
+  assert.deepEqual({ ...editorHandler('initialTimingData', context)() }, { timeMode: 'custom', startTime: '09:00', endTime: '13:00' },
+    'a time of its own is kept although a class is already there');
 });
 
 test('occupied selection waits for a decision; cancellation retains timing and saving rechecks conflicts', async () => {
@@ -659,7 +757,7 @@ test('occupied selection waits for a decision; cancellation retains timing and s
   assert.equal(state.resolution[2].action, 'swap');
   let screen;
   await editorHandler('handleSave', {
-    ...context, slotConflict: null, timingDraft: null, instanceData: state.instanceData,
+    ...plainSave, ...context, slotConflict: null, timingDraft: null, instanceData: state.instanceData,
     timeSlots: [{ number: 2 }], storedDefaultTime: { start: '09:00', end: '10:00' }, parseTimeToMinutes: value => Number(value.slice(0, 2)) * 60,
     isEditing: false, editScope: undefined, placementOptions: {}, timingSchedule: {}, applyLessonEdit: () => ({ conflicts: [] }),
     selectedSlotNumbers: [2], conflictResolutions: { 2: { signature: 'stale' } }, setCurrentScreen: value => screen = value,
@@ -669,19 +767,37 @@ test('occupied selection waits for a decision; cancellation retains timing and s
 });
 
 
-test('saving a custom time checks the selected weeks for overlaps before changing schedule data', async () => {
-  const alerts = [];
-  let previewOptions;
-  await editorHandler('handleSave', {
-    slotConflict: null, timingDraft: null, instanceData: { timeMode: 'custom', startTime: '09:00', endTime: '10:00' }, isEditing: false, editScope: undefined,
+test('saving a custom time over another class asks first and keeps the schedule when the answer is no', async () => {
+  const asked = [];
+  const previews = [];
+  const context = {
+    ...plainSave, slotConflict: null, timingDraft: null, instanceData: { timeMode: 'custom', startTime: '09:00', endTime: '10:00' }, isEditing: false, editScope: undefined,
     parseTimeToMinutes: value => Number(value.slice(0, 2)) * 60 + Number(value.slice(3)),
-    applyLessonEdit: (_schedule, options) => { previewOptions = options; return { conflicts: [{ week: 2 }] }; },
+    applyLessonEdit: (_schedule, options) => { previews.push(options); return { conflicts: [{ week: 2, lesson: { subjectId: 'math' } }] }; },
+    getLabel: (_type, id) => id, conflictResolutions: {}, normalizeAttachmentDraftList: () => assert.fail('Nothing may be saved'),
     timingSchedule: {}, placementOptions: { selection: { mode: 'selected', weeks: [2] } },
-    dialog: { alert: async (options) => alerts.push(options) }, t: key => key, lang: 'uk',
-  })();
-  assert.equal(previewOptions.preview, true);
-  assert.equal(previewOptions.selection.weeks[0], 2);
-  assert.equal(alerts[0].message, 'schedule.lesson_editor.custom_time_conflict');
+    dialog: { confirm: async (options) => { asked.push(options); return false; } }, t: key => key, lang: 'uk',
+  };
+  await editorHandler('handleSave', context)();
+  assert.equal(previews.length, 1);
+  assert.equal(previews[0].preview, true);
+  assert.equal(previews[0].selection.weeks[0], 2);
+  assert.equal(asked[0].message, 'math\n\nschedule.lesson_editor.custom_time_conflict');
+  assert.equal(asked[0].confirmLabel, 'schedule.lesson_editor.place_beside');
+});
+
+test('a class keeps a time it already shares without a question, until its time changes', () => {
+  const agreed = (extra, timing) => editorHandler('isAgreedTime', {
+    isEditing: true, timingDraft: null, besideRef: { current: false }, swapTiming: { timeMode: 'slot', slotNumber: 2 }, ...extra,
+  })(timing);
+  assert.equal(agreed({}, { timeMode: 'slot', slotNumber: 2 }), true, 'only its room or teacher changed');
+  assert.equal(agreed({}, { timeMode: 'slot', slotNumber: 3 }), false);
+  assert.equal(agreed({ timingDraft: {} }, { timeMode: 'slot', slotNumber: 2 }), false, 'the slot itself got another time');
+  const own = { swapTiming: { timeMode: 'custom', startTime: '09:00', endTime: '13:00' } };
+  assert.equal(agreed(own, { timeMode: 'custom', startTime: '09:00', endTime: '13:00' }), true);
+  assert.equal(agreed(own, { timeMode: 'custom', startTime: '09:00', endTime: '14:00' }), false);
+  assert.equal(agreed({ isEditing: false }, { timeMode: 'slot', slotNumber: 2 }), false, 'a new class was not asked for beside another one');
+  assert.equal(agreed({ isEditing: false, besideRef: { current: true } }, { timeMode: 'slot', slotNumber: 2 }), true);
 });
 
 test('a new class asked for in a spare slot below the last one gets that slot in a timing draft', () => {
@@ -691,7 +807,7 @@ test('a new class asked for in a spare slot below the last one gets that slot in
   assert.deepEqual([[...draft.slotDurations], [...draft.breaks]], [[45, 45, 45, 45], [10, 10, 10]]);
   const timingSchedule = { ...schedule, ...draft };
   const initial = editorHandler('initialTimingData', { ...timing, dataSource: schedule, timingSchedule, getDayIndex: () => 0,
-    calculateCurrentWeek: () => 1, currentDate: new Date(), placementDate: new Date(), getCleanInstanceData: x => x, lesson: { index: null, slotNumber: 4 } });
+    calculateCurrentWeek: () => 1, currentDate: new Date(), placementDate: new Date(), getCleanInstanceData: x => x, lesson: { index: null, slotNumber: 4 }, besideRef: { current: false } });
   assert.deepEqual([initial().timeMode, initial().slotNumber], ['slot', 4]);
   assert.equal(editorHandler('initialTimingDraft', { ...timing, schedule, isEditing: false, lesson: { index: null, slotNumber: 2 } })(), null,
     'a slot the schedule has needs no draft');
@@ -754,7 +870,7 @@ test('adding a slot stays local until saving, then persists timing and the fifth
   assert.equal(instanceData.slotNumber, 5);
   const timingSchedule = { ...original, ...timingDraft };
   const placementOptions = { dayIndex: 0, weekNumber: 1, lessonIndex: null, selection: { mode: 'all' } };
-  await editorHandler('handleSave', { ...timing, slotConflict: null, instanceData, timingDraft, timingSchedule, schedule: original, placementOptions,
+  await editorHandler('handleSave', { ...timing, ...plainSave, slotConflict: null, instanceData, timingDraft, timingSchedule, schedule: original, placementOptions,
     timeSlots: timing.buildScheduleSlots(timingDraft.start_time, timingDraft.duration, timingDraft.breaks, timingDraft.slotDurations),
     storedDefaultTime: nextSlot, getSlotConflict: () => applyLessonRecurrence(timingSchedule, { ...placementOptions, lesson: instanceData, preview: true }),
     selectedSlotNumbers: [5], conflictResolutions: {}, effectiveAttachmentRefs: [], normalizeAttachmentDraftList: x => x, resolveAttachmentList: x => x,
@@ -777,7 +893,7 @@ test('adding a slot stays local until saving, then persists timing and the fifth
 test('saving without choosing or creating a slot leaves the timetable unchanged', async () => {
   const alerts = [];
   let screen;
-  await editorHandler('handleSave', { slotConflict: null, timingDraft: null, instanceData: { timeMode: 'slot' }, selectedSlotNumbers: [], timeSlots: [{ number: 1 }],
+  await editorHandler('handleSave', { ...plainSave, slotConflict: null, timingDraft: null, instanceData: { timeMode: 'slot' }, selectedSlotNumbers: [], timeSlots: [{ number: 1 }],
     dialog: { alert: options => alerts.push(options) }, t: key => key, lang: 'uk', setCurrentScreen: value => screen = value })();
   assert.equal(alerts[0].message, 'schedule.lesson_editor.slot_choose_or_add');
   assert.equal(screen, 'main');
@@ -826,7 +942,7 @@ test('saving a timing shift checks custom overlaps on other days and weeks befor
   const timingSchedule = { ...schedule, ...timingDraft };
   const slots = timing.buildScheduleSlots(timingDraft.start_time, timingDraft.duration, timingDraft.breaks, timingDraft.slotDurations);
   const alerts = [];
-  await editorHandler('handleSave', { ...timing, clock: require('../src/utils/timeFormat.js').getTimeFormat(false),
+  await editorHandler('handleSave', { ...timing, ...plainSave, clock: require('../src/utils/timeFormat.js').getTimeFormat(false),
     slotConflict: null, timingDraft, timingSchedule, schedule,
     instanceData: { timeMode: 'slot', slotNumber: 2 }, timeSlots: slots, storedDefaultTime: slots[1],
     getSlotConflict: () => ({ conflicts: [] }), selectedSubjectId: 'math', selectedSlotNumbers: [2], conflictResolutions: {}, isEditing: false, editScope: undefined,

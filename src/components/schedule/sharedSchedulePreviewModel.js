@@ -3,7 +3,7 @@ import {
   getLessonSubjectId, getScheduleDayIndex, getScheduleDayLessons,
   normalizeScheduleDate, normalizeScheduleRepeat,
 } from '../../utils/scheduleTime';
-import { buildScheduleExport, getScheduleExportRows } from '../../utils/scheduleExport';
+import { buildScheduleExport } from '../../utils/scheduleExport';
 
 const dayLessonTimes = (schedule, date) => {
   const lessons = getScheduleDayLessons(schedule, date);
@@ -96,13 +96,24 @@ export const getSharedSchedulePreviewRefreshAt =(schedule, now = new Date()) => 
   return Math.min(tomorrow.getTime(), ...ends);
 };
 
+// One row for each time a class has, so classes that overlap follow one another.
+const getTimeRows = (week) => {
+  const times = new Map();
+  week.days.forEach(day => day.lessons.forEach(({ time, start, end }) => times.set(time, { time, start, end })));
+  return [...times.values()].sort((a, b) => a.start.localeCompare(b.start) || a.end.localeCompare(b.end))
+    .map(row => ({ ...row, cells: week.days.map(day => day.lessons.filter(lesson => lesson.time === row.time)) }));
+};
+
 export const getSharedSchedulePreviewRows = (schedule, week) => {
   const slots = buildScheduleSlots(schedule?.start_time || '08:30', schedule?.duration || 45,
     schedule?.breaks || [], schedule?.slotDurations);
-  const occupied = getScheduleExportRows(week);
+  const occupied = getTimeRows(week);
   if (!occupied.length) return [];
   const latestStart = occupied[occupied.length - 1].start;
-  const rows = new Map(slots.filter(slot => slot.start <= latestStart).map(slot => [
+  // A slot that a longer class already covers is not free, so it gets no empty row.
+  const isCovered = slot => occupied.some(row => row.start < slot.end && slot.start < row.end);
+  const isUsed = slot => occupied.some(row => row.start === slot.start && row.end === slot.end);
+  const rows = new Map(slots.filter(slot => slot.start <= latestStart && (isUsed(slot) || !isCovered(slot))).map(slot => [
     slot.start + '/' + slot.end, { key: 'slot:' + slot.number, ...slot, cells: week.days.map(() => []) },
   ]));
   occupied.forEach(row => {

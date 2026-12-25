@@ -30,6 +30,7 @@ import AppButton from "../../../components/ui/AppButton";
 import AttachmentManager from "../../../components/attachments/AttachmentManager";
 import BottomSheet, { SheetFlatList, SheetScrollView } from "../../../components/ui/BottomSheet";
 import { ClassPictureBackground } from "../../../components/ClassPicture";
+import SubjectMark from "../../../components/SubjectMark";
 import { getClassArtwork } from "../../../config/classPictures";
 import { SHEET_HEADER } from "../../../config/uiTokens";
 import GradientBackground from "../../../components/ui/GradientBackground";
@@ -286,7 +287,6 @@ function LessonCatalogueScreen({
       && String(selectedLessonRef?.subjectId || "") === String(lessonGroup.subjectId || "");
     const subtitle = getGroupSubtitle(lessonGroup);
     const lessonPalette = getSubjectPalette(lessonGroup.subject, record.schedule, themeColors);
-    const LessonIcon = getIconComponent(lessonGroup.subject?.icon) || BookOpen;
 
     return (
       <TouchableOpacity
@@ -307,9 +307,7 @@ function LessonCatalogueScreen({
           },
         ]}
       >
-        <View style={[styles.lessonGroupIcon, { backgroundColor: lessonPalette.iconBackground }]}>
-          <LessonIcon size={18} color={lessonPalette.accentColor} weight="bold" />
-        </View>
+        <SubjectMark subject={lessonGroup.subject} schedule={record.schedule} size={42} />
         <View style={styles.lessonGroupBody}>
           <Text style={[styles.lessonGroupTitle, { color: themeColors.textColor }]} numberOfLines={1}>
             {getGroupTitle(lessonGroup, lang)}
@@ -365,7 +363,7 @@ function LessonCatalogueScreen({
           accessibilityLabel={t("tasks.editor.lesson_search_placeholder", lang)}
           onChangeText={setQuery}
           placeholder={t("tasks.editor.lesson_search_placeholder", lang)}
-          placeholderTextColor={themeColors.textColor2 + "80"}
+          placeholderTextColor={themeColors.textColor3}
           style={[styles.lessonSearchInput, { color: themeColors.textColor }]}
           returnKeyType="search"
         />
@@ -2071,7 +2069,6 @@ const styles = StyleSheet.create({
   },
   lessonSearchInput: {
     fontSize: 16,
-    fontWeight: "600",
     paddingVertical: 0,
   },
   lessonActionsStack: {
@@ -2144,14 +2141,7 @@ const styles = StyleSheet.create({
     marginBottom: 8,
     flexDirection: "row",
     alignItems: "center",
-  },
-  lessonGroupIcon: {
-    width: 42,
-    height: 42,
-    borderRadius: 12,
-    alignItems: "center",
-    justifyContent: "center",
-    marginRight: 10,
+    gap: 10,
   },
   lessonGroupBody: {
     flex: 1,

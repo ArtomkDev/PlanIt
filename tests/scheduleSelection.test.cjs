@@ -26,7 +26,7 @@ const ownership = load('src/utils/scheduleOwnership.js');
 let nextId = 0;
 const ids = { generateId: () => `copy-${++nextId}` };
 const copyUtils = load('src/utils/scheduleCopy.js', { './idGenerator': ids });
-const colors = { backgroundColor: '#fff', backgroundColor2: '#eee', textColor: '#111', textColor2: '#666', accentColor: '#2458ad', borderColor: '#ddd' };
+const colors = { backgroundColor: '#fff', backgroundColor2: '#eee', textColor: '#111', textColor2: '#666', accentColor: '#2458ad', accentSoft: '#dbe6f7', accentTextColor: '#1d4a94', borderColor: '#ddd' };
 function nativeMock() {
   const calls = { animations: [], stops: 0, alerts: [] };
   class Value { constructor(value) { this.value = value; } setValue(v) { this.value = v; } stopAnimation() {} interpolate() { return this; } }
@@ -164,7 +164,7 @@ test('iOS tabs use one sliding Liquid Glass pill and fall back when the app disa
 
   await ui.updatePreferences({ liquidGlass: false });
   assert.equal(ui.tree.root.findAllByType('AppGlass').length, 0);
-  assert.equal(Object.assign({}, ...ui.indicator()[0].props.style).backgroundColor, colors.accentColor);
+  assert.equal(Object.assign({}, ...ui.indicator()[0].props.style).backgroundColor, colors.accentSoft);
   await ui.updatePreferences({ liquidGlass: true });
   assert.equal(ui.tree.root.findAllByType('AppGlass').length, 1);
   await ui.updatePreferences({ blur: false });

@@ -99,6 +99,8 @@ export function getOrCreateAccountAccess(db, uid, generate = generatePublicId) {
     }
     if (future(existing?.webCheckoutUntil, now) && !future(rights?.subscriptionUntil, now)) {
       access.webCheckoutUntil = existing.webCheckoutUntil;
+    } else if (future(existing?.checkoutOutcome?.until, now) && !future(rights?.subscriptionUntil, now)) {
+      access.checkoutOutcome = existing.checkoutOutcome.reason;
     }
     const sandbox = premiumSandboxEnabled();
     if (sandbox) {

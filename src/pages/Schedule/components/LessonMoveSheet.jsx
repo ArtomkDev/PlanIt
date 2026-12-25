@@ -56,7 +56,8 @@ export default function LessonMoveSheet({ draft, schedule, themeColors, lang, on
   const targetTime = target.slotNumber != null ? slots.find(slot => slot.number === target.slotNumber)
     : { start: target.startTime, end: target.endTime };
   const dateLabel = `${date.toLocaleDateString(t('locale', lang), { weekday: 'long' })} · ${t('common.week', lang, { week: calculateScheduleWeek(schedule, date) })}`;
-  const canSwap = Boolean(onSwap && plan.swapPartner);
+  // A class already dropped beside another one is not asked again whether they should trade places.
+  const canSwap = Boolean(onSwap && plan.swapPartner && !draft.beside);
   const submit = () => {
     if (submissionStarted.current || (plan.status !== 'available' && !plan.canOverlap)) return;
     submissionStarted.current = true;
@@ -175,7 +176,7 @@ export default function LessonMoveSheet({ draft, schedule, themeColors, lang, on
           <View style={[styles.footerActions, split && styles.wideActions]}>
             <AppButton
               variant="secondary"
-              label={t('schedule.scope.move_anyway', lang)}
+              label={t('schedule.lesson_editor.place_beside', lang)}
               themeColors={themeColors}
               style={styles.footerActionButton}
               disabled={submitting}
@@ -190,7 +191,7 @@ export default function LessonMoveSheet({ draft, schedule, themeColors, lang, on
             />
           </View>
         ) : (
-          <AppButton fullWidth={!split} label={t(plan.canOverlap ? 'schedule.scope.move_anyway' : 'schedule.lesson_viewer.move', lang)} themeColors={themeColors}
+          <AppButton fullWidth={!split} label={t(plan.canOverlap ? 'schedule.lesson_editor.place_beside' : 'schedule.lesson_viewer.move', lang)} themeColors={themeColors}
             style={split ? styles.wideAction : undefined} disabled={(plan.status !== 'available' && !plan.canOverlap) || submitting} onPress={submit} />
         )}
       </View>

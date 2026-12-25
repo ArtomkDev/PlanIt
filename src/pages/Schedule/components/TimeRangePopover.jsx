@@ -29,7 +29,8 @@ const formatTimeDraft = (value) => {
 };
 
 // Asks for a start and an end beside the web week cell that has no time of its own.
-// `request` is { anchor, title, subtitle, confirmLabel, start, end, validate(start, end) → message | null }.
+// `request` is { anchor, title, subtitle, confirmLabel, start, end, getNote(start, end) → message | null }; a note does not
+// keep the range from being chosen.
 export default function TimeRangePopover({ request, themeColors, lang, onConfirm, onClose }) {
   const clock = useTimeFormat();
   const { windowClass } = useWindowClass();
@@ -72,9 +73,10 @@ export default function TimeRangePopover({ request, themeColors, lang, onConfirm
   };
   const invalidStart = !start;
   const invalidEnd = endDraft !== null && !end;
-  const rangeError = !invalidStart && !invalidEnd && (!end || end <= start
-    ? t("settings.schedule_editor.timing.end_before_start", lang) : shown?.validate?.(start, end));
+  const rangeError = !invalidStart && !invalidEnd && (!end || end <= start)
+    && t("settings.schedule_editor.timing.end_before_start", lang);
   const error = invalidStart || invalidEnd ? t("time_picker.invalid_time", lang) : rangeError;
+  const note = error ? null : shown?.getNote?.(start, end);
   const confirm = () => {
     if (request && !error) onConfirm({ start, end });
   };
@@ -140,7 +142,7 @@ export default function TimeRangePopover({ request, themeColors, lang, onConfirm
             {field("end", endValue, editEnd, invalidEnd || !!rangeError)}
           </View>
           <Text nativeID={errorId} accessibilityRole={error ? "alert" : undefined} accessibilityLiveRegion="polite" numberOfLines={2}
-            style={[styles.error, { color: themeColors.dangerColor }]}>{error || ""}</Text>
+            style={[styles.error, { color: error ? themeColors.dangerColor : themeColors.textColor2 }]}>{error || note || ""}</Text>
           {inline && (
             <View style={styles.quickPick}>
               <View style={styles.quickHeader}>

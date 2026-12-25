@@ -924,7 +924,8 @@ export default function TaskAssistant({ lang, themeColors, isPremium, onShowPrem
   const signIn = useGuestSignIn();
   const focused = useIsFocused();
   const reason = !taskAssistantEnabled ? 'task_assistant.unavailable'
-    : guest || !user?.emailVerified ? 'task_assistant.sign_in'
+    : guest ? 'task_assistant.guest_sign_in'
+    : !user?.emailVerified ? 'task_assistant.sign_in'
     : target?.liveCode ? 'share.live_copy_hint'
     : schedule?.isDeleted || (!schedule && scheduleId) ? 'task_assistant.schedule_missing'
     : !schedule ? 'tasks.no_schedule_desc' : null;
@@ -940,10 +941,19 @@ export default function TaskAssistant({ lang, themeColors, isPremium, onShowPrem
     createRequest={focused ? createRequest : undefined} onCreateHandled={onCreateHandled}
     {...{ schedule, lang, themeColors, isPremium, onShowPremium, onPlanWeek, onShowTasks, onShowClass, Layout, onVoiceHandled }} />;
   return <Layout title={t('task_assistant.title', lang)}>
-    {reason && <View style={[styles.stack, styles.fill, styles.gate]}>
-      <Text style={[TYPE.body, { color: themeColors.textColor2 }]}>{t(reason, lang)}</Text>
-      {taskAssistantEnabled && guest && <AppButton themeColors={themeColors} fullWidth
-        label={t('settings.menu.login.title', lang)} onPress={() => signIn()} />}
+    {reason && <View style={[styles.fill, styles.welcome, styles.gate]}>
+      <AssistantMark size={76} themeColors={themeColors} />
+      <Text style={[TYPE.body, styles.center, { color: themeColors.textColor }]}>{t(reason, lang)}</Text>
+      {taskAssistantEnabled && guest && <>
+        <AppButton themeColors={themeColors} fullWidth
+          label={t('settings.menu.login.title', lang)} onPress={() => signIn()} />
+        <View style={styles.abilities}>
+          {SKILLS.map(([key, Icon]) => <View key={key} style={[styles.ability, { backgroundColor: themeColors.backgroundColor2 }]}>
+            <Icon size={16} color={themeColors.accentTextColor} weight="duotone" />
+            <Text style={[TYPE.caption, { color: themeColors.textColor2 }]}>{t('task_assistant.skills.' + key, lang)}</Text>
+          </View>)}
+        </View>
+      </>}
     </View>}
   </Layout>;
 }
@@ -964,6 +974,8 @@ const styles = StyleSheet.create({
   draft: { ...TYPE.body, minHeight: 44, textAlignVertical: 'top' },
   fill: { flexGrow: 1, justifyContent: 'center' },
   gate: { width: '100%', maxWidth: 400, alignSelf: 'center' },
+  abilities: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: SPACE.sm },
+  ability: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 32, paddingHorizontal: 10, borderRadius: RADIUS.pill },
   disclosure: { gap: SPACE.sm },
   phoneTitle: { ...TYPE.display, fontSize: 22, lineHeight: 28 },
   center: { textAlign: 'center' },

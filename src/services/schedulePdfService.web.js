@@ -1,5 +1,5 @@
 import { getTimeFormat } from "../utils/timeFormat";
-import { getScheduleExportRows, getScheduleExportContent, getScheduleExportCombinedRows } from "../utils/scheduleExport";
+import { getScheduleExportRows, getScheduleExportContent, getScheduleExportCombinedRows, isScheduleExportRowTime } from "../utils/scheduleExport";
 import { t } from "../utils/i18n";
 import { downloadWebFile } from "./fileSharingService";
 import { DOCUMENT_BRAND_NAME, getDocumentBranding } from "../config/documentBranding";
@@ -36,8 +36,9 @@ export const createSchedulePdfDocument = async (document) => {
   document.weeks.forEach((week) => week.days.forEach((day) => day.lessons.forEach((lesson) => {
     if (lesson.note.length > 600) noteReferences.set(lesson, `note-${noteReferences.size + 1}`);
   })));
-  const lessonContent = (lesson) => [
+  const lessonContent = (lesson, row = lesson) => [
     { text: `${settings.showNumbers && lesson.number ? lesson.number + ". " : ""}${lesson.title}`, bold: true },
+    ...(isScheduleExportRowTime(row, lesson) ? [] : [{ text: lesson.time, style: "detail", bold: true, color: accent }]),
     ...(lesson.type ? [{ text: lesson.type, style: "detail", italics: true }] : []),
     ...(lesson.location ? [{ text: `${t("share.location", lang)}: ${lesson.location}`, style: "detail" }] : []),
     ...(lesson.teacher ? [{ text: lesson.teacher, style: "detail" }] : []),
@@ -47,6 +48,15 @@ export const createSchedulePdfDocument = async (document) => {
     ...lesson.links.map((link) => ({ text: link.display, link: link.url, wordBreak: settings.fullUrls ? "break-all" : "normal",
       color: accent, decoration: "underline", fontSize: settings.fontSize * 0.9, margin: [0, 3, 0, 0] })),
   ];
+  const gridCell = (cell, row) => {
+    const items = [
+      ...cell.continued.map((lesson) => [{ text: lesson.title, color: muted },
+        { text: t("share.until", lang, { time: clock.time(lesson.end) }), color: accent, fontSize: settings.fontSize * 0.9 }]),
+      ...cell.lessons.map((lesson) => lessonContent(lesson, row)),
+    ];
+    return items.length ? { stack: items.map((stack, index) => ({ stack, ...(index ? { margin: [0, 8, 0, 0] } : {}) })) }
+      : { text: "—", color: muted };
+  };
   const timeCell = (lesson) => ({ stack: [
     { text: clock.time(lesson.start), bold: true }, { text: clock.time(lesson.end), color: muted },
   ], fontSize: 10, fillColor: settings.color ? "#F5F7F9" : "#F5F5F5" });
@@ -93,15 +103,19 @@ export const createSchedulePdfDocument = async (document) => {
           { text: row.weeks.join(", "), bold: true, alignment: "center", color: accent, fontSize: 9, fillColor: settings.color ? "#EAF3F5" : "#EEEEEE" },
           ...row.cells.map(cell => cell.rowSpan ? ({
             rowSpan: cell.rowSpan,
-            ...(cell.lessons.length ? { stack: cell.lessons.flatMap(lessonContent) } : { text: "—", color: muted }),
+            ...gridCell(cell, row),
             ...(!cell.shared ? { fillColor: settings.color ? "#F3F8FA" : "#FAFAFA" } : {}),
           }) : {}),
         ]);
       });
-      const combinedTable = table(["*"], [
-        [table(widths, [header], true, lessons, 0)],
-        ...groups.map(rows => [table(widths, rows, true, lessons, 0)]),
-      ], false, lessons);
+      // The outer rows already stay whole. Asking the same of the rows inside makes pdfmake lose the height of a cell
+      // that spans both weeks on the first page, and its text runs over the border.
+      const groupTable = (rows) => {
+        const group = table(widths, rows, true, lessons, 0);
+        group.table.dontBreakRows = false;
+        return group;
+      };
+      const combinedTable = table(["*"], [[groupTable([header])], ...groups.map(rows => [groupTable(rows)])], false, lessons);
       // Keep both week rows together while repeating the day header on each page.
       combinedTable.layout = {
         hLineWidth: () => 0, vLineWidth: () => 0,
@@ -113,9 +127,7 @@ export const createSchedulePdfDocument = async (document) => {
       const rows = getScheduleExportRows(week);
       content.push(table([62, ...week.days.map(() => "*")], [
         [week.title + "\n" + document.columns[0], ...week.days.map((day) => day.title)].map((text) => ({ text, bold: true, fontSize: 9.5, fillColor: settings.color ? "#EAF3F5" : "#EEEEEE" })),
-        ...rows.map((row) => [timeCell(row), ...row.cells.map((cell) => cell.length
-          ? { stack: cell.map((lesson, index) => ({ stack: lessonContent(lesson), ...(index ? { margin: [0, 8, 0, 0] } : {}) })) }
-          : { text: "—", color: muted })]),
+        ...rows.map((row) => [timeCell(row), ...row.cells.map((cell) => gridCell(cell, row))]),
       ], true, lessons));
     } else {
       week.days.forEach((day) => {

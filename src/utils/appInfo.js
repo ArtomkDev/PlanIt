@@ -1,8 +1,19 @@
 import { Platform } from 'react-native';
-import Constants from 'expo-constants';
+import { requireOptionalNativeModule } from 'expo';
+import Constants, { ExecutionEnvironment } from 'expo-constants';
 import { nativeBuildVersion } from 'expo-application';
 
-const { name = 'PlanIt', version, extra } = Constants.expoConfig || {};
+function appConfig() {
+  // Metro supplies its own manifest to dev clients. The installed binary owns the build number.
+  if (__DEV__ && Platform.OS !== 'web' && Constants.executionEnvironment !== ExecutionEnvironment.StoreClient) {
+    const manifest = requireOptionalNativeModule('ExponentConstants')?.manifest;
+    const embedded = typeof manifest === 'string' && manifest ? JSON.parse(manifest) : manifest;
+    if (embedded?.extra?.build?.number) return embedded;
+  }
+  return Constants.expoConfig || {};
+}
+
+const { name = 'PlanIt', version, extra } = appConfig();
 const { number, channel } = extra?.build || {};
 
 export const APP_NAME = name;

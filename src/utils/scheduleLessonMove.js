@@ -2,6 +2,7 @@ import {
   buildLessonTimes,
   buildScheduleSlots,
   extendScheduleSlots,
+  formatMinutesToTime,
   SPARE_SLOT_LIMIT,
   calculateScheduleWeek,
   getLessonSlotNumber,
@@ -27,8 +28,10 @@ import { createLessonRefForDate } from "./taskLessonLinking";
 const DAY_MS = 86400000;
 const MOVE_FIELDS = ['schedule', 'tasks', 'slotDurations', 'breaks'];
 
+export const haveLessonsChanged = (before, after) => MOVE_FIELDS.some(field => hasScheduleDataChanged(before[field], after[field]));
+
 export const canUndoLessonMove = (schedule, change) => Boolean(change && schedule?.id === change.after.id
-  && MOVE_FIELDS.every(field => !hasScheduleDataChanged(schedule[field], change.after[field])));
+  && !haveLessonsChanged(schedule, change.after));
 
 export const undoLessonMove = (schedule, change) => {
   if (!canUndoLessonMove(schedule, change)) return schedule;
@@ -49,7 +52,8 @@ const getScheduleSlots = (schedule) => buildScheduleSlots(
 
 const buildSlotMap = (slots) => new Map(slots.map((slot) => [slot.number, slot]));
 
-// A target is one of the schedule's slots ({ slotNumber }) or an own time ({ startTime, endTime }).
+// A target is one of the schedule's slots ({ slotNumber }) or an own time ({ startTime, endTime }); `first` puts the class
+// ahead of the ones that start at the same time.
 const resolveTargetTime = (schedule, target, slotMap) => {
   if (target?.slotNumber != null) {
     const slot = slotMap
@@ -165,6 +169,7 @@ const planPlacement = (move, targetDate, target, id, conflictAction, slotMap) =>
     lesson: { ...move.data, ...(move.sourceCard.subjectId && { subjectId: move.sourceCard.subjectId }), ...time.fields },
     selection: { id, mode: "selected", weeks: [weekNumber] },
     conflictAction,
+    placeFirst: !!target.first,
   };
   return conflictAction !== 'overlap' && applyLessonRecurrence(move.withoutSource, { ...placement, preview: true }).conflicts.length
     ? { status: "blocked" }
@@ -322,6 +327,7 @@ export const planLessonMove = (original, source, targetDate, target, scope = 'we
       dayIndex: getScheduleDayIndex(destinationDate), weekNumber: calculateScheduleWeek(schedule, destinationDate),
       lesson: { ...data, ...(card.subjectId && { subjectId: card.subjectId }), ...time.fields },
       selection: { mode: 'selected', weeks: [calculateScheduleWeek(schedule, destinationDate)] },
+      placeFirst: !!target.first,
     };
     const preview = applyLessonRecurrence(withoutSource, { ...placement, preview: true });
     return { week, date, targetDate: destinationDate, card, placement, blocked: preview.conflicts.length > 0, conflicts: preview.conflicts };
@@ -381,10 +387,6 @@ const moveLessonSeries = (original, source, targetDate, target, id, conflictActi
   }) };
 };
 
-const getCardTime = (card) => (card.slotNumber != null
-  ? { slotNumber: card.slotNumber }
-  : { startTime: card.timeInfo.start, endTime: card.timeInfo.end });
-
 const stripMoveTimingFields = (data) => {
   const { recurrence, startTime, endTime, timeMode, slotNumber, ...rest } = data || {};
   return rest;
@@ -398,8 +400,40 @@ const findMatchedSecondCardIndex = (cards, secondCard, secondBaseData) => cards.
   && card.timeInfo?.end === secondCard.timeInfo?.end
 ));
 
-// Both classes leave their places, then each takes the other's time and day; null when either cannot.
-const planSwap = (schedule, first, second, firstId, secondId) => {
+// Where two classes stand after they trade places. Slots are traded as they are; otherwise each class keeps its length.
+// On one day the earlier place keeps its start and the later one its end, so the free time between them stays.
+// null when they share time on that day.
+const getSwapTargets = (slots, firstCard, secondCard, sameDay) => {
+  if (firstCard.slotNumber != null && secondCard.slotNumber != null) {
+    return sameDay && firstCard.slotNumber === secondCard.slotNumber ? null
+      : { first: { slotNumber: secondCard.slotNumber }, second: { slotNumber: firstCard.slotNumber } };
+  }
+  const first = getLessonRange(firstCard.timeInfo);
+  const second = getLessonRange(secondCard.timeInfo);
+  if (sameDay && rangesOverlap(first, second)) return null;
+  const placeAt = (place, { startMinutes, endMinutes }, keepsEnd) => {
+    const length = endMinutes - startMinutes;
+    const start = keepsEnd ? place.endMinutes - length : place.startMinutes;
+    const time = { start: formatMinutesToTime(start), end: formatMinutesToTime(start + length) };
+    const slot = slots.find((item) => item.start === time.start && item.end === time.end);
+    return slot ? { slotNumber: slot.number } : { startTime: time.start, endTime: time.end };
+  };
+  return {
+    first: placeAt(second, first, sameDay && second.startMinutes > first.startMinutes),
+    second: placeAt(first, second, sameDay && first.startMinutes > second.startMinutes),
+  };
+};
+
+const isSameDay = (left, right) => new Date(left).toDateString() === new Date(right).toDateString();
+
+// The same for two shown classes ({ date, lesson }), so a grid can show the trade before it is made.
+export const getLessonSwapTargets = (schedule, first, second) => {
+  const targets = getSwapTargets(getScheduleSlots(schedule), first.lesson, second.lesson, isSameDay(first.date, second.date));
+  return targets && resolveTargetTime(schedule, targets.first) && resolveTargetTime(schedule, targets.second) ? targets : null;
+};
+
+// Both classes leave their places, then each takes the other's place; null when either cannot.
+const planSwap = (schedule, first, second, firstId, secondId, conflictAction) => {
   const slots = getScheduleSlots(schedule);
   const slotMap = buildSlotMap(slots);
   const getOriginalDay = createDayDataLookup(schedule, slots);
@@ -417,11 +451,14 @@ const planSwap = (schedule, first, second, firstId, secondId) => {
     date: second.date, lesson: { index: secondPlace, subjectId: matchedSecondCard.subjectId, data: matchedSecondCard.data },
   }, slots, getAfterFirstDay);
   if (!secondMove) return null;
+  const targets = getSwapTargets(slots, firstMove.sourceCard, secondCard,
+    secondDayIndex === firstMove.dayIndex && secondWeekNumber === firstMove.weekNumber);
+  if (!targets) return null;
 
-  const firstPlan = planPlacement({ ...firstMove, withoutSource: secondMove.withoutSource }, second.date, getCardTime(secondCard), firstId, undefined, slotMap);
+  const firstPlan = planPlacement({ ...firstMove, withoutSource: secondMove.withoutSource }, second.date, targets.first, firstId, conflictAction, slotMap);
   if (firstPlan.status !== "available") return null;
   const afterFirst = applyLessonRecurrence(secondMove.withoutSource, firstPlan.placement);
-  const secondPlan = planPlacement({ ...secondMove, withoutSource: afterFirst }, first.date, getCardTime(firstMove.sourceCard), secondId, undefined, slotMap);
+  const secondPlan = planPlacement({ ...secondMove, withoutSource: afterFirst }, first.date, targets.second, secondId, conflictAction, slotMap);
   if (secondPlan.status !== "available") return null;
   const swapped = applyLessonRecurrence(afterFirst, secondPlan.placement);
 
@@ -436,10 +473,71 @@ const planSwap = (schedule, first, second, firstId, secondId) => {
   });
 };
 
-// Two classes trade places; returns the schedule unchanged when they cannot.
-export const swapScheduleLessons = (schedule, first, second, firstId, secondId) => (
-  planSwap(schedule, first, second, firstId, secondId) || schedule
+// Each class takes the other's place in all of its weeks, so other classes of those weeks may end up beside it.
+const swapLessonSeries = (schedule, first, second, firstId, secondId) => {
+  const targets = getLessonSwapTargets(schedule, first, second);
+  if (!targets) return null;
+  const moved = moveLessonSeries(schedule, first, second.date, targets.first, firstId, 'overlap');
+  if (moved === schedule) return null;
+  const { cards } = createDayDataLookup(moved)(getScheduleDayIndex(second.date), calculateScheduleWeek(moved, second.date));
+  const others = cards.map((card) => (getLessonSeriesId(card?.data) === firstId ? null : card));
+  const lesson = others[findMatchedSecondCardIndex(others, second.lesson, stripMoveTimingFields(second.lesson.data))];
+  const swapped = lesson
+    ? moveLessonSeries(moved, { date: second.date, lesson }, first.date, targets.second, secondId, 'overlap') : moved;
+  return swapped === moved ? null : swapped;
+};
+
+// Two classes trade places; returns the schedule unchanged when they cannot. Other classes are in the way unless
+// `conflictAction` is 'overlap'; trading whole series (`scope`) always places the classes beside them.
+export const swapScheduleLessons = (schedule, first, second, firstId, secondId, scope = 'week', conflictAction) => (
+  (scope === 'series'
+    ? swapLessonSeries(schedule, first, second, firstId, secondId)
+    : planSwap(schedule, first, second, firstId, secondId, conflictAction)) || schedule
 );
+
+// What a copy of a class needs, kept apart from the schedule so it can be pasted after the class itself has changed.
+export const pickLessonCopy = (schedule, source) => {
+  const { data, subjectId, index } = source.lesson;
+  const week = calculateScheduleWeek(schedule, source.date);
+  const repeats = getSourceCard(createDayDataLookup(schedule), schedule, source)
+    ? getLessonSeriesContext(schedule, getScheduleDayIndex(source.date), week, index).selection : { mode: 'selected', weeks: [week] };
+  return { lesson: { ...stripMoveTimingFields(data), ...(subjectId && { subjectId }) }, mode: repeats.mode, weeks: repeats.weeks, week };
+};
+
+// The cycle weeks a copy repeats in: the weeks of its class, moved along when it is pasted into another week.
+export const getCopyWeeks = (schedule, copy, date) => {
+  const repeat = normalizeScheduleRepeat(schedule.repeat);
+  const shift = calculateScheduleWeek(schedule, date) - copy.week;
+  return copy.weeks.map((week) => ((week - 1 + shift + repeat) % repeat) + 1).sort((left, right) => left - right);
+};
+
+// The weeks other than the shown one in which such a copy would meet another class.
+export const getCopySharedWeeks = (original, copy, date, target) => {
+  const schedule = extendScheduleSlots(original, target?.slotNumber);
+  const range = getLessonRange(resolveTargetTime(schedule, target)?.timeInfo);
+  const dayIndex = getScheduleDayIndex(date);
+  const getDayData = createDayDataLookup(schedule);
+  return getCopyWeeks(schedule, copy, date).filter((week) => week !== calculateScheduleWeek(schedule, date)
+    && getDayData(dayIndex, week).ranges.some((occupied) => rangesOverlap(range, occupied)));
+};
+
+// Places a copy ({ lesson, mode, weeks, week }) beside any class already there.
+export const pasteLessonCopy = (original, copy, date, target, id, scope = 'week') => {
+  const schedule = extendScheduleSlots(original, target?.slotNumber);
+  const time = resolveTargetTime(schedule, target);
+  const dayIndex = getScheduleDayIndex(date);
+  if (!time || !Number.isInteger(dayIndex)) return original;
+  const weekNumber = calculateScheduleWeek(schedule, date);
+  return applyLessonRecurrence(schedule, {
+    dayIndex,
+    weekNumber,
+    lesson: { ...copy.lesson, ...time.fields },
+    selection: scope === 'series'
+      ? { id, mode: copy.mode, weeks: getCopyWeeks(schedule, copy, date) } : { id, mode: 'selected', weeks: [weekNumber] },
+    conflictAction: 'overlap',
+    placeFirst: !!target.first,
+  });
+};
 
 // Returns (second) => whether the dragged class and `second` ({ date, lesson }) can trade places.
 export const createLessonSwapCheck = (schedule, first) => {
@@ -449,10 +547,6 @@ export const createLessonSwapCheck = (schedule, first) => {
   const getOriginalDay = createDayDataLookup(schedule, slots);
   const firstMove = prepareMove(schedule, first, slots, getOriginalDay);
   if (!firstMove) return () => false;
-
-  const firstTime = resolveTargetTime(schedule, getCardTime(firstMove.sourceCard), slotMap);
-  if (!firstTime) return () => false;
-  const firstRange = getLessonRange(firstTime.timeInfo);
 
   const getAfterFirstDayRaw = createDayDataLookup(firstMove.withoutSource, slots);
   const getAfterFirstDay = (dayIndex, weekNumber) => (
@@ -475,11 +569,13 @@ export const createLessonSwapCheck = (schedule, first) => {
     if (resultCache.has(cacheKey)) return resultCache.get(cacheKey);
 
     const evaluate = () => {
-      const secondTime = resolveTargetTime(schedule, getCardTime(secondCard), slotMap);
-      if (!secondTime) return false;
-      if (isMoveSource(firstMove, secondDayIndex, secondWeekNumber, secondTime)) return false;
-
       const sameDayWeek = secondDayIndex === firstMove.dayIndex && secondWeekNumber === firstMove.weekNumber;
+      const targets = getSwapTargets(slots, firstMove.sourceCard, secondCard, sameDayWeek);
+      const secondTime = targets && resolveTargetTime(schedule, targets.first, slotMap);
+      const firstTime = targets && resolveTargetTime(schedule, targets.second, slotMap);
+      if (!firstTime || !secondTime) return false;
+      if (isMoveSource(firstMove, secondDayIndex, secondWeekNumber, secondTime)) return false;
+      const firstRange = getLessonRange(firstTime.timeInfo);
       const afterFirstDay = getAfterFirstDay(secondDayIndex, secondWeekNumber);
       const secondBaseData = stripMoveTimingFields(secondCard.data);
       const secondPlace = findMatchedSecondCardIndex(afterFirstDay.cards, secondCard, secondBaseData);

@@ -49,7 +49,6 @@ const IOS_DATE_ACTION_GAP = 8;
 const IOS_DATE_TO_ACTIONS_GAP = 10;
 const DATE_CARET_WIDTH = 18;
 const DATE_ACTIONS_MARGIN = 10;
-const MIN_READABLE_DATE_TEXT_WIDTH = 96;
 const MIN_DATE_FONT_SCALE = 0.8;
 
 const isSameDay = (left, right) =>
@@ -180,16 +179,12 @@ export default function Header({
     + dateToActionsGap
     + DATE_CARET_WIDTH
   );
-  // The web cannot shrink the date to fit, so there it keeps its full width.
-  const reservedDateTextWidth = measuredDateTextWidth === 0 ? MIN_READABLE_DATE_TEXT_WIDTH
-    : Platform.OS === "web" ? measuredDateTextWidth
-    : Math.min(measuredDateTextWidth, Math.max(MIN_READABLE_DATE_TEXT_WIDTH, measuredDateTextWidth * MIN_DATE_FONT_SCALE));
   const availableScheduleWidth = Math.max(
     COMPACT_SCHEDULE_BUTTON_SIZE,
     topRowWidth
       - DATE_ACTIONS_MARGIN
       - fixedDateActionsWidth
-      - reservedDateTextWidth,
+      - measuredDateTextWidth,
   );
   const expandedScheduleWidth = (
     measuredScheduleNameWidth
@@ -201,6 +196,7 @@ export default function Header({
   // Show the schedule name only when it fits in full; otherwise fall back to the schedule icon alone.
   const isScheduleCompact = (
     topRowWidth === 0
+    || measuredDateTextWidth === 0
     || measuredScheduleNameWidth === 0
     || expandedScheduleWidth > availableScheduleWidth
   );
@@ -378,7 +374,7 @@ export default function Header({
         <View
           style={styles.topRow}
           onLayout={(event) => {
-            const nextWidth = Math.round(event.nativeEvent.layout.width);
+            const nextWidth = Math.floor(event.nativeEvent.layout.width);
             setTopRowWidth((currentWidth) => (
               currentWidth === nextWidth ? currentWidth : nextWidth
             ));
@@ -803,6 +799,7 @@ const styles = StyleSheet.create({
     alignItems: "flex-end",
   },
   dateText: {
+    flexShrink: 1,
     fontSize: 17,
     lineHeight: 22,
     fontWeight: "800",
@@ -810,6 +807,7 @@ const styles = StyleSheet.create({
     textAlign: "right",
   },
   dateTitle: {
+    maxWidth: "100%",
     flexDirection: "row",
     alignItems: "center",
     gap: 4,

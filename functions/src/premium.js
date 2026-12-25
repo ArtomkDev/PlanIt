@@ -184,7 +184,7 @@ export function prepareBilling(db, uid) {
 }
 
 // Keep the original web field names so older tabs and both stores share one lock.
-export function reserveCheckout(db, uid, billingId, now = Date.now(), store) {
+export function reserveCheckout(db, uid, billingId, now = Date.now(), store, product) {
   return changePremium(db, uid, now, null, (tx, ref, rights, account, security) => {
     const upgrade = store === 'paddle' && canUpgradeTrial(rights, now);
     if (account.billingId !== billingId || (!upgrade && activePremiumUntil(rights, now)) || rights.billingIssue
@@ -192,19 +192,30 @@ export function reserveCheckout(db, uid, billingId, now = Date.now(), store) {
     if (account.webCheckoutUntil > now) return { pending: true };
     const checkoutId = randomUUID();
     // Match the client pending window even if a store sheet outlives the app.
-    tx.update(ref, { webCheckoutId: checkoutId, webCheckoutUntil: now + DAY });
+    tx.update(ref, {
+      webCheckoutId: checkoutId, webCheckoutUntil: now + DAY,
+      checkoutStore: store ?? null, checkoutProduct: product ?? null, checkoutOutcome: null,
+    });
     notifyAccessChange(tx, db.doc('account_security/' + uid), security);
     return { checkoutId, billingId };
   });
 }
 
+function closedCheckout(reason, until) {
+  return {
+    webCheckoutId: null, webCheckoutUntil: 0, checkoutStore: null, checkoutProduct: null,
+    checkoutOutcome: { reason, until },
+  };
+}
+
 export function closeCheckout(db, uid, id) {
   const ref = accountRef(db, uid);
   return db.runTransaction(async tx => {
-    if ((await tx.get(ref)).data()?.webCheckoutId === id) {
+    const account = (await tx.get(ref)).data();
+    if (id && account?.webCheckoutId === id) {
       const security = db.doc('account_security/' + uid);
       const state = await tx.get(security);
-      tx.update(ref, { webCheckoutId: null, webCheckoutUntil: 0 });
+      tx.update(ref, closedCheckout('cancelled', account.webCheckoutUntil));
       notifyAccessChange(tx, security, state.data());
     }
   });
@@ -220,6 +231,34 @@ function matchesProduct(record, product, paddlePrices, nativeProducts) {
 
 function matchesEnvironment(record, allowSandbox, appleTester) {
   return record.is_sandbox === allowSandbox || (appleTester && record.store === 'app_store' && record.is_sandbox === true);
+}
+
+// A missing entitlement alone can mean that the store has not delivered the purchase yet.
+function checkoutOutcome(account, { subscriber, checkedAt, status }, options, appleTester) {
+  const { checkoutStore, checkoutProduct, webCheckoutUntil } = account;
+  if (!stores.has(checkoutStore) || typeof checkoutProduct !== 'string' || !(webCheckoutUntil > checkedAt)
+    || status.billingIssue || status.autoResumeAt) return null;
+  const product = checkoutStore === 'play_store' ? checkoutProduct.split(':')[0] : checkoutProduct;
+  const receipt = subscriber.subscriptions[product];
+  if (receipt?.store !== checkoutStore || typeof receipt.is_sandbox !== 'boolean'
+    || receipt.ownership_type === 'FAMILY_SHARED'
+    || (checkoutStore === 'play_store' && product + ':' + receipt.product_plan_identifier !== checkoutProduct)) return null;
+  const purchase = Date.parse(receipt.purchase_date);
+  const startedAt = webCheckoutUntil - DAY;
+  if (!(purchase >= startedAt && purchase <= checkedAt)) return null;
+  if (!matchesEnvironment(receipt, options.allowSandbox, appleTester)) {
+    const original = Date.parse(receipt.original_purchase_date);
+    if (options.allowSandbox !== false || !receipt.is_sandbox || checkoutStore === 'paddle'
+      || !(original >= startedAt && original <= purchase)) return null;
+    return 'sandbox';
+  }
+  if (receipt.refunded_at) {
+    const refund = Date.parse(receipt.refunded_at);
+    return refund >= purchase && refund <= checkedAt ? 'refunded' : null;
+  }
+  const expiry = Date.parse(receipt.expires_date);
+  if (expiry >= purchase && expiry <= checkedAt) return 'expired';
+  return null;
 }
 
 export function subscriptionStatus(data, allowSandbox, paddlePrices = [], nativeProducts = {}, appleTester = false) {
@@ -475,8 +514,9 @@ export async function getWebPortal(billingId, options, action = 'manageWeb', por
 export async function syncSubscription(db, ref, billingId, options) {
   let snapshot;
   const startedAt = Date.now();
+  const appleTester = options.appStoreSandboxUids?.has(ref.id) === true;
   try {
-    snapshot = await fetchSubscription(billingId, options, options.appStoreSandboxUids?.has(ref.id));
+    snapshot = await fetchSubscription(billingId, options, appleTester);
   } catch (error) {
     await db.runTransaction(async tx => {
       const account = (await tx.get(ref)).data();
@@ -519,9 +559,14 @@ export async function syncSubscription(db, ref, billingId, options) {
     const update = { entitlements: status, billingCheckedAt: checkedAt };
     const portalId = publicPortalId(receiptPortal(snapshot, options.allowSandbox));
     if (portalId) update.paddlePortalId = portalId;
-    if (active && account.webCheckoutId) {
-      update.webCheckoutId = null;
-      update.webCheckoutUntil = 0;
+    if (account.webCheckoutId) {
+      const outcome = active ? 'completed' : checkoutOutcome(account, snapshot, options, appleTester);
+      if (outcome) {
+        Object.assign(update, closedCheckout(outcome, account.webCheckoutUntil));
+        if (!changed) notifyAccessChange(tx, security, state.data());
+      }
+    } else if (active && account.checkoutOutcome && account.checkoutOutcome.reason !== 'completed') {
+      update.checkoutOutcome = { ...account.checkoutOutcome, reason: 'completed' };
     }
     if (!(account.billingFailureAt > startedAt)) update.billingFailureAt = 0;
     if (active && !account.firstPurchaseAt) update.firstPurchaseAt = checkedAt;

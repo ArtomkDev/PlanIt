@@ -214,7 +214,7 @@ export const applyLessonEdit = (schedule, options) => {
       placement = { ...placement, conflictAction: 'replace' };
     }
   }
-  const placedSeriesIds = new Set();
+  const placedSeriesIds = options.placedSeriesIds || new Set();
   const result = applyLessonSlotSelection(source, { ...placement, conflictActions, placedSeriesIds });
   if (result === source) return schedule;
   if (options.editScope !== 'series' || !options.unchangedFields?.length || !context?.members.length) return result;
@@ -656,18 +656,17 @@ export const applyLessonRecurrence = (schedule, options) => {
     if (!suppressCandidate) {
       options.placedSeriesIds?.add(recurrenceId);
       weekLessons = weekLessons.map((item) => removeOverride(item, recurrenceId, schedule));
-      nextDay[key] = sortLessons(schedule, [
-        ...weekLessons,
-        {
-          ...lesson,
-          recurrence: {
-            id: recurrenceId,
-            mode,
-            weeks,
-            ...(recurrenceOverrides.length > 0 ? { overrides: recurrenceOverrides } : {}),
-          },
+      const placed = {
+        ...lesson,
+        recurrence: {
+          id: recurrenceId,
+          mode,
+          weeks,
+          ...(recurrenceOverrides.length > 0 ? { overrides: recurrenceOverrides } : {}),
         },
-      ]);
+      };
+      // Classes that start together stand in the order of the day.
+      nextDay[key] = sortLessons(schedule, options.placeFirst ? [placed, ...weekLessons] : [...weekLessons, placed]);
     }
   }
 
@@ -703,7 +702,7 @@ export const applyLessonSlotSelection = (schedule, options) => {
       ...options, lesson: { ...options.lesson, slotNumber }, preview: true,
     });
     const action = options.conflictActions?.[slotNumber];
-    if (preview.conflicts.length && action !== 'replace'
+    if (preview.conflicts.length && action !== 'replace' && action !== 'overlap'
       && !(action === 'swap' && slotNumbers.length === 1 && preview.canSwap)) return schedule;
   }
 

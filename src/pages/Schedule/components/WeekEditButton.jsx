@@ -1,14 +1,11 @@
 import React from "react";
-import { Animated, StyleSheet, Text } from "react-native";
+import { StyleSheet } from "react-native";
 import { Check, PencilSimple } from "phosphor-react-native";
 
 import AppButton from "../../../components/ui/AppButton";
 import { useHoverTip } from "../../../components/ui/HoverTip";
 import IconButton from "../../../components/ui/IconButton";
-import usePresence from "../../../hooks/usePresence";
-import useReducedMotionPreference from "../../../hooks/useReducedMotionPreference";
-import { DURATION, EXIT_DURATION } from "../../../config/motion";
-import { RADIUS, SPACE } from "../../../config/uiTokens";
+import { RADIUS } from "../../../config/uiTokens";
 import { t } from "../../../utils/i18n";
 
 // Opens the week up for editing until pressed again. Its tooltip names the key that does the same while held.
@@ -35,29 +32,7 @@ export default function WeekEditButton({ active, onPress, themeColors, lang, sho
   );
 }
 
-// The hint above the week while it is open for editing. It keeps its own presence, so its exit renders only itself,
-// and it leaves floating over the week: the week takes its room back in the same frame as it closes.
-export const WeekEditHint = React.memo(function WeekEditHint({ shown, themeColors, lang }) {
-  const reduceMotion = useReducedMotionPreference();
-  const presence = usePresence(shown, { enterDuration: DURATION.slow, exitDuration: EXIT_DURATION.base, reduceMotion });
-  if (!presence.mounted) return null;
-  return (
-    <Animated.View style={[styles.hintBar, !shown && styles.leaving, {
-      backgroundColor: themeColors.backgroundColor2,
-      opacity: presence.progress,
-      transform: [{ translateY: presence.progress.interpolate({ inputRange: [0, 1], outputRange: [-SPACE.sm, 0] }) }],
-    }]}>
-      <Text accessibilityLiveRegion="polite" style={[styles.hint, { color: themeColors.textColor }]}>
-        {t("schedule.week_grid.edit_hint", lang)}
-      </Text>
-    </Animated.View>
-  );
-});
-
 const styles = StyleSheet.create({
   // The wide toolbar keeps every control at the same corner radius.
   control: { borderRadius: RADIUS.control },
-  hintBar: { flexDirection: "row", alignItems: "center", paddingLeft: 16 },
-  leaving: { position: "absolute", top: 0, left: 0, right: 0, zIndex: 5 },
-  hint: { flex: 1, paddingVertical: 12, paddingRight: 16, lineHeight: 20 },
 });

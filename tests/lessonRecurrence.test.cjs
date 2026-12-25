@@ -217,6 +217,14 @@ test('an unconfirmed occupied slot blocks the entire selection and replacement a
   assert.deepEqual(result.schedule[0].week2.map(item => [item.subjectId, item.slotNumber]), [['physics', 1], ['physics', 2]]);
 });
 
+test('a class placed beside another one keeps both, in every selected week', () => {
+  const schedule = recurrence.applyLessonSlotSelection(slotSchedule(), batchOptions({ slotNumbers: [2] }));
+  const options = batchOptions({ slotNumbers: [1, 2], lesson: { subjectId: 'physics', timeMode: 'slot' }, selection: { mode: 'selected', weeks: [2] } });
+  const result = recurrence.applyLessonSlotSelection(schedule, { ...options, conflictActions: { 2: 'overlap' } });
+  assert.deepEqual(result.schedule[0].week1.map(item => item.subjectId), ['math']);
+  assert.deepEqual(result.schedule[0].week2.map(item => [item.subjectId, item.slotNumber]).sort(), [['math', 2], ['physics', 1], ['physics', 2]]);
+});
+
 test('empty, missing and invalid slots cannot partially save a batch', () => {
   const schedule = slotSchedule();
   for (const slotNumbers of [[], [1, 0], [1, 5], [1, NaN]]) {

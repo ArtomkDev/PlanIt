@@ -6,15 +6,17 @@ import LessonCard, { LessonCardPure } from "./LessonCard";
 import { DayScheduleProvider } from "../../../context/DayScheduleProvider";
 import useReducedMotionPreference from "../../../hooks/useReducedMotionPreference";
 import { CURVES, DURATION, WEEK_RESHAPE_MS } from "../../../config/motion";
-import { getWeekGridRowTime, showAllWeekGridDays, suggestWeekGridOwnTime } from "../../../utils/scheduleWeekGrid";
+import { formatMinutesToTime, getDurationMinutes, parseTimeToMinutes } from "../../../utils/scheduleTime";
+import { getWeekGridRowTime, showAllWeekGridDays, suggestWeekGridOwnTime, timesOverlap } from "../../../utils/scheduleWeekGrid";
+import { formatDurationLabel } from "../../../utils/scheduleDisplay";
 import { useTimeFormat } from "../../../context/TimeFormatContext";
 import { t } from "../../../utils/i18n";
 import {
-  DAY_HEADER_HEIGHT, GRID_GAP, GRID_PADDING, GROW_EDGE, GROW_INTERVAL, MIN_ROW_HEIGHT, TIME_COLUMN_WIDTH,
-  getWeekGridFillRowCount, getWeekGridRowHeights,
+  CELL_GAP, DAY_HEADER_HEIGHT, GRID_GAP, GRID_PADDING, GROW_EDGE, GROW_INTERVAL, LOW_ROW_HEIGHT, MARK_HEIGHT, TIME_COLUMN_WIDTH,
+  getWeekGridDayPlaces, getWeekGridGuideTops, getWeekGridLayout, getWeekGridMarks, getWeekGridSpareCount,
 } from "../weekGridLayout";
 
-export { getWeekGridDayWidth, getWeekGridRowHeights } from "../weekGridLayout";
+export { getWeekGridDayWidth } from "../weekGridLayout";
 
 // Another week slides in from the side it lies on, like the next day in the pager.
 const WEEK_STEP_SHIFT = 24;
@@ -22,6 +24,11 @@ const WEEK_STEP_SHIFT = 24;
 const CLICK_AFTER_DRAG = 300;
 // Longer than any system double-click time; it only stops a second click from editing a class opened long before.
 const DOUBLE_CLICK_WINDOW = 1000;
+// Alt with an arrow moves a class at a time of its own, or its end, by this many minutes.
+const KEY_STEP = 15;
+// A moved class takes the focus back once the week shows it in its new place.
+const REFOCUS_WINDOW = 1000;
+const DAY_MINUTES = 24 * 60;
 const ARROW_STEPS = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] };
 // Class cards render as native buttons; empty slots carry an explicit tabindex.
 const FOCUSABLE = 'button:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -32,12 +39,36 @@ const APPEAR_ROW = { planitAppear: "row" };
 // Closing plays it backwards: the extra columns and rows fade, then give their room back, before they go.
 const LEAVE_COLUMN = { planitAppear: "column-out" };
 const LEAVE_ROW = { planitAppear: "row-out" };
+const GRID_CARD = { planitGridCard: true };
+const GRID_MARK = { planitGridMark: true };
+const GRID_RESIZING = { planitGridRows: "resizing" };
 // The days without classes and the cell at a time of its own are extras: they stay a step quieter than the week.
 const DIM = 0.5;
 // The cards take their final size a moment after the week's last animation frame.
 const RESIZE_SLACK = 60;
+// Below this a card has no room for its pattern.
+const PATTERN_HEIGHT = 90;
+// A preview's cards carry more text than the app's own, so its slots start taller.
+const PREVIEW_CARD_HEIGHT = 112;
+
+const NO_HEIGHTS = {};
+
+// A copy, or a new class of a subject, leaves no place behind.
+const isAdded = (source) => !!source.copy;
 
 const capitalize = (value) => value.charAt(0).toUpperCase() + value.slice(1);
+
+// The classes drawn from a cell: the ones in its slot, then those at a time of their own that start beside it.
+const getCellLessons = (row, column) => [...row.cells[column], ...(row.own?.[column] || [])];
+
+// A class fills its cell, or stands at its place in the column when it is longer, shorter or shares the time.
+const getPlaceStyle = ({ top, height, left, right }) => ({
+  ...(height === null ? { top: 0, bottom: 0 } : { top, height }),
+  left: left ? `${left * 100}%` : 0,
+  right: right ? `${right * 100}%` : 0,
+  ...(left > 0 && { marginLeft: CELL_GAP / 2 }),
+  ...(right > 0 && { marginRight: CELL_GAP / 2 }),
+});
 
 const getElementAnchor = (element) => {
   const rect = element.getBoundingClientRect();
@@ -89,7 +120,8 @@ const DayHeader = React.memo(function DayHeader({ day, isToday, locale, themeCol
 });
 
 // While a class is being moved, a free cell is a target: it shows where the class would land as it is pointed at.
-// While the week is opened up for editing, every free cell shows that a click adds a class there.
+// While the week is opened up for editing, every free cell shows that a click adds a class there, and which one when
+// it was chosen beforehand.
 function EmptySlot({ label, themeColors, onPress, onHoverIn, moving, editing, dim, renderGhost }) {
   const marked = moving || editing;
   return (
@@ -107,10 +139,10 @@ function EmptySlot({ label, themeColors, onPress, onHoverIn, moving, editing, di
         dim && !(hovered || focused) && styles.dim,
       ]}
     >
-      {({ hovered, focused }) => (hovered || focused) ? (moving ? renderGhost() : (
-        <Plus size={editing ? 22 : 18} color={editing ? themeColors.accentTextColor : themeColors.textColor2} weight="bold" />
-      )) : editing ? <Plus size={18} color={themeColors.accentTextColor} weight="bold" />
-        : <Plus size={16} color={themeColors.textColor3 || themeColors.textColor2} weight="bold" />}
+      {({ hovered, focused }) => (hovered || focused) ? (renderGhost ? renderGhost() : (
+        <Plus size={editing ? 22 : 18} color={editing ? themeColors.accentTextColor : themeColors.textColor2} weight="bold" style={styles.slotIcon} />
+      )) : editing ? <Plus size={18} color={themeColors.accentTextColor} weight="bold" style={styles.slotIcon} />
+        : <Plus size={16} color={themeColors.textColor3 || themeColors.textColor2} weight="bold" style={styles.slotIcon} />}
     </Pressable>
   );
 }
@@ -118,7 +150,7 @@ function EmptySlot({ label, themeColors, onPress, onHoverIn, moving, editing, di
 // Opening a panel renders the grid two or three times; a card keeps its props through those renders, so its
 // handlers come through a ref the grid refreshes, and only a card whose class or state changed renders again.
 const WeekLessonCard = React.memo(function WeekLessonCard({
-  lesson, date, handlers, editable, taskCount, decorationsReady, resizeGate,
+  lesson, date, handlers, editable, taskCount, decorationsReady, resizeGate, narrow,
 }) {
   const handlePress = useCallback((selected, event) => (
     handlers.current.press(date, selected, event)
@@ -130,6 +162,8 @@ const WeekLessonCard = React.memo(function WeekLessonCard({
     <LessonCard
       lesson={lesson}
       compact
+      narrow={narrow}
+      showTime={lesson.slotNumber == null}
       taskCount={taskCount}
       decorationsReady={decorationsReady}
       resizeGate={resizeGate}
@@ -139,26 +173,96 @@ const WeekLessonCard = React.memo(function WeekLessonCard({
   );
 });
 
-// A row's slot number and times, which stay as they are while the row itself changes height.
-const RowTime = React.memo(function RowTime({ row, table, labels, themeColors, lang }) {
+// A row's slot number and times, which stay as they are while the row itself changes height. The start stands at the
+// row's top edge and the end at its bottom one, where the classes beside them start and end.
+const RowTime = React.memo(function RowTime({ row, low, table, labels, themeColors, lang }) {
   const clock = useTimeFormat();
-  return (
-    <View accessibilityRole={table ? "rowheader" : undefined} style={[styles.timeColumn, row.ownTime && styles.dim]}>
-      <Text style={[styles.slotNumber, {
-        color: row.pastDayEnd ? themeColors.dangerColor : row.number != null ? themeColors.textColor : themeColors.textColor2,
-      }]} numberOfLines={1}>
-        {row.number != null ? t("schedule.lesson_editor.slot_number", lang, { number: row.number }) : labels.customTime}
-      </Text>
-      {row.ownTime ? (
-        <Text style={[styles.slotHint, { color: themeColors.textColor2 }]} numberOfLines={2}>{labels.anyTime}</Text>
-      ) : <>
-        <Text style={[styles.slotTime, { color: row.pastDayEnd ? themeColors.dangerColor : themeColors.textColor2 }]}>{clock.time(row.start)}</Text>
-        <Text style={[styles.slotTime, { color: row.pastDayEnd ? themeColors.dangerColor : themeColors.textColor3 || themeColors.textColor2 }]}>
-          {row.pastDayEnd ? `${clock.time(row.end)} ${labels.nextDay}` : clock.time(row.end)}
-        </Text>
-      </>}
+  const endColor = row.pastDayEnd ? themeColors.dangerColor : themeColors.textColor3 || themeColors.textColor2;
+  const number = row.number != null && (
+    <Text style={[styles.slotNumber, { color: row.pastDayEnd ? themeColors.dangerColor : themeColors.textColor }]} numberOfLines={1}>
+      {t("schedule.lesson_editor.slot_number", lang, { number: row.number })}
+    </Text>
+  );
+  if (row.ownTime) return (
+    <View style={[styles.timeColumn, styles.dim]}>
+      <Text style={[styles.slotNumber, { color: themeColors.textColor2 }]} numberOfLines={1}>{labels.customTime}</Text>
+      <Text style={[styles.slotHint, { color: themeColors.textColor2 }]} numberOfLines={2}>{labels.anyTime}</Text>
     </View>
   );
+  const end = row.pastDayEnd ? `${clock.time(row.end)} ${labels.nextDay}` : clock.time(row.end);
+  return (
+    <View accessibilityRole={table ? "rowheader" : undefined} style={[styles.timeColumn, !low && styles.tallTimeColumn]}>
+      {low && number}
+      <Text style={[styles.slotTime, { color: row.pastDayEnd ? themeColors.dangerColor : themeColors.textColor2 }]} numberOfLines={1}>
+        {low ? clock.range(row.start, row.end, "–") : clock.time(row.start)}
+      </Text>
+      {!low && number}
+      {!low && <Text style={[styles.slotTime, { color: endColor }]}>{end}</Text>}
+    </View>
+  );
+});
+
+// The times of classes outside the slots with their lines, and the free hours folded away between them.
+const TimeMarks = React.memo(function TimeMarks({ marks, themeColors, lang }) {
+  const clock = useTimeFormat();
+  return (
+    <View pointerEvents="none" style={styles.marks}>
+      {marks.times.map(({ minute, edge, top }) => (
+        <Text key={`${edge}:${minute}`} dataSet={GRID_MARK} numberOfLines={1} style={[styles.slotTime, styles.mark, { top: top - DAY_HEADER_HEIGHT - GRID_GAP, color: themeColors.textColor2 }]}>
+          {clock.time(formatMinutesToTime(minute))}
+        </Text>
+      ))}
+      {marks.times.map(({ minute, edge, top }) => (
+        <View key={`line:${edge}:${minute}`} dataSet={GRID_MARK} style={[styles.timeLine, {
+          top: top - DAY_HEADER_HEIGHT - GRID_GAP + (edge === "start" ? 0 : MARK_HEIGHT - 1), backgroundColor: themeColors.textColor2,
+        }]} />
+      ))}
+      {marks.folds.map(({ start, minutes, top, height }) => (
+        <View key={`fold:${start}`} dataSet={GRID_MARK} style={[styles.fold, { top: top - DAY_HEADER_HEIGHT - GRID_GAP, height }]}>
+          <Text numberOfLines={1} style={[styles.slotHint, styles.foldLabel, { color: themeColors.textColor3 || themeColors.textColor2 }]}>
+            {formatDurationLabel(minutes, lang)}
+          </Text>
+          <View style={[styles.foldLine, { borderColor: themeColors.borderColor }]} />
+        </View>
+      ))}
+    </View>
+  );
+});
+
+// Where the class under the pointer, or else the open one, stands in time: its stretch of the scale with both times, and
+// a soft band from there to the class. The band stays under the cards, so it crosses no text.
+// `point` takes the setter, so moving across the week renders nothing but this.
+const TimeGuide = React.memo(function TimeGuide({ point, days, places, layout, marks, selected, zIndex, themeColors }) {
+  const clock = useTimeFormat();
+  const [pointed, setPointed] = useState(null);
+  useEffect(() => {
+    point.current = setPointed;
+    return () => { point.current = null; };
+  }, [point]);
+  // A class changed or gone since the pointer reached it is no longer in the week.
+  const find = (lesson) => (lesson ? days.findIndex((day) => day.lessons?.includes(lesson)) : -1);
+  const lesson = find(pointed) >= 0 ? pointed : selected;
+  const column = find(lesson);
+  if (column < 0) return null;
+  const place = places[column].get(lesson.index);
+  const start = layout.axisTop + place.top;
+  const end = start + place.height;
+  const times = getWeekGridGuideTops(layout, marks, start, end);
+  return <>
+    <View aria-hidden pointerEvents="none" style={[styles.guide, styles.guideDays]}>
+      <View style={[styles.guideBand, {
+        top: start, height: place.height, width: `${((column + place.left) / days.length) * 100}%`, backgroundColor: themeColors.accentColorLight,
+      }]} />
+    </View>
+    <View testID="week-time-guide" aria-hidden pointerEvents="none" style={[styles.guide, { zIndex }]}>
+      <View style={[styles.guideBar, { top: start, height: place.height, backgroundColor: themeColors.accentColor }]} />
+      {[lesson.timeInfo.start, lesson.timeInfo.end].map((time, index) => (
+        <Text key={index} numberOfLines={1} style={[styles.slotTime, styles.guideTime, {
+          top: times[index], color: themeColors.accentTextColor, backgroundColor: themeColors.backgroundColor,
+        }]}>{clock.time(time)}</Text>
+      ))}
+    </View>
+  </>;
 });
 
 // One cell of the week. Its handlers come through the same ref as the cards' and its state arrives as plain values,
@@ -166,17 +270,17 @@ const RowTime = React.memo(function RowTime({ row, table, labels, themeColors, l
 const WeekCell = React.memo(function WeekCell({
   day, dayLabel, row, rowIndex, column, today, labels, locale, themeColors, lang, handlers, cellRefs,
   table, keyboard, embedded, adding, moving, canAdd, moveStatus, leaving, leavingDay, selectedIndex,
-  movingCard, drag, editable, menu, renderLesson, previewSchedule, isDark, getLessonTaskCount, decorationsReady,
-  resizeGate, onPastHint,
+  movingCard, drag, editable, menu, renderLesson, previewSchedule, isDark, getLessonTaskCount, places,
+  resizeGate, onPastHint, brushed,
 }) {
   const clock = useTimeFormat();
-  const lessons = row.cells[column];
+  const lessons = getCellLessons(row, column);
   const cellKey = `${rowIndex}:${column}`;
   const blocked = !!row.blocked?.[column];
   const slotLabel = `${moving ? labels.moveHere : labels.newLesson}, ${dayLabel}, ${row.ownTime ? labels.customTime : clock.time(row.start)}`;
   const dim = !!day.added || !!row.ownTime;
   const pressCell = (event) => handlers.current.pressSlot(day.date, row, event, rowIndex, column);
-  const freeLabel = table && !lessons.length
+  const freeLabel = table && !lessons.length && !blocked
     ? `${capitalize(day.date.toLocaleDateString(locale, { weekday: "long" }))}, ${clock.range(row.start, row.end)}, ${labels.free}`
     : undefined;
   const slot = leaving ? null : adding && row.pastDayEnd ? (
@@ -186,14 +290,15 @@ const WeekCell = React.memo(function WeekCell({
       <Prohibit size={18} color={themeColors.dangerColor} weight="bold" />
     </Pressable>
   ) : adding && !blocked ? (
-    <EmptySlot label={slotLabel} themeColors={themeColors} editing dim={dim} onPress={pressCell} />
+    <EmptySlot label={slotLabel} themeColors={themeColors} editing dim={dim} onPress={pressCell}
+      renderGhost={brushed ? () => handlers.current.renderBrushGhost(rowIndex) : undefined} />
   ) : moveStatus === "outside" ? (
     <View style={[styles.emptySlot, styles.pastDayEndSlot, { borderColor: themeColors.dangerColor, backgroundColor: themeColors.dangerSoft }]}>
       <Prohibit size={18} color={themeColors.dangerColor} weight="bold" />
     </View>
   ) : row.spare && !moveStatus ? (
     <View style={[styles.spareSlot, { borderColor: themeColors.borderColor }]} />
-  ) : moveStatus === "available" && !moving ? (
+  ) : (moveStatus === "available" || moveStatus === "beside") && !moving ? (
     // A drag draws the target and the ghost on its own layer; the cell only shows that it takes the class.
     <View testID="week-drop-zone" style={[styles.emptySlot, dim && styles.dim, { borderColor: themeColors.accentColor, backgroundColor: themeColors.accentColorLight }]} />
   ) : moveStatus === "available" ? (
@@ -201,7 +306,7 @@ const WeekCell = React.memo(function WeekCell({
       onPress={pressCell} />
   ) : moveStatus === "blocked" ? (
     <View style={[styles.emptySlot, styles.blockedSlot, { borderColor: themeColors.dangerColor }]} />
-  ) : !moving && canAdd && !blocked ? (
+  ) : !moving && canAdd && !blocked && row.number != null ? (
     <EmptySlot label={slotLabel} themeColors={themeColors} onPress={pressCell} />
   ) : embedded && <View style={[styles.previewSlot, { borderColor: themeColors.borderColor }]} />;
   const cell = (
@@ -213,18 +318,29 @@ const WeekCell = React.memo(function WeekCell({
       ref={(node) => (node ? cellRefs.current.set(cellKey, node) : cellRefs.current.delete(cellKey))}
       style={[styles.cell, today && { backgroundColor: themeColors.accentColor + '0D', borderRadius: 14 }]}
       onKeyDown={keyboard ? (event) => handlers.current.keyDown(event, rowIndex, column) : undefined}
+      onFocus={keyboard ? (event) => handlers.current.focusCell(event, rowIndex, column) : undefined}
+      {...(keyboard && {
+        onMouseEnter: () => handlers.current.pointCell({ rowIndex, column, lesson: null }), onMouseLeave: () => handlers.current.pointCell(null),
+      })}
     >
-      {lessons.length > 0 ? lessons.map((lesson, index) => {
+      {!row.cells[column].length && slot}
+      {lessons.map((lesson, index) => {
+        const { place, decorated } = places[index];
         const cardStyle = [
           styles.lessonSlot,
           (selectedIndex === lesson.index || movingCard === lesson) && {
             outlineColor: themeColors.accentColor, outlineStyle: "solid", outlineWidth: 2, outlineOffset: 2,
           },
+          getPlaceStyle(place),
         ];
+        const narrow = place.left > 0 || place.right > 0;
         const openMenu = menu ? (event) => handlers.current.menu(event, day.date, lesson) : undefined;
-        const card = renderLesson ? renderLesson(lesson, day, index) : previewSchedule ? (
+        const pointer = Platform.OS === "web" ? {
+          onMouseEnter: () => handlers.current.point(lesson), onMouseLeave: () => handlers.current.point(null),
+        } : undefined;
+        const card = renderLesson ? renderLesson(lesson, day, { narrow, onContentHeight: (height) => handlers.current.measure(day, lesson, height) }) : previewSchedule ? (
           <LessonCardPure lesson={lesson} schedule={previewSchedule} lang={lang} isDark={isDark}
-            compact decorationsReady={false} />
+            compact narrow={narrow} showTime={lesson.slotNumber == null} decorationsReady={false} />
         ) : <WeekLessonCard
           lesson={lesson}
           date={day.date}
@@ -232,20 +348,21 @@ const WeekCell = React.memo(function WeekCell({
           // Where cards can be dragged a long press lifts the card; double click, E, the menu and the
           // panel still edit it.
           editable={editable}
+          narrow={narrow}
           taskCount={getLessonTaskCount?.(lesson, day.date) ?? 0}
-          decorationsReady={decorationsReady}
+          decorationsReady={decorated}
           resizeGate={resizeGate}
         />;
         return drag ? (
           <drag.DraggableLesson key={lesson.index} dragKey={`${day.dayIndex}:${lesson.index}`} date={day.date}
-            lesson={lesson} rowIndex={rowIndex} column={column} index={index} count={lessons.length}
-            style={cardStyle} onContextMenu={openMenu}>
+            lesson={lesson} rowIndex={rowIndex} column={column} place={place}
+            style={cardStyle} onContextMenu={openMenu} pointer={pointer} onEdgePress={(event) => handlers.current.press(day.date, lesson, event)}>
             {card}
           </drag.DraggableLesson>
         ) : (
-          <View key={lesson.index} style={cardStyle} onContextMenu={openMenu}>{card}</View>
+          <View key={lesson.index} dataSet={GRID_CARD} style={cardStyle} onContextMenu={openMenu} {...pointer}>{card}</View>
         );
-      }) : slot}
+      })}
     </View>
   );
   // Only the cards read the day's schedule; a free cell needs no provider of its own.
@@ -275,8 +392,14 @@ export default function WeekGrid({
   movingLesson,
   onLessonDrop,
   onLessonSwap,
+  onLessonResize,
+  onLessonAdd,
+  onDragStart,
+  onPoint,
   getLessonMoveCheck,
-  getLessonSwapCheck,
+  getLessonSwapTargets,
+  incoming,
+  brush,
 }) {
   const clock = useTimeFormat();
   const [viewportHeight, setViewportHeight] = useState(0);
@@ -308,6 +431,8 @@ export default function WeekGrid({
   }, [editing]);
   const cellRefs = useRef(new Map());
   const handlers = useRef(null);
+  const pointClass = useRef(null);
+  const pointed = useRef(null);
   const frameRef = useRef(null);
   const frameRectRef = useRef(null);
   const firstClick = useRef(null);
@@ -317,10 +442,16 @@ export default function WeekGrid({
   // Editing fills the window with spare slots; a drag starts with one. Reaching the bottom offers the next one.
   // Keep that initial count while closing, so all the added rows can animate out together.
   const [spareCount, setSpareCount] = useState(0);
-  const initialSpareCount = editing ? Math.max(1, Math.min(
-    grid.spareRows?.length || 0,
-    getWeekGridFillRowCount(viewportHeight) - grid.rows.length - (isWeb ? 1 : 0),
-  )) : 1;
+  const [contentHeights, setContentHeights] = useState(NO_HEIGHTS);
+  const lessons = useMemo(() => grid.days.flatMap((day) => (day.lessons || []).map((lesson) => {
+    const minHeight = contentHeights[`${day.dayIndex}:${lesson.index}`];
+    return minHeight ? { ...lesson, minHeight } : lesson;
+  })), [contentHeights, grid.days]);
+  // The other weeks of the cycle keep their hours on the axis too, so the week does not jump between them.
+  const axisClasses = useMemo(() => [...lessons, ...(grid.ownTimes || [])], [grid.ownTimes, lessons]);
+  const initialSpareCount = useMemo(() => (editing ? getWeekGridSpareCount(
+    viewportHeight, isWeb ? [{ ownTime: true }, ...grid.rows] : grid.rows, grid.spareRows, axisClasses,
+  ) : 1), [axisClasses, editing, grid.rows, grid.spareRows, isWeb, viewportHeight]);
   if (expanded && spareCount < initialSpareCount) setSpareCount(initialSpareCount);
   const shownSpareCount = open ? Math.max(spareCount, initialSpareCount) : 0;
   // While the week opens up its rows and columns move under the pointer, so a drag takes no cell until they settle.
@@ -390,7 +521,6 @@ export default function WeekGrid({
     [getLessonMoveCheck, movingLesson],
   );
   const dragCheck = useRef(null);
-  const swapCheck = useRef(null);
   // Once every spare slot is shown, one more past 23:59 explains why the week cannot grow further.
   const showPastDayEnd = open && !!grid.pastDayEndRow && shownSpareCount >= (grid.spareRows?.length || 0);
   // Above the slots, a cell that asks for a custom time range.
@@ -401,10 +531,10 @@ export default function WeekGrid({
     ...(ownTimeRow ? [ownTimeRow] : []), ...grid.rows, ...(grid.spareRows || []).slice(0, shownSpareCount),
     ...(showPastDayEnd ? [grid.pastDayEndRow] : []),
   ] : grid.rows), [grid.pastDayEndRow, grid.rows, grid.spareRows, open, ownTimeRow, showPastDayEnd, shownSpareCount]);
-  const isLeavingRow = (row) => closing && !!(row.ownTime || row.spare || row.pastDayEnd);
+  const isLeavingRow = useCallback((row) => closing && !!(row.ownTime || row.spare || row.pastDayEnd), [closing]);
   const isLeavingDay = (day) => closing && !!day.added;
   // The rows that stay share the window as if the leaving ones were gone already; those keep their height to shrink from.
-  const stayingRows = closing ? rows.filter((row) => !isLeavingRow(row)) : rows;
+  const stayingRows = useMemo(() => rows.filter((row) => !isLeavingRow(row)), [isLeavingRow, rows]);
   // Rows and days that come or go animate the week to its new shape. Meanwhile the cards keep the size they had,
   // so none of them renders again on every frame, and only then do the rows ease their height (not on a window
   // resize, which follows the window at once).
@@ -421,14 +551,14 @@ export default function WeekGrid({
     return () => clearTimeout(timer);
   }, [lastShape, reduceMotion, resizing]);
   const resizeGate = useResizeGate(resizing);
-  // Whether a row's cards show their pattern follows its height only between reshapes: patterns coming and going
-  // while the rows move would be dozens of drawings mounted on the animation's first frame. A render that has only
-  // just found the new shape counts as a reshape already: it runs before `resizing` is set.
-  const decoratedRows = useRef(new Map());
+  // Whether a card shows its pattern follows its height only between reshapes: patterns coming and going while the
+  // rows move would be dozens of drawings mounted on the animation's first frame. A render that has only just found
+  // the new shape counts as a reshape already: it runs before `resizing` is set.
+  const decoratedCards = useRef(new Map());
   const reshaping = resizing || shape !== lastShape;
-  const isDecorated = (row, rowIndex) => {
-    if (!reshaping || !decoratedRows.current.has(row.key)) decoratedRows.current.set(row.key, rowHeights[rowIndex] >= 90);
-    return decoratedRows.current.get(row.key);
+  const isDecorated = (key, height) => {
+    if (!reshaping || !decoratedCards.current.has(key)) decoratedCards.current.set(key, height >= PATTERN_HEIGHT);
+    return decoratedCards.current.get(key);
   };
   const locale = t("locale", lang);
   const dayLabels = useMemo(() => grid.days.map(({ date }) => (
@@ -436,13 +566,53 @@ export default function WeekGrid({
   )), [grid.days, locale]);
   const todayKey = new Date().toDateString();
   const selectedDayKey = selectedLesson?.date.toDateString();
+  const openLesson = selectedLesson && grid.days.find((day) => day.date.toDateString() === selectedDayKey)?.lessons
+    ?.find((lesson) => lesson.index === selectedLesson.index);
+  const table = isWeb && !!renderLesson;
   // The rows a drag adds share the window with the others, so the last one, past the end of the day, is in view.
-  const stayingHeights = getWeekGridRowHeights(viewportHeight, stayingRows);
-  const lastRowHeights = useRef(new Map());
-  const rowHeights = rows.map((row) => (isLeavingRow(row)
-    ? lastRowHeights.current.get(row.key) ?? MIN_ROW_HEIGHT
-    : stayingHeights[stayingRows.indexOf(row)]));
-  if (!closing) rows.forEach((row, rowIndex) => lastRowHeights.current.set(row.key, rowHeights[rowIndex]));
+  const minHeight = renderLesson ? PREVIEW_CARD_HEIGHT : 0;
+  const layout = useMemo(() => getWeekGridLayout(viewportHeight, stayingRows, axisClasses, { minHeight }),
+    [axisClasses, minHeight, stayingRows, viewportHeight]);
+  const marks = useMemo(() => getWeekGridMarks(layout, lessons), [layout, lessons]);
+  const lastRowSizes = useRef(new Map());
+  const rowSizes = rows.map((row) => {
+    if (isLeavingRow(row)) return lastRowSizes.current.get(row.key) || { height: 0, gap: 0 };
+    const index = stayingRows.indexOf(row);
+    return { height: layout.rowHeights[index], gap: layout.rowGaps[index], top: layout.rowTops[index] };
+  });
+  if (!closing) rows.forEach((row, rowIndex) => lastRowSizes.current.set(row.key, rowSizes[rowIndex]));
+  const rowHeights = rowSizes.map((size) => size.height);
+  // A place on the axis as seen from a row: a class exactly as tall as its slot simply fills the cell, whatever the
+  // cell's height, so a reshape renders only the classes that are longer, shorter or beside another one.
+  const placeInRow = (place, rowIndex) => {
+    const { top, height } = rowSizes[rowIndex];
+    const offset = Math.round(layout.axisTop + place.top - top);
+    const fills = offset === 0 && Math.round(place.height) === height;
+    return { top: offset, height: fills ? null : Math.round(place.height), left: place.left, right: place.right };
+  };
+  const dayPlaces = useMemo(() => grid.days.map((day) => {
+    const dayLessons = day.lessons || [];
+    const places = getWeekGridDayPlaces(layout.axis, dayLessons);
+    return new Map(dayLessons.map((lesson, index) => [lesson.index, places[index]]));
+  }), [grid.days, layout.axis]);
+  // Cells keep the same places object while its numbers stay, so they do not render again.
+  const keptPlaces = useRef(new Map());
+  const getCellPlaces = (rowIndex, column) => {
+    const row = rows[rowIndex];
+    const cellLessons = getCellLessons(row, column);
+    if (!cellLessons.length) return null;
+    const { dayIndex } = grid.days[column];
+    const places = cellLessons.map((lesson) => {
+      const place = dayPlaces[column].get(lesson.index);
+      return { place: placeInRow(place, rowIndex), decorated: isDecorated(`${dayIndex}:${lesson.index}`, place.height) };
+    });
+    const key = `${row.key}:${dayIndex}`;
+    const signature = JSON.stringify(places);
+    const kept = keptPlaces.current.get(key);
+    if (kept?.signature === signature) return kept.places;
+    keptPlaces.current.set(key, { signature, places });
+    return places;
+  };
   // A day without classes says so once, in its first slot, instead of showing a blank column.
   const pastDayEndNumber = grid.pastDayEndRow?.number;
   const cellLabels = useMemo(() => ({
@@ -454,9 +624,16 @@ export default function WeekGrid({
     free: t("share.preview_free", lang),
     pastDayEnd: pastDayEndNumber == null ? undefined : t("schedule.week_grid.past_day_end_title", lang, { number: pastDayEndNumber }),
   }), [lang, pastDayEndNumber]);
-  const table = isWeb && !!renderLesson;
   // The drag layer loads only where classes can move, so previews keep a plain grid.
   const drag = !embedded && onLessonDrop ? require("./LessonDragLayer") : null;
+  const movable = !!drag;
+  const dragCards = useMemo(() => (movable ? grid.days.map((day, column) => (day.lessons || []).map((lesson) => {
+    const { top, height, left, right } = dayPlaces[column].get(lesson.index);
+    return {
+      key: `${day.dayIndex}:${lesson.index}`, index: lesson.index, start: parseTimeToMinutes(lesson.timeInfo.start),
+      top: layout.axisTop + top, height, left, right,
+    };
+  })) : null), [dayPlaces, grid.days, layout.axisTop, movable]);
   const pressBelongsToDrag = () => dragging.current || Date.now() - draggedAt.current < CLICK_AFTER_DRAG;
 
   // A check plans the whole move, so each cell is judged once and the answer kept while rows come and go.
@@ -469,19 +646,24 @@ export default function WeekGrid({
     if (!statuses.has(key)) statuses.set(key, check(date, getWeekGridRowTime(row)));
     return statuses.get(key);
   };
+  // A time another class of that day takes part of still takes the class, beside that one.
+  const isShared = (column, source, time) => (grid.days[column].lessons || [])
+    .some((lesson) => (lesson !== source.lesson || isAdded(source)) && timesOverlap(lesson.timeInfo, time));
   const getMoveStatus = (rowIndex, column) => {
     const check = moveCheck || (dragSource ? dragCheck.current : null);
     const row = rows[rowIndex];
-    if (!check || row.cells[column].length) return null;
+    const added = !!dragSource && isAdded(dragSource);
+    if ((!check && !added) || row.cells[column].length) return null;
     if (row.pastDayEnd) return "outside";
     if (row.ownTime) return "available";
-    return checkCell(check, row, column);
+    if (added) return isShared(column, dragSource, row) ? "beside" : "available";
+    const status = checkCell(check, row, column);
+    return status === "blocked" && dragSource && isShared(column, dragSource, row) ? "beside" : status;
   };
   // A class added to, or moved into, the cell at a time of its own asks for its start and end beside that cell.
   const askOwnTime = (rowIndex, column, source) => {
     const day = grid.days[column];
     const node = cellRefs.current.get(`${rowIndex}:${column}`);
-    const check = source && getLessonMoveCheck ? getLessonMoveCheck(source) : null;
     setRangeRequest({
       ...suggestWeekGridOwnTime(grid, column),
       anchor: node?.getBoundingClientRect ? getElementAnchor(node) : { x: 0, y: 0, width: 0, height: 0 },
@@ -489,22 +671,37 @@ export default function WeekGrid({
       source,
       title: cellLabels.customTime,
       subtitle: dayLabels[column],
-      confirmLabel: t(source ? "schedule.week_grid.move_confirm" : "schedule.week_grid.add_confirm", lang),
-      validate: (start, end) => ((source
-        ? check?.(day.date, { startTime: start, endTime: end }) === "blocked"
-        : (day.lessons || []).some((lesson) => lesson.timeInfo.start < end && start < lesson.timeInfo.end))
+      confirmLabel: t(source && !isAdded(source) ? "schedule.week_grid.move_confirm" : "schedule.week_grid.add_confirm", lang),
+      getNote: (start, end) => (isShared(column, source || {}, { start, end })
         ? t("schedule.week_grid.own_time_taken", lang) : null),
     });
   };
   const confirmOwnTime = ({ start, end }) => {
     const { source, date } = rangeRequest;
     setRangeRequest(null);
-    if (source) onLessonDrop(source, date, { startTime: start, endTime: end });
-    else onAddLesson(date, null, { start, end });
+    if (source) placeLesson(source, date, { startTime: start, endTime: end });
+    else onAddLesson(date, null, { start, end }, { beside: true });
+  };
+  const placeLesson = (source, date, target) => {
+    if (isAdded(source)) onLessonAdd?.(source, date, target);
+    else onLessonDrop?.(source, date, target, { beside: true });
+  };
+  // A class put into a cell by a click or a key; one at a time of its own keeps its length from the start of the row.
+  const getCellTime = (source, row) => {
+    const minutes = source.lesson.slotNumber == null && !row.ownTime ? getLessonMinutes(source) : 0;
+    const start = parseTimeToMinutes(row.start);
+    return minutes ? getRangeTime(start, start + minutes) : row;
+  };
+  const placeInCell = (source, rowIndex, column) => {
+    const row = rows[rowIndex];
+    if (!row || !grid.days[column] || row.pastDayEnd) return;
+    if (row.ownTime) askOwnTime(rowIndex, column, source);
+    else placeLesson(source, grid.days[column].date, getTimeTarget(getCellTime(source, row)));
   };
   const useEmptySlot = (date, row, rowIndex, column) => {
-    if (row.ownTime) askOwnTime(rowIndex, column, movingLesson || null);
-    else if (movingLesson) onLessonDrop(movingLesson, date, getWeekGridRowTime(row));
+    if (movingLesson && !row.ownTime) onLessonDrop(movingLesson, date, getWeekGridRowTime(row));
+    else if (brush) placeInCell(brush, rowIndex, column);
+    else if (row.ownTime) askOwnTime(rowIndex, column, movingLesson || null);
     else onAddLesson(date, row.number, row.number == null ? { start: row.start, end: row.end } : undefined);
   };
 
@@ -550,18 +747,69 @@ export default function WeekGrid({
     }
   };
 
+  // The class whose card has the focus, or the first one of the cell while none has.
+  const getFocusedLesson = (event, rowIndex, column) => {
+    const focusable = [...event.currentTarget.querySelectorAll(FOCUSABLE)];
+    const cards = focusable.filter((element) => element.closest?.("[data-planit-grid-card]") !== null);
+    const focusedIndex = focusable.indexOf(event.target);
+    return { focusable, focusedIndex, lesson: getCellLessons(rows[rowIndex], column)[focusedIndex < 0 ? 0 : cards.indexOf(event.target)] };
+  };
+
+  // The same moves as with the mouse: Alt with an arrow takes the class to the next slot or day, and with Shift moves
+  // its end. A class at a time of its own goes in steps.
+  const refocus = useRef(null);
+  const moveByKey = (lesson, column, [rowStep, columnStep], resizes) => {
+    const day = grid.days[column + (resizes ? 0 : columnStep)];
+    if (!day || (resizes && !rowStep)) return;
+    const source = { date: grid.days[column].date, lesson };
+    const slots = [...grid.rows, ...(grid.spareRows || [])].filter((row) => row.number != null);
+    const slotIndex = slots.findIndex((row) => row.number === lesson.slotNumber);
+    const start = parseTimeToMinutes(lesson.timeInfo.start) + (resizes || slotIndex >= 0 ? 0 : rowStep * KEY_STEP);
+    const minutes = getLessonMinutes(source) + (resizes ? rowStep * KEY_STEP : 0);
+    if (start < 0 || minutes <= 0 || start + minutes >= DAY_MINUTES) return;
+    const time = slotIndex >= 0 && !resizes ? slots[slotIndex + rowStep] : getRangeTime(start, start + minutes);
+    if (!time) return;
+    refocus.current = { column: grid.days.indexOf(day), start: time.start, subjectId: lesson.subjectId, at: Date.now() };
+    if (resizes) onLessonResize?.(source, getTimeTarget(time));
+    else onLessonDrop?.(source, day.date, getTimeTarget(time), { beside: true });
+  };
+  useEffect(() => {
+    const wanted = refocus.current;
+    if (!wanted || !grid.days[wanted.column]) return;
+    if (Date.now() - wanted.at > REFOCUS_WINDOW) {
+      refocus.current = null;
+      return;
+    }
+    rows.forEach((row, rowIndex) => {
+      const index = getCellLessons(row, wanted.column)
+        .findIndex((lesson) => lesson.subjectId === wanted.subjectId && lesson.timeInfo.start === wanted.start);
+      if (index < 0) return;
+      refocus.current = null;
+      const cards = cellRefs.current.get(`${rowIndex}:${wanted.column}`)?.querySelectorAll?.("[data-planit-grid-card] button");
+      cards?.[index]?.focus();
+    });
+  });
+
   const handleCellKeyDown = (event, rowIndex, column) => {
-    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.defaultPrevented || event.ctrlKey || event.metaKey) return;
     const row = rows[rowIndex];
     if (!row || !grid.days[column]) return;
-    const lessons = row.cells[column];
     const date = grid.days[column].date;
-    const focusedIndex = [...event.currentTarget.querySelectorAll(FOCUSABLE)].indexOf(event.target);
-    const lesson = lessons[Math.max(0, focusedIndex)];
+    const { focusable, focusedIndex, lesson } = getFocusedLesson(event, rowIndex, column);
     const letter = event.shiftKey ? null : event.nativeEvent.code;
     const step = ARROW_STEPS[event.key];
-    const free = !lessons.length && (movingLesson ? getMoveStatus(rowIndex, column) === "available" : !row.blocked?.[column]);
-    if (step) {
+    if (event.altKey) {
+      if (!step || !lesson || !onLessonDrop) return;
+      event.preventDefault();
+      moveByKey(lesson, column, step, event.shiftKey);
+      return;
+    }
+    const free = row.number != null && !row.cells[column].length && (movingLesson ? getMoveStatus(rowIndex, column) === "available" : !row.blocked?.[column]);
+    // Classes side by side in one cell are passed one by one before the next cell.
+    const beside = step?.[1] && focusedIndex >= 0 ? focusable[focusedIndex + step[1]] : null;
+    if (beside) {
+      beside.focus();
+    } else if (step) {
       focusNextCell(rowIndex, column, step);
     } else if (letter === "KeyN" && free) {
       if (onAddLesson) useEmptySlot(date, row, rowIndex, column);
@@ -578,57 +826,132 @@ export default function WeekGrid({
   };
 
   const renderMovingCard = (source) => (
-    <DayScheduleProvider date={source.date}>
-      <LessonCard lesson={source.lesson} compact decorationsReady={false}
+    <DayScheduleProvider date={source.date || grid.days[0].date}>
+      <LessonCard lesson={source.lesson} compact showTime={source.lesson.slotNumber == null && !!source.lesson.timeInfo} decorationsReady={false}
         taskCount={getLessonTaskCount?.(source.lesson, source.date)} />
     </DayScheduleProvider>
   );
+  // A class at a time of its own keeps its length while it is dragged, so a drag gives the start it would take;
+  // on a slot's exact time it becomes that slot's class.
+  const getRangeTime = (start, end) => {
+    const time = { start: formatMinutesToTime(start), end: formatMinutesToTime(end) };
+    return rows.find((row) => row.number != null && !row.pastDayEnd && row.start === time.start && row.end === time.end) || time;
+  };
+  const getLessonMinutes = ({ lesson }) => getDurationMinutes(lesson.timeInfo?.start, lesson.timeInfo?.end) || 0;
+  const getPointedLesson = (column, over) => (over ? (grid.days[column].lessons || []).find((lesson) => lesson.index === over.index) : null);
+  const getDragTime = (source, rowIndex, column, start, over) => {
+    if (rowIndex == null) return getRangeTime(start, start + getLessonMinutes(source));
+    const row = rows[rowIndex];
+    const other = getPointedLesson(column, over);
+    if (!other || row.ownTime) return row;
+    // Beside another class it takes the slot of that one, or starts with it when that one has a time of its own.
+    if (other.slotNumber != null) return rows.find((item) => item.number === other.slotNumber) || row;
+    const from = parseTimeToMinutes(other.timeInfo.start);
+    return getRangeTime(from, from + (getLessonMinutes(source) || getLessonMinutes({ lesson: other })));
+  };
+  const getTimeTarget = (time, first = false) => ({
+    ...(time.number != null ? { slotNumber: time.number } : { startTime: time.start, endTime: time.end }), ...(first && { first }),
+  });
   // Where the class would land: a faint copy of its card and the time it would take. A drag shows the card
   // itself drawn into the cell, so it asks for the time only.
-  const renderGhost = (source, rowIndex, column, { timeOnly = false } = {}) => {
-    const row = rows[rowIndex];
-    if (!row) return null;
-    return (
-      <>
-        {!timeOnly && <View pointerEvents="none" style={styles.ghostCard}>{renderMovingCard(source)}</View>}
-        <View pointerEvents="none" style={[styles.ghostTime, { backgroundColor: themeColors.accentColor }]}>
-          <Text numberOfLines={1} style={[styles.ghostTimeText, { color: themeColors.textOnAccent }]}>
-            {row.ownTime ? cellLabels.anyTime : clock.range(row.start, row.end)}
-          </Text>
-        </View>
-      </>
-    );
+  const renderGhost = (source, time, { timeOnly = false, length } = {}) => (
+    <>
+      {!timeOnly && <View pointerEvents="none" style={styles.ghostCard}>{renderMovingCard(source)}</View>}
+      <View pointerEvents="none" style={[styles.ghostTime, { backgroundColor: themeColors.accentColor }]}>
+        <Text numberOfLines={2} style={[styles.ghostTimeText, { color: themeColors.textOnAccent }]}>
+          {time.ownTime ? cellLabels.anyTime : clock.range(time.start, time.end)}
+        </Text>
+        {!!length && <Text numberOfLines={1} style={[styles.ghostTimeText, { color: themeColors.textOnAccent }]}>{formatDurationLabel(length, lang)}</Text>}
+      </View>
+    </>
+  );
+  const anchorRow = rows.findIndex((row) => !row.ownTime);
+  const anchorPlace = (place, rowIndex = anchorRow) => ({ ...placeInRow(place, rowIndex), rowIndex });
+  // The place a class would take among others of a day.
+  const getPlaceAmong = (lessons, { start, end }, { first = false, rowIndex } = {}) => {
+    const added = { timeInfo: { start, end } };
+    const places = getWeekGridDayPlaces(layout.axis, first ? [added, ...lessons] : [...lessons, added]);
+    return anchorPlace(places.at(first ? 0 : -1), rowIndex);
   };
-  // A cell with one class takes the dragged one in exchange; its own cell and a crowded cell do not.
-  const getSwapPartner = (rowIndex, column) => {
-    const row = rows[rowIndex];
-    if (!row || !grid.days[column]) return null;
-    const lessons = row.cells[column];
-    return lessons?.length === 1 ? { date: grid.days[column].date, lesson: lessons[0] } : null;
+  const getTargetTime = (target) => (target.slotNumber != null
+    ? rows.find((row) => row.number === target.slotNumber) : { start: target.startTime, end: target.endTime });
+  // The class whose middle is pointed at trades places with the dragged one: where it stands and where it would go.
+  const getSwapPartner = (source, column, over) => {
+    const day = grid.days[column];
+    const lesson = over?.zone === "over" && !isAdded(source) ? getPointedLesson(column, over) : null;
+    const targets = lesson && getLessonSwapTargets?.(source, { date: day.date, lesson });
+    const sourceDay = grid.days.find((item) => +item.date === +source.date);
+    if (!targets || !sourceDay) return null;
+    const times = { source: getTargetTime(targets.first), partner: getTargetTime(targets.second) };
+    const stay = (item) => (item.lessons || []).filter((other) => other !== lesson && other !== source.lesson);
+    const sameDay = day === sourceDay;
+    return {
+      date: day.date,
+      lesson,
+      place: anchorPlace(dayPlaces[column].get(lesson.index)),
+      destination: getPlaceAmong([...stay(sourceDay), ...(sameDay ? [{ timeInfo: times.source }] : [])], times.partner),
+      target: getPlaceAmong([...stay(day), ...(sameDay ? [{ timeInfo: times.partner }] : [])], times.source),
+      traded: { ...lesson, slotNumber: times.partner.number ?? null, timeInfo: { start: times.partner.start, end: times.partner.end } },
+    };
   };
-  const getDragTarget = (source, rowIndex, column) => {
-    const row = rows[rowIndex];
-    if (!row || !grid.days[column]) return "outside";
-    if (row.pastDayEnd) return "outside";
-    if (row.ownTime) return "available";
-    const lessons = row.cells[column];
-    if (lessons.length) {
-      if (lessons.includes(source.lesson)) return "source";
-      const partner = getSwapPartner(rowIndex, column);
-      return partner && swapCheck.current?.(partner) ? "swap" : "blocked";
+  const getDragTarget = (source, rowIndex, column, start, over) => {
+    if (!grid.days[column]) return "outside";
+    const row = rowIndex == null ? null : rows[rowIndex];
+    if (rowIndex != null && (!row || row.pastDayEnd)) return "outside";
+    if (row?.ownTime) return "available";
+    const added = isAdded(source);
+    if (!added && row?.cells[column].includes(source.lesson)) return "source";
+    if (getSwapPartner(source, column, over)) return "swap";
+    const time = getDragTime(source, rowIndex, column, start, over);
+    if (!added) {
+      if (!dragCheck.current) return "blocked";
+      const status = row && time === row
+        ? checkCell(dragCheck.current, row, column) : dragCheck.current(grid.days[column].date, getTimeTarget(time));
+      if (status !== "blocked") return status;
     }
-    return dragCheck.current ? checkCell(dragCheck.current, row, column) : "blocked";
+    return isShared(column, source, time) ? "beside" : added ? "available" : "blocked";
   };
-  const handleDrop = (source, rowIndex, column) => {
-    const row = rows[rowIndex];
-    if (!row || !grid.days[column]) return;
-    if (row.ownTime) {
+  const getTargetPlace = (source, rowIndex, column, start, status, over) => {
+    const day = grid.days[column];
+    if (!day) return null;
+    if (status === "swap") return getSwapPartner(source, column, over).target;
+    const time = getDragTime(source, rowIndex, column, start, over);
+    if (status !== "beside" && rowIndex != null && time === rows[rowIndex]) return null;
+    const others = (day.lessons || []).filter((lesson) => lesson !== source.lesson || isAdded(source));
+    return getPlaceAmong(others, time, { first: over?.zone === "before", rowIndex: rowIndex ?? undefined });
+  };
+  const handleDrop = (source, rowIndex, column, start, over) => {
+    const day = grid.days[column];
+    if (!day) return;
+    if (rowIndex != null && rows[rowIndex]?.ownTime) {
       askOwnTime(rowIndex, column, source);
       return;
     }
-    const partner = getSwapPartner(rowIndex, column);
-    if (partner) onLessonSwap?.(source, partner);
-    else onLessonDrop?.(source, grid.days[column].date, getWeekGridRowTime(row));
+    const partner = getSwapPartner(source, column, over);
+    if (partner) onLessonSwap?.(source, { date: partner.date, lesson: partner.lesson });
+    else placeLesson(source, day.date, getTimeTarget(getDragTime(source, rowIndex, column, start, over), over?.zone === "before"));
+  };
+  // Free cells the mouse is drawn over become one class as long as their slots.
+  const getSweep = (column, from, to) => {
+    const marked = rows.slice(Math.min(from, to), Math.max(from, to) + 1);
+    return grid.days[column] && marked.length && marked.every((row) => row.number != null && !row.pastDayEnd)
+      ? { start: parseTimeToMinutes(marked[0].start), end: parseTimeToMinutes(marked.at(-1).end) } : null;
+  };
+  const handleSweep = (column, from, to) => {
+    const { start, end } = getSweep(column, from, to);
+    const time = getRangeTime(start, end);
+    const { date } = grid.days[column];
+    if (brush) placeLesson(brush, date, getTimeTarget(time));
+    else onAddLesson(date, null, { start: time.start, end: time.end }, { beside: true });
+  };
+  // A class stretched by its edge takes the slot whose time it now has, or a time of its own.
+  const handleStretch = (source, start, end) => {
+    draggedAt.current = Date.now();
+    const { timeInfo } = source.lesson;
+    const time = getRangeTime(start, end);
+    if (time.start !== timeInfo.start || time.end !== timeInfo.end) {
+      onLessonResize?.(source, getTimeTarget(time));
+    }
   };
   // The count only grows: a week without spare slots must not drop to none when its last row is reached.
   const showNextSpareRow = () => setSpareCount((count) => {
@@ -726,16 +1049,27 @@ export default function WeekGrid({
   // One check per drag: the class leaves its place once and every cell it passes is judged against that.
   const handleDragChange = (active, source) => {
     dragging.current = active;
-    dragCheck.current = active && getLessonMoveCheck ? getLessonMoveCheck(source) : null;
-    swapCheck.current = active && getLessonSwapCheck ? getLessonSwapCheck(source) : null;
+    dragCheck.current = active && getLessonMoveCheck && !isAdded(source) ? getLessonMoveCheck(source) : null;
     setDragSource(active ? source : null);
-    if (!active) draggedAt.current = Date.now();
+    if (active) onDragStart?.();
+    else draggedAt.current = Date.now();
   };
+  const renderTargetTime = (source, { rowIndex, column, start, end, over }) => renderGhost(source,
+    end == null ? getDragTime(source, rowIndex, column, start, over) : { start: formatMinutesToTime(start), end: formatMinutesToTime(end) },
+    { timeOnly: true, length: end == null ? undefined : end - start });
   const pastDayEndHint = grid.pastDayEndRow ? {
     title: cellLabels.pastDayEnd,
     message: t("schedule.week_grid.past_day_end", lang, { end: clock.time(grid.pastDayEndRow.end) }),
   } : null;
   const getTargetHint = (target) => (target?.status === "outside" ? pastDayEndHint : null);
+  // Copying and pasting work on the cell under the mouse, or on the focused one, whichever was reached last.
+  const pointCell = (cell) => {
+    pointed.current = cell;
+    onPoint?.(cell && {
+      date: grid.days[cell.column]?.date, lesson: cell.lesson,
+      place: (source) => handlers.current.placeInCell(source, cell.rowIndex, cell.column),
+    });
+  };
   handlers.current = {
     press: handleLessonPress,
     longPress: (date, selected) => onLessonEdit(date, selected),
@@ -745,7 +1079,25 @@ export default function WeekGrid({
       event.preventDefault();
       onLessonMenu(date, lesson, getMenuAnchor(event));
     },
-    renderMoveGhost: (rowIndex) => renderGhost(movingLesson, rowIndex),
+    point: (lesson) => {
+      pointClass.current?.(lesson);
+      if (pointed.current) pointCell({ ...pointed.current, lesson });
+    },
+    pointCell,
+    focusCell: (event, rowIndex, column) => {
+      if (rows[rowIndex]) pointCell({ rowIndex, column, lesson: getFocusedLesson(event, rowIndex, column).lesson || null });
+    },
+    placeInCell,
+    renderBrushGhost: (rowIndex) => renderGhost(
+      { ...brush, lesson: { ...brush.lesson, timeInfo: null } }, getCellTime(brush, rows[rowIndex]),
+    ),
+    renderMoveGhost: (rowIndex) => renderGhost(movingLesson, rows[rowIndex]),
+    // A preview's card opens its details in place: the axis stretches around it instead of the card covering others.
+    measure: ({ dayIndex }, { index }, height) => setContentHeights((heights) => {
+      const key = `${dayIndex}:${index}`;
+      const next = Math.ceil(height);
+      return heights[key] === next ? heights : { ...heights, [key]: next };
+    }),
   };
 
   if (!rows.length) {
@@ -780,8 +1132,9 @@ export default function WeekGrid({
       if (height !== viewportHeight) setViewportHeight(height);
     },
   };
-  // The scroll view makes its first child sticky, so the day headers and each row stay separate children: inside
-  // one fragment they would all become that sticky child, and the rows would lose the gap between them.
+  // The scroll view makes its first child sticky, so the day headers and the rows stay separate children: inside one
+  // fragment they would both become that sticky child. The rows share a view of their own, which keeps the classes
+  // stacked over them below the headers.
   const content = [
       <View key="days" accessibilityRole={table ? "row" : undefined} style={[styles.row, styles.headerRow, !embedded && styles.stickyHeaderRow,
         { backgroundColor: themeColors.backgroundColor }]}>
@@ -802,15 +1155,16 @@ export default function WeekGrid({
           />
         ))}
       </View>,
-      ...rows.map((row, rowIndex) => (
+      <View key="rows" accessibilityRole={table ? "rowgroup" : undefined} dataSet={resizing ? GRID_RESIZING : undefined}
+        style={[styles.rows, { paddingBottom: layout.tail }]}>
+        <TimeMarks marks={marks} themeColors={themeColors} lang={lang} />
+        {rows.map((row, rowIndex) => (
         <View key={row.key} accessibilityRole={table ? "row" : undefined}
           pointerEvents={isLeavingRow(row) ? "none" : undefined}
-          dataSet={{
-            ...(isLeavingRow(row) ? LEAVE_ROW : row.spare || row.pastDayEnd || row.ownTime ? APPEAR_ROW : null),
-            ...(resizing ? { planitGridRow: "resizing" } : null),
-          }}
-          style={[styles.row, embedded ? { minHeight: MIN_ROW_HEIGHT } : { height: rowHeights[rowIndex] },
-            row.pastDayEnd && pastHint && styles.raisedRow]}>
+          dataSet={isLeavingRow(row) ? LEAVE_ROW : row.spare || row.pastDayEnd || row.ownTime ? APPEAR_ROW : undefined}
+          // A class longer than its slot is drawn over the rows below the one it starts in.
+          style={[styles.row, { height: rowHeights[rowIndex], marginTop: rowSizes[rowIndex].gap, zIndex: rows.length - rowIndex },
+            row.pastDayEnd && pastHint && { zIndex: rows.length + 1 }]}>
           {row.pastDayEnd && pastHint && editing && (
             <View pointerEvents="none" accessibilityRole="alert" accessibilityLiveRegion="assertive"
               style={[styles.rowHint, { backgroundColor: themeColors.dangerFill || themeColors.dangerColor }]}>
@@ -821,7 +1175,10 @@ export default function WeekGrid({
               </View>
             </View>
           )}
-          <RowTime row={row} table={table} labels={cellLabels} themeColors={themeColors} lang={lang} />
+          {!row.spare && !row.pastDayEnd && !row.ownTime && (
+            <View pointerEvents="none" style={[styles.timeLine, { backgroundColor: themeColors.textColor2 }]} />
+          )}
+          <RowTime row={row} low={rowHeights[rowIndex] < LOW_ROW_HEIGHT} table={table} labels={cellLabels} themeColors={themeColors} lang={lang} />
           {row.cells.map((_, column) => {
             const day = grid.days[column];
             return (
@@ -857,14 +1214,18 @@ export default function WeekGrid({
                 previewSchedule={previewSchedule}
                 isDark={isDark}
                 getLessonTaskCount={getLessonTaskCount}
-                decorationsReady={isDecorated(row, rowIndex)}
+                places={getCellPlaces(rowIndex, column)}
                 resizeGate={resizeGate}
                 onPastHint={setPastHint}
+                brushed={editing && !!brush}
               />
             );
           })}
         </View>
-      )),
+        ))}
+        {!editing && !movingLesson && !dragSource && <TimeGuide point={pointClass} days={grid.days} places={dayPlaces}
+          layout={layout} marks={marks} selected={openLesson} zIndex={rows.length + 2} themeColors={themeColors} />}
+      </View>,
   ];
 
   // The popover loads when the cell at a time of its own is first used, then stays mounted so it can fade out.
@@ -882,19 +1243,26 @@ export default function WeekGrid({
   </>);
   return stepFrame(<>
     <drag.LessonDragArea
-      rowHeights={rowHeights}
+      layout={layout}
+      cards={dragCards}
       dayCount={grid.days.length}
       themeColors={themeColors}
       settling={settling}
       getTarget={getDragTarget}
+      getTargetPlace={getTargetPlace}
       getTargetHint={getTargetHint}
       getSwapPartner={getSwapPartner}
       onDrop={handleDrop}
+      onStretch={handleStretch}
+      copies={!!onLessonAdd}
+      incoming={incoming}
+      getSweep={getSweep}
+      onSweep={onAddLesson ? handleSweep : undefined}
       onHoverRow={handleHoverRow}
       onReachEnd={showNextSpareRow}
       onDragChange={handleDragChange}
       renderCard={renderMovingCard}
-      renderGhost={renderGhost}
+      renderTime={renderTargetTime}
       scrollProps={scrollProps}
     >
       {content}
@@ -908,18 +1276,33 @@ const styles = StyleSheet.create({
   stepClip: { overflow: "hidden" },
   scroll: { flex: 1 },
   content: { padding: GRID_PADDING, paddingTop: 0, gap: GRID_GAP },
+  rows: { gap: GRID_GAP, zIndex: 0 },
   row: { flexDirection: "row", gap: GRID_GAP },
   headerRow: { height: DAY_HEADER_HEIGHT, paddingTop: 6, paddingBottom: 4, zIndex: 2 },
   // The sticky row's fill reaches past the grid padding to the scroll view's edges, so over a gradient or a photo it
   // does not stop short of them; the days keep their place.
   stickyHeaderRow: { marginHorizontal: -GRID_PADDING, paddingHorizontal: GRID_PADDING },
   timeColumn: { width: TIME_COLUMN_WIDTH, justifyContent: "center", gap: 1, paddingRight: 4 },
+  tallTimeColumn: { justifyContent: "space-between" },
+  marks: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0 },
+  mark: { position: "absolute", left: 0, width: TIME_COLUMN_WIDTH, lineHeight: MARK_HEIGHT },
+  // One line at the start of a slot is enough to follow a time across the week; it runs under the cards.
+  timeLine: { position: "absolute", top: 0, left: TIME_COLUMN_WIDTH + GRID_GAP, right: 0, height: 1, opacity: 0.18 },
+  // Measured from the top of the whole week, day headers included, like the layout itself.
+  guide: { position: "absolute", top: -DAY_HEADER_HEIGHT - GRID_GAP, right: 0, bottom: 0, left: 0 },
+  // One gap wider than the days, so a column starts at an even share of the width.
+  guideDays: { left: TIME_COLUMN_WIDTH + GRID_GAP, right: -GRID_GAP },
+  guideBand: { position: "absolute", left: 0, borderRadius: 10 },
+  guideBar: { position: "absolute", left: TIME_COLUMN_WIDTH - 1, width: 3, borderRadius: 2 },
+  guideTime: { position: "absolute", left: 0, lineHeight: MARK_HEIGHT, paddingRight: 4 },
+  fold: { position: "absolute", left: 0, right: 0, flexDirection: "row", alignItems: "center", gap: GRID_GAP },
+  foldLabel: { width: TIME_COLUMN_WIDTH },
+  foldLine: { flex: 1, borderTopWidth: 1, borderStyle: "dashed" },
   slotNumber: { fontSize: 12, fontWeight: "700" },
   slotTime: { fontSize: 12, fontWeight: "600", fontVariant: ["tabular-nums"] },
   slotHint: { fontSize: 11, lineHeight: 14 },
   noSelect: { userSelect: "none" },
   dim: { opacity: DIM },
-  raisedRow: { zIndex: 3 },
   rowHint: {
     position: "absolute", left: TIME_COLUMN_WIDTH + GRID_GAP, right: 0, bottom: "100%", marginBottom: 8, zIndex: 3,
     flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, paddingVertical: 12, borderRadius: 14,
@@ -931,10 +1314,12 @@ const styles = StyleSheet.create({
   dayName: { fontSize: 12, fontWeight: "700", textTransform: "uppercase", letterSpacing: 0.3 },
   dayNumber: { fontSize: 17, fontWeight: "800", fontVariant: ["tabular-nums"] },
   todayHeader: { borderBottomWidth: 2, borderBottomLeftRadius: 0, borderBottomRightRadius: 0 },
-  cell: { flex: 1, minWidth: 0, gap: 4 },
-  lessonSlot: { flex: 1, minHeight: 0, borderRadius: 14 },
+  cell: { flex: 1, minWidth: 0 },
+  lessonSlot: { position: "absolute", borderRadius: 14 },
   spareSlot: { flex: 1, borderRadius: 14, borderWidth: 1.5, borderStyle: "dashed", opacity: 0.6 },
   previewSlot: { flex: 1, borderRadius: 12, borderWidth: StyleSheet.hairlineWidth, borderStyle: "dashed" },
+  // Hovering a cell swaps its icon; a press that began on the old one would go with it.
+  slotIcon: { pointerEvents: "none" },
   emptySlot: {
     flex: 1, borderRadius: 14, borderWidth: 1.5, borderStyle: "dashed", borderColor: "transparent",
     alignItems: "center", justifyContent: "center",
@@ -943,8 +1328,9 @@ const styles = StyleSheet.create({
   blockedSlot: { opacity: 0.35 },
   pastDayEndSlot: { borderWidth: 1.5, opacity: 0.85 },
   ghostCard: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0, opacity: 0.45 },
-  ghostTime: { position: "absolute", right: 6, bottom: 6, borderRadius: 8, paddingHorizontal: 6, paddingVertical: 2 },
-  ghostTimeText: { fontSize: 11, fontWeight: "700", fontVariant: ["tabular-nums"] },
+  // Half a column wide, a target breaks its time into two lines.
+  ghostTime: { position: "absolute", right: 6, bottom: 6, maxWidth: "84%", borderRadius: 8, paddingHorizontal: 6, paddingVertical: 2 },
+  ghostTimeText: { textAlign: "center", fontSize: 11, fontWeight: "700", fontVariant: ["tabular-nums"] },
   emptyWeek: { flex: 1, alignItems: "center", justifyContent: "center", gap: 12, padding: 24 },
   emptyTitle: { fontSize: 18, fontWeight: "600" },
   emptyButton: { minHeight: 44, paddingHorizontal: 20, borderRadius: 14, alignItems: "center", justifyContent: "center" },

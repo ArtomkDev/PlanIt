@@ -56,7 +56,7 @@ import {
   resolveEffectiveReminder,
   normalizeSubjectReminder,
 } from "../../../../../utils/reminderSettings";
-import { formatReminderTime } from "../../../../../utils/scheduleDisplay";
+import { formatDurationLabel, formatReminderTime } from "../../../../../utils/scheduleDisplay";
 import { NOTIFICATION_TYPES } from "../../../../../config/notificationTypes";
 import useNotificationAccess from "../../../../../hooks/useNotificationAccess";
 import {
@@ -100,6 +100,9 @@ export default function LessonEditorMainScreen({
   onTimeModeChange,
   multipleSlots = false,
   onMultipleSlotsChange,
+  slotRun,
+  oneClass = false,
+  onOneClassChange,
   placementDate,
   onDayChange,
   recurrenceSelection,
@@ -177,18 +180,19 @@ export default function LessonEditorMainScreen({
     }
   }, [currentSubject?.id, subjectReminder?.enabled, subjectReminder?.minutesBefore]);
 
-  // An occupied slot asks for a decision in the shared dialog. Replacing removes the lessons in that slot when saving.
+  // An occupied slot asks for a decision in the shared dialog: both classes can keep the time, or one gives way when saving.
   useEffect(() => {
     if (!slotConflict) return undefined;
     let active = true;
     const subjects = [...new Set((slotConflict.conflicts || []).map(item => safeGetLabel('subject', item.lesson.subjectId)))].filter(Boolean).join(', ');
     dialog.choose({
       title: t('schedule.lesson_editor.slot_occupied_title', lang, { number: slotConflict.slotNumber }),
-      message: [subjects, t('schedule.lesson_editor.slot_occupied_hint', lang), !slotConflict.canSwap && t('schedule.lesson_editor.slot_swap_unavailable', lang)]
+      message: [subjects, t('schedule.lesson_editor.slot_occupied_hint', lang), isEditing && !slotConflict.canSwap && t('schedule.lesson_editor.slot_swap_unavailable', lang)]
         .filter(Boolean).join('\n\n'),
       options: [
-        { label: t('schedule.lesson_editor.slot_replace', lang), value: 'replace', destructive: true },
+        { label: t('schedule.lesson_editor.place_beside', lang), value: 'overlap', primary: true },
         ...(slotConflict.canSwap ? [{ label: t('schedule.lesson_editor.slot_swap', lang), value: 'swap' }] : []),
+        { label: t('schedule.lesson_editor.slot_replace', lang), value: 'replace', destructive: true },
       ],
       cancelLabel: t('schedule.lesson_editor.slot_cancel', lang),
     }).then(action => { if (active) onConflictResolution(action || 'cancel'); });
@@ -458,7 +462,7 @@ export default function LessonEditorMainScreen({
 
         <View style={styles.durationContainer}>
           <Text style={[styles.durationText, { color: themeColors.textColor }]}>
-            {duration ? `${duration} ${t('schedule.main_screen.minutes', lang)}` : "—"}
+            {duration ? formatDurationLabel(duration, lang) : "—"}
           </Text>
         </View>
         </View> : <>
@@ -505,13 +509,24 @@ export default function LessonEditorMainScreen({
           </View>
           {onMultipleSlotsChange && (
             <SettingsRow label={t('schedule.lesson_editor.multiple_slots', lang)}
-              desc={multipleSlots ? t('schedule.lesson_editor.multiple_slots_hint', lang) : undefined}
+              desc={multipleSlots && !(oneClass && slotRun) ? t('schedule.lesson_editor.multiple_slots_hint', lang) : undefined}
               themeColors={themeColors} showCaret={false} skipHaptic
               accessibilityRole="switch" accessibilityState={{ checked: multipleSlots }} aria-checked={multipleSlots}
               onPress={() => { triggerHaptic(multipleSlots ? "toggleOff" : "toggleOn"); onMultipleSlotsChange(!multipleSlots); }}
               rightContentPointerEvents="none"
               rightContent={<AppSwitch interactive={false} value={multipleSlots}
                 onValueChange={(next) => { triggerHaptic(next ? "toggleOn" : "toggleOff"); onMultipleSlotsChange(next); }}
+                themeColors={themeColors} />} />
+          )}
+          {multipleSlots && slotRun && (
+            <SettingsRow label={t('schedule.lesson_editor.one_class', lang)}
+              desc={oneClass ? `${clock.range(slotRun.start, slotRun.end)} · ${formatDurationLabel(getDurationMinutes(slotRun.start, slotRun.end), lang)}` : undefined}
+              themeColors={themeColors} showCaret={false} skipHaptic
+              accessibilityRole="switch" accessibilityState={{ checked: oneClass }} aria-checked={oneClass}
+              onPress={() => { triggerHaptic(oneClass ? "toggleOff" : "toggleOn"); onOneClassChange(!oneClass); }}
+              rightContentPointerEvents="none"
+              rightContent={<AppSwitch interactive={false} value={oneClass}
+                onValueChange={(next) => { triggerHaptic(next ? "toggleOn" : "toggleOff"); onOneClassChange(next); }}
                 themeColors={themeColors} />} />
           )}
           <Text style={[styles.slotHint, { color: themeColors.textColor2 }]}>{t(Platform.OS === 'web' ? 'schedule.lesson_editor.slot_edit_hint_pointer' : 'schedule.lesson_editor.slot_edit_hint', lang)}</Text>

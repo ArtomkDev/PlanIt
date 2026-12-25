@@ -7,7 +7,7 @@ import { t } from "../../../../../utils/i18n";
 export default function SettingRowEditAction({ label, onPress, themeColors }) {
   const { lang } = useScheduleData();
   return (
-    <IconButton icon={PencilSimple} iconColor={themeColors.accentTextColor} themeColors={themeColors}
+    <IconButton icon={PencilSimple} iconColor={themeColors.textColor2} themeColors={themeColors}
       accessibilityLabel={t('common.edit', lang) + ': ' + label} onPress={onPress} />
   );
 }

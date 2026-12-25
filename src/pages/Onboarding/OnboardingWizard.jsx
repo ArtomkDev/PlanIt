@@ -25,6 +25,7 @@ import EdgeGradientScrim, { HEADER_FADE_EXTENT } from '../../components/ui/EdgeG
 import ScrollEdgeBackground from '../../components/ui/ScrollEdgeBackground';
 import AppButton from '../../components/ui/AppButton';
 import PaginationDots, { paginationWidth } from '../../components/ui/PaginationDots';
+import SectionLabel from '../../components/ui/SectionLabel';
 import TabSwitcher from '../../components/ui/TabSwitcher';
 import IconButton from '../../components/ui/IconButton';
 import SettingsRow from '../../components/ui/SettingsKit/SettingsRow';
@@ -485,8 +486,8 @@ export default function OnboardingWizard({ onImportSchedule, onRecognizeSchedule
     <View style={styles.stepContent}>
       {renderStepHeading(1, styles.step1Title)}
       <ScheduleIdentityEditor value={draft} onChange={setDraft} themeColors={themeColors} lang={lang} active={step === 1} />
-      <View style={{ width: '100%', marginTop: 20 }}>
-        <Text style={{ color: themeColors.textColor2, marginBottom: 8 }}>{t('settings.menu.duration.title', lang)}</Text>
+      <View style={{ width: '100%' }}>
+        <SectionLabel themeColors={themeColors} style={styles.durationTitle}>{t('settings.menu.duration.title', lang)}</SectionLabel>
         <TabSwitcher tabs={[45, 80, 90].map(minutes => ({ id: String(minutes), label: `${minutes} ${t('schedule.main_screen.minutes', lang)}` }))}
           activeTab={String(draft.duration)} onTabPress={value => setDraft(previous => ({ ...previous,
             duration: Number(value), slotDurations: previous.slotDurations.map(() => Number(value)),
@@ -772,6 +773,7 @@ const styles = StyleSheet.create({
   stepContent: { alignItems: 'center', alignSelf: 'center', width: '100%', maxWidth: CONTENT_MAX_WIDTH, paddingBottom: 20 },
   centeredTitle: { textAlign: 'center' },
   step1Title: { textAlign: 'center', marginBottom: 24 },
+  durationTitle: { marginLeft: 16, marginBottom: 6 },
   title: { ...TYPE.display, textAlign: 'center', marginBottom: 12 },
   subtitle: { fontSize: 16, textAlign: 'center', marginBottom: 40, lineHeight: 24, paddingHorizontal: 10 },
   welcomeTitle: { marginBottom: 10 },

@@ -66,6 +66,21 @@ test('native releases prune unused icon weights and keep the thin winter artwork
   assert.match(render('Clock', 'web'), /['"]thin['"]/);
 });
 
+test('only the Android release omits RevenueCat’s browser adapter and retains native purchases', () => {
+  const { resolveRequest } = require('../metro.config.js').resolver;
+  const entry = require.resolve('react-native-purchases');
+  const originModulePath = path.join(path.dirname(entry), 'purchases.js');
+  const adapter = './browser/nativeModule';
+  assert.ok(fs.readFileSync(originModulePath, 'utf8').includes('require("' + adapter + '")'));
+  const original = { type: 'sourceFile', filePath: entry };
+  const context = { originModulePath, dev: false, resolveRequest: () => original };
+  assert.deepEqual(resolveRequest(context, adapter, 'android'), { type: 'empty' });
+  assert.equal(resolveRequest(context, 'react-native-purchases', 'android'), original);
+  assert.equal(resolveRequest({ ...context, originModulePath: entry }, adapter, 'android'), original);
+  assert.equal(resolveRequest({ ...context, dev: true }, adapter, 'android'), original);
+  for (const platform of ['ios', 'web']) assert.equal(resolveRequest(context, adapter, platform), original);
+});
+
 test('Metro packages the native reader only for builds that can use it', async t => {
   const root = path.resolve(__dirname, '..');
   const filename = 'src/services/recognition/localSchedule.native.jsx';

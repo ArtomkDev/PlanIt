@@ -1099,6 +1099,7 @@ test('the account badge only shows a current term or lifetime status', async ctx
     'react-native': { Platform: { OS: 'ios' }, Text: 'Text', View: 'View', StyleSheet: { create: value => value } },
     'react-native-svg': { __esModule: true, default: 'Svg', Defs: 'Defs', G: 'G', Path: 'Path', Mask: 'Mask', Rect: 'Rect',
       LinearGradient: 'Gradient', Stop: 'Stop' },
+    'expo-linear-gradient': { LinearGradient: 'BadgeGradient' },
     'react-native-reanimated': { createAnimatedComponent: component => component, useAnimatedProps: fn => fn() },
     '../../../../../hooks/useReducedMotionPreference': () => reduced,
     '../../../useBannerAnimation': { useBannerAnimation: (_, reduceMotion) => {
@@ -1126,6 +1127,10 @@ test('the account badge only shows a current term or lifetime status', async ctx
     return tree.root.findAllByType('Text').map(node => node.props.children);
   };
   assert.deepEqual(await render('lifetime'), ['Безстроково']);
+  const [rim, badge] = tree.root.findAllByType('BadgeGradient').map(node => flat(node.props.style));
+  assert.ok(rim.padding > 0);
+  assert.equal(rim.borderRadius, badge.borderRadius + rim.padding);
+  assert.equal(rim.maxWidth, '100%');
   const logo = tree.root.findByProps({ accessibilityLabel: 'Orbit' }).findByType('Svg');
   const gradient = () => tree.root.findByType('Gradient').props;
   const mask = logo.findByType('Mask');

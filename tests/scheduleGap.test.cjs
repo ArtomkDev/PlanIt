@@ -87,6 +87,16 @@ test('compact gap replaces duration with a second countdown only during its inte
   assert.equal(gap.duration(), '10 хв');
 });
 
+test('a running gap fills up with the time that has passed', async t => {
+  const gap = await mount(t);
+  const elapsed = () => gap.root.findByProps({ testID: 'schedule-gap-elapsed' }).props.style[1].width;
+  assert.equal(elapsed(), '50%');
+  await gap.tick(new Date(2026, 8, 28, 9, 59));
+  assert.equal(elapsed(), '90%');
+  await gap.tick(new Date(2026, 8, 28, 10));
+  assert.equal(elapsed(), '100%', 'a finished gap stays full while it fades out');
+});
+
 test('active gap darkens the previous solid color and uses a brighter outline', async t => {
   const gap = await mount(t);
   const [outline, fill] = gap.surfaces();
@@ -144,7 +154,7 @@ async function mountDay(t, options = {}) {
   let now = new Date(2026, 8, 28, 8);
   let reduceMotion = false;
   const transition = name => ({ duration: duration => ({ name, duration, easing() { return this; } }) });
-  const schedule = { start_time: '08:30', duration: 80, breaks: [10, 20], subjects: [] };
+  const schedule = { start_time: '08:30', duration: 80, breaks: [10, 20], subjects: [], ...options.schedule };
   const Day = load('src/pages/Schedule/components/DaySchedule.jsx', {
     'react-native': { View: 'View', Text: 'Text', TouchableOpacity: 'TouchableOpacity', ScrollView: 'ScrollView', StyleSheet: { create: x => x }, useWindowDimensions: () => ({ height: 800 }),
       Platform: { OS: 'ios' }, Animated: { ...require('react-native-web').Animated, ScrollView: 'ScrollView' } },
@@ -160,6 +170,7 @@ async function mountDay(t, options = {}) {
     './BreakCard': 'BreakCard',
     'phosphor-react-native': { CalendarStar: 'CalendarStar' },
     '../../../components/ui/AppButton': { __esModule: true, default: 'AppButton' },
+    '../../../components/ui/BlymPose': 'BlymPose',
   }).default;
   let edges;
   const props = { onActiveEdges: value => { edges = value; }, targetDate: new Date(2026, 8, 28), dayData: { lessons: ['math', 'code', 'data'] }, ...options };
@@ -427,4 +438,13 @@ test('an already active card mounts highlighted and reduced motion cancels trans
   await transition.update(false, true);
   assert.equal(transition.progress.value, 0);
   assert.equal(transition.animations.length, 1);
+});
+
+test('Blym sleeps only on a day without classes and never while a followed schedule loads', async t => {
+  const empty = { lessons: [], timeline: [] };
+  const poses = day => day.root.findAllByType('BlymPose').map(({ props }) => [props.mood, props.active]);
+  assert.deepEqual(poses(await mountDay(t)), []);
+  assert.deepEqual(poses(await mountDay(t, { dayData: empty, poseActive: true })), [['sleeping', true]]);
+  assert.deepEqual(poses(await mountDay(t, { dayData: empty, poseActive: false })), [['sleeping', false]]);
+  assert.deepEqual(poses(await mountDay(t, { dayData: empty, schedule: { liveCode: 'ABC' } })), []);
 });

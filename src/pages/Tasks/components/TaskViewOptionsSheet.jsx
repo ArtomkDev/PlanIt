@@ -257,8 +257,6 @@ export default function TaskViewOptionsSheet({
               themeColors={themeColors}
               containerBackgroundColor={Platform.OS === "android" ? undefined : themeColors.backgroundColor}
               containerBorderColor={themeColors.borderColor}
-              activeTabBackgroundColor={themeColors.accentSoft}
-              activeTextColor={themeColors.accentTextColor}
               size="toolbar"
               style={styles.segmentedControl}
             />

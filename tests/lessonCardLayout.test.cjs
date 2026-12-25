@@ -13,10 +13,13 @@ const root = path.resolve(__dirname, '..');
 
 // The card's background counts the card's renders: LessonCardPure renders it exactly once each time.
 let renders = 0;
+let appScheme = 'light';
+let tickNow = null;
 function loadLessonCard() {
   const filename = path.join(root, 'src/pages/Schedule/components/LessonCard.jsx');
   const code = babel.transformSync(fs.readFileSync(filename, 'utf8'), { filename, presets: ['babel-preset-expo'] }).code;
   const mocks = {
+    '../dayTimelineLayout': { DAY_CARD_HEIGHT: 90 },
     './useActivityTransition': { __esModule: true, default: () => ({ activeOpacity: 0, inactiveOpacity: 1 }) },
     '../../../components/ClassPicture': { __esModule: true, default: 'ClassPicture' },
     './CardIcon': { __esModule: true, default: 'CardIcon' },
@@ -45,14 +48,14 @@ function loadLessonCard() {
     },
     '../../../context/ScheduleProvider': { useScheduleData: () => ({}) },
     '../../../context/DayScheduleProvider': { useDaySchedule: () => ({}) },
-    '../../../hooks/useNowTick': { useNowTick: () => null },
-    '../../../hooks/useSystemThemeColors': { __esModule: true, default: () => ({ isDark: false }) },
+    '../../../hooks/useNowTick': { useNowTick: () => tickNow },
+    '../../../hooks/useAppTheme': { __esModule: true, default: () => ({ colorScheme: appScheme }) },
     '../../../hooks/useReducedMotionPreference': { __esModule: true, default: () => false },
     '../../../config/themes': { __esModule: true, default: { accentColors: {} } },
     '../../../config/subjectIcons': { getIconComponent: () => 'PatternIcon' },
     '../../../utils/haptics': { triggerHaptic() {} },
     '../../../utils/i18n': { t: key => key },
-    '../../../utils/scheduleDisplay': { formatLessonLocation: (building, room) => [building, room].map(value => String(value ?? '').trim()).filter(Boolean).join(', ') },
+    '../../../utils/scheduleDisplay': { formatDurationLabel: minutes => `${minutes} min`, formatLessonLocation: (building, room) => [building, room].map(value => String(value ?? '').trim()).filter(Boolean).join(', ') },
     '../../../utils/scheduleColors': { getLessonColors: () => ({ subjectColor: '#999', activeGrad: null }) },
     '../../../utils/gradientColors': {
       colorWithAlpha: color => color, getGradientColor: (_, color) => color, getGradientColors: () => [],
@@ -66,10 +69,10 @@ function loadLessonCard() {
   const original = loaded.require.bind(loaded);
   loaded.require = name => (name in mocks ? mocks[name] : original(name));
   loaded._compile(code, filename);
-  return loaded.exports.LessonCardPure;
+  return loaded.exports;
 }
 
-const LessonCardPure = loadLessonCard();
+const { default: LessonCard, LessonCardPure } = loadLessonCard();
 const schedule = { subjects: [{ id: 'math', name: 'Mathematics', room: '204' }], teachers: [], gradients: [] };
 const lesson = { subjectId: 'math', timeInfo: { start: '08:30', end: '09:50' } };
 
@@ -261,4 +264,93 @@ test('a pattern replaces the subject icon texture at day and week aspect ratios'
     assert.equal(background.props.ratio, width / height);
     assert.equal(card.tree.root.findAllByType('SubjectPattern').length, 0);
   }
+});
+
+test('a day card takes the app theme, not the theme of the system', async t => {
+  t.after(() => { appScheme = 'light'; });
+  for (const scheme of ['light', 'dark']) {
+    appScheme = scheme;
+    let tree;
+    await act(async () => { tree = create(React.createElement(LessonCard, { lesson })); });
+    assert.equal(tree.root.findAllByProps({ lesson, isDark: scheme === 'dark' }).length, 1, scheme);
+    await act(async () => tree.unmount());
+  }
+});
+
+test('the place chip shrinks into the width the teacher leaves, and a place alone may use the whole row', async t => {
+  const card = await mountCard(t, { schedule: withTeacher });
+  const chip = label => flatten(card.tree.root.find(node => node.type === 'Text' && node.props.children === label).parent.props.style);
+  assert.deepEqual([chip('204').maxWidth, chip('204').flexShrink], ['100%', 1]);
+  assert.deepEqual([chip('Ada Lovelace').maxWidth, chip('Ada Lovelace').flexShrink], ['55%', undefined]);
+});
+
+test('the countdown fills up with the part of the class that has passed', async t => {
+  const targetDate = new Date(2026, 11, 25);
+  t.after(() => { tickNow = null; });
+  for (const [hour, minute, width] of [[8, 30, '0%'], [9, 10, '50%'], [9, 30, '75%']]) {
+    tickNow = new Date(2026, 11, 25, hour, minute).getTime();
+    const card = await mountCard(t, { targetDate });
+    assert.equal(flatten(card.tree.root.findByProps({ testID: 'lesson-elapsed' }).props.style).width, width);
+  }
+  tickNow = new Date(2026, 11, 25, 8, 0).getTime();
+  const later = await mountCard(t, { targetDate });
+  assert.equal(later.tree.root.findAllByProps({ testID: 'lesson-elapsed' }).length, 0);
+});
+
+test('the countdown of a week card takes only its own width, so the class type stays readable', async t => {
+  const now = { ...lesson, data: { type: 'Seminar' }, timeInfo: { start: '08:30', end: '09:50' } };
+  const props = { lesson: now, targetDate: new Date(2026, 11, 25) };
+  tickNow = new Date(2026, 11, 25, 9, 0).getTime();
+  t.after(() => { tickNow = null; });
+  const rangeIcons = card => card.tree.root.findAllByProps({ name: 'clock' }).length;
+  const pill = card => flatten(card.tree.root.findByProps({ name: 'hourglass' }).parent.props.style);
+  const week = await mountCard(t, { ...props, compact: true });
+  assert.equal(rangeIcons(week), 0);
+  assert.equal(pill(week).position, 'relative');
+  const day = await mountCard(t, props);
+  assert.equal(rangeIcons(day), 1);
+  assert.equal(pill(day).position, 'absolute', 'a day card swaps the range for the countdown in place');
+});
+
+const textOf = (card, testID) => card.tree.root.findAllByProps({ testID })
+  .filter(node => typeof node.type === 'string').map(node => (node.type === 'Text' ? node : node.findByType('Text')).props.children);
+const texts = card => card.tree.root.findAllByType('Text').map(node => node.props.children);
+
+test('a class at its own time says it on every height it can have in the week', async t => {
+  const own = { ...lesson, data: { type: 'Lab' }, timeInfo: { start: '09:00', end: '13:00' } };
+  const card = await mountCard(t, { lesson: own, compact: true, showTime: true, schedule: withTeacher });
+  await card.layout(180, 340);
+  assert.deepEqual(textOf(card, 'lesson-own-time'), ['09:00–13:00']);
+  assert.deepEqual(textOf(card, 'lesson-type'), ['Lab'], 'a tall card keeps the type in its top row');
+  await card.layout(180, 40);
+  assert.deepEqual(texts(card), ['Mathematics', '09:00'], 'a low one keeps the title and the start');
+
+  const slotted = await mountCard(t, { lesson: own, compact: true });
+  await slotted.layout(180, 340);
+  assert.deepEqual(textOf(slotted, 'lesson-own-time'), [], 'the row already names the time of a slot');
+});
+
+test('a card that shares its column keeps the time and the place before the rest', async t => {
+  const own = { ...lesson, data: { type: 'Lab' }, timeInfo: { start: '10:00', end: '11:20' } };
+  const card = await mountCard(t, { lesson: own, compact: true, showTime: true, narrow: true, taskCount: 2, schedule: withTeacher });
+  await card.layout(90, 100);
+  assert.deepEqual(texts(card), ['10:00–11:20', 'Mathematics', '204']);
+  await card.layout(70, 100);
+  assert.deepEqual(textOf(card, 'lesson-own-time'), ['10:00'], 'both times do not fit there');
+  await card.layout(90, 200);
+  assert.deepEqual(texts(card), ['Lab', 2, 'Mathematics', '10:00–11:20', 'Ada Lovelace', '204'], 'a tall one has room for everything');
+});
+
+test('a day card shows how long its class is: a low one keeps the place by the title, a tall one names the length', async t => {
+  const height = card => flatten(card.tree.root.findByType('GradientBackground').props.style).minHeight;
+  const usual = await mountCard(t, { schedule: withTeacher });
+  assert.equal(height(usual), 90);
+  assert.ok(texts(usual).includes('08:30 – 09:50'));
+  const short = await mountCard(t, { schedule: withTeacher, dayHeight: 64 });
+  assert.equal(height(short), 64);
+  assert.deepEqual(texts(short), ['08:30 – 09:50', 'Mathematics', '204']);
+  const long = await mountCard(t, { schedule: withTeacher, dayHeight: 270 });
+  assert.equal(height(long), 270);
+  assert.ok(texts(long).includes('08:30 – 09:50 · 80 min'));
+  assert.ok(texts(long).includes('Ada Lovelace'));
 });

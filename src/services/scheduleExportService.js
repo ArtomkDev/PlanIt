@@ -2,7 +2,7 @@ import { getTimeFormat } from "../utils/timeFormat";
 import { Platform, Share } from "react-native";
 import * as FileSystem from "expo-file-system/legacy";
 import * as Sharing from "expo-sharing";
-import { buildScheduleExport, getScheduleExportRows, getScheduleExportContent, getScheduleExportCombinedRows, scheduleExportToCalendar, scheduleExportToCsv, scheduleExportToText } from "../utils/scheduleExport";
+import { buildScheduleExport, getScheduleExportRows, getScheduleExportContent, getScheduleExportCombinedRows, isScheduleExportRowTime, scheduleExportToCalendar, scheduleExportToCsv, scheduleExportToText } from "../utils/scheduleExport";
 import { createScheduleSpreadsheet } from "../utils/scheduleSpreadsheet";
 import { t } from "../utils/i18n";
 import { generateId } from "../utils/idGenerator";
@@ -28,8 +28,10 @@ export const createScheduleWordDocument = async (document) => {
       ...(!settings.color && run.color ? { color: run.color === "172536" ? "222222" : "555555" } : {}) })),
     spacing: { after: 40 }, ...options,
   });
-  const lessonContent = (lesson) => [
-    paragraph(`${settings.showNumbers && lesson.number ? lesson.number + ". " : ""}${lesson.title}`, {}, { bold: true }),
+  const lessonContent = (lesson, row = lesson, spaced = false) => [
+    paragraph(`${settings.showNumbers && lesson.number ? lesson.number + ". " : ""}${lesson.title}`,
+      spaced ? { spacing: { before: 160, after: 40 } } : {}, { bold: true }),
+    ...(isScheduleExportRowTime(row, lesson) ? [] : [paragraph(lesson.time, {}, { bold: true, color: accent, size: fontSize - 2 })]),
     ...(lesson.type ? [paragraph(lesson.type, {}, { italics: true, color: "46566A", size: fontSize - 2 })] : []),
     ...(lesson.location ? [paragraph(`${t("share.location", document.lang)}: ${lesson.location}`, {}, { color: "46566A", size: fontSize - 2 })] : []),
     ...(lesson.teacher ? [paragraph(lesson.teacher, {}, { color: "46566A", size: fontSize - 2 })] : []),
@@ -37,6 +39,14 @@ export const createScheduleWordDocument = async (document) => {
     ...lesson.links.map((link) => new Paragraph({ spacing: { before: 60, after: 60 }, children: [new ExternalHyperlink({
       link: link.url, children: [new TextRun({ text: link.display, style: "Hyperlink", color: accent, underline: {}, size: fontSize - 2 })],
     })] })),
+  ];
+  const gridContent = ({ lessons, continued }, row) => [
+    ...continued.flatMap((lesson) => [
+      paragraph(lesson.title, {}, { color: "46566A" }),
+      paragraph(t("share.until", document.lang, { time: clock.time(lesson.end) }), {}, { color: accent, size: fontSize - 2 }),
+    ]),
+    ...lessons.flatMap((lesson, index) => lessonContent(lesson, row, index + continued.length > 0)),
+    ...(lessons.length || continued.length ? [] : [paragraph("—", {}, { color: "637184" })]),
   ];
   const cell = (children, header = false, time = false, rowSpan = 1) => new TableCell({
     children, rowSpan, margins: { top: settings.density === "compact" ? 90 : settings.density === "large" ? 150 : 120,
@@ -92,8 +102,7 @@ export const createScheduleWordDocument = async (document) => {
         ...rows.map(row => new TableRow({ cantSplit: !row.cells.some(item => item.lessons.some(lesson => lesson.note.length > 600)), children: [
           ...(row.timeRowSpan ? [timeCell(row.start, row.end, row.timeRowSpan)] : []),
           cell([paragraph(row.weeks.join(", "), { alignment: "center" }, { bold: true, size: 18, color: accent })], true),
-          ...row.cells.filter(item => item.rowSpan).map(item => cell(item.lessons.length ? item.lessons.flatMap(lessonContent)
-            : [paragraph("—", {}, { color: "637184" })], false, false, item.rowSpan)),
+          ...row.cells.filter(item => item.rowSpan).map(item => cell(gridContent(item, row), false, false, item.rowSpan)),
         ] })),
       ]));
     } else if (settings.layout !== "agenda") {
@@ -104,8 +113,8 @@ export const createScheduleWordDocument = async (document) => {
       children.push(table(widths, [
         new TableRow({ tableHeader: true, children: [week.title + "\n" + document.columns[0], ...week.days.map((day) => day.title)]
           .map((title) => cell([paragraph(title, {}, { bold: true, size: 19 })], true)) }),
-        ...rows.map((row) => new TableRow({ cantSplit: !row.cells.some((lessons) => lessons.some((lesson) => lesson.note.length > 600)), children: [timeCell(row.start, row.end),
-          ...row.cells.map((lessons) => cell(lessons.length ? lessons.flatMap(lessonContent) : [paragraph("—", {}, { color: "637184" })])),
+        ...rows.map((row) => new TableRow({ cantSplit: !row.cells.some((item) => item.lessons.some((lesson) => lesson.note.length > 600)), children: [timeCell(row.start, row.end),
+          ...row.cells.map((item) => cell(gridContent(item, row))),
         ] })),
       ]));
     } else {

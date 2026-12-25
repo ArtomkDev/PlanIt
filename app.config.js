@@ -11,11 +11,16 @@ import splash from './src/config/splash.cjs';
 import { APP_ICONS } from './src/config/appIcons.cjs';
 import { getBuildInfo } from './scripts/build-info.cjs';
 
-const versionCode = getAndroidVersionCode(pkg.version);
-
 const forceTestAds = process.env.EXPO_PUBLIC_FORCE_TEST_ADS === 'true';
 const activeBuildPlatform =
   process.env.EAS_BUILD_PLATFORM || process.env.PLANIT_BUILD_PLATFORM;
+const build = getBuildInfo();
+const versionCode = getAndroidVersionCode(pkg.version, { reservedCode: process.env.PLANIT_ANDROID_VERSION_CODE });
+if (build.number && activeBuildPlatform === 'android'
+  && !process.env.PLANIT_ANDROID_VERSION_CODE) {
+  throw new Error('Missing Android version code for this PlanIt build.');
+}
+
 const normalizeHost = (value) => (value || '')
   .trim()
   .replace(/^https?:\/\//, '')
@@ -251,7 +256,7 @@ export default {
       eas: {
         projectId: "c405e09d-0c69-44bd-859a-d6123086964f"
       },
-      build: getBuildInfo(),
+      build,
     },
     owner: "artomk",
     // Native configuration changes must not share an OTA runtime with older

@@ -48,15 +48,18 @@ export const getEventChord = (event) => {
 
 const hasCommandModifier = (chord) => /^(Ctrl|Alt)\+/.test(chord);
 
+// Undo, copy and the like belong to the text while a field has the focus.
+const TEXT_CHORDS = /^Ctrl\+(Shift\+)?[ACVXYZ]$/;
+
 const isTextEntry = (element) => (
   !!element && (element.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(element.tagName))
 );
 const OWN_KEYS = '[role="dialog"], [role="alertdialog"], [role="menu"], [aria-modal="true"]';
 
-// Dialogs and menus keep every key. A field keeps plain and Shift keys, so typing never runs a shortcut, while
-// Ctrl and Alt combinations still reach the app.
+// Dialogs and menus keep every key. A field keeps plain and Shift keys, so typing never runs a shortcut, and the keys
+// that edit its text, while other Ctrl and Alt combinations still reach the app.
 export const keepsOwnKeys = (element, chord = '') => (
-  !!element?.closest?.(OWN_KEYS) || (isTextEntry(element) && !hasCommandModifier(chord))
+  !!element?.closest?.(OWN_KEYS) || (isTextEntry(element) && (!hasCommandModifier(chord) || TEXT_CHORDS.test(chord)))
 );
 
 const isShortcut = (value) => typeof value === 'string' && [1, 2].includes(splitShortcut(value).length);

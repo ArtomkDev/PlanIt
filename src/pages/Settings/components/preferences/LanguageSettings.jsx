@@ -62,14 +62,7 @@ const LanguageSettings = () => {
   return (
     <SettingsScreenLayout>
       <View style={styles.container}>
-        <Text style={[styles.title, { color: themeColors.textColor }]}>
-          {t('settings.language_screen.subtitle', currentAppLang)}
-        </Text>
-        <Text style={[styles.desc, { color: themeColors.textColor2 }]}>
-          {t(Platform.OS === 'web' ? 'settings.language_screen.desc_without_widget' : 'settings.language_screen.desc', currentAppLang)}
-        </Text>
-
-        <View style={styles.listContent}>
+        <View>
           {SUPPORTED_LANGUAGES.map((item) => {
             const isSelected = currentAppLang === item.code;
             const translatedName = t(`languages.${item.code}`, currentAppLang);
@@ -78,7 +71,7 @@ const LanguageSettings = () => {
               <View key={item.code} style={{ marginBottom: 12 }}>
                 <SettingsSelectionRow
                   label={item.label}
-                  hint={translatedName}
+                  hint={translatedName !== item.label ? translatedName : undefined}
                   isSelected={isSelected}
                   themeColors={themeColors}
                   onPress={() => handleSelect(item.code)}
@@ -86,7 +79,7 @@ const LanguageSettings = () => {
                     Platform.OS === 'web' ? (
                       <View style={[styles.webFlagCircle, { backgroundColor: isSelected ? themeColors.accentColor : themeColors.borderColor }]}>
                          <Text style={[styles.webFlagText, { color: isSelected ? themeColors.textOnAccent : themeColors.textColor }]}>
-                           {item.code.toUpperCase()}
+                           {item.short}
                          </Text>
                       </View>
                     ) : (
@@ -98,6 +91,9 @@ const LanguageSettings = () => {
             );
           })}
         </View>
+        <Text style={[styles.desc, { color: themeColors.textColor2 }]}>
+          {t(Platform.OS === 'web' ? 'settings.language_screen.desc_without_widget' : 'settings.language_screen.desc', currentAppLang)}
+        </Text>
       </View>
     </SettingsScreenLayout>
   );
@@ -107,18 +103,9 @@ const styles = StyleSheet.create({
   container: { 
     padding: 20 
   },
-  title: { 
-    fontSize: 20, 
-    fontWeight: "700", 
-    marginBottom: 8 
-  },
   desc: { 
     fontSize: 14, 
-    marginBottom: 24, 
     lineHeight: 20 
-  },
-  listContent: {
-    paddingBottom: 20,
   },
   flag: { 
     fontSize: 28,

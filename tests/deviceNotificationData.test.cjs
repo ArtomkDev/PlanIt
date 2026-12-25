@@ -740,6 +740,16 @@ test('new schedules get one overview at 20:00 the evening before and a reminder 
   }
 });
 
+test('classes beside one another are reminded of separately, and the overview ends with the longest one', async () => {
+  const env = reminderEnvironment({
+    occurrences: [occurrenceAt(2, '09:00', '13:00', 'Math'), occurrenceAt(2, '09:00', '10:20', 'Math', 1), occurrenceAt(2, '10:30', '11:50', 'Art', 2)],
+  });
+  await env.service.reconcileScheduleNotifications({ id: 'one', ...defaultSchedule });
+  const [summary, ...reminders] = [...env.scheduled.values()].sort((a, b) => a.trigger.date - b.trigger.date);
+  assert.deepEqual([summary.content.data.start, summary.content.data.end], ['09:00', '13:00']);
+  assert.deepEqual(reminders.map(request => request.trigger.date), [dayAt(2, '08:55'), dayAt(2, '08:55'), dayAt(2, '10:25')]);
+});
+
 test('changing the default reschedules Auto classes but keeps subject and schedule overrides', async () => {
   const math = occurrenceAt(2, '08:30', '10:00', 'Math');
   const art = occurrenceAt(2, '10:15', '11:45', 'Art', 1);

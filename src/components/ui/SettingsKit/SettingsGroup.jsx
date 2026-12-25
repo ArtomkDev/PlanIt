@@ -1,6 +1,7 @@
 import React from "react";
 import { View, Text, StyleSheet, Platform } from "react-native";
 import Animated, { FadeIn, LinearTransition, Easing } from "react-native-reanimated";
+import { TYPE } from "../../../config/uiTokens";
 import useReducedMotionPreference from "../../../hooks/useReducedMotionPreference";
 import SettingsRow from "./SettingsRow";
 
@@ -88,10 +89,7 @@ const styles = StyleSheet.create({
   },
   title: {
     flexShrink: 1,
-    fontSize: isAndroid ? 14 : 13,
-    fontWeight: isAndroid ? "700" : "400",
-    letterSpacing: isAndroid ? 0 : 0.5,
-    textTransform: isAndroid ? "none" : "uppercase",
+    ...(isAndroid ? { fontSize: 14, fontWeight: "700" } : TYPE.section),
   },
   headerRight: {
     flexShrink: 1,

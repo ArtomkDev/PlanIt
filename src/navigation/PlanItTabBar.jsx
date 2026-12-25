@@ -3,7 +3,7 @@ import { Animated, Easing, Keyboard, Platform, Pressable, StyleSheet, Text, useW
 import { Plus } from 'phosphor-react-native';
 import { useScheduleData } from '../context/ScheduleProvider';
 import themes from '../config/themes';
-import { CONTROL_HEIGHT, SPACE } from '../config/uiTokens';
+import { SPACE } from '../config/uiTokens';
 import AppBlur from '../components/ui/AppBlur';
 import AppGlass from '../components/ui/AppGlass';
 import IconButton from '../components/ui/IconButton';
@@ -302,7 +302,7 @@ function TabItem({
 
       {showLabels && (
         <Text numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.15}
-          style={[styles.label, { color, fontSize: labelSize }]}>
+          style={[styles.label, { color, fontSize: labelSize, marginBottom: metrics.labelMarginBottom }]}>
           {label}
         </Text>
       )}
@@ -381,13 +381,15 @@ export default function PlanItTabBar({ state, descriptors, navigation, insets, o
 
   if (keyboardVisible) return null;
 
-  const createSize = isFloating ? contentHeight : CONTROL_HEIGHT.md;
+  const { createButton: attachedCreate } = metrics;
+  const createSize = attachedCreate?.height ?? contentHeight;
   const createButton = (
     <IconButton
       icon={Plus}
-      iconSize={isFloating ? 28 : 24}
+      iconSize={attachedCreate?.iconSize ?? 28}
       iconWeight="bold"
       size={createSize}
+      hitSlop={attachedCreate && SPACE.sm}
       variant={isIosFloatingGlass ? 'glass' : 'plain'}
       iconColor={isIosFloatingGlass ? themeColors.accentTextColor : themeColors.textOnAccent}
       themeColors={themeColors}
@@ -397,33 +399,33 @@ export default function PlanItTabBar({ state, descriptors, navigation, insets, o
       onPress={onCreate}
       style={[
         styles.createButton,
-        !isFloating && { marginLeft: SPACE.sm },
-        !isIosFloatingGlass && { backgroundColor: themeColors.accentColor, borderRadius: createSize / 2 },
+        !isIosFloatingGlass && { backgroundColor: themeColors.accentColor, borderRadius: attachedCreate?.radius ?? createSize / 2 },
+        attachedCreate && { width: attachedCreate.width },
         isFloating && !isIosFloatingGlass && styles.floatingSurfaceOuter,
       ]}
     />
   );
-  const itemsRow = (
-    <View style={[styles.itemsRow, { paddingHorizontal: rowPadding }]}>
-      {state.routes.map((route, index) => (
-        <TabItem
-          key={`${styleVariant}-${showLabels ? 'labels' : 'icons'}-${route.key}`}
-          route={route}
-          descriptor={descriptors[route.key]}
-          navigation={navigation}
-          focused={state.index === index}
-          showLabels={showLabels}
-          labelSize={narrow ? 9 : metrics.labelSize}
-          animationsEnabled={animationsEnabled}
-          themeColors={themeColors}
-          isDark={isDark}
-          metrics={metrics}
-          strategy={strategy}
-        />
-      ))}
-      {!isFloating && createButton}
-    </View>
-  );
+  const items = state.routes.map((route, index) => (
+    <TabItem
+      key={`${styleVariant}-${showLabels ? 'labels' : 'icons'}-${route.key}`}
+      route={route}
+      descriptor={descriptors[route.key]}
+      navigation={navigation}
+      focused={state.index === index}
+      showLabels={showLabels}
+      labelSize={narrow ? 9 : metrics.labelSize}
+      animationsEnabled={animationsEnabled}
+      themeColors={themeColors}
+      isDark={isDark}
+      metrics={metrics}
+      strategy={strategy}
+    />
+  ));
+  // The full-width bar has no room beside it, so the button takes the middle slot among the tabs.
+  if (attachedCreate) {
+    items.splice(Math.ceil(items.length / 2), 0, <View key="create" style={styles.item}>{createButton}</View>);
+  }
+  const itemsRow = <View style={[styles.itemsRow, { paddingHorizontal: rowPadding }]}>{items}</View>;
 
   return (
     <View

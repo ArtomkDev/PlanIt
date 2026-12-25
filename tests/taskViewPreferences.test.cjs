@@ -174,6 +174,27 @@ test('buildTaskViewRows supports sorting, completedAtBottom, and date/subject/sc
   assert.deepEqual(scheduleRows.filter(r => r.type === 'groupHeader').map(r => r.meta.title), ['Club', 'Main']);
 });
 
+test('group headers count finished tasks whatever status the list shows', () => {
+  const today = new Date('2026-12-08T12:00:00');
+  const math = { id: 'math', name: 'Math' };
+  const entries = [
+    makeEntry({ id: 'done', date: '2026-12-08', completed: true, subject: math }),
+    makeEntry({ id: 'open', date: '2026-12-08', completed: false, subject: math }),
+    makeEntry({ id: 'other-day', date: '2026-12-09', completed: true, subject: math }),
+  ];
+  const rows = (groupBy, status, list = entries) => taskViewFilter.buildTaskViewRows(list, { sortBy: 'date_asc', groupBy }, { lang: 'uk', today, status });
+  const headers = list => list.filter(row => row.meta).map(({ meta }) => [meta.done, meta.total]);
+  const taskIds = list => list.filter(row => row.type === 'task').map(row => row.entry.task.id);
+
+  assert.deepEqual(headers(rows('date', 'all')), [[1, 2], [1, 1]]);
+  assert.deepEqual(headers(rows('date', 'open')), [[1, 2]], 'a day without an open task has no header');
+  assert.deepEqual(taskIds(rows('date', 'open')), ['open']);
+  assert.deepEqual(taskIds(rows('date', 'completed')), ['done', 'other-day']);
+  assert.deepEqual(headers(rows('subject', 'open')), [[2, 3]]);
+  assert.deepEqual(taskIds(rows('none', 'open')), ['open']);
+  assert.deepEqual(rows('date', 'open', [entries[0]]), [], 'the today marker does not stand in an empty list');
+});
+
 test('taskViewPreferences persists per account, recovers from corrupt JSON, and clears only the deleted account', async () => {
   const storage = createStorageMock();
   const service = load('src/services/taskViewPreferences.js', {

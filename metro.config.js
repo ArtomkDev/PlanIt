@@ -30,8 +30,15 @@ const nativeDependencyBuilds = new RegExp(
 );
 
 const config = getDefaultConfig(projectRoot);
+const purchasesEntry = path.join('node_modules', 'react-native-purchases', 'dist', 'purchases.js');
 config.resolver.blockList = [config.resolver.blockList, ...localOnlyBlockList, nativeDependencyBuilds].flat();
 config.resolver.resolveRequest = (context, moduleName, platform) => {
+  // premiumStore.native loads RevenueCat only when RNPurchases is installed.
+  // Its eager Expo Go fallback otherwise bundles the entire browser checkout.
+  if (platform === 'android' && context.dev === false && moduleName === './browser/nativeModule'
+    && context.originModulePath.endsWith(path.sep + purchasesEntry)) {
+    return { type: 'empty' };
+  }
   const resolution = context.resolveRequest(context, moduleName, platform);
   const files = resolution.type === 'sourceFile' ? [resolution.filePath]
     : resolution.type === 'assetFiles' ? resolution.filePaths : [];

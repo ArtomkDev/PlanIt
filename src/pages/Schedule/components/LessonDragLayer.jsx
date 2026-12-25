@@ -5,15 +5,18 @@ import Animated, {
   Easing, runOnJS, scrollTo, useAnimatedRef, useAnimatedScrollHandler, useAnimatedStyle, useFrameCallback,
   useSharedValue, withSpring, withTiming,
 } from "react-native-reanimated";
-import { ArrowsLeftRight, Prohibit } from "phosphor-react-native";
+import { ArrowsLeftRight, Plus, Prohibit } from "phosphor-react-native";
 
 import useCoarsePointer from "../../../hooks/useCoarsePointer";
 import useReducedMotionPreference from "../../../hooks/useReducedMotionPreference";
 import { triggerHaptic } from "../../../utils/haptics";
 import { CURVES, DURATION, motionDuration } from "../../../config/motion";
 import { RADIUS, SHADOW } from "../../../config/uiTokens";
+import { getDurationMinutes, parseTimeToMinutes } from "../../../utils/scheduleTime";
+import { getAxisTop } from "../../../utils/timeLayout";
 import {
-  GROW_EDGE, GROW_INTERVAL, findWeekGridCell, getAutoScrollStep, getWeekGridCardRect, getWeekGridGeometry,
+  DAY_HEADER_HEIGHT, GROW_EDGE, GROW_INTERVAL, MIN_ROW_HEIGHT, findWeekGridCard, findWeekGridCell, getAutoScrollStep,
+  getWeekGridCardRect, getWeekGridGeometry, snapWeekGridEdge, snapWeekGridStart,
 } from "../weekGridLayout";
 
 // Touch lifts a card after a hold, so a swipe still scrolls the week; a mouse lifts it once it moves a little.
@@ -34,25 +37,42 @@ const SHOW_SPRING = { damping: 18, stiffness: 520, mass: 0.4 };
 // Once the week has settled after opening up, the card takes a cell only after the pointer moves this far, so a
 // card held still while the cells moved under it is not dropped into whatever cell ended up there.
 const AIM_DISTANCE = 12;
-// A class it would trade with steps a little towards the dragged card's place.
-const PARTNER_NUDGE = 0.12;
+const FREE_OPACITY = 0.5;
+const HELD_OPACITY = 0.92;
 const LANDING_GRACE = 120;
 const IDLE = 0;
 const DRAGGING = 1;
 const LANDING = 2;
+const STRETCHING = 3;
 const NO_CELL = -1;
 const CELL_CODE = 1000;
+// A class at a time of its own aims at a minute of a day instead of a cell.
+const TIME_CODE = 1000000;
+const DAY_CODE = 2000;
+// Over another class the aim also says which one, and which part of it.
+const CARD_CODE = 10000000;
+const ZONES = ["before", "over", "after"];
+// A class brought in from outside the week has no card of its own to be named after.
+const INCOMING_KEY = "incoming";
+const NO_CARDS = [];
+// An edge of a card is grabbed within this distance of it.
+const EDGE_GRIP = 7;
+const EDGE_DRAG_DISTANCE = 2;
 // The pointer counts as below the week within this distance of its end, where only the bottom padding is.
 const GRID_BOTTOM_SLACK = 16;
 const LIFT_SHADOW = Platform.OS === "web" ? { boxShadow: SHADOW.popover.web } : SHADOW.popover.native;
 
+// Names the views the page styles reach on the web (see WebThemeStyles).
+const GRID_CARD = { planitGridCard: true };
+const GRID_GRIP = { planitGridGrip: true };
+
 const DragContext = createContext(null);
 
 const createLiftedLessonStore = () => {
-  let activeKey = null;
+  let liftedKeys = [];
   const listeners = new Map();
   return {
-    isLifted: (key) => activeKey === key,
+    isLifted: (key) => liftedKeys.includes(key),
     subscribe(key, listener) {
       const subscriptions = listeners.get(key) ?? new Set();
       listeners.set(key, subscriptions);
@@ -62,41 +82,67 @@ const createLiftedLessonStore = () => {
         if (subscriptions.size === 0) listeners.delete(key);
       };
     },
-    setKey(key) {
-      if (activeKey === key) return;
-      const previousKey = activeKey;
-      activeKey = key;
-      listeners.get(previousKey)?.forEach((listener) => listener());
-      listeners.get(key)?.forEach((listener) => listener());
+    setKeys(keys) {
+      const changed = [...liftedKeys.filter((key) => !keys.includes(key)), ...keys.filter((key) => !liftedKeys.includes(key))];
+      liftedKeys = keys;
+      changed.forEach((key) => listeners.get(key)?.forEach((listener) => listener()));
     },
   };
 };
 
-const takesCard = (status) => status === "available" || status === "swap";
+const takesCard = (status) => status === "available" || status === "beside" || status === "swap";
+
+const readTarget = (code) => {
+  if (code === NO_CELL) return null;
+  const part = Math.floor(code / CARD_CODE);
+  const place = code % CARD_CODE;
+  const target = place < TIME_CODE
+    ? { rowIndex: Math.floor(place / CELL_CODE), column: place % CELL_CODE }
+    : { rowIndex: null, column: Math.floor((place - TIME_CODE) / DAY_CODE), start: (place - TIME_CODE) % DAY_CODE };
+  if (part) target.over = { index: Math.floor(part / ZONES.length) - 1, zone: ZONES[part % ZONES.length] };
+  return target;
+};
 // "blocked" and "outside" (a slot past the end of the day) refuse the card.
 const refusesCard = (status) => status === "blocked" || status === "outside";
 
+const getTargetRect = (target, geometry) => {
+  const rowIndex = target?.place?.rowIndex ?? target?.rowIndex;
+  return rowIndex == null ? null : getWeekGridCardRect(geometry, rowIndex, target.column, target.place);
+};
+
 // The scrolling week grid with the layer a dragged class moves on. The card and the target outline move by
 // transform on the UI thread; React renders only when the drag starts, changes cell or ends.
-// `getTarget(source, rowIndex, column)` says whether a cell takes the class ("available"), cannot ("blocked")
-// or is where it already is ("source"), or holds one class that would trade places with it ("swap", the class
-// comes from `getSwapPartner(rowIndex, column)`), or lies past the end of the day ("outside"); `getTargetHint(target)`
-// may explain a target with `{ title, message }`, shown right above it; `onDrop(source, rowIndex, column)` moves it there, and
-// `onDragChange(active, source)` reports when a drag starts and ends. While `settling` the week is still changing
-// shape: no cell is a target then, and afterwards only once the pointer has moved.
+// `getTarget(source, rowIndex, column, start, over)` says whether a cell takes the class ("available"), takes it
+// next to another one ("beside"), cannot ("blocked") or is where it already is ("source"), or holds a class that
+// would trade places with it ("swap"), or lies past the end of the day ("outside"). A class at a time of its own
+// keeps its length and aims at a time instead of a cell: it comes with no row and its `start` in minutes.
+// Over another class (one of the column's `cards`) `over` is that class's index and the part pointed at: "before"
+// and "after" its sides, "over" its middle.
+// `getTargetPlace` says where in the column a target stands when it is not the whole cell, `getSwapPartner` gives
+// the class to trade with, its place, the one it would take and the class as it would be there (`traded`);
+// `getTargetHint(target)` may explain a target with `{ title, message }`, shown right above it. `onDrop` moves the
+// class there, `onStretch(source, start, end)` gives a class whose edge was dragged its new times, and
+// `onDragChange(active, source)` reports when a drag starts and ends.
+// `renderTime` shows the time of a target. While `settling` the week is still changing shape: no cell is a target
+// then, and afterwards only once the pointer has moved.
+// On the web, where `copies`, Ctrl, ⌘ or Alt held during a drag leaves the class in place: its source then has
+// `copy`. `incoming` is such a source for a class the browser drags in from outside the week. A mouse drawn over
+// the free cells of a day marks a stretch: `getSweep(column, from, to)` gives its times or null, `onSweep` takes
+// the marked rows.
 export function LessonDragArea({
-  rowHeights, dayCount, themeColors, settling = false, getTarget, getTargetHint, getSwapPartner, onDrop, onDragChange, onHoverRow, onReachEnd,
-  renderCard, renderGhost,
+  layout: weekLayout, cards, dayCount, themeColors, settling = false, getTarget, getTargetPlace, getTargetHint, getSwapPartner,
+  onDrop, onStretch, onDragChange, onHoverRow, onReachEnd, copies = false, incoming = null, getSweep, onSweep,
+  renderCard, renderTime,
   scrollProps, children,
 }) {
   const coarse = useCoarsePointer();
   const reduceMotion = useReducedMotionPreference();
   const scrollRef = useAnimatedRef();
   const [width, setWidth] = useState(0);
-  // The heights arrive as a new array on every render; their values decide when the cells move.
-  const heightsKey = rowHeights.join(",");
-  const layout = useMemo(() => getWeekGridGeometry(width, heightsKey ? heightsKey.split(",").map(Number) : [], dayCount),
-    [dayCount, heightsKey, width]);
+  const layout = useMemo(() => {
+    const { rowHeights, rowGaps, axis, axisTop, edges } = weekLayout;
+    return { ...getWeekGridGeometry(width, rowHeights, dayCount, rowGaps, weekLayout.tail), axis, axisTop, edges, cards: cards || NO_CARDS };
+  }, [cards, dayCount, weekLayout, width]);
   const geometry = useSharedValue(layout);
   const viewportHeight = useSharedValue(0);
   const scrollY = useSharedValue(0);
@@ -108,11 +154,18 @@ export function LessonDragArea({
   const translation = useSharedValue({ x: 0, y: 0 });
   const cardX = useSharedValue(0);
   const cardY = useSharedValue(0);
+  const copying = useSharedValue(false);
   const partnerX = useSharedValue(0);
   const partnerY = useSharedValue(0);
   const lift = useSharedValue(0);
   const tilt = useSharedValue(0);
   const lastCardX = useSharedValue(0);
+  // The length of a lifted class at a time of its own, 0 for one that goes from slot to slot.
+  const freeLength = useSharedValue(0);
+  // While an edge is dragged: which one, the time of the other, and the edges' places in the content.
+  const stretch = useSharedValue({ side: "end", fixed: 0, minute: 0, grabbed: 0 });
+  const stretchTop = useSharedValue(0);
+  const stretchBottom = useSharedValue(0);
   // How far the card is drawn into the cell it would land in (0 free, 1 in it), and that cell.
   const snap = useSharedValue(0);
   const snapX = useSharedValue(0);
@@ -131,16 +184,23 @@ export function LessonDragArea({
   const hover = useSharedValue(NO_CELL);
   const [drag, setDrag] = useState(null);
   const [target, setTarget] = useState(null);
+  const [sweep, setSweep] = useState(null);
   const [liftedLessonStore] = useState(createLiftedLessonStore);
   const areaRef = useRef(null);
   const dragRef = useRef(null);
   const targetRef = useRef(null);
   const callbacks = useRef(null);
-  callbacks.current = { getTarget, getSwapPartner, onDrop, onDragChange, onHoverRow, onReachEnd };
+  callbacks.current = {
+    getTarget, getTargetPlace, getSwapPartner, onDrop, onStretch, onDragChange, onHoverRow, onReachEnd, getSweep, onSweep,
+  };
 
-  const liftedKey = drag?.key ?? null;
-  // Update the source cell in the same paint as the drag overlay.
-  useLayoutEffect(() => { liftedLessonStore.setKey(liftedKey); }, [liftedKey, liftedLessonStore]);
+  const liftedKey = drag && !drag.source.copy ? drag.key : null;
+  const partnerKey = target?.partner ? layout.cards[target.column].find((card) => card.index === target.over.index)?.key : null;
+  const stretching = !!drag?.side;
+  // Update the cells of the dragged class and of the one it trades with in the same paint as the drag overlay.
+  useLayoutEffect(() => {
+    liftedLessonStore.setKeys([liftedKey, partnerKey].filter(Boolean));
+  }, [liftedKey, liftedLessonStore, partnerKey]);
 
   useEffect(() => { geometry.value = layout; }, [geometry, layout]);
   // Before the next frame, so a frame between the reshaped week and this value cannot pick a cell.
@@ -152,9 +212,9 @@ export function LessonDragArea({
     };
   }, [aimFrom, phase, reshaping, settling, startPointer, translation]);
 
-  const getPlaceRect = useCallback((place) => {
-    const { rowIndex, column, index, count } = place.value;
-    return getWeekGridCardRect(geometry.value, rowIndex, column, index, count);
+  const getPlaceRect = useCallback((spot) => {
+    const { rowIndex, column, place } = spot.value;
+    return getWeekGridCardRect(geometry.value, rowIndex, column, place);
   }, [geometry]);
 
   const scrollHandler = useAnimatedScrollHandler((event) => { scrollY.value = event.contentOffset.y; });
@@ -162,20 +222,23 @@ export function LessonDragArea({
   const hoverCell = useCallback((code) => {
     const current = dragRef.current;
     if (!current) return;
-    const next = code === NO_CELL ? null : { rowIndex: Math.floor(code / CELL_CODE), column: code % CELL_CODE };
+    const next = readTarget(code);
     const previous = targetRef.current;
-    const rect = next && getWeekGridCardRect(geometry.value, next.rowIndex, next.column);
     if (next) {
-      next.status = callbacks.current.getTarget(current.source, next.rowIndex, next.column);
-      if (next.status === "swap") {
-        next.partner = callbacks.current.getSwapPartner(next.rowIndex, next.column);
-        partnerX.value = rect.x;
-        partnerY.value = rect.y;
-        if (!reduceMotion) {
-          const home = getPlaceRect(current.place);
-          partnerX.value = withSpring(rect.x + (home.x - rect.x) * PARTNER_NUDGE, SNAP_SPRING);
-          partnerY.value = withSpring(rect.y + (home.y - rect.y) * PARTNER_NUDGE, SNAP_SPRING);
-        }
+      next.status = callbacks.current.getTarget(current.source, next.rowIndex, next.column, next.start, next.over);
+      next.place = callbacks.current.getTargetPlace?.(current.source, next.rowIndex, next.column, next.start, next.status, next.over);
+    }
+    const rect = getTargetRect(next, geometry.value);
+    if (next?.status === "swap") {
+      // The other class goes to the place it would get, so the trade is seen before it is made.
+      next.partner = { ...callbacks.current.getSwapPartner(current.source, next.column, next.over), column: current.place.value.column };
+      const from = getTargetRect({ column: next.column, place: next.partner.place }, geometry.value);
+      const to = getTargetRect({ column: next.partner.column, place: next.partner.destination }, geometry.value);
+      partnerX.value = reduceMotion ? to.x : from.x;
+      partnerY.value = reduceMotion ? to.y : from.y;
+      if (!reduceMotion) {
+        partnerX.value = withSpring(to.x, GLIDE_SPRING);
+        partnerY.value = withSpring(to.y, GLIDE_SPRING);
       }
     }
     const shown = (item) => !!item && item.status !== "source";
@@ -206,7 +269,7 @@ export function LessonDragArea({
     targetRef.current = next;
     setTarget(next);
     callbacks.current.onHoverRow?.(next ? next.rowIndex : null);
-  }, [coarse, geometry, getPlaceRect, partnerX, partnerY, reduceMotion, snap, snapHeight, snapWidth, snapX, snapY, targetHeight,
+  }, [coarse, geometry, partnerX, partnerY, reduceMotion, snap, snapHeight, snapWidth, snapX, snapY, targetHeight,
     targetShown, targetWidth, targetX, targetY]);
 
   const track = useCallback(() => {
@@ -228,11 +291,39 @@ export function LessonDragArea({
       if (Math.hypot(pointerX - from.x, pointerY - from.y) < AIM_DISTANCE) aiming = false;
       else aimFrom.value = null;
     }
-    const code = cell && aiming ? cell.rowIndex * CELL_CODE + cell.column : NO_CELL;
+    let code = cell && aiming ? cell.rowIndex * CELL_CODE + cell.column : NO_CELL;
+    const { axis, axisTop, edges, cards: columnCards } = geometry.value;
+    const spotted = code === NO_CELL ? null : findWeekGridCard(geometry.value, columnCards[cell.column] || NO_CARDS, cell.column, x, y);
+    // Its own card is no obstacle, unless a copy is dragged off it.
+    const over = spotted && (copying.value || spotted.card.key !== owner.value) ? spotted : null;
+    if (code !== NO_CELL && freeLength.value && y >= axisTop) {
+      // Beside another class it starts when that one does.
+      const start = over ? over.card.start : snapWeekGridStart(axis, edges, cardY.value - axisTop, freeLength.value);
+      code = TIME_CODE + cell.column * DAY_CODE + start;
+    }
+    if (over) code += ((over.card.index + 1) * ZONES.length + ZONES.indexOf(over.zone)) * CARD_CODE;
     if (code === hover.value) return;
     hover.value = code;
     runOnJS(hoverCell)(code);
-  }, [aimFrom, cardX, cardY, geometry, grab, hover, hoverCell, reshaping, scrollY, startPointer, startScroll, translation]);
+  }, [aimFrom, cardX, cardY, copying, freeLength, geometry, grab, hover, hoverCell, owner, reshaping, scrollY, startPointer,
+    startScroll, translation]);
+
+  // The dragged edge goes to the time under the pointer, in steps; the other one stays.
+  const stretchTo = useCallback((minute) => {
+    const current = dragRef.current;
+    if (current) setDrag({ ...current, minute });
+  }, []);
+  const trackEdge = useCallback(() => {
+    "worklet";
+    const { axis, axisTop, edges } = geometry.value;
+    const { side, fixed, minute, grabbed } = stretch.value;
+    const y = grabbed + translation.value.y + scrollY.value - startScroll.value;
+    const next = snapWeekGridEdge(axis, edges, y - axisTop, fixed, side);
+    if (next === minute) return;
+    stretch.value = { side, fixed, minute: next, grabbed };
+    (side === "start" ? stretchTop : stretchBottom).value = axisTop + getAxisTop(axis, next, side);
+    runOnJS(stretchTo)(next);
+  }, [geometry, scrollY, startScroll, stretch, stretchBottom, stretchTo, stretchTop, translation]);
 
   const reachEnd = useCallback(() => callbacks.current.onReachEnd?.(), []);
   const lastGrowth = useSharedValue(-Infinity);
@@ -241,7 +332,7 @@ export function LessonDragArea({
   // or below the week, it also grows by a row at a time; the target is then found again among the new rows.
   const autoScroll = useFrameCallback((frame) => {
     "worklet";
-    if (phase.value !== DRAGGING) return;
+    if (phase.value !== DRAGGING && phase.value !== STRETCHING) return;
     const pointerY = startPointer.value.y + translation.value.y - startScroll.value;
     const step = getAutoScrollStep(pointerY, viewportHeight.value);
     const maxScroll = Math.max(0, geometry.value.contentHeight - viewportHeight.value);
@@ -249,6 +340,10 @@ export function LessonDragArea({
     if (step && next !== scrollY.value) {
       scrollTo(scrollRef, 0, next, false);
       scrollY.value = next;
+    }
+    if (phase.value === STRETCHING) {
+      trackEdge();
+      return;
     }
     // The card leans into its horizontal speed and straightens as it slows.
     const shift = cardX.value - lastCardX.value;
@@ -283,49 +378,48 @@ export function LessonDragArea({
     lift.value = 0;
     tilt.value = 0;
     snap.value = 0;
+    copying.value = false;
     targetShown.value = 0;
     lastGrowth.value = -Infinity;
     autoScroll.setActive(false);
     setDrag(null);
     setTarget(null);
     callbacks.current.onDragChange?.(false, current?.source);
-    if (current && takesCard(landed?.status)) callbacks.current.onDrop(current.source, landed.rowIndex, landed.column);
-  }, [autoScroll, hover, lastGrowth, lift, owner, phase, snap, targetShown, tilt]);
+    if (current && takesCard(landed?.status)) {
+      callbacks.current.onDrop(current.source, landed.rowIndex, landed.column, landed.start, landed.over);
+    }
+  }, [autoScroll, copying, hover, lastGrowth, lift, owner, phase, snap, targetShown, tilt]);
 
   // A drop on a free cell lands there; any other release, Escape included, returns the card to its place.
   const land = useCallback((accepted) => {
     const current = dragRef.current;
     if (!current || phase.value === LANDING) return;
     if (!accepted || !takesCard(targetRef.current?.status)) targetRef.current = null;
-    const destination = targetRef.current
-      ? getWeekGridCardRect(geometry.value, targetRef.current.rowIndex, targetRef.current.column)
-      // A card that goes back returns to where its cell is now, as the week may have gained rows above it.
-      : getPlaceRect(current.place);
     phase.value = LANDING;
     autoScroll.setActive(false);
-    const duration = motionDuration(targetRef.current ? DURATION.base : DURATION.fast, reduceMotion);
+    // A class from outside the week has no place to go back to.
+    const duration = targetRef.current || current.place
+      ? motionDuration(targetRef.current ? DURATION.base : DURATION.fast, reduceMotion) : 0;
     const id = ++landingSeq.current;
     landing.current = { id, timer: duration ? setTimeout(() => finish(id), duration + LANDING_GRACE) : null };
     if (!duration) {
       finish(id);
       return;
     }
+    const destination = targetRef.current
+      ? getTargetRect(targetRef.current, geometry.value)
+      // A card that goes back returns to where its cell is now, as the week may have gained rows above it.
+      : getPlaceRect(current.place);
     // A card that lands settles into its cell; one that goes back simply returns.
     const config = { duration, easing: Easing.bezier(...(targetRef.current ? CURVES.settle : CURVES.standard)) };
     lift.value = withTiming(0, config);
     tilt.value = withTiming(0, config);
     if (!targetRef.current) snap.value = withTiming(0, config);
     cardX.value = withTiming(destination.x, config);
-    // The class it trades with moves to the dragged one's place as the dragged one takes its own.
-    if (targetRef.current?.status === "swap") {
-      const home = getPlaceRect(current.place);
-      partnerX.value = withTiming(home.x, config);
-      partnerY.value = withTiming(home.y, config);
-    }
     cardY.value = withTiming(destination.y, config, (finished) => {
       if (finished) runOnJS(finish)(id);
     });
-  }, [autoScroll, cardX, cardY, finish, geometry, getPlaceRect, lift, partnerX, partnerY, phase, reduceMotion, snap, tilt]);
+  }, [autoScroll, cardX, cardY, finish, geometry, getPlaceRect, lift, phase, reduceMotion, snap, tilt]);
   useEffect(() => () => clearTimeout(landing.current.timer), []);
 
   // The lift and the release both reach JS through runOnJS, and a quick flick can release before React has the
@@ -356,11 +450,43 @@ export function LessonDragArea({
     else hoverCell(hover.value);
   }, [autoScroll, coarse, hover, hoverCell, owner, phase, release]);
 
+  const setCopying = useCallback((copy) => {
+    const current = dragRef.current;
+    if (!copies || !current?.place || phase.value !== DRAGGING || !!current.source.copy === copy) return;
+    const { date, lesson } = current.source;
+    dragRef.current = { ...current, source: { date, lesson, ...(copy && { copy }) } };
+    copying.value = copy;
+    setDrag(dragRef.current);
+    // What is under the pointer now means something else, so it is looked up again.
+    hover.value = NO_CELL;
+    track();
+  }, [copies, copying, hover, phase, track]);
+
+  // A dragged edge changes the class only when it is let go; Escape and a lost pointer leave the class as it was.
+  const endStretch = useCallback((accepted) => {
+    const current = dragRef.current;
+    const { side, fixed, minute } = stretch.value;
+    dragRef.current = null;
+    phase.value = IDLE;
+    owner.value = "";
+    autoScroll.setActive(false);
+    setDrag(null);
+    if (!accepted || !current || minute === current.minuteAtStart) return;
+    callbacks.current.onStretch?.(current.source, side === "start" ? minute : fixed, side === "start" ? fixed : minute);
+  }, [autoScroll, owner, phase, stretch]);
+  const beginStretch = useCallback((key, source, rect, side, minute) => {
+    if (phase.value !== STRETCHING || owner.value !== key) return;
+    dragRef.current = { key, source, rect, side, minute, minuteAtStart: minute, fixed: stretch.value.fixed };
+    setDrag(dragRef.current);
+    autoScroll.setActive(true);
+  }, [autoScroll, owner, phase, stretch]);
+
   // If a gesture never reports its end, the next release of a pointer anywhere ends the drag. Focus moving out of
   // the grid (a dialog opening), a hidden page or a lost window call it off, so a card cannot stay lifted.
   useEffect(() => {
     if (Platform.OS !== "web") return undefined;
     const settle = (cancel) => {
+      if (phase.value === STRETCHING) endStretch(!cancel);
       if (phase.value !== DRAGGING) return;
       if (dragRef.current) {
         if (cancel) land(false);
@@ -402,39 +528,172 @@ export function LessonDragArea({
       window.removeEventListener("focusin", handleFocus);
       document.removeEventListener("visibilitychange", handleVisibility);
     };
-  }, [hover, land, lift, owner, phase, release]);
+  }, [endStretch, hover, land, lift, owner, phase, release]);
 
   // Escape is taken only while a card is lifted: it puts the card back, or ends a landing that is under way at once.
+  const dragging = !!drag;
   useEffect(() => {
-    if (!drag || Platform.OS !== "web") return undefined;
+    if (!dragging || Platform.OS !== "web") return undefined;
+    const handleModifiers = (event) => setCopying(!!(event.ctrlKey || event.metaKey || event.altKey));
     const handleKeyDown = (event) => {
-      if (event.key !== "Escape" || !dragRef.current) return;
+      if (!dragRef.current) return;
+      if (event.key !== "Escape") {
+        // Alt on its own would move the focus to the browser's menu.
+        if (event.key === "Alt") event.preventDefault();
+        handleModifiers(event);
+        return;
+      }
       event.preventDefault();
       event.stopPropagation();
       if (phase.value === LANDING) finish(landing.current.id);
+      else if (phase.value === STRETCHING) endStretch(false);
       else land(false);
     };
     window.addEventListener("keydown", handleKeyDown, true);
-    return () => window.removeEventListener("keydown", handleKeyDown, true);
-  }, [drag, finish, land, phase]);
+    window.addEventListener("keyup", handleModifiers);
+    window.addEventListener("pointermove", handleModifiers);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown, true);
+      window.removeEventListener("keyup", handleModifiers);
+      window.removeEventListener("pointermove", handleModifiers);
+    };
+  }, [dragging, endStretch, finish, land, phase, setCopying]);
 
+  // A class from outside the week comes with the browser's own drag, which draws it until a cell takes it.
   useEffect(() => {
-    if (!drag || Platform.OS !== "web") return undefined;
+    const node = areaRef.current;
+    if (Platform.OS !== "web" || !incoming || !node) return undefined;
+    const isCarried = () => owner.value === INCOMING_KEY && phase.value === DRAGGING;
+    const carry = (event) => {
+      event.preventDefault();
+      event.dataTransfer.dropEffect = "copy";
+      const { left, top } = node.getBoundingClientRect();
+      const point = { x: event.clientX - left, y: event.clientY - top };
+      if (phase.value === IDLE) {
+        const rect = { ...point, width: geometry.value.dayWidth, height: MIN_ROW_HEIGHT };
+        phase.value = DRAGGING;
+        owner.value = INCOMING_KEY;
+        grab.value = { x: rect.width / 2, y: rect.height / 2 };
+        startPointer.value = { x: point.x, y: point.y + scrollY.value };
+        startScroll.value = scrollY.value;
+        lastCardX.value = point.x - rect.width / 2;
+        tilt.value = 0;
+        snap.value = 0;
+        freeLength.value = 0;
+        hover.value = NO_CELL;
+        lift.value = 0;
+        begin(INCOMING_KEY, incoming, rect, null);
+      }
+      if (!isCarried()) return;
+      translation.value = { x: point.x - startPointer.value.x, y: point.y + startScroll.value - startPointer.value.y };
+      track();
+    };
+    const putAway = () => {
+      if (isCarried()) land(false);
+    };
+    const handleLeave = (event) => {
+      if (!node.contains(event.relatedTarget)) putAway();
+    };
+    const handleDrop = (event) => {
+      carry(event);
+      if (isCarried()) release(hover.value);
+    };
+    node.addEventListener("dragover", carry);
+    node.addEventListener("dragleave", handleLeave);
+    node.addEventListener("drop", handleDrop);
+    return () => {
+      putAway();
+      node.removeEventListener("dragover", carry);
+      node.removeEventListener("dragleave", handleLeave);
+      node.removeEventListener("drop", handleDrop);
+    };
+  }, [begin, freeLength, geometry, grab, hover, incoming, land, lastCardX, lift, owner, phase, release, scrollY, snap,
+    startPointer, startScroll, tilt, track, translation]);
+
+  // The stretch shows once the pointer reaches a second slot; until then the press is a click on its cell.
+  const sweeps = Platform.OS === "web" && !coarse && !!onSweep;
+  useEffect(() => {
+    const node = areaRef.current;
+    if (!sweeps || !node?.addEventListener) return undefined;
+    let pressed = null;
+    let previousSelect = "";
+    const getCell = (event) => {
+      const { left, top } = node.getBoundingClientRect();
+      const y = event.clientY - top;
+      return y < DAY_HEADER_HEIGHT ? null : findWeekGridCell(geometry.value, event.clientX - left, y + scrollY.value);
+    };
+    const end = () => {
+      if (pressed?.to != null) document.body.style.userSelect = previousSelect;
+      pressed = null;
+      setSweep(null);
+    };
+    const handleDown = (event) => {
+      pressed = null;
+      if (event.button !== 0 || event.pointerType !== "mouse" || phase.value !== IDLE || reshaping.value) return;
+      const cell = event.target.closest?.("[data-planit-grid-card]") ? null : getCell(event);
+      if (cell && callbacks.current.getSweep(cell.column, cell.rowIndex, cell.rowIndex)) pressed = { column: cell.column, from: cell.rowIndex, to: null };
+    };
+    const handleMove = (event) => {
+      if (!pressed) return;
+      if (event.buttons !== 1) {
+        end();
+        return;
+      }
+      const to = getCell(event)?.rowIndex;
+      if (to == null || to === (pressed.to ?? pressed.from)) return;
+      const time = callbacks.current.getSweep(pressed.column, pressed.from, to);
+      if (!time) return;
+      if (pressed.to === null) {
+        previousSelect = document.body.style.userSelect;
+        document.body.style.userSelect = "none";
+      }
+      pressed = { ...pressed, to };
+      setSweep({ ...pressed, time });
+    };
+    const handleUp = () => {
+      const marked = pressed;
+      end();
+      if (marked?.to != null) callbacks.current.onSweep(marked.column, marked.from, marked.to);
+    };
+    const handleKeyDown = (event) => {
+      if (event.key !== "Escape" || pressed?.to == null) return;
+      event.preventDefault();
+      event.stopPropagation();
+      end();
+    };
+    node.addEventListener("pointerdown", handleDown);
+    node.addEventListener("pointermove", handleMove);
+    node.addEventListener("pointerup", handleUp);
+    node.addEventListener("pointerleave", end);
+    document.addEventListener("keydown", handleKeyDown, true);
+    return () => {
+      end();
+      node.removeEventListener("pointerdown", handleDown);
+      node.removeEventListener("pointermove", handleMove);
+      node.removeEventListener("pointerup", handleUp);
+      node.removeEventListener("pointerleave", end);
+      document.removeEventListener("keydown", handleKeyDown, true);
+    };
+  }, [geometry, phase, reshaping, scrollY, sweeps]);
+
+  const copyDragged = !!drag?.source.copy && drag.key !== INCOMING_KEY;
+  useEffect(() => {
+    if (!dragging || Platform.OS !== "web") return undefined;
     const { style } = document.body;
     const previous = style.cursor;
-    style.cursor = refusesCard(target?.status) ? "not-allowed" : "grabbing";
+    style.cursor = stretching ? "ns-resize" : refusesCard(target?.status) ? "not-allowed" : copyDragged ? "copy" : "grabbing";
     return () => { style.cursor = previous; };
-  }, [drag, target?.status]);
+  }, [copyDragged, dragging, stretching, target?.status]);
 
   // onLift is a JS closure (it holds the class and its date), which a worklet may only call through runOnJS.
-  // `place` holds the card's current { rowIndex, column, index, count }: the grid gains and loses rows and days
+  // `spot` holds the card's current { rowIndex, column, place } and its times: the grid gains and loses rows and days
   // around a drag, and a gesture rebuilt for a new place mid-drag would be cancelled.
-  const createGesture = useCallback((key, place, onLift) => {
+  const createGesture = useCallback((key, spot, onLift) => {
     const pan = Gesture.Pan()
       .onStart((event) => {
         if (phase.value !== IDLE) return;
-        const { rowIndex, column, index, count } = place.value;
-        const rect = getWeekGridCardRect(geometry.value, rowIndex, column, index, count);
+        const { rowIndex, column, place, start, length } = spot.value;
+        const rect = getWeekGridCardRect(geometry.value, rowIndex, column, place);
         phase.value = DRAGGING;
         owner.value = key;
         grab.value = { x: event.x, y: event.y };
@@ -446,7 +705,8 @@ export function LessonDragArea({
         lastCardX.value = rect.x;
         tilt.value = 0;
         snap.value = 0;
-        hover.value = rowIndex * CELL_CODE + column;
+        freeLength.value = length;
+        hover.value = length ? TIME_CODE + column * DAY_CODE + start : rowIndex * CELL_CODE + column;
         lift.value = reduceMotion ? 1 : withSpring(1, SHOW_SPRING);
         runOnJS(onLift)(rect);
       })
@@ -463,14 +723,45 @@ export function LessonDragArea({
         runOnJS(release)(hover.value);
       });
     return coarse ? pan.activateAfterLongPress(LONG_PRESS) : pan.minDistance(MOUSE_DRAG_DISTANCE);
-  }, [cardX, cardY, coarse, geometry, grab, hover, lastCardX, lift, owner, phase, reduceMotion, release, scrollY,
+  }, [cardX, cardY, coarse, freeLength, geometry, grab, hover, lastCardX, lift, owner, phase, reduceMotion, release, scrollY,
     snap, startPointer, startScroll, tilt, track, translation]);
 
-  const context = useMemo(() => ({ begin, createGesture, liftedLessonStore, themeColors }),
-    [begin, createGesture, liftedLessonStore, themeColors]);
+  const createEdgeGesture = useCallback((key, spot, side, onGrab) => Gesture.Pan()
+    .minDistance(EDGE_DRAG_DISTANCE)
+    .onStart(() => {
+      if (phase.value !== IDLE) return;
+      const { rowIndex, column, place, start, end } = spot.value;
+      const rect = getWeekGridCardRect(geometry.value, rowIndex, column, place);
+      const grabbed = side === "start" ? rect.y : rect.y + rect.height;
+      phase.value = STRETCHING;
+      owner.value = key;
+      startPointer.value = { x: rect.x, y: grabbed };
+      startScroll.value = scrollY.value;
+      translation.value = { x: 0, y: 0 };
+      stretch.value = { side, fixed: side === "start" ? end : start, minute: side === "start" ? start : end, grabbed };
+      stretchTop.value = rect.y;
+      stretchBottom.value = rect.y + rect.height;
+      runOnJS(onGrab)(rect, side, stretch.value.minute);
+    })
+    .onUpdate((event) => {
+      if (owner.value !== key || phase.value !== STRETCHING) return;
+      translation.value = { x: event.translationX, y: event.translationY };
+      trackEdge();
+    })
+    .onFinalize(() => {
+      if (owner.value !== key || phase.value !== STRETCHING) return;
+      runOnJS(endStretch)(true);
+    }), [endStretch, geometry, owner, phase, scrollY, startPointer, startScroll, stretch, stretchBottom, stretchTop,
+    trackEdge, translation]);
+
+  // Only a mouse grabs an edge: a finger would catch it instead of the card or the scroll.
+  const stretches = Platform.OS === "web" && !coarse && !!onStretch;
+  const context = useMemo(() => ({ begin, beginStretch, createGesture, createEdgeGesture, liftedLessonStore, stretches, themeColors }),
+    [begin, beginStretch, createEdgeGesture, createGesture, liftedLessonStore, stretches, themeColors]);
 
   const baseWidth = drag?.rect.width ?? 0;
   const baseHeight = drag?.rect.height ?? 0;
+  const freeOpacity = drag?.key === INCOMING_KEY ? 0 : FREE_OPACITY;
   // Drawn into a cell the card takes the cell's size, lies flat and turns nearly solid: it shows where it lands.
   const cardStyle = useAnimatedStyle(() => {
     const pull = snap.value * MAGNET;
@@ -478,7 +769,7 @@ export function LessonDragArea({
     return {
       width: baseWidth + (snapWidth.value - baseWidth) * snap.value,
       height: baseHeight + (snapHeight.value - baseHeight) * snap.value,
-      opacity: 0.5 + 0.42 * snap.value,
+      opacity: freeOpacity + (HELD_OPACITY - freeOpacity) * snap.value,
       transform: [
         { translateX: cardX.value + (snapX.value - cardX.value) * pull },
         { translateY: cardY.value + (snapY.value - cardY.value) * pull - scrollY.value },
@@ -487,9 +778,21 @@ export function LessonDragArea({
       ],
     };
   });
-  const targetRect = target && target.status !== "source"
-    ? getWeekGridCardRect(layout, target.rowIndex, target.column)
-    : null;
+  const targetRect = target && target.status !== "source" ? getTargetRect(target, layout) : null;
+  const partnerRect = target?.partner ? getTargetRect({ column: target.partner.column, place: target.partner.destination }, layout) : null;
+  const sweepRect = sweep && (() => {
+    const first = getWeekGridCardRect(layout, Math.min(sweep.from, sweep.to), sweep.column);
+    const last = getWeekGridCardRect(layout, Math.max(sweep.from, sweep.to), sweep.column);
+    return { ...first, height: last.y + last.height - first.y };
+  })();
+  const sweepStyle = useAnimatedStyle(() => ({ transform: [{ translateY: -scrollY.value }] }));
+  const stretchLeft = stretching ? drag.rect.x : 0;
+  const stretchWidth = stretching ? drag.rect.width : 0;
+  const stretchStyle = useAnimatedStyle(() => ({
+    width: stretchWidth,
+    height: stretchBottom.value - stretchTop.value,
+    transform: [{ translateX: stretchLeft }, { translateY: stretchTop.value - scrollY.value }],
+  }));
 
   const partnerStyle = useAnimatedStyle(() => ({
     transform: [{ translateX: partnerX.value }, { translateY: partnerY.value - scrollY.value }],
@@ -523,14 +826,36 @@ export function LessonDragArea({
         >
           {children}
         </Animated.ScrollView>
-        {!!drag && (
+        {stretching && (
           <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-            {target?.status === "swap" && !!target.partner && (
+            <Animated.View testID="lesson-stretch-card" style={[styles.lifted, LIFT_SHADOW, stretchStyle]}>
+              {renderCard(drag.source)}
+              <View style={[styles.stretchOutline, { borderColor: themeColors.accentColor }]}>
+                {renderTime(drag.source, {
+                  start: drag.side === "start" ? drag.minute : drag.fixed, end: drag.side === "start" ? drag.fixed : drag.minute,
+                })}
+              </View>
+            </Animated.View>
+          </View>
+        )}
+        {!!sweepRect && (
+          <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+            <Animated.View testID="lesson-sweep" style={[styles.target, {
+              left: sweepRect.x, top: sweepRect.y, width: sweepRect.width, height: sweepRect.height,
+              borderColor: themeColors.accentColor, backgroundColor: themeColors.accentSubtle,
+            }, sweepStyle]}>
+              {renderTime(null, sweep.time)}
+            </Animated.View>
+          </View>
+        )}
+        {!!drag && !stretching && (
+          <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+            {!!partnerRect && (
               <Animated.View
                 testID="lesson-swap-partner"
-                style={[styles.lifted, { width: targetRect.width, height: targetRect.height }, partnerStyle]}
+                style={[styles.lifted, { width: partnerRect.width, height: partnerRect.height }, partnerStyle]}
               >
-                {renderCard(target.partner)}
+                {renderCard({ date: target.partner.date, lesson: target.partner.traded })}
               </Animated.View>
             )}
             {!!targetRect && (
@@ -547,6 +872,11 @@ export function LessonDragArea({
               style={[styles.lifted, LIFT_SHADOW, cardStyle]}
             >
               {renderCard(drag.source)}
+              {copyDragged && (
+                <View testID="lesson-copy-badge" style={[styles.copyBadge, { backgroundColor: themeColors.accentColor }]}>
+                  <Plus size={14} color={themeColors.textOnAccent} weight="bold" />
+                </View>
+              )}
             </Animated.View>
             {!!targetRect && (
               // Above the lifted card, which would otherwise cover the outline, the icon and the time it would take.
@@ -556,7 +886,7 @@ export function LessonDragArea({
                   borderColor: refusesCard(target.status) ? themeColors.dangerColor : themeColors.accentColor,
                 }, refusesCard(target.status) && styles.blockedTarget, targetStyle]}
               >
-                {target.status === "available" ? renderGhost(drag.source, target.rowIndex, target.column, { timeOnly: true })
+                {target.status === "available" || target.status === "beside" ? renderTime(drag.source, target)
                   : target.status === "swap" ? (
                   <View style={[styles.swapBadge, { backgroundColor: themeColors.accentColor }]}>
                     <ArrowsLeftRight size={20} color={themeColors.textOnAccent} weight="bold" />
@@ -591,22 +921,42 @@ export function LessonDragArea({
 // A class card that lifts out of its cell; the cell keeps a faint outline while the card is away.
 // The card itself stays mounted, only hidden: the browser keeps the dragging pointer on the element it was
 // pressed on, and removing that element would stop every later move and the release from arriving.
-export function DraggableLesson({ dragKey, date, lesson, rowIndex, column, index, count, style, onContextMenu, children }) {
-  const { begin, createGesture, liftedLessonStore, themeColors } = useContext(DragContext);
+// The strips along its top and bottom edges stretch the class; `onEdgePress` hears a plain click on one of them.
+export function DraggableLesson({ dragKey, date, lesson, rowIndex, column, place, style, onContextMenu, pointer, onEdgePress, children }) {
+  const {
+    begin, beginStretch, createEdgeGesture, createGesture, liftedLessonStore, stretches, themeColors,
+  } = useContext(DragContext);
   const subscribe = useCallback((listener) => liftedLessonStore.subscribe(dragKey, listener), [dragKey, liftedLessonStore]);
   const getLifted = useCallback(() => liftedLessonStore.isLifted(dragKey), [dragKey, liftedLessonStore]);
   const lifted = useSyncExternalStore(subscribe, getLifted, getLifted);
-  const place = useSharedValue({ rowIndex, column, index, count });
-  useEffect(() => { place.value = { rowIndex, column, index, count }; }, [column, count, index, place, rowIndex]);
+  const current = useMemo(() => {
+    const start = parseTimeToMinutes(lesson.timeInfo?.start) ?? 0;
+    const minutes = getDurationMinutes(lesson.timeInfo?.start, lesson.timeInfo?.end) || 0;
+    return { rowIndex, column, place, start, end: start + minutes, length: lesson.slotNumber == null ? minutes : 0 };
+  }, [column, lesson, place, rowIndex]);
+  const spot = useSharedValue(current);
+  useEffect(() => { spot.value = current; }, [current, spot]);
   const gesture = useMemo(() => {
-    const onLift = (rect) => begin(dragKey, { date, lesson }, rect, place);
-    return createGesture(dragKey, place, onLift);
-  }, [begin, createGesture, date, dragKey, lesson, place]);
+    const onLift = (rect) => begin(dragKey, { date, lesson }, rect, spot);
+    return createGesture(dragKey, spot, onLift);
+  }, [begin, createGesture, date, dragKey, lesson, spot]);
+  const edges = useMemo(() => {
+    if (!stretches) return [];
+    const onGrab = (rect, side, minute) => beginStretch(dragKey, { date, lesson }, rect, side, minute);
+    return ["start", "end"].map((side) => ({ side, gesture: createEdgeGesture(dragKey, spot, side, onGrab) }));
+  }, [beginStretch, createEdgeGesture, date, dragKey, lesson, spot, stretches]);
   return (
     <GestureDetector gesture={gesture} touchAction="pan-y">
-      <View collapsable={false} style={[style, styles.handle]} onContextMenu={onContextMenu}>
+      <View collapsable={false} dataSet={GRID_CARD} style={[style, styles.handle]} onContextMenu={onContextMenu} {...pointer}>
         <View style={[styles.card, lifted && styles.away]}>{children}</View>
         {lifted && <View pointerEvents="none" style={[styles.placeholder, { borderColor: themeColors.borderColor }]} />}
+        {edges.map(({ side, gesture: edgeGesture }) => (
+          <GestureDetector key={side} gesture={edgeGesture}>
+            <View collapsable={false} testID={`lesson-edge-${side}`} onClick={onEdgePress} style={[styles.edge, side === "start" ? styles.startEdge : styles.endEdge]}>
+              <View dataSet={lifted ? undefined : GRID_GRIP} style={[styles.grip, lifted && styles.away]} />
+            </View>
+          </GestureDetector>
+        ))}
       </View>
     </GestureDetector>
   );
@@ -617,6 +967,16 @@ const styles = StyleSheet.create({
   handle: Platform.OS === "web" ? { cursor: "grab", userSelect: "none" } : {},
   card: { flex: 1, minHeight: 0 },
   away: { opacity: 0 },
+  edge: { position: "absolute", left: 0, right: 0, height: EDGE_GRIP, alignItems: "center", ...(Platform.OS === "web" && { cursor: "ns-resize" }) },
+  startEdge: { top: 0, justifyContent: "flex-start", paddingTop: 2 },
+  endEdge: { bottom: 0, justifyContent: "flex-end", paddingBottom: 2 },
+  grip: {
+    width: 28, height: 4, borderRadius: 2, backgroundColor: "#FFFFFF",
+    ...(Platform.OS === "web" && { boxShadow: "0 0 0 1px rgba(0, 0, 0, 0.35)" }),
+  },
+  stretchOutline: {
+    position: "absolute", top: 0, right: 0, bottom: 0, left: 0, borderRadius: RADIUS.card, borderWidth: 2,
+  },
   placeholder: {
     position: "absolute", top: 0, right: 0, bottom: 0, left: 0,
     borderRadius: RADIUS.card, borderWidth: 1.5, borderStyle: "dashed",
@@ -627,6 +987,9 @@ const styles = StyleSheet.create({
     alignItems: "center", justifyContent: "center", overflow: "hidden",
   },
   blockedTarget: { borderStyle: "dashed" },
+  copyBadge: {
+    position: "absolute", top: -8, left: -8, width: 22, height: 22, borderRadius: 11, alignItems: "center", justifyContent: "center",
+  },
   hintAnchor: { position: "absolute", top: 0, left: 12, right: 12, height: 0 },
   hint: {
     position: "absolute", left: 0, right: 0, bottom: 8,

@@ -598,6 +598,99 @@ test('Paddle web sales are independent of mobile billing, the simulator and prev
   assert.equal(subscriptionStatus(paddle(now, { is_sandbox: true }), true, [price]).subscriptionUntil, expires);
 });
 
+test('a Play test receipt settles only its own production checkout, even after cancellation or expiry', async () => {
+  const purchase = new Date(now + 5000).toISOString();
+  const receipt = { is_sandbox: true, purchase_date: purchase, original_purchase_date: purchase,
+    expires_date: new Date(now + 305000).toISOString() };
+  for (const offset of [6000, 310000]) {
+    const { db, ref, account, data } = records();
+    const id = await prepareBilling(db, uid);
+    const reserve = at => reserveCheckout(db, uid, id, at, 'play_store', 'monthly:standard');
+    const first = await reserve(now);
+    const payload = subscriber(now + offset, receipt);
+    if (offset > 305000) {
+      payload.subscriber.subscriptions.monthly.unsubscribe_detected_at = new Date(now + 9000).toISOString();
+      payload.subscriber.entitlements = {};
+    }
+    const sync = () => syncSubscription(db, ref, id, {
+      apiKey: 'local', allowSandbox: false, nativeProducts, appStoreSandboxUids: new Set([uid]),
+      fetcher: async () => Response.json(payload),
+    });
+    assert.equal(await sync(), false);
+    const access = await getOrCreateAccountAccess(db, uid);
+    assert.equal(access.checkoutOutcome, 'sandbox');
+    assert.equal(access.webCheckoutUntil, undefined);
+    assert.equal(access.premiumUntil, undefined);
+    assert.equal(account.entitlements.subscriptionUsed, undefined);
+    assert.equal(account.firstPurchaseAt, undefined);
+    assert.equal(account.orbitWelcome, undefined);
+    assert.equal(account.accessHistory, undefined);
+    assert.equal(account.webCheckoutId, null);
+    assert.equal(account.checkoutProduct, null);
+    assert.equal(data.get('account_security/sample').accessRevision, 2);
+    payload.request_date_ms++;
+    await sync();
+    assert.equal(data.get('account_security/sample').accessRevision, 2);
+    const next = await reserve(now + offset + 2);
+    assert.ok(next.checkoutId);
+    assert.equal((await getOrCreateAccountAccess(db, uid)).checkoutOutcome, undefined);
+    await closeCheckout(db, uid, first.checkoutId);
+    payload.request_date_ms += 1000;
+    await sync();
+    assert.equal(account.webCheckoutId, next.checkoutId);
+    assert.deepEqual(await reserve(now + offset + 2000), { pending: true });
+  }
+});
+
+test('unrelated, late and ambiguous receipts leave double-charge protection in place', async () => {
+  const purchase = new Date(now + 5000).toISOString();
+  const receipt = { is_sandbox: true, purchase_date: purchase, original_purchase_date: purchase };
+  for (const patch of [null, { store: 'app_store' }, { purchase_date: null }, { original_purchase_date: 'invalid' },
+    { ownership_type: 'FAMILY_SHARED' }, { original_purchase_date: new Date(now - 1).toISOString() },
+    { product_plan_identifier: 'other' }, { purchase_date: new Date(now + 20000).toISOString() }]) {
+    const { db, ref, account } = records();
+    const id = await prepareBilling(db, uid);
+    const lock = await reserveCheckout(db, uid, id, now, 'play_store', 'monthly:standard');
+    const payload = subscriber(now + 6000, { ...receipt, ...patch });
+    payload.subscriber.entitlements = {};
+    if (!patch) payload.subscriber.subscriptions = {};
+    const options = { apiKey: 'local', allowSandbox: false, nativeProducts };
+    await assert.rejects(syncSubscription(db, ref, id, { ...options, fetcher: async () => Response.error() }), /billing_unavailable/);
+    assert.equal(await syncSubscription(db, ref, id, { ...options, fetcher: async () => Response.json(payload) }), false);
+    assert.equal(account.webCheckoutId, lock.checkoutId);
+    assert.equal(account.checkoutOutcome, null);
+    assert.deepEqual(await reserveCheckout(db, uid, id, now + 7000, 'paddle', price), { pending: true });
+  }
+});
+
+test('store cancellation keeps paid access until expiry while a verified refund or expiry ends checkout', async () => {
+  const purchase = new Date(now + 1000).toISOString();
+  for (const outcome of ['completed', 'expired', 'refunded', 'dev', 'apple']) {
+    const { db, ref, account } = records();
+    const id = await prepareBilling(db, uid);
+    const apple = outcome === 'apple';
+    const store = apple ? 'app_store' : 'play_store';
+    await reserveCheckout(db, uid, id, now, store, apple ? 'monthly' : 'monthly:standard');
+    const payload = subscriber(now + 5000, {
+      store, is_sandbox: apple || outcome === 'dev', purchase_date: purchase, original_purchase_date: purchase,
+      unsubscribe_detected_at: new Date(now + 2000).toISOString(),
+      expires_date: new Date(outcome === 'expired' ? now + 3000 : expires).toISOString(),
+      refunded_at: outcome === 'refunded' ? new Date(now + 4000).toISOString() : null,
+    });
+    if (outcome === 'expired') payload.subscriber.entitlements = {};
+    const active = await syncSubscription(db, ref, id, {
+      apiKey: 'local', allowSandbox: outcome === 'dev', nativeProducts, appStoreSandboxUids: new Set([uid]),
+      fetcher: async () => Response.json(payload),
+    });
+    const expected = ['completed', 'dev', 'apple'].includes(outcome);
+    assert.equal(active, expected);
+    assert.equal(account.webCheckoutUntil, 0);
+    assert.equal(account.entitlements.renewing, false);
+    assert.equal(account.entitlements.subscriptionUntil, expected ? expires : 0);
+    assert.equal((await getOrCreateAccountAccess(db, uid)).checkoutOutcome, expected ? undefined : outcome);
+  }
+});
+
 test('web checkout reserves one payment across tabs, expires, and cannot cancel a newer reservation', async () => {
   const { db, account, data } = records();
   const id = await prepareBilling(db, uid);

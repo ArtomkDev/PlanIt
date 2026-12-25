@@ -26,7 +26,7 @@ export function studyReport(entries, sessions, now = Date.now(), weekOffset = 0,
     return subjects.get(key);
   };
   let completedToday = 0, completedMonth = 0, completedWeek = 0, completedPrevious = 0;
-  let onTime = 0, late = 0, overdue = 0, manual = 0, duration = 0, weekDuration = 0;
+  let onTime = 0, late = 0, overdue = 0, manual = 0, duration = 0, weekDuration = 0, previousDuration = 0;
   const selected = new Set();
   const blocks = Array.isArray(plan?.blocks) ? plan.blocks : [];
   const completed = new Map();
@@ -84,6 +84,7 @@ export function studyReport(entries, sessions, now = Date.now(), weekOffset = 0,
       weekDuration += session.duration;
       subject.week += session.duration;
     } else if (session.week === previousKey || (session.end >= previous && session.end < monday)) {
+      previousDuration += session.duration;
       subject.previous += session.duration;
     }
   }
@@ -93,7 +94,7 @@ export function studyReport(entries, sessions, now = Date.now(), weekOffset = 0,
     onTimeRate: onTime + late ? Math.round(onTime * 100 / (onTime + late)) : null,
     totalMinutes: manual + Math.round(duration / 60000), focusMinutes: Math.round(duration / 60000),
     undatedTime: sessions.some(session => session.week === null),
-    weekMinutes: Math.round(weekDuration / 60000), busiest: busiest.minutes ? busiest : null,
+    weekMinutes: Math.round(weekDuration / 60000), previousMinutes: Math.round(previousDuration / 60000), busiest: busiest.minutes ? busiest : null,
     subjects: [...subjects.values()].sort((a, b) => b.estimate - a.estimate || b.open - a.open),
   };
 }

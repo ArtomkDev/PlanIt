@@ -44,6 +44,7 @@ import LessonEditorInputScreen from "./LessonEditor/screens/InputScreen";
 import TeacherEditor from "./LessonEditor/forms/TeacherForm";
 import LinkEditor from "./LessonEditor/forms/LinkForm";
 import AdvancedColorPicker from "../../../components/ui/AdvancedColorPicker";
+import SubjectMark from "../../../components/SubjectMark";
 import UnsavedChangesBar from "../../Settings/components/UnsavedChangesBar";
 
 import { t } from "../../../utils/i18n";
@@ -77,6 +78,7 @@ import {
   applyLessonEdit,
   getLessonRecurrenceSelection,
   getLessonSeriesContext,
+  getLessonSeriesId,
 } from "../../../utils/lessonRecurrence";
 
 const deepClone = (data) => JSON.parse(JSON.stringify(data || []));
@@ -174,6 +176,8 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
   const placementDate = isEditing ? currentDate : newLessonDate;
   const dayChosenRef = useRef(false);
   const timingChosenRef = useRef(false);
+  // A class asked for beside another one takes that time as it is, but only on the day it was asked for.
+  const besideRef = useRef(!isEditing && !!lesson?.beside);
   const initialTimingData = (date = placementDate) => {
     const day = dataSource?.schedule?.[getDayIndex(date)]?.[`week${calculateCurrentWeek(date)}`] || [];
     if (Number.isInteger(lesson?.index)) {
@@ -185,9 +189,9 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
     const isFree = (slot) => !times.some((time, index) => day[index] && time.start < slot.end && slot.start < time.end);
     // A new class added from a week grid cell asks for that cell's slot or its row's own time.
     const customTime = lesson?.customTime;
-    if (customTime && isFree(customTime)) return { timeMode: "custom", startTime: customTime.start, endTime: customTime.end };
+    if (customTime) return { timeMode: "custom", startTime: customTime.start, endTime: customTime.end };
     const requested = slots.find((slot) => slot.number === lesson?.slotNumber);
-    const available = requested && isFree(requested) ? requested : slots.find(isFree);
+    const available = requested && (besideRef.current || isFree(requested)) ? requested : slots.find(isFree);
     return available ? { timeMode: "slot", slotNumber: available.number } : { timeMode: "slot" };
   };
   const [swapTiming] = useState(initialTimingData);
@@ -237,8 +241,9 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
     };
   }, [timingSchedule, placementOptions]);
   const getSlotConflict = (slotNumber, result = getSlotPreview(slotNumber)) => {
-    const canSwap = result.canSwap && selectedSlotNumbers.every(number => number === slotNumber);
-    return { ...result, canSwap, slotNumber, signature: JSON.stringify([slotNumber, recurrenceSelection, result.conflicts, canSwap]) };
+    // Only a class that already has a place can trade it, and only for one slot.
+    const canSwap = result.canSwap && isEditing && (!multipleSlots || selectedSlotNumbers.every(number => number === slotNumber));
+    return { ...result, canSwap, slotNumber, signature: JSON.stringify([slotNumber, recurrenceSelection, result.conflicts]) };
   };
   const timeSlots = useMemo(() => buildScheduleSlots(
     timingSchedule?.start_time || "08:30", Number(timingSchedule?.duration) || 45, timingSchedule?.breaks || [], timingSchedule?.slotDurations,
@@ -271,8 +276,18 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
     setConflictResolutions(previous => (previous[slotNumber] ? { [slotNumber]: previous[slotNumber] } : {}));
     selectSlots([slotNumber]);
   };
+  // Slots that follow one another can also hold one long class, stored at a time of its own.
+  const [oneClass, setOneClass] = useState(false);
+  const slotRun = useMemo(() => {
+    const numbers = [...selectedSlotNumbers].sort((left, right) => left - right);
+    const adjacent = numbers.length > 1 && numbers.every((number, index) => !index || number === numbers[index - 1] + 1);
+    const first = timeSlots.find((slot) => slot.number === numbers[0]);
+    const last = timeSlots.find((slot) => slot.number === numbers.at(-1));
+    return adjacent && first && last ? { start: first.start, end: last.end } : null;
+  }, [selectedSlotNumbers, timeSlots]);
   const handleMultipleSlotsChange = (enabled) => {
     setMultipleSlots(enabled);
+    setOneClass(false);
     if (!enabled && selectedSlotNumbers.length > 1) {
       const kept = selectedSlotNumbers[0];
       setConflictResolutions(previous => (previous[kept] ? { [kept]: previous[kept] } : {}));
@@ -340,6 +355,7 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
 
   const placeNewLesson = (date, chosen) => {
     if (chosen) dayChosenRef.current = true;
+    besideRef.current = false;
     setNewLessonDate(date);
     const recurrence = getLessonRecurrenceSelection(dataSource, getDayIndex(date), calculateCurrentWeek(date), lesson);
     setRecurrenceSelection(recurrence);
@@ -443,6 +459,7 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
     setInstanceData(data);
     setSelectedSlotNumbers(slots);
     setMultipleSlots(slots.length > 1);
+    setOneClass(false);
     setEditScope('week');
     setRecurrenceSelection(recurrence);
     setScopes(scope);
@@ -681,27 +698,35 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
     }
   };
 
+  // A class that keeps the time it already shares with another one needs no question about it.
+  const isAgreedTime = ({ timeMode, slotNumber, startTime, endTime }) => (isEditing ? !timingDraft : besideRef.current)
+    && swapTiming.timeMode === timeMode
+    && (timeMode === 'slot' ? swapTiming.slotNumber === slotNumber : swapTiming.startTime === startTime && swapTiming.endTime === endTime);
+
   const handleSave = async () => {
     if (slotConflict) return;
+    const { slotNumber: _slotNumber, ...ownTimeData } = instanceData;
+    const lessonData = oneClass && slotRun
+      ? { ...ownTimeData, timeMode: 'custom', startTime: slotRun.start, endTime: slotRun.end } : instanceData;
     if (timingDraft && !timeSlots.length) {
       dialog.alert({ title: t('schedule.main_screen.time', lang), message: t('settings.schedule_editor.timing.invalid', lang) });
       return;
     }
-    if (instanceData.timeMode === 'slot') {
+    if (lessonData.timeMode === 'slot') {
       if (!selectedSlotNumbers.length || selectedSlotNumbers.some(number => !timeSlots.some(slot => slot.number === number))) {
         dialog.alert({ title: t('schedule.main_screen.time', lang), message: t('schedule.lesson_editor.slot_choose_or_add', lang) });
         setCurrentScreen('main');
         return;
       }
     }
-    const start = parseTimeToMinutes(instanceData.timeMode === "slot" ? storedDefaultTime.start : instanceData.startTime);
-    const end = parseTimeToMinutes(instanceData.timeMode === "slot" ? storedDefaultTime.end : instanceData.endTime);
+    const start = parseTimeToMinutes(lessonData.timeMode === "slot" ? storedDefaultTime.start : lessonData.startTime);
+    const end = parseTimeToMinutes(lessonData.timeMode === "slot" ? storedDefaultTime.end : lessonData.endTime);
     if (start === null || end === null || end <= start) {
       dialog.alert({ title: t('schedule.main_screen.time', lang), message: t('schedule.lesson_editor.invalid_time', lang) });
       return;
     }
     // Subject changes (name, color, icon, reminders) reach every class, so only changes to this class ask for its weeks.
-    const lessonChanged = isEditing && [[0, selectedSubjectId], [1, instanceData], [2, scopes], [6, selectedSlotNumbers]]
+    const lessonChanged = isEditing && [[0, selectedSubjectId], [1, lessonData], [2, scopes], [6, selectedSlotNumbers]]
       .some(([index, value]) => hasScheduleDataChanged(initialDraft.current[index], value));
     let scope = editScope;
     if (lessonChanged && initialRecurrenceSelection.weeks.length > 1) {
@@ -717,34 +742,45 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
       if (!scope) return false;
       setEditScope(scope);
     }
+    const conflictActions = Object.fromEntries(Object.entries(conflictResolutions).map(([number, resolution]) => [number, resolution.action]));
     const editOptions = { ...placementOptions, editScope: isEditing ? scope : undefined };
-    if (instanceData.timeMode === 'slot') {
+    if (lessonData.timeMode === 'slot') {
       for (const slotNumber of selectedSlotNumbers) {
         const conflict = getSlotConflict(slotNumber, applyLessonEdit(timingSchedule, {
           ...editOptions, lesson: { timeMode: 'slot', slotNumber }, preview: true,
         }));
-        if (conflict.conflicts.length && conflictResolutions[slotNumber]?.signature !== conflict.signature) {
-          setSlotConflict(conflict);
-          setCurrentScreen('main');
-          return;
+        const resolution = conflictResolutions[slotNumber];
+        if (!conflict.conflicts.length || (resolution?.signature === conflict.signature && (resolution.action !== 'swap' || conflict.canSwap))) continue;
+        if (isAgreedTime({ timeMode: 'slot', slotNumber })) {
+          conflictActions[slotNumber] = 'overlap';
+          continue;
         }
-      }
-    }
-    if (instanceData.timeMode === 'custom') {
-      const preview = applyLessonEdit(timingSchedule, { ...editOptions, lesson: instanceData, preview: true });
-      if (preview.conflicts.length) {
-        dialog.alert({ title: t('schedule.main_screen.time', lang), message: t('schedule.lesson_editor.custom_time_conflict', lang) });
+        setSlotConflict(conflict);
+        setCurrentScreen('main');
         return;
       }
     }
-    const conflictActions = Object.fromEntries(Object.entries(conflictResolutions).map(([number, resolution]) => [number, resolution.action]));
+    let conflictAction;
+    if (lessonData.timeMode === 'custom') {
+      const preview = applyLessonEdit(timingSchedule, { ...editOptions, lesson: lessonData, preview: true });
+      if (preview.conflicts.length) {
+        const subjects = [...new Set(preview.conflicts.map((item) => getLabel('subject', item.lesson.subjectId)))].filter(Boolean).join(', ');
+        if (!isAgreedTime(lessonData) && !await dialog.confirm({
+          title: t('schedule.lesson_editor.time_taken_title', lang),
+          message: [subjects, t('schedule.lesson_editor.custom_time_conflict', lang)].filter(Boolean).join('\n\n'),
+          confirmLabel: t('schedule.lesson_editor.place_beside', lang),
+        })) return;
+        conflictAction = 'overlap';
+      }
+    }
     if (timingDraft) {
+      const placedSeriesIds = new Set();
       const candidate = applyLessonEdit(timingSchedule, {
-        ...editOptions, lesson: { ...instanceData, subjectId: selectedSubjectId },
+        ...editOptions, lesson: { ...lessonData, subjectId: selectedSubjectId },
         slotNumbers: selectedSlotNumbers,
-        conflictActions,
+        conflictActions, conflictAction, placedSeriesIds,
       });
-      const conflict = findScheduleTimingConflict(schedule, candidate);
+      const conflict = findScheduleTimingConflict(schedule, candidate, (item) => placedSeriesIds.has(getLessonSeriesId(item)));
       if (conflict) {
         const day = new Date(2024, 0, 1 + conflict.dayIndex).toLocaleDateString(lang, { weekday: 'long' });
         dialog.alert({ title: t('schedule.main_screen.time', lang), message: t('settings.schedule_editor.timing.conflict', lang, { ...conflict, day, start: clock.time(conflict.start), end: clock.time(conflict.end) }) });
@@ -803,7 +839,7 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
           return savedScheduleSnapshot;
       }
 
-      const lessonObject = { ...instanceData };
+      const lessonObject = { ...lessonData };
       if (selectedSubjectId) {
         lessonObject.subjectId = selectedSubjectId;
         delete lessonObject.subjectDeleted;
@@ -843,7 +879,7 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
 
       const fieldGroups = { teachers: 'people', type: 'type', building: 'location', room: 'location', links: 'materials', attachments: 'attachments' };
       const unchangedFields = isEditing && selectedSubjectId === initialDraft.current[0]
-        ? Object.keys(fieldGroups).filter(field => !hasScheduleDataChanged(instanceData[field], initialDraft.current[1][field])
+        ? Object.keys(fieldGroups).filter(field => !hasScheduleDataChanged(lessonData[field], initialDraft.current[1][field])
           && scopes[fieldGroups[field]] === initialDraft.current[2][fieldGroups[field]]) : [];
 
       const withRecurrence = applyLessonEdit(next, {
@@ -855,6 +891,7 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
         previousSelection: initialRecurrenceSelection,
         slotNumbers: selectedSlotNumbers,
         conflictActions,
+        conflictAction,
         swapTiming,
         editScope: isEditing ? scope : undefined, editId,
         unchangedFields,
@@ -1321,7 +1358,7 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
 
     if (pickerType === "subject") {
         return {
-            options: localData.subjects.map((s) => ({ key: s.id, label: s.name })),
+            options: localData.subjects.map((s) => ({ key: s.id, label: s.name, leading: <SubjectMark subject={s} schedule={localData} /> })),
             selected: selectedSubjectId ? [selectedSubjectId] : [],
             multi: false,
             onAdd: openNewSubjectInput,
@@ -1586,6 +1623,9 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
                 onTimeModeChange={handleTimeModeChange}
                 multipleSlots={multipleSlots}
                 onMultipleSlotsChange={handleMultipleSlotsChange}
+                slotRun={slotRun}
+                oneClass={oneClass}
+                onOneClassChange={setOneClass}
                 placementDate={placementDate}
                 onDayChange={isEditing ? undefined : date => placeNewLesson(date, true)}
                 recurrenceSelection={recurrenceSelection}

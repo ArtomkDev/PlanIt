@@ -16,8 +16,8 @@ const getPluralCategory = (language, count) => {
 };
 
 export const SUPPORTED_LANGUAGES = [
-  { code: 'uk', label: 'Українська', flag: '🇺🇦' },
-  { code: 'en', label: 'English', flag: '🇺🇸' },
+  { code: 'uk', label: 'Українська', short: 'UA', flag: '🇺🇦' },
+  { code: 'en', label: 'English', short: 'EN', flag: '🇺🇸' },
 ];
 
 export const normalizeLanguage = (language) => {

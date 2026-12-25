@@ -1663,6 +1663,7 @@ test('card patterns reuse one icon and keep every rotated instance inside safe m
     timing: (value, config) => ({ start: () => value.setValue(config.toValue), stop() {} }),
   };
   const LessonCard = compile('src/pages/Schedule/components/LessonCard.jsx', {
+    '../dayTimelineLayout': { DAY_CARD_HEIGHT: 90 },
     './useActivityTransition': { __esModule: true, default: () => ({ activeOpacity: 0, inactiveOpacity: 1 }) },
     'react-native-reanimated': reanimated,
     'react-native': {
@@ -1677,7 +1678,7 @@ test('card patterns reuse one icon and keep every rotated instance inside safe m
     '../../../context/ScheduleProvider': { useScheduleData: () => ({ schedule, lang: 'en' }) },
     '../../../context/DayScheduleProvider': { useDaySchedule: () => ({ currentDate: day(7) }) },
     '../../../hooks/useNowTick': { useNowTick: () => tickNow },
-    '../../../hooks/useSystemThemeColors': { __esModule: true, default: () => ({ isDark: false }) },
+    '../../../hooks/useAppTheme': { __esModule: true, default: () => ({ colorScheme: 'light' }) },
     '../../../hooks/useReducedMotionPreference': { __esModule: true, default: () => reduceMotion },
     '../../../config/themes': { __esModule: true, default: { accentColors: { grey: '#999' } } },
     '../../../components/ui/GradientBackground': { __esModule: true, default: 'GradientBackground' },

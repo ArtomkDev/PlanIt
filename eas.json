@@ -69,8 +69,13 @@
       "channel": "production",
       "android": {
         "buildType": "app-bundle",
+        "buildArtifactPaths": [
+          "android/app/build/outputs/mapping/release/mapping.txt",
+          "android/app/build/generated/sourcemaps/react/release/index.android.bundle.map"
+        ],
         "env": {
-          "GOOGLE_SERVICES_FILE": "./google-services.json"
+          "GOOGLE_SERVICES_FILE": "./google-services.json",
+          "EXPO_PUBLIC_TASK_ASSISTANT": "true"
         }
       },
       "ios": {

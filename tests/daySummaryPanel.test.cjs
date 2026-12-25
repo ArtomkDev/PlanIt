@@ -63,6 +63,18 @@ test('another day shows its first class', () => {
   assert.deepEqual(getDayFocus(tuesday, lessons, new Date(2026, 10, 9, 12).getTime()), { lesson: lessons[0], state: 'first' });
 });
 
+test('the day ends with its longest class, not with the last one to start', async t => {
+  const long = { ...lessons[0], timeInfo: { start: '09:00', end: '15:00' } };
+  const inside = { ...lessons[1], timeInfo: { start: '10:00', end: '11:20' } };
+  let tree;
+  await act(async () => { tree = create(React.createElement(DaySummaryPanel, {
+    date: new Date(2026, 9, 6), dayData: { timeline: [{ type: 'lesson', lesson: long }, { type: 'lesson', lesson: inside }] },
+    schedule: { subjects: [] }, themeColors: {}, lang: 'uk', getRelatedTasks: () => [], onLessonPress() {},
+  })); });
+  t.after(async () => act(async () => tree.unmount()));
+  assert.match(tree.root.findByType('SidePanel').props.title, /09:00 – 15:00/);
+});
+
 test('the panel sums up the day, its free time and the tasks of its classes', async t => {
   const schedule = { subjects: [{ id: 'math', name: 'Математика', room: '301' }, { id: 'arch', name: 'Архітектура' }] };
   const dayData = { timeline: [

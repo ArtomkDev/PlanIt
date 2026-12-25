@@ -1194,12 +1194,15 @@ export default function FileLibraryScreen({ navigation }) {
         ? t("settings.files.empty_photos_desc", lang)
         : t("settings.files.empty_other_desc", lang);
 
+    const EmptyIcon = files.length > 0 && activeFileTab !== "photos" ? File : ImageIcon;
+
     return (
-      <View accessibilityRole="text" style={styles.emptyState}>
+      <View accessibilityRole="text" style={[styles.emptyState, styles.emptyLibrary]}>
+        <EmptyIcon size={36} color={themeColors.accentTextColor} weight="duotone" />
         <Text style={[styles.emptyTitle, { color: themeColors.textColor }]}>
           {emptyTitle}
         </Text>
-        <Text style={[styles.emptyText, { color: themeColors.textColor2 }]}>
+        <Text style={[styles.emptyText, styles.emptyDescription, { color: themeColors.textColor2 }]}>
           {emptyDesc}
         </Text>
       </View>
@@ -1377,8 +1380,6 @@ export default function FileLibraryScreen({ navigation }) {
             onTabPress={value => { setActiveFileTab(value); chooseFilter(null); }}
             themeColors={themeColors}
             containerBorderColor={themeColors.borderColor}
-            activeTabBackgroundColor={themeColors.accentColor}
-            withShadow
             style={styles.libraryTabSwitcher}
           />
         </View>
@@ -1546,9 +1547,8 @@ const styles = StyleSheet.create({
   },
   storageMeta: {
     marginTop: 2,
-    fontSize: 12,
-    lineHeight: 16,
-    fontWeight: "600",
+    fontSize: 13,
+    lineHeight: 18,
   },
   storagePercent: {
     flexShrink: 0,
@@ -1608,13 +1608,12 @@ const styles = StyleSheet.create({
   webUploadTitle: {
     fontSize: 15,
     lineHeight: 20,
-    fontWeight: "900",
+    fontWeight: "700",
   },
   webUploadDesc: {
     marginTop: 3,
-    fontSize: 12,
-    lineHeight: 16,
-    fontWeight: "600",
+    fontSize: 13,
+    lineHeight: 18,
   },
   webUploadButtonWrap: {
     width: 184,
@@ -1683,7 +1682,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 18,
   },
+  emptyLibrary: { alignItems: "center", paddingVertical: 28 },
+  emptyDescription: { textAlign: "center" },
   emptyTitle: {
+    marginTop: 10,
     fontSize: 16,
     lineHeight: 21,
     fontWeight: "800",
@@ -1693,7 +1695,6 @@ const styles = StyleSheet.create({
     marginTop: 4,
     fontSize: 13,
     lineHeight: 18,
-    fontWeight: "600",
   },
   fileRow: {
     minHeight: 78,
@@ -1723,9 +1724,8 @@ const styles = StyleSheet.create({
   },
   fileDetails: {
     marginTop: 2,
-    fontSize: 12,
-    lineHeight: 16,
-    fontWeight: "600",
+    fontSize: 13,
+    lineHeight: 18,
   },
   renameInput: {
     minHeight: 44,

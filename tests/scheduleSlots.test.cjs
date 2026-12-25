@@ -378,7 +378,23 @@ test('timing settings reject newly overlapping custom lessons in every retained 
 test('unchanged existing overlaps do not prevent unrelated schedule settings from being saved', () => {
   const original = flexibleSchedule([slot(1), { subjectId: 'other', timeMode: 'custom', startTime: '08:40', endTime: '09:00' }]);
   assert.equal(time.findScheduleTimingConflict(original, { ...original, name: 'Renamed' }), null);
-  assert.ok(time.findScheduleTimingConflict(original, { ...original, slotDurations: [60, 60, 80] }));
+  assert.equal(time.findScheduleTimingConflict(original, { ...original, slotDurations: [60, 60, 80] }), null,
+    'classes that already stood side by side may stay so when the slots change');
   const sparse = { ...original, schedule: [{ week1: [null, ...original.schedule[0].week1] }] };
   assert.equal(time.findScheduleTimingConflict(sparse, sparse), null);
+});
+
+test('slot changes report a new overlap, also beside an old one, but not of a class placed there on purpose', () => {
+  const beside = { subjectId: 'other', timeMode: 'custom', startTime: '08:40', endTime: '09:00' };
+  const later = { subjectId: 'later', timeMode: 'custom', startTime: '09:20', endTime: '09:40' };
+  const original = { ...flexibleSchedule([slot(1), beside, later]) };
+  const longer = { ...original, slotDurations: [60, 60, 80] };
+  assert.deepEqual(time.findScheduleTimingConflict(original, longer), { dayIndex: 0, week: 1, start: '09:20', end: '09:30' });
+  assert.equal(time.findScheduleTimingConflict(original, longer, item => item === later), null);
+
+  const added = { subjectId: 'new', timeMode: 'custom', startTime: '08:30', endTime: '10:30' };
+  const day = original.schedule[0];
+  const withAdded = { ...original, schedule: [{ week1: [added, ...day.week1], week2: day.week2 }] };
+  assert.ok(time.findScheduleTimingConflict(original, withAdded), 'a class added first does not take the place of the ones after it');
+  assert.equal(time.findScheduleTimingConflict(original, withAdded, item => item === added), null);
 });

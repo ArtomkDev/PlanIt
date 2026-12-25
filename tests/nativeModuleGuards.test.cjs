@@ -5,30 +5,81 @@ const path = require('node:path');
 const test = require('node:test');
 const babel = require('@babel/core');
 
-test('Crashlytics keeps console errors local and retains redacted stack frames for reported errors', () => {
-  const filename = path.resolve(__dirname, '../src/utils/analytics/crashlytics.native.js');
+function loadFirebaseModule(service, api, build) {
+  const filename = path.resolve(__dirname, '../src/utils/analytics/' + service + '.native.js');
   const transformed = babel.transformFileSync(filename).code;
-  const reported = [];
   const mod = new Module(filename, module);
   mod.filename = filename;
   mod.paths = Module._nodeModulePaths(path.dirname(filename));
   const originalRequire = mod.require.bind(mod);
   mod.require = name => {
-    if (name === 'expo-constants') return { default: { executionEnvironment: 'standalone' }, ExecutionEnvironment: { StoreClient: 'storeClient' }, __esModule: true };
-    if (name === '@react-native-firebase/crashlytics') return () => ({ setAttribute() {}, recordError: error => reported.push(error) });
+    if (name === 'expo-constants') return { default: { executionEnvironment: 'standalone', expoConfig: { extra: { build } } }, ExecutionEnvironment: { StoreClient: 'storeClient' }, __esModule: true };
+    if (name === '@react-native-firebase/' + service) return api;
     return originalRequire(name);
   };
   mod._compile(transformed, filename);
+  return mod.exports;
+}
+
+function loadCrashlytics(build, client) {
+  return loadFirebaseModule('crashlytics', {
+    getCrashlytics: () => client,
+    setAttribute: async (instance, ...args) => instance.setAttribute(...args),
+    setAttributes: (instance, attributes) => instance.setAttributes(attributes),
+    recordError: (instance, error) => instance.recordError(error),
+  }, build);
+}
+
+test('native Analytics uses modular events for navigation and custom actions', async () => {
+  const events = [];
+  const client = {};
+  const analytics = loadFirebaseModule('analytics', {
+    getAnalytics: () => client,
+    logEvent: (...args) => events.push(args),
+  });
+  await analytics.trackScreenView('Schedule');
+  await analytics.trackEvent('schedule_open', { source: 'widget' });
+  assert.deepEqual(events, [
+    [client, 'screen_view', { screen_name: 'Schedule', screen_class: 'Schedule' }],
+    [client, 'schedule_open', { source: 'widget' }],
+  ]);
+});
+
+test('Crashlytics startup skips invalid metadata and isolates native failures', async t => {
+  const previous = global.ErrorUtils;
+  t.after(() => {
+    if (previous === undefined) delete global.ErrorUtils;
+    else global.ErrorUtils = previous;
+  });
+  const handlers = [];
+  global.ErrorUtils = { getGlobalHandler() {}, setGlobalHandler: handler => handlers.push(handler) };
+  const writes = [];
+  for (const build of [{ number: 30005, commit: {} }, { number: 383, commit: 'abc1234' }, { number: {}, commit: [] }]) {
+    const api = loadCrashlytics(build, { setAttributes: attributes => writes.push(attributes) });
+    api.initGlobalErrorHandling();
+    api.initGlobalErrorHandling();
+  }
+  assert.deepEqual(writes, [{ build_number: '30005' }, { build_number: '383', commit: 'abc1234' }]);
+  for (const setAttributes of [() => { throw new Error('unavailable'); }, async () => { throw new Error('rejected'); }]) {
+    loadCrashlytics({ number: 383 }, { setAttributes }).initGlobalErrorHandling();
+  }
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(handlers.length, 5);
+});
+
+test('Crashlytics keeps console errors local and retains redacted stack frames for reported errors', () => {
+  const reported = [];
+  const api = loadCrashlytics(undefined, { setAttribute() {}, recordError: error => reported.push(error) });
   const originalConsoleError = console.error;
   try {
-    mod.exports.initGlobalErrorHandling();
+    api.initGlobalErrorHandling();
     assert.equal(console.error, originalConsoleError);
   } finally {
     console.error = originalConsoleError;
   }
   const error = new Error('Failed for person@example.com');
   error.stack = 'Error: Failed for person@example.com\n    at saveLesson (index.bundle:12:34)\n    at press (index.bundle:56:78)';
-  mod.exports.logCrashlyticsError(error, 'save');
+  api.logCrashlyticsError(error, 'save');
   assert.equal(reported.length, 1);
   assert.match(reported[0].stack, /at saveLesson \(index.bundle:12:34\)\n/);
   assert.doesNotMatch(reported[0].stack, /person@example.com/);

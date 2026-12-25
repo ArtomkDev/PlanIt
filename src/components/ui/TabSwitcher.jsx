@@ -219,9 +219,11 @@ export default function TabSwitcher({
   }
 
   const bgColorContainer = containerBackgroundColor || themeColors.backgroundColor2;
-  const bgColorActive = activeTabBackgroundColor || themeColors.accentColor;
+  // The solid accent is left to the main action, so a choice next to it does not look like a second button.
+  const bgColorActive = activeTabBackgroundColor || themeColors.accentSoft;
   const activeLabelColor = useGlass ? themeColors.textColor
-    : activeTextColor || (bgColorActive === themeColors.accentColor ? themeColors.textOnAccent : themeColors.textColor);
+    : activeTextColor || (!activeTabBackgroundColor ? themeColors.accentTextColor
+      : bgColorActive === themeColors.accentColor ? themeColors.textOnAccent : themeColors.textColor);
   const iosShadowOpacity = IOS_CURVE && (tinycolor(bgColorContainer).isDark() ? 0.32 : 0.14);
   const glassTrackColor = useGlass ? tinycolor(bgColorContainer).setAlpha(0.66).toRgbString() : null;
   const glassPlaceholderColor = useGlass ? tinycolor(themeColors.textColor).setAlpha(0.13).toRgbString() : null;
@@ -278,6 +280,7 @@ export default function TabSwitcher({
               onLayout={(event) => handleTabLayout(tab.id, event)}
               style={[
                 styles.tab,
+                tabs.length > 2 && styles.fittedTab,
                 compactTabs && styles.compactTab,
                 IOS_CURVE,
                 toolbar && styles.toolbarTab,
@@ -354,11 +357,9 @@ const styles = StyleSheet.create({
     // Dragging the selection across the labels must not select their text.
     ...(Platform.OS === "web" && { userSelect: "none" }),
   },
-  // Four labels rarely fit equal shares of a phone's width, so a long one takes room from the short ones.
-  compactTab: {
-    flexBasis: "auto",
-    paddingHorizontal: 2,
-  },
+  // Three labels rarely fit equal shares of a phone's width, so a long one takes room from the short ones.
+  fittedTab: { flexBasis: "auto" },
+  compactTab: { paddingHorizontal: 2 },
   toolbarTab: {
     minHeight: CONTROL_HEIGHT.compact,
     paddingVertical: 8,

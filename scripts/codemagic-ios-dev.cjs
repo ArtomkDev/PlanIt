@@ -6,6 +6,7 @@ const yaml = require('js-yaml');
 const { APP_ICONS } = require('../src/config/appIcons.cjs');
 const { REPOSITORY_URL: repository } = require('./build-info.cjs');
 const { FIREBASE_DEVELOPMENT_PROJECT_ID } = require('../src/config/firebaseProjects.cjs');
+const registry = require('./build-registry.cjs');
 
 const root = path.resolve(__dirname, '..');
 const appId = '6b21359760c98ebb5ef3bf15';
@@ -76,6 +77,9 @@ function verifyWorkflow(source) {
   const config = yaml.load(source, { schema: yaml.JSON_SCHEMA })?.workflows?.[workflow];
   const env = config?.environment;
   const scripts = config?.scripts?.map(step => step.script).join('\n') || '';
+  if (!/^\s*node scripts\/build-info\.cjs\s*$/m.test(scripts)) {
+    throw new Error('Оновіть нумерацію збірок у planit-ios-dev.');
+  }
   if (!scripts.includes('CFBundleIcons.CFBundleAlternateIcons')) {
     throw new Error('У planit-ios-dev бракує перевірки іконок у підписаній збірці.');
   }
@@ -129,7 +133,7 @@ async function check(branch, expected) {
   console.log('PlanIt', pkg.version, workflow, FIREBASE_DEVELOPMENT_PROJECT_ID, 'Debug · ad hoc');
   console.log(repository + '/commit/' + sha);
   console.log('Джерело збірки на GitHub', branch, sha);
-  return sha;
+  return { sha, version: pkg.version };
 }
 
 async function api(endpoint, body) {
@@ -179,7 +183,7 @@ function show(build) {
   return !['failed', 'timeout', 'canceled', 'skipped'].includes(build.status);
 }
 
-async function start(branch, sha) {
+async function start(branch, sha, version) {
   const active = await builds(branch);
   if (active.length) {
     console.log('Гілка вже має активну збірку. Нову не запущено.');
@@ -187,9 +191,12 @@ async function start(branch, sha) {
     return;
   }
   if (head(branch) !== sha) throw new Error('Гілка змінилася перед запуском. Повторіть перевірку.');
+  const { number } = registry.reserveBuild('ios', version);
   let id;
   try {
-    const created = await api('apps/' + appId + '/builds', { workflow_id: workflow, branch });
+    const created = await api('apps/' + appId + '/builds', {
+      workflow_id: workflow, branch, environment: { variables: { PLANIT_BUILD_NUMBER: String(number) } },
+    });
     id = created?.id;
     if (!idPattern.test(id)) throw new Error('Немає ID збірки.');
   } catch (error) {
@@ -222,10 +229,10 @@ async function main(args) {
   } else if (command === 'prepare' && args.length === 2 && devBranch(value)) {
     prepare(value);
   } else if (command === 'check' && args.length === 2 && devBranch(value)) {
-    console.log('Після перевірки коду запустіть npm run ios:dev -- start', value, await check(value));
+    console.log('Після перевірки коду запустіть npm run ios:dev -- start', value, (await check(value)).sha);
   } else if (command === 'start' && args.length === 3 && devBranch(value) && shaPattern.test(sha)) {
-    await check(value, sha);
-    await start(value, sha);
+    const { version } = await check(value, sha);
+    await start(value, sha, version);
   } else {
     throw new Error(usage);
   }

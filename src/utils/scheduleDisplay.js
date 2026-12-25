@@ -36,8 +36,9 @@ export const formatDurationLabel = (minutes, lang) => {
 };
 
 // A bare number is labelled, so building 1 and room 204 do not read as 1204; typed words stay as they are.
+// The room comes first: cards and widgets cut the end of a long place, and the building alone does not lead to a class.
 export const formatLessonLocation = (building, room, lang) => [
-  [building, "common.building_short"], [room, "common.room_short"],
+  [room, "common.room_short"], [building, "common.building_short"],
 ].map(([value, key]) => {
   const text = String(value ?? "").trim();
   return /^\d/.test(text) ? t(key, lang, { value: text }) : text;

@@ -11,9 +11,9 @@ import { SUPPORTED_LANGUAGES, t } from '../../utils/i18n';
 export function LanguageSwitcher({ lang, onChange, themeColors }) {
   return (
     <TabSwitcher
-      tabs={SUPPORTED_LANGUAGES.map(({ code, label }) => ({
+      tabs={SUPPORTED_LANGUAGES.map(({ code, label, short }) => ({
         id: code,
-        label: code === 'uk' ? 'UA' : code.toUpperCase(),
+        label: short,
         accessibilityLabel: code === lang ? label : t('share.switch_language', lang, { language: label }),
       }))}
       activeTab={lang}

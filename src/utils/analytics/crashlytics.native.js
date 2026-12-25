@@ -5,12 +5,13 @@ import { sanitizeText, summarizeValue } from '../logSanitizer';
 const isExpoGo = Constants.executionEnvironment === ExecutionEnvironment.StoreClient;
 
 let crashlyticsModule = null;
+let crashlytics = null;
 let hasPatchedGlobalHandler = false;
 
 if (!isExpoGo) {
   try {
-    const rnFirebaseCrashlytics = require('@react-native-firebase/crashlytics');
-    crashlyticsModule = rnFirebaseCrashlytics.default || rnFirebaseCrashlytics;
+    crashlyticsModule = require('@react-native-firebase/crashlytics');
+    crashlytics = crashlyticsModule.getCrashlytics();
   } catch (error) {
     console.warn('Firebase Crashlytics native module load failed:', error);
   }
@@ -32,45 +33,52 @@ const createSanitizedError = (error, fallbackMessage = "Unknown error") => {
 
 export const logCrashlyticsError = (error, context = 'UnknownContext') => {
   recordLog('error', context, error);
-  if (isExpoGo || !crashlyticsModule) return;
+  if (!crashlytics) return;
 
   try {
-    crashlyticsModule().setAttribute('error_context', sanitizeText(context, 100));
-    crashlyticsModule().recordError(createSanitizedError(error));
+    crashlyticsModule.setAttribute(crashlytics, 'error_context', sanitizeText(context, 100))
+      .catch(err => recordLog('warn', 'Crashlytics error context', err));
+    crashlyticsModule.recordError(crashlytics, createSanitizedError(error));
   } catch (err) {
     console.warn('Failed to log error to Crashlytics:', err); 
   }
 };
 
 export const setCrashlyticsUser = async (userId) => {
-  if (isExpoGo || !crashlyticsModule) return;
+  if (!crashlytics) return;
   try {
-    await crashlyticsModule().setUserId(userId);
+    await crashlyticsModule.setUserId(crashlytics, userId);
   } catch (error) {
     console.warn('Crashlytics setUserId error:', error);
   }
 };
 
 export const logCrashlyticsMessage = (message) => {
-  if (isExpoGo || !crashlyticsModule) return;
-  crashlyticsModule().log(sanitizeText(message));
+  if (!crashlytics) return;
+  crashlyticsModule.log(crashlytics, sanitizeText(message));
 };
 
 export const crashAppToTest = () => {
-  if (isExpoGo || !crashlyticsModule) return;
-  crashlyticsModule().crash();
+  if (!crashlytics) return;
+  crashlyticsModule.crash(crashlytics);
 };
 
+async function setBuildAttributes() {
+  const { number, commit } = Constants.expoConfig?.extra?.build || {};
+  const attributes = {};
+  if (Number.isSafeInteger(number) && number > 0) attributes.build_number = String(number);
+  if (typeof commit === 'string' && commit.trim()) attributes.commit = commit.trim();
+  if (Object.keys(attributes).length) await crashlyticsModule.setAttributes(crashlytics, attributes);
+}
+
 export const initGlobalErrorHandling = () => {
-  if (isExpoGo || !crashlyticsModule || !global.ErrorUtils || hasPatchedGlobalHandler) return;
+  if (!crashlytics || !global.ErrorUtils || hasPatchedGlobalHandler) return;
 
   hasPatchedGlobalHandler = true;
-  const { number, commit } = Constants.expoConfig?.extra?.build || {};
-  if (number) crashlyticsModule().setAttribute('build_number', String(number));
-  if (commit) crashlyticsModule().setAttribute('commit', commit);
   const defaultErrorHandler = global.ErrorUtils.getGlobalHandler();
   global.ErrorUtils.setGlobalHandler((error, isFatal) => {
     logCrashlyticsError(error, isFatal ? 'fatal_js_error' : 'unhandled_js_error');
     defaultErrorHandler?.(error, isFatal);
   });
+  setBuildAttributes().catch(error => recordLog('warn', 'Crashlytics build attributes', error));
 };
